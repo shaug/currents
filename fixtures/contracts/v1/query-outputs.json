@@ -79,5 +79,33 @@
     "edges": [],
     "nodes": [],
     "roots": []
+  },
+  "position_assertion": {
+    "amount": {
+      "coefficient": "94125",
+      "scale": 1,
+      "unit_id": "00000000-0000-0000-0000-000000000001"
+    },
+    "as_of": {
+      "civil": "2026-11-30",
+      "kind": "Date",
+      "original_text": "2026-11-30"
+    },
+    "component": "00000000-0000-0000-0000-000000000002",
+    "coverage": {
+      "scope": {
+        "basis": "Effective",
+        "end": null,
+        "start": null
+      },
+      "status": "Unknown"
+    },
+    "id": "00000000-0000-0000-0000-000000000003",
+    "kind": "Payoff",
+    "source": {
+      "connection_id": "00000000-0000-0000-0000-000000000004",
+      "device_id": null,
+      "source": "synthetic"
+    }
   }
 }

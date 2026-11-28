@@ -272,11 +272,14 @@ dto!(ObservationVersionV1 { id:RecordId, source:SourceIdentityV1, original_ids:V
 dto!(MovementFacetV1 { lineage_key:RecordId, kind:ObservationKind, amount:SourceValue<Amount>, relationships:Vec<RecordId>, temporal:TemporalValue });
 dto!(ParseProductV1 { source_version_id:RecordId, parser_id:String, parser_version:String, facets:Vec<MovementFacetV1> });
 // What a source-reported balance measures (technical design section 6).
-// Only balances of the same kind compare.
+// Only balances of the same kind compare. A lender's payoff quote and its
+// accrued-interest figure are their own kinds, never a posted balance.
 choices!(BalanceKindV1 {
     Posted,
     Available,
     Statement,
+    Payoff,
+    AccruedInterest,
     Unknown
 });
 dto!(BalanceFacetKindV1 {
