@@ -2,8 +2,8 @@
 //! trades, reinvested dividends and splits, keeps other corporate actions
 //! unresolved, publishes holdings snapshots and their prices, opens quantity
 //! accounts from their holdings, and values positions on a compatible price
-//! basis. CUR-022 reads a position's acquisition lots and previews a sale's
-//! FIFO basis.
+//! basis. CUR-022 reads a position's acquisition lots, previews a sale's
+//! FIFO basis and adopts it.
 pub mod actions;
 pub mod basis;
 pub mod holdings;

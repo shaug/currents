@@ -55,3 +55,31 @@ P buys 1 SECA for 100.00 with no fee and sells it for gross 120.00 with a
   result 20.00 − 5.00 = 15.00.
 - A buy of 1 SECA for 100.00 plus a 2.00 fee pays 102.00, so its lot cost is
   102.00 with the fee counted once.
+
+## Adoption postings (`fractional_adoption`, `fees_adoption`, `cohort_adoption`)
+
+An adopted basis posts on the sale's dates. Debits are positive.
+
+- The 0.35 SECA sale debits disposal clearing D with the gross proceeds,
+  52.50, credits the carrying amount K with the cost, 36.00, and credits gain
+  account G with the gross gain, 16.50. K keeps 54.00 − 36.00 = 18.00, and D
+  returns to 0.
+- The fee sale received 115.00 on B and posted its 5.00 fee to E. Adoption
+  debits D with the gross 120.00, credits K with 100.00 and G with 20.00. It
+  posts nothing to E or B, so the fee counts once.
+- The sale of 12 after the unknown opening has a partial basis. Adoption
+  debits D and credits K with the known 240.00 and posts no gain. K keeps
+  600.00 − 240.00 = 360.00.
+
+## Adopted partial cents (`triples`)
+
+P buys 3 SECA for 100.00 on 2026-08-03 and sells 1 SECA for 40.00 on each of
+2026-08-04, 2026-08-05 and 2026-08-06. Each sale is adopted before the next.
+
+- The first sale's share is 10,000 cents × 1 ÷ 3 = 3,333⅓ cents. Half to even
+  gives 33.33 and a remainder of +1/3 cent. The lot keeps 66.67.
+- The second sale's share is 6,667 cents × 1 ÷ 2 = 3,333½ cents. Half to even
+  gives 33.34 and a remainder of −1/2 cent. The lot keeps 33.33.
+- The third sale empties the lot and takes the exact 33.33.
+- 33.33 + 33.34 + 33.33 = 100.00, and the gains are 40.00 minus each cost:
+  6.67, 6.66 and 6.67.

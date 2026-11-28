@@ -172,6 +172,12 @@ pub(crate) fn validate_transition(
                 prior,
                 &crate::fx::request(next, exchange)?,
             )?),
+            AuthoritativeRecordV1::DisposalBasis(basis) => {
+                Some(crate::investments::BasisEngine::adopt(
+                    prior,
+                    &crate::investments::basis::request(next, basis)?,
+                )?)
+            }
             AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(
                 crate::investments::holdings::readmit(prior, next, snapshot)?,
             ),
@@ -293,6 +299,8 @@ pub(crate) fn validate_transition(
             }
         }
     }
+    // One lookup serves every recognition's account roles below.
+    let lookup = crate::lookup::Lookup::new(next);
     for record in &commit.records {
         let requires_owner = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(_)
@@ -308,6 +316,7 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::Position(_)
             | AuthoritativeRecordV1::Trade(_)
             | AuthoritativeRecordV1::FxExchange(_)
+            | AuthoritativeRecordV1::DisposalBasis(_)
             | AuthoritativeRecordV1::FxRates(_)
             | AuthoritativeRecordV1::HoldingsSnapshot(_)
             | AuthoritativeRecordV1::Reinvestment(_)
@@ -320,12 +329,14 @@ pub(crate) fn validate_transition(
                 .iter()
                 .any(|unit| unit.kind == UnitKind::Security),
             AuthoritativeRecordV1::FinancialLeg(l) => !l.allocations.is_empty(),
-            // A recognition that moves a security quantity needs an owner
-            // even when it binds no evidence, as a split adjustment does.
+            // A recognition that moves a security quantity or a basis needs
+            // an owner even when it binds no evidence, as a split adjustment
+            // or a disposal basis does.
             AuthoritativeRecordV1::Recognition(r) => {
                 !r.evidence_allocations.is_empty()
                     || !r.leg_ids.is_empty()
                     || crate::investments::quantity::holds_quantity(next, r)?
+                    || crate::investments::basis::moves_basis(&lookup, r)?
             }
             _ => false,
         };
