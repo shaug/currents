@@ -138,6 +138,11 @@ explicit survivor where applicable, owner interpretation and governing policy.
 `CompleteAssociationRequestV1` supplies the explicit new events/legs/recognitions.
 Transfer/payroll admission checks one prior prefix, source capacity, role, dated
 postings, declared account/unit ownership and current allocation exclusivity.
+A transfer revision's `allocations` may name the bank movement lines the owner
+matched to its legs. Each is `Corroborating`, names a movement facet whose
+amount equals its leg's movement, appears once in the revision and is not
+allocated by another family's current revision. A payroll revision's
+`allocations` stay empty.
 Fresh finite `Recognitions` and `Corrections` batches retain original per-entry
 dates in one bounded C05 manifest/C04 closure; declared retired originals equal
 the native reversal set. No within-batch reversal chains, recursive scripts or
@@ -1085,19 +1090,27 @@ A leg's membership in a counted amount is included, excluded or unknown:
   `allocations` or the revision's `allocations` name, dated by the facet's
   one reported date, or a captured relationship row that the revision's
   `captured_allocations` name, from the capture's source and dated by the
-  row. Admission allocates only captured rows to transfer legs.
+  row. Admission allocates captured rows to transfer legs, and the bank
+  movement lines the owner matched to them (#190).
 - It excludes the leg when every such line is dated after the as-of and a
   receipt from that source reports `Complete` coverage by posting date from
-  the leg's posting date through the as-of. Coverage counts only when no
-  line from another source is allocated to the leg: such a line already
-  stands for the leg, so the balance's own line would never be allocated to
-  it.
+  the leg's posting date through the as-of. That coverage counts only when
+  the leg has no line or has a line from that source. A line from another
+  source, such as a relationship row, never stands for the balance's own
+  line, so it cannot show that the balance omits the leg.
 - Several selected balances must agree; otherwise the leg is unknown.
 - The leg's own dates are journal dates, not the balance source's, so they
   never decide a reported balance's membership.
 - The anchored balance includes the legs it adds as evidence. It adds none
   after the requested date, so it excludes a leg whose effective date is
   after that date.
+- A leg whose effective date is at or before the anchor's cutoff is inside
+  the opening when the opening's `included_activity` names one of the
+  leg's movement-facet lines, compared by fact. It is outside when the
+  opening's inclusion set is complete and omits it: a receipt from the
+  source of the opening's balance evidence reports `Complete` coverage by
+  posting date from the leg's posting date through the cutoff, and that
+  coverage counts for the leg by the rule above. Otherwise it is unknown.
 - A leg on a component that its total or parts represent is unknown,
   because no counted balance of that component decides it.
 - Everything else is unknown. An as-of time alone never proves inclusion,
