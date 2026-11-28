@@ -159,7 +159,10 @@ fn assignment_id(
 ///
 /// - Its ID is fresh and not nil.
 /// - A first version is version 1. A revision is the next version of its
-///   family's latest version and keeps its scope and field.
+///   family's latest version and changes only the adopted value: it keeps
+///   the scope, priority, predicate and field. So a revision can change only
+///   the legs its predecessor matched, which its preview visits. A rule with
+///   another predicate or priority is a new rule.
 /// - Its value is the first version of a definition of the field's kind.
 /// - Its predicate names each field once, with a known value.
 fn definition(
@@ -180,6 +183,8 @@ fn definition(
             });
             if forked
                 || p.scope != rule.scope
+                || p.priority != rule.priority
+                || p.predicate != rule.predicate
                 || p.field != rule.field
                 || p.version.checked_add(1) != Some(rule.version)
             {

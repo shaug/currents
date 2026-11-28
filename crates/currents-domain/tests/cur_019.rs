@@ -1066,6 +1066,20 @@ fn cur_019_1_category_exception_survives_rule_version() {
         adopted_value: id(DINING),
         ..v1
     };
+    // A revision changes only the value. Another priority or predicate is a
+    // new rule.
+    for changed in [
+        RuleDefinitionV1 {
+            priority: 2,
+            ..v2.clone()
+        },
+        RuleDefinitionV1 {
+            predicate: vec![],
+            ..v2.clone()
+        },
+    ] {
+        assert!(RuleEvaluator::propose(&organized.state, &changed).is_err());
+    }
     let preview = organized.apply(&v2);
     assert!(preview.changed.is_empty());
     assert_eq!(preview.plan.records.len(), 1);

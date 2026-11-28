@@ -1227,8 +1227,10 @@ A rule version is a `RuleDefinitionV1` record, and
 `AuthoritativeRecordV1` adds `RuleDefinition(RuleDefinitionV1)`. A rule's ID
 is its first version's ID. Versions follow the organization version rules: a
 fresh ID, version 1 for a first version, and a revision that is the next
-version of its rule's latest version and keeps its scope and field. Its
-`adopted_value` is the first version of a definition of the field's kind, and
+version of its rule's latest version and changes only `adopted_value`: it
+keeps the scope, priority, predicate and field. A rule with another predicate
+or priority is a new rule, so a revision changes only legs its preview
+visits. Its `adopted_value` is the first version of a definition of the field's kind, and
 its predicate names each reported field once with a `Known` value. A leg
 matches a version when the leg is on the scope's account, for an account
 rule, and one observation the leg binds, read at its latest revision, reports
@@ -1236,8 +1238,7 @@ every predicate field exactly. An empty predicate matches every leg in scope.
 
 A rule tier holds, for each rule whose latest version is in the tier and sets
 the field, the value the rule adopted on the leg, or else, when that version
-matches the leg, its value. The highest priority, read from each rule's
-latest version, wins. One distinct value among the winners is `Known`;
+matches the leg, its value. The highest priority wins. One distinct value among the winners is `Known`;
 several are a `Conflict`. The sources are each winner's assignment and the
 version that adopted it, or its matching version.
 
