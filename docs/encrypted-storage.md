@@ -28,6 +28,19 @@ external callbacks can still prevent shutdown. See `patches/sqlx-sqlite/README.m
 awaits all connections and clears the callback's retained secret. Callers must
 release acquired connections and await close before runtime teardown.
 
+A rejected open does not write to the file. SQLite opens an existing WAL before
+it can tell that the key is wrong, and a connection that closes last copies the
+WAL's committed frames into the database file, whatever its key. Two rules
+keep a rejected open from doing that:
+
+- When a WAL file exists, a writable `open_pool` checks the key on a read-only
+  connection first. A read-only connection cannot checkpoint, so a wrong key
+  leaves a WAL from a crash untouched.
+- `CipherPool::close` on a writable pool runs `wal_checkpoint(TRUNCATE)` before
+  it closes the connections. Connections that close at the same moment can
+  each miss SQLite's last-close checkpoint. Without this step, the next
+  opener, keyed or not, would copy the leftover frames into the database file.
+
 `EncryptedStore::open(path, key, profile)` creates native metadata through the
 accounting adapter, the namespaced Currents atomic-record table, then the CUR008
 authority migration. Existing files must match the reviewed 162-object schema
