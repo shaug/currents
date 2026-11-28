@@ -23850,6 +23850,52 @@
                   "maximum": 4294967295,
                   "minimum": 0,
                   "type": "integer"
+                },
+                "unresolved": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "account": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "amount": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "coefficient": {
+                              "maxLength": 40,
+                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                              "type": "string"
+                            },
+                            "scale": {
+                              "maximum": 18,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "unit_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "coefficient",
+                            "scale",
+                            "unit_id"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "account",
+                        "amount"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 }
               },
               "required": [
@@ -23860,6 +23906,7 @@
                 "cash",
                 "principal_leg",
                 "portions",
+                "unresolved",
                 "recognition",
                 "interpretation",
                 "governing_policy"
@@ -66190,6 +66237,52 @@
                         "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
+                      },
+                      "unresolved": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "account": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "account",
+                              "amount"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -66200,6 +66293,7 @@
                       "cash",
                       "principal_leg",
                       "portions",
+                      "unresolved",
                       "recognition",
                       "interpretation",
                       "governing_policy"
@@ -86490,6 +86584,52 @@
                         "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
+                      },
+                      "unresolved": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "account": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "account",
+                              "amount"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
                       }
                     },
                     "required": [
@@ -86500,6 +86640,7 @@
                       "cash",
                       "principal_leg",
                       "portions",
+                      "unresolved",
                       "recognition",
                       "interpretation",
                       "governing_policy"

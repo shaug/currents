@@ -42,10 +42,12 @@ Each observation states share 1 and leaves its evidence empty.
 
 ## Loan payments
 
-`loan-payments.json` declares loan M, an external USD liability, and three
+`loan-payments.json` declares loan M, an external USD liability, and four
 internal USD accounts: interest expense I and fee expense F, which are
-`ExpenseFlow`, and interest income G, which is `IncomeFlow`. Checking C is
-the recognition fixture's external checking account.
+`ExpenseFlow`, interest income G, which is `IncomeFlow`, and unresolved
+payments U, which is `UnresolvedEquity`. Checking C is the recognition
+fixture's external checking account. M's `lender_alias` is the ID its lender
+reports it under.
 
 - `openings`: M opens at 10,000.00 owed and C at 12,000.00, each at the end
   of 2026-10-31 from balance evidence. A liability's balance is the positive
@@ -54,6 +56,12 @@ the recognition fixture's external checking account.
   principal 700.00 on M, interest 250.00 on I and a fee of 50.00 on F.
   `lender_principal_movement` is the lender's own row for the principal,
   which a payment may bind.
+- `unknown_payment`: the same 1,000.00 payment when the owner does not know
+  its split. Its principal on M and its interest on I are `Unknown`, and the
+  unknown rest posts to U. In one variant the owner states the principal,
+  `known_principal`, of 700.00.
+- `lender_balance`: the lender reports a posted balance of 9,300.00 owed on M
+  as of 2026-11-30.
 - `interest_charge`: the lender charges 40.00 of interest to M on
   2026-11-20, and the owner adopts it as ordinary activity against I.
 - `requested`: the date of every position read, 2026-11-28.
