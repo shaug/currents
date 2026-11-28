@@ -101,8 +101,10 @@ fn bank_lines(
 }
 /// A security moves between accounts only in a transfer family whose every
 /// leg, and so its clearing account, uses that one security's unit (#142).
-/// Like a trade's quantity, each leg is dated on or after the security's
-/// latest split.
+/// Each leg moves the quantity account of a position in that security, and
+/// the family delivers every share it sends, so no share waits in clearing
+/// where a split would not restate it. Like a trade's quantity, each leg is
+/// dated on or after the security's latest split.
 fn security_family(
     state: &DomainState,
     request: &CompleteAssociationRequestV1,
@@ -116,8 +118,16 @@ fn security_family(
             return Err(invalid());
         }
         let security = crate::investments::quantity::security_of(state, *unit)?;
+        let mut sent = Amount::new(0, 0, *unit)?;
         for leg in &request.legs {
             crate::investments::actions::after_splits(state, security, &leg.effective)?;
+            if !crate::investments::quantity::position_account(state, leg.account_id, security) {
+                return Err(invalid());
+            }
+            sent = sent.checked_add(&leg.movement)?;
+        }
+        if sent.coefficient != 0 {
+            return Err(invalid());
         }
     }
     Ok(())

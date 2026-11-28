@@ -2215,6 +2215,8 @@ fn cur_021_quantity_opening_replay() {
 const T: u32 = 6500;
 const TB: u32 = 6510;
 const TU: u32 = 6520;
+/// An external SECA account that is no position's quantity account.
+const QN: u32 = 6530;
 
 /// Brokerage account X holds 10 SECA on P (quantity account Q, carrying
 /// amount 1,000 USD in K), bought on 2026-11-03. Brokerage account Y has
@@ -2414,6 +2416,19 @@ fn cur_021_transfer_keeps_security_identity() {
     assert_eq!(early.quantity, balance(0, SECA_UNIT));
     assert!(early.transfers.is_empty());
 
+    // A split dated while the shares are in transit has no plan: the
+    // arrival posts QY after it, so it cannot restate them.
+    let mut transit = action(8520, SECA, split(2, 1));
+    transit.effective = date("2026-11-04");
+    assert!(InvestmentEngine::act(&after, &transit).is_err());
+    // The same split after the arrival doubles Y's 10 shares.
+    let mut arrived = action(8520, SECA, split(2, 1));
+    arrived.adjustments.push(SplitAdjustmentRequestV1 {
+        position: id(PY),
+        terms: action_terms(8521, (QY, QUANTITY_CONTROL), units(10, SECA_UNIT)),
+    });
+    assert!(InvestmentEngine::act(&after, &arrived).is_ok());
+
     // As with a trade's quantity, a transfer dated before the security's
     // latest split has no plan once the split commits.
     let plan = InvestmentEngine::act(&state, &seca_split(units(10, SECA_UNIT))).unwrap();
@@ -2460,6 +2475,20 @@ fn cur_021_transfer_partial_arrivals() {
 #[test]
 fn cur_021_transfer_refuses_mixed_units() {
     let mut state = transferring();
+    let plan = CatalogEngine::set_complete(
+        &state,
+        &account(QN, unit_id(SECA_UNIT), AccountOriginV1::External),
+    )
+    .unwrap();
+    commit_metadata(&mut state, &plan);
+    let mapping = state
+        .accounting
+        .as_mut()
+        .unwrap()
+        .accounts
+        .get_mut(&account_id(QN))
+        .unwrap();
+    mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
     let (capture, rows) = moves(
         &mut state,
         7000,
@@ -2478,6 +2507,19 @@ fn cur_021_transfer_refuses_mixed_units() {
         &[(Q, 0, SECA_UNIT, T), (QY, 1, SECA_UNIT, T)],
     );
     assert!(IdentityEngine::associate(&state, &seca).is_ok());
+    // A family must deliver every share it sends: a departure alone would
+    // leave 10 SECA in T, where a split would not restate them.
+    let departure = security_family(capture, &rows, 7100, &[(Q, 0, SECA_UNIT, T)]);
+    assert!(IdentityEngine::associate(&state, &departure).is_err());
+    // Each leg moves a position's quantity account, so shares never arrive
+    // in a SECA account that a split does not adjust.
+    let stray = security_family(
+        capture,
+        &rows,
+        7100,
+        &[(Q, 0, SECA_UNIT, T), (QN, 1, SECA_UNIT, T)],
+    );
+    assert!(IdentityEngine::associate(&state, &stray).is_err());
     // A SECA leg with a SECB leg, each against clearing in its own unit.
     let secb = security_family(
         capture,

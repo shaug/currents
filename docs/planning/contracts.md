@@ -144,9 +144,10 @@ amount equals its leg's movement, appears once in the revision and is not
 allocated by another family's current revision. A payroll revision's
 `allocations` stay empty. A transfer family may move a security (see CUR-021
 security transfers in C11) when every leg, and so its clearing account, is in
-that one security's unit. Admission refuses a family that mixes two security
-units or a security unit with a currency, and a payroll family in a security
-unit.
+that one security's unit, each leg moves the quantity account of a position in
+that security, and the family delivers every share it sends. Admission refuses
+a family that mixes two security units or a security unit with a currency, and
+a payroll family in a security unit.
 Fresh finite `Recognitions` and `Corrections` batches retain original per-entry
 dates in one bounded C05 manifest/C04 closure; declared retired originals equal
 the native reversal set. No within-batch reversal chains, recursive scripts or
@@ -1761,13 +1762,18 @@ PositionTransferV1 { family:RecordId, recognition, effective:Date, quantity:Amou
 Shares that move between two of the household's accounts keep their security
 identity. The owner records the move as a C07 transfer family, through
 `IdentityEngine::associate`, whose every leg is in one security's unit. Each
-leg posts its external account against a `Clearing` account in that unit on
-the leg's own date, so the clearing account holds the shares in transit and
-partial arrivals leave the remainder there. The family posts no cash, no
-purchase and no sale, records no trade and leaves quantity control alone.
-Admission refuses a family that mixes two security units or a security unit
-with a currency, and a leg dated before the security's latest split, as it
-refuses a trade's quantity. A row that the family's current revision allocates
+leg posts the quantity account of a position in that security against a
+`Clearing` account in that unit on the leg's own date, so the clearing account
+holds the shares in transit and holds the remainder between partial arrivals.
+The family must deliver every share it sends: its legs sum to zero. The last
+arrival therefore posts a position's quantity account, and a split dated
+inside the transit window has no plan, because a quantity posting falls on or
+after its date. The family posts no cash, no purchase and no sale, records no
+trade and leaves quantity control alone. Admission refuses a family that mixes
+two security units or a security unit with a currency, a leg on an account
+that is no such position's quantity account, a family whose legs do not sum to
+zero, and a leg dated before the security's latest split, as it refuses a
+trade's quantity. A row that the family's current revision allocates
 to a leg (C07 bank movement lines) is the family's; a trade that binds it is
 refused. Admission likewise refuses a row that a trade, adoption or opening
 already binds, so the same shares never post twice.
