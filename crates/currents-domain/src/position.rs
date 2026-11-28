@@ -350,9 +350,10 @@ fn balances(
                 match kind {
                     BalanceKindV1::Posted => {}
                     BalanceKindV1::Unknown => miss("unknown_balance_kind"),
-                    BalanceKindV1::Available | BalanceKindV1::Statement => {
-                        miss("incompatible_balance_kind")
-                    }
+                    BalanceKindV1::Available
+                    | BalanceKindV1::Statement
+                    | BalanceKindV1::Payoff
+                    | BalanceKindV1::AccruedInterest => miss("incompatible_balance_kind"),
                 }
                 if amount.unit_id != catalog.unit_id {
                     miss("incompatible_unit");
@@ -365,6 +366,7 @@ fn balances(
                     id: observation.id,
                     component: *component,
                     amount,
+                    kind,
                     as_of: facet.temporal.clone(),
                     source: observation.source.clone(),
                     coverage: CoverageV1 {

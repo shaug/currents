@@ -81,6 +81,7 @@ dto!(PositionAssertionV1 {
     id: RecordId,
     component: RecordId,
     amount: Amount,
+    kind: BalanceKindV1,
     as_of: TemporalValue,
     source: SourceIdentityV1,
     coverage: CoverageV1

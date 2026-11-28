@@ -1,10 +1,17 @@
-//! C10 organization rules: owner rule versions and their bulk application.
+//! C10 organization rules: owner rule versions, their bulk application, and
+//! adoption under an owner's standing grant.
 //!
 //! A rule version is a `RuleDefinitionV1`. A rule's ID is its first
 //! version's ID, and versions follow the organization version rules. Applying
 //! a version previews every leg it matches. Its plan holds the version and
 //! one assignment, sourced from that version, on each leg whose field it
 //! changes. Replay recomputes the plan and accepts exactly it.
+//!
+//! A standing grant is a `RuleGrantV1` for one exact rule version. The
+//! internal evaluator's `adopt` sets a rule's value, naming the grant, on each
+//! leg an active grant for the rule's latest version covers. Every other leg
+//! the rule would change goes back to the owner as a proposal. Replay
+//! recomputes the adoption against the prior commit and accepts exactly it.
 use crate::organization::{
     OrganizationTierV1, ResolvedFieldV1, Resolver, adoptable, first_version, kind_of, resolved,
 };
@@ -36,6 +43,24 @@ pub struct RulePreviewV1 {
     pub conflicts: Vec<HeldLegV1>,
 }
 
+/// The internal evaluator's adoption of one rule's latest version under the
+/// owner's standing grants. It visits each leg the version matches that the
+/// rule has adopted no value on. Each list is in leg ID order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuleAdoptionV1 {
+    /// One assignment per adopted leg, naming its grant. It holds no records
+    /// when nothing is adopted.
+    pub plan: DecisionPlan,
+    /// The legs the plan sets the field on.
+    pub adopted: Vec<LegId>,
+    /// The legs where the owner, a higher tier or a higher-priority rule
+    /// holds the field.
+    pub skipped: Vec<HeldLegV1>,
+    /// The legs the owner reviews: no active grant covers the leg, or a rule
+    /// of equal priority sets another value.
+    pub proposals: Vec<HeldLegV1>,
+}
+
 fn invalid() -> EngineError {
     EngineError::invalid()
 }
@@ -56,38 +81,68 @@ impl RuleEvaluator {
     ) -> Result<RulePreviewV1, EngineError> {
         propose(state, rule)
     }
+
+    /// Plan one version of an owner's standing grant. The plan holds the
+    /// version and changes no accounting.
+    pub fn grant(state: &DomainState, grant: &RuleGrantV1) -> Result<DecisionPlan, EngineError> {
+        let record = AuthoritativeRecordV1::RuleGrant(grant.clone());
+        let mut next = state.records.clone();
+        next.insert(grant.id, record.clone());
+        granted(&state.records, &next, grant)?;
+        Ok(no_effect(vec![record], "Rule grant"))
+    }
+
+    /// Adopt the latest version of `rule`, a rule's ID, under the active
+    /// grants. Only the service's internal evaluator calls this; an owner
+    /// change can never claim a grant.
+    pub fn adopt(state: &DomainState, rule: RecordId) -> Result<RuleAdoptionV1, EngineError> {
+        adopt(state, rule)
+    }
 }
 
-fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1, EngineError> {
-    let records = &state.records;
-    definition(records, rule)?;
-    let defined = AuthoritativeRecordV1::RuleDefinition(rule.clone());
-    let mut next = records.clone();
-    next.insert(rule.id, defined.clone());
-    let resolver = Resolver::new(&next);
-    let source = RuleSourceV1 {
-        rule: resolver.rules.family(rule.id).ok_or_else(invalid)?,
-        version: rule.version,
-        grant: None,
-    };
+/// How one rule version stands on a leg it visits.
+enum Standing {
+    /// The version would set the field.
+    Changes,
+    /// Another value holds the field, or the rule's own equal one.
+    Holds,
+    /// A rule of equal priority sets another value, or the rule adopted
+    /// another value.
+    Conflicts,
+}
+
+/// One leg a rule version visits.
+struct Visit {
+    held: HeldLegV1,
+    /// Whether the rule has adopted a value on the leg.
+    adopted: bool,
+    standing: Standing,
+}
+
+/// Each leg `rule`, a version of rule `family` in `records`, visits, in leg
+/// ID order: each leg it matches and each leg the rule adopted a value on,
+/// even one a source revision no longer matches, but never a leg a
+/// correction retired.
+fn visit(
+    state: &DomainState,
+    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    resolver: &Resolver,
+    rule: &RuleDefinitionV1,
+    family: RecordId,
+) -> Result<Vec<Visit>, EngineError> {
     let tier = tier_of(&rule.scope);
     let value = adoptable(rule.field, rule.adopted_value);
-    let mut plan = vec![defined];
-    let mut changed = Vec::new();
-    let mut skipped = Vec::new();
-    let mut conflicts = Vec::new();
     // A correction retired these legs; no value can be set on them.
     let retired = crate::dependents::retired_legs(state);
-    for record in next.values() {
+    let mut visits = Vec::new();
+    for record in records.values() {
         let AuthoritativeRecordV1::FinancialLeg(leg) = record else {
             continue;
         };
         if retired.contains(&leg.id) {
             continue;
         }
-        // A leg the rule adopted a value on stays in the preview even when a
-        // source revision means it no longer matches.
-        let adopted = resolver.rules.adopted(source.rule, leg.id, rule.field);
+        let adopted = resolver.rules.adopted(family, leg.id, rule.field);
         if adopted.is_none() && !resolver.matches(leg.id, rule)? {
             continue;
         }
@@ -105,57 +160,136 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
             }
             ResolvedFieldV1::Unknown => return Err(invalid()),
         };
-        let listed = HeldLegV1 { leg: leg.id, held };
-        if holder < tier {
-            skipped.push(listed);
+        let standing = if holder < tier {
+            Standing::Holds
         } else if let Some(prior) = adopted {
             if prior.value == Some(value.clone()) {
-                skipped.push(listed);
+                Standing::Holds
             } else {
-                conflicts.push(listed);
+                Standing::Conflicts
             }
         } else if !wins {
-            skipped.push(listed);
+            Standing::Holds
         } else if conflicted {
-            conflicts.push(listed);
+            Standing::Conflicts
         } else {
-            changed.push(leg.id);
-            plan.push(AuthoritativeRecordV1::OrganizationAssignment(
-                OrganizationAssignmentV1 {
-                    id: assignment_id(rule.field, leg.id, &source)?,
-                    schema_version: 1,
-                    version: 1,
-                    supersedes: None,
-                    field: rule.field,
-                    legs: vec![leg.id],
-                    value: Some(value.clone()),
-                    override_action: OverrideActionV1::Preserve,
-                    source: OrganizationSourceV1::Rule(source.clone()),
-                },
-            ));
+            Standing::Changes
+        };
+        visits.push(Visit {
+            held: HeldLegV1 { leg: leg.id, held },
+            adopted: adopted.is_some(),
+            standing,
+        });
+    }
+    Ok(visits)
+}
+
+fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1, EngineError> {
+    let records = &state.records;
+    definition(records, rule)?;
+    let defined = AuthoritativeRecordV1::RuleDefinition(rule.clone());
+    let mut next = records.clone();
+    next.insert(rule.id, defined.clone());
+    let resolver = Resolver::new(&next);
+    let source = RuleSourceV1 {
+        rule: resolver.rules.family(rule.id).ok_or_else(invalid)?,
+        version: rule.version,
+        grant: None,
+    };
+    let mut plan = vec![defined];
+    let mut changed = Vec::new();
+    let mut skipped = Vec::new();
+    let mut conflicts = Vec::new();
+    for visit in visit(state, &next, &resolver, rule, source.rule)? {
+        match visit.standing {
+            Standing::Changes => {
+                plan.push(assignment(rule, visit.held.leg, &source)?);
+                changed.push(visit.held.leg);
+            }
+            Standing::Holds => skipped.push(visit.held),
+            Standing::Conflicts => conflicts.push(visit.held),
         }
     }
-    for record in &plan[1..] {
-        if let AuthoritativeRecordV1::OrganizationAssignment(a) = record {
-            next.insert(a.id, record.clone());
-        }
-    }
-    crate::organization::validate(state, &next, &plan)?;
+    let plan = planned(state, &next, plan, "Organization rule")?;
     Ok(RulePreviewV1 {
-        plan: DecisionPlan {
-            records: plan,
-            invalidations: vec![],
-            accounting: AccountingIntent::NoEffect(NoEffectV1 {
-                reason: "Organization rule".into(),
-            }),
-        },
+        plan,
         changed,
         skipped,
         conflicts,
     })
 }
 
-/// A rule assignment's ID derives from its field, leg and rule version.
+fn adopt(state: &DomainState, rule: RecordId) -> Result<RuleAdoptionV1, EngineError> {
+    let records = &state.records;
+    let resolver = Resolver::new(records);
+    let latest = match resolver.rules.family(rule) {
+        Some(family) if family == rule => resolver.rules.latest(rule),
+        _ => None,
+    }
+    .ok_or_else(invalid)?;
+    let grants = active(records, rule, latest.version);
+    let mut plan = Vec::new();
+    let mut adopted = Vec::new();
+    let mut skipped = Vec::new();
+    let mut proposals = Vec::new();
+    for visit in visit(state, records, &resolver, latest, rule)? {
+        if visit.adopted {
+            continue;
+        }
+        match visit.standing {
+            Standing::Holds => skipped.push(visit.held),
+            Standing::Conflicts => proposals.push(visit.held),
+            Standing::Changes => {
+                let (leg, observations) = resolver.observations(visit.held.leg)?;
+                let covering = grants
+                    .iter()
+                    .find(|g| covers(g, leg, &observations, latest.field));
+                let Some(grant) = covering else {
+                    proposals.push(visit.held);
+                    continue;
+                };
+                let source = RuleSourceV1 {
+                    rule,
+                    version: latest.version,
+                    grant: Some(grant.grant_id),
+                };
+                plan.push(assignment(latest, leg.id, &source)?);
+                adopted.push(leg.id);
+            }
+        }
+    }
+    let plan = planned(state, records, plan, "Standing rule grant")?;
+    Ok(RuleAdoptionV1 {
+        plan,
+        adopted,
+        skipped,
+        proposals,
+    })
+}
+
+/// The assignment that sets `rule`'s value on `leg` from `source`: version
+/// 1 and `Preserve`.
+fn assignment(
+    rule: &RuleDefinitionV1,
+    leg: LegId,
+    source: &RuleSourceV1,
+) -> Result<AuthoritativeRecordV1, EngineError> {
+    Ok(AuthoritativeRecordV1::OrganizationAssignment(
+        OrganizationAssignmentV1 {
+            id: assignment_id(rule.field, leg, source)?,
+            schema_version: 1,
+            version: 1,
+            supersedes: None,
+            field: rule.field,
+            legs: vec![leg],
+            value: Some(adoptable(rule.field, rule.adopted_value)),
+            override_action: OverrideActionV1::Preserve,
+            source: OrganizationSourceV1::Rule(source.clone()),
+        },
+    ))
+}
+
+/// A rule assignment's ID derives from its field, leg and source.
 fn assignment_id(
     field: OrganizationFieldV1,
     leg: LegId,
@@ -163,6 +297,96 @@ fn assignment_id(
 ) -> Result<RecordId, EngineError> {
     let bytes = serde_json::to_vec(&(field, leg, source)).map_err(|_| invalid())?;
     Ok(derived_id(b"currents/rule-assignment/v1\0", &bytes))
+}
+
+/// `records` as a plan after the organization rules accept them against
+/// `next` and its assignments. It changes no accounting.
+fn planned(
+    state: &DomainState,
+    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    records: Vec<AuthoritativeRecordV1>,
+    reason: &str,
+) -> Result<DecisionPlan, EngineError> {
+    let mut next = next.clone();
+    for record in &records {
+        if let AuthoritativeRecordV1::OrganizationAssignment(a) = record {
+            next.insert(a.id, record.clone());
+        }
+    }
+    crate::organization::validate(state, &next, &records)?;
+    Ok(no_effect(records, reason))
+}
+
+fn no_effect(records: Vec<AuthoritativeRecordV1>, reason: &str) -> DecisionPlan {
+    DecisionPlan {
+        records,
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: reason.into(),
+        }),
+    }
+}
+
+/// The grants whose latest version is not revoked and names `version` of
+/// `rule`, in record ID order.
+fn active(
+    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    rule: RecordId,
+    version: u32,
+) -> Vec<&RuleGrantV1> {
+    let grants = records.values().filter_map(|record| match record {
+        AuthoritativeRecordV1::RuleGrant(g) => Some(g),
+        _ => None,
+    });
+    let superseded: BTreeSet<RecordId> = grants.clone().filter_map(|g| g.supersedes).collect();
+    grants
+        .filter(|g| {
+            !superseded.contains(&g.id)
+                && !g.revoked
+                && g.rule_id == rule
+                && g.rule_version == version
+        })
+        .collect()
+}
+
+/// Whether `grant` covers `field` on `leg`: the leg is on one of its
+/// accounts, the field is one of its operation kinds, and one observation
+/// the leg binds reports every condition exactly.
+fn covers(
+    grant: &RuleGrantV1,
+    leg: &FinancialLegV1,
+    observations: &[&ObservationVersionV1],
+    field: OrganizationFieldV1,
+) -> bool {
+    grant.accounts.contains(&leg.account_id)
+        && grant.operation_kinds.contains(&field)
+        && reports(observations, &grant.conditions)
+}
+
+/// Whether one of `observations` reports every one of `fields` exactly. No
+/// fields need no observation.
+fn reports(observations: &[&ObservationVersionV1], fields: &[ReportedFieldV1]) -> bool {
+    fields.is_empty()
+        || observations
+            .iter()
+            .any(|o| fields.iter().all(|f| o.reported_fields.contains(f)))
+}
+
+/// Whether `fields` names each field once, with a known value.
+fn exact(fields: &[ReportedFieldV1]) -> bool {
+    let mut names = BTreeSet::new();
+    fields
+        .iter()
+        .all(|f| names.insert(f.name.as_str()) && matches!(f.value, SourceValue::Known(_)))
+}
+
+/// Whether `items` is nonempty and holds no item twice.
+fn distinct<T: PartialEq>(items: &[T]) -> bool {
+    !items.is_empty()
+        && items
+            .iter()
+            .enumerate()
+            .all(|(at, item)| items.iter().position(|other| other == item) == Some(at))
 }
 
 /// The rules one rule version must meet against the records before it.
@@ -203,22 +427,82 @@ fn definition(
         }
         None => return Err(invalid()),
     }
-    let mut names = BTreeSet::new();
-    let predicate = rule
-        .predicate
-        .iter()
-        .all(|f| names.insert(f.name.as_str()) && matches!(f.value, SourceValue::Known(_)));
-    if !predicate || !first_version(records, rule.adopted_value, kind_of(rule.field)) {
+    if !exact(&rule.predicate) || !first_version(records, rule.adopted_value, kind_of(rule.field)) {
         return Err(invalid());
     }
     Ok(())
 }
 
-/// Replay accepts a rule version only with exactly the plan `propose` gives
-/// for it against the commit's other records, and a rule assignment only in
-/// that plan. Each of their IDs is fresh. `state` is the prefix before the
-/// commit, `next` the records after it and `records` the commit's new
-/// records.
+/// The rules one grant version must meet against `next`, the records after
+/// its commit. `prior` holds the records before it.
+///
+/// - Its ID is fresh and not nil.
+/// - A first version is version 1, is not revoked, and its grant ID is its
+///   own record ID. It names a recorded version of a rule by the rule's ID,
+///   at least one account and field, each once, and conditions that name
+///   each field once with a known value.
+/// - A revision is the next version of a grant version that no other record
+///   supersedes and that is not revoked. It revokes the grant and keeps every
+///   other field.
+fn granted(
+    prior: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    grant: &RuleGrantV1,
+) -> Result<(), EngineError> {
+    if grant.id.0.is_nil() || prior.contains_key(&grant.id) {
+        return Err(invalid());
+    }
+    let valid = match grant.supersedes {
+        None => {
+            let rules = RuleIndex::new(next);
+            grant.version == 1
+                && !grant.revoked
+                && grant.grant_id.0 == grant.id.0
+                && rules.family(grant.rule_id) == Some(grant.rule_id)
+                && rules
+                    .versions
+                    .contains_key(&(grant.rule_id, grant.rule_version))
+                && distinct(&grant.accounts)
+                && distinct(&grant.operation_kinds)
+                && exact(&grant.conditions)
+        }
+        Some(supersedes) => {
+            let Some(AuthoritativeRecordV1::RuleGrant(p)) = next.get(&supersedes) else {
+                return Err(invalid());
+            };
+            let successors = next
+                .values()
+                .filter(|record| {
+                    matches!(record, AuthoritativeRecordV1::RuleGrant(o) if o.supersedes == Some(supersedes))
+                })
+                .count();
+            let revocation = RuleGrantV1 {
+                id: grant.id,
+                version: p.version.checked_add(1).ok_or_else(invalid)?,
+                supersedes: Some(p.id),
+                revoked: true,
+                ..p.clone()
+            };
+            successors == 1 && !p.revoked && *grant == revocation
+        }
+    };
+    if !valid {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// Replay accepts the rule records of one commit only as an engine planned
+/// them. `state` is the prefix before the commit, `next` the records after
+/// it and `records` the commit's new records.
+///
+/// - Each grant version meets `granted`.
+/// - A rule version comes with exactly the plan `propose` gives for it
+///   against the commit's other records.
+/// - Rule assignments without a rule version are an adoption: the commit is
+///   exactly the plan `adopt` gives for their rule against `state`, so each
+///   names a grant active at the prior commit that covers its leg.
+/// - Each record's ID is fresh.
 pub(crate) fn validate(
     state: &DomainState,
     next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
@@ -229,6 +513,7 @@ pub(crate) fn validate(
     let mut ids = Vec::new();
     for record in records {
         let id = match record {
+            AuthoritativeRecordV1::RuleGrant(g) => g.id,
             AuthoritativeRecordV1::RuleDefinition(r) => r.id,
             AuthoritativeRecordV1::OrganizationAssignment(a)
                 if matches!(a.source, OrganizationSourceV1::Rule(_)) =>
@@ -237,27 +522,40 @@ pub(crate) fn validate(
             }
             _ => continue,
         };
-        if prior.contains_key(&id) {
+        if prior.contains_key(&id) || ids.contains(&id) {
             return Err(invalid());
         }
         ids.push(id);
-        ruled.push(record.clone());
+        match record {
+            AuthoritativeRecordV1::RuleGrant(g) => granted(prior, next, g)?,
+            _ => ruled.push(record.clone()),
+        }
     }
-    let rule = match ruled.first() {
-        None => return Ok(()),
-        Some(AuthoritativeRecordV1::RuleDefinition(rule)) => rule,
-        Some(_) => return Err(invalid()),
-    };
-    // The prefix with the commit's other records.
-    let mut base = state.clone();
-    base.records = next.clone();
-    for id in &ids {
-        base.records.remove(id);
+    match ruled.first() {
+        None => Ok(()),
+        Some(AuthoritativeRecordV1::RuleDefinition(rule)) => {
+            // The prefix with the commit's other records.
+            let mut base = state.clone();
+            base.records = next.clone();
+            for id in &ids {
+                base.records.remove(id);
+            }
+            if propose(&base, rule)?.plan.records != ruled {
+                return Err(invalid());
+            }
+            Ok(())
+        }
+        Some(AuthoritativeRecordV1::OrganizationAssignment(OrganizationAssignmentV1 {
+            source:
+                OrganizationSourceV1::Rule(RuleSourceV1 {
+                    rule,
+                    grant: Some(_),
+                    ..
+                }),
+            ..
+        })) if adopt(state, *rule)?.plan.records == records => Ok(()),
+        Some(_) => Err(invalid()),
     }
-    if propose(&base, rule)?.plan.records != ruled {
-        return Err(invalid());
-    }
-    Ok(())
 }
 
 /// Indexes of rule versions and rule assignments in one set of records.
@@ -334,6 +632,11 @@ impl<'a> RuleIndex<'a> {
         self.families.get(&id).copied()
     }
 
+    /// The latest version of `rule`, a rule's ID.
+    pub(crate) fn latest(&self, rule: RecordId) -> Option<&'a RuleDefinitionV1> {
+        self.latest.get(&rule).copied()
+    }
+
     /// `rule`'s current assignment of `field` on `leg`.
     pub(crate) fn adopted(
         &self,
@@ -364,10 +667,7 @@ fn matched(
     {
         return false;
     }
-    rule.predicate.is_empty()
-        || observations
-            .iter()
-            .any(|o| rule.predicate.iter().all(|f| o.reported_fields.contains(f)))
+    reports(observations, &rule.predicate)
 }
 
 /// `leg`'s value for `field` in one rule tier, or `None` when no rule there

@@ -727,6 +727,12 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_rule_tiers_order",
         "cur_019_equal_priority_conflict_is_explicit",
         "cur_019_bulk_preview_lists_exact_identities",
+        "cur_019_owner_preserve_skips_rule_value",
+        "cur_019_3_internal_rule_adopts_with_attribution",
+        "cur_019_3_external_caller_cannot_claim_rule_authority",
+        "cur_019_3_conflicting_rule_returns_proposal",
+        "cur_019_3_revoked_or_changed_version_grant_cannot_adopt",
+        "cur_019_3_replay_rejects_forged_rule_authority",
     ],
 )];
 /// Every CUR-024 test by package and target. Later CUR-024 leaves add theirs.
@@ -741,6 +747,8 @@ const CUR_024_SUITES: &Suites = &[(
         "cur_024_manual_selection_order",
         "cur_024_4_manual_liability_sign",
         "cur_024_manual_threshold_policy",
+        "cur_024_loan_balance_kinds_kept_apart",
+        "cur_024_loan_payoff_not_reconciled",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
@@ -858,7 +866,7 @@ fn ticket_cur_024() -> Result<Value> {
         "ticket":"CUR-024",
         "suites":ticket_suites("CUR024", CUR_024_SUITES)?,
         "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission, and position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; no owned-share counting, posting, loan or command route"
+        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; and lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; no owned-share counting, posting, loan payment or command route"
     }))
 }
 fn ticket(name: &str) -> Result<Value> {
