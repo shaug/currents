@@ -82,7 +82,10 @@ fn propose(
         let AuthoritativeRecordV1::FinancialLeg(leg) = record else {
             continue;
         };
-        if !resolver.matches(leg.id, rule)? {
+        // A leg the rule adopted a value on stays in the preview even when a
+        // source revision means it no longer matches.
+        let adopted = resolver.rules.adopted(source.rule, leg.id, rule.field);
+        if adopted.is_none() && !resolver.matches(leg.id, rule)? {
             continue;
         }
         let held = resolver.resolve(leg.id, rule.field)?;
@@ -99,7 +102,6 @@ fn propose(
             }
             ResolvedFieldV1::Unknown => return Err(invalid()),
         };
-        let adopted = resolver.rules.adopted(source.rule, leg.id, rule.field);
         let listed = HeldLegV1 { leg: leg.id, held };
         if holder < tier {
             skipped.push(listed);
@@ -220,7 +222,7 @@ pub(crate) fn validate(
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
     let mut ruled = Vec::new();
-    let mut base = next.clone();
+    let mut ids = Vec::new();
     for record in records {
         let id = match record {
             AuthoritativeRecordV1::RuleDefinition(r) => r.id,
@@ -234,18 +236,22 @@ pub(crate) fn validate(
         if prior.contains_key(&id) {
             return Err(invalid());
         }
-        base.remove(&id);
+        ids.push(id);
         ruled.push(record.clone());
     }
-    match ruled.first() {
-        None => Ok(()),
-        Some(AuthoritativeRecordV1::RuleDefinition(rule))
-            if propose(&base, rule)?.plan.records == ruled =>
-        {
-            Ok(())
-        }
-        Some(_) => Err(invalid()),
+    let rule = match ruled.first() {
+        None => return Ok(()),
+        Some(AuthoritativeRecordV1::RuleDefinition(rule)) => rule,
+        Some(_) => return Err(invalid()),
+    };
+    let mut base = next.clone();
+    for id in &ids {
+        base.remove(id);
     }
+    if propose(&base, rule)?.plan.records != ruled {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 /// Indexes of rule versions and rule assignments in one set of records.

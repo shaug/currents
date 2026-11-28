@@ -1371,7 +1371,9 @@ each winner's assignment and the version that adopted it, or its matching
 version.
 
 `RuleEvaluator::propose` previews one rule version as the owner's bulk
-change. Each matching leg, in leg ID order, is `skipped` when the owner, the
+change. It visits each leg the version matches and each leg the rule adopted
+a value on, even one a source revision no longer matches. Each such leg, in
+leg ID order, is `skipped` when the owner, the
 account tier over a dataset rule, a higher-priority rule or the rule's own
 equal adopted value holds the field; it is a conflict when a rule of equal
 priority sets another value or the value an earlier version adopted differs;

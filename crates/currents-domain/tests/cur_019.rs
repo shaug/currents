@@ -1046,6 +1046,8 @@ const L3: u32 = 8250;
 const L4: u32 = 8300;
 const O3: u32 = 8070;
 const O4: u32 = 8080;
+/// O3's source revision, which reports another description.
+const O3_REVISED: u32 = 8090;
 /// Categories Restaurants and Dining.
 const RESTAURANTS: u32 = 616;
 const DINING: u32 = 617;
@@ -1182,6 +1184,17 @@ fn cur_019_1_category_exception_survives_rule_version() {
         RESTAURANTS,
         &[adopted.id, id(R)],
     );
+    assert_eq!(resolved(&organized.state, L3, field), restaurants);
+
+    // A processor change to O3's description keeps L3's adopted value,
+    // though L3 no longer matches R.
+    let mut revised = revision(&organized.state, O3, O3_REVISED, "Restaurants");
+    if let Some(AuthoritativeRecordV1::ObservationVersion(o)) = revised.first_mut() {
+        o.reported_fields.retain(|f| f.name != "description");
+        o.reported_fields
+            .push(reported("description", "SQ *BLUE BOTTLE 0412"));
+    }
+    organized.commit_records(revised);
     assert_eq!(resolved(&organized.state, L3, field), restaurants);
 
     // Version 2 lists L3's adopted value as a conflict and leaves it.
