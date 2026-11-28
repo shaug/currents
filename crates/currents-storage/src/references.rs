@@ -58,6 +58,7 @@ const RECORDS: &[&str] = &[
     "OrganizationAssignment",
     "OrganizationProposal",
     "RuleDefinition",
+    "RuleGrant",
     "Rule",
     "Review",
     "Commitment",
@@ -861,17 +862,16 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.allocations(&v["allocations"]);
         }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            // Rule grants name record kinds a later CUR-019 leaf defines.
             match &a.source {
                 _ if a.schema_version != 1 => return Err(EngineError::version()),
                 OrganizationSourceV1::Owner => {}
                 OrganizationSourceV1::Proposal(_) => {
                     m.reference(&["OrganizationProposal"], &v["source"]["value"], None);
                 }
-                OrganizationSourceV1::Rule(RuleSourceV1 { grant: None, .. }) => {
+                OrganizationSourceV1::Rule(_) => {
                     m.reference(&["RuleDefinition"], &v["source"]["value"]["rule"], None);
+                    m.reference(&["RuleGrant"], &v["source"]["value"]["grant"], None);
                 }
-                OrganizationSourceV1::Rule(_) => return Err(EngineError::version()),
             }
             match (a.version, a.supersedes) {
                 (1, None) => {}
@@ -902,6 +902,18 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.reference(&["Account"], &v["scope"]["value"], None);
             m.reference(&["Organization"], &v["adopted_value"], None);
+        }
+        AuthoritativeRecordV1::RuleGrant(g) => {
+            match (g.version, g.supersedes) {
+                (1, None) => {}
+                (version, Some(prior)) if version > 1 && prior != g.id => {
+                    m.reference(&["RuleGrant"], &v["supersedes"], None);
+                    m.define("RuleGrantSuccessor", &v["supersedes"], 0, false);
+                }
+                _ => return Err(EngineError::invalid()),
+            }
+            m.reference(&["RuleDefinition"], &v["rule_id"], None);
+            m.many(&["Account"], &v["accounts"]);
         }
         AuthoritativeRecordV1::OrganizationProposal(p) => {
             if p.schema_version != 1 {

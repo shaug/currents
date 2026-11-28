@@ -1345,6 +1345,8 @@ fn cur_017_3_cosmetic_tag_keeps_claim() {
     let preview = OrganizationEngine::set(
         &world.state,
         &OrganizationChangeV1 {
+            authority: AuthorityKind::Owner,
+            grant: None,
             records: vec![tag],
             values: vec![LegValueRequestV1 {
                 field: OrganizationFieldV1::Tag,

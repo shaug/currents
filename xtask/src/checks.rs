@@ -733,6 +733,12 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_rule_tiers_order",
         "cur_019_equal_priority_conflict_is_explicit",
         "cur_019_bulk_preview_lists_exact_identities",
+        "cur_019_owner_preserve_skips_rule_value",
+        "cur_019_3_internal_rule_adopts_with_attribution",
+        "cur_019_3_external_caller_cannot_claim_rule_authority",
+        "cur_019_3_conflicting_rule_returns_proposal",
+        "cur_019_3_revoked_or_changed_version_grant_cannot_adopt",
+        "cur_019_3_replay_rejects_forged_rule_authority",
     ],
 )];
 /// Every CUR-024 test by package and target. Later CUR-024 leaves add theirs.
