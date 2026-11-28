@@ -691,6 +691,8 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_2_remap_refuses_dropping_or_duplicating",
         "cur_019_2_merge_asks_remap",
         "cur_019_edited_note_needs_one_successor",
+        "cur_019_2_family_remap_asks_remap",
+        "cur_019_2_family_remap_refuses_wrong_answers",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones

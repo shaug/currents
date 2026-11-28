@@ -153,7 +153,16 @@ owner assignment that holds a value, targets a redundant leg; the error's
 `affected_scope` names each such record and then its leg. The owner moves or
 releases that organization with an ordinary C10 change first, so the request
 shape is unchanged. Same-family transfer/payroll remaps replace the entire current revision with fresh
-identities; historical legs and evidence are never overwritten.
+identities; historical legs and evidence are never overwritten. A remap
+retires every leg of the prior revision, so it asks the C08 leg correction's
+organization question about them. `CompleteAssociationRequestV1.remapping`
+holds the owner's answers, as `Vec<OrganizationRemapV1>` with C08's rules,
+and only the remap's new legs may receive them. While a question has no
+answer the remap refuses with no plan, and the error's `affected_scope`
+names each record and then its leg, in record order. The plan holds the
+answers' records after the revision, and replay derives them again from the
+commit's own records. An initial revision and a duplicate merge take no
+answers.
 
 Explicit Clearing and TaxPrepayment internal roles are declared Asset accounts
 with known creation boundaries, not inferred external openings. Payroll withholding
@@ -1390,11 +1399,12 @@ categories under one parent, appears once. `legs` is in leg ID order and
 
 A leg correction asks about each current owner assignment that holds a value
 on a leg it retires, and the owner moves the value to the replacement legs
-through `CorrectionRequestV1.remapping` (C08). A segment replacement asks the
+through `CorrectionRequestV1.remapping` (C08). A transfer or payroll family
+remap asks the same question, and the owner answers through
+`CompleteAssociationRequestV1.remapping` (C07). A segment replacement asks the
 same question and has no remap. A duplicate merge refuses while such a value
 or a current note targets a redundant leg (C07). Only current versions ask:
-an edited note asks once, about its latest version. Transfer and payroll
-family remaps, rules, grants, splits by rule, history reports and the command
+an edited note asks once, about its latest version. Rules, grants, splits by rule, history reports and the command
 route belong to later work. `OrganizationRecordV1.allocations` and standalone
 `Allocation` records stay refused.
 

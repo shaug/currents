@@ -231,7 +231,9 @@ dto!(CapturedFacetAllocationV1 {
     allocated: Amount,
     mode: FacetAllocationModeV1
 });
-dto!(CompleteAssociationRequestV1 { revision:AssociationRevisionV1, events:Vec<FinancialEventV1>, legs:Vec<FinancialLegV1>, recognitions:Vec<RecognitionV1> });
+// `remapping` holds the owner's answer for each current organization record
+// and assignment on a leg a transfer or payroll family remap retires.
+dto!(CompleteAssociationRequestV1 { revision:AssociationRevisionV1, events:Vec<FinancialEventV1>, legs:Vec<FinancialLegV1>, recognitions:Vec<RecognitionV1>, remapping:Vec<OrganizationRemapV1> });
 
 // Explicit descriptive input, not a provider revision or accounting instruction.
 dto!(RelationshipAmountCorrectionV1 {

@@ -37077,6 +37077,355 @@
                       "maxItems": 16384,
                       "type": "array"
                     },
+                    "remapping": {
+                      "items": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "const": "Record"
+                              },
+                              "value": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "allocations": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "amount": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "facet": {
+                                          "format": "uuid",
+                                          "type": "string"
+                                        },
+                                        "observation": {
+                                          "format": "uuid",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "observation",
+                                        "facet",
+                                        "amount"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "enum": [
+                                      "Party",
+                                      "Alias",
+                                      "Category",
+                                      "Tag",
+                                      "Note",
+                                      "ReportingAllocation"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "parent": {
+                                    "anyOf": [
+                                      {
+                                        "format": "uuid",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "supersedes": {
+                                    "anyOf": [
+                                      {
+                                        "format": "uuid",
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "targets": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "text": {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  },
+                                  "version": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "version",
+                                  "kind",
+                                  "targets",
+                                  "parent",
+                                  "text",
+                                  "allocations",
+                                  "supersedes"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "value"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "const": "Assignment"
+                              },
+                              "value": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "supersedes": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "values": {
+                                    "items": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "leg": {
+                                          "format": "uuid",
+                                          "type": "string"
+                                        },
+                                        "value": {
+                                          "oneOf": [
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "kind": {
+                                                  "const": "Definition"
+                                                },
+                                                "value": {
+                                                  "format": "uuid",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "kind": {
+                                                  "const": "Tags"
+                                                },
+                                                "value": {
+                                                  "items": {
+                                                    "format": "uuid",
+                                                    "type": "string"
+                                                  },
+                                                  "maxItems": 16384,
+                                                  "type": "array"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "kind": {
+                                                  "const": "Split"
+                                                },
+                                                "value": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "portions": {
+                                                      "items": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "amount": {
+                                                            "additionalProperties": false,
+                                                            "properties": {
+                                                              "coefficient": {
+                                                                "maxLength": 40,
+                                                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                                "type": "string"
+                                                              },
+                                                              "scale": {
+                                                                "maximum": 18,
+                                                                "minimum": 0,
+                                                                "type": "integer"
+                                                              },
+                                                              "unit_id": {
+                                                                "format": "uuid",
+                                                                "type": "string"
+                                                              }
+                                                            },
+                                                            "required": [
+                                                              "coefficient",
+                                                              "scale",
+                                                              "unit_id"
+                                                            ],
+                                                            "type": "object"
+                                                          },
+                                                          "category": {
+                                                            "format": "uuid",
+                                                            "type": "string"
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "category",
+                                                          "amount"
+                                                        ],
+                                                        "type": "object"
+                                                      },
+                                                      "maxItems": 16384,
+                                                      "type": "array"
+                                                    },
+                                                    "ratios": {
+                                                      "items": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "category": {
+                                                            "format": "uuid",
+                                                            "type": "string"
+                                                          },
+                                                          "weight": {
+                                                            "maximum": 4294967295,
+                                                            "minimum": 0,
+                                                            "type": "integer"
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "category",
+                                                          "weight"
+                                                        ],
+                                                        "type": "object"
+                                                      },
+                                                      "maxItems": 16384,
+                                                      "type": "array"
+                                                    },
+                                                    "remainder": {
+                                                      "additionalProperties": false,
+                                                      "properties": {
+                                                        "coefficient": {
+                                                          "maxLength": 40,
+                                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                          "type": "string"
+                                                        },
+                                                        "scale": {
+                                                          "maximum": 18,
+                                                          "minimum": 0,
+                                                          "type": "integer"
+                                                        },
+                                                        "unit_id": {
+                                                          "format": "uuid",
+                                                          "type": "string"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "coefficient",
+                                                        "scale",
+                                                        "unit_id"
+                                                      ],
+                                                      "type": "object"
+                                                    },
+                                                    "rule": {
+                                                      "enum": [
+                                                        "ExactAmounts",
+                                                        "LargestRemainder"
+                                                      ],
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "portions",
+                                                    "ratios",
+                                                    "remainder",
+                                                    "rule"
+                                                  ],
+                                                  "type": "object"
+                                                }
+                                              },
+                                              "required": [
+                                                "kind",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            }
+                                          ]
+                                        }
+                                      },
+                                      "required": [
+                                        "leg",
+                                        "value"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  }
+                                },
+                                "required": [
+                                  "supersedes",
+                                  "values"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "value"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
                     "revision": {
                       "additionalProperties": false,
                       "properties": {
@@ -37468,7 +37817,8 @@
                     "revision",
                     "events",
                     "legs",
-                    "recognitions"
+                    "recognitions",
+                    "remapping"
                   ],
                   "type": "object"
                 }
@@ -38802,6 +39152,355 @@
           "maxItems": 16384,
           "type": "array"
         },
+        "remapping": {
+          "items": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "Record"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "allocations": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "amount": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "coefficient": {
+                                  "maxLength": 40,
+                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                  "type": "string"
+                                },
+                                "scale": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "coefficient",
+                                "scale",
+                                "unit_id"
+                              ],
+                              "type": "object"
+                            },
+                            "facet": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "observation": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "observation",
+                            "facet",
+                            "amount"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "kind": {
+                        "enum": [
+                          "Party",
+                          "Alias",
+                          "Category",
+                          "Tag",
+                          "Note",
+                          "ReportingAllocation"
+                        ],
+                        "type": "string"
+                      },
+                      "parent": {
+                        "anyOf": [
+                          {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "supersedes": {
+                        "anyOf": [
+                          {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "targets": {
+                        "items": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "text": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "version",
+                      "kind",
+                      "targets",
+                      "parent",
+                      "text",
+                      "allocations",
+                      "supersedes"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "Assignment"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "supersedes": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "values": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "leg": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "value": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Definition"
+                                    },
+                                    "value": {
+                                      "format": "uuid",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Tags"
+                                    },
+                                    "value": {
+                                      "items": {
+                                        "format": "uuid",
+                                        "type": "string"
+                                      },
+                                      "maxItems": 16384,
+                                      "type": "array"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Split"
+                                    },
+                                    "value": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "portions": {
+                                          "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "amount": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "coefficient": {
+                                                    "maxLength": 40,
+                                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                    "type": "string"
+                                                  },
+                                                  "scale": {
+                                                    "maximum": 18,
+                                                    "minimum": 0,
+                                                    "type": "integer"
+                                                  },
+                                                  "unit_id": {
+                                                    "format": "uuid",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "coefficient",
+                                                  "scale",
+                                                  "unit_id"
+                                                ],
+                                                "type": "object"
+                                              },
+                                              "category": {
+                                                "format": "uuid",
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "category",
+                                              "amount"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 16384,
+                                          "type": "array"
+                                        },
+                                        "ratios": {
+                                          "items": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "category": {
+                                                "format": "uuid",
+                                                "type": "string"
+                                              },
+                                              "weight": {
+                                                "maximum": 4294967295,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              }
+                                            },
+                                            "required": [
+                                              "category",
+                                              "weight"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 16384,
+                                          "type": "array"
+                                        },
+                                        "remainder": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "rule": {
+                                          "enum": [
+                                            "ExactAmounts",
+                                            "LargestRemainder"
+                                          ],
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "portions",
+                                        "ratios",
+                                        "remainder",
+                                        "rule"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "value"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            }
+                          },
+                          "required": [
+                            "leg",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      }
+                    },
+                    "required": [
+                      "supersedes",
+                      "values"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "maxItems": 16384,
+          "type": "array"
+        },
         "revision": {
           "additionalProperties": false,
           "properties": {
@@ -39193,7 +39892,8 @@
         "revision",
         "events",
         "legs",
-        "recognitions"
+        "recognitions",
+        "remapping"
       ],
       "type": "object"
     },
@@ -102310,6 +103010,355 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
+                            "remapping": {
+                              "items": {
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "Record"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "allocations": {
+                                            "items": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "amount": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "coefficient": {
+                                                      "maxLength": 40,
+                                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                      "type": "string"
+                                                    },
+                                                    "scale": {
+                                                      "maximum": 18,
+                                                      "minimum": 0,
+                                                      "type": "integer"
+                                                    },
+                                                    "unit_id": {
+                                                      "format": "uuid",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "coefficient",
+                                                    "scale",
+                                                    "unit_id"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                "facet": {
+                                                  "format": "uuid",
+                                                  "type": "string"
+                                                },
+                                                "observation": {
+                                                  "format": "uuid",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "observation",
+                                                "facet",
+                                                "amount"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 16384,
+                                            "type": "array"
+                                          },
+                                          "id": {
+                                            "format": "uuid",
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "enum": [
+                                              "Party",
+                                              "Alias",
+                                              "Category",
+                                              "Tag",
+                                              "Note",
+                                              "ReportingAllocation"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "parent": {
+                                            "anyOf": [
+                                              {
+                                                "format": "uuid",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "supersedes": {
+                                            "anyOf": [
+                                              {
+                                                "format": "uuid",
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "targets": {
+                                            "items": {
+                                              "format": "uuid",
+                                              "type": "string"
+                                            },
+                                            "maxItems": 16384,
+                                            "type": "array"
+                                          },
+                                          "text": {
+                                            "maxLength": 1048576,
+                                            "type": "string"
+                                          },
+                                          "version": {
+                                            "maximum": 4294967295,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "version",
+                                          "kind",
+                                          "targets",
+                                          "parent",
+                                          "text",
+                                          "allocations",
+                                          "supersedes"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "Assignment"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "supersedes": {
+                                            "format": "uuid",
+                                            "type": "string"
+                                          },
+                                          "values": {
+                                            "items": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "leg": {
+                                                  "format": "uuid",
+                                                  "type": "string"
+                                                },
+                                                "value": {
+                                                  "oneOf": [
+                                                    {
+                                                      "additionalProperties": false,
+                                                      "properties": {
+                                                        "kind": {
+                                                          "const": "Definition"
+                                                        },
+                                                        "value": {
+                                                          "format": "uuid",
+                                                          "type": "string"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "kind",
+                                                        "value"
+                                                      ],
+                                                      "type": "object"
+                                                    },
+                                                    {
+                                                      "additionalProperties": false,
+                                                      "properties": {
+                                                        "kind": {
+                                                          "const": "Tags"
+                                                        },
+                                                        "value": {
+                                                          "items": {
+                                                            "format": "uuid",
+                                                            "type": "string"
+                                                          },
+                                                          "maxItems": 16384,
+                                                          "type": "array"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "kind",
+                                                        "value"
+                                                      ],
+                                                      "type": "object"
+                                                    },
+                                                    {
+                                                      "additionalProperties": false,
+                                                      "properties": {
+                                                        "kind": {
+                                                          "const": "Split"
+                                                        },
+                                                        "value": {
+                                                          "additionalProperties": false,
+                                                          "properties": {
+                                                            "portions": {
+                                                              "items": {
+                                                                "additionalProperties": false,
+                                                                "properties": {
+                                                                  "amount": {
+                                                                    "additionalProperties": false,
+                                                                    "properties": {
+                                                                      "coefficient": {
+                                                                        "maxLength": 40,
+                                                                        "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                                        "type": "string"
+                                                                      },
+                                                                      "scale": {
+                                                                        "maximum": 18,
+                                                                        "minimum": 0,
+                                                                        "type": "integer"
+                                                                      },
+                                                                      "unit_id": {
+                                                                        "format": "uuid",
+                                                                        "type": "string"
+                                                                      }
+                                                                    },
+                                                                    "required": [
+                                                                      "coefficient",
+                                                                      "scale",
+                                                                      "unit_id"
+                                                                    ],
+                                                                    "type": "object"
+                                                                  },
+                                                                  "category": {
+                                                                    "format": "uuid",
+                                                                    "type": "string"
+                                                                  }
+                                                                },
+                                                                "required": [
+                                                                  "category",
+                                                                  "amount"
+                                                                ],
+                                                                "type": "object"
+                                                              },
+                                                              "maxItems": 16384,
+                                                              "type": "array"
+                                                            },
+                                                            "ratios": {
+                                                              "items": {
+                                                                "additionalProperties": false,
+                                                                "properties": {
+                                                                  "category": {
+                                                                    "format": "uuid",
+                                                                    "type": "string"
+                                                                  },
+                                                                  "weight": {
+                                                                    "maximum": 4294967295,
+                                                                    "minimum": 0,
+                                                                    "type": "integer"
+                                                                  }
+                                                                },
+                                                                "required": [
+                                                                  "category",
+                                                                  "weight"
+                                                                ],
+                                                                "type": "object"
+                                                              },
+                                                              "maxItems": 16384,
+                                                              "type": "array"
+                                                            },
+                                                            "remainder": {
+                                                              "additionalProperties": false,
+                                                              "properties": {
+                                                                "coefficient": {
+                                                                  "maxLength": 40,
+                                                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                                  "type": "string"
+                                                                },
+                                                                "scale": {
+                                                                  "maximum": 18,
+                                                                  "minimum": 0,
+                                                                  "type": "integer"
+                                                                },
+                                                                "unit_id": {
+                                                                  "format": "uuid",
+                                                                  "type": "string"
+                                                                }
+                                                              },
+                                                              "required": [
+                                                                "coefficient",
+                                                                "scale",
+                                                                "unit_id"
+                                                              ],
+                                                              "type": "object"
+                                                            },
+                                                            "rule": {
+                                                              "enum": [
+                                                                "ExactAmounts",
+                                                                "LargestRemainder"
+                                                              ],
+                                                              "type": "string"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "portions",
+                                                            "ratios",
+                                                            "remainder",
+                                                            "rule"
+                                                          ],
+                                                          "type": "object"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "kind",
+                                                        "value"
+                                                      ],
+                                                      "type": "object"
+                                                    }
+                                                  ]
+                                                }
+                                              },
+                                              "required": [
+                                                "leg",
+                                                "value"
+                                              ],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 16384,
+                                            "type": "array"
+                                          }
+                                        },
+                                        "required": [
+                                          "supersedes",
+                                          "values"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
+                                  }
+                                ]
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
                             "revision": {
                               "additionalProperties": false,
                               "properties": {
@@ -102701,7 +103750,8 @@
                             "revision",
                             "events",
                             "legs",
-                            "recognitions"
+                            "recognitions",
+                            "remapping"
                           ],
                           "type": "object"
                         }
@@ -118314,6 +119364,355 @@
                                   "maxItems": 16384,
                                   "type": "array"
                                 },
+                                "remapping": {
+                                  "items": {
+                                    "oneOf": [
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Record"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "allocations": {
+                                                "items": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "amount": {
+                                                      "additionalProperties": false,
+                                                      "properties": {
+                                                        "coefficient": {
+                                                          "maxLength": 40,
+                                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                          "type": "string"
+                                                        },
+                                                        "scale": {
+                                                          "maximum": 18,
+                                                          "minimum": 0,
+                                                          "type": "integer"
+                                                        },
+                                                        "unit_id": {
+                                                          "format": "uuid",
+                                                          "type": "string"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "coefficient",
+                                                        "scale",
+                                                        "unit_id"
+                                                      ],
+                                                      "type": "object"
+                                                    },
+                                                    "facet": {
+                                                      "format": "uuid",
+                                                      "type": "string"
+                                                    },
+                                                    "observation": {
+                                                      "format": "uuid",
+                                                      "type": "string"
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "observation",
+                                                    "facet",
+                                                    "amount"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                "maxItems": 16384,
+                                                "type": "array"
+                                              },
+                                              "id": {
+                                                "format": "uuid",
+                                                "type": "string"
+                                              },
+                                              "kind": {
+                                                "enum": [
+                                                  "Party",
+                                                  "Alias",
+                                                  "Category",
+                                                  "Tag",
+                                                  "Note",
+                                                  "ReportingAllocation"
+                                                ],
+                                                "type": "string"
+                                              },
+                                              "parent": {
+                                                "anyOf": [
+                                                  {
+                                                    "format": "uuid",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "supersedes": {
+                                                "anyOf": [
+                                                  {
+                                                    "format": "uuid",
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "targets": {
+                                                "items": {
+                                                  "format": "uuid",
+                                                  "type": "string"
+                                                },
+                                                "maxItems": 16384,
+                                                "type": "array"
+                                              },
+                                              "text": {
+                                                "maxLength": 1048576,
+                                                "type": "string"
+                                              },
+                                              "version": {
+                                                "maximum": 4294967295,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              }
+                                            },
+                                            "required": [
+                                              "id",
+                                              "version",
+                                              "kind",
+                                              "targets",
+                                              "parent",
+                                              "text",
+                                              "allocations",
+                                              "supersedes"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "kind": {
+                                            "const": "Assignment"
+                                          },
+                                          "value": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "supersedes": {
+                                                "format": "uuid",
+                                                "type": "string"
+                                              },
+                                              "values": {
+                                                "items": {
+                                                  "additionalProperties": false,
+                                                  "properties": {
+                                                    "leg": {
+                                                      "format": "uuid",
+                                                      "type": "string"
+                                                    },
+                                                    "value": {
+                                                      "oneOf": [
+                                                        {
+                                                          "additionalProperties": false,
+                                                          "properties": {
+                                                            "kind": {
+                                                              "const": "Definition"
+                                                            },
+                                                            "value": {
+                                                              "format": "uuid",
+                                                              "type": "string"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "kind",
+                                                            "value"
+                                                          ],
+                                                          "type": "object"
+                                                        },
+                                                        {
+                                                          "additionalProperties": false,
+                                                          "properties": {
+                                                            "kind": {
+                                                              "const": "Tags"
+                                                            },
+                                                            "value": {
+                                                              "items": {
+                                                                "format": "uuid",
+                                                                "type": "string"
+                                                              },
+                                                              "maxItems": 16384,
+                                                              "type": "array"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "kind",
+                                                            "value"
+                                                          ],
+                                                          "type": "object"
+                                                        },
+                                                        {
+                                                          "additionalProperties": false,
+                                                          "properties": {
+                                                            "kind": {
+                                                              "const": "Split"
+                                                            },
+                                                            "value": {
+                                                              "additionalProperties": false,
+                                                              "properties": {
+                                                                "portions": {
+                                                                  "items": {
+                                                                    "additionalProperties": false,
+                                                                    "properties": {
+                                                                      "amount": {
+                                                                        "additionalProperties": false,
+                                                                        "properties": {
+                                                                          "coefficient": {
+                                                                            "maxLength": 40,
+                                                                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                                            "type": "string"
+                                                                          },
+                                                                          "scale": {
+                                                                            "maximum": 18,
+                                                                            "minimum": 0,
+                                                                            "type": "integer"
+                                                                          },
+                                                                          "unit_id": {
+                                                                            "format": "uuid",
+                                                                            "type": "string"
+                                                                          }
+                                                                        },
+                                                                        "required": [
+                                                                          "coefficient",
+                                                                          "scale",
+                                                                          "unit_id"
+                                                                        ],
+                                                                        "type": "object"
+                                                                      },
+                                                                      "category": {
+                                                                        "format": "uuid",
+                                                                        "type": "string"
+                                                                      }
+                                                                    },
+                                                                    "required": [
+                                                                      "category",
+                                                                      "amount"
+                                                                    ],
+                                                                    "type": "object"
+                                                                  },
+                                                                  "maxItems": 16384,
+                                                                  "type": "array"
+                                                                },
+                                                                "ratios": {
+                                                                  "items": {
+                                                                    "additionalProperties": false,
+                                                                    "properties": {
+                                                                      "category": {
+                                                                        "format": "uuid",
+                                                                        "type": "string"
+                                                                      },
+                                                                      "weight": {
+                                                                        "maximum": 4294967295,
+                                                                        "minimum": 0,
+                                                                        "type": "integer"
+                                                                      }
+                                                                    },
+                                                                    "required": [
+                                                                      "category",
+                                                                      "weight"
+                                                                    ],
+                                                                    "type": "object"
+                                                                  },
+                                                                  "maxItems": 16384,
+                                                                  "type": "array"
+                                                                },
+                                                                "remainder": {
+                                                                  "additionalProperties": false,
+                                                                  "properties": {
+                                                                    "coefficient": {
+                                                                      "maxLength": 40,
+                                                                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                                                      "type": "string"
+                                                                    },
+                                                                    "scale": {
+                                                                      "maximum": 18,
+                                                                      "minimum": 0,
+                                                                      "type": "integer"
+                                                                    },
+                                                                    "unit_id": {
+                                                                      "format": "uuid",
+                                                                      "type": "string"
+                                                                    }
+                                                                  },
+                                                                  "required": [
+                                                                    "coefficient",
+                                                                    "scale",
+                                                                    "unit_id"
+                                                                  ],
+                                                                  "type": "object"
+                                                                },
+                                                                "rule": {
+                                                                  "enum": [
+                                                                    "ExactAmounts",
+                                                                    "LargestRemainder"
+                                                                  ],
+                                                                  "type": "string"
+                                                                }
+                                                              },
+                                                              "required": [
+                                                                "portions",
+                                                                "ratios",
+                                                                "remainder",
+                                                                "rule"
+                                                              ],
+                                                              "type": "object"
+                                                            }
+                                                          },
+                                                          "required": [
+                                                            "kind",
+                                                            "value"
+                                                          ],
+                                                          "type": "object"
+                                                        }
+                                                      ]
+                                                    }
+                                                  },
+                                                  "required": [
+                                                    "leg",
+                                                    "value"
+                                                  ],
+                                                  "type": "object"
+                                                },
+                                                "maxItems": 16384,
+                                                "type": "array"
+                                              }
+                                            },
+                                            "required": [
+                                              "supersedes",
+                                              "values"
+                                            ],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "kind",
+                                          "value"
+                                        ],
+                                        "type": "object"
+                                      }
+                                    ]
+                                  },
+                                  "maxItems": 16384,
+                                  "type": "array"
+                                },
                                 "revision": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -118705,7 +120104,8 @@
                                 "revision",
                                 "events",
                                 "legs",
-                                "recognitions"
+                                "recognitions",
+                                "remapping"
                               ],
                               "type": "object"
                             }
