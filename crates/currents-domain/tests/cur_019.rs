@@ -3,8 +3,8 @@
 use currents_domain::{
     ReplayEngine,
     organization::{
-        LegValueRequestV1, OrganizationChangeV1, OrganizationEngine, OrganizationTierV1,
-        ResolvedFieldV1,
+        LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationEngine,
+        OrganizationTierV1, ResolvedFieldV1, SelectionV1,
     },
     proposals::{ProducerOutputV1, ProducerResultV1, ProposalInputV1, ProposalProducer},
     recognition::RecognitionEngine,
@@ -28,6 +28,10 @@ const L1: u32 = 8050;
 const L2: u32 = 8100;
 const O1: u32 = 8000;
 const O2: u32 = 8010;
+/// Purchase L6 (100.00 USD on 2026-11-12) on account K, backed by
+/// observation O6.
+const L6: u32 = 8200;
+const O6: u32 = 8040;
 /// O1's source revision, which reports another category.
 const O1_REVISED: u32 = 8020;
 /// Aliases A1 and A2 for party P. Party Q and its aliases: A3 has A1's exact
@@ -37,12 +41,15 @@ const A2: u32 = 641;
 const Q: u32 = 650;
 const A3: u32 = 651;
 const A4: u32 = 652;
-/// Party P, categories Food, Coffee (under Food) and Groceries (under Food),
-/// tags Travel and Flights (under Travel), and note N.
+/// Party P, categories Food, Coffee (under Food), Groceries (under Food),
+/// Household and Pharmacy, tags Travel and Flights (under Travel), and note
+/// N. Groceries, Household and Pharmacy sort in that order.
 const P: u32 = 600;
 const FOOD: u32 = 610;
 const COFFEE: u32 = 611;
 const GROCERIES: u32 = 612;
+const HOUSEHOLD: u32 = 613;
+const PHARMACY: u32 = 614;
 const TRAVEL: u32 = 620;
 const FLIGHTS: u32 = 621;
 const N: u32 = 630;
@@ -106,13 +113,84 @@ fn purchase(state: &mut DomainState, n: u32, evidence_id: u32, fields: &serde_js
     apply(state, &plan);
 }
 
-/// Account K holding purchases L1 and L2, before any organization.
+/// Account K holding purchases L1, L2 and L6, before any organization.
 fn world() -> DomainState {
     let mut state = monetary_state();
     let journey = journey();
     purchase(&mut state, L1, O1, &journey["purchases"][0]);
     purchase(&mut state, L2, O2, &journey["purchases"][1]);
+    purchase(&mut state, L6, O6, &journey["purchases"][2]);
     state
+}
+
+/// `cents` hundredths of the fixture's USD, normalized as records store it.
+fn usd(cents: i128) -> Amount {
+    Amount::new(cents, 2, UnitId(id(1).0))
+        .unwrap()
+        .normalized()
+        .unwrap()
+}
+
+/// A fixture amount in USD hundredths, such as `/split/portions/0/cents`.
+fn cents(pointer: &str) -> i128 {
+    i128::from(journey().pointer(pointer).unwrap().as_i64().unwrap())
+}
+
+fn portion(category: u32, cents: i128) -> CategoryPortionV1 {
+    CategoryPortionV1 {
+        category: id(category),
+        amount: usd(cents),
+    }
+}
+
+/// The owner splits `purchase`'s leg into exact `portions`.
+fn split(purchase: u32, portions: &[CategoryPortionV1]) -> OrganizationChangeV1 {
+    OrganizationChangeV1 {
+        records: vec![],
+        values: vec![LegValueRequestV1 {
+            field: OrganizationFieldV1::Category,
+            legs: vec![leg(purchase)],
+            value: Some(LegValueV1::Amounts(portions.to_vec())),
+            action: OverrideActionV1::Replace,
+            adopts: None,
+        }],
+    }
+}
+
+/// The owner splits `purchase`'s leg equally among `categories`.
+fn thirds(purchase: u32, categories: &[u32]) -> OrganizationChangeV1 {
+    let ratios = categories
+        .iter()
+        .map(|n| CategoryRatioV1 {
+            category: id(*n),
+            weight: 1,
+        })
+        .collect();
+    OrganizationChangeV1 {
+        records: vec![],
+        values: vec![LegValueRequestV1 {
+            field: OrganizationFieldV1::Category,
+            legs: vec![leg(purchase)],
+            value: Some(LegValueV1::Ratios(ratios)),
+            action: OverrideActionV1::Replace,
+            adopts: None,
+        }],
+    }
+}
+
+/// The owner tags `purchase`'s leg with `tags`.
+fn tag(purchase: u32, tags: &[u32]) -> LegValueRequestV1 {
+    LegValueRequestV1 {
+        field: OrganizationFieldV1::Tag,
+        legs: vec![leg(purchase)],
+        value: Some(LegValueV1::Tags(tags.iter().map(|n| id(*n)).collect())),
+        action: OverrideActionV1::Replace,
+        adopts: None,
+    }
+}
+
+fn select(state: &DomainState, definition: u32) -> SelectionV1 {
+    OrganizationEngine::select(state, id(definition)).unwrap()
 }
 
 fn define(n: u32, kind: OrganizationKind, parent: Option<u32>, text: &str) -> OrganizationRecordV1 {
@@ -158,9 +236,20 @@ fn value(
     LegValueRequestV1 {
         field,
         legs: legs.iter().map(|n| leg(*n)).collect(),
-        value: value.map(id),
+        value: value.map(|n| match field {
+            OrganizationFieldV1::Tag => LegValueV1::Tags(vec![id(n)]),
+            _ => LegValueV1::Definition(id(n)),
+        }),
         action,
         adopts: None,
+    }
+}
+
+/// What an assignment stores for one definition `n` on `field`.
+fn held_value(field: OrganizationFieldV1, n: u32) -> AssignedValueV1 {
+    match field {
+        OrganizationFieldV1::Tag => AssignedValueV1::Tags(vec![id(n)]),
+        _ => AssignedValueV1::Definition(id(n)),
     }
 }
 
@@ -219,19 +308,24 @@ impl Organized {
             history: vec![],
         }
     }
-    /// P, Food, Coffee, Travel, Flights and Groceries committed.
+    /// P, Food, Coffee, Travel, Flights, Groceries, Household and Pharmacy
+    /// committed.
     fn defined() -> Self {
         Self::defined_on(world())
     }
     fn defined_on(base: DomainState) -> Self {
         let mut organized = Self::on(base);
         let mut records = definitions();
-        records.push(define(
-            GROCERIES,
-            OrganizationKind::Category,
-            Some(FOOD),
-            "Groceries",
-        ));
+        records.extend([
+            define(
+                GROCERIES,
+                OrganizationKind::Category,
+                Some(FOOD),
+                "Groceries",
+            ),
+            define(HOUSEHOLD, OrganizationKind::Category, None, "Household"),
+            define(PHARMACY, OrganizationKind::Category, None, "Pharmacy"),
+        ]);
         organized.change(&OrganizationChangeV1 {
             records,
             values: vec![],
@@ -394,13 +488,22 @@ fn reported_value(text: &str, observation: u32) -> ResolvedFieldV1 {
 }
 
 /// The owner's current value for `field` on `purchase`'s leg, from the owner
-/// tier, with its assignment as the source.
+/// tier, with its assignment as the source: one definition, or a tag set.
 fn owned(state: &DomainState, purchase: u32, field: OrganizationFieldV1) -> ResolvedFieldV1 {
     let held = state.owner_value(leg(purchase), field).unwrap();
-    ResolvedFieldV1::Known {
-        tier: OrganizationTierV1::Owner,
-        value: OrganizationValueV1::Reference(held.value),
-        sources: vec![held.record],
+    let (tier, sources) = (OrganizationTierV1::Owner, vec![held.record]);
+    match held.value {
+        AssignedValueV1::Definition(value) => ResolvedFieldV1::Known {
+            tier,
+            value: OrganizationValueV1::Reference(value),
+            sources,
+        },
+        AssignedValueV1::Tags(tags) => ResolvedFieldV1::Tags {
+            tier,
+            tags,
+            sources,
+        },
+        split => panic!("not one definition or tag set: {split:?}"),
     }
 }
 
@@ -414,7 +517,12 @@ fn source_bytes(state: &DomainState) -> Vec<Vec<u8>> {
 
 /// The owner's current definition for `field` on `purchase`'s leg, if any.
 fn current(state: &DomainState, purchase: u32, field: OrganizationFieldV1) -> Option<RecordId> {
-    state.owner_value(leg(purchase), field).map(|v| v.value)
+    state
+        .owner_value(leg(purchase), field)
+        .map(|v| match v.value.definitions().as_slice() {
+            [one] => *one,
+            many => panic!("not one definition: {many:?}"),
+        })
 }
 
 /// The one assignment `plan` holds.
@@ -451,7 +559,7 @@ fn cur_019_owner_meaning_replays_identically() {
     for state in [&organized.state, &fresh] {
         for (field, expected) in fields {
             let held = state.owner_value(leg(L1), field).unwrap();
-            assert_eq!(held.value, id(expected));
+            assert_eq!(held.value, held_value(field, expected));
             assert_eq!(held.version, 1);
             assert_eq!(current(state, L2, field), None);
         }
@@ -489,7 +597,7 @@ fn cur_019_revisions_keep_prior_meaning() {
         Some(OwnerValueV1 {
             record: v1.id,
             version: 1,
-            value: id(COFFEE)
+            value: AssignedValueV1::Definition(id(COFFEE))
         })
     );
     assert_eq!(
@@ -499,7 +607,7 @@ fn cur_019_revisions_keep_prior_meaning() {
         Some(OwnerValueV1 {
             record: v2.id,
             version: 2,
-            value: id(GROCERIES)
+            value: AssignedValueV1::Definition(id(GROCERIES))
         })
     );
     // Version 1 keeps its bytes.
@@ -564,7 +672,7 @@ fn cur_019_revision_guards() {
             values: vec![LegValueRequestV1 {
                 field: OrganizationFieldV1::Category,
                 legs: vec![LegId(id(target).0)],
-                value: Some(id(GROCERIES)),
+                value: Some(LegValueV1::Definition(id(GROCERIES))),
                 action: OverrideActionV1::Replace,
                 adopts: None,
             }],
@@ -877,6 +985,7 @@ fn cur_019_s6_journey_rebuilds_identical_meaning() {
         &text("/revision/category"),
     ));
     organized.change(&category(&[L1], None, OverrideActionV1::Clear));
+    let (thirds_plan, _) = organized.change(&thirds(L6, &[GROCERIES, HOUSEHOLD, PHARMACY]));
 
     let fields = [
         OrganizationFieldV1::Party,
@@ -899,7 +1008,7 @@ fn cur_019_s6_journey_rebuilds_identical_meaning() {
     };
     for commits in 0..=organized.history.len() {
         let first = meaning(&organized.through(commits));
-        assert_eq!(first.len(), 6);
+        assert_eq!(first.len(), 9);
         assert_eq!(first, meaning(&organized.through(commits)));
     }
     let last = meaning(&organized.through(organized.history.len()));
@@ -907,15 +1016,269 @@ fn cur_019_s6_journey_rebuilds_identical_meaning() {
     let dining = text("/revision/category");
     let party = OrganizationFieldV1::Party;
     let category = OrganizationFieldV1::Category;
+    let split_l6 = ResolvedFieldV1::Split {
+        tier: OrganizationTierV1::Owner,
+        portions: vec![
+            portion(GROCERIES, cents("/thirds/portions_cents/0")),
+            portion(HOUSEHOLD, cents("/thirds/portions_cents/1")),
+            portion(PHARMACY, cents("/thirds/portions_cents/2")),
+        ],
+        sources: vec![assignment(&thirds_plan).id],
+    };
     for (purchase, field, expected) in [
         (L1, party, aliased_party(P, O1_REVISED, A1)),
         (L2, party, aliased_party(P, O2, A2)),
         (L1, category, reported_value(&dining, O1_REVISED)),
         (L2, category, ResolvedFieldV1::Unknown),
+        (L6, category, split_l6),
     ] {
         let found = (leg(purchase), field, expected);
         assert!(last.contains(&found), "{found:?} not in {last:?}");
     }
+}
+
+/// L1 moves -96.00 USD on account K. The split's 60.00 and 36.00 are its
+/// portions' sizes; each portion carries the leg's sign.
+fn l1_split() -> [CategoryPortionV1; 2] {
+    [
+        portion(GROCERIES, cents("/split/portions/0/cents")),
+        portion(HOUSEHOLD, cents("/split/portions/1/cents")),
+    ]
+}
+
+#[test]
+fn cur_019_2_split_sums_exactly() {
+    let mut organized = Organized::defined();
+    let [groceries, household] = l1_split();
+    assert_eq!(
+        (groceries.amount, household.amount),
+        (usd(-6000), usd(-3600))
+    );
+    let other_unit = CategoryPortionV1 {
+        amount: Amount::new(-3600, 2, UnitId(id(2).0)).unwrap(),
+        ..household.clone()
+    };
+    for portions in [
+        // 60.00 and 35.99 miss L1's amount by a cent.
+        vec![groceries.clone(), portion(HOUSEHOLD, -3599)],
+        vec![groceries.clone(), other_unit],
+        // These sum to L1's amount, but Household's sign differs from it.
+        vec![portion(GROCERIES, -10000), portion(HOUSEHOLD, 400)],
+        // One portion, a category twice, and a fraction of a cent.
+        vec![portion(GROCERIES, -9600)],
+        vec![groceries.clone(), portion(GROCERIES, -3600)],
+        vec![
+            groceries.clone(),
+            CategoryPortionV1 {
+                amount: Amount::new(-35999, 3, UnitId(id(1).0)).unwrap(),
+                ..household.clone()
+            },
+            CategoryPortionV1 {
+                amount: Amount::new(-1, 3, UnitId(id(1).0)).unwrap(),
+                ..portion(PHARMACY, 0)
+            },
+        ],
+    ] {
+        organized.refuses(&split(L1, &portions));
+    }
+
+    // The request's order does not matter; the record sorts by category.
+    let (plan, _) = organized.change(&split(L1, &[household.clone(), groceries.clone()]));
+    let committed = assignment(&plan);
+    let exact = CategorySplitV1 {
+        portions: vec![groceries.clone(), household.clone()],
+        ratios: vec![],
+        remainder: usd(0),
+        rule: SplitRuleV1::ExactAmounts,
+    };
+    assert_eq!(committed.value, Some(AssignedValueV1::Split(exact.clone())));
+    let fresh = organized.through(organized.history.len());
+    for state in [&organized.state, &fresh] {
+        assert_eq!(
+            resolved(state, L1, OrganizationFieldV1::Category),
+            ResolvedFieldV1::Split {
+                tier: OrganizationTierV1::Owner,
+                portions: exact.portions.clone(),
+                sources: vec![committed.id],
+            }
+        );
+    }
+
+    // Replay refuses the same split forged a cent short.
+    let forged = OrganizationAssignmentV1 {
+        id: id(720),
+        version: 2,
+        supersedes: Some(committed.id),
+        value: Some(AssignedValueV1::Split(CategorySplitV1 {
+            portions: vec![groceries, portion(HOUSEHOLD, -3599)],
+            ..exact
+        })),
+        ..committed
+    };
+    organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationAssignment(forged)]);
+}
+
+#[test]
+fn cur_019_2_largest_remainder_is_deterministic() {
+    let mut organized = Organized::defined();
+    let (g, h, p) = (GROCERIES, HOUSEHOLD, PHARMACY);
+    let orders = [
+        [g, h, p],
+        [g, p, h],
+        [h, g, p],
+        [h, p, g],
+        [p, g, h],
+        [p, h, g],
+    ];
+    let planned: Vec<OrganizationAssignmentV1> = orders
+        .iter()
+        .map(|order| {
+            let preview = OrganizationEngine::set(&organized.state, &thirds(L6, order)).unwrap();
+            assignment(&preview.plan)
+        })
+        .collect();
+    assert!(planned.iter().all(|a| *a == planned[0]));
+    // L6 moves -100.00 USD. Each third is -33.333...; the -0.01 remainder
+    // goes to Groceries, the lowest category ID among three equal fractions.
+    let expected = CategorySplitV1 {
+        portions: vec![
+            portion(g, cents("/thirds/portions_cents/0")),
+            portion(h, cents("/thirds/portions_cents/1")),
+            portion(p, cents("/thirds/portions_cents/2")),
+        ],
+        ratios: [g, h, p]
+            .map(|n| CategoryRatioV1 {
+                category: id(n),
+                weight: 1,
+            })
+            .to_vec(),
+        remainder: usd(cents("/thirds/remainder_cents")),
+        rule: SplitRuleV1::LargestRemainder,
+    };
+    assert_eq!(
+        (expected.portions[0].amount, expected.remainder),
+        (usd(-3334), usd(-1))
+    );
+    assert_eq!(
+        planned[0].value,
+        Some(AssignedValueV1::Split(expected.clone()))
+    );
+
+    // A zero weight has no share.
+    let mut zero = thirds(L6, &[g, h]);
+    zero.values[0].value = Some(LegValueV1::Ratios(vec![
+        CategoryRatioV1 {
+            category: id(g),
+            weight: 1,
+        },
+        CategoryRatioV1 {
+            category: id(h),
+            weight: 0,
+        },
+    ]));
+    organized.refuses(&zero);
+
+    // The committed record replays with the same bytes.
+    let (plan, _) = organized.change(&thirds(L6, &orders[3]));
+    let committed = assignment(&plan);
+    assert_eq!(committed, planned[0]);
+    let fresh = organized.through(organized.history.len());
+    assert_eq!(
+        serde_json::to_vec(&fresh.records[&committed.id]).unwrap(),
+        serde_json::to_vec(&AuthoritativeRecordV1::OrganizationAssignment(
+            committed.clone()
+        ))
+        .unwrap()
+    );
+
+    // Replay refuses a ratio split whose remainder went to another category.
+    let mut moved = expected;
+    moved.portions[0].amount = usd(-3333);
+    moved.portions[1].amount = usd(-3334);
+    let forged = OrganizationAssignmentV1 {
+        id: id(721),
+        version: 2,
+        supersedes: Some(committed.id),
+        value: Some(AssignedValueV1::Split(moved)),
+        ..committed
+    };
+    organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationAssignment(forged)]);
+}
+
+#[test]
+fn cur_019_2_parent_and_child_tags_count_leg_once() {
+    let tags = OrganizationFieldV1::Tag;
+    let mut organized = Organized::defined();
+    // A tag twice in one set.
+    organized.refuses(&OrganizationChangeV1 {
+        records: vec![],
+        values: vec![tag(L2, &[TRAVEL, TRAVEL])],
+    });
+    let (plan, _) = organized.change(&OrganizationChangeV1 {
+        records: vec![],
+        values: vec![tag(L1, &[FLIGHTS, TRAVEL]), tag(L6, &[FLIGHTS])],
+    });
+    // One assignment holds L1's whole set.
+    assert_eq!(plan.records.len(), 2);
+    let held = organized.state.owner_value(leg(L1), tags).unwrap();
+    assert_eq!(
+        held.value,
+        AssignedValueV1::Tags(vec![id(TRAVEL), id(FLIGHTS)])
+    );
+    assert_eq!(
+        resolved(&organized.state, L1, tags),
+        owned(&organized.state, L1, tags)
+    );
+
+    // L1 and L6 move -96.00 and -100.00 USD.
+    let both = SelectionV1 {
+        legs: vec![leg(L1), leg(L6)],
+        totals: vec![usd(-19600)],
+    };
+    let fresh = organized.through(organized.history.len());
+    for state in [&organized.state, &fresh] {
+        assert_eq!(select(state, TRAVEL), both);
+        assert_eq!(select(state, FLIGHTS), both);
+    }
+}
+
+#[test]
+fn cur_019_2_category_selector_sums_portions() {
+    let mut organized = Organized::defined();
+    organized.change(&split(L1, &l1_split()));
+    assert_eq!(
+        select(&organized.state, FOOD),
+        SelectionV1 {
+            legs: vec![leg(L1)],
+            totals: vec![usd(-6000)],
+        }
+    );
+    assert_eq!(
+        select(&organized.state, HOUSEHOLD),
+        SelectionV1 {
+            legs: vec![leg(L1)],
+            totals: vec![usd(-3600)],
+        }
+    );
+
+    // An unsplit category under Food adds its whole leg once.
+    organized.change(&category(&[L2], Some(COFFEE), OverrideActionV1::Replace));
+    assert_eq!(
+        select(&organized.state, FOOD),
+        SelectionV1 {
+            legs: vec![leg(L1), leg(L2)],
+            totals: vec![usd(-10000)],
+        }
+    );
+    assert_eq!(
+        select(&organized.state, PHARMACY),
+        SelectionV1 {
+            legs: vec![],
+            totals: vec![],
+        }
+    );
+    // Only a category's or tag's first version selects.
+    assert!(OrganizationEngine::select(&organized.state, id(P)).is_err());
 }
 
 /// Account K with card purchase L5, whose observation O5 reports the
@@ -1109,7 +1472,7 @@ fn cur_019_4_proposal_cannot_adopt_or_run_commands() {
         supersedes: None,
         field: category,
         legs: vec![leg(L5)],
-        value: Some(id(to)),
+        value: Some(AssignedValueV1::Definition(id(to))),
         override_action: OverrideActionV1::Replace,
         source,
     };
@@ -1170,7 +1533,7 @@ fn cur_019_4_owner_adopts_proposal() {
             Some(OwnerValueV1 {
                 record: adopted.id,
                 version: 1,
-                value: id(GROCERIES)
+                value: AssignedValueV1::Definition(id(GROCERIES))
             })
         );
     }

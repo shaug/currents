@@ -837,7 +837,9 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 _ => return Err(EngineError::invalid()),
             }
             m.many(&["FinancialLeg"], &v["legs"]);
-            m.reference(&["Organization"], &v["value"], None);
+            for definition in a.value.iter().flat_map(AssignedValueV1::definitions) {
+                m.reference(&["Organization"], &serde_json::json!(definition), None);
+            }
         }
         AuthoritativeRecordV1::OrganizationProposal(p) => {
             if p.schema_version != 1 {
