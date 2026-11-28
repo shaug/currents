@@ -120,13 +120,18 @@ pub(crate) struct Anchor {
 }
 
 impl Anchor {
-    /// The anchor of the account's active segment, if it has one.
+    /// The anchor of the account's active segment, if it has one. A quantity
+    /// account's opening anchors no journal balance: split adjustments move
+    /// its quantity with no leg, so only C11's holdings read reports it.
     pub(crate) fn active(
         state: &DomainState,
         account: AccountId,
     ) -> Result<Option<Self>, EngineError> {
-        let component = catalog(state, account)?.component_id;
-        crate::segments::active(state, component)?
+        let catalog = catalog(state, account)?;
+        if crate::catalog::unit(state, catalog.unit_id)?.kind == UnitKind::Security {
+            return Ok(None);
+        }
+        crate::segments::active(state, catalog.component_id)?
             .map(|segment| Self::of(state, segment))
             .transpose()
     }

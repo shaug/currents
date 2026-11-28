@@ -469,9 +469,12 @@ flow, clearing and tax prepayment) in a security unit. An external account may
 be in a security unit.
 
 Activity adoption refuses a leg or posting in a security unit, and a posting to
-any of the three new roles. Association admission refuses a leg or posting in
-a security unit. Only the C11 investment engine moves quantities. Existing
-roles, records and command tags keep their bytes.
+any of the three new roles. The one exception is a quantity opening (see the
+CUR-021 quantity openings checkpoint in C11), which posts a quantity account
+against `QuantityControl` in the security's unit. Association admission refuses
+a leg or posting in a security unit. Apart from that opening, only the C11
+investment engine moves quantities. Existing roles, records and command tags
+keep their bytes.
 
 ### CUR-018 overlap declarations
 
@@ -1672,6 +1675,43 @@ snapshots whose scope is exactly `accounts`, and
 `ValuationEngine::position_history(state,position)` the market values of the
 snapshots that list the position. Both order by as-of day, then by receipt
 commit, and hold only source assertions.
+
+### CUR-021 quantity openings
+
+```text
+OpeningCohortV1 { recognition, cutoff:Date, quantity:Amount, cost:SourceValue<Amount>, acquired:SourceValue<Date> }
+```
+
+A quantity account opens through the C08 opening route,
+`RecognitionEngine::adopt` with `OpeningBasisV1`, as a cash account does. Its
+evidence is one snapshot holding instead of a balance row. A snapshot as of the
+cutoff lists the holding for the security of the position whose quantity
+account opens, and its scope covers that account. The opening amount equals the
+holding's quantity. The opening posts the quantity account against a
+`QuantityControl` account in the security's unit on the cutoff. It posts
+nothing in a currency, so it records no opening equity, carrying amount,
+purchase or cash. The planner refuses an amount that differs from the holding,
+evidence that is not a holding, a holding of another security or outside the
+snapshot's scope, an opening dated before the security's latest split, and a
+second opening of the account. A split after a committed opening adjusts its
+quantity as usual. After the opening, a trade on the account dated at or before
+the cutoff is refused, as cash activity is.
+
+Segment replacement refuses a quantity account. Its backfill would reorder the
+unknown-cost cohorts that CUR-022 reads, so #147 adds it after CUR-022.
+
+The opening's segment anchors no CUR-018 position balance or balance claim for
+the quantity account. Those reads add live legs to the opening, and a split
+adjustment changes the quantity with no leg. `PositionEngine::query` therefore
+still reports `unknown_opening` for the account, and `InvestmentEngine::holdings`
+reports its quantity.
+
+`InvestmentEngine::holdings` adds `opening`, the live opening of the position's
+quantity account when its cutoff is on or before the read's day. It reports the
+opening's recognition, cutoff and quantity, with an `Unknown` cost and
+acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
+the opening again from the prior prefix as it does any adoption, and C05 checks
+the frozen entry against the recognition.
 
 `FxRequestV1 { source_amount,destination_amount,quote,quote_direction,quote_time,source,fees,rounding,residual }`; `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`. `ManualPositionV1 { component,amount,as_of,method,evidence,ownership_share }`; `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `ManualEngine::observe(state,&ManualPositionV1)->Result<DecisionPlan,EngineError>`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. These create no institution operations.
 
