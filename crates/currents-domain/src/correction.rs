@@ -332,6 +332,10 @@ fn live<'a>(
     if crate::investments::quantity::holds_quantity(state, original)? {
         return Err(EngineError::version());
     }
+    // A later ticket defines how a loan payment is corrected (ruling G8).
+    if crate::loans::pays(state, original.id) {
+        return Err(EngineError::version());
+    }
     let [replacement] = request.replacement.as_slice() else {
         return Err(EngineError::version());
     };

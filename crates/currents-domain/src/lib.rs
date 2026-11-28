@@ -42,6 +42,8 @@ pub mod investments;
 
 pub mod manual;
 
+pub mod loans;
+
 pub mod organization;
 pub mod proposals;
 pub mod rules;

@@ -47,6 +47,22 @@ dto!(ManualPositionV1 { component:RecordId, amount:Amount, as_of:TemporalValue, 
 // amount owed. `prior_observation` names the observation this one replaces.
 dto!(RecordManualPositionV1 { schema_version:u32, id:RecordId, prior_observation:Option<RecordId>, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
 dto!(LoanPaymentV1 { cash:PostingV1, principal:SourceValue<PostingV1>, interest:SourceValue<PostingV1>, fees:Vec<PostingV1>, unknown_allocation:SourceValue<Amount>, source:SourceIdentityV1 });
+// What one portion of a loan payment pays.
+choices!(LoanPortionClassV1 {
+    Principal,
+    Interest,
+    Fee
+});
+// One portion of a loan payment: its class, the account it posts to and its
+// amount. The principal posts to the loan; interest and each fee post to an
+// `ExpenseFlow` account.
+dto!(LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceValue<Amount> });
+// An owner's adoption of a loan payment whose split is known (C11). `cash`
+// binds the paying account's movement row. `principal_leg` moves the loan by
+// a principal that is not zero, and binds the lender's movement row when the
+// owner retains one (ruling G6). `portions` lists the principal, then the
+// interest, then each fee. `terms` has no unresolved account or opening.
+dto!(RecordLoanPaymentV1 { schema_version:u32, id:RecordId, loan:RecordId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:RecordId, checkpoint:SourceValue<String> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
 dto!(RecognitionRequestV1 { leg_ids:Vec<LegId>, facet_allocations:Vec<EvidenceAllocationV1>, postings:Vec<PostingV1>, native_dates:Vec<TemporalValue>, interpretation:InterpretationV1, authority_basis:PolicyReferenceV1 });

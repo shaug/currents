@@ -411,7 +411,8 @@ pub(crate) enum Slot {
 }
 
 /// The amount and dates each slot must post.
-pub(crate) type Expected<'a> = BTreeMap<Slot, (Amount, &'a TemporalValue, &'a TemporalValue)>;
+pub(crate) type Expected<'a, K = Slot> =
+    BTreeMap<K, (Amount, &'a TemporalValue, &'a TemporalValue)>;
 
 /// A side's leg when it is known; refused unless known or missing.
 fn side(value: &SourceValue<AdoptedLegV1>) -> Result<Option<&AdoptedLegV1>, EngineError> {
@@ -618,6 +619,22 @@ pub(crate) fn entry(
     ids: &mut BTreeSet<RecordId>,
 ) -> Result<RecognitionV1, EngineError> {
     let state = lookup.state;
+    entry_by(lookup, legs, terms, required, ids, |account| {
+        slot(state, position, cash, account)
+    })
+}
+
+/// The recognition `terms` posts, as `entry` checks it, where `classify`
+/// names the slot a posting to an account fills.
+pub(crate) fn entry_by<K: Ord + Copy>(
+    lookup: &Lookup,
+    legs: &[&AdoptedLegV1],
+    terms: &RecognitionTermsV1,
+    required: &Expected<K>,
+    ids: &mut BTreeSet<RecordId>,
+    classify: impl Fn(AccountId) -> Result<K, EngineError>,
+) -> Result<RecognitionV1, EngineError> {
+    let state = lookup.state;
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     if index.prefix.through != state.through || !index.calendar_declared {
         return Err(incomplete());
@@ -662,7 +679,7 @@ pub(crate) fn entry(
     // Each posting is in its account's unit and fills one slot once; the
     // slots are exactly those required.
     let mut sums = BTreeMap::<UnitId, Amount>::new();
-    let mut actual = Expected::new();
+    let mut actual = Expected::<K>::new();
     for posting in &terms.postings {
         let (component, catalog) = account(state, posting.account_id)?;
         let mapping = index
@@ -685,7 +702,7 @@ pub(crate) fn entry(
             posting.amount.unit_id,
         )?);
         *sum = sum.checked_add(&posting.amount)?;
-        let slot = slot(state, position, cash, posting.account_id)?;
+        let slot = classify(posting.account_id)?;
         let filled = (
             posting.amount.normalized()?,
             &posting.effective,
@@ -701,7 +718,7 @@ pub(crate) fn entry(
             ..invalid()
         });
     }
-    let mut normal = Expected::new();
+    let mut normal = Expected::<K>::new();
     for (slot, (amount, effective, posting)) in required {
         normal.insert(*slot, (amount.normalized()?, *effective, *posting));
     }
