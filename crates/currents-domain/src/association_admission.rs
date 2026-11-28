@@ -52,7 +52,9 @@ fn add(map: &mut BTreeMap<UnitId, Amount>, amount: Amount) -> Result<(), EngineE
 }
 /// Check the bank movement lines the owner matched to transfer legs (#190).
 /// Each corroborates its leg whole: a movement facet of the leg's amount,
-/// allocated once, that no other current association family allocates.
+/// allocated once, that no other current association family allocates. A
+/// quantity row that a trade, adoption or opening already binds would post
+/// its shares twice, so a leg in a security unit refuses it (#142).
 fn bank_lines(
     state: &DomainState,
     heads: &BTreeMap<RecordId, AssociationRevisionV1>,
@@ -77,6 +79,11 @@ fn bank_lines(
             || value.normalized()? != movement
             || edge.allocated.normalized()? != movement
             || !lines.insert(line)
+        {
+            return Err(invalid());
+        }
+        if lookup.unit(movement.unit_id)?.kind == UnitKind::Security
+            && crate::investments::quantity::bound(&lookup, line)?
         {
             return Err(invalid());
         }

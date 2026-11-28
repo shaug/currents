@@ -1769,7 +1769,8 @@ Admission refuses a family that mixes two security units or a security unit
 with a currency, and a leg dated before the security's latest split, as it
 refuses a trade's quantity. A row that the family's current revision allocates
 to a leg (C07 bank movement lines) is the family's; a trade that binds it is
-refused.
+refused. Admission likewise refuses a row that a trade, adoption or opening
+already binds, so the same shares never post twice.
 
 The carrying amount stays at the source position until CUR-022 (#31) moves
 carrying amounts with their lineage. `InvestmentEngine::holdings` adds

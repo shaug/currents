@@ -2512,6 +2512,10 @@ fn cur_021_transfer_owns_arrival_row() {
         allocated: arrival.amount,
         mode: FacetAllocationModeV1::Corroborating,
     }];
+    // Once a buy binds the row, a family that matches it would post the
+    // same shares twice, so it has no plan.
+    let bought = traded(&state, &buy);
+    assert!(IdentityEngine::associate(&bought, &family).is_err());
     let after = associated(&state, &family);
     assert_eq!(
         holdings_of(&after, PY, "2026-11-05").quantity,

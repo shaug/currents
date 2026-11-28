@@ -465,17 +465,23 @@ fn exact(lookup: &Lookup, amount: &Amount) -> Result<UnitDefinition, EngineError
 /// current revision of an association family already binds the fact
 /// `(root, facet)`.
 fn owned(lookup: &Lookup, fact: (RecordId, RecordId)) -> Result<bool, EngineError> {
-    let binds = |observation: RecordId, facet: RecordId| -> Result<bool, EngineError> {
-        Ok(facet == fact.1 && lookup.root(observation)?.0 == fact.0)
-    };
     // A transfer family owns each source line it matched to a leg (#142).
     for head in crate::associations::current_heads(lookup.state)?.values() {
         for edge in &head.allocations {
-            if binds(edge.source.observation, edge.source.facet)? {
+            if edge.source.facet == fact.1 && lookup.root(edge.source.observation)?.0 == fact.0 {
                 return Ok(true);
             }
         }
     }
+    bound(lookup, fact)
+}
+
+/// Whether an adoption, an opening's inclusion map or a recognition already
+/// binds the fact `(root, facet)`.
+pub(crate) fn bound(lookup: &Lookup, fact: (RecordId, RecordId)) -> Result<bool, EngineError> {
+    let binds = |observation: RecordId, facet: RecordId| -> Result<bool, EngineError> {
+        Ok(facet == fact.1 && lookup.root(observation)?.0 == fact.0)
+    };
     for record in lookup.state.records.values() {
         match record {
             AuthoritativeRecordV1::ActivityAdoption(a) => {
