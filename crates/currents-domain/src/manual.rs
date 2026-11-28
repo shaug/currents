@@ -1,8 +1,8 @@
 //! Owner observations of manual assets and liabilities (C11). An observation
 //! records a dated value with its method, evidence and ownership share. It
 //! posts nothing and changes no position.
+use crate::aggregation::{Governed, governing_share};
 use crate::catalog::{CatalogEngine, unit};
-use crate::policy::PolicyEngine;
 use currents_types::*;
 use std::collections::BTreeSet;
 
@@ -34,30 +34,30 @@ fn request_of(observation: &ManualObservationV1) -> RecordManualPositionV1 {
     }
 }
 
-/// Whether `share` is the share that governs `root` on `day`: the governing
-/// perimeter's entry for its account, or the catalog share when no revision
-/// sets the perimeter. An unknown perimeter accepts any share, and a known
-/// perimeter that leaves the account out accepts none.
+/// Whether `share` is the share that governs `root` on `day`. An unknown
+/// perimeter accepts any share, and a known perimeter that leaves the
+/// account out accepts none.
 fn governs(
     state: &DomainState,
     root: &AccountComponentV1,
     day: Date,
     share: &OwnershipShareV1,
 ) -> Result<bool, EngineError> {
-    let (numerator, denominator) = match PolicyEngine::governing(state, day)?.ownership_perimeter {
-        PolicySettingV1::NotSet => (root.ownership.numerator, root.ownership.denominator),
-        PolicySettingV1::Set {
-            value: SourceValue::Known(entries),
-            ..
-        } => match entries.iter().find(|e| e.account_id == root.account_id) {
-            Some(entry) => (entry.numerator, entry.denominator),
-            None => return Ok(false),
-        },
-        PolicySettingV1::Set { .. } => return Ok(true),
-    };
-    let wide = |n: CommitSeq| u128::from(n.0);
-    Ok(wide(share.numerator).checked_mul(wide(denominator))
-        == wide(numerator).checked_mul(wide(share.denominator)))
+    Ok(match governing_share(state, root, day)? {
+        // Each side of a governing share comes from a `u64`, so the
+        // cross products fit in a `u128`.
+        Governed::Share((numerator, denominator)) => {
+            let cross = |a: CommitSeq, b: i128| {
+                u128::try_from(b)
+                    .ok()
+                    .and_then(|b| u128::from(a.0).checked_mul(b))
+            };
+            let left = cross(share.numerator, denominator);
+            left.is_some() && left == cross(share.denominator, numerator)
+        }
+        Governed::Unknown => true,
+        Governed::Outside => false,
+    })
 }
 
 impl ManualEngine {
