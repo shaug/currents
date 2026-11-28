@@ -108,6 +108,20 @@ fn validate(state: &DomainState, security: &SecurityV1) -> Result<(), EngineErro
     Ok(())
 }
 
+/// The root of the security whose unit is `unit`.
+pub(crate) fn security_of(state: &DomainState, unit: UnitId) -> Result<RecordId, EngineError> {
+    let mut found = None;
+    for root in roots(state) {
+        if InvestmentEngine::current(state, root)?.unit_id == unit {
+            if found.is_some() {
+                return Err(invalid());
+            }
+            found = Some(root);
+        }
+    }
+    found.ok_or_else(incomplete)
+}
+
 /// The one component of `account` and its current catalog revision.
 pub(crate) fn account(
     state: &DomainState,
@@ -327,13 +341,28 @@ pub struct OpeningCohortV1 {
     pub acquired: SourceValue<Date>,
 }
 
+/// One transfer leg that moves a position's quantity account in or out: a
+/// recognition of a current transfer family. The carrying amount stays at
+/// the source until CUR-022 (#31) moves it with its lineage, so the cost of
+/// the shares moved is unknown. A read result, not a record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PositionTransferV1 {
+    /// The transfer family's root.
+    pub family: RecordId,
+    pub recognition: RecognitionId,
+    pub effective: Date,
+    /// Positive when the shares arrive, negative when they leave.
+    pub quantity: Amount,
+    pub cost: SourceValue<Amount>,
+}
+
 /// What one position holds through a date: its recognized quantity and
 /// carrying amount, its opening cohort, the trades by then whose quantity
-/// or cash side is missing, the latest snapshot quantity, any current
-/// absence assertion, the unmapped positions of the latest snapshot that
-/// covers it, the security's quantity basis and its unresolved corporate
-/// actions. A snapshot never changes the recognized quantity. A read
-/// result, not a record.
+/// or cash side is missing, the transfers in and out by then, the latest
+/// snapshot quantity, any current absence assertion, the unmapped positions
+/// of the latest snapshot that covers it, the security's quantity basis and
+/// its unresolved corporate actions. A snapshot never changes the recognized
+/// quantity. A read result, not a record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PositionHoldingsV1 {
     pub position: RecordId,
@@ -345,6 +374,8 @@ pub struct PositionHoldingsV1 {
     pub opening: Option<OpeningCohortV1>,
     pub missing_quantity: Vec<RecordId>,
     pub missing_cash: Vec<RecordId>,
+    /// In date order.
+    pub transfers: Vec<PositionTransferV1>,
     pub snapshot: Option<super::holdings::SnapshotQuantityV1>,
     pub absence: Option<super::holdings::SnapshotAbsenceV1>,
     pub unmapped: Option<super::holdings::SnapshotUnmappedV1>,
@@ -430,9 +461,24 @@ fn exact(lookup: &Lookup, amount: &Amount) -> Result<UnitDefinition, EngineError
     Ok(unit)
 }
 
+/// Whether an adoption, an opening's inclusion map, a recognition or the
+/// current revision of an association family already binds the fact
+/// `(root, facet)`.
+fn owned(lookup: &Lookup, fact: (RecordId, RecordId)) -> Result<bool, EngineError> {
+    // A transfer family owns each source line it matched to a leg (#142).
+    for head in crate::associations::current_heads(lookup.state)?.values() {
+        for edge in &head.allocations {
+            if edge.source.facet == fact.1 && lookup.root(edge.source.observation)?.0 == fact.0 {
+                return Ok(true);
+            }
+        }
+    }
+    bound(lookup, fact)
+}
+
 /// Whether an adoption, an opening's inclusion map or a recognition already
 /// binds the fact `(root, facet)`.
-fn owned(lookup: &Lookup, fact: (RecordId, RecordId)) -> Result<bool, EngineError> {
+pub(crate) fn bound(lookup: &Lookup, fact: (RecordId, RecordId)) -> Result<bool, EngineError> {
     let binds = |observation: RecordId, facet: RecordId| -> Result<bool, EngineError> {
         Ok(facet == fact.1 && lookup.root(observation)?.0 == fact.0)
     };
@@ -916,7 +962,8 @@ impl InvestmentEngine {
     /// What `position` holds through `through`: the quantity and carrying
     /// amount its recognitions not reversed post on or before that day, its
     /// opening cohort, the trades by then whose quantity or cash side is
-    /// missing, and what snapshots as of that day or earlier report for it.
+    /// missing, the transfers in and out by then, and what snapshots as of
+    /// that day or earlier report for it.
     pub fn holdings(
         state: &DomainState,
         position: RecordId,
@@ -989,6 +1036,39 @@ impl InvestmentEngine {
                 missing_cash.push(trade.id);
             }
         }
+        let mut transfers = Vec::new();
+        for head in crate::associations::current_heads(state)?.values() {
+            if head.kind != RelationshipKind::Transfer {
+                continue;
+            }
+            for id in &head.recognitions {
+                if index.reversed.contains(id) {
+                    continue;
+                }
+                let Some(AuthoritativeRecordV1::Recognition(r)) =
+                    state.records.get(&RecordId(id.0))
+                else {
+                    return Err(incomplete());
+                };
+                for posting in r
+                    .postings
+                    .iter()
+                    .filter(|q| q.account_id == p.quantity_account)
+                {
+                    let effective = day(&posting.effective)?;
+                    if effective <= through {
+                        transfers.push(PositionTransferV1 {
+                            family: head.root,
+                            recognition: *id,
+                            effective,
+                            quantity: posting.amount.normalized()?,
+                            cost: SourceValue::Unknown,
+                        });
+                    }
+                }
+            }
+        }
+        transfers.sort_by_key(|t| (t.effective, t.family, t.recognition));
         let (snapshot, absence, unmapped) = super::holdings::latest(state, p, through)?;
         Ok(PositionHoldingsV1 {
             position,
@@ -998,6 +1078,7 @@ impl InvestmentEngine {
             opening,
             missing_quantity,
             missing_cash,
+            transfers,
             snapshot,
             absence,
             unmapped,

@@ -655,6 +655,10 @@ const CUR_021_SUITES: &Suites = &[
             "cur_021_quantity_opening_refusals",
             "cur_021_quantity_segment_replacement_refused",
             "cur_021_quantity_opening_replay",
+            "cur_021_transfer_keeps_security_identity",
+            "cur_021_transfer_partial_arrivals",
+            "cur_021_transfer_refuses_mixed_units",
+            "cur_021_transfer_owns_arrival_row",
         ],
     ),
     (
@@ -841,7 +845,7 @@ fn ticket_cur_021() -> Result<Value> {
     Ok(json!({
         "ticket":"CUR-021",
         "suites":ticket_suites("CUR021", CUR_021_SUITES)?,
-        "scope":"synthetic security, security unit, control role and position declarations with replay, the ordinary adoption and association refusal of security units, buy and sale trades with cash and quantity in one entry, explicit missing sides, a position holdings read, the correction and segment refusal of quantity postings, synthetic holdings snapshots with versioned absence assertions that change no quantity, reinvested dividends as a linked income and buy pair that corrections and segment replacements refuse to change, splits that change quantity and basis but no carrying amount, distinct cash in lieu, unsupported corporate actions kept unresolved, synthetic prices with a quantity basis, and a valuation read that values a position only on a compatible price basis and keeps source totals as separate assertions, with allocation by known value and source value history, and quantity openings from snapshot holdings with unknown cost under the cash opening boundary, with quantity segment replacement refused; no FX, basis, quantity backfill or command route"
+        "scope":"synthetic security, security unit, control role and position declarations with replay, the ordinary adoption and association refusal of security units, buy and sale trades with cash and quantity in one entry, explicit missing sides, a position holdings read, the correction and segment refusal of quantity postings, synthetic holdings snapshots with versioned absence assertions that change no quantity, reinvested dividends as a linked income and buy pair that corrections and segment replacements refuse to change, splits that change quantity and basis but no carrying amount, distinct cash in lieu, unsupported corporate actions kept unresolved, synthetic prices with a quantity basis, and a valuation read that values a position only on a compatible price basis and keeps source totals as separate assertions, with allocation by known value and source value history, and quantity openings from snapshot holdings with unknown cost under the cash opening boundary, with quantity segment replacement refused, and security transfers between household accounts through a clearing account in the security's unit, which keep the carrying amount at the source and list each transfer with unknown cost; no FX, basis, carrying-amount transfer, quantity backfill or command route"
     }))
 }
 fn ticket_cur_022() -> Result<Value> {
