@@ -1,6 +1,6 @@
 //! Owner observations of manual assets and liabilities (C11). An observation
 //! records a dated value with its method, evidence and ownership share. It
-//! posts nothing and changes no position.
+//! posts nothing; the position query (C09) reads it.
 use crate::aggregation::{Governed, governing_share};
 use crate::catalog::{CatalogEngine, unit};
 use currents_types::*;
@@ -12,7 +12,8 @@ fn invalid() -> EngineError {
     EngineError::invalid()
 }
 
-fn observations(state: &DomainState) -> impl Iterator<Item = &ManualObservationV1> {
+/// Every manual observation the state holds, in ID order.
+pub(crate) fn observations(state: &DomainState) -> impl Iterator<Item = &ManualObservationV1> {
     state.records.values().filter_map(|record| match record {
         AuthoritativeRecordV1::ManualObservation(observation) => Some(observation),
         _ => None,
