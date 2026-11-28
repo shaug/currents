@@ -41,3 +41,4 @@ pub mod reconciliation;
 pub mod investments;
 
 pub mod organization;
+pub mod proposals;
