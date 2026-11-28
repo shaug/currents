@@ -1232,16 +1232,24 @@ Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`.
 OrganizationRecordV1 { id, version, kind, targets, parent, text, allocations, supersedes }
 OrganizationFieldV1 = Party | Category | Tag
 OrganizationSourceV1 = Owner | Rule(RuleSourceV1 { rule, version, grant:Option<GrantId> }) | Proposal(RecordId)
-OrganizationAssignmentV1 { id, schema_version, version, supersedes:Option<RecordId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<RecordId>, override_action:OverrideActionV1, source:OrganizationSourceV1 }
+OrganizationAssignmentV1 { id, schema_version, version, supersedes:Option<RecordId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<AssignedValueV1>, override_action:OverrideActionV1, source:OrganizationSourceV1 }
+AssignedValueV1 = Definition(RecordId) | Tags(Vec<RecordId>) | Split(CategorySplitV1)
+CategorySplitV1 { portions:Vec<CategoryPortionV1>, ratios:Vec<CategoryRatioV1>, remainder:Amount, rule:SplitRuleV1 }
+CategoryPortionV1 { category:RecordId, amount:Amount }
+CategoryRatioV1 { category:RecordId, weight:u32 }
+SplitRuleV1 = ExactAmounts | LargestRemainder
 OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueRequestV1> }
-LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<RecordId>, action:OverrideActionV1, adopts:Option<RecordId> }
+LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<LegValueV1>, action:OverrideActionV1, adopts:Option<RecordId> }
+LegValueV1 = Definition(RecordId) | Tags(Vec<RecordId>) | Amounts(Vec<CategoryPortionV1>) | Ratios(Vec<CategoryRatioV1>)
 OrganizationPreviewV1 { plan:DecisionPlan, skipped:Vec<LegId>, party_changes:Vec<LegId> }
 DomainState::owner_assignment(leg,field)->Option<&OrganizationAssignmentV1>
-DomainState::owner_value(leg,field)->Option<OwnerValueV1 { record, version, value }>
+DomainState::owner_value(leg,field)->Option<OwnerValueV1 { record, version, value:AssignedValueV1 }>
 OrganizationTierV1 = Owner | AccountRule | DatasetRule | Provider
-ResolvedFieldV1 = Known { tier, value:OrganizationValueV1, sources:Vec<RecordId> } | Conflict { tier, sources:Vec<RecordId> } | Unknown
+ResolvedFieldV1 = Known { tier, value:OrganizationValueV1, sources:Vec<RecordId> } | Conflict { tier, sources:Vec<RecordId> } | Tags { tier, tags:Vec<RecordId>, sources } | Split { tier, portions:Vec<CategoryPortionV1>, sources } | Unknown
 OrganizationEngine::resolve(state,leg,field)->Result<ResolvedFieldV1,EngineError>
 OrganizationEngine::provider(state,leg,field)->Result<ResolvedFieldV1,EngineError>
+SelectionV1 { legs:Vec<LegId>, totals:Vec<Amount> }
+OrganizationEngine::select(state,definition)->Result<SelectionV1,EngineError>
 ```
 
 Parties, aliases, categories, tags and notes are `OrganizationRecordV1`
@@ -1276,33 +1284,50 @@ It and replay both refuse:
 - a note with a parent, with no targets or a target twice, or with a target
   that is not a `FinancialLeg` record, such as a recognition or posting ID;
 - an assignment on no legs, a leg twice or a missing leg; a `Clear` that names
-  a value or supersedes a version without one; another action whose value is
-  not the first version of a definition of the field's kind; a `Preserve` that
+  a value or supersedes a version without one; another action whose value
+  does not fit its field, as the next paragraph says; a `Preserve` that
   supersedes a value; and a revision whose legs differ from its predecessor's;
 - two latest owner assignments for one leg and field.
+
+A party holds one `Definition`. A category holds one `Definition` or, on an
+assignment with one leg, a `Split`. A tag holds `Tags`, a nonempty set: one
+assignment holds every tag on the leg. Every definition a value names is the
+first version of a definition of the field's kind, and tags and split
+categories are strictly ascending by ID. A split has at least two portions,
+each in the leg's unit, representable at the unit's scale, and zero or of the
+leg's sign; they sum exactly to the leg's signed `movement`. An
+`ExactAmounts` split has no ratios and a zero remainder. A `LargestRemainder`
+split has one positive weight per portion's category and is exactly what the
+rule gives: each share of the leg's amount, `weight` over the sum of weights,
+rounds toward zero at the unit's scale, and the `remainder` goes one smallest
+unit at a time to the largest fractional remainders, ties to the lower
+category ID. The remainder has the leg's sign. `set` builds the stored
+value from the request: it sorts tags, portions and ratios, and finds a
+ratio split's portions and remainder from each leg's own amount, so every
+request order gives the same record.
 
 Replay refuses, with a version error, an organization record with allocations
 or of kind `ReportingAllocation`, an assignment of another schema version, and
 an assignment whose source is a rule until a later CUR-019 leaf defines
 rules. Storage checks that an assignment's legs are `FinancialLeg` records,
-its value an `Organization` record, its predecessor an
+every definition its value names an `Organization` record, its predecessor an
 `OrganizationAssignment` and its proposal source an `OrganizationProposal`.
 It also refuses a second successor of one assignment version, and a rule
 source.
 
 `owner_assignment` gives the latest owner assignment that holds the leg for
 the field, including one that adopts a proposal or clears the value; the
-engine plans from it.
-`owner_value` gives that assignment's ID, version and the definition it
-names, or `None` when there is none or it clears the value. Replay through
+engine plans from it. `owner_value` gives that assignment's ID, version and
+the value it holds, or `None` when there is none or it clears the value.
+Replay through
 an earlier commit reports that commit's value.
 
 `resolve` gives a leg's value for one field from the first tier that has
 one, in the order owner value, account rule, dataset rule, provider proposal.
 The two rule tiers stay empty until rules exist. With no answer the field is
-`Unknown`. An owner value is a `Reference` to the definition its current
-assignment names, with that assignment as the source; a cleared value leaves
-the field to the next tier. It refuses an ID that is not a `FinancialLeg`.
+`Unknown`. An owner value has that assignment as the source. A `Definition`
+resolves to `Known` with a `Reference` to it, a tag set to `Tags`, and a
+split to `Split` with its portions. A cleared value leaves the field to the next tier. It refuses an ID that is not a `FinancialLeg`.
 
 `provider` gives the provider tier alone, which an owner value hides but
 never changes. Each observation a leg's allocations bind is read at its latest
@@ -1321,10 +1346,21 @@ record IDs. A new source revision changes only this tier.
 after the change. A change that adds or revises an alias compares every leg;
 any other change compares the legs it sets a party on.
 
+`select` takes a category's or tag's first version and refuses any other
+ID. It reads every `FinancialLeg` through `resolve` for that field and keeps
+the legs whose value falls under the definition or any definition whose
+parent chain, read through latest versions, reaches it. A `Known` reference
+or a tag set with any such tag counts the leg's whole `movement`; a split
+counts the sum of its portions under the definition. Each leg counts once,
+so a leg tagged with both a tag and its child, or split between two
+categories under one parent, appears once. `legs` is in leg ID order and
+`totals` holds one exact total per unit, in unit ID order.
+
 Corrections and segment replacements refuse a change while an assignment
 names a leg they retire, until a later CUR-019 leaf defines its remap.
 `OrganizationRecordV1` successors in corrections work as before. Rules,
-grants, splits, tag counting and the command route belong to later work.
+grants, splits by rule, history reports and the command route belong to
+later work. `OrganizationRecordV1.allocations` stays refused.
 
 ### CUR-019 organization proposals
 
@@ -1374,6 +1410,9 @@ refuse an assignment whose source names a record that an earlier commit did
 not record as a proposal, so a proposal never adopts itself in its own
 commit, or whose value the proposal did not suggest for its field on every
 one of the assignment's legs.
+A proposal suggests one definition per leg and field. An assignment adopts a
+suggested party or category as that `Definition`, and a suggested tag as a
+`Tags` set holding only that tag.
 
 <a id="c11"></a>
 

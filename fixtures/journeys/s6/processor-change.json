@@ -16,6 +16,13 @@
       "date": "2026-11-10",
       "amount": -40,
       "description": "BLUE BOTTLE COFFEE 0412"
+    },
+    {
+      "leg": "L6",
+      "observation": "O6",
+      "date": "2026-11-12",
+      "amount": -100,
+      "description": "SYNTHETIC AIR 0007"
     }
   ],
   "aliases": [
@@ -23,5 +30,18 @@
     {"alias": "A2", "text": "BLUE BOTTLE COFFEE 0412"}
   ],
   "owner_category": {"leg": "L1", "category": "Coffee"},
-  "revision": {"of": "O1", "category": "Dining"}
+  "revision": {"of": "O1", "category": "Dining"},
+  "split": {
+    "leg": "L1",
+    "portions": [
+      {"category": "Groceries", "cents": -6000},
+      {"category": "Household", "cents": -3600}
+    ]
+  },
+  "thirds": {
+    "leg": "L6",
+    "categories": ["Groceries", "Household", "Pharmacy"],
+    "portions_cents": [-3334, -3333, -3333],
+    "remainder_cents": -1
+  }
 }
