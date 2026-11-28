@@ -600,14 +600,9 @@ pub(crate) fn day(value: &TemporalValue) -> Result<Date, EngineError> {
     }
 }
 
-/// The recognition `terms` posts for `position`, whose postings must fill
-/// exactly the `required` slots. `legs` are the known legs it recognizes,
-/// and `cash`, among them, is the leg whose account is the cash slot.
-/// `ids` holds the identities the caller's plan already uses; the
-/// recognition, its lineage and each posting must be new to it and to the
-/// state. Each unit balances on its own; a posting in another unit than its
-/// account's, beyond its unit's exponent, to a closed account or at or before
-/// a supported opening's cutoff is refused.
+/// The recognition `terms` posts for `position`, as `slotted_entry` checks
+/// it against the position's slots. `cash`, among `legs`, is the leg whose
+/// account is the cash slot.
 pub(crate) fn entry(
     lookup: &Lookup,
     position: &PositionV1,
@@ -615,6 +610,26 @@ pub(crate) fn entry(
     legs: &[&AdoptedLegV1],
     terms: &RecognitionTermsV1,
     required: &Expected,
+    ids: &mut BTreeSet<RecordId>,
+) -> Result<RecognitionV1, EngineError> {
+    let slot = |account_id| slot(lookup.state, position, cash, account_id);
+    slotted_entry(lookup, slot, legs, terms, required, ids)
+}
+
+/// The recognition `terms` posts, whose postings must fill exactly the
+/// `required` slots, each once; `slot` names the slot a posting to an
+/// account fills. `legs` are the known legs it recognizes. `ids` holds the
+/// identities the caller's plan already uses; the recognition, its lineage
+/// and each posting must be new to it and to the state. Each unit balances
+/// on its own; a posting in another unit than its account's, beyond its
+/// unit's exponent, to a closed account or at or before a supported
+/// opening's cutoff is refused.
+pub(crate) fn slotted_entry<K: Copy + Ord>(
+    lookup: &Lookup,
+    slot: impl Fn(AccountId) -> Result<K, EngineError>,
+    legs: &[&AdoptedLegV1],
+    terms: &RecognitionTermsV1,
+    required: &BTreeMap<K, (Amount, &TemporalValue, &TemporalValue)>,
     ids: &mut BTreeSet<RecordId>,
 ) -> Result<RecognitionV1, EngineError> {
     let state = lookup.state;
@@ -662,7 +677,7 @@ pub(crate) fn entry(
     // Each posting is in its account's unit and fills one slot once; the
     // slots are exactly those required.
     let mut sums = BTreeMap::<UnitId, Amount>::new();
-    let mut actual = Expected::new();
+    let mut actual = BTreeMap::new();
     for posting in &terms.postings {
         let (component, catalog) = account(state, posting.account_id)?;
         let mapping = index
@@ -685,13 +700,13 @@ pub(crate) fn entry(
             posting.amount.unit_id,
         )?);
         *sum = sum.checked_add(&posting.amount)?;
-        let slot = slot(state, position, cash, posting.account_id)?;
+        let at = slot(posting.account_id)?;
         let filled = (
             posting.amount.normalized()?,
             &posting.effective,
             &posting.posting,
         );
-        if actual.insert(slot, filled).is_some() {
+        if actual.insert(at, filled).is_some() {
             return Err(invalid());
         }
     }
@@ -701,7 +716,7 @@ pub(crate) fn entry(
             ..invalid()
         });
     }
-    let mut normal = Expected::new();
+    let mut normal = BTreeMap::new();
     for (slot, (amount, effective, posting)) in required {
         normal.insert(*slot, (amount.normalized()?, *effective, *posting));
     }
