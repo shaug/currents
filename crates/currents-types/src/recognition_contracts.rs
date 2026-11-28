@@ -9,7 +9,8 @@ choices!(ControlRoleV1 {
     TaxPrepayment,
     QuantityControl,
     InvestmentCarrying,
-    DisposalClearing
+    DisposalClearing,
+    ExchangeControl
 });
 dto!(InternalAccountV1 {
     role: ControlRoleV1,
