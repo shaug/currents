@@ -327,8 +327,12 @@ fn live<'a>(
     {
         return Err(invalid());
     }
-    // CUR-022 (#31) defines how a trade's quantity is corrected.
-    if crate::investments::quantity::holds_quantity(state, original)? {
+    // CUR-022 (#31) defines how a trade's quantity is corrected. Either half
+    // of a reinvested dividend is refused: correcting one half alone would
+    // leave the link naming a dividend that no longer matches its buy.
+    if crate::investments::quantity::holds_quantity(state, original)?
+        || crate::investments::actions::reinvested(state, original.id)
+    {
         return Err(EngineError::version());
     }
     let [replacement] = request.replacement.as_slice() else {

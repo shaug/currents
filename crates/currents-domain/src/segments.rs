@@ -473,11 +473,14 @@ impl SegmentEngine {
             return Err(invalid());
         }
         // CUR-022 (#31) defines how a trade's quantity is replaced, so a
-        // closure that holds a security quantity is refused until then.
+        // closure that holds a security quantity is refused until then. A
+        // closure that holds either half of a reinvested dividend is refused
+        // as corrections refuse it.
         for again in &request.reemissions {
             if let Some(AuthoritativeRecordV1::Recognition(original)) =
                 state.records.get(&RecordId(again.original.0))
-                && crate::investments::quantity::holds_quantity(state, original)?
+                && (crate::investments::quantity::holds_quantity(state, original)?
+                    || crate::investments::actions::reinvested(state, original.id))
             {
                 return Err(EngineError::version());
             }

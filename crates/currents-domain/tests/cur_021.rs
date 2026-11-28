@@ -6,7 +6,7 @@ use currents_domain::{
     ReplayEngine,
     associations::IdentityEngine,
     catalog::CatalogEngine,
-    correction::CorrectionEngine,
+    correction::{CorrectionEngine, CorrectionPreviewV1},
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
     investments::{
         InvestmentEngine, ValuationEngine,
@@ -1197,7 +1197,11 @@ fn secw() -> SecurityDeclarationV1 {
 /// Position PW holds 5 SECW, from trade 8300, with no cash side. Income
 /// account I is a dividend income account.
 fn acting() -> (DomainState, ActionRows) {
-    let mut state = world();
+    acting_from(world())
+}
+
+/// `acting()` built on `state`, a `world()` with any earlier commits.
+fn acting_from(mut state: DomainState) -> (DomainState, ActionRows) {
     let plan = InvestmentEngine::declare_security(&state, &secw()).unwrap();
     commit_metadata(&mut state, &plan);
     for request in [
@@ -1489,6 +1493,93 @@ fn cur_021_2_reinvested_dividend_is_one_pair() {
         0,
     );
     assert!(InvestmentEngine::reinvest(&state, &other).is_err());
+}
+
+/// `adoption` with every leg, posting and bookkeeping date on `day`.
+fn on_day(adoption: &mut ActivityRequestV1, day: &str) {
+    for item in &mut adoption.legs {
+        item.leg.effective = date(day);
+        item.leg.posting = date(day);
+    }
+    let terms = adoption.financial.as_mut().unwrap();
+    terms.bookkeeping_date = date(day);
+    for posting in &mut terms.postings {
+        posting.effective = date(day);
+        posting.posting = date(day);
+    }
+}
+
+#[test]
+fn cur_021_reinvested_dividend_corrections_refused() {
+    let (state, rows) = acting();
+    let request = reinvestment(&state, &rows);
+    let dividend = request.dividend.financial.as_ref().unwrap().recognition_id;
+    // The same 50 USD dividend on B, adopted alone and reinvested.
+    let alone = RecognitionEngine::adopt(&state, &request.dividend).unwrap();
+    let ordinary = committed(&state, &alone);
+    let pair = InvestmentEngine::reinvest(&state, &request).unwrap();
+    let reinvested = committed(&state, &pair);
+
+    // Each correction path: new identities, fee expense instead of income,
+    // and new legs dated 2026-11-16 instead of 2026-11-15.
+    let identity = reissued(&ordinary, dividend, 8800);
+    let mut expense = identity.clone();
+    expense.replacement[0].postings[1].account_id = account_id(FEE_EXPENSE);
+    let mut adoption = posted(rows.cash["dividend"].clone(), 8500, INCOME);
+    on_day(&mut adoption, "2026-11-16");
+    let later = CorrectionV1 {
+        active_recognition: dividend,
+        replacement: vec![recognized(&adoption)],
+        remapping: vec![],
+        reason: "Synthetic leg correction".into(),
+    };
+    let policy = PolicyReferenceV1 {
+        id: id(104),
+        version: 1,
+    };
+    // correct, correct_durable, reinterpret and replace_legs, in that order.
+    let paths = |state: &DomainState| {
+        vec![
+            CorrectionEngine::correct(state, &identity).map(|_| ()),
+            CorrectionEngine::correct_durable(state, id(8850), &identity).map(|_| ()),
+            CorrectionEngine::reinterpret(state, id(8850), &expense, &policy, None).map(|_| ()),
+            CorrectionEngine::replace_legs(state, id(8850), &later, &adoption)
+                .map(|preview| assert!(matches!(preview, CorrectionPreviewV1::Ready(_)))),
+        ]
+    };
+    // The ordinary dividend keeps each correction plan.
+    assert_eq!(paths(&ordinary), vec![Ok(()); 4]);
+    // The reinvested dividend's income half is refused with no plan.
+    assert_eq!(paths(&reinvested), vec![Err(EngineError::version()); 4]);
+
+    // A segment replacement of B whose closure re-emits the dividend.
+    // B opens on 2026-11-01 before any activity posts to it.
+    let mut state = world();
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let opening = supported_opening(&mut state);
+    let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
+    let (state, rows) = acting_from(committed(&state, &plan));
+    let plan = InvestmentEngine::reinvest(&state, &reinvestment(&state, &rows)).unwrap();
+    let state = committed(&state, &plan);
+    let again = reissued(&state, dividend, 8800);
+    let replacement = SegmentReplacementV1 {
+        prior_segment: id(707),
+        opening,
+        backfill: vec![],
+        approved_accounts: vec![account_id(B)],
+        transfers: vec![],
+        reemissions: vec![ReemissionV1 {
+            id: id(8960),
+            original: dividend,
+            replacement: again.replacement[0].clone(),
+        }],
+    };
+    assert_eq!(
+        SegmentEngine::replace(&state, &replacement),
+        Err(EngineError::version())
+    );
 }
 
 #[test]
