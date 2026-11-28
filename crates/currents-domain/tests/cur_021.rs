@@ -13,6 +13,7 @@ use currents_domain::{
         holdings::SnapshotUnmappedV1,
         quantity::{OpeningCohortV1, PositionHoldingsV1},
     },
+    position::PositionEngine,
     recognition::RecognitionEngine,
     segments::{ReemissionV1, SegmentEngine, SegmentReplacementV1},
 };
@@ -1923,6 +1924,29 @@ fn cur_021_quantity_opening_refusals() {
     assert_eq!(
         holdings_of(&state, PY, "2026-11-30").quantity,
         balance(50, SECA_UNIT)
+    );
+    // The opening anchors no position balance for QY, whose split moved
+    // the quantity with no leg; the holdings read reports it instead.
+    let basis: ReadBasis = serde_json::from_value(serde_json::json!({
+        "dataset_id": id(100),
+        "through_commit": state.through,
+        "effective_scope": {"start":null,"end":"2026-11-30","basis":"Effective"},
+        "evaluation_instant": "2026-12-01T00:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "unit_catalog_version": 1
+    }))
+    .unwrap();
+    let scope = AccountScope {
+        accounts: vec![account_id(QY)],
+        components: vec![],
+    };
+    let position = PositionEngine::query(&state, &basis, &scope).unwrap();
+    assert!(position.anchored_balance.is_empty());
+    assert!(
+        position
+            .missing_inputs
+            .contains(&"unknown_opening".to_string())
     );
 }
 

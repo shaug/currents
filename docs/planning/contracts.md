@@ -1431,6 +1431,12 @@ the cutoff is refused, as cash activity is.
 Segment replacement refuses a quantity account. Its backfill would reorder the
 unknown-cost cohorts that CUR-022 reads, so #147 adds it after CUR-022.
 
+The opening's segment anchors no CUR-018 position balance or balance claim for
+the quantity account. Those reads add live legs to the opening, and a split
+adjustment changes the quantity with no leg. `PositionEngine::query` therefore
+still reports `unknown_opening` for the account, and `InvestmentEngine::holdings`
+reports its quantity.
+
 `InvestmentEngine::holdings` adds `opening`, the live opening of the position's
 quantity account when its cutoff is on or before the read's day. It reports the
 opening's recognition, cutoff and quantity, with an `Unknown` cost and
