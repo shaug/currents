@@ -503,11 +503,13 @@ fn live<'a>(
     // is reversed only by the trade correction it depends on. Either half of
     // a reinvested dividend is refused: correcting one half alone would leave
     // the link naming a dividend that no longer matches its buy. No ticket
-    // corrects a currency exchange yet.
+    // corrects a currency exchange yet, and a later ticket defines how a
+    // loan payment is corrected (ruling G8).
     if (!trade && crate::investments::quantity::holds_quantity(state, original)?)
         || crate::investments::actions::reinvested(state, original.id)
         || crate::fx::exchanges(state, original)
         || crate::investments::basis::allocates(state, original)
+        || crate::loans::pays(state, original)
     {
         return Err(EngineError::version());
     }

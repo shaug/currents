@@ -39,3 +39,43 @@ for 2026-11-28.
 - `checking_estimate`: the owner estimates C at 9,800.00 as of 2026-11-20.
 
 Each observation states share 1 and leaves its evidence empty.
+
+## Owned shares
+
+`ownership` holds the data for the owned-share tests. Those tests keep each
+component's catalog share from `components`, so house H is owned 1/2.
+Checking account C, owned 1/1, holds 10,000.00 at the end of the `cutoff`,
+2026-10-31, as in `selection`. Each savings account opens at `opening` at the
+end of `opened` and holds `anchor` at the end of the cutoff:
+
+- `J`: synthetic joint savings, owned 1/2, opens at 4,000.00 on the cutoff.
+- `B`: synthetic savings, owned 1/1, holds zero at the cutoff. An opening
+  never posts zero, so B opens at 100.00 on 2026-10-30 and spends it on the
+  cutoff.
+
+`house_share_unknown` observes H at 400,000.00 as of 2026-06-30, and the
+owner does not know the share. `transfer` moves 1,000.00 from C to J on
+2026-11-10, and in a separate test world from C to B. The tests read
+positions on the day `before` it, 2026-11-09, and on the day `after` it,
+2026-11-12.
+
+## Loan payments
+
+`loan-payments.json` declares loan M, an external USD liability, and three
+internal USD accounts: interest expense I and fee expense F, which are
+`ExpenseFlow`, and interest income G, which is `IncomeFlow`. Checking C is
+the recognition fixture's external checking account.
+
+- `openings`: M opens at 10,000.00 owed and C at 12,000.00, each at the end
+  of 2026-10-31 from balance evidence. A liability's balance is the positive
+  amount owed, so M's opening credits M against opening equity.
+- `payment`: 1,000.00 leaves C on 2026-11-15. The owner splits it into
+  principal 700.00 on M, interest 250.00 on I and a fee of 50.00 on F.
+  `lender_principal_movement` is the lender's own row for the principal,
+  which a payment may bind.
+- `interest_charge`: the lender charges 40.00 of interest to M on
+  2026-11-20, and the owner adopts it as ordinary activity against I.
+- `requested`: the date of every position read, 2026-11-28.
+
+Movements are in journal sign: a payment out of C is negative, and a
+movement that reduces what M owes is positive.

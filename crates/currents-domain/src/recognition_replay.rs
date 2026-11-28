@@ -195,6 +195,12 @@ pub(crate) fn validate_transition(
             AuthoritativeRecordV1::ManualObservation(observation) => {
                 Some(crate::manual::readmit(prior, next, observation)?)
             }
+            AuthoritativeRecordV1::LoanPayment(payment) => {
+                Some(crate::loans::LoanEngine::recognize(
+                    prior,
+                    &crate::loans::request_of(next, payment)?,
+                )?)
+            }
             // A revision is the plan the engine derives again from the prior
             // prefix. Two revisions of one family version share an ID, so the
             // projection must keep exactly this one.
@@ -323,7 +329,8 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::Reinvestment(_)
             | AuthoritativeRecordV1::CorporateAction(_)
             | AuthoritativeRecordV1::DatasetPolicyRevision(_)
-            | AuthoritativeRecordV1::ManualObservation(_) => true,
+            | AuthoritativeRecordV1::ManualObservation(_)
+            | AuthoritativeRecordV1::LoanPayment(_) => true,
             // Only a security declaration declares a security unit.
             AuthoritativeRecordV1::UnitCatalog(catalog) => catalog
                 .units
