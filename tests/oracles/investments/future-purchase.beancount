@@ -1,0 +1,22 @@
+; CUR-022 basis oracle: future purchase. See README.md. Synthetic data only.
+; Case: future_purchase.
+
+2026-01-01 open Assets:Broker:P            SECA  "FIFO"
+2026-01-01 open Assets:Broker:P:Uncovered  SECA
+2026-01-01 open Assets:Cash:B              USD
+2026-01-01 open Equity:QuantityControl     SECA
+2026-01-01 open Equity:DisposalClearing:D  USD
+
+; The sale precedes every lot, so Currents gives it no lot and no basis.
+; Beancount cannot reduce a lot that does not exist yet, so the 3 SECA leave
+; an account held without cost and the proceeds stay in D.
+2026-02-15 * "early-sale"
+  Assets:Broker:P:Uncovered        -3 SECA
+  Equity:QuantityControl            3 SECA
+  Assets:Cash:B                330.00 USD
+  Equity:DisposalClearing:D   -330.00 USD
+
+; The buy keeps 5 at 600.00.
+2026-03-02 * "known-buy"
+  Assets:Broker:P                   5 SECA {120.00 USD}
+  Assets:Cash:B               -600.00 USD

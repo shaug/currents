@@ -1049,3 +1049,292 @@ fn cur_022_unresolved_action_leaves_basis_unknown() {
     assert!(matches!(fifo(&state, 8240), BasisResultV1::Known { .. }));
     assert!(BasisEngine::adopt(&state, &request).is_ok());
 }
+
+/// Position P2 holds SECA on quantity account 6180 with carrying account
+/// 6190.
+const P2: u32 = 6210;
+const Q2: u32 = 6180;
+const K2: u32 = 6190;
+
+/// `state` with position P2 declared and trade `n`, a buy of `row` on it.
+fn other_position_buy(state: &DomainState, rows: &Rows, n: u32, row: &str) -> DomainState {
+    let mut state = state.clone();
+    for request in [
+        account(Q2, unit_id(SECA_UNIT), AccountOriginV1::External),
+        account(K2, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
+    ] {
+        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        commit_metadata(&mut state, &plan);
+    }
+    let plan = InvestmentEngine::declare_position(&state, &position(P2, SECA, Q2, K2)).unwrap();
+    commit_metadata(&mut state, &plan);
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let mut request = trade(
+        &state,
+        n,
+        Buy,
+        Some(&rows.cash[row]),
+        Some(&rows.quantity[row]),
+        0,
+    );
+    request.position = id(P2);
+    if let SourceValue::Known(quantity) = &mut request.quantity {
+        quantity.leg.account_id = account_id(Q2);
+    }
+    for posting in &mut request.terms.postings {
+        if posting.account_id == account_id(Q) {
+            posting.account_id = account_id(Q2);
+        } else if posting.account_id == account_id(K) {
+            posting.account_id = account_id(K2);
+        }
+    }
+    traded(&state, &request)
+}
+
+/// The lot of trade `n`'s buy.
+fn lot_of(n: u32) -> RecognitionId {
+    RecognitionId(id(n + 4).0)
+}
+
+/// The opening cohort's lot in `cohort()`.
+fn opening_lot() -> RecognitionId {
+    RecognitionId(id(7503).0)
+}
+
+/// An explicit selection of each `(lot, quantity in whole SECA)`, with the
+/// owner's attributed choice.
+fn explicit(lots: &[(RecognitionId, i128)]) -> LotSelectionV1 {
+    LotSelectionV1::Explicit {
+        acquisitions: lots
+            .iter()
+            .map(|(lot, quantity)| SelectedLotV1 {
+                lot: *lot,
+                quantity: balance(*quantity, SECA_UNIT),
+            })
+            .collect(),
+        attributed_choice: InterpretationV1 {
+            evidence: vec![id(8000)],
+            reason: "Owner attributes the sale to the March purchase".into(),
+            ..interpretation()
+        },
+    }
+}
+
+/// Adoption 9000 of the cohort sale 8240 under `selection`, posting D
+/// +390.00, K −360.00 and G −30.00 on 2026-04-01.
+fn explicit_adoption(selection: LotSelectionV1) -> DisposalBasisRequestV1 {
+    let o = oracle("explicit_choice");
+    let mut request = adoption(
+        9000,
+        8240,
+        "2026-04-01",
+        &[
+            (DISPOSAL_CLEARING, usd(&o["disposal"])),
+            (K, usd(&o["carrying"])),
+            (G, usd(&o["gain"])),
+        ],
+    );
+    request.selection = selection;
+    request
+}
+
+/// The opening lot in `cohort()` with `remaining` SECA left.
+fn opening_with(remaining: &Value) -> LotV1 {
+    LotV1 {
+        recognition: opening_lot(),
+        acquired: SourceValue::Unknown,
+        quantity: balance(10, SECA_UNIT),
+        remaining: shares(remaining),
+        cost: SourceValue::Unknown,
+        remaining_cost: SourceValue::Unknown,
+    }
+}
+
+/// The March lot in `cohort()` with what `o` says it has left.
+fn march_lot(o: &Value) -> LotV1 {
+    lot(
+        8200,
+        "2026-03-02",
+        (balance(5, SECA_UNIT), shares(&o["lot_remaining"])),
+        (known(balance(600, 1)), known(usd(&o["lot_remaining_cost"]))),
+    )
+}
+
+#[test]
+fn cur_022_2_explicit_choice_needs_support_and_preview() {
+    let (opened, rows) = cohort();
+    let state = trades(&opened, &rows, &[(8240, Sell, "cohort-sale-3")]);
+    let o = oracle("explicit_choice");
+    let selection = explicit(&[(lot_of(8200), 3)]);
+    let disposal = LegId(id(8243).0);
+    let known_basis = BasisResultV1::Known {
+        carrying_cost: usd(&o["carrying_cost"]),
+        gross_gain: usd(&o["gross_gain"]),
+        fees: usd(&o["fees"]),
+        net_result: usd(&o["net_result"]),
+        remainder: RemainderV1::ZERO,
+    };
+    // The preview takes the March lot's cost, where FIFO takes the opening's
+    // unknown cost first.
+    assert_eq!(
+        BasisEngine::allocate(&state, disposal, selection.clone()).unwrap(),
+        known_basis
+    );
+    assert_eq!(
+        fifo(&state, 8240),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::UnknownCost
+        }
+    );
+
+    let request = explicit_adoption(selection.clone());
+    let plan = BasisEngine::adopt(&state, &request).unwrap();
+    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
+        panic!("one recognition")
+    };
+    let posted: Vec<(AccountId, Amount)> = recognition
+        .postings
+        .iter()
+        .map(|p| (p.account_id, p.amount.normalized().unwrap()))
+        .collect();
+    assert_eq!(
+        posted,
+        [
+            (account_id(DISPOSAL_CLEARING), usd(&o["disposal"])),
+            (account_id(K), usd(&o["carrying"])),
+            (account_id(G), usd(&o["gain"])),
+        ]
+    );
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
+    // The record keeps who chose and why, and the March lot's share.
+    let basis = basis_record(&next, 9000);
+    assert_eq!(basis.selection, selection);
+    let encoded = serde_json::to_value(&basis.selection).unwrap();
+    assert_eq!(encoded["kind"], "Explicit");
+    assert_eq!(
+        encoded["value"]["attributed_choice"]["reason"],
+        "Owner attributes the sale to the March purchase"
+    );
+    let mut unknown_field = encoded;
+    unknown_field["value"]["note"] = "synthetic".into();
+    assert!(serde_json::from_value::<LotSelectionV1>(unknown_field).is_err());
+    assert_eq!(
+        basis.shares,
+        [known_share(
+            8200,
+            balance(3, SECA_UNIT),
+            usd(&o["carrying_cost"]),
+            RemainderV1::ZERO
+        )]
+    );
+    assert_eq!(
+        BasisEngine::allocate(&next, disposal, selection).unwrap(),
+        known_basis
+    );
+    assert_eq!(
+        lots_on(&next, "2026-04-01"),
+        [opening_with(&o["opening_remaining"]), march_lot(&o)]
+    );
+
+    // Replay derives the explicit allocation again, so the same records
+    // with a FIFO selection are refused.
+    let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
+    let mut records = plan.records.clone();
+    if let AuthoritativeRecordV1::DisposalBasis(b) = &mut records[0] {
+        b.selection = LotSelectionV1::Fifo;
+    }
+    rejected(&state, &candidate(&state, records, batch));
+}
+
+#[test]
+fn cur_022_2_explicit_choice_refusals() {
+    let (opened, rows) = cohort();
+    let state = trades(
+        &opened,
+        &rows,
+        &[(8240, Sell, "cohort-sale-3"), (8260, Buy, "late-buy")],
+    );
+    let state = other_position_buy(&state, &rows, 8280, "other-buy");
+    let disposal = LegId(id(8243).0);
+    let refused = |selection: LotSelectionV1| {
+        assert!(BasisEngine::allocate(&state, disposal, selection.clone()).is_err());
+        assert!(BasisEngine::adopt(&state, &explicit_adoption(selection)).is_err());
+    };
+    let supported = explicit(&[(lot_of(8200), 3)]);
+    assert!(BasisEngine::adopt(&state, &explicit_adoption(supported.clone())).is_ok());
+
+    // A choice with no attribution: no reason, or not the owner's.
+    let LotSelectionV1::Explicit { acquisitions, .. } = supported.clone() else {
+        panic!("an explicit selection")
+    };
+    for attributed_choice in [
+        InterpretationV1 {
+            reason: " ".into(),
+            ..interpretation()
+        },
+        InterpretationV1 {
+            authority: AuthorityKind::Source,
+            ..interpretation()
+        },
+    ] {
+        refused(LotSelectionV1::Explicit {
+            acquisitions: acquisitions.clone(),
+            attributed_choice,
+        });
+    }
+    // A lot bought on 2026-04-15, after the sale.
+    refused(explicit(&[(lot_of(8260), 3)]));
+    // The opening, whose acquisition date is unknown.
+    refused(explicit(&[(opening_lot(), 3)]));
+    // 6 from the 5-SECA lot.
+    refused(explicit(&[(lot_of(8200), 6)]));
+    // A lot of another position.
+    refused(explicit(&[(lot_of(8280), 3)]));
+    // A total other than the sale's, and a lot named twice.
+    refused(explicit(&[(lot_of(8200), 2)]));
+    refused(explicit(&[(lot_of(8200), 1), (lot_of(8200), 2)]));
+
+    // Once the cohort sale takes 3 from the March lot, it has 2 left: a sale
+    // of 4 on 2026-05-01 may take 2 from it and 2 from the April lot, but
+    // not 3 from it.
+    let adopted_state = adopted(&state, &explicit_adoption(supported));
+    let later = trades(&adopted_state, &rows, &[(8300, Sell, "cohort-sale-4")]);
+    let disposal = LegId(id(8303).0);
+    let beyond = explicit(&[(lot_of(8200), 3), (lot_of(8260), 1)]);
+    assert!(BasisEngine::allocate(&later, disposal, beyond).is_err());
+    let o = oracle("explicit_two_lots");
+    let within = explicit(&[(lot_of(8200), 2), (lot_of(8260), 2)]);
+    assert_eq!(
+        BasisEngine::allocate(&later, disposal, within).unwrap(),
+        BasisResultV1::Known {
+            carrying_cost: usd(&o["carrying_cost"]),
+            gross_gain: usd(&o["gross_gain"]),
+            fees: usd(&"0".into()),
+            net_result: usd(&o["gross_gain"]),
+            remainder: RemainderV1::ZERO,
+        }
+    );
+}
+
+#[test]
+fn cur_022_explicit_then_fifo() {
+    let (opened, rows) = cohort();
+    let state = trades(&opened, &rows, &[(8240, Sell, "cohort-sale-3")]);
+    let selection = explicit(&[(lot_of(8200), 3)]);
+    let state = adopted(&state, &explicit_adoption(selection));
+    let state = trades(&state, &rows, &[(8300, Sell, "cohort-sale-4")]);
+    // FIFO takes the 10 unknown opening shares first.
+    assert_eq!(
+        fifo(&state, 8300),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::UnknownCost
+        }
+    );
+    let o = oracle("explicit_then_fifo");
+    assert_eq!(
+        lots_on(&state, "2026-05-01"),
+        [opening_with(&o["opening_remaining"]), march_lot(&o)]
+    );
+}
