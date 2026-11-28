@@ -873,14 +873,17 @@ async fn cur_014_2_import_rejection_and_cancel() {
         .set_test_control(body.command_id, control.clone())
         .unwrap();
     let task = f.spawn(&body);
-    support::wait_pending(
-        &f.service,
-        f.ctx(),
-        body.command_id,
-        command_digest(&body).unwrap(),
-    )
-    .await;
-    f.service.cancel(f.ctx(), body.command_id).await.unwrap();
+    // Cancel only once the command waits before COMMIT. A cancel that reaches
+    // it while it is still queued settles it as DefinitelyNotCommitted.
+    support::wait_for(|| test_fixtures::paused(&control)).await;
+    assert_eq!(
+        f.service
+            .cancel(f.ctx(), body.command_id)
+            .await
+            .unwrap()
+            .state,
+        CommandState::Pending
+    );
     test_fixtures::release_control(&control);
     assert_eq!(task.await.unwrap().unwrap_err().class, ErrorClass::Canceled);
     assert_eq!(f.prefix().await, before);
