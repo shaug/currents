@@ -131,6 +131,7 @@
         "manual_assertions": [],
         "missing_inputs": [],
         "movements": [],
+        "ownership_effects": [],
         "pending": [],
         "scope": {
           "accounts": [],
