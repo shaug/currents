@@ -98,9 +98,10 @@ Schema version 2 adds `balance_kinds:Vec<BalanceFacetKindV1 { facet:RecordId, ki
 CUR-021 adds the `SyntheticHoldings` profile,
 `FileParser::parse_holdings(input,HoldingsProfileV1)`, and
 `CaptureBatchV1.snapshot`, which only that profile sets. Evidence batch
-admission accepts `Holding` observations from that profile only, and
-`EvidenceEngine::publish` refuses a holdings batch; see [CUR-021 holdings
-snapshots](#cur-021-holdings-snapshots).
+admission accepts `Holding` observations, then `Valuation` observations for its
+prices, from that profile only, and `EvidenceEngine::publish` refuses a
+holdings batch; see [CUR-021 holdings snapshots](#cur-021-holdings-snapshots)
+and [CUR-021 prices and valuation](#cur-021-prices-and-valuation).
 
 `FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `IdentityEngine::associate(state:&DomainState,request:AssociationRequestV1)->Result<DecisionPlan,EngineError>`. `AssociationRequestV1` specifies relationship type, legs/facets, exact allocations, survivor/corrections and reasons. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:RecordId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
@@ -1455,7 +1456,7 @@ suggested party or category as that `Definition`, and a suggested tag as a
 
 Files: `crates/currents-domain/src/investments/{quantity,holdings,basis,valuation}.rs`, `crates/currents-domain/src/{fx,loans,manual}.rs`.
 
-`TradeRequestV1` specifies adopted security identity, cash/quantity legs, fees, dates and source references. `LotSelectionV1 = Fifo | Explicit { acquisitions, attributed_choice }`; `BasisResultV1 = Known { carrying_cost,gross_gain,fees,net_result,remainder } | Partial { known,unknown_quantity } | Unknown { reason }`. `InvestmentEngine::recognize(state,&TradeRequestV1)->Result<DecisionPlan,EngineError>`; `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`; `ValuationEngine::value(state,basis:&ReadBasis,account:AccountId)->Result<PositionResponseV1,EngineError>`. Supported corporate-action payloads specify split numerator/denominator, effective date and resulting basis; cash-in-lieu distinct. Unknown cohorts participate in FIFO eligibility; transfers preserve lineage.
+`TradeRequestV1` specifies adopted security identity, cash/quantity legs, fees, dates and source references. `LotSelectionV1 = Fifo | Explicit { acquisitions, attributed_choice }`; `BasisResultV1 = Known { carrying_cost,gross_gain,fees,net_result,remainder } | Partial { known,unknown_quantity } | Unknown { reason }`. `InvestmentEngine::recognize(state,&TradeRequestV1)->Result<DecisionPlan,EngineError>`; `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`; `ValuationEngine::value(state,accounts:&[AccountId],currency:UnitId,on:Date)->Result<AccountValuationV1,EngineError>` (see CUR-021 prices and valuation; CUR-018 and CUR-023 later fold it into `PositionResponseV1`). Supported corporate-action payloads specify split numerator/denominator, effective date and resulting basis; cash-in-lieu distinct. Unknown cohorts participate in FIFO eligibility; transfers preserve lineage.
 
 ### CUR-021 securities and positions
 
@@ -1545,7 +1546,7 @@ extends `ReplacedLegs` to trade quantity legs.
 ```text
 SnapshotHoldingV1 { observation, security:Option<RecordId>, quantity:Option<Amount>, market_value:Option<Amount> }
 HoldingAbsenceV1 { position, security, version, prior:Option<RecordId> }
-HoldingsSnapshotV1 { id, schema_version, receipt, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings, market_value:Option<Amount>, absences }
+HoldingsSnapshotV1 { id, schema_version, receipt, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings, market_value:Option<Amount>, absences, prices }
 ```
 
 A holdings snapshot is evidence of what a source reports an account scope
@@ -1657,6 +1658,55 @@ the plan again from the prior prefix, and C05 checks each frozen entry against
 its recognition. A recognition that posts a security quantity needs an owner
 even when it binds no evidence. Lots and basis per share across splits stay
 with CUR-022.
+
+### CUR-021 prices and valuation
+
+```text
+SnapshotPriceV1 { observation, security:Option<RecordId>, venue, price:Amount, observed:TemporalValue, precision:u8, basis:u32 }
+ReportedValueV1 { snapshot, as_of, value }
+ComputedValueV1 { value, remainder, price, observed }
+UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis }
+HoldingValueV1 = Computed(ComputedValueV1) | Unknown(UnknownValueV1)
+PositionValueV1 { position, security, quantity, basis, value:HoldingValueV1, reported:Option<ReportedValueV1> }
+CashValueV1 { account, balance }
+AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<RecordId>, source_total:Option<ReportedValueV1> }
+ShareV1 { security, value, share }
+AllocationV1 { shares, unknown:Vec<RecordId> }
+```
+
+A holdings file may list prices after its positions. Each price becomes one
+`Valuation` observation and one `SnapshotPriceV1` in the snapshot record: the
+security its identifier names, or none; the venue; the price of one unit of
+quantity in the snapshot's currency; the day observed; the decimal places the
+source quotes; and the quantity basis the price applies to. Replay derives
+each price again from its observation, so a forged price is refused. A price
+records no quantity change and no recognition.
+
+`ValuationEngine::value(state,accounts,currency,on)` reads an account scope on
+one day and writes nothing. Each account is an external cash account in
+`currency` or a position's quantity account; any other account, including
+cash in another currency, is refused until CUR-023 adds conversion. A cash
+account shows the balance live recognitions post through `on`. A position
+takes the latest price on or before `on`, in `currency`, whose basis equals
+the security's quantity basis on `on`. Its value is quantity times price,
+rounded half to even to the currency's exponent, with the exact product minus
+that value as the remainder. A price on another basis gives no computed value:
+the position is `Unknown(BasisMismatch)`, naming the latest such price. With no
+price it is `Unknown(NoPrice)`. Either way, `reported` shows the market value
+of the latest snapshot that lists the position as an assertion. `known` is the
+cash plus the computed values, and `unknown` lists the positions with none.
+`source_total` is the latest snapshot total on or before `on` whose scope is
+exactly `accounts`. It is never added to `known`.
+
+`ValuationEngine::allocation(&AccountValuationV1)` gives each security's
+computed value and its share of `known`, in hundredths of a percent rounded
+half to even, and lists apart each security with a position of unknown value.
+A known subtotal that is not positive is refused.
+`ValuationEngine::account_history(state,accounts)` lists the totals of the
+snapshots whose scope is exactly `accounts`, and
+`ValuationEngine::position_history(state,position)` the market values of the
+snapshots that list the position. Both order by as-of day, then by receipt
+commit, and hold only source assertions.
 
 `FxRequestV1 { source_amount,destination_amount,quote,quote_direction,quote_time,source,fees,rounding,residual }`; `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`. `ManualPositionV1 { component,amount,as_of,method,evidence,ownership_share }`; `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `ManualEngine::observe(state,&ManualPositionV1)->Result<DecisionPlan,EngineError>`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. These create no institution operations.
 

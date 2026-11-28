@@ -427,7 +427,9 @@ impl FileParser {
     /// Parse a `SyntheticHoldings` snapshot. Each position becomes one
     /// `Holding` observation whose facet states its quantity in its
     /// security's unit, or `Unknown` when its identifier names no security
-    /// in `profile`. The symbol never identifies a security.
+    /// in `profile`. The symbol never identifies a security. Each price
+    /// then becomes one `Valuation` observation whose facet states the
+    /// price in the profile's currency, to the precision the row quotes.
     pub fn parse_holdings(
         input: BoundedEvidence,
         profile: HoldingsProfileV1,
@@ -451,8 +453,9 @@ impl FileParser {
         }
         let source: SyntheticHoldingsV1 = serde_json::from_slice(&input.bytes).map_err(invalid)?;
         let scope: BTreeSet<_> = source.scope.iter().collect();
-        if source.positions.len() != ctx.row_ids.len()
-            || source.positions.len() > 9_998
+        let rows = source.positions.len().saturating_add(source.prices.len());
+        if rows != ctx.row_ids.len()
+            || rows > 9_998
             || source.scope.is_empty()
             || source.scope.len() > 256
             || scope.len() != source.scope.len()
@@ -513,6 +516,61 @@ impl FileParser {
                 row,
             )?);
         }
+        let mut prices = Vec::new();
+        let first = source.positions.len();
+        for (position, (row, ids)) in source
+            .prices
+            .iter()
+            .zip(ctx.row_ids.iter().skip(first))
+            .enumerate()
+        {
+            if row.source.trim().is_empty()
+                || row.identifier.trim().is_empty()
+                || row.venue.trim().is_empty()
+                || row.currency != profile.currency.native_code
+                || row.precision > 18
+                || row.basis == 0
+            {
+                return Err(EngineError::invalid());
+            }
+            let quoted = UnitDefinition {
+                exponent: row.precision,
+                ..profile.currency.clone()
+            };
+            let price = amount(row.price.clone(), &quoted)?;
+            let on = day(&row.observed)?;
+            let identifier = SecuritySourceIdV1 {
+                source: row.source.clone(),
+                identifier: row.identifier.clone(),
+            };
+            prices.push(SnapshotPriceV1 {
+                observation: ids.observation,
+                security: profile
+                    .securities
+                    .iter()
+                    .find(|s| s.identifier == identifier)
+                    .map(|s| s.security),
+                venue: row.venue.clone(),
+                price,
+                observed: on.clone(),
+                precision: row.precision,
+                basis: row.basis,
+            });
+            let row = Row {
+                bytes: serde_json::to_vec(row).map_err(invalid)?,
+                original_ids: row_ids(file_digest, first.saturating_add(position))?,
+                fields: row.reported_fields(),
+                temporal: on,
+                kind: ObservationKind::Valuation,
+                amount: SourceValue::Known(price),
+            };
+            out.push(observed(
+                &ctx,
+                ids,
+                (ImportFormatV1::SyntheticHoldings, &profile.parser_version),
+                row,
+            )?);
+        }
         let snapshot = HoldingsSnapshotV1 {
             id: profile.snapshot,
             schema_version: 1,
@@ -524,6 +582,7 @@ impl FileParser {
             holdings,
             market_value: price(source.market_value.as_ref())?,
             absences: vec![],
+            prices,
         };
         assemble(
             input.bytes,
