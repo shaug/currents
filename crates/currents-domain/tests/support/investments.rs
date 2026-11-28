@@ -398,7 +398,7 @@ pub fn publish_snapshot(
 }
 
 /// The binding of the one holding that `snapshot` lists.
-pub fn holding_of(state: &DomainState, snapshot: &HoldingsSnapshotV1) -> SourceFacetBindingV1 {
+pub fn holding_binding(state: &DomainState, snapshot: &HoldingsSnapshotV1) -> SourceFacetBindingV1 {
     let [holding] = snapshot.holdings.as_slice() else {
         panic!("one holding")
     };
@@ -430,7 +430,7 @@ pub fn holding_of(state: &DomainState, snapshot: &HoldingsSnapshotV1) -> SourceF
 /// Its IDs start at `n`: the adoption, the leg, the event, the recognition,
 /// its lineage, its postings, then the segment. It posts the evidence's
 /// quantity to `account` against quantity control.
-pub fn opening_of(
+pub fn quantity_opening(
     evidence: &SourceFacetBindingV1,
     n: u32,
     cutoff: &str,

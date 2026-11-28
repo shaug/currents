@@ -250,8 +250,8 @@ fn cohort() -> (DomainState, Rows) {
     let (state, rows) = basis_trading();
     let (snapshot, state) =
         publish_snapshot(&state, "investments/basis/holdings-q-2026-01-31.json", 7000);
-    let evidence = holding_of(&state, &snapshot);
-    let opening = opening_of(&evidence, 7500, "2026-01-31", Q);
+    let evidence = holding_binding(&state, &snapshot);
+    let opening = quantity_opening(&evidence, 7500, "2026-01-31", Q);
     let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
     let state = admit(&state, &planned(&state, &plan)).unwrap();
     let state = trades(&state, &rows, &[(8200, Buy, "known-buy")]);
