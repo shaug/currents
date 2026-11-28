@@ -93,7 +93,7 @@ CUR012 adds the compatible authoritative `AddressedParseProductV1 { id:RecordId,
 
 ### CUR-017 balance kind
 
-Schema version 2 adds `balance_kinds:Vec<BalanceFacetKindV1 { facet:RecordId, kind:BalanceKindV1 }>`, where `BalanceKindV1` is `Posted`, `Available`, `Statement` or `Unknown`. A version-2 product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. A version-1 product has no `balance_kinds` field, keeps its canonical bytes and admission rules, and reports every balance as `Unknown`; its wire form with the field is refused. Every other version is refused with `UnsupportedVersion`. Domain replay and storage admit both versions through `AddressedParseProductV1::validate`. The synthetic import profiles still emit version-1 movement products, and evidence batch admission still requires version 1. Every addressed product of one observation must report the same kind for a facet; a version-1 or unaddressed product reports `Unknown`. Reconciliation refuses an observation whose products disagree.
+Schema version 2 adds `balance_kinds:Vec<BalanceFacetKindV1 { facet:RecordId, kind:BalanceKindV1 }>`, where `BalanceKindV1` is `Posted`, `Available`, `Statement`, `Payoff`, `AccruedInterest` or `Unknown`. `Payoff` is a lender's payoff quote and `AccruedInterest` is a lender's accrued-interest figure (CUR-024); neither is a posted balance. A version-2 product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. A version-1 product has no `balance_kinds` field, keeps its canonical bytes and admission rules, and reports every balance as `Unknown`; its wire form with the field is refused. Every other version is refused with `UnsupportedVersion`. Domain replay and storage admit both versions through `AddressedParseProductV1::validate`. The synthetic import profiles still emit version-1 movement products, and evidence batch admission still requires version 1. Every addressed product of one observation must report the same kind for a facet; a version-1 or unaddressed product reports `Unknown`. Reconciliation refuses an observation whose products disagree.
 
 CUR-021 adds the `SyntheticHoldings` profile,
 `FileParser::parse_holdings(input,HoldingsProfileV1)`, and
@@ -666,9 +666,9 @@ journal balance exactly; there is no quantization. Its reasons are:
 - `IncompatibleBoundary`: the source balance's as-of date is not the
   boundary. `MissingDateMapping`: the balance or a live leg on the account has
   no civil date.
-- `IncompatibleBalanceKinds`: the source balance is `Available` or
-  `Statement`. `UnknownBalanceKind`: it is `Unknown`, as every balance of a
-  version-1 product is.
+- `IncompatibleBalanceKinds`: the source balance is `Available`,
+  `Statement`, `Payoff` or `AccruedInterest`. `UnknownBalanceKind`: it is
+  `Unknown`, as every balance of a version-1 product is.
 - `IncompatibleUnits`: the source balance is not in the account's unit.
 - `UnexplainedResidual`: the balances compare and differ. `differences` holds
   the source balance minus the journal balance, in the source's convention:
@@ -908,6 +908,7 @@ production planner.
 
 ```text
 PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>
+PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source, coverage }
 ```
 
 The query reports, for each component in scope, the source balances that
@@ -928,10 +929,11 @@ tombstone), its source identity equals the source of one of the component's
 aliases, and its original IDs contain that alias's original ID. A component's
 aliases are those its root and catalog revisions declare. `assertions` lists
 each such balance whose boundary does not start after the requested date
-ends, with the observation version's ID; a version with several balance
-facets lists each. Only a `Posted` balance in the component's unit with a
-known as-of time, bound to that component alone, is a candidate. Every other
-listed balance stays evidence and adds its code to `missing_inputs`.
+ends, with the observation version's ID and the balance's kind; a version
+with several balance facets lists each. Only a `Posted` balance in the
+component's unit with a known as-of time, bound to that component alone, is a
+candidate. Every other listed balance stays evidence and adds its code to
+`missing_inputs`.
 
 A date-only as-of is an interval and an instant is a point. All date-only
 values, the requested date included, read in one unknown timezone between
@@ -964,7 +966,8 @@ forward by later movements.
 `missing_inputs` lists each code that applies once, sorted:
 
 - `ambiguous_alias`: a balance's aliases bind two or more components.
-- `incompatible_balance_kind`: a balance is `Available` or `Statement`.
+- `incompatible_balance_kind`: a balance is `Available`, `Statement`,
+  `Payoff` or `AccruedInterest`.
 - `unknown_balance_kind`: a balance is `Unknown`, as every balance of a
   version-1 product is.
 - `incompatible_unit`: a balance is not in the component's unit.
