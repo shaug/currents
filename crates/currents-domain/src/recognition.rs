@@ -55,7 +55,7 @@ pub(crate) fn facet_of(
     if facets.next().is_some()
         || !matches!(
             facet.kind,
-            ObservationKind::Movement | ObservationKind::Balance
+            ObservationKind::Movement | ObservationKind::Balance | ObservationKind::Holding
         )
         || source.facet.0.is_nil()
     {
@@ -182,7 +182,7 @@ pub(crate) fn source_root(
             || observation.tombstone_of.is_some()
             || !matches!(
                 observation.semantic_kind,
-                ObservationKind::Movement | ObservationKind::Balance
+                ObservationKind::Movement | ObservationKind::Balance | ObservationKind::Holding
             )
             || kind.is_some_and(|k| k != observation.semantic_kind)
             || identity.as_ref().is_some_and(|s| s != &observation.source)
@@ -285,8 +285,17 @@ fn validate(
         {
             return Err(EngineError::invalid());
         }
+        let opening = request
+            .financial
+            .as_ref()
+            .is_some_and(|f| f.opening.is_some());
         let definition = lookup.unit(leg.movement.unit_id)?;
-        crate::investments::quantity::ordinary_unit(&definition)?;
+        // Only an opening moves a security quantity on this route, and its
+        // evidence is a holding a snapshot lists.
+        let quantity = opening && definition.kind == UnitKind::Security;
+        if !quantity {
+            crate::investments::quantity::ordinary_unit(&definition)?;
+        }
         leg.movement.checked_rescale(definition.exponent)?;
         if leg.movement.coefficient == 0 {
             return Err(EngineError::invalid());
@@ -303,16 +312,12 @@ fn validate(
         if leg.allocations != expected {
             return Err(EngineError::invalid());
         }
-        let opening = request
-            .financial
-            .as_ref()
-            .is_some_and(|f| f.opening.is_some());
+        let expected_kind = match (opening, quantity) {
+            (true, true) => ObservationKind::Holding,
+            (true, false) => ObservationKind::Balance,
+            (false, _) => ObservationKind::Movement,
+        };
         for source in &item.sources {
-            let expected_kind = if opening {
-                ObservationKind::Balance
-            } else {
-                ObservationKind::Movement
-            };
             let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
                 state.records.get(&source.parse_product)
             else {
@@ -433,6 +438,14 @@ fn monetary(
     {
         return Err(EngineError::invalid());
     }
+    // A quantity opening posts only in its security's unit: the quantity
+    // account against quantity control, with no currency amount.
+    let quantity = match &terms.opening {
+        Some(opening) => Some(lookup.unit(opening.amount.unit_id)?)
+            .filter(|u| u.kind == UnitKind::Security)
+            .map(|u| u.id),
+        None => None,
+    };
     let mut sums = BTreeMap::<UnitId, Amount>::new();
     let mut external = BTreeMap::<AccountId, Amount>::new();
     let mut unresolved = false;
@@ -455,7 +468,11 @@ fn monetary(
             .get(&posting.account_id)
             .ok_or_else(incomplete)?;
         let u = lookup.unit(posting.amount.unit_id)?;
-        crate::investments::quantity::ordinary_unit(&u)?;
+        match quantity {
+            Some(unit) if unit != u.id => return Err(EngineError::invalid()),
+            Some(_) => {}
+            None => crate::investments::quantity::ordinary_unit(&u)?,
+        }
         if c.unit_id != posting.amount.unit_id
             || mapping.account_id != c.account_id
             || mapping.unit_id != c.unit_id
@@ -488,12 +505,14 @@ fn monetary(
                 }
                 ControlRoleV1::OpeningEquity if terms.opening.is_some() => {}
                 ControlRoleV1::OpeningEquity => return Err(EngineError::invalid()),
+                ControlRoleV1::QuantityControl if quantity.is_some() => {}
                 ControlRoleV1::Clearing
                     if terms.opening.is_none()
                         && clearing_allowed(state, terms.recognition_id, mode) => {}
                 // Complete associations own quantified clearing/payroll terms;
                 // enabling catalog roles does not relax the old activity route.
-                // The investment engine owns quantity and carrying postings.
+                // The investment engine owns every other quantity posting and
+                // every carrying posting.
                 ControlRoleV1::Clearing
                 | ControlRoleV1::TaxPrepayment
                 | ControlRoleV1::QuantityControl

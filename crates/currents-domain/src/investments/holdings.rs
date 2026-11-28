@@ -169,6 +169,45 @@ pub(crate) fn derive(
     Ok(snapshot)
 }
 
+/// Check the evidence of an opening of `component`'s account at `cutoff`:
+/// one snapshot as of the cutoff lists it as a holding of the security of
+/// the one position whose quantity account that is, with the evidence's
+/// quantity, and its scope covers that account. Like a trade's quantity, an
+/// opening dated before the security's latest split is refused.
+pub(crate) fn opening_evidence(
+    state: &DomainState,
+    component: &AccountComponentV1,
+    evidence: &SourceFacetBindingV1,
+    cutoff: Date,
+) -> Result<(), EngineError> {
+    let mut positions = state.records.values().filter_map(|record| match record {
+        AuthoritativeRecordV1::Position(p) if p.quantity_account == component.account_id => Some(p),
+        _ => None,
+    });
+    let (Some(position), None) = (positions.next(), positions.next()) else {
+        return Err(invalid());
+    };
+    let mut listed = snapshots(state).filter_map(|snapshot| {
+        snapshot
+            .holdings
+            .iter()
+            .find(|h| h.observation == evidence.observation)
+            .map(|holding| (snapshot, holding))
+    });
+    let (Some((snapshot, holding)), None) = (listed.next(), listed.next()) else {
+        return Err(invalid());
+    };
+    let quantity = holding.quantity.ok_or_else(invalid)?;
+    if !matches!(snapshot.as_of, TemporalValue::Date { civil, .. } if civil == cutoff)
+        || !snapshot.scope.contains(&position.quantity_account)
+        || holding.security != Some(position.security)
+        || quantity.normalized()? != evidence.amount.normalized()?
+    {
+        return Err(invalid());
+    }
+    super::actions::after_splits(state, position.security, &snapshot.as_of)
+}
+
 /// The plan replay derives again for `snapshot`: its receipt and each
 /// listed observation are new in `next`, and the record is the one `derive`
 /// gives from the prior prefix.

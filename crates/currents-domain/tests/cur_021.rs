@@ -8,7 +8,11 @@ use currents_domain::{
     catalog::CatalogEngine,
     correction::CorrectionEngine,
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
-    investments::{InvestmentEngine, holdings::SnapshotUnmappedV1, quantity::PositionHoldingsV1},
+    investments::{
+        InvestmentEngine,
+        holdings::SnapshotUnmappedV1,
+        quantity::{OpeningCohortV1, PositionHoldingsV1},
+    },
     recognition::RecognitionEngine,
     segments::{ReemissionV1, SegmentEngine, SegmentReplacementV1},
 };
@@ -1688,4 +1692,298 @@ fn cur_021_actions_replay() {
     let alone = vec![AuthoritativeRecordV1::Recognition(original[0].clone())];
     let batch = AccountingAdapter::freeze(&split_plan.accounting, head).unwrap();
     rejected(head, &candidate(head, alone, batch));
+}
+
+/// Brokerage account Y: position PY holds SECA on QY, which has no
+/// activity.
+fn opening_world() -> DomainState {
+    let (mut state, _) = trading();
+    for request in [
+        account(QY, unit_id(SECA_UNIT), AccountOriginV1::External),
+        account(KY, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
+    ] {
+        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        commit_metadata(&mut state, &plan);
+    }
+    let plan = InvestmentEngine::declare_position(&state, &position(PY, SECA, QY, KY)).unwrap();
+    commit_metadata(&mut state, &plan);
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    state
+}
+
+/// The binding of the one holding that `snapshot` lists.
+fn holding_binding(state: &DomainState, snapshot: &HoldingsSnapshotV1) -> SourceFacetBindingV1 {
+    let [holding] = snapshot.holdings.as_slice() else {
+        panic!("one holding")
+    };
+    let product = state
+        .records
+        .values()
+        .find_map(|record| match record {
+            AuthoritativeRecordV1::AddressedParseProduct(p)
+                if p.product.source_version_id == holding.observation =>
+            {
+                Some(p)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let facet = &product.product.facets[0];
+    let SourceValue::Known(amount) = facet.amount else {
+        panic!("a known quantity")
+    };
+    SourceFacetBindingV1 {
+        observation: holding.observation,
+        parse_product: product.id,
+        facet: facet.lineage_key,
+        amount,
+    }
+}
+
+/// `opening_world()` after the complete 2026-10-31 snapshot of Y, which
+/// lists SECA 25, with the binding of that holding.
+fn y_snapshot() -> (DomainState, SourceFacetBindingV1) {
+    let (snapshot, state) = published(
+        &opening_world(),
+        "holdings-y-complete-2026-10-31.json",
+        7000,
+    );
+    let binding = holding_binding(&state, &snapshot);
+    (state, binding)
+}
+
+/// Opening `n` of QY at `cutoff` from `evidence`. Its IDs start at `n`:
+/// the adoption, the leg, the event, the recognition, its lineage, its
+/// postings, then the segment. It posts the evidence's quantity to QY
+/// against quantity control.
+fn quantity_opening(evidence: &SourceFacetBindingV1, n: u32, cutoff: &str) -> ActivityRequestV1 {
+    let on = date(cutoff);
+    let mut request = posted(evidence.clone(), n, QUANTITY_CONTROL);
+    let leg = &mut request.legs[0].leg;
+    leg.account_id = account_id(QY);
+    leg.effective = on.clone();
+    leg.posting = on.clone();
+    let terms = request.financial.as_mut().unwrap();
+    terms.postings[0].account_id = account_id(QY);
+    for posting in &mut terms.postings {
+        posting.effective = on.clone();
+        posting.posting = on.clone();
+    }
+    terms.bookkeeping_date = on.clone();
+    terms.opening = Some(OpeningBasisV1 {
+        segment_id: id(n + 7),
+        component_id: id(QY + 1),
+        amount: evidence.amount,
+        cutoff: on,
+        evidence: evidence.clone(),
+        included_activity: vec![],
+    });
+    request
+}
+
+/// `request` adopted, frozen and admitted after `state`.
+fn adopted(state: &DomainState, request: &ActivityRequestV1) -> DomainState {
+    let plan = RecognitionEngine::adopt(state, request).unwrap();
+    admit(state, &planned(state, &plan)).unwrap()
+}
+
+/// SECA movement rows on QY by original ID, imported as receipt `n`.
+fn qy_rows(
+    state: &mut DomainState,
+    rows: &[(&str, i128, &str)],
+    n: u32,
+) -> BTreeMap<String, SourceFacetBindingV1> {
+    let mut csv = String::from("original_id,amount,unit,effective,description\n");
+    for (name, value, day) in rows {
+        csv.push_str(&format!("{name},{value},SCA,{day},synthetic SECA on QY\n"));
+    }
+    import(state, &csv, seca().unit, n)
+}
+
+#[test]
+fn cur_021_quantity_opening_from_holdings() {
+    let (state, evidence) = y_snapshot();
+    assert_eq!(
+        evidence.amount.normalized().unwrap(),
+        balance(25, SECA_UNIT)
+    );
+    let plan =
+        RecognitionEngine::adopt(&state, &quantity_opening(&evidence, 7500, "2026-10-31")).unwrap();
+    let AccountingIntent::Recognition(opening) = &plan.accounting else {
+        panic!("one recognition")
+    };
+    assert_eq!(opening.kind, RecognitionKind::Opening);
+    let posted: BTreeMap<_, _> = opening
+        .postings
+        .iter()
+        .map(|p| (p.account_id, p.amount.normalized().unwrap()))
+        .collect();
+    assert_eq!(
+        posted,
+        expect(&[(QY, 25, SECA_UNIT), (QUANTITY_CONTROL, -25, SECA_UNIT)])
+    );
+    // No posting is in USD.
+    assert!(
+        opening
+            .postings
+            .iter()
+            .all(|p| p.amount.unit_id == unit_id(SECA_UNIT))
+    );
+
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
+    assert_eq!(changes(&state, &next), posted);
+    let read = holdings_of(&next, PY, "2026-10-31");
+    assert_eq!(read.quantity, balance(25, SECA_UNIT));
+    assert_eq!(read.carrying, balance(0, 1));
+    let cohort = OpeningCohortV1 {
+        recognition: opening.id,
+        cutoff: civil("2026-10-31"),
+        quantity: balance(25, SECA_UNIT),
+        cost: SourceValue::Unknown,
+        acquired: SourceValue::Unknown,
+    };
+    assert_eq!(read.opening, Some(cohort));
+    // The day before the cutoff has no opening.
+    let before = holdings_of(&next, PY, "2026-10-30");
+    assert_eq!(
+        (before.quantity, before.opening),
+        (balance(0, SECA_UNIT), None)
+    );
+    // The opening is not a purchase.
+    let trades = next
+        .records
+        .values()
+        .filter(|r| matches!(r, AuthoritativeRecordV1::Trade(_)));
+    assert_eq!(trades.count(), 0);
+}
+
+#[test]
+fn cur_021_quantity_opening_boundary() {
+    let (mut state, evidence) = y_snapshot();
+    let rows = qy_rows(
+        &mut state,
+        &[("on-cutoff", 5, "2026-10-31"), ("after", 5, "2026-11-01")],
+        7600,
+    );
+    let buy = |state: &DomainState, n: u32, row: &str| {
+        quantity_buy(state, n, PY, (QY, QUANTITY_CONTROL), &rows[row])
+    };
+    // With no opening, a buy on the cutoff has a plan.
+    assert!(InvestmentEngine::recognize(&state, &buy(&state, 7700, "on-cutoff")).is_ok());
+
+    let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31"));
+    assert!(InvestmentEngine::recognize(&state, &buy(&state, 7700, "on-cutoff")).is_err());
+    let state = traded(&state, &buy(&state, 7720, "after"));
+    let read = holdings_of(&state, PY, "2026-11-30");
+    assert_eq!(read.quantity, balance(30, SECA_UNIT));
+    assert_eq!(read.opening.unwrap().quantity, balance(25, SECA_UNIT));
+}
+
+#[test]
+fn cur_021_quantity_opening_refusals() {
+    let (state, evidence) = y_snapshot();
+    let (later, mut state) = published(&state, "holdings-y-complete.json", 7100);
+    let second = holding_binding(&state, &later);
+    let rows = qy_rows(&mut state, &[("row", 25, "2026-10-31")], 7600);
+    let adopt = |state: &DomainState, evidence: &SourceFacetBindingV1, n: u32, day: &str| {
+        RecognitionEngine::adopt(state, &quantity_opening(evidence, n, day))
+    };
+
+    // An opening of 24 bound to the 25 position.
+    let mut short = evidence.clone();
+    short.amount = units(24, SECA_UNIT);
+    assert!(adopt(&state, &short, 7500, "2026-10-31").is_err());
+    // An opening bound to a SECA movement row.
+    assert!(adopt(&state, &rows["row"], 7500, "2026-10-31").is_err());
+    // An opening dated before a split of SECA.
+    let plan = InvestmentEngine::act(&state, &action(7800, SECA, split(2, 1))).unwrap();
+    let split = admit(&state, &planned(&state, &plan)).unwrap();
+    assert!(adopt(&split, &evidence, 7500, "2026-10-31").is_err());
+
+    // Before QY opens, either snapshot's holding opens it.
+    assert!(adopt(&state, &second, 7520, "2026-11-30").is_ok());
+    let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31"));
+    // A second opening of QY, from either holding.
+    assert!(adopt(&state, &second, 7520, "2026-11-30").is_err());
+    assert!(adopt(&state, &evidence, 7540, "2026-10-31").is_err());
+    assert_eq!(
+        holdings_of(&state, PY, "2026-11-30").quantity,
+        balance(25, SECA_UNIT)
+    );
+}
+
+#[test]
+fn cur_021_quantity_segment_replacement_refused() {
+    let (state, evidence) = y_snapshot();
+    let (earlier, mut state) = published(&state, "holdings-y-complete-2026-10-15.json", 7100);
+    let earlier = holding_binding(&state, &earlier);
+    let rows = qy_rows(&mut state, &[("backfill", 5, "2026-10-20")], 7600);
+    let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31"));
+    let mut backfill = quantity_opening(&rows["backfill"], 7540, "2026-10-20");
+    backfill.financial.as_mut().unwrap().opening = None;
+    let mut replacement = SegmentReplacementV1 {
+        prior_segment: id(7507),
+        opening: quantity_opening(&earlier, 7520, "2026-10-15"),
+        backfill: vec![backfill],
+        approved_accounts: vec![account_id(QY), account_id(QUANTITY_CONTROL)],
+        transfers: vec![],
+        reemissions: vec![],
+    };
+    assert!(SegmentEngine::replace(&state, &replacement).is_err());
+    // An earlier opening alone is refused too, rather than reported as a
+    // residual.
+    replacement.backfill.clear();
+    assert!(SegmentEngine::replace(&state, &replacement).is_err());
+    assert_eq!(
+        holdings_of(&state, PY, "2026-10-31").quantity,
+        balance(25, SECA_UNIT)
+    );
+}
+
+#[test]
+fn cur_021_quantity_opening_replay() {
+    let (state, evidence) = y_snapshot();
+    let plan =
+        RecognitionEngine::adopt(&state, &quantity_opening(&evidence, 7500, "2026-10-31")).unwrap();
+    let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
+    // Frozen operations that add a balanced USD pair to the opening entry.
+    let mut forged = batch.clone();
+    let FrozenNativeOperationV1::Entry(entry) = &mut forged.operations[0] else {
+        panic!("an entry")
+    };
+    let path = |account: u32| {
+        state.accounting.as_ref().unwrap().accounts[&account_id(account)]
+            .path
+            .clone()
+    };
+    for (n, account, value) in [(7590, KY, 1), (7591, 50, -1)] {
+        entry.postings.push(FrozenPostingV1 {
+            original: PostingV1 {
+                id: id(n),
+                account_id: account_id(account),
+                amount: amount(value),
+                effective: date("2026-10-31"),
+                posting: date("2026-10-31"),
+            },
+            native_coefficient: amount(value)
+                .checked_rescale(18)
+                .unwrap()
+                .coefficient
+                .to_string(),
+            path: path(account),
+            unit: usd(),
+        });
+    }
+    rejected(
+        &state,
+        &candidate(&state, plan.records.clone(), rebound(forged)),
+    );
+    // The commit as planned replays.
+    let next = admit(&state, &candidate(&state, plan.records, batch)).unwrap();
+    assert_eq!(
+        holdings_of(&next, PY, "2026-10-31").quantity,
+        balance(25, SECA_UNIT)
+    );
 }

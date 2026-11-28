@@ -52,3 +52,9 @@ Identifier `SYN-0001` names SECA and `SYN-9999` names no security.
 | `holdings-y-complete.json`            | Y     | Complete     | 2026-11-30 | SECA 2               |
 | `holdings-x-unmapped.json`            | X     | Partial      | 2026-11-30 | SECA 6, SYN-9999 5   |
 | `holdings-x-complete-unmapped.json`   | X     | Complete     | 2026-11-30 | SECA 6, SYN-9999 3   |
+| `holdings-y-complete-2026-10-15.json` | Y     | Complete     | 2026-10-15 | SECA 20              |
+| `holdings-y-complete-2026-10-31.json` | Y     | Complete     | 2026-10-31 | SECA 25              |
+
+The quantity opening tests open QY from the SECA 25 holding of 2026-10-31.
+The SECA 20 holding of 2026-10-15 is the earlier opening that a refused
+segment replacement names.

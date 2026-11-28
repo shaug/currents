@@ -1404,6 +1404,36 @@ its recognition. A recognition that posts a security quantity needs an owner
 even when it binds no evidence. Lots and basis per share across splits stay
 with CUR-022.
 
+### CUR-021 quantity openings
+
+```text
+OpeningCohortV1 { recognition, cutoff:Date, quantity:Amount, cost:SourceValue<Amount>, acquired:SourceValue<Date> }
+```
+
+A quantity account opens through the C08 opening route,
+`RecognitionEngine::adopt` with `OpeningBasisV1`, as a cash account does. Its
+evidence is one snapshot holding instead of a balance row. A snapshot as of the
+cutoff lists the holding for the security of the position whose quantity
+account opens, and its scope covers that account. The opening amount equals the
+holding's quantity. The opening posts the quantity account against a
+`QuantityControl` account in the security's unit on the cutoff. It posts
+nothing in a currency, so it records no opening equity, carrying amount,
+purchase or cash. The planner refuses an amount that differs from the holding,
+evidence that is not a holding, a holding of another security or outside the
+snapshot's scope, an opening dated before the security's latest split, and a
+second opening of the account. After the opening, a trade on the account dated
+at or before the cutoff is refused, as cash activity is.
+
+Segment replacement refuses a quantity account. Its backfill would reorder the
+unknown-cost cohorts that CUR-022 reads, so #147 adds it after CUR-022.
+
+`InvestmentEngine::holdings` adds `opening`, the live opening of the position's
+quantity account when its cutoff is on or before the read's day. It reports the
+opening's recognition, cutoff and quantity, with an `Unknown` cost and
+acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
+the opening again from the prior prefix as it does any adoption, and C05 checks
+the frozen entry against the recognition.
+
 `FxRequestV1 { source_amount,destination_amount,quote,quote_direction,quote_time,source,fees,rounding,residual }`; `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`. `ManualPositionV1 { component,amount,as_of,method,evidence,ownership_share }`; `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `ManualEngine::observe(state,&ManualPositionV1)->Result<DecisionPlan,EngineError>`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. These create no institution operations.
 
 <a id="c12"></a>

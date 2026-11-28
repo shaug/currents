@@ -618,6 +618,11 @@ const CUR_021_SUITES: &Suites = &[
             "cur_021_2_fractional_cash_in_lieu_is_distinct",
             "cur_021_unsupported_corporate_action_stays_unresolved",
             "cur_021_actions_replay",
+            "cur_021_quantity_opening_from_holdings",
+            "cur_021_quantity_opening_boundary",
+            "cur_021_quantity_opening_refusals",
+            "cur_021_quantity_segment_replacement_refused",
+            "cur_021_quantity_opening_replay",
         ],
     ),
     (
@@ -719,7 +724,7 @@ fn ticket_cur_021() -> Result<Value> {
     Ok(json!({
         "ticket":"CUR-021",
         "suites":ticket_suites("CUR021", CUR_021_SUITES)?,
-        "scope":"synthetic security, security unit, control role and position declarations with replay, the ordinary adoption and association refusal of security units, buy and sale trades with cash and quantity in one entry, explicit missing sides, a position holdings read, the correction and segment refusal of quantity postings, synthetic holdings snapshots with versioned absence assertions that change no quantity, reinvested dividends as a linked income and buy pair, splits that change quantity and basis but no carrying amount, distinct cash in lieu, and unsupported corporate actions kept unresolved; no openings, valuation, basis or command route"
+        "scope":"synthetic security, security unit, control role and position declarations with replay, the ordinary adoption and association refusal of security units, buy and sale trades with cash and quantity in one entry, explicit missing sides, a position holdings read, the correction and segment refusal of quantity postings, synthetic holdings snapshots with versioned absence assertions that change no quantity, reinvested dividends as a linked income and buy pair, splits that change quantity and basis but no carrying amount, distinct cash in lieu, unsupported corporate actions kept unresolved, and quantity openings from snapshot holdings with unknown cost under the cash opening boundary, with quantity segment replacement refused; no valuation, basis, quantity backfill or command route"
     }))
 }
 fn ticket(name: &str) -> Result<Value> {
