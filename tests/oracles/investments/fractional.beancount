@@ -1,0 +1,26 @@
+; CUR-022 basis oracle: fractional FIFO. See README.md. Synthetic data only.
+; Cases: fractional_fifo, unrealized and fractional_adoption.
+
+2026-01-01 open Assets:Broker:P        SECA  "FIFO"
+2026-01-01 open Assets:Cash:B          USD
+2026-01-01 open Income:RealizedGain:G  USD
+
+2026-02-02 * "fifo-buy-1"
+  Assets:Broker:P                0.30 SECA {100.00 USD}
+  Assets:Cash:B                -30.00 USD
+
+2026-02-09 * "fifo-buy-2"
+  Assets:Broker:P                0.20 SECA {120.00 USD}
+  Assets:Cash:B                -24.00 USD
+
+; FIFO takes all of the first lot and 0.05 of the second: cost 30.00 + 6.00 =
+; 36.00 and gross gain 52.50 - 36.00 = 16.50. Currents adopts it as D +52.50,
+; K -36.00 and G -16.50; the second lot keeps 0.15 at 18.00.
+2026-03-02 * "fifo-sale"
+  Assets:Broker:P               -0.35 SECA {}
+  Assets:Cash:B                 52.50 USD
+  Income:RealizedGain:G        -16.50 USD
+
+; unrealized: the 0.15 SECA left is worth 0.15 x 150.00 = 22.50 against a
+; remaining cost of 18.00, a difference of 4.50.
+2026-03-02 price SECA 150.00 USD

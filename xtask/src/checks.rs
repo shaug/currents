@@ -688,6 +688,9 @@ const CUR_022_SUITES: &Suites = &[(
         "cur_022_adoption_order_and_refusals",
         "cur_022_corrections_refuse_allocations",
         "cur_022_unresolved_action_leaves_basis_unknown",
+        "cur_022_2_explicit_choice_needs_support_and_preview",
+        "cur_022_2_explicit_choice_refusals",
+        "cur_022_explicit_then_fifo",
     ],
 )];
 /// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
@@ -895,7 +898,7 @@ fn ticket_cur_022() -> Result<Value> {
         "opening_fixture_sha256":fixture("fixtures/investments/basis/holdings-q-2026-01-31.json")?,
         "price_fixture_sha256":fixture("fixtures/investments/basis/prices-2026-03-02.json")?,
         "oracle_sha256":fixture("tests/oracles/investments/basis.json")?,
-        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, FIFO basis previews of one sale as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; no explicit selection, splits, transfers, corrections, automatic allocation or command route"
+        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, FIFO basis previews of one sale as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; explicit selection of a sale's lots with an owner's attributed choice, previewed and adopted, refused for a lot of another position, after the sale, of unknown acquisition date or beyond what it has left, or quantities that do not sum to the sale's, with later FIFO sales taking what remains; no tax-lot election, splits, transfers, corrections, automatic allocation or command route"
     }))
 }
 fn ticket_cur_023() -> Result<Value> {
