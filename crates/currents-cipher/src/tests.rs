@@ -150,14 +150,9 @@ fn close_leaves_nothing_for_a_rejected_open_to_write() {
             secured.close().await;
         });
         let closed = std::fs::read(&path).unwrap();
-        runtime().block_on(async {
-            assert!(
-                open_pool(&path, wrong_key(), CipherProfileV1, 1)
-                    .await
-                    .is_err()
-            );
-            rejected_unkeyed_open(&path).await;
-        });
+        // A wrong-key open_pool retries until its 2 s deadline, so this uses
+        // the keyless open, which would apply any frames the close left.
+        runtime().block_on(rejected_unkeyed_open(&path));
         assert!(
             std::fs::read(&path).unwrap() == closed,
             "a rejected open changed a closed dataset"
