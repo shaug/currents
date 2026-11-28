@@ -56,6 +56,7 @@ const RECORDS: &[&str] = &[
     "ReconciliationDisposition",
     "Organization",
     "OrganizationAssignment",
+    "OrganizationProposal",
     "Rule",
     "Review",
     "Commitment",
@@ -774,10 +775,12 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.allocations(&v["allocations"]);
         }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            // Rule and proposal sources name record kinds later CUR-019
-            // leaves define.
-            if a.schema_version != 1 || a.source != OrganizationSourceV1::Owner {
+            // Rule sources name record kinds a later CUR-019 leaf defines.
+            if a.schema_version != 1 || !a.source.is_owner() {
                 return Err(EngineError::version());
+            }
+            if let OrganizationSourceV1::Proposal(_) = a.source {
+                m.reference(&["OrganizationProposal"], &v["source"]["value"], None);
             }
             match (a.version, a.supersedes) {
                 (1, None) => {}
@@ -794,6 +797,21 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.many(&["FinancialLeg"], &v["legs"]);
             m.reference(&["Organization"], &v["value"], None);
+        }
+        AuthoritativeRecordV1::OrganizationProposal(p) => {
+            if p.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            m.many(&["FinancialLeg"], &v["legs"]);
+            for input in v["inputs"].as_array().ok_or_else(EngineError::invalid)? {
+                m.reference(&["FinancialLeg"], &input["leg"], None);
+                m.reference(&["ObservationVersion"], &input["observation"], None);
+            }
+            m.many(RECORDS, &v["context"]);
+            for output in v["outputs"].as_array().ok_or_else(EngineError::invalid)? {
+                m.reference(&["FinancialLeg"], &output["leg"], None);
+                m.reference(&["Organization"], &output["value"], None);
+            }
         }
         AuthoritativeRecordV1::Rule(_) => m.many(&["Account"], &v["accounts"]),
         AuthoritativeRecordV1::Review(_) => m.many(RECORDS, &v["targets"]),

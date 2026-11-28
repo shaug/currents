@@ -19995,6 +19995,142 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "OrganizationProposal"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "confidence": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "context": {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "inputs": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "leg": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "name": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "observation": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "text": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "leg",
+                      "observation",
+                      "name",
+                      "text"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "legs": {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "model": {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                "model_version": {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                "note": {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                "outputs": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "field": {
+                        "enum": [
+                          "Party",
+                          "Category",
+                          "Tag"
+                        ],
+                        "type": "string"
+                      },
+                      "leg": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "value": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "leg",
+                      "field",
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "schema_version": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "schema_version",
+                "legs",
+                "inputs",
+                "model",
+                "model_version",
+                "context",
+                "outputs",
+                "confidence",
+                "note"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -57298,6 +57434,142 @@
                   "value"
                 ],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "OrganizationProposal"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "confidence": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "context": {
+                        "items": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "inputs": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "leg": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "name": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            },
+                            "observation": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "text": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "leg",
+                            "observation",
+                            "name",
+                            "text"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "legs": {
+                        "items": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "model": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "model_version": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "note": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "outputs": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "field": {
+                              "enum": [
+                                "Party",
+                                "Category",
+                                "Tag"
+                              ],
+                              "type": "string"
+                            },
+                            "leg": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "value": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "leg",
+                            "field",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "schema_version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "schema_version",
+                      "legs",
+                      "inputs",
+                      "model",
+                      "model_version",
+                      "context",
+                      "outputs",
+                      "confidence",
+                      "note"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -73714,6 +73986,142 @@
                       "value",
                       "override_action",
                       "source"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "OrganizationProposal"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "confidence": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "context": {
+                        "items": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "inputs": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "leg": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "name": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            },
+                            "observation": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "text": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "leg",
+                            "observation",
+                            "name",
+                            "text"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "legs": {
+                        "items": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "model": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "model_version": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "note": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "outputs": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "field": {
+                              "enum": [
+                                "Party",
+                                "Category",
+                                "Tag"
+                              ],
+                              "type": "string"
+                            },
+                            "leg": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "value": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "leg",
+                            "field",
+                            "value"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "schema_version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "schema_version",
+                      "legs",
+                      "inputs",
+                      "model",
+                      "model_version",
+                      "context",
+                      "outputs",
+                      "confidence",
+                      "note"
                     ],
                     "type": "object"
                   }

@@ -630,6 +630,10 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_revisions_keep_prior_meaning",
         "cur_019_revision_guards",
         "cur_019_override_actions",
+        "cur_019_4_injected_source_text_stays_data",
+        "cur_019_4_proposal_retains_provenance",
+        "cur_019_4_proposal_cannot_adopt_or_run_commands",
+        "cur_019_4_owner_adopts_proposal",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
@@ -707,7 +711,7 @@ fn ticket_cur_019() -> Result<Value> {
     Ok(json!({
         "ticket":"CUR-019",
         "suites":ticket_suites("CUR019", CUR_019_SUITES)?,
-        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query; no precedence beyond the owner tier, rules, grants, proposals, splits or command route"
+        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and local organization proposals kept with their input fields, model, rule context and outputs, which hold no grant and set a value only when the owner adopts one; no precedence beyond the owner tier, rules, grants, remote AI, splits or command route"
     }))
 }
 fn ticket_cur_021() -> Result<Value> {
