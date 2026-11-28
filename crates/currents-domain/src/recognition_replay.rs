@@ -230,6 +230,7 @@ pub(crate) fn validate_transition(
                         events: vec![],
                         legs: vec![],
                         recognitions: vec![],
+                        remapping: crate::correction::answers(&commit.records)?,
                     },
                 )?)
             }
@@ -268,6 +269,9 @@ pub(crate) fn validate_transition(
                         events,
                         legs,
                         recognitions,
+                        // The commit's organization records answer the
+                        // organization on the legs a remap retires.
+                        remapping: crate::correction::answers(&commit.records)?,
                     },
                 )?)
             }

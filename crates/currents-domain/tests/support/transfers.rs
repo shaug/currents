@@ -57,6 +57,7 @@ pub(crate) fn clearing_family(
         events: vec![],
         legs: vec![],
         recognitions: vec![],
+        remapping: vec![],
     };
     let mut total = amount(0);
     for (i, &(on, row)) in (0u32..).zip(legs) {
