@@ -1191,7 +1191,7 @@ production query dispatch.
 
 ## C10: Organization and deterministic rules, owner CUR-019
 
-Files: `crates/currents-domain/src/{organization,rules}.rs`.
+Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`.
 
 `OrganizationRequestV1 { economic_ids, field, value, allocation, provenance, override_action }` is the protocol `SetOrganization` payload; its bytes are unchanged and no route maps it yet. `RuleDefinitionV1 { id,version,scope,priority,predicate,allowed_operation,adopted_value }`; `RuleGrantV1 { grant_id,rule_id,version,accounts,conditions,operation_kinds,revoked }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<Vec<DecisionPlan>,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
 
@@ -1208,7 +1208,7 @@ CategoryPortionV1 { category:RecordId, amount:Amount }
 CategoryRatioV1 { category:RecordId, weight:u32 }
 SplitRuleV1 = ExactAmounts | LargestRemainder
 OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueRequestV1> }
-LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<LegValueV1>, action:OverrideActionV1 }
+LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<LegValueV1>, action:OverrideActionV1, adopts:Option<RecordId> }
 LegValueV1 = Definition(RecordId) | Tags(Vec<RecordId>) | Amounts(Vec<CategoryPortionV1>) | Ratios(Vec<CategoryRatioV1>)
 OrganizationPreviewV1 { plan:DecisionPlan, skipped:Vec<LegId>, party_changes:Vec<LegId> }
 DomainState::owner_assignment(leg,field)->Option<&OrganizationAssignmentV1>
@@ -1277,16 +1277,18 @@ request order gives the same record.
 
 Replay refuses, with a version error, an organization record with allocations
 or of kind `ReportingAllocation`, an assignment of another schema version, and
-an assignment whose source is not `Owner` until later CUR-019 leaves define
-rules and proposals. Storage checks that an assignment's legs are
-`FinancialLeg` records, its value an `Organization` record and its
-predecessor an `OrganizationAssignment`. It also refuses a second successor
-of one assignment version, and a rule or proposal source.
+an assignment whose source is a rule until a later CUR-019 leaf defines
+rules. Storage checks that an assignment's legs are `FinancialLeg` records,
+every definition its value names an `Organization` record, its predecessor an
+`OrganizationAssignment` and its proposal source an `OrganizationProposal`.
+It also refuses a second successor of one assignment version, and a rule
+source.
 
 `owner_assignment` gives the latest owner assignment that holds the leg for
-the field, including one that clears the value; the engine plans from it.
-`owner_value` gives that assignment's ID, version and the value it holds, or
-`None` when there is none or it clears the value. Replay through
+the field, including one that adopts a proposal or clears the value; the
+engine plans from it. `owner_value` gives that assignment's ID, version and
+the value it holds, or `None` when there is none or it clears the value.
+Replay through
 an earlier commit reports that commit's value.
 
 `resolve` gives a leg's value for one field from the first tier that has
@@ -1326,8 +1328,60 @@ categories under one parent, appears once. `legs` is in leg ID order and
 Corrections and segment replacements refuse a change while an assignment
 names a leg they retire, until a later CUR-019 leaf defines its remap.
 `OrganizationRecordV1` successors in corrections work as before. Rules,
-grants, proposals, splits by rule, history reports and the command route
-belong to later work. `OrganizationRecordV1.allocations` stays refused.
+grants, splits by rule, history reports and the command route belong to
+later work. `OrganizationRecordV1.allocations` stays refused.
+
+### CUR-019 organization proposals
+
+```text
+ProposalInputFieldV1 { leg, observation:RecordId, name, text }
+ProposedValueV1 { leg, field:OrganizationFieldV1, value:RecordId }
+OrganizationProposalV1 { id, schema_version, legs:Vec<LegId>, inputs:Vec<ProposalInputFieldV1>, model, model_version, context:Vec<RecordId>, outputs:Vec<ProposedValueV1>, confidence:u32, note }
+ProposalInputV1 { legs, fields:Vec<ProposalInputFieldV1>, context }
+ProducerResultV1 { model, model_version, outputs:Vec<ProducerOutputV1>, confidence, note }
+ProducerOutputV1 = Value(ProposedValueV1) | Grant(GrantId)
+trait ProposalProducer { fn propose(&self, &ProposalInputV1) -> ProducerResultV1 }
+OrganizationEngine::propose(state,&ProposalInputV1,&dyn ProposalProducer)->Result<DecisionPlan,EngineError>
+```
+
+A local `ProposalProducer` suggests party, category or tag values for legs.
+It is synchronous and has no network, file or engine access; only test
+support defines one, and no remote AI adapter exists. `AuthoritativeRecordV1`
+adds `OrganizationProposal(OrganizationProposalV1)`, schema version 1. It
+keeps the exact input the producer read (legs, source fields and the rule
+context of definitions and rule versions it could choose from), the model ID
+and version, the outputs, the confidence in basis points and the producer's
+note. Source text and the note are data; nothing in a proposal is an
+instruction to the engine.
+
+`propose` gives the input to the producer once and plans its result as one
+proposal record, with no invalidations and `AccountingIntent::NoEffect`. Its
+ID derives from the prefix and the record. A proposal holds no grant and sets
+no value, whatever its confidence. `propose` refuses a result that names a
+grant. It and replay both refuse a proposal whose ID is nil, recorded or
+repeated; whose legs are empty, repeated or not `FinancialLeg` records; whose
+input field is not on its legs or is not reported with that exact text by the
+named observation version; whose context entry is missing or repeated; whose
+output is not on its legs, repeats a field on a leg or does not name the
+first version of a definition of the field's kind; or whose confidence
+exceeds 10,000. Replay refuses another schema version with a version error.
+Storage checks that its legs are `FinancialLeg` records, its observations
+`ObservationVersion` records, its context entries records and its output
+values `Organization` records.
+
+The owner adopts a proposal through `OrganizationEngine::set` with `adopts`
+naming it; each assignment's source is then `Proposal(id)`. An adopted value
+is an owner value: `owner_assignment` and `owner_value` report it, `resolve`
+gives it at the owner tier, and owner versions with either source supersede
+each other. A stored proposal is not the provider tier and changes no
+resolved value. The engine and replay
+refuse an assignment whose source names a record that an earlier commit did
+not record as a proposal, so a proposal never adopts itself in its own
+commit, or whose value the proposal did not suggest for its field on every
+one of the assignment's legs.
+A proposal suggests one definition per leg and field. An assignment adopts a
+suggested party or category as that `Definition`, and a suggested tag as a
+`Tags` set holding only that tag.
 
 <a id="c11"></a>
 
