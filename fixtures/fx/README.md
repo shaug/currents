@@ -1,8 +1,11 @@
 # Synthetic currency exchange inputs
 
 The CUR-023 tests in `crates/currents-domain/tests/cur_023.rs` import
-`exchange-usd-eur.csv` and `exchange-fees.csv`. Every account, quote and
-amount in them is invented.
+`exchange-usd-eur.csv`, `exchange-fees.csv` and `rates-2026-11.json`, and
+`crates/currents-acquisition/tests/cur_023_source.rs` parses the rates file.
+Every account, quote, rate and amount in them is invented.
+
+## Exchanges
 
 The files use the `SyntheticCsv` import profile, which takes one unit per
 file, so the tests import the USD rows of both files together and the EUR
@@ -35,3 +38,16 @@ fees are 2.00 USD on the source side and 1.00 EUR on the destination side.
 | `destination-fee` |          | +89.00   | 2026-11-10 | 90.00 EUR converted before a 1.00 EUR fee        |
 | `fee-plug`        |          | +89.01   | 2026-11-10 | 90.01 EUR before the fee, one cent off, refused  |
 | `mismatch`        |          | +91.00   | 2026-11-10 | one euro above the quote, kept as unresolved     |
+
+## Rates
+
+`rates-2026-11.json` uses the `SyntheticRates` profile. Each rate prices one
+unit of its base currency in its quote currency. `synthetic-bank` quotes every
+rate to 4 decimal places.
+
+| Base | Quote | Rate | Observed   |
+| ---- | ----- | ---- | ---------- |
+| EUR  | USD   | 1.08 | 2026-11-05 |
+| EUR  | USD   | 1.10 | 2026-11-10 |
+| EUR  | USD   | 1.12 | 2026-11-20 |
+| USD  | EUR   | 0.9  | 2026-11-10 |
