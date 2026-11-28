@@ -76,10 +76,15 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
     let mut changed = Vec::new();
     let mut skipped = Vec::new();
     let mut conflicts = Vec::new();
+    // A correction retired these legs; no value can be set on them.
+    let retired = crate::dependents::retired_legs(state);
     for record in next.values() {
         let AuthoritativeRecordV1::FinancialLeg(leg) = record else {
             continue;
         };
+        if retired.contains(&leg.id) {
+            continue;
+        }
         // A leg the rule adopted a value on stays in the preview even when a
         // source revision means it no longer matches.
         let adopted = resolver.rules.adopted(source.rule, leg.id, rule.field);

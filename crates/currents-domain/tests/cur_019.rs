@@ -1084,6 +1084,7 @@ const ON_K: u32 = 674;
 const HIGHEST: u32 = 675;
 const GROCERY_RULE: u32 = 676;
 const HOUSEHOLD_RULE: u32 = 677;
+const RETIRED_RULE: u32 = 678;
 
 /// Account K, which every purchase posts to.
 fn k() -> AccountId {
@@ -1462,6 +1463,21 @@ fn cur_019_bulk_preview_lists_exact_identities() {
         resolved(&organized.state, L1, field),
         owned(&organized.state, L1, field)
     );
+
+    // A leg a correction retired takes no rule value. After L1a and L1b
+    // replace L1, the rule skips the owner's values on them and plans
+    // nothing for L1, and replay admits the plan.
+    let (state, _) = organized_l1();
+    let after = admitted(
+        &state,
+        &corrected(&state, &l1_correction(&state, l1_remap(&state))),
+    );
+    let every = rule(RETIRED_RULE, RuleScopeV1::Account(k()), 1, None, GROCERIES);
+    let preview = RuleEvaluator::propose(&after, &every).unwrap();
+    assert!(preview.changed.is_empty() && preview.conflicts.is_empty());
+    let skipped: Vec<LegId> = preview.skipped.iter().map(|held| held.leg).collect();
+    assert_eq!(skipped, vec![l1a(), l1b()]);
+    admitted(&after, &preview.plan);
 }
 
 /// L1 moves -96.00 USD on account K. The split's 60.00 and 36.00 are its
