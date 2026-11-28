@@ -51,3 +51,20 @@ rate to 4 decimal places.
 | EUR  | USD   | 1.10 | 2026-11-10 |
 | EUR  | USD   | 1.12 | 2026-11-20 |
 | USD  | EUR   | 0.9  | 2026-11-10 |
+
+## Household conversion
+
+The household conversion tests in `cur_023.rs` write their rates files
+inline, one row each, from the same `synthetic-bank` venue and connection.
+Checking A reports 1,000.00 USD, savings S 250.00 USD and EU, cash account
+E, 100.00 EUR, each as of 2026-11-10. The household reports in USD on
+2026-11-30, evaluated at 2026-11-30T12:00Z, and the rates connection's
+freshness threshold is 7 days unless a test says otherwise.
+
+| Base | Quote | Rate                 | Observed   | Use                                    |
+| ---- | ----- | -------------------- | ---------- | -------------------------------------- |
+| EUR  | USD   | 1.10                 | 2026-11-29 | a fresh rate: EU converts to 110.00    |
+| USD  | EUR   | 0.9                  | 2026-11-29 | the reverse pair, never inverted       |
+| EUR  | USD   | 1.10                 | 2026-11-01 | a stale rate under the 7-day threshold |
+| EUR  | USD   | 1.12                 | 2026-12-05 | observed after the requested date      |
+| EUR  | USD   | 1.100000000000000001 | 2026-11-29 | 100.01 EUR times it needs scale 20     |
