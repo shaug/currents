@@ -1982,7 +1982,8 @@ recognitions post one: a later split may already have restated it.
 ### CUR-022 lots and FIFO basis
 
 ```text
-LotSelectionV1 = Fifo
+SelectedLotV1 { lot:RecognitionId, quantity:Amount }
+LotSelectionV1 = Fifo | Explicit { acquisitions:Vec<SelectedLotV1>, attributed_choice:InterpretationV1 }
 LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
 RemainderV1 { numerator:i64, denominator:i64 }
 KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
@@ -1993,11 +1994,11 @@ UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reaso
 ```
 
 `BasisEngine::lots`, `allocate` and `unrealized` in `investments/basis.rs`
-read; they write no record, recognition or posting. `LotSelectionV1` and
-`RemainderV1` are C02 types, since the disposal basis record holds them; the
-other types are domain read results, not records, so
-`schemas/v1/contracts.json` does not list them. `Explicit` selection is a later
-CUR-022 leaf.
+read; they write no record, recognition or posting. `LotSelectionV1`,
+`SelectedLotV1` and `RemainderV1` are C02 types, since the disposal basis
+record holds them; the other types are domain read results, not records, so
+`schemas/v1/contracts.json` does not list them. `LotSelectionV1` encodes as
+`{"kind":"Fifo"}` or `{"kind":"Explicit","value":{...}}`.
 
 `BasisEngine::lots(state,position,on)->Result<Vec<LotV1>,EngineError>` lists
 the lots a position holds on `on`. A live buy whose quantity side is known and
@@ -2009,19 +2010,34 @@ missing gives no lot. Each live sale dated by `on` then consumes lots FIFO, in
 sale-date and then trade-ID order, taking only lots available by its own date.
 FIFO takes the opening cohort first, since it precedes every trade, and then
 buys by date and then recognition ID. A sale with a live adopted basis takes
-exactly the lot shares its `DisposalBasisV1` records, before any other sale
-consumes lots, so a lot's remaining cost is what the carrying amount still
-holds for it. A lot a sale empties stays listed with nothing remaining.
+exactly the lot shares its `DisposalBasisV1` records, FIFO or explicit, before
+any other sale consumes lots, so a lot's remaining cost is what the carrying
+amount still holds for it and later FIFO sales take what remains. A lot a sale
+empties stays listed with nothing remaining.
 
 `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`
 previews the live sale whose quantity leg is `disposal`; any other leg is
-refused. Earlier sales consume their lots first. Cost is in the carrying
-currency's minor unit. A lot the sale empties gives its exact remaining cost. A
-lot it partly consumes gives remaining cost × sold ÷ remaining quantity,
-rounded half to even to the currency exponent, and `remainder` holds the exact
-difference as a fraction of the minor unit, so a lot's costs always sum to its
-original cost. The result is `Known` when every lot taken has a known cost:
-`gross_gain` is gross proceeds (cash received plus fee) minus cost, `fees` is
+refused. Earlier sales consume their lots first. Under `Fifo` the sale then
+takes lots FIFO. Under `Explicit` it takes each `SelectedLotV1` quantity from
+the lot it names, in the order named (technical design section 16): the choice
+is analytical cost attribution, not a tax-lot election. `attributed_choice` is
+an owner `Interpretation` with a non-empty reason, whose evidence is retained
+source evidence. The engine refuses an explicit selection that names a lot
+other than a lot of the sale's position available by the sale's date, a lot of
+unknown acquisition date such as the opening cohort, a lot twice, a quantity
+that is not positive or exceeds what the lot has left after earlier sales, or
+quantities that do not sum to the sale's. An explicit selection may name
+unknown-cost lots, and the result is then `Partial` or `Unknown` as under
+FIFO. A sale with a missing cash side, a split, an unresolved corporate action,
+a missing quantity side or a transfer by its date previews `Unknown` under any
+attributed selection, and the engine does not check that selection's lots.
+Cost is in the carrying currency's minor unit. A lot the sale empties gives
+its exact remaining cost. A lot it partly consumes gives remaining cost × sold
+÷ remaining quantity, rounded half to even to the currency exponent, and
+`remainder` holds the exact difference as a fraction of the minor unit, so a
+lot's costs always sum to its original cost; a sale that partly consumes
+several lots sums their remainders. The result is `Known` when every lot taken
+has a known cost: `gross_gain` is gross proceeds (cash received plus fee) minus cost, `fees` is
 the trade's fee and `net_result` is gross gain minus fees. It is `Partial`, with
 no gain, when the sale takes lots of both kinds, and `Unknown` when it takes
 only unknown-cost lots (`UnknownCost`), the lots by its date do not cover it
@@ -2076,22 +2092,24 @@ then trade ID) has a live adopted basis (ruling G8 on #31), a gain account with
 another role or currency, and a posting to any other account. A sale whose cash
 side is missing previews `Unknown`, so it is refused too. The plan holds a
 version 1 `DisposalBasisV1` and the recognition. The record keeps the sale's
-trade, the selection, the result, each lot share in FIFO order (the lot's
-recognition, the quantity taken, the cost taken or `Unknown`, and the rounding
-remainder of a partly consumed lot) and the recognition. A lot's shares and
+trade, the selection (an explicit one with its attributed choice), the result,
+each lot share in the order the sale takes them (the lot's recognition, the
+quantity taken, the cost taken or `Unknown`, and the rounding remainder of a
+partly consumed lot) and the recognition. A lot's shares and
 its remaining cost always sum to its original cost. `AuthoritativeRecordV1`
 adds `DisposalBasis(DisposalBasisV1)`, and C04 checks its trade, recognition,
-gain account and lot references.
+gain account and lot references, and an explicit selection's lot and evidence
+references.
 
 Replay restores each disposal basis's request from its records and derives the
 plan again from the prior prefix; C05 then checks the frozen entry against the
 recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
-CUR-022 realized gain role checkpoint in C08). Explicit selection, splits, cash
-in lieu, transfers, corrections, automatic allocation at sale time, gains in a
-reporting currency, and a command route belong to later CUR-022 leaves or other
-tickets.
+CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
+splits, cash in lieu, transfers, corrections, automatic allocation at sale
+time, gains in a reporting currency, tax-lot elections, and a command route
+belong to later CUR-022 leaves or other tickets.
 
 `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
 

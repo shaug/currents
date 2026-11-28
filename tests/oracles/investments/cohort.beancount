@@ -1,0 +1,30 @@
+; CUR-022 basis oracle: unknown cohort. See README.md. Synthetic data only.
+; Cases: cohort_partial and cohort_adoption.
+; Beancount has no unknown cost. The opening cohort, of unknown cost and
+; acquisition date, is held without cost in Assets:Broker:P:Cohort, and
+; Currents FIFO takes it before every buy.
+
+2026-01-01 open Assets:Broker:P            SECA  "FIFO"
+2026-01-01 open Assets:Broker:P:Cohort     SECA
+2026-01-01 open Assets:Cash:B              USD
+2026-01-01 open Equity:QuantityControl     SECA
+2026-01-01 open Equity:DisposalClearing:D  USD
+
+2026-01-31 * "opening cohort"
+  Assets:Broker:P:Cohort           10 SECA
+  Equity:QuantityControl          -10 SECA
+
+2026-03-02 * "known-buy"
+  Assets:Broker:P                   5 SECA {120.00 USD}
+  Assets:Cash:B               -600.00 USD
+
+; The sale of 12 takes the 10 of unknown cost and 2 of the buy, a known cost
+; of 2 x 120.00 = 240.00. A partial basis posts no gain: Currents adopts it
+; as D +240.00 and K -240.00, the rest of the proceeds stays in D, and K
+; keeps 360.00.
+2026-04-01 * "cohort-sale-12"
+  Assets:Broker:P:Cohort          -10 SECA
+  Equity:QuantityControl           10 SECA
+  Assets:Broker:P                  -2 SECA {}
+  Assets:Cash:B               1560.00 USD
+  Equity:DisposalClearing:D  -1320.00 USD

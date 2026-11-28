@@ -790,6 +790,16 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             for share in v["shares"].as_array().ok_or_else(EngineError::invalid)? {
                 m.reference(&["Recognition"], &share["lot"], None);
             }
+            if let LotSelectionV1::Explicit { .. } = basis.selection {
+                let explicit = &v["selection"]["value"];
+                for chosen in explicit["acquisitions"]
+                    .as_array()
+                    .ok_or_else(EngineError::invalid)?
+                {
+                    m.reference(&["Recognition"], &chosen["lot"], None);
+                }
+                m.interpretation(&explicit["attributed_choice"]);
+            }
         }
         AuthoritativeRecordV1::FxRates(rates) => {
             if rates.schema_version != 1 {

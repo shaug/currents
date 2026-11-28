@@ -1,0 +1,39 @@
+; CUR-022 basis oracle: explicit selection. See README.md. Synthetic data
+; only.
+; Cases: explicit_choice and explicit_then_fifo.
+; Beancount has no unknown cost. The opening cohort, of unknown cost and
+; acquisition date, is held without cost in Assets:Broker:P:Cohort, and
+; Currents FIFO takes it before every buy.
+
+2026-01-01 open Assets:Broker:P            SECA  "FIFO"
+2026-01-01 open Assets:Broker:P:Cohort     SECA
+2026-01-01 open Assets:Cash:B              USD
+2026-01-01 open Equity:QuantityControl     SECA
+2026-01-01 open Equity:DisposalClearing:D  USD
+2026-01-01 open Income:RealizedGain:G      USD
+
+2026-01-31 * "opening cohort"
+  Assets:Broker:P:Cohort           10 SECA
+  Equity:QuantityControl          -10 SECA
+
+2026-03-02 * "known-buy"
+  Assets:Broker:P                   5 SECA {120.00 USD}
+  Assets:Cash:B               -600.00 USD
+
+; explicit_choice: the owner names 3 of the 2026-03-02 lot. Cost 3 x 120.00 =
+; 360.00 and gross gain 390.00 - 360.00 = 30.00. Currents adopts it as
+; D +390.00, K -360.00 and G -30.00. The lot keeps 2 at 240.00 and the
+; cohort keeps 10.
+2026-04-01 * "cohort-sale-3" "explicit: 3 of the 2026-03-02 lot"
+  Assets:Broker:P                  -3 SECA {120.00 USD, 2026-03-02}
+  Assets:Cash:B                390.00 USD
+  Income:RealizedGain:G        -30.00 USD
+
+; explicit_then_fifo: FIFO takes the cohort first, so the sale of 4 takes 4 of
+; unknown cost and has no basis, and its proceeds stay in D. The cohort keeps
+; 6 and the lot keeps 2 at 240.00.
+2026-05-01 * "cohort-sale-4" "FIFO"
+  Assets:Broker:P:Cohort           -4 SECA
+  Equity:QuantityControl            4 SECA
+  Assets:Cash:B                520.00 USD
+  Equity:DisposalClearing:D   -520.00 USD
