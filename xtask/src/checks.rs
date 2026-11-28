@@ -779,6 +779,10 @@ const CUR_024_SUITES: &Suites = &[(
         "cur_024_3_half_owned_asset_counts_half",
         "cur_024_3_unknown_ownership_not_counted",
         "cur_024_3_boundary_transfer_classified",
+        "cur_024_1_known_payment_decomposed",
+        "cur_024_loan_payment_refusals",
+        "cur_024_4_loan_liability_sign",
+        "cur_024_loan_payment_replay",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
@@ -898,7 +902,8 @@ fn ticket_cur_024() -> Result<Value> {
         "ticket":"CUR-024",
         "suites":ticket_suites("CUR024", CUR_024_SUITES)?,
         "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; and owned-share counting, where a selected observation whose owner does not know the share leaves its component out as unknown_ownership and each transfer between counted components at different shares is listed with the amount that left or joined the household; no posting, loan payment or command route"
+        "loan_payments_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/loan-payments.json")).map_err(|e| e.to_string())?),
+        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; known loan payments that post cash, principal, interest and fees in one recognition with each portion classified, replay re-admission and the correction and segment refusal of payments; and owned-share counting, where a selected observation whose owner does not know the share leaves its component out as unknown_ownership and each transfer between counted components at different shares is listed with the amount that left or joined the household; no unknown loan payment portions or command route"
     }))
 }
 fn ticket(name: &str) -> Result<Value> {
