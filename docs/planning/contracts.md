@@ -2092,8 +2092,9 @@ exactly the lot shares its `DisposalBasisV1` records, FIFO or explicit, before
 any other sale consumes lots, so a lot's remaining cost is what the carrying
 amount still holds for it and later FIFO sales take what remains. In `lots`,
 a cash in lieu takes its fraction only once its basis is adopted, so until
-then the lots and the carrying amount both still hold that fraction's cost. A
-lot a disposal empties stays listed with nothing remaining.
+then the lots and the carrying amount both still hold that fraction's cost,
+while a later disposal's preview, FIFO or explicit, already treats it as
+consumed. A lot a disposal empties stays listed with nothing remaining.
 
 Each split of the security effective by `on` multiplies the remaining quantity
 of each lot acquired before its day by the split's ratio, after the disposals
