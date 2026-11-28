@@ -1795,7 +1795,50 @@ acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
 the opening again from the prior prefix as it does any adoption, and C05 checks
 the frozen entry against the recognition.
 
-`FxRequestV1 { source_amount,destination_amount,quote,quote_direction,quote_time,source,fees,rounding,residual }`; `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`. `ManualPositionV1 { component,amount,as_of,method,evidence,ownership_share }`; `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `ManualEngine::observe(state,&ManualPositionV1)->Result<DecisionPlan,EngineError>`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. These create no institution operations.
+`FxRequestV1 { source_amount,destination_amount,quote,quote_direction,quote_time,source,fees,rounding,residual }`; `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`. `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
+
+### CUR-024 manual observations
+
+```text
+RecordManualPositionV1 { schema_version, id, prior_observation:Option<RecordId>, component, amount:Amount, as_of:TemporalValue, method, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> }
+ManualObservationV1 { id, schema_version, prior_observation, component, amount, as_of, method, evidence, ownership_share }
+```
+
+`ManualEngine::observe(state,&RecordManualPositionV1)->Result<DecisionPlan,EngineError>`
+records an owner's dated observation of one asset or liability. The plan holds
+one version-1 `ManualObservationV1` with the request's values, no
+invalidations and `NoEffect`. An observation never posts or anchors an
+opening. `AuthoritativeRecordV1` adds `ManualObservation(ManualObservationV1)`.
+The legacy `ManualPositionV1` and its `RecordManualPosition` tag keep their
+bytes and stay unsupported.
+
+The amount is in the source's convention, so a liability's amount is the
+positive amount owed. Any sign, including zero, is accepted. The planner
+refuses:
+
+- a component that is not declared, not external, `Closed`, or in a security
+  unit;
+- an amount in another unit than the component's, or beyond its exponent;
+- an as-of value that is not a civil date, and a blank method;
+- an evidence ID that names neither an import receipt nor an observation
+  version, or that repeats;
+- a known share with a zero denominator or a numerator above its denominator;
+- a known share whose value differs from the share that governs the component
+  on the as-of date. The governing perimeter's entry for its account decides,
+  or the catalog share when the perimeter is `NotSet`. A known perimeter that
+  leaves the account out refuses every known share. An unknown perimeter
+  accepts any known share, and a share that is not `Known` is always
+  accepted;
+- a prior observation that is not a current observation of the same
+  component, that is, one that another observation already replaces; and
+- an ID that another record already uses.
+
+Replay admits an observation only when `observe` at the prior prefix derives
+the same record, and refuses a commit that holds two observations replacing
+one prior observation. Storage references the component, the evidence and the
+prior observation, and allows one successor per prior observation. Position
+selection, freshness, the aggregate and any command route belong to later
+CUR-024 leaves.
 
 <a id="c12"></a>
 
