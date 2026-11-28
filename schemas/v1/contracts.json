@@ -250,7 +250,8 @@
                         "TaxPrepayment",
                         "QuantityControl",
                         "InvestmentCarrying",
-                        "DisposalClearing"
+                        "DisposalClearing",
+                        "ExchangeControl"
                       ],
                       "type": "string"
                     }
@@ -16345,7 +16346,8 @@
                                 "TaxPrepayment",
                                 "QuantityControl",
                                 "InvestmentCarrying",
-                                "DisposalClearing"
+                                "DisposalClearing",
+                                "ExchangeControl"
                               ],
                               "type": "string"
                             }
@@ -21378,6 +21380,490 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "FxExchange"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "destination": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "leg_id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "source": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "coefficient": {
+                              "maxLength": 40,
+                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                              "type": "string"
+                            },
+                            "scale": {
+                              "maximum": 18,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "unit_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "coefficient",
+                            "scale",
+                            "unit_id"
+                          ],
+                          "type": "object"
+                        },
+                        "facet": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "observation": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "parse_product": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "observation",
+                        "parse_product",
+                        "facet",
+                        "amount"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "leg_id",
+                    "source"
+                  ],
+                  "type": "object"
+                },
+                "event_id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "exact": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "coefficient": {
+                      "maxLength": 40,
+                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                      "type": "string"
+                    },
+                    "scale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unit_id": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "coefficient",
+                    "scale",
+                    "unit_id"
+                  ],
+                  "type": "object"
+                },
+                "governing_policy": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "version"
+                  ],
+                  "type": "object"
+                },
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "increment": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "coefficient": {
+                      "maxLength": 40,
+                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                      "type": "string"
+                    },
+                    "scale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unit_id": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "coefficient",
+                    "scale",
+                    "unit_id"
+                  ],
+                  "type": "object"
+                },
+                "interpretation": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authority": {
+                      "enum": [
+                        "Owner",
+                        "StandingRule",
+                        "Source"
+                      ],
+                      "type": "string"
+                    },
+                    "evidence": {
+                      "items": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
+                    "kind": {
+                      "enum": [
+                        "Interpretation",
+                        "Recognition",
+                        "Correction",
+                        "Organization",
+                        "Review",
+                        "Reconciliation",
+                        "Planning",
+                        "Catalog",
+                        "Policy"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "authority",
+                    "evidence",
+                    "reason"
+                  ],
+                  "type": "object"
+                },
+                "posted": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "coefficient": {
+                      "maxLength": 40,
+                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                      "type": "string"
+                    },
+                    "scale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unit_id": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "coefficient",
+                    "scale",
+                    "unit_id"
+                  ],
+                  "type": "object"
+                },
+                "quote": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "per": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "price": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "coefficient": {
+                          "maxLength": 40,
+                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                          "type": "string"
+                        },
+                        "scale": {
+                          "maximum": 18,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "unit_id": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "coefficient",
+                        "scale",
+                        "unit_id"
+                      ],
+                      "type": "object"
+                    },
+                    "quoted_at": {
+                      "oneOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "civil": {
+                              "format": "date",
+                              "type": "string"
+                            },
+                            "kind": {
+                              "const": "Date"
+                            },
+                            "original_text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "civil",
+                            "original_text"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "Instant"
+                            },
+                            "original_offset": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "original_text": {
+                              "type": "string"
+                            },
+                            "original_zone": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 1048576,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "precision": {
+                              "enum": [
+                                "Second",
+                                "Millisecond",
+                                "Microsecond",
+                                "Nanosecond",
+                                "Unknown"
+                              ],
+                              "type": "string"
+                            },
+                            "utc": {
+                              "format": "date-time",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "utc",
+                            "original_offset",
+                            "original_zone",
+                            "precision",
+                            "original_text"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "const": "Unknown"
+                            },
+                            "original_text": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "kind",
+                            "original_text"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "source": {
+                      "maxLength": 1048576,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "price",
+                    "per",
+                    "quoted_at",
+                    "source"
+                  ],
+                  "type": "object"
+                },
+                "recognition": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "remainder": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "coefficient": {
+                      "maxLength": 40,
+                      "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                      "type": "string"
+                    },
+                    "scale": {
+                      "maximum": 18,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "unit_id": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "coefficient",
+                    "scale",
+                    "unit_id"
+                  ],
+                  "type": "object"
+                },
+                "schema_version": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "source": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "leg_id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "source": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "coefficient": {
+                              "maxLength": 40,
+                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                              "type": "string"
+                            },
+                            "scale": {
+                              "maximum": 18,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "unit_id": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "coefficient",
+                            "scale",
+                            "unit_id"
+                          ],
+                          "type": "object"
+                        },
+                        "facet": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "observation": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "parse_product": {
+                          "format": "uuid",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "observation",
+                        "parse_product",
+                        "facet",
+                        "amount"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "leg_id",
+                    "source"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "id",
+                "schema_version",
+                "event_id",
+                "source",
+                "destination",
+                "quote",
+                "increment",
+                "exact",
+                "posted",
+                "remainder",
+                "recognition",
+                "interpretation",
+                "governing_policy"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -21621,7 +22107,8 @@
                             "TaxPrepayment",
                             "QuantityControl",
                             "InvestmentCarrying",
-                            "DisposalClearing"
+                            "DisposalClearing",
+                            "ExchangeControl"
                           ],
                           "type": "string"
                         }
@@ -21933,7 +22420,8 @@
                             "TaxPrepayment",
                             "QuantityControl",
                             "InvestmentCarrying",
-                            "DisposalClearing"
+                            "DisposalClearing",
+                            "ExchangeControl"
                           ],
                           "type": "string"
                         }
@@ -34335,7 +34823,8 @@
                                         "TaxPrepayment",
                                         "QuantityControl",
                                         "InvestmentCarrying",
-                                        "DisposalClearing"
+                                        "DisposalClearing",
+                                        "ExchangeControl"
                                       ],
                                       "type": "string"
                                     }
@@ -34647,7 +35136,8 @@
                                         "TaxPrepayment",
                                         "QuantityControl",
                                         "InvestmentCarrying",
-                                        "DisposalClearing"
+                                        "DisposalClearing",
+                                        "ExchangeControl"
                                       ],
                                       "type": "string"
                                     }
@@ -56185,7 +56675,8 @@
                                       "TaxPrepayment",
                                       "QuantityControl",
                                       "InvestmentCarrying",
-                                      "DisposalClearing"
+                                      "DisposalClearing",
+                                      "ExchangeControl"
                                     ],
                                     "type": "string"
                                   }
@@ -61209,6 +61700,490 @@
                       "method",
                       "evidence",
                       "ownership_share"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "FxExchange"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "destination": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "leg_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "source": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "facet": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "observation": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "parse_product": {
+                                "format": "uuid",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "observation",
+                              "parse_product",
+                              "facet",
+                              "amount"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "leg_id",
+                          "source"
+                        ],
+                        "type": "object"
+                      },
+                      "event_id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "exact": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      },
+                      "governing_policy": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "version"
+                        ],
+                        "type": "object"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "increment": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      },
+                      "interpretation": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "authority": {
+                            "enum": [
+                              "Owner",
+                              "StandingRule",
+                              "Source"
+                            ],
+                            "type": "string"
+                          },
+                          "evidence": {
+                            "items": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "kind": {
+                            "enum": [
+                              "Interpretation",
+                              "Recognition",
+                              "Correction",
+                              "Organization",
+                              "Review",
+                              "Reconciliation",
+                              "Planning",
+                              "Catalog",
+                              "Policy"
+                            ],
+                            "type": "string"
+                          },
+                          "reason": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "authority",
+                          "evidence",
+                          "reason"
+                        ],
+                        "type": "object"
+                      },
+                      "posted": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      },
+                      "quote": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "per": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "price": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "quoted_at": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "civil": {
+                                    "format": "date",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "Date"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "civil",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Instant"
+                                  },
+                                  "original_offset": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  },
+                                  "original_zone": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "precision": {
+                                    "enum": [
+                                      "Second",
+                                      "Millisecond",
+                                      "Microsecond",
+                                      "Nanosecond",
+                                      "Unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "utc": {
+                                    "format": "date-time",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "utc",
+                                  "original_offset",
+                                  "original_zone",
+                                  "precision",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unknown"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "source": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "price",
+                          "per",
+                          "quoted_at",
+                          "source"
+                        ],
+                        "type": "object"
+                      },
+                      "recognition": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "remainder": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      },
+                      "schema_version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "source": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "leg_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "source": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "facet": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "observation": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "parse_product": {
+                                "format": "uuid",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "observation",
+                              "parse_product",
+                              "facet",
+                              "amount"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "leg_id",
+                          "source"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "schema_version",
+                      "event_id",
+                      "source",
+                      "destination",
+                      "quote",
+                      "increment",
+                      "exact",
+                      "posted",
+                      "remainder",
+                      "recognition",
+                      "interpretation",
+                      "governing_policy"
                     ],
                     "type": "object"
                   }
@@ -73993,7 +74968,8 @@
                                       "TaxPrepayment",
                                       "QuantityControl",
                                       "InvestmentCarrying",
-                                      "DisposalClearing"
+                                      "DisposalClearing",
+                                      "ExchangeControl"
                                     ],
                                     "type": "string"
                                   }
@@ -79017,6 +79993,490 @@
                       "method",
                       "evidence",
                       "ownership_share"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "FxExchange"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "destination": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "leg_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "source": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "facet": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "observation": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "parse_product": {
+                                "format": "uuid",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "observation",
+                              "parse_product",
+                              "facet",
+                              "amount"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "leg_id",
+                          "source"
+                        ],
+                        "type": "object"
+                      },
+                      "event_id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "exact": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      },
+                      "governing_policy": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "version"
+                        ],
+                        "type": "object"
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "increment": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      },
+                      "interpretation": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "authority": {
+                            "enum": [
+                              "Owner",
+                              "StandingRule",
+                              "Source"
+                            ],
+                            "type": "string"
+                          },
+                          "evidence": {
+                            "items": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "maxItems": 16384,
+                            "type": "array"
+                          },
+                          "kind": {
+                            "enum": [
+                              "Interpretation",
+                              "Recognition",
+                              "Correction",
+                              "Organization",
+                              "Review",
+                              "Reconciliation",
+                              "Planning",
+                              "Catalog",
+                              "Policy"
+                            ],
+                            "type": "string"
+                          },
+                          "reason": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "authority",
+                          "evidence",
+                          "reason"
+                        ],
+                        "type": "object"
+                      },
+                      "posted": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      },
+                      "quote": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "per": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "price": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "quoted_at": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "civil": {
+                                    "format": "date",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "Date"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "civil",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Instant"
+                                  },
+                                  "original_offset": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  },
+                                  "original_zone": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "precision": {
+                                    "enum": [
+                                      "Second",
+                                      "Millisecond",
+                                      "Microsecond",
+                                      "Nanosecond",
+                                      "Unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "utc": {
+                                    "format": "date-time",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "utc",
+                                  "original_offset",
+                                  "original_zone",
+                                  "precision",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unknown"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "source": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "price",
+                          "per",
+                          "quoted_at",
+                          "source"
+                        ],
+                        "type": "object"
+                      },
+                      "recognition": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "remainder": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      },
+                      "schema_version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "source": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "leg_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "source": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "amount": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "facet": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "observation": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "parse_product": {
+                                "format": "uuid",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "observation",
+                              "parse_product",
+                              "facet",
+                              "amount"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "leg_id",
+                          "source"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "schema_version",
+                      "event_id",
+                      "source",
+                      "destination",
+                      "quote",
+                      "increment",
+                      "exact",
+                      "posted",
+                      "remainder",
+                      "recognition",
+                      "interpretation",
+                      "governing_policy"
                     ],
                     "type": "object"
                   }
@@ -101484,7 +102944,8 @@
                                                 "TaxPrepayment",
                                                 "QuantityControl",
                                                 "InvestmentCarrying",
-                                                "DisposalClearing"
+                                                "DisposalClearing",
+                                                "ExchangeControl"
                                               ],
                                               "type": "string"
                                             }
@@ -101796,7 +103257,8 @@
                                                 "TaxPrepayment",
                                                 "QuantityControl",
                                                 "InvestmentCarrying",
-                                                "DisposalClearing"
+                                                "DisposalClearing",
+                                                "ExchangeControl"
                                               ],
                                               "type": "string"
                                             }
@@ -117838,7 +119300,8 @@
                                                     "TaxPrepayment",
                                                     "QuantityControl",
                                                     "InvestmentCarrying",
-                                                    "DisposalClearing"
+                                                    "DisposalClearing",
+                                                    "ExchangeControl"
                                                   ],
                                                   "type": "string"
                                                 }
@@ -118150,7 +119613,8 @@
                                                     "TaxPrepayment",
                                                     "QuantityControl",
                                                     "InvestmentCarrying",
-                                                    "DisposalClearing"
+                                                    "DisposalClearing",
+                                                    "ExchangeControl"
                                                   ],
                                                   "type": "string"
                                                 }
