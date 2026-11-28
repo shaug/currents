@@ -1268,6 +1268,15 @@ fn cur_024_loan_payment_refusals() {
             portion(r, 1, "250.001");
             portion(r, 2, "49.999");
         }),
+        // The same interest and fee on one expense account, posted as one
+        // 300.00 that fits the exponent.
+        mutated(&|r| {
+            portion(r, 1, "250.001");
+            r.portions[2].amount = SourceValue::Known(usd("49.999"));
+            r.portions[2].account = account(I);
+            r.terms.postings[2].amount = usd("300.00");
+            r.terms.postings.pop();
+        }),
         // A principal with no leg, and a leg for a zero principal.
         mutated(&|r| {
             r.principal_leg = None;
@@ -1460,7 +1469,9 @@ fn cur_024_loan_payment_replay() {
     assert_eq!(anchored(&paid, "M"), normal("-9300.00"));
 
     // A correction of the payment's recognition is refused, and so is a
-    // segment replacement of M whose closure includes it.
+    // segment replacement of M whose closure names it. Only a transfer
+    // family's recognitions can join a closure, so this one is refused before
+    // the correction check runs.
     let original = request.terms.recognition_id;
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
         paid.records.get(&RecordId(original.0))

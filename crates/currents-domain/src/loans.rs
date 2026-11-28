@@ -4,7 +4,9 @@
 //! The payment record classifies each portion, so principal never reads as
 //! spending and interest never reads as debt reduction.
 use crate::catalog::{CatalogEngine, incomplete, known_time, version};
-use crate::investments::quantity::{Expected, account, entry_by, known_leg, owner_interpretation};
+use crate::investments::quantity::{
+    Expected, account, entry_by, exact, known_leg, owner_interpretation,
+};
 use crate::lookup::Lookup;
 use currents_types::*;
 use std::collections::BTreeSet;
@@ -15,15 +17,17 @@ fn invalid() -> EngineError {
     EngineError::invalid()
 }
 
-/// The known amount of `portion`, in `unit` and never negative. A later leaf
-/// of #33 accepts an unknown portion.
-fn known(unit: UnitId, portion: &LoanPortionV1) -> Result<Amount, EngineError> {
+/// The known amount of `portion`, in `unit`, never negative and within the
+/// unit's exponent. Portions on one expense account post as one sum, so each
+/// is checked on its own. A later leaf of #33 accepts an unknown portion.
+fn known(lookup: &Lookup, unit: UnitId, portion: &LoanPortionV1) -> Result<Amount, EngineError> {
     let SourceValue::Known(amount) = portion.amount else {
         return Err(EngineError::version());
     };
     if amount.unit_id != unit || amount.coefficient < 0 {
         return Err(invalid());
     }
+    exact(lookup, &amount)?;
     Ok(amount)
 }
 
@@ -141,7 +145,7 @@ impl LoanEngine {
         let payment = cash.leg.movement;
         let mut total = payment;
         for portion in &request.portions {
-            total = total.checked_add(&known(loan.unit_id, portion)?)?;
+            total = total.checked_add(&known(&lookup, loan.unit_id, portion)?)?;
         }
         if total.coefficient != 0 {
             return Err(invalid());
@@ -154,7 +158,7 @@ impl LoanEngine {
         let mut required = Expected::<AccountId>::new();
         required.insert(cash.leg.account_id, (payment, cash_dates.0, cash_dates.1));
         let mut legs = vec![cash];
-        let principal = known(loan.unit_id, principal)?;
+        let principal = known(&lookup, loan.unit_id, principal)?;
         match (&request.principal_leg, principal.coefficient != 0) {
             (Some(item), true) => {
                 if let Some(fact) = principal_leg(
@@ -176,7 +180,7 @@ impl LoanEngine {
             _ => return Err(invalid()),
         }
         for charge in std::iter::once(interest).chain(fees) {
-            let amount = known(loan.unit_id, charge)?;
+            let amount = known(&lookup, loan.unit_id, charge)?;
             let (_, catalog) = account(state, charge.account)?;
             if !matches!(
                 catalog.origin,
