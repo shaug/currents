@@ -604,7 +604,14 @@ const CUR_018_SUITES: &Suites = &[
     (
         "currents-service",
         "cur_018",
-        &["cur_018_4_service_query_uses_one_basis"],
+        &[
+            "cur_018_4_service_query_uses_one_basis",
+            "cur_018_policy_commands_authorized_and_versioned",
+            "cur_018_policy_freshness_edit_affects_only_its_source",
+            "cur_018_policy_priority_edit_affects_only_ties",
+            "cur_018_policy_ownership_edit_affects_only_named_account",
+            "cur_018_policy_unknown_not_defaulted",
+        ],
     ),
 ];
 /// Every CUR-021 test by package and target. Later CUR-021 leaves add theirs.
@@ -659,6 +666,10 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_precedence_owner_provider_unknown",
         "cur_019_alias_conflict_is_explicit",
         "cur_019_s6_journey_rebuilds_identical_meaning",
+        "cur_019_4_injected_source_text_stays_data",
+        "cur_019_4_proposal_retains_provenance",
+        "cur_019_4_proposal_cannot_adopt_or_run_commands",
+        "cur_019_4_owner_adopts_proposal",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
@@ -730,7 +741,7 @@ fn ticket_cur_018() -> Result<Value> {
         "suites":ticket_suites("CUR018", CUR_018_SUITES)?,
         "source_precedence_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/position/source-precedence.json")).map_err(|e| e.to_string())?),
         "transfer_overlap_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/position/transfer-overlap.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic effective-dated dataset policy revisions with replay re-admission and the governing-policy lookup, and in-process per-component position selection by source as-of boundary with the anchored balance or known movements, freshness labels, pending activity, the selected sources' reported coverage and unrecorded balance discrepancies, and the household aggregate at exact governing ownership shares in the reporting currency with named omissions, version-2 catalog overlap declarations so the aggregate counts a brokerage total or its parts, never both, transfer membership from allocated source lines and complete coverage so in-flight funds count once as an exact amount, a range or an indeterminate total, and per-component explanations of the selection inputs at the same read basis, answered with position queries through the encrypted service's test planner; no command route or preview"
+        "scope":"synthetic effective-dated dataset policy revisions with replay re-admission and the governing-policy lookup, and in-process per-component position selection by source as-of boundary with the anchored balance or known movements, freshness labels, pending activity, the selected sources' reported coverage and unrecorded balance discrepancies, and the household aggregate at exact governing ownership shares in the reporting currency with named omissions, version-2 catalog overlap declarations so the aggregate counts a brokerage total or its parts, never both, transfer membership from allocated source lines and complete coverage so in-flight funds count once as an exact amount, a range or an indeterminate total, and per-component explanations of the selection inputs at the same read basis, answered with position queries through the encrypted service's test planner, and owner dataset policy commands whose preview lists the components whose position changes, submitted through the same planner; no production route"
     }))
 }
 fn ticket_cur_019() -> Result<Value> {
@@ -738,7 +749,7 @@ fn ticket_cur_019() -> Result<Value> {
         "ticket":"CUR-019",
         "suites":ticket_suites("CUR019", CUR_019_SUITES)?,
         "processor_change_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/s6/processor-change.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and precedence resolution of each leg field from the owner value, then the provider proposal through exact-text aliases and reported categories on the latest source revision, then unknown, with explicit alias conflicts and the exact legs an alias change moves; no rules, grants, proposals, splits or command route"
+        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and precedence resolution of each leg field from the owner value, then the provider proposal through exact-text aliases and reported categories on the latest source revision, then unknown, with explicit alias conflicts and the exact legs an alias change moves, and local organization proposals kept with their input fields, model, rule context and outputs, which hold no grant and set a value only when the owner adopts one; no rules, grants, remote AI, splits or command route"
     }))
 }
 fn ticket_cur_021() -> Result<Value> {
