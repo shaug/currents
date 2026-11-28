@@ -109,7 +109,7 @@ pub struct AllocationV1 {
 
 /// `numerator / denominator` rounded half to even; `denominator` is
 /// positive.
-fn half_even(numerator: i128, denominator: i128) -> Result<i128, EngineError> {
+pub(crate) fn half_even(numerator: i128, denominator: i128) -> Result<i128, EngineError> {
     let precision = EngineError::precision;
     let quotient = numerator.checked_div(denominator).ok_or_else(precision)?;
     let rest = numerator.checked_rem(denominator).ok_or_else(precision)?;

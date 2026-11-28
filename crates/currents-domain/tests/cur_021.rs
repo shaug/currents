@@ -435,19 +435,6 @@ fn cur_021_replay_readmits_declarations() {
     ReplayEngine::apply(&mut state.clone(), &commit(&state, plan.records)).unwrap();
 }
 
-fn civil(day: &str) -> Date {
-    let TemporalValue::Date { civil, .. } = date(day) else {
-        panic!("civil date")
-    };
-    civil
-}
-
-/// `request` planned, frozen and admitted after `state`.
-fn traded(state: &DomainState, request: &TradeRequestV1) -> DomainState {
-    let plan = InvestmentEngine::recognize(state, request).unwrap();
-    admit(state, &planned(state, &plan)).unwrap()
-}
-
 /// The buy of 10 SECA for 1,000 USD on 2026-11-03, as trade 8200.
 fn buy_of(state: &DomainState, rows: &Rows) -> TradeRequestV1 {
     trade(

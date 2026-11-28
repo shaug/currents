@@ -1,4 +1,4 @@
-//! Synthetic securities and investment accounts for CUR-021.
+//! Synthetic securities and investment accounts for CUR-021 and CUR-022.
 //!
 //! Unit USD has exponent 2. Security SECA has source identifier `SYN-0001`
 //! from source `synthetic-broker`, display symbol `SYNA` and quantity
@@ -10,8 +10,12 @@ use super::fixture::*;
 use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{
-    ReplayEngine, associations::IdentityEngine, catalog::CatalogEngine,
-    investments::InvestmentEngine, recognition::RecognitionEngine,
+    ReplayEngine,
+    associations::IdentityEngine,
+    catalog::CatalogEngine,
+    evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
+    investments::InvestmentEngine,
+    recognition::RecognitionEngine,
 };
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
@@ -294,6 +298,23 @@ pub struct Rows {
 
 /// `world()` with position P declared and the synthetic trade rows imported.
 pub fn trading() -> (DomainState, Rows) {
+    trading_from(
+        include_str!("../../../../fixtures/investments/quantity/cash-b.csv"),
+        include_str!("../../../../fixtures/investments/quantity/quantity-q.csv"),
+    )
+}
+
+/// `world()` with position P declared and the CUR-022 basis rows imported.
+pub fn basis_trading() -> (DomainState, Rows) {
+    trading_from(
+        include_str!("../../../../fixtures/investments/basis/cash-b.csv"),
+        include_str!("../../../../fixtures/investments/basis/quantity-q.csv"),
+    )
+}
+
+/// `world()` with position P declared, the USD rows of `cash` imported on B
+/// and the SECA rows of `quantity` on Q.
+pub fn trading_from(cash: &str, quantity: &str) -> (DomainState, Rows) {
     let mut state = world();
     let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
@@ -301,19 +322,142 @@ pub fn trading() -> (DomainState, Rows) {
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
     }
-    let cash = import(
-        &mut state,
-        include_str!("../../../../fixtures/investments/quantity/cash-b.csv"),
-        usd(),
-        8000,
-    );
-    let quantity = import(
-        &mut state,
-        include_str!("../../../../fixtures/investments/quantity/quantity-q.csv"),
-        seca().unit,
-        8100,
-    );
+    let cash = import(&mut state, cash, usd(), 8000);
+    let quantity = import(&mut state, quantity, seca().unit, 8100);
     (state, Rows { cash, quantity })
+}
+
+/// The civil day of `day`.
+pub fn civil(day: &str) -> Date {
+    let TemporalValue::Date { civil, .. } = date(day) else {
+        panic!("civil date")
+    };
+    civil
+}
+
+/// `request` planned, frozen and admitted after `state`.
+pub fn traded(state: &DomainState, request: &TradeRequestV1) -> DomainState {
+    let plan = InvestmentEngine::recognize(state, request).unwrap();
+    admit(state, &planned(state, &plan)).unwrap()
+}
+
+/// The `SyntheticHoldings` file at `path` under the repository's
+/// `fixtures`, captured as receipt `n` with its rows from `n + 1` and
+/// snapshot `n + 90`, then published after `state` and admitted. The host
+/// names SECA by its source identifier.
+pub fn publish_snapshot(
+    state: &DomainState,
+    path: &str,
+    n: u32,
+) -> (HoldingsSnapshotV1, DomainState) {
+    let path = format!("{}/../../fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(path).unwrap();
+    let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let prices = source["prices"].as_array().map_or(0, Vec::len);
+    let rows = u32::try_from(source["positions"].as_array().unwrap().len() + prices).unwrap();
+    let context = ImportContextV1 {
+        receipt_id: id(n),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: id(102),
+            device_id: None,
+        },
+        captured_at: serde_json::from_str("\"2026-12-01T12:00:00Z\"").unwrap(),
+        received_at: serde_json::from_str("\"2026-12-01T13:00:00Z\"").unwrap(),
+        coverage: vec![],
+        row_ids: (0..rows)
+            .map(|i| ImportRowIdsV1 {
+                observation: id(n + 1 + 3 * i),
+                product: id(n + 2 + 3 * i),
+                facet: id(n + 3 + 3 * i),
+            })
+            .collect(),
+    };
+    let profile = HoldingsProfileV1 {
+        schema_version: 1,
+        parser_version: "1".into(),
+        currency: usd(),
+        securities: vec![HoldingsSecurityV1 {
+            identifier: source_id(BROKER, "SYN-0001"),
+            security: id(SECA),
+            unit: seca().unit,
+        }],
+        snapshot: id(n + 90),
+    };
+    let input = BoundedEvidence::new("holdings.json", bytes, context).unwrap();
+    let batch = FileParser::parse_holdings(input, profile).unwrap();
+    let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
+    let plan = EvidenceEngine::publish_holdings(state, batch).unwrap();
+    let Some(AuthoritativeRecordV1::HoldingsSnapshot(snapshot)) = plan.records.last() else {
+        panic!("a snapshot record")
+    };
+    (
+        snapshot.clone(),
+        admit(state, &planned(state, &plan)).unwrap(),
+    )
+}
+
+/// The binding of the one holding that `snapshot` lists.
+pub fn holding_of(state: &DomainState, snapshot: &HoldingsSnapshotV1) -> SourceFacetBindingV1 {
+    let [holding] = snapshot.holdings.as_slice() else {
+        panic!("one holding")
+    };
+    let product = state
+        .records
+        .values()
+        .find_map(|record| match record {
+            AuthoritativeRecordV1::AddressedParseProduct(p)
+                if p.product.source_version_id == holding.observation =>
+            {
+                Some(p)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let facet = &product.product.facets[0];
+    let SourceValue::Known(amount) = facet.amount else {
+        panic!("a known quantity")
+    };
+    SourceFacetBindingV1 {
+        observation: holding.observation,
+        parse_product: product.id,
+        facet: facet.lineage_key,
+        amount,
+    }
+}
+
+/// Opening `n` of quantity account `account` at `cutoff` from `evidence`.
+/// Its IDs start at `n`: the adoption, the leg, the event, the recognition,
+/// its lineage, its postings, then the segment. It posts the evidence's
+/// quantity to `account` against quantity control.
+pub fn opening_of(
+    evidence: &SourceFacetBindingV1,
+    n: u32,
+    cutoff: &str,
+    account: u32,
+) -> ActivityRequestV1 {
+    let on = date(cutoff);
+    let mut request = posted(evidence.clone(), n, QUANTITY_CONTROL);
+    let leg = &mut request.legs[0].leg;
+    leg.account_id = account_id(account);
+    leg.effective = on.clone();
+    leg.posting = on.clone();
+    let terms = request.financial.as_mut().unwrap();
+    terms.postings[0].account_id = account_id(account);
+    for posting in &mut terms.postings {
+        posting.effective = on.clone();
+        posting.posting = on.clone();
+    }
+    terms.bookkeeping_date = on.clone();
+    terms.opening = Some(OpeningBasisV1 {
+        segment_id: id(n + 7),
+        component_id: id(account + 1),
+        amount: evidence.amount,
+        cutoff: on,
+        evidence: evidence.clone(),
+        included_activity: vec![],
+    });
+    request
 }
 
 /// The date the imported row `binding` reports.
