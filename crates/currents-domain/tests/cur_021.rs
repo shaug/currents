@@ -11,7 +11,7 @@ use currents_domain::{
     investments::{
         InvestmentEngine, ValuationEngine,
         holdings::SnapshotUnmappedV1,
-        quantity::{OpeningCohortV1, PositionHoldingsV1},
+        quantity::{OpeningCohortV1, PositionHoldingsV1, PositionTransferV1},
         valuation::{
             AccountValuationV1, CashValueV1, HoldingValueV1, ReportedValueV1, ShareV1,
             UnknownValueV1,
@@ -164,6 +164,8 @@ fn cur_021_control_roles_follow_unit_kind() {
         (6300, ControlRoleV1::QuantityControl, seca_unit),
         (6310, ControlRoleV1::InvestmentCarrying, usd),
         (6320, ControlRoleV1::DisposalClearing, usd),
+        // Shares in transit between accounts clear in their own unit.
+        (6340, ControlRoleV1::Clearing, seca_unit),
     ] {
         let plan = CatalogEngine::set_complete(&state, &account(n, unit, control(role))).unwrap();
         let AccountingIntent::MetadataDeclaration(declared) = plan.accounting else {
@@ -181,7 +183,6 @@ fn cur_021_control_roles_follow_unit_kind() {
         ControlRoleV1::UnresolvedEquity,
         ControlRoleV1::IncomeFlow,
         ControlRoleV1::ExpenseFlow,
-        ControlRoleV1::Clearing,
         ControlRoleV1::TaxPrepayment,
     ] {
         refused.push((role, seca_unit));
@@ -263,75 +264,6 @@ fn cur_021_ordinary_adoption_refuses_security_postings() {
     let purchase = evidence(&mut state, 400, -96, None);
     let plan = RecognitionEngine::adopt(&state, &posted(purchase, 500, 30)).unwrap();
     assert!(matches!(plan.accounting, AccountingIntent::Recognition(_)));
-
-    transfer_family_refuses_security_legs();
-}
-
-/// A CUR-015 transfer family with legs in SECA is refused.
-fn transfer_family_refuses_security_legs() {
-    use association_fixtures::*;
-    use transfer_fixtures::*;
-    let (mut state, _) = transfer_request();
-    // A USD transfer family against clearing account 80 still admits.
-    let rows = cross_account_rows();
-    let capture = retained_relationships(&mut state, 7000, rows.clone());
-    let family = clearing_family(capture, &rows, 7100, &[(10, 0), (60, 1)]);
-    assert!(IdentityEngine::associate(&state, &family).is_ok());
-
-    // The same family moving SECA between two quantity accounts, against a
-    // SECA clearing account the catalog no longer declares.
-    let plan = InvestmentEngine::declare_security(&state, &seca()).unwrap();
-    commit_metadata(&mut state, &plan);
-    const Q2: u32 = 6160;
-    const SECA_CLEARING: u32 = 6170;
-    for n in [Q, Q2] {
-        let request = account(n, unit_id(SECA_UNIT), AccountOriginV1::External);
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
-        commit_metadata(&mut state, &plan);
-    }
-    let clearing = account(SECA_CLEARING, unit_id(1), control(ControlRoleV1::Clearing));
-    let mut plan = CatalogEngine::set_complete(&state, &clearing).unwrap();
-    for record in &mut plan.records {
-        match record {
-            AuthoritativeRecordV1::AccountComponent(c) => c.unit_id = unit_id(SECA_UNIT),
-            AuthoritativeRecordV1::AccountCatalogRevision(r) => {
-                r.catalog.unit_id = unit_id(SECA_UNIT)
-            }
-            _ => {}
-        }
-    }
-    let AccountingIntent::MetadataDeclaration(declared) = &mut plan.accounting else {
-        panic!("metadata")
-    };
-    declared.accounts[0].unit_id = unit_id(SECA_UNIT);
-    commit_metadata(&mut state, &plan);
-    let mut seca_rows = serde_json::to_value(&rows).unwrap();
-    for row in seca_rows.as_array_mut().unwrap() {
-        row["facets"][0]["unit"] = "SCA".into();
-        row["source_record"] = format!("seca-{}", row["source_record"].as_str().unwrap()).into();
-    }
-    let seca_rows: Vec<RelationshipSourceRowV1> = serde_json::from_value(seca_rows).unwrap();
-    let capture = retained_relationships(&mut state, 7300, seca_rows.clone());
-    let mut family = clearing_family(capture, &seca_rows, 7400, &[(Q, 0), (Q2, 1)]);
-    let in_seca = |a: &mut Amount| a.unit_id = unit_id(SECA_UNIT);
-    for leg in &mut family.legs {
-        in_seca(&mut leg.movement);
-    }
-    for edge in &mut family.revision.captured_allocations {
-        in_seca(&mut edge.allocated);
-    }
-    for residual in &mut family.revision.residuals {
-        in_seca(residual);
-    }
-    for recognition in &mut family.recognitions {
-        for posting in &mut recognition.postings {
-            in_seca(&mut posting.amount);
-            if posting.account_id == account_id(80) {
-                posting.account_id = account_id(SECA_CLEARING);
-            }
-        }
-    }
-    assert!(IdentityEngine::associate(&state, &family).is_err());
 }
 
 /// A committed commit after `state` that holds `records`.
@@ -2277,4 +2209,314 @@ fn cur_021_quantity_opening_replay() {
         holdings_of(&next, PY, "2026-10-31").quantity,
         balance(25, SECA_UNIT)
     );
+}
+
+/// Transfer clearing accounts in SECA, SECB and USD.
+const T: u32 = 6500;
+const TB: u32 = 6510;
+const TU: u32 = 6520;
+
+/// Brokerage account X holds 10 SECA on P (quantity account Q, carrying
+/// amount 1,000 USD in K), bought on 2026-11-03. Brokerage account Y has
+/// the empty SECA position PY on QY. T clears SECA, TB SECB and TU USD; QB
+/// is an external SECB account.
+fn transferring() -> DomainState {
+    let (mut state, rows) = trading();
+    let plan = InvestmentEngine::declare_security(&state, &secb()).unwrap();
+    commit_metadata(&mut state, &plan);
+    for request in [
+        account(QY, unit_id(SECA_UNIT), AccountOriginV1::External),
+        account(KY, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
+        account(QB, unit_id(SECB_UNIT), AccountOriginV1::External),
+        account(T, unit_id(SECA_UNIT), control(ControlRoleV1::Clearing)),
+        account(TB, unit_id(SECB_UNIT), control(ControlRoleV1::Clearing)),
+        account(TU, unit_id(1), control(ControlRoleV1::Clearing)),
+    ] {
+        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        commit_metadata(&mut state, &plan);
+    }
+    let plan = InvestmentEngine::declare_position(&state, &position(PY, SECA, QY, KY)).unwrap();
+    commit_metadata(&mut state, &plan);
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    traded(&state, &buy_of(&state, &rows))
+}
+
+/// Retained transfer rows `(record, date, amount, unit)` as capture
+/// `n + 1`, each with one movement facet.
+fn moves(
+    state: &mut DomainState,
+    n: u32,
+    rows: &[(&str, &str, &str, &str)],
+) -> (RecordId, Vec<RelationshipSourceRowV1>) {
+    let rows: Vec<RelationshipSourceRowV1> = rows
+        .iter()
+        .map(|(record, day, value, unit)| {
+            serde_json::from_value(serde_json::json!({"source_record":record,
+                "source_revision":"original","prior_revision":null,"status":"Posted",
+                "effective":day,"facets":[{"lineage":"principal","role":"Movement",
+                "group":"transfer-x","amount":value,"unit":unit}]}))
+            .unwrap()
+        })
+        .collect();
+    let capture = association_fixtures::retained_relationships(state, n, rows.clone());
+    (capture, rows)
+}
+
+/// A transfer family from `base` with one leg per `(account, row, unit,
+/// clearing)`, each recognized against its clearing account on its row's
+/// date, and one residual per unit.
+fn security_family(
+    capture: RecordId,
+    rows: &[RelationshipSourceRowV1],
+    base: u32,
+    legs: &[(u32, usize, u32, u32)],
+) -> CompleteAssociationRequestV1 {
+    let plain: Vec<(u32, usize)> = legs.iter().map(|&(on, row, ..)| (on, row)).collect();
+    let mut family = transfer_fixtures::clearing_family(capture, rows, base, &plain);
+    let mut residuals = BTreeMap::<UnitId, Amount>::new();
+    for (i, &(_, _, unit, clearing)) in legs.iter().enumerate() {
+        let unit = unit_id(unit);
+        let leg = &mut family.legs[i];
+        leg.movement.unit_id = unit;
+        family.revision.captured_allocations[i].allocated.unit_id = unit;
+        for posting in &mut family.recognitions[i].postings {
+            posting.amount.unit_id = unit;
+            if posting.account_id == account_id(80) {
+                posting.account_id = account_id(clearing);
+            }
+        }
+        let zero = Amount::new(0, 0, unit).unwrap();
+        let total = residuals.entry(unit).or_insert(zero);
+        *total = total.checked_add(&leg.movement).unwrap();
+    }
+    family.revision.residuals = residuals
+        .into_values()
+        .map(|a| a.normalized().unwrap())
+        .collect();
+    family
+}
+
+/// What live recognitions post to `account`, in `unit`, on or before `day`.
+fn balance_through(state: &DomainState, account: u32, day: &str, unit: u32) -> Amount {
+    let index = state.accounting.as_ref().unwrap();
+    let mut total = Amount::new(0, 0, unit_id(unit)).unwrap();
+    for (id, entries) in &index.recognitions {
+        if index.reversed.contains(id) {
+            continue;
+        }
+        for posting in entries.iter().flat_map(|e| &e.postings) {
+            let posting = &posting.original;
+            let TemporalValue::Date { civil: on, .. } = posting.effective else {
+                panic!("a civil date")
+            };
+            if posting.account_id == account_id(account) && on <= civil(day) {
+                total = total.checked_add(&posting.amount).unwrap();
+            }
+        }
+    }
+    total.normalized().unwrap()
+}
+
+fn trades(state: &DomainState) -> usize {
+    state
+        .records
+        .values()
+        .filter(|r| matches!(r, AuthoritativeRecordV1::Trade(_)))
+        .count()
+}
+
+/// `family` planned and committed after `state`.
+fn associated(state: &DomainState, family: &CompleteAssociationRequestV1) -> DomainState {
+    let plan = IdentityEngine::associate(state, family).unwrap();
+    admit(state, &planned(state, &plan)).unwrap()
+}
+
+/// 10 SECA leave Q on 2026-11-03 and arrive in QY as each `(date, amount)`.
+fn ten_shares(state: &mut DomainState, arrivals: &[(&str, &str)]) -> CompleteAssociationRequestV1 {
+    let names: Vec<String> = (0..arrivals.len())
+        .map(|i| format!("receipt-y-{i}"))
+        .collect();
+    let mut rows = vec![("send-x", "2026-11-03", "-10", "SCA")];
+    for (name, (day, value)) in names.iter().zip(arrivals) {
+        rows.push((name.as_str(), day, value, "SCA"));
+    }
+    let (capture, rows) = moves(state, 7000, &rows);
+    let mut legs = vec![(Q, 0, SECA_UNIT, T)];
+    legs.extend((1..rows.len()).map(|row| (QY, row, SECA_UNIT, T)));
+    security_family(capture, &rows, 7100, &legs)
+}
+
+#[test]
+fn cur_021_transfer_keeps_security_identity() {
+    let mut state = transferring();
+    let family = ten_shares(&mut state, &[("2026-11-05", "10")]);
+    let after = associated(&state, &family);
+
+    // Quantity moves through T in SECA. No USD account and no quantity
+    // control changes, and no trade is recorded.
+    assert_eq!(
+        changes(&state, &after),
+        expect(&[(Q, -10, SECA_UNIT), (QY, 10, SECA_UNIT)])
+    );
+    assert_eq!(trades(&after), trades(&state));
+    let AuthoritativeRecordV1::Recognition(departure) = &after.records[&id(7110)] else {
+        panic!("the departure's recognition")
+    };
+    let [from, to] = departure.postings.as_slice() else {
+        panic!("two postings")
+    };
+    assert_eq!(
+        (from.account_id, from.amount, &from.effective),
+        (account_id(Q), units(-10, SECA_UNIT), &date("2026-11-03"))
+    );
+    assert_eq!(
+        (to.account_id, to.amount),
+        (account_id(T), units(10, SECA_UNIT))
+    );
+    for (day, q, t, qy) in [
+        ("2026-11-02", 0, 0, 0),
+        ("2026-11-03", 0, 10, 0),
+        ("2026-11-04", 0, 10, 0),
+        ("2026-11-05", 0, 0, 10),
+    ] {
+        // The buy of 10 on 2026-11-03 offsets the departure that day.
+        for (account, value) in [(Q, q), (T, t), (QY, qy)] {
+            assert_eq!(
+                balance_through(&after, account, day, SECA_UNIT),
+                balance(value, SECA_UNIT),
+                "{account} on {day}"
+            );
+        }
+    }
+
+    // The carrying amount stays in K, and Y holds 10 SECA of unknown cost.
+    let x = holdings_of(&after, P, "2026-11-05");
+    assert_eq!(x.quantity, balance(0, SECA_UNIT));
+    assert_eq!(x.carrying, balance(1000, 1));
+    let y = holdings_of(&after, PY, "2026-11-05");
+    assert_eq!(
+        (y.quantity, y.carrying),
+        (balance(10, SECA_UNIT), balance(0, 1))
+    );
+    let moved = |recognition: u32, day: &str, value: i128| PositionTransferV1 {
+        family: id(7150),
+        recognition: RecognitionId(id(recognition).0),
+        effective: civil(day),
+        quantity: balance(value, SECA_UNIT),
+        cost: SourceValue::Unknown,
+    };
+    assert_eq!(y.transfers, vec![moved(7111, "2026-11-05", 10)]);
+    assert_eq!(x.transfers, vec![moved(7110, "2026-11-03", -10)]);
+    // Before the arrival, Y holds nothing and lists no transfer.
+    let early = holdings_of(&after, PY, "2026-11-04");
+    assert_eq!(early.quantity, balance(0, SECA_UNIT));
+    assert!(early.transfers.is_empty());
+
+    // As with a trade's quantity, a transfer dated before the security's
+    // latest split has no plan once the split commits.
+    let plan = InvestmentEngine::act(&state, &seca_split(units(10, SECA_UNIT))).unwrap();
+    let split = committed(&state, &plan);
+    assert!(IdentityEngine::associate(&split, &family).is_err());
+}
+
+#[test]
+fn cur_021_transfer_partial_arrivals() {
+    let mut state = transferring();
+    let family = ten_shares(&mut state, &[("2026-11-05", "6"), ("2026-11-07", "4")]);
+    let after = associated(&state, &family);
+    for (day, t, qy) in [
+        ("2026-11-04", 10, 0),
+        ("2026-11-05", 4, 6),
+        ("2026-11-06", 4, 6),
+        ("2026-11-07", 0, 10),
+    ] {
+        assert_eq!(
+            balance_through(&after, T, day, SECA_UNIT),
+            balance(t, SECA_UNIT),
+            "{day}"
+        );
+        assert_eq!(
+            holdings_of(&after, PY, day).quantity,
+            balance(qy, SECA_UNIT),
+            "{day}"
+        );
+    }
+    let arrivals: Vec<(Date, Amount)> = holdings_of(&after, PY, "2026-11-07")
+        .transfers
+        .iter()
+        .map(|t| (t.effective, t.quantity))
+        .collect();
+    assert_eq!(
+        arrivals,
+        vec![
+            (civil("2026-11-05"), balance(6, SECA_UNIT)),
+            (civil("2026-11-07"), balance(4, SECA_UNIT)),
+        ]
+    );
+}
+
+#[test]
+fn cur_021_transfer_refuses_mixed_units() {
+    let mut state = transferring();
+    let (capture, rows) = moves(
+        &mut state,
+        7000,
+        &[
+            ("send-x", "2026-11-03", "-10", "SCA"),
+            ("receipt-y", "2026-11-05", "10", "SCA"),
+            ("receipt-b", "2026-11-05", "10", "SCB"),
+            ("receipt-usd", "2026-11-05", "10", "USD"),
+        ],
+    );
+    // The one-unit family has a plan.
+    let seca = security_family(
+        capture,
+        &rows,
+        7100,
+        &[(Q, 0, SECA_UNIT, T), (QY, 1, SECA_UNIT, T)],
+    );
+    assert!(IdentityEngine::associate(&state, &seca).is_ok());
+    // A SECA leg with a SECB leg, each against clearing in its own unit.
+    let secb = security_family(
+        capture,
+        &rows,
+        7100,
+        &[(Q, 0, SECA_UNIT, T), (QB, 2, SECB_UNIT, TB)],
+    );
+    assert!(IdentityEngine::associate(&state, &secb).is_err());
+    // A SECA leg with a USD leg.
+    let usd = security_family(capture, &rows, 7100, &[(Q, 0, SECA_UNIT, T), (B, 3, 1, TU)]);
+    assert!(IdentityEngine::associate(&state, &usd).is_err());
+}
+
+#[test]
+fn cur_021_transfer_owns_arrival_row() {
+    let mut state = transferring();
+    // Y's statement reports the +10 SECA arrival on QY.
+    let csv = "original_id,amount,unit,effective,description\n\
+               arrive-y,10,SCA,2026-11-05,synthetic transfer of 10 SECA in\n";
+    let arrival = import(&mut state, csv, seca().unit, 8800)
+        .remove("arrive-y")
+        .unwrap();
+    let buy = quantity_buy(&state, 8900, PY, (QY, QUANTITY_CONTROL), &arrival);
+    // Before the transfer, a buy may bind the row.
+    assert!(InvestmentEngine::recognize(&state, &buy).is_ok());
+
+    // The family matches the row to its arrival leg.
+    let mut family = ten_shares(&mut state, &[("2026-11-05", "10")]);
+    family.revision.allocations = vec![QuantifiedFacetAllocationV1 {
+        source: arrival.clone(),
+        leg: family.legs[1].id,
+        allocated: arrival.amount,
+        mode: FacetAllocationModeV1::Corroborating,
+    }];
+    let after = associated(&state, &family);
+    assert_eq!(
+        holdings_of(&after, PY, "2026-11-05").quantity,
+        balance(10, SECA_UNIT)
+    );
+    // The family owns the row, so the buy has no plan.
+    assert!(InvestmentEngine::recognize(&after, &buy).is_err());
 }

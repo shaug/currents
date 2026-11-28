@@ -24,7 +24,6 @@ fn origin(
     let catalog = CatalogEngine::current(state, component.id)?;
     let index = state.accounting.as_ref().ok_or_else(invalid)?;
     let mapping = index.accounts.get(&account).ok_or_else(invalid)?;
-    crate::investments::quantity::ordinary_unit(&crate::catalog::unit(state, unit)?)?;
     if catalog.catalog.lifecycle != Lifecycle::Open
         || mapping.account_id != account
         || mapping.unit_id != unit
@@ -93,6 +92,29 @@ fn bank_lines(
     }
     Ok(())
 }
+/// A security moves between accounts only in a transfer family whose every
+/// leg, and so its clearing account, uses that one security's unit (#142).
+/// Like a trade's quantity, each leg is dated on or after the security's
+/// latest split.
+fn security_family(
+    state: &DomainState,
+    request: &CompleteAssociationRequestV1,
+) -> Result<(), EngineError> {
+    let units: BTreeSet<UnitId> = request.legs.iter().map(|l| l.movement.unit_id).collect();
+    for unit in &units {
+        if crate::catalog::unit(state, *unit)?.kind != UnitKind::Security {
+            continue;
+        }
+        if request.revision.kind != RelationshipKind::Transfer || units.len() != 1 {
+            return Err(invalid());
+        }
+        let security = crate::investments::quantity::security_of(state, *unit)?;
+        for leg in &request.legs {
+            crate::investments::actions::after_splits(state, security, &leg.effective)?;
+        }
+    }
+    Ok(())
+}
 pub(crate) fn initial(
     state: &DomainState,
     request: &CompleteAssociationRequestV1,
@@ -157,6 +179,7 @@ pub(crate) fn initial(
     {
         return Err(invalid());
     }
+    security_family(state, request)?;
     let index = state.accounting.as_ref().ok_or_else(invalid)?;
     if index.prefix.through != state.through || !index.calendar_declared {
         return Err(invalid());
