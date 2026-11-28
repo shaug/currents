@@ -666,6 +666,22 @@ const CUR_021_SUITES: &Suites = &[
         ],
     ),
 ];
+/// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
+const CUR_023_SUITES: &Suites = &[(
+    "currents-domain",
+    "cur_023",
+    &[
+        "cur_023_1_currencies_balance_separately",
+        "cur_023_1_exchange_control_excluded_from_wealth",
+        "cur_023_2_quote_direction",
+        "cur_023_2_reciprocal_quote_refused",
+        "cur_023_2_inconsistent_amount_refused",
+        "cur_023_2_quantization_within_increment",
+        "cur_023_exchange_role_rules",
+        "cur_023_replay_readmits_only_the_exact_exchange",
+        "cur_023_corrections_refuse_exchanges",
+    ],
+)];
 /// Every CUR-019 test by package and target. Later CUR-019 leaves add theirs.
 const CUR_019_SUITES: &Suites = &[(
     "currents-domain",
@@ -798,6 +814,14 @@ fn ticket_cur_021() -> Result<Value> {
         "scope":"synthetic security, security unit, control role and position declarations with replay, the ordinary adoption and association refusal of security units, buy and sale trades with cash and quantity in one entry, explicit missing sides, a position holdings read, the correction and segment refusal of quantity postings, synthetic holdings snapshots with versioned absence assertions that change no quantity, reinvested dividends as a linked income and buy pair that corrections and segment replacements refuse to change, splits that change quantity and basis but no carrying amount, distinct cash in lieu, unsupported corporate actions kept unresolved, synthetic prices with a quantity basis, and a valuation read that values a position only on a compatible price basis and keeps source totals as separate assertions, with allocation by known value and source value history, and quantity openings from snapshot holdings with unknown cost under the cash opening boundary, with quantity segment replacement refused; no FX, basis, quantity backfill or command route"
     }))
 }
+fn ticket_cur_023() -> Result<Value> {
+    Ok(json!({
+        "ticket":"CUR-023",
+        "suites":ticket_suites("CUR023", CUR_023_SUITES)?,
+        "exchange_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-usd-eur.csv")).map_err(|e| e.to_string())?),
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, the destination checked against the source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, replay of the exact exchange, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; no fees, unresolved exchanges, reporting conversion, gain or loss, or command route"
+    }))
+}
 fn ticket_cur_024() -> Result<Value> {
     Ok(json!({
         "ticket":"CUR-024",
@@ -821,6 +845,9 @@ fn ticket(name: &str) -> Result<Value> {
     }
     if name == "CUR-021" {
         return ticket_cur_021();
+    }
+    if name == "CUR-023" {
+        return ticket_cur_023();
     }
     if name == "CUR-024" {
         return ticket_cur_024();
@@ -1541,7 +1568,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
 mod ticket_gate_tests {
     use super::{
         CUR_016_SUITES, CUR_017_SUITES, CUR_018_SUITES, CUR_019_SUITES, CUR_021_SUITES,
-        CUR_024_SUITES, Suites, ticket_suite,
+        CUR_023_SUITES, CUR_024_SUITES, Suites, ticket_suite,
     };
     fn list(names: &[&str]) -> String {
         let mut text: String = names.iter().map(|name| format!("{name}: test\n")).collect();
@@ -1614,6 +1641,10 @@ mod ticket_gate_tests {
     #[test]
     fn cur_018_gate_requires_full_inventory() {
         requires_full_inventory("CUR018", CUR_018_SUITES);
+    }
+    #[test]
+    fn cur_023_gate_requires_full_inventory() {
+        requires_full_inventory("CUR023", CUR_023_SUITES);
     }
     #[test]
     fn cur_024_gate_requires_full_inventory() {

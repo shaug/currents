@@ -475,12 +475,13 @@ impl SegmentEngine {
         // CUR-022 (#31) defines how a trade's quantity is replaced, so a
         // closure that holds a security quantity is refused until then. A
         // closure that holds either half of a reinvested dividend is refused
-        // as corrections refuse it.
+        // as corrections refuse it. No ticket replaces a currency exchange yet.
         for again in &request.reemissions {
             if let Some(AuthoritativeRecordV1::Recognition(original)) =
                 state.records.get(&RecordId(again.original.0))
                 && (crate::investments::quantity::holds_quantity(state, original)?
-                    || crate::investments::actions::reinvested(state, original.id))
+                    || crate::investments::actions::reinvested(state, original.id)
+                    || crate::fx::exchanges(state, original))
             {
                 return Err(EngineError::version());
             }

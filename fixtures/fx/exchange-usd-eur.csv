@@ -1,0 +1,14 @@
+original_id,amount,unit,effective,description
+exchange,-100.00,USD,2026-11-10,synthetic USD paid for 90.00 EUR
+exchange,90.00,EUR,2026-11-10,synthetic EUR received for 100.00 USD
+reciprocal,111.11,EUR,2026-11-10,synthetic EUR at the reciprocal of the quote
+off-by-cent,90.01,EUR,2026-11-10,synthetic EUR one cent above the quote
+half-cent,-100.05,USD,2026-11-10,synthetic USD paid for 90.045 EUR before rounding
+half-cent,90.04,EUR,2026-11-10,synthetic EUR rounded half to even
+half-cent-up,90.05,EUR,2026-11-10,synthetic EUR rounded away from even
+nickel,-100.00,USD,2026-11-10,synthetic USD paid for 91.23 EUR before rounding
+nickel,91.25,EUR,2026-11-10,synthetic EUR rounded to a 0.05 increment
+refund,100.00,USD,2026-11-10,synthetic USD received
+refund,-90.00,EUR,2026-11-10,synthetic EUR paid
+early,-100.00,USD,2026-11-01,synthetic USD paid on the opening cutoff
+early,90.00,EUR,2026-11-01,synthetic EUR received on the opening cutoff
