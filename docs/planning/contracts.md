@@ -1822,6 +1822,63 @@ acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
 the opening again from the prior prefix as it does any adoption, and C05 checks
 the frozen entry against the recognition.
 
+### CUR-022 lots and FIFO basis
+
+```text
+LotSelectionV1 = Fifo
+LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
+RemainderV1 { numerator:i128, denominator:i128 }
+KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
+UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | Transfer
+BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:RemainderV1 } | Partial { known:KnownPartV1, unknown_quantity:Amount } | Unknown { reason:UnknownBasisV1 }
+UnrealizedGapV1 = NoValue(UnknownValueV1) | UntracedQuantity | UnknownCost
+UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reason:UnrealizedGapV1 }
+```
+
+`BasisEngine` in `investments/basis.rs` reads; it writes no record,
+recognition or posting. These types are domain read results, not records, so
+`schemas/v1/contracts.json` does not list them. `Explicit` selection is a later
+CUR-022 leaf.
+
+`BasisEngine::lots(state,position,on)->Result<Vec<LotV1>,EngineError>` lists
+the lots a position holds on `on`. A live buy whose quantity side is known and
+dated by then gives a lot named by the buy's recognition, with a `Known`
+acquisition date. Its cost is the cash it paid, fee included, or `Unknown` when
+its cash side is missing. The opening cohort of `InvestmentEngine::holdings`
+gives a lot with an `Unknown` date and cost. A buy whose quantity side is
+missing gives no lot. Each live sale dated by `on` then consumes lots FIFO, in
+sale-date and then trade-ID order, taking only lots available by its own date.
+FIFO takes the opening cohort first, since it precedes every trade, and then
+buys by date and then recognition ID. A lot a sale empties stays listed with
+nothing remaining.
+
+`BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`
+previews the live sale whose quantity leg is `disposal`; any other leg is
+refused. Earlier sales consume their lots first. Cost is in the carrying
+currency's minor unit. A lot the sale empties gives its exact remaining cost. A
+lot it partly consumes gives remaining cost × sold ÷ remaining quantity,
+rounded half to even to the currency exponent, and `remainder` holds the exact
+difference as a fraction of the minor unit, so a lot's costs always sum to its
+original cost. The result is `Known` when every lot taken has a known cost:
+`gross_gain` is gross proceeds (cash received plus fee) minus cost, `fees` is
+the trade's fee and `net_result` is gross gain minus fees. It is `Partial`, with
+no gain, when the sale takes lots of both kinds, and `Unknown` when it takes
+only unknown-cost lots (`UnknownCost`), the lots by its date do not cover it
+or an earlier sale (`NoLot`), its cash side is missing (`MissingCash`), a trade
+of the position by its date has a missing quantity side (`MissingQuantity`),
+the security splits on or before it (`Split`), or a recognition other than the
+position's trades and opening posts to the quantity account by its date
+(`Transfer`). Later CUR-022 leaves lift `Split` and `Transfer`.
+
+`BasisEngine::unrealized(state,position,currency:UnitId,on)->Result<UnrealizedV1,EngineError>`
+subtracts the remaining known cost of the lots on `on` from the position's
+computed value, from `ValuationEngine::value` over its quantity account.
+`currency` must be the carrying account's. The result is `Unavailable` when the
+value is unknown (`NoValue`), when the lots' remaining quantity differs from
+the quantity held or a trade has a missing quantity side (`UntracedQuantity`),
+or when a remaining lot has an unknown cost (`UnknownCost`). The difference is
+analytical; it is not a realized gain, tax figure or investment return.
+
 `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
 
 ### CUR-023 currency exchange
