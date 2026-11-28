@@ -684,29 +684,39 @@ const CUR_022_SUITES: &Suites = &[(
     ],
 )];
 /// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
-const CUR_023_SUITES: &Suites = &[(
-    "currents-domain",
-    "cur_023",
-    &[
-        "cur_023_1_currencies_balance_separately",
-        "cur_023_1_exchange_control_excluded_from_wealth",
-        "cur_023_2_quote_direction",
-        "cur_023_2_reciprocal_quote_refused",
-        "cur_023_2_inconsistent_amount_refused",
-        "cur_023_2_quantization_within_increment",
-        "cur_023_exchange_role_rules",
-        "cur_023_replay_readmits_only_the_exact_exchange",
-        "cur_023_corrections_refuse_exchanges",
-        "cur_023_3_source_fee_charged_once",
-        "cur_023_3_destination_fee_charged_once",
-        "cur_023_3_both_fees",
-        "cur_023_3_no_rounding_plug",
-        "cur_023_2_mismatch_kept_unresolved",
-        "cur_023_unresolved_needs_owner_choice",
-        "cur_023_oracle_fixtures_match_engine",
-        "cur_023_oracle_journals_need_no_price",
-    ],
-)];
+const CUR_023_SUITES: &Suites = &[
+    (
+        "currents-domain",
+        "cur_023",
+        &[
+            "cur_023_1_currencies_balance_separately",
+            "cur_023_1_exchange_control_excluded_from_wealth",
+            "cur_023_2_quote_direction",
+            "cur_023_2_reciprocal_quote_refused",
+            "cur_023_2_inconsistent_amount_refused",
+            "cur_023_2_quantization_within_increment",
+            "cur_023_exchange_role_rules",
+            "cur_023_replay_readmits_only_the_exact_exchange",
+            "cur_023_corrections_refuse_exchanges",
+            "cur_023_3_source_fee_charged_once",
+            "cur_023_3_destination_fee_charged_once",
+            "cur_023_3_both_fees",
+            "cur_023_3_no_rounding_plug",
+            "cur_023_2_mismatch_kept_unresolved",
+            "cur_023_unresolved_needs_owner_choice",
+            "cur_023_rates_publish_and_replay",
+            "cur_023_rate_rows_refused",
+            "cur_023_rate_lookup_rules",
+            "cur_023_oracle_fixtures_match_engine",
+            "cur_023_oracle_journals_need_no_price",
+        ],
+    ),
+    (
+        "currents-acquisition",
+        "cur_023_source",
+        &["cur_023_rates_parse_rows"],
+    ),
+];
 /// Every CUR-019 test by package and target. Later CUR-019 leaves add theirs.
 const CUR_019_SUITES: &Suites = &[(
     "currents-domain",
@@ -874,11 +884,12 @@ fn ticket_cur_023() -> Result<Value> {
         "suites":ticket_suites("CUR023", CUR_023_SUITES)?,
         "exchange_fixture_sha256":fixture("fixtures/fx/exchange-usd-eur.csv")?,
         "fee_fixture_sha256":fixture("fixtures/fx/exchange-fees.csv")?,
+        "rates_fixture_sha256":fixture("fixtures/fx/rates-2026-11.json")?,
         "oracle_readme_sha256":fixture("tests/oracles/fx/README.md")?,
         "oracle_ledger_sha256":fixture("tests/oracles/fx/exchange.ledger")?,
         "oracle_beancount_sha256":fixture("tests/oracles/fx/exchange.beancount")?,
         "oracle_expected_sha256":fixture("tests/oracles/fx/expected.json")?,
-        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions, and hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; no reporting conversion, gain or loss, external oracle tool run or command route"
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, and the latest rate for an exact currency pair on a day with no inversion; hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; no reporting conversion, gain or loss, external oracle tool run or command route"
     }))
 }
 fn ticket_cur_024() -> Result<Value> {
