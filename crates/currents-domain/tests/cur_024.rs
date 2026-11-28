@@ -70,6 +70,8 @@ fn named(name: &str) -> u32 {
         "H" => H,
         "L" => L,
         "C" => C,
+        "J" => J,
+        "B" => B,
         _ => panic!("unknown component {name}"),
     }
 }
@@ -760,23 +762,35 @@ fn record(state: &mut DomainState, request: &RecordManualPositionV1) {
     apply(state, &plan);
 }
 
-/// Adopt C's opening from the fixture as its anchor: a balance observation
-/// as of the cutoff, posted against opening equity.
+/// Adopt C's opening from the fixture as its anchor.
 fn anchor_checking(state: &mut DomainState) {
     let checking = &selection()["checking"];
-    let cutoff = checking["cutoff"].as_str().unwrap();
     let opening = usd(checking["anchor"].as_str().unwrap());
-    let mut balance = evidence(state, 250, 0, None);
+    open(
+        state,
+        C,
+        opening,
+        checking["cutoff"].as_str().unwrap(),
+        (250, 700, 707),
+    );
+}
+
+/// Adopt `opening` as the anchor of account `n` at the end of `cutoff`: a
+/// balance observation as of the cutoff, posted against opening equity.
+/// `ids` names the observation, the adoption and the segment.
+fn open(state: &mut DomainState, n: u32, opening: Amount, cutoff: &str, ids: (u32, u32, u32)) {
+    let (observed, adopted, segment) = ids;
+    let mut balance = evidence(state, observed, 0, None);
     balance.amount = opening;
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(250))
+        state.records.get_mut(&id(observed))
     else {
         panic!("balance observation")
     };
     observation.semantic_kind = ObservationKind::Balance;
     observation.temporal = date(cutoff);
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&id(251))
+        state.records.get_mut(&id(observed + 1))
     else {
         panic!("balance product")
     };
@@ -784,8 +798,9 @@ fn anchor_checking(state: &mut DomainState) {
     facet.kind = ObservationKind::Balance;
     facet.amount = SourceValue::Known(opening);
     facet.temporal = date(cutoff);
-    let mut request = posted(balance.clone(), 700, 50);
+    let mut request = posted(balance.clone(), adopted, 50);
     for item in &mut request.legs {
+        item.leg.account_id = account(n);
         item.leg.movement = opening;
         item.leg.effective = date(cutoff);
         item.leg.posting = date(cutoff);
@@ -794,14 +809,15 @@ fn anchor_checking(state: &mut DomainState) {
         }
     }
     let terms = request.financial.as_mut().unwrap();
+    terms.postings[0].account_id = account(n);
     terms.bookkeeping_date = date(cutoff);
     for posting in &mut terms.postings {
         posting.effective = date(cutoff);
         posting.posting = date(cutoff);
     }
     terms.opening = Some(OpeningBasisV1 {
-        segment_id: id(707),
-        component_id: component(C),
+        segment_id: id(segment),
+        component_id: component(n),
         amount: opening,
         cutoff: date(cutoff),
         evidence: balance,
@@ -1373,6 +1389,300 @@ fn cur_024_loan_payoff_not_reconciled() {
     let posted = claim(POSTED);
     assert_eq!(posted.reasons, vec![ClaimReasonV1::UnexplainedResidual]);
     assert_eq!(posted.differences, vec![amount(-150)]);
+}
+
+// Owned shares (#201). House H keeps the fixture's catalog share of 1/2.
+// Checking account C, owned 1/1, opens at 10,000.00, joint savings J, owned
+// 1/2, at 4,000.00, and savings B, owned 1/1, at zero, each at the end of
+// 2026-10-31.
+
+/// Joint savings J and savings B, from the fixture's ownership section.
+const J: u32 = 4600;
+const B: u32 = 4700;
+/// The transfer's sending leg on C, its receiving legs on J and on B, and
+/// the two transfer associations.
+const SENT: u32 = 7000;
+const TO_J: u32 = 7100;
+const TO_B: u32 = 7200;
+const C_TO_J: u32 = 7300;
+const C_TO_B: u32 = 7310;
+
+/// The fixture's ownership data.
+fn ownership() -> Value {
+    manual()["ownership"].clone()
+}
+
+/// H and L at their fixture catalog shares, and C, J and B, each with its
+/// fixture balance at the end of the cutoff.
+fn owned_world() -> DomainState {
+    let mut state = monetary_state();
+    for spec in manual()["components"].as_array().unwrap() {
+        let plan = CatalogEngine::set_complete(&state, &declared(spec, &spec["share"])).unwrap();
+        apply(&mut state, &plan);
+    }
+    anchor_checking(&mut state);
+    let fixture = ownership();
+    let cutoff = fixture["cutoff"].as_str().unwrap();
+    for spec in fixture["savings"].as_array().unwrap() {
+        let n = named(spec["name"].as_str().unwrap());
+        let plan = CatalogEngine::set_complete(&state, &declared(spec, &spec["share"])).unwrap();
+        apply(&mut state, &plan);
+        state.accounting.as_mut().unwrap().accounts.insert(
+            account(n),
+            NativeAccountMappingV1 {
+                account_id: account(n),
+                unit_id: UnitId(id(1).0),
+                account_class: AccountClass::Asset,
+                path: format!("fixture/{}", account(n).0),
+            },
+        );
+        let opening = usd(spec["opening"].as_str().unwrap());
+        let opened = spec["opened"].as_str().unwrap();
+        open(&mut state, n, opening, opened, (n + 50, n + 60, n + 70));
+        // An opening never posts zero, so an account that holds nothing at
+        // the cutoff spends its opening on that day.
+        let anchor = usd(spec["anchor"].as_str().unwrap());
+        if anchor != opening {
+            let spent = anchor.checked_add(&opening.checked_neg().unwrap()).unwrap();
+            recognize(&mut state, n + 80, n, spent, cutoff);
+        }
+    }
+    state
+}
+
+/// The position of `accounts` on `day`.
+fn position_on(state: &DomainState, accounts: &[u32], day: &str) -> PositionResponseV1 {
+    let mut read = basis(state);
+    read.effective_scope =
+        serde_json::from_value(json!({"start": null, "end": day, "basis": "Effective"})).unwrap();
+    PositionEngine::query(state, &read, &scope(accounts)).unwrap()
+}
+
+/// Commit family 104's revision from 2026-01-01 that sets the ownership
+/// perimeter to `value`.
+fn adopt_perimeter(state: &mut DomainState, value: SourceValue<Vec<OwnershipV1>>) {
+    let mut request = perimeter(state, vec![]);
+    request.policy_id = id(104);
+    request.ownership_perimeter.as_mut().unwrap().value = value;
+    let plan = PolicyEngine::set(state, &request).unwrap();
+    apply(state, &plan);
+}
+
+/// Recognize a leg of `movement` on account `n` on `day` from movement
+/// observation `base`, against the expense account, and return it.
+fn recognize(state: &mut DomainState, base: u32, n: u32, movement: Amount, day: &str) -> LegId {
+    let binding = SourceFacetBindingV1 {
+        observation: id(base),
+        parse_product: id(base + 1),
+        facet: id(base + 2),
+        amount: movement,
+    };
+    publish(
+        state,
+        vec![
+            AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
+                id: id(base),
+                source: source(102),
+                original_ids: vec![format!("row:{base}")],
+                sanitized_representation: "synthetic".into(),
+                reported_fields: vec![],
+                temporal: date(day),
+                semantic_kind: ObservationKind::Movement,
+                prior_version: None,
+                tombstone_of: None,
+                content_digest: Digest([0; 32]),
+            }),
+            AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
+                id: id(base + 1),
+                schema_version: 1,
+                product: ParseProductV1 {
+                    source_version_id: id(base),
+                    parser_id: "synthetic".into(),
+                    parser_version: "1".into(),
+                    facets: vec![MovementFacetV1 {
+                        lineage_key: binding.facet,
+                        kind: ObservationKind::Movement,
+                        amount: SourceValue::Known(movement),
+                        relationships: vec![],
+                        temporal: date(day),
+                    }],
+                },
+                balance_kinds: vec![],
+            }),
+        ],
+    );
+    let mut request = posted(binding, base + 10, 30);
+    for item in &mut request.legs {
+        item.leg.account_id = account(n);
+        item.leg.effective = date(day);
+        item.leg.posting = date(day);
+    }
+    let terms = request.financial.as_mut().unwrap();
+    terms.postings[0].account_id = account(n);
+    terms.bookkeeping_date = date(day);
+    for posting in &mut terms.postings {
+        posting.effective = date(day);
+        posting.posting = date(day);
+    }
+    let leg = request.legs[0].leg.id;
+    let plan = RecognitionEngine::adopt(state, &request).unwrap();
+    apply(state, &plan);
+    leg
+}
+
+/// The fixture transfer from C to account `to`: a sending leg on C and a
+/// receiving leg on `to` from observation `received`, each recognized on
+/// its account, associated as transfer `association`.
+fn transfer(state: &mut DomainState, to: u32, received: u32, association: u32) {
+    let fixture = &ownership()["transfer"];
+    let value = fixture["amount"].as_str().unwrap();
+    let day = fixture["on"].as_str().unwrap();
+    let sent = recognize(state, SENT, C, usd(&format!("-{value}")), day);
+    let receipt = recognize(state, received, to, usd(value), day);
+    publish(
+        state,
+        vec![AuthoritativeRecordV1::AssociationRevision(
+            AssociationRevisionV1 {
+                id: id(association),
+                schema_version: 1,
+                root: id(association),
+                prior_revision: None,
+                kind: RelationshipKind::Transfer,
+                legs: vec![sent, receipt],
+                allocations: vec![],
+                captured_allocations: vec![],
+                recognitions: vec![],
+                residuals: vec![usd("0")],
+                superseded_adoptions: vec![],
+                survivor: None,
+                retired_recognitions: vec![],
+                interpretation: interpretation(),
+                governing_policy: PolicyReferenceV1 {
+                    id: id(104),
+                    version: 1,
+                },
+            },
+        )],
+    );
+}
+
+fn owned_share(numerator: u64, denominator: u64) -> OwnershipShareV1 {
+    OwnershipShareV1 {
+        numerator: CommitSeq(numerator),
+        denominator: CommitSeq(denominator),
+    }
+}
+
+#[test]
+fn cur_024_3_half_owned_asset_counts_half() {
+    let mut state = owned_world();
+    let house = house(3100);
+    assert_eq!(house.ownership_share, share(1, 2));
+    record(&mut state, &house);
+
+    // H's 400,000.00 counts at its half share beside C's 10,000.00.
+    let response = position(&state, &[C, H]);
+    assert_eq!(response.aggregate, exact("210000.00"));
+    // H's amount rests on its observation; C's rests on its anchor.
+    assert_eq!(response.selected_basis, vec![house.id]);
+    assert_eq!(response.manual_assertions, vec![listing(&house)]);
+    let explanation = PositionEngine::explain(&state, &basis(&state), component(H)).unwrap();
+    let edges: Vec<_> = explanation
+        .edges
+        .iter()
+        .map(|e| (e.from, e.to, e.relationship.as_str()))
+        .collect();
+    assert!(edges.contains(&(component(H), house.id, "selected")));
+    assert!(response.ownership_effects.is_empty());
+}
+
+#[test]
+fn cur_024_3_unknown_ownership_not_counted() {
+    let mut state = owned_world();
+    let unknown = listed_observation(&ownership()["observations"], 3110, "house_share_unknown");
+    assert_eq!(unknown.ownership_share, SourceValue::Unknown);
+    record(&mut state, &unknown);
+    let omitted = AggregateV1::KnownSubtotal {
+        known: usd("10000.00").normalized().unwrap(),
+        omitted: vec![AggregateOmissionV1 {
+            component: component(H),
+            amount: SourceValue::Known(usd("400000.00").normalized().unwrap()),
+            evidence: vec![unknown.id],
+            reason: "unknown_ownership".into(),
+        }],
+        obstructions: vec!["unknown_ownership".into()],
+    };
+
+    // The owner does not know the share, so H is left out even though its
+    // catalog share is known. Its observation is still selected.
+    let response = position(&state, &[C, H]);
+    assert_eq!(response.selected_basis, vec![unknown.id]);
+    assert_eq!(response.aggregate, omitted);
+
+    // A known perimeter that gives H a share does not count it either.
+    let mut known = state.clone();
+    adopt_perimeter(
+        &mut known,
+        SourceValue::Known(vec![entry(C, 1, 1), entry(H, 1, 2)]),
+    );
+    assert_eq!(position(&known, &[C, H]).aggregate, omitted);
+
+    // A perimeter whose value is unknown leaves out every component.
+    let mut perimeter_unknown = state.clone();
+    adopt_perimeter(&mut perimeter_unknown, SourceValue::Unknown);
+    let aggregate = position(&perimeter_unknown, &[C, H]).aggregate;
+    assert!(matches!(aggregate, AggregateV1::Indeterminate { .. }));
+    assert_eq!(obstructions(&aggregate), vec!["unknown_ownership"]);
+}
+
+#[test]
+fn cur_024_3_boundary_transfer_classified() {
+    let fixture = ownership()["transfer"].clone();
+    let before = fixture["before"].as_str().unwrap();
+    let after = fixture["after"].as_str().unwrap();
+    let mut state = owned_world();
+    transfer(&mut state, J, TO_J, C_TO_J);
+
+    // Before the transfer, C's 10,000.00 and half of J's 4,000.00 count,
+    // and neither balance holds the transfer yet.
+    let response = position_on(&state, &[C, J], before);
+    assert_eq!(response.aggregate, exact("12000.00"));
+    assert!(response.ownership_effects.is_empty());
+
+    // After it, C holds 9,000.00 and half of J's 5,000.00 counts: half the
+    // 1,000.00 left the household.
+    let response = position_on(&state, &[C, J], after);
+    assert_eq!(response.aggregate, exact("11500.00"));
+    assert_eq!(
+        response.ownership_effects,
+        vec![OwnershipEffectV1 {
+            association: id(C_TO_J),
+            sending: component(C),
+            receiving: component(J),
+            amount: usd("1000.00").normalized().unwrap(),
+            sending_share: owned_share(1, 1),
+            receiving_share: owned_share(1, 2),
+            household_change: SourceValue::Known(usd("-500.00").normalized().unwrap()),
+        }]
+    );
+
+    // The same transfer from C to B, both owned 1/1, stays inside the
+    // household.
+    let mut state = owned_world();
+    transfer(&mut state, B, TO_B, C_TO_B);
+    let response = position_on(&state, &[C, B], after);
+    assert_eq!(response.aggregate, exact("10000.00"));
+    assert!(response.ownership_effects.is_empty());
+
+    // A perimeter that writes C's whole share as 2/2 still gives both the
+    // same share.
+    adopt_perimeter(
+        &mut state,
+        SourceValue::Known(vec![entry(C, 2, 2), entry(B, 1, 1)]),
+    );
+    let response = position_on(&state, &[C, B], after);
+    assert_eq!(response.aggregate, exact("10000.00"));
+    assert!(response.ownership_effects.is_empty());
 }
 
 /// Loan M, interest expense I, fee expense F and interest income G, from
