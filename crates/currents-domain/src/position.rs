@@ -704,7 +704,14 @@ impl PositionEngine {
                 (_, Ok(manual), _) if !manual.is_empty() => {
                     let ids: BTreeSet<RecordId> = manual.iter().map(|m| m.observation.id).collect();
                     selected.extend(ids.iter().copied());
-                    Found::Known(manual[0].amount, ids.into_iter().collect(), Basis::Manual)
+                    let unknown_share = manual
+                        .iter()
+                        .any(|m| !matches!(m.observation.ownership_share, SourceValue::Known(_)));
+                    Found::Known(
+                        manual[0].amount,
+                        ids.into_iter().collect(),
+                        Basis::Manual { unknown_share },
+                    )
                 }
                 (_, _, None) => Found::Missing("unknown_opening"),
                 (_, _, Some(anchored)) => match anchored.amount {
@@ -725,6 +732,7 @@ impl PositionEngine {
             manual_assertions.extend(listed.iter().map(manual_assertion));
             anchored_balance.extend(anchored);
         }
+        let (aggregate, ownership_effects) = aggregation::aggregate(state, day, found)?;
         Ok(PositionResponseV1 {
             basis: basis.clone(),
             scope: scope.clone(),
@@ -738,7 +746,8 @@ impl PositionEngine {
             coverage: coverage(state, &sources),
             discrepancies,
             missing_inputs: codes.into_iter().map(String::from).collect(),
-            aggregate: aggregation::aggregate(state, day, found)?,
+            aggregate,
+            ownership_effects,
         })
     }
 
