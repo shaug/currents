@@ -588,11 +588,15 @@ impl PositionEngine {
                 }
                 (Some(_), None) => Found::Missing("unknown_opening"),
                 (Some(_), Some(anchored)) => match anchored.amount {
-                    SourceValue::Known(amount) => Found::Known(
-                        journal_sign(catalog.normal_sign, amount)?,
-                        anchored.dependencies.clone(),
-                        Basis::Anchored,
-                    ),
+                    SourceValue::Known(amount) => {
+                        let (opening, _) = anchor(state, catalog.account_id, day)?
+                            .ok_or_else(EngineError::invalid)?;
+                        Found::Known(
+                            journal_sign(catalog.normal_sign, amount)?,
+                            anchored.dependencies.clone(),
+                            Basis::Anchored(Box::new(opening)),
+                        )
+                    }
                     _ => Found::Missing("missing_date_mapping"),
                 },
             };
