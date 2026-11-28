@@ -103,6 +103,12 @@ prices, from that profile only, and `EvidenceEngine::publish` refuses a
 holdings batch; see [CUR-021 holdings snapshots](#cur-021-holdings-snapshots)
 and [CUR-021 prices and valuation](#cur-021-prices-and-valuation).
 
+CUR-023 adds the `SyntheticRates` profile,
+`FileParser::parse_rates(input,RatesProfileV1)`, and `CaptureBatchV1.rates`,
+set only by that profile. Evidence batch admission accepts `Valuation`
+observations from that profile, one per rate, and `EvidenceEngine::publish`
+refuses a rates batch; see [CUR-023 FX rates](#cur-023-fx-rates).
+
 `FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `IdentityEngine::associate(state:&DomainState,request:AssociationRequestV1)->Result<DecisionPlan,EngineError>`. `AssociationRequestV1` specifies relationship type, legs/facets, exact allocations, survivor/corrections and reasons. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:RecordId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
 ### CUR015 complete relationship route
@@ -142,7 +148,12 @@ A transfer revision's `allocations` may name the bank movement lines the owner
 matched to its legs. Each is `Corroborating`, names a movement facet whose
 amount equals its leg's movement, appears once in the revision and is not
 allocated by another family's current revision. A payroll revision's
-`allocations` stay empty.
+`allocations` stay empty. A transfer family may move a security (see CUR-021
+security transfers in C11) when every leg, and so its clearing account, is in
+that one security's unit, each leg moves the quantity account of a position in
+that security, and the family delivers every share it sends. Admission refuses
+a family that mixes two security units or a security unit with a currency, and
+a payroll family in a security unit.
 Fresh finite `Recognitions` and `Corrections` batches retain original per-entry
 dates in one bounded C05 manifest/C04 closure; declared retired originals equal
 the native reversal set. No within-batch reversal chains, recursive scripts or
@@ -499,15 +510,17 @@ equity class) balances quantity movements and takes a security unit.
 Investment carrying amount (`InvestmentCarrying`, asset class) and disposal
 clearing (`DisposalClearing`, equity class) take a currency unit.
 `CatalogEngine::set_complete` refuses each in any other unit kind, and refuses
-every earlier role (unresolved equity, opening equity, income flow, expense
-flow, clearing and tax prepayment) in a security unit. An external account may
-be in a security unit.
+every earlier role except clearing (unresolved equity, opening equity, income
+flow, expense flow and tax prepayment) in a security unit. A clearing account
+takes any unit, so shares in transit clear in their own unit. An external
+account may be in a security unit.
 
 Activity adoption refuses a leg or posting in a security unit, and a posting to
 any of the three new roles. The one exception is a quantity opening (see the
 CUR-021 quantity openings checkpoint in C11), which posts a quantity account
 against `QuantityControl` in the security's unit. Association admission refuses
-a leg or posting in a security unit. Apart from that opening, only the C11
+a leg or posting in a security unit, except in a transfer family that moves one
+security (C07). Apart from that opening and those transfers, only the C11
 investment engine moves quantities. Existing roles, records and command tags
 keep their bytes.
 
@@ -1677,7 +1690,8 @@ account in the security's unit. Each observation keeps C07's one facet, so the
 two sides bind separate rows. `terms` holds the recognition's identities,
 postings and dates, with no unresolved account or opening. The planner refuses
 a request with neither side known, a fact another adoption or recognition
-already binds, and a movement at or before a supported opening's cutoff.
+already binds or the current revision of an association family allocates, and
+a movement at or before a supported opening's cutoff.
 
 The known sides post in one recognition, so they freeze as one C05 entry and
 commit together. Each unit balances on its own. A known buy posts the cash
@@ -1910,6 +1924,42 @@ acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
 the opening again from the prior prefix as it does any adoption, and C05 checks
 the frozen entry against the recognition.
 
+### CUR-021 security transfers
+
+```text
+PositionTransferV1 { family:RecordId, recognition, effective:Date, quantity:Amount, cost:SourceValue<Amount> }
+```
+
+Shares that move between two of the household's accounts keep their security
+identity. The owner records the move as a C07 transfer family, through
+`IdentityEngine::associate`, whose every leg is in one security's unit. Each
+leg posts the quantity account of a position in that security against a
+`Clearing` account in that unit on the leg's own date, so the clearing account
+holds the shares in transit and holds the remainder between partial arrivals.
+The family must deliver every share it sends: its legs sum to zero. The last
+arrival therefore posts a position's quantity account, and a split dated
+inside the transit window has no plan, because a quantity posting falls on or
+after its date. The family posts no cash, no purchase and no sale, records no
+trade and leaves quantity control alone. Admission refuses a family that mixes
+two security units or a security unit with a currency, a leg on an account
+that is no such position's quantity account, a family whose legs do not sum to
+zero, and a leg dated before the security's latest split, as it refuses a
+trade's quantity. A row that the family's current revision allocates
+to a leg (C07 bank movement lines) is the family's; a trade that binds it is
+refused. Admission likewise refuses a row that a trade, adoption or opening
+already binds, so the same shares never post twice.
+
+The carrying amount stays at the source position until CUR-022 (#31) moves
+carrying amounts with their lineage. `InvestmentEngine::holdings` adds
+`transfers`, in date order: each recognition of a current transfer family that
+posts the position's quantity account on or before the read's day, with the
+family's root, the leg's date, the signed quantity (positive in, negative out)
+and an `Unknown` cost. Transfers across the household perimeter, changes in
+beneficial ownership and a command route are out of scope. Corrections and
+segment replacements keep refusing a recognition that posts a security
+quantity, and admission refuses a revision of a family whose retired
+recognitions post one: a later split may already have restated it.
+
 ### CUR-022 lots and FIFO basis
 
 ```text
@@ -1973,8 +2023,13 @@ analytical; it is not a realized gain, tax figure or investment return.
 
 ```text
 FxQuoteV1 { price:Amount, per:UnitId, quoted_at:TemporalValue, source }
-FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, quote:FxQuoteV1, increment:Amount, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
-FxExchangeV1 { id, schema_version, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, quote:FxQuoteV1, increment, exact, posted, remainder, recognition, interpretation, governing_policy }
+FxFeeV1 { side:FxSideV1, amount:Amount, account:AccountId }
+FxSideV1 = Source | Destination
+FxBasisV1 = Validated(FxRateTermsV1 { quote:FxQuoteV1, increment:Amount }) | Unresolved(FxUnresolvedTermsV1 { quote:Option<FxQuoteV1>, explanation })
+FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, fees:Vec<FxFeeV1>, basis:FxBasisV1, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
+FxExchangeV1 v1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, quote:FxQuoteV1, increment, exact, posted, remainder, recognition, interpretation, governing_policy }
+FxExchangeV1 v2 { id, schema_version:2, event_id, source, destination, fees:Vec<FxFeeV1>, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
+FxStatusV1 = Validated(FxValidatedV1 { quote, increment, exact, remainder }) | Unresolved(FxUnresolvedV1 { stated:Option<FxStatedQuoteV1 { quote, implied, difference }>, explanation })
 ```
 
 `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`
@@ -1989,28 +2044,80 @@ exchange-control account (C08) is in its side's currency. `increment` is the
 destination's declared cash increment: a positive multiple of the
 destination unit's smallest step (ruling G6 on #32).
 
-The planner computes `exact`, the source amount times the quote, and accepts
-the request only when the destination amount equals `exact` rounded half to
-even to a multiple of `increment`. It never adds a rounding posting. A ready
-plan posts one recognition: the source account credited against the source
-exchange-control account, and the destination account debited against the
-destination exchange-control account. Each unit sums to zero, so C05 freezes
-one entry, and the two amounts never offset each other. The planner refuses
-a posting to any other account or in another unit than its account's, and a
-leg at or before a supported opening's cutoff. The plan holds the event, both
-legs, a version 1 `FxExchangeV1` and the recognition. The record keeps
-`exact`, the posted destination amount and `remainder` (`exact` minus the
-posted amount). `AuthoritativeRecordV1` adds `FxExchange(FxExchangeV1)`, and
-C04 checks its event, legs, sources, recognition, quote unit and policy
-references.
+`fees` holds at most one fee per side, the source fee first. Each fee is a
+positive amount in its side's currency, smaller than its leg's movement, and
+names an open `ExpenseFlow` account in that currency. A source fee is part of
+the source movement, so the converted source amount is the movement less the
+fee. A destination fee is withheld from the destination movement, so the
+converted destination amount is the movement plus the fee. A fee in a third
+currency or bound to its own movement fact is out of scope.
 
-Replay restores each exchange's request from its records and derives the plan
-again from the prior prefix; C05 then checks the frozen entry against the
-recognition. Every correction path and segment replacement refuses an
+`basis` states how the owner asks for the exchange. For a `Validated` basis
+the planner computes `exact`, the converted source amount times the quote,
+and accepts the request only when the converted destination amount equals
+`exact` rounded half to even to a multiple of `increment`. It never adds a
+rounding posting. An `Unresolved` basis (ruling G7 on #32) is the owner's
+explicit choice for amounts that do not match a quote; the planner never
+picks it on its own. Its explanation is not blank and at most 256 bytes. Its
+quote, when stated, passes the same quote checks and is kept as a source
+assertion: the record keeps the destination amount it implies (the converted
+source amount times the quote) and the difference (the converted destination
+amount minus the implied amount). Without a quote the difference is unknown.
+An unresolved exchange states no validated or implied rate.
+
+A ready plan posts one recognition: the source account credited against the
+source exchange-control account, the destination account debited against the
+destination exchange-control account, and each fee once to its expense
+account. Each control posting takes its side's converted amount. Each unit
+sums to zero, so C05 freezes one entry, and the two amounts never offset each
+other. The planner refuses a posting to any other account or in another unit
+than its account's, and a leg at or before a supported opening's cutoff. The
+plan holds the event, both legs, an `FxExchangeV1` and the recognition. A
+validated exchange without fees produces a version-1 record, whose bytes are
+unchanged; it keeps `exact`, `posted` (the converted destination amount) and
+`remainder` (`exact` minus `posted`). Every other exchange produces a
+version-2 record with its fees and status. `AuthoritativeRecordV1` adds
+`FxExchange(FxExchangeV1)`, and C04 checks its event, legs, sources,
+recognition, quote units, fee accounts and policy references.
+
+Replay restores each exchange's request, fees and basis from its records and
+derives the plan again from the prior prefix, so it refuses a record whose
+version, fees, status or derived amounts differ; C05 then checks the frozen
+entry against the recognition. Every correction path and segment replacement refuses an
 exchange recognition, or a closure that includes one. An exchange's quote
-never converts a balance. Fees, unresolved exchanges and reporting conversion
-belong to later CUR-023 leaves, and FX gain or loss to none. There is no
-command route.
+never converts a balance. Reporting conversion belongs to a later CUR-023
+leaf, and FX gain or loss to none. There is no command route.
+
+### CUR-023 FX rates
+
+```text
+FxRateV1 { observation, base:UnitId, rate:Amount, observed:TemporalValue, venue, precision:u8 }
+FxRatesV1 { id, schema_version, receipt, rates:Vec<FxRateV1> }
+```
+
+A dated FX rate is evidence, apart from any exchange (ruling G2 on #32). The
+C07 `SyntheticRates` profile parses one rates file into a receipt and one
+`Valuation` observation and product per row.
+`EvidenceEngine::publish_rates(state,ValidatedEvidenceBatchV1)` publishes
+them with a version 1 `FxRatesV1` and `NoEffect` accounting.
+`AuthoritativeRecordV1` adds `FxRates(FxRatesV1)`, and C04 checks its
+receipt, observation and unit references.
+
+Each rate prices one unit of `base` as an amount in the quote currency, which
+is the rate's unit, and keeps the day observed, the venue and the decimal
+places the venue quotes. The planner refuses a base equal to its quote, a unit
+that is not a declared currency with the row's code, a rate that is not
+positive, a rate with more places than its precision, a precision beyond 18,
+and one pair observed twice on one day in one file. Replay derives the record
+again from the prior prefix and the commit's own observations, so a forged
+rate, day or venue is refused.
+
+`FxEngine::rate(state,base,quote,on:Date)->Result<Option<FxRateV1>,EngineError>`
+returns the latest rate for exactly that pair observed on or before `on`,
+ordered by observed day, then by the commit of its receipt. It never inverts a
+rate for the reverse pair and never reads an exchange's quote. Balances and
+valuations do not use rates yet; later CUR-023 leaves convert the household
+aggregate and account valuations.
 
 ### CUR-024 manual observations
 

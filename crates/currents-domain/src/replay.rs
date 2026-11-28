@@ -118,6 +118,12 @@ impl ReplayEngine {
                     Some(v.id)
                 }
                 AuthoritativeRecordV1::FxExchange(v) => {
+                    if !matches!(v.schema_version, 1 | 2) {
+                        return Err(EngineError::version());
+                    }
+                    Some(v.id)
+                }
+                AuthoritativeRecordV1::FxRates(v) => {
                     if v.schema_version != 1 {
                         return Err(EngineError::version());
                     }

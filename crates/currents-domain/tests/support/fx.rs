@@ -3,8 +3,10 @@
 //! USD (the recognition fixture's unit 1) and EUR both have exponent 2.
 //! Cash account A is the recognition fixture's account 10 in USD, and cash
 //! account E is in EUR; both are external assets. XU and XE are the
-//! exchange-control accounts in USD and EUR. The rows of
-//! `fixtures/fx/exchange-usd-eur.csv` are imported by original ID.
+//! exchange-control accounts in USD and EUR, and FU and FE the expense
+//! accounts for fees in USD and EUR. The rows of
+//! `fixtures/fx/exchange-usd-eur.csv` and `fixtures/fx/exchange-fees.csv` are
+//! imported by original ID.
 use super::fixture::*;
 use super::investments::{
     account, account_id, commit_metadata, control, import, row_date, unit_id, usd,
@@ -22,6 +24,10 @@ pub const E: u32 = 7010;
 pub const XU: u32 = 7020;
 /// Exchange-control account XE, in EUR.
 pub const XE: u32 = 7030;
+/// Fee expense account FU, in USD.
+pub const FU: u32 = 7060;
+/// Fee expense account FE, in EUR.
+pub const FE: u32 = 7070;
 
 pub fn eur() -> UnitDefinition {
     UnitDefinition {
@@ -47,8 +53,8 @@ pub fn eur_cents(cents: i128) -> Amount {
     money(cents, 2, EUR)
 }
 
-/// The recognition fixture's monetary state with EUR declared, and E, XU
-/// and XE committed.
+/// The recognition fixture's monetary state with EUR declared, and E, XU,
+/// XE, FU and FE committed.
 pub fn world() -> DomainState {
     let mut state = monetary_state();
     state.records.insert(
@@ -65,6 +71,8 @@ pub fn world() -> DomainState {
         account(E, unit_id(EUR), AccountOriginV1::External),
         account(XU, unit_id(1), control(ControlRoleV1::ExchangeControl)),
         account(XE, unit_id(EUR), control(ControlRoleV1::ExchangeControl)),
+        account(FU, unit_id(1), control(ControlRoleV1::ExpenseFlow)),
+        account(FE, unit_id(EUR), control(ControlRoleV1::ExpenseFlow)),
     ] {
         let plan = CatalogEngine::set_complete(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
@@ -78,12 +86,14 @@ pub struct Rows {
     pub eur: BTreeMap<String, SourceFacetBindingV1>,
 }
 
-/// The header and the rows of the fixture in `code`.
+/// The header and the rows of both fixtures in `code`.
 fn rows_in(code: &str) -> String {
-    let csv = include_str!("../../../../fixtures/fx/exchange-usd-eur.csv");
-    let mut lines = csv.lines();
+    let exchanges = include_str!("../../../../fixtures/fx/exchange-usd-eur.csv");
+    let fees = include_str!("../../../../fixtures/fx/exchange-fees.csv");
+    let mut lines = exchanges.lines();
     let mut kept = vec![lines.next().unwrap()];
-    kept.extend(lines.filter(|line| line.split(',').nth(2) == Some(code)));
+    let rows = lines.chain(fees.lines().skip(1));
+    kept.extend(rows.filter(|line| line.split(',').nth(2) == Some(code)));
     kept.join("\n") + "\n"
 }
 
@@ -117,15 +127,38 @@ pub fn quote() -> FxQuoteV1 {
     }
 }
 
+/// The validated terms of `request`.
+pub fn rate(request: &mut FxRequestV1) -> &mut FxRateTermsV1 {
+    let FxBasisV1::Validated(terms) = &mut request.basis else {
+        panic!("a validated request")
+    };
+    terms
+}
+
 /// Exchange request `n` of `paid` on A for `received` on E at `quote()`,
-/// with a 0.01 EUR increment. Its IDs start at `n`: the request, its event,
-/// the source leg, the destination leg, the recognition, its lineage, then
-/// its postings A, XU, E and XE.
+/// with a 0.01 EUR increment and no fees. Its IDs start at `n`: the request,
+/// its event, the source leg, the destination leg, the recognition, its
+/// lineage, then its postings A, XU, E and XE.
 pub fn exchange(
     state: &DomainState,
     n: u32,
     paid: &SourceFacetBindingV1,
     received: &SourceFacetBindingV1,
+) -> FxRequestV1 {
+    charged(state, n, paid, received, None, None)
+}
+
+/// `exchange(state, n, paid, received)` with a source fee of `source_fee`
+/// USD on FU and a destination fee of `destination_fee` EUR on FE, when
+/// given. The control postings take the converted amounts, and each fee
+/// posts once: FU as posting `n + 10` and FE as posting `n + 11`.
+pub fn charged(
+    state: &DomainState,
+    n: u32,
+    paid: &SourceFacetBindingV1,
+    received: &SourceFacetBindingV1,
+    source_fee: Option<Amount>,
+    destination_fee: Option<Amount>,
 ) -> FxRequestV1 {
     let mut adopted = interpretation();
     adopted.evidence = vec![paid.observation, received.observation];
@@ -150,23 +183,43 @@ pub fn exchange(
     };
     let source = leg(2, paid, A);
     let destination = leg(3, received, E);
-    let posting = |k: u32, account: u32, leg: &AdoptedLegV1, negate: bool| PostingV1 {
+    let posting = |k: u32, account: u32, leg: &AdoptedLegV1, amount: Amount| PostingV1 {
         id: id(n + k),
         account_id: account_id(account),
-        amount: if negate {
-            leg.leg.movement.checked_neg().unwrap()
-        } else {
-            leg.leg.movement
-        },
+        amount,
         effective: leg.leg.effective.clone(),
         posting: leg.leg.posting.clone(),
     };
-    let postings = vec![
-        posting(6, A, &source, false),
-        posting(7, XU, &source, true),
-        posting(8, E, &destination, false),
-        posting(9, XE, &destination, true),
+    // Each control posting offsets its leg's movement and fee.
+    let offset = |leg: &AdoptedLegV1, fee: Option<Amount>| {
+        let movement = leg.leg.movement;
+        fee.map_or(movement, |f| movement.checked_add(&f).unwrap())
+            .checked_neg()
+            .unwrap()
+    };
+    let mut postings = vec![
+        posting(6, A, &source, source.leg.movement),
+        posting(7, XU, &source, offset(&source, source_fee)),
+        posting(8, E, &destination, destination.leg.movement),
+        posting(9, XE, &destination, offset(&destination, destination_fee)),
     ];
+    let mut fees = vec![];
+    if let Some(amount) = source_fee {
+        postings.push(posting(10, FU, &source, amount));
+        fees.push(FxFeeV1 {
+            side: FxSideV1::Source,
+            amount,
+            account: account_id(FU),
+        });
+    }
+    if let Some(amount) = destination_fee {
+        postings.push(posting(11, FE, &destination, amount));
+        fees.push(FxFeeV1 {
+            side: FxSideV1::Destination,
+            amount,
+            account: account_id(FE),
+        });
+    }
     FxRequestV1 {
         schema_version: 1,
         id: id(n),
@@ -190,8 +243,11 @@ pub fn exchange(
         },
         source,
         destination,
-        quote: quote(),
-        increment: eur_cents(1),
+        fees,
+        basis: FxBasisV1::Validated(FxRateTermsV1 {
+            quote: quote(),
+            increment: eur_cents(1),
+        }),
         source_control: account_id(XU),
         destination_control: account_id(XE),
         interpretation: adopted,

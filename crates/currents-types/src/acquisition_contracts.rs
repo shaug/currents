@@ -8,6 +8,7 @@ pub enum ImportFormatV1 {
     SyntheticManual,
     InertText,
     SyntheticHoldings,
+    SyntheticRates,
 }
 impl ImportFormatV1 {
     pub fn parser_id(self) -> &'static str {
@@ -16,6 +17,7 @@ impl ImportFormatV1 {
             Self::SyntheticManual => "synthetic-manual",
             Self::InertText => "inert-text",
             Self::SyntheticHoldings => "synthetic-holdings",
+            Self::SyntheticRates => "synthetic-rates",
         }
     }
 }
@@ -66,6 +68,9 @@ pub struct CaptureBatchV1 {
     /// The holdings snapshot a `SyntheticHoldings` batch publishes, with no
     /// absences yet; every other format has none.
     pub snapshot: Option<Box<HoldingsSnapshotV1>>,
+    /// The rates record a `SyntheticRates` batch publishes; every other
+    /// format has none.
+    pub rates: Option<Box<FxRatesV1>>,
 }
 
 /// Explicit synthetic source grammar, not a client command or authoritative record.
@@ -148,6 +153,47 @@ impl SyntheticPriceRowV1 {
             ("observed", self.observed.clone()),
             ("precision", self.precision.to_string()),
             ("basis", self.basis.to_string()),
+        ]
+        .into_iter()
+        .map(|(name, value)| ReportedFieldV1 {
+            name: name.into(),
+            value: SourceValue::Known(value),
+        })
+        .collect()
+    }
+}
+
+/// The `SyntheticRates` profile. `currencies` are the currency units a row
+/// may name, by native code, and `rates` is the rates record's ID.
+#[derive(Clone, Debug)]
+pub struct RatesProfileV1 {
+    pub schema_version: u32,
+    pub parser_version: String,
+    pub currencies: Vec<UnitDefinition>,
+    pub rates: RecordId,
+}
+/// One rate a rates file reports: the price of one `base` unit in `quote`,
+/// quoted by `venue` on `observed` to `precision` decimal places.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyntheticRateRowV1 {
+    pub base: String,
+    pub quote: String,
+    pub rate: String,
+    pub observed: String,
+    pub venue: String,
+    pub precision: u8,
+}
+impl SyntheticRateRowV1 {
+    /// The fields the row reports, in file order, each a known string.
+    pub fn reported_fields(&self) -> Vec<ReportedFieldV1> {
+        [
+            ("base", self.base.clone()),
+            ("quote", self.quote.clone()),
+            ("rate", self.rate.clone()),
+            ("observed", self.observed.clone()),
+            ("venue", self.venue.clone()),
+            ("precision", self.precision.to_string()),
         ]
         .into_iter()
         .map(|(name, value)| ReportedFieldV1 {

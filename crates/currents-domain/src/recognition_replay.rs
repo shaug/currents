@@ -175,6 +175,9 @@ pub(crate) fn validate_transition(
             AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(
                 crate::investments::holdings::readmit(prior, next, snapshot)?,
             ),
+            AuthoritativeRecordV1::FxRates(rates) => {
+                Some(crate::fx::readmit_rates(prior, next, rates)?)
+            }
             AuthoritativeRecordV1::Reinvestment(link) => Some(
                 crate::investments::actions::readmit_reinvestment(prior, next, link)?,
             ),
@@ -305,6 +308,7 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::Position(_)
             | AuthoritativeRecordV1::Trade(_)
             | AuthoritativeRecordV1::FxExchange(_)
+            | AuthoritativeRecordV1::FxRates(_)
             | AuthoritativeRecordV1::HoldingsSnapshot(_)
             | AuthoritativeRecordV1::Reinvestment(_)
             | AuthoritativeRecordV1::CorporateAction(_)

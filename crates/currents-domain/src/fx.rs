@@ -1,9 +1,12 @@
 //! C11 currency exchanges. One exchange moves one currency out of an
 //! external account and another currency into a second one. Each currency
 //! balances on its own against an exchange-control account in that currency,
-//! so the two amounts never offset each other. An exchange's quote converts
-//! nothing else.
-use crate::catalog::{incomplete, known_time, version};
+//! so the two amounts never offset each other. A fee posts once, in its
+//! side's currency, to an expense account. An exchange's quote converts
+//! nothing else. Dated FX rates are evidence apart from any exchange.
+use crate::catalog::{incomplete, known_time, unit, version};
+use crate::evidence::decimal;
+use crate::investments::holdings::{Rows, new_rows};
 use crate::investments::quantity::{account, known_leg, owner_interpretation, slotted_entry};
 use crate::investments::valuation::half_even;
 use crate::lookup::Lookup;
@@ -27,6 +30,10 @@ enum Slot {
     Destination,
     /// The exchange-control account in the destination currency.
     DestinationControl,
+    /// The source fee's expense account.
+    SourceFee,
+    /// The destination fee's expense account.
+    DestinationFee,
 }
 
 /// Whether an exchange record names `recognition`. Corrections and segment
@@ -73,22 +80,65 @@ fn check_quote(quote: &FxQuoteV1, source: UnitId, destination: UnitId) -> Result
     Ok(())
 }
 
-/// `control` is an exchange-control account in `unit`.
-fn check_control(state: &DomainState, control: AccountId, unit: UnitId) -> Result<(), EngineError> {
-    let (component, catalog) = account(state, control)?;
+/// `account_id` is an internal account with `role` in `unit`.
+fn check_role(
+    state: &DomainState,
+    account_id: AccountId,
+    role: ControlRoleV1,
+    unit: UnitId,
+) -> Result<(), EngineError> {
+    let (component, catalog) = account(state, account_id)?;
     match catalog.origin {
-        AccountOriginV1::Internal(c)
-            if c.role == ControlRoleV1::ExchangeControl && component.unit_id == unit =>
-        {
-            Ok(())
-        }
+        AccountOriginV1::Internal(c) if c.role == role && component.unit_id == unit => Ok(()),
         _ => Err(invalid()),
     }
 }
 
+/// The fee `fees` charges on `side`, whose leg moves `row`: at most one, a
+/// positive amount in the row's unit and smaller than the row, posted to an
+/// expense-flow account in that unit. `fees` lists the source fee first.
+fn fee(
+    state: &DomainState,
+    fees: &[FxFeeV1],
+    side: FxSideV1,
+    row: Amount,
+) -> Result<Option<Amount>, EngineError> {
+    if fees.len() > 2 || (fees.len() == 2 && fees[0].side != FxSideV1::Source) {
+        return Err(invalid());
+    }
+    let mut found = fees.iter().filter(|f| f.side == side);
+    let fee = match (found.next(), found.next()) {
+        (None, _) => return Ok(None),
+        (Some(fee), None) => fee,
+        (Some(_), Some(_)) => return Err(invalid()),
+    };
+    let size = if row.coefficient < 0 {
+        row.checked_neg()?
+    } else {
+        row
+    };
+    if fee.amount.unit_id != row.unit_id
+        || fee.amount.coefficient <= 0
+        || size.checked_add(&fee.amount.checked_neg()?)?.coefficient <= 0
+    {
+        return Err(invalid());
+    }
+    check_role(state, fee.account, ControlRoleV1::ExpenseFlow, row.unit_id)?;
+    Ok(Some(fee.amount))
+}
+
+/// The owner's explanation of an unresolved exchange: not blank, and at
+/// most 256 bytes.
+fn check_explanation(explanation: &str) -> Result<(), EngineError> {
+    if explanation.trim().is_empty() || explanation.len() > 256 {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 /// The request whose plan holds `exchange` and the records `next` holds
 /// for it: its event, each side's leg and the recognition, whose postings
-/// name the two exchange-control accounts.
+/// name the two exchange-control accounts and each fee's account.
 pub(crate) fn request(
     next: &DomainState,
     exchange: &FxExchangeV1,
@@ -113,12 +163,17 @@ pub(crate) fn request(
             sources: vec![facet.source.clone()],
         })
     };
-    // The one other account the recognition posts in the leg's unit.
+    // The one account the recognition posts in the leg's unit that is
+    // neither the leg's nor a fee's.
     let control = |leg: &FinancialLegV1| {
         let mut found = recognition
             .postings
             .iter()
-            .filter(|p| p.account_id != leg.account_id && p.amount.unit_id == leg.movement.unit_id)
+            .filter(|p| {
+                p.account_id != leg.account_id
+                    && p.amount.unit_id == leg.movement.unit_id
+                    && exchange.fees.iter().all(|f| f.account != p.account_id)
+            })
             .map(|p| p.account_id);
         match (found.next(), found.next()) {
             (Some(control), None) => Ok(control),
@@ -127,16 +182,26 @@ pub(crate) fn request(
     };
     let source = side(&exchange.source)?;
     let destination = side(&exchange.destination)?;
+    let basis = match &*exchange.status {
+        FxStatusV1::Validated(validated) => FxBasisV1::Validated(FxRateTermsV1 {
+            quote: validated.quote.clone(),
+            increment: validated.increment,
+        }),
+        FxStatusV1::Unresolved(unresolved) => FxBasisV1::Unresolved(FxUnresolvedTermsV1 {
+            quote: unresolved.stated.as_ref().map(|s| s.quote.clone()),
+            explanation: unresolved.explanation.clone(),
+        }),
+    };
     Ok(FxRequestV1 {
-        schema_version: exchange.schema_version,
+        schema_version: 1,
         id: exchange.id,
         event: event.clone(),
         source_control: control(&source.leg)?,
         destination_control: control(&destination.leg)?,
         source,
         destination,
-        quote: exchange.quote.clone(),
-        increment: exchange.increment,
+        fees: exchange.fees.clone(),
+        basis,
         terms: RecognitionTermsV1 {
             recognition_id: exchange.recognition,
             lineage: recognition.lineage,
@@ -156,10 +221,15 @@ impl FxEngine {
     /// freeze as one native entry. The source account is credited against
     /// the source exchange-control account, and the destination account is
     /// debited against the destination exchange-control account, so each
-    /// currency balances on its own. The engine accepts the exchange only
-    /// when the destination amount equals the source amount times the quote,
-    /// rounded half to even to the declared increment, and it never adds a
-    /// rounding posting.
+    /// currency balances on its own. A source fee is part of the source
+    /// movement and a destination fee is withheld from the destination
+    /// movement; each posts once to its expense account, and the control
+    /// accounts take the converted amounts. A validated exchange is accepted
+    /// only when the converted destination amount equals the converted source
+    /// amount times the quote, rounded half to even to the declared
+    /// increment, and the engine never adds a rounding posting. An unresolved
+    /// exchange, which only the owner can ask for, posts the same way and
+    /// claims no rate.
     pub fn recognize(
         state: &DomainState,
         request: &FxRequestV1,
@@ -210,24 +280,68 @@ impl FxEngine {
         {
             return Err(invalid());
         }
-        check_control(state, request.source_control, paid.unit_id)?;
-        check_control(state, request.destination_control, received.unit_id)?;
-        check_quote(&request.quote, paid.unit_id, received.unit_id)?;
+        let control = ControlRoleV1::ExchangeControl;
+        check_role(state, request.source_control, control, paid.unit_id)?;
+        check_role(
+            state,
+            request.destination_control,
+            control,
+            received.unit_id,
+        )?;
+        let source_fee = fee(state, &request.fees, FxSideV1::Source, paid)?;
+        let destination_fee = fee(state, &request.fees, FxSideV1::Destination, received)?;
+        // The converted amounts: the source movement less its fee, and the
+        // destination movement plus its fee, each in its own currency.
+        let outflow = source_fee.map_or(Ok(paid), |f| paid.checked_add(&f))?;
+        let posted = destination_fee
+            .map_or(Ok(received), |f| received.checked_add(&f))?
+            .normalized()?;
 
-        // The increment is a positive multiple of the destination unit's
-        // smallest step.
-        let increment = request.increment;
-        let unit = lookup.unit(received.unit_id)?;
-        if increment.unit_id != received.unit_id || increment.coefficient <= 0 {
-            return Err(invalid());
-        }
-        increment.checked_rescale(unit.exponent)?;
-        let exact = product(paid.checked_neg()?, request.quote.price)?;
-        let posted = received.normalized()?;
-        if quantize(exact, increment)? != posted {
-            return Err(invalid());
-        }
-        let remainder = exact.checked_add(&posted.checked_neg()?)?.normalized()?;
+        let status = match &request.basis {
+            FxBasisV1::Validated(terms) => {
+                check_quote(&terms.quote, paid.unit_id, received.unit_id)?;
+                // The increment is a positive multiple of the destination
+                // unit's smallest step.
+                let increment = terms.increment;
+                let unit = lookup.unit(received.unit_id)?;
+                if increment.unit_id != received.unit_id || increment.coefficient <= 0 {
+                    return Err(invalid());
+                }
+                increment.checked_rescale(unit.exponent)?;
+                let exact = product(outflow.checked_neg()?, terms.quote.price)?;
+                if quantize(exact, increment)? != posted {
+                    return Err(invalid());
+                }
+                let remainder = exact.checked_add(&posted.checked_neg()?)?.normalized()?;
+                FxStatusV1::Validated(FxValidatedV1 {
+                    quote: terms.quote.clone(),
+                    increment,
+                    exact,
+                    remainder,
+                })
+            }
+            FxBasisV1::Unresolved(terms) => {
+                check_explanation(&terms.explanation)?;
+                let stated = match &terms.quote {
+                    Some(quote) => {
+                        check_quote(quote, paid.unit_id, received.unit_id)?;
+                        let implied = product(outflow.checked_neg()?, quote.price)?;
+                        let difference =
+                            posted.checked_add(&implied.checked_neg()?)?.normalized()?;
+                        Some(FxStatedQuoteV1 {
+                            quote: quote.clone(),
+                            implied,
+                            difference,
+                        })
+                    }
+                    None => None,
+                };
+                FxStatusV1::Unresolved(FxUnresolvedV1 {
+                    stated,
+                    explanation: terms.explanation.clone(),
+                })
+            }
+        };
 
         let mut ids = BTreeSet::new();
         let legs = [source, destination].map(|l| RecordId(l.leg.id.0));
@@ -238,18 +352,28 @@ impl FxEngine {
         }
         let (se, sp) = (&source.leg.effective, &source.leg.posting);
         let (de, dp) = (&destination.leg.effective, &destination.leg.posting);
-        let required = BTreeMap::from([
+        let mut required = BTreeMap::from([
             (Slot::Source, (paid, se, sp)),
-            (Slot::SourceControl, (paid.checked_neg()?, se, sp)),
+            (Slot::SourceControl, (outflow.checked_neg()?, se, sp)),
             (Slot::Destination, (received, de, dp)),
-            (Slot::DestinationControl, (received.checked_neg()?, de, dp)),
+            (Slot::DestinationControl, (posted.checked_neg()?, de, dp)),
         ]);
+        if let Some(f) = source_fee {
+            required.insert(Slot::SourceFee, (f, se, sp));
+        }
+        if let Some(f) = destination_fee {
+            required.insert(Slot::DestinationFee, (f, de, dp));
+        }
         let slot = |account_id: AccountId| match account_id {
             a if a == source.leg.account_id => Ok(Slot::Source),
             a if a == request.source_control => Ok(Slot::SourceControl),
             a if a == destination.leg.account_id => Ok(Slot::Destination),
             a if a == request.destination_control => Ok(Slot::DestinationControl),
-            _ => Err(invalid()),
+            a => match request.fees.iter().find(|f| f.account == a).map(|f| f.side) {
+                Some(FxSideV1::Source) => Ok(Slot::SourceFee),
+                Some(FxSideV1::Destination) => Ok(Slot::DestinationFee),
+                None => Err(invalid()),
+            },
         };
         let recognition = slotted_entry(
             &lookup,
@@ -263,17 +387,17 @@ impl FxEngine {
             leg_id: item.leg.id,
             source: item.sources[0].clone(),
         };
+        // A validated exchange without fees keeps the version-1 record.
+        let plain = request.fees.is_empty() && matches!(status, FxStatusV1::Validated(_));
         let exchange = FxExchangeV1 {
             id: request.id,
-            schema_version: 1,
+            schema_version: if plain { 1 } else { 2 },
             event_id: event.id,
             source: bound(source),
             destination: bound(destination),
-            quote: request.quote.clone(),
-            increment,
-            exact,
+            fees: request.fees.clone(),
             posted,
-            remainder,
+            status: Box::new(status),
             recognition: request.terms.recognition_id,
             interpretation: interpretation.clone(),
             governing_policy: request.governing_policy.clone(),
@@ -289,5 +413,138 @@ impl FxEngine {
             invalidations: vec![],
             accounting: AccountingIntent::Recognition(recognition),
         })
+    }
+}
+
+/// Why a rates plan has no accounting effect.
+pub(crate) const RATES_ONLY: &str = "FX rate evidence only; no conversion.";
+
+/// `id` is a declared currency whose native code is `code`.
+fn currency(state: &DomainState, id: UnitId, code: &str) -> Result<UnitDefinition, EngineError> {
+    let unit = unit(state, id)?;
+    if unit.kind != UnitKind::Currency || unit.native_code != code {
+        return Err(invalid());
+    }
+    Ok(unit)
+}
+
+/// The rates record `draft` publishes after `state`, with each rate's
+/// observation and facet in `rows`. Every field of a rate is the one its
+/// row reports, and its base and quote are declared currencies with the
+/// row's codes. A base equal to its quote, a rate that is not positive or
+/// has more places than its precision, and one pair observed twice on one
+/// day are refused.
+pub(crate) fn rates(
+    state: &DomainState,
+    rows: &Rows,
+    draft: &FxRatesV1,
+) -> Result<FxRatesV1, EngineError> {
+    version(draft.schema_version)?;
+    if draft.id.0.is_nil()
+        || state.records.contains_key(&draft.id)
+        || draft.rates.is_empty()
+        || rows.len() != draft.rates.len()
+    {
+        return Err(invalid());
+    }
+    let mut pairs = BTreeSet::new();
+    for rate in &draft.rates {
+        let (observation, facet) = rows.get(&rate.observation).ok_or_else(invalid)?;
+        let row: SyntheticRateRowV1 =
+            serde_json::from_str(&observation.sanitized_representation).map_err(|_| invalid())?;
+        let base = currency(state, rate.base, &row.base)?;
+        let quote = currency(state, rate.rate.unit_id, &row.quote)?;
+        if base.id == quote.id || row.precision > 18 || row.venue.trim().is_empty() {
+            return Err(invalid());
+        }
+        let quoted = UnitDefinition {
+            exponent: row.precision,
+            ..quote
+        };
+        // The row's day, as the parser states it.
+        let observed = observation.temporal.clone();
+        let TemporalValue::Date {
+            civil,
+            original_text,
+        } = &observed
+        else {
+            return Err(invalid());
+        };
+        let expected = FxRateV1 {
+            observation: observation.id,
+            base: base.id,
+            rate: decimal(&row.rate, &quoted)?,
+            observed: observed.clone(),
+            venue: row.venue.clone(),
+            precision: row.precision,
+        };
+        if *original_text != row.observed
+            || civil.to_string() != row.observed
+            || expected.rate.coefficient <= 0
+            || observation.semantic_kind != ObservationKind::Valuation
+            || observation.reported_fields != row.reported_fields()
+            || facet.kind != ObservationKind::Valuation
+            || facet.temporal != observed
+            || facet.amount != SourceValue::Known(expected.rate)
+            || *rate != expected
+            || !pairs.insert((base.id, quoted.id, *civil))
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(draft.clone())
+}
+
+/// The plan replay derives again for `record`: its receipt and each rate's
+/// observation are new in `next`, and the record is the one `rates` gives
+/// from the prior prefix.
+pub(crate) fn readmit_rates(
+    prior: &DomainState,
+    next: &DomainState,
+    record: &FxRatesV1,
+) -> Result<DecisionPlan, EngineError> {
+    let wanted = record.rates.iter().map(|r| r.observation).collect();
+    let rows = new_rows(prior, next, record.receipt, &wanted)?;
+    Ok(DecisionPlan {
+        records: vec![AuthoritativeRecordV1::FxRates(rates(prior, &rows, record)?)],
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: RATES_ONLY.into(),
+        }),
+    })
+}
+
+impl FxEngine {
+    /// The latest rate for exactly `base` in `quote` observed on or before
+    /// `on`, ordered by observed day, then by the commit of its receipt. A
+    /// rate for the reverse pair is never inverted, and an exchange's quote
+    /// is never a rate.
+    pub fn rate(
+        state: &DomainState,
+        base: UnitId,
+        quote: UnitId,
+        on: Date,
+    ) -> Result<Option<FxRateV1>, EngineError> {
+        let mut latest: Option<((Date, Option<CommitSeq>), &FxRateV1)> = None;
+        for record in state.records.values() {
+            let AuthoritativeRecordV1::FxRates(published) = record else {
+                continue;
+            };
+            let commit = state.receipt_commits.get(&published.receipt).copied();
+            for rate in &published.rates {
+                let TemporalValue::Date { civil, .. } = &rate.observed else {
+                    return Err(invalid());
+                };
+                let key = (*civil, commit);
+                if rate.base == base
+                    && rate.rate.unit_id == quote
+                    && *civil <= on
+                    && latest.as_ref().is_none_or(|(old, _)| key > *old)
+                {
+                    latest = Some((key, rate));
+                }
+            }
+        }
+        Ok(latest.map(|(_, rate)| rate.clone()))
     }
 }

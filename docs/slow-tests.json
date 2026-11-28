@@ -127,6 +127,11 @@
       "reason": "Baseline: took 43s at most in nine CI runs (Linux, macOS, MSRV) on 2026-11-26, before the time check existed."
     },
     {
+      "test": "currents-acquisition/cur_044 cur_044_4",
+      "limit_seconds": 90,
+      "reason": "Calls `gate` like cur_044_1 and cur_044_3, so it waits on the same nested `cargo xtask` build. On PR #236 the new cur_023_source target moved it earlier in its MSRV shard, and it took 32s and 31s while cur_044_no_account_probe built xtask, against the 30s default; it takes under 1s once the build is done."
+    },
+    {
       "test": "currents-acquisition/cur_012 cur_012_1",
       "limit_seconds": 90,
       "reason": "Baseline: took 42s at most in nine CI runs (Linux, macOS, MSRV) on 2026-11-26, before the time check existed."
