@@ -1190,3 +1190,246 @@ fn cur_023_unresolved_needs_owner_choice() {
         rejected(&state, &changed(&state, &plan, change));
     }
 }
+
+/// Balances in hundredths by journal account and unit code.
+type Ledger = BTreeMap<String, BTreeMap<String, i128>>;
+
+const ORACLE: &str = include_str!("../../../tests/oracles/fx/expected.json");
+const LEDGER_JOURNAL: &str = include_str!("../../../tests/oracles/fx/exchange.ledger");
+const BEANCOUNT_JOURNAL: &str = include_str!("../../../tests/oracles/fx/exchange.beancount");
+
+/// The journal account and unit code of each CUR-023 account, as
+/// `tests/oracles/fx/README.md` maps them.
+const JOURNAL_ACCOUNTS: [(u32, &str, &str); 6] = [
+    (A, "Assets:Cash:A", "USD"),
+    (E, "Assets:Cash:E", "EUR"),
+    (XU, "Equity:ExchangeControl:XU", "USD"),
+    (XE, "Equity:ExchangeControl:XE", "EUR"),
+    (FU, "Expenses:Fees:FU", "USD"),
+    (FE, "Expenses:Fees:FE", "EUR"),
+];
+
+/// The hundredths in `text`, a decimal with exactly two decimals.
+fn hundredths(text: &str) -> Result<i128, String> {
+    let (whole, fraction) = text
+        .split_once('.')
+        .ok_or_else(|| format!("no decimals in {text}"))?;
+    if fraction.len() != 2 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("not two decimals: {text}"));
+    }
+    format!("{whole}{fraction}")
+        .parse()
+        .map_err(|_| format!("not a decimal: {text}"))
+}
+
+/// `balances` as expected.json states them: each account's hundredths per
+/// unit code.
+fn oracle_balances(balances: &serde_json::Value) -> Ledger {
+    let mut found = Ledger::new();
+    for (account, units) in balances.as_object().unwrap() {
+        for (unit, value) in units.as_object().unwrap() {
+            let cents = hundredths(value.as_str().unwrap()).unwrap();
+            found
+                .entry(account.clone())
+                .or_default()
+                .insert(unit.clone(), cents);
+        }
+    }
+    found
+}
+
+/// One journal transaction: the case its header names, and each posting's
+/// account, unit code and hundredths.
+struct JournalTransaction {
+    case: String,
+    postings: Vec<(String, String, i128)>,
+}
+
+/// The transactions of `text`, a journal in the oracle fixtures' own
+/// format: comment lines starting with `;`, Beancount `open` lines, a
+/// header `DATE * NAME` per transaction and indented postings of exactly an
+/// account, an amount and a unit. Any other line is an error, so a posting
+/// with a price, a cost or an elided amount is refused rather than read.
+fn journal(text: &str) -> Result<Vec<JournalTransaction>, String> {
+    let mut transactions: Vec<JournalTransaction> = vec![];
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with(';') {
+            continue;
+        }
+        let words: Vec<_> = trimmed.split_whitespace().collect();
+        if line.starts_with(char::is_whitespace) {
+            if trimmed.contains('@') {
+                return Err(format!("a priced posting: {trimmed}"));
+            }
+            let [account, amount, unit] = words.as_slice() else {
+                return Err(format!("not account, amount and unit: {trimmed}"));
+            };
+            let transaction = transactions
+                .last_mut()
+                .ok_or_else(|| format!("a posting before any header: {trimmed}"))?;
+            let posting = (account.to_string(), unit.to_string(), hundredths(amount)?);
+            transaction.postings.push(posting);
+            continue;
+        }
+        let date = words[0];
+        if date.len() != 10 || !date.starts_with(|c: char| c.is_ascii_digit()) {
+            return Err(format!("not a dated line: {trimmed}"));
+        }
+        match words.get(1) {
+            Some(&"open") if words.len() == 4 => {}
+            Some(&"*") if words.len() == 3 => transactions.push(JournalTransaction {
+                case: words[2].trim_matches('"').to_string(),
+                postings: vec![],
+            }),
+            _ => return Err(format!("not an open or a transaction: {trimmed}")),
+        }
+    }
+    Ok(transactions)
+}
+
+/// Each posting of `postings` added to `into`.
+fn add_postings(into: &mut Ledger, postings: &[(String, String, i128)]) {
+    for (account, unit, cents) in postings {
+        let total = into
+            .entry(account.clone())
+            .or_default()
+            .entry(unit.clone())
+            .or_default();
+        *total += cents;
+    }
+}
+
+/// The balances each case of `text` produces, and those of the whole
+/// journal.
+fn journal_balances(text: &str) -> Result<(BTreeMap<String, Ledger>, Ledger), String> {
+    let mut cases = BTreeMap::new();
+    let mut whole = Ledger::new();
+    for transaction in journal(text)? {
+        let case: &mut Ledger = cases.entry(transaction.case).or_default();
+        add_postings(case, &transaction.postings);
+        add_postings(&mut whole, &transaction.postings);
+    }
+    Ok((cases, whole))
+}
+
+/// `balances` by journal account and unit code, in hundredths.
+fn in_journal_terms(balances: &BTreeMap<AccountId, Amount>) -> Ledger {
+    let mut found = Ledger::new();
+    for (account, amount) in balances {
+        let (_, name, unit) = JOURNAL_ACCOUNTS
+            .iter()
+            .find(|(n, _, _)| account_id(*n) == *account)
+            .expect("a journal account");
+        let expected_unit = if *unit == "USD" { 1 } else { EUR };
+        assert_eq!(amount.unit_id, unit_id(expected_unit));
+        let cents = amount.checked_rescale(2).unwrap().coefficient;
+        found
+            .entry((*name).to_string())
+            .or_default()
+            .insert((*unit).to_string(), cents);
+    }
+    found
+}
+
+/// The engine request for each oracle case.
+fn oracle_requests(state: &DomainState, rows: &Rows) -> BTreeMap<&'static str, FxRequestV1> {
+    BTreeMap::from([
+        ("validated", usd_for_eur(state, rows)),
+        (
+            "half-cent",
+            exchange(state, 7300, &rows.usd["half-cent"], &rows.eur["half-cent"]),
+        ),
+        (
+            "source-fee",
+            with_fees(state, rows, "source-fee", "exchange", (true, false)),
+        ),
+        (
+            "destination-fee",
+            with_fees(state, rows, "exchange", "destination-fee", (false, true)),
+        ),
+        ("unresolved", mismatch(state, rows, Some(quote()))),
+    ])
+}
+
+#[test]
+fn cur_023_oracle_fixtures_match_engine() {
+    let oracle: serde_json::Value = serde_json::from_str(ORACLE).unwrap();
+    let expected: BTreeMap<String, Ledger> = oracle["cases"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(case, balances)| (case.clone(), oracle_balances(balances)))
+        .collect();
+    let after_journal = oracle_balances(&oracle["after_journal"]);
+
+    // The engine plans, freezes and admits each case with expected.json's
+    // balances.
+    let (state, rows) = exchanging();
+    let requests = oracle_requests(&state, &rows);
+    assert_eq!(
+        requests
+            .keys()
+            .map(|k| (*k).to_string())
+            .collect::<Vec<_>>(),
+        expected.keys().cloned().collect::<Vec<_>>()
+    );
+    for (case, request) in &requests {
+        let plan = FxEngine::recognize(&state, request).unwrap();
+        let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
+        AccountingAdapter::validate_limits(&batch).unwrap();
+        let next = admit(&state, &planned(&state, &plan)).unwrap();
+        assert_eq!(entry_postings(&batch), balances(&next), "{case}");
+        assert_eq!(
+            in_journal_terms(&balances(&next)),
+            expected[*case],
+            "{case}"
+        );
+    }
+
+    // Both journals' postings sum to the same balances, case by case and
+    // over the whole journal.
+    for text in [LEDGER_JOURNAL, BEANCOUNT_JOURNAL] {
+        let (cases, whole) = journal_balances(text).unwrap();
+        assert_eq!(cases, expected);
+        assert_eq!(whole, after_journal);
+
+        // One changed amount no longer matches.
+        let changed = text.replacen("-100.05 USD", "-100.06 USD", 1);
+        assert_ne!(changed, text);
+        let (cases, whole) = journal_balances(&changed).unwrap();
+        assert_ne!(cases, expected);
+        assert_ne!(whole, after_journal);
+    }
+}
+
+#[test]
+fn cur_023_oracle_journals_need_no_price() {
+    for text in [LEDGER_JOURNAL, BEANCOUNT_JOURNAL] {
+        assert!(!text.contains('@'));
+        let transactions = journal(text).unwrap();
+        assert_eq!(transactions.len(), 5);
+        for transaction in &transactions {
+            let mut sums: BTreeMap<&str, i128> = BTreeMap::new();
+            for (_, unit, cents) in &transaction.postings {
+                *sums.entry(unit.as_str()).or_default() += cents;
+            }
+            // Each exchange posts in both currencies, each summing to zero.
+            let units: Vec<_> = sums.keys().copied().collect();
+            assert_eq!(units, ["EUR", "USD"], "{}", transaction.case);
+            assert!(sums.values().all(|s| *s == 0), "{}", transaction.case);
+        }
+
+        // The reader refuses a price, at either spelling, and a posting
+        // whose amount a tool would infer.
+        let line = "Assets:Cash:E                         90.00 EUR";
+        assert!(text.contains(line));
+        for altered in [
+            format!("{line} @ 1.111111 USD"),
+            format!("{line} @@ 100.00 USD"),
+            "Assets:Cash:E".to_string(),
+        ] {
+            assert!(journal(&text.replacen(line, &altered, 1)).is_err());
+        }
+    }
+}

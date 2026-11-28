@@ -74,6 +74,7 @@ const RECORDS: &[&str] = &[
     "FxRates",
     "ManualObservation",
     "DisposalBasis",
+    "LoanPayment",
 ];
 const EVIDENCE: &[&str] = &[
     "ObservationVersion",
@@ -885,6 +886,28 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 false,
             );
         }
+        AuthoritativeRecordV1::LoanPayment(payment) => {
+            if payment.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            m.reference(&["AccountComponent"], &v["loan"], None);
+            m.reference(&["FinancialEvent"], &v["event_id"], None);
+            m.reference(&["Recognition"], &v["recognition"], None);
+            // A payment adopts its cash leg and its principal leg once each.
+            let principal = &v["principal_leg"];
+            for (leg, source) in [
+                (&v["cash"]["leg_id"], &v["cash"]["source"]),
+                (&principal["leg_id"], &principal["source"]),
+            ] {
+                m.reference(&["FinancialLeg"], leg, None);
+                m.define("AdoptedFinancialLeg", leg, 0, false);
+                if source.is_object() {
+                    m.adopted_source(source);
+                }
+            }
+            m.policy(&v["governing_policy"]);
+            m.interpretation(&v["interpretation"]);
+        }
         AuthoritativeRecordV1::ReconciliationDisposition(_) => {
             m.reference(&["ReconciliationClaim"], &v["claim"], None);
         }
@@ -1132,6 +1155,103 @@ mod tests {
         let mut later = observation(None);
         later.schema_version = 2;
         assert!(describe(&AuthoritativeRecordV1::ManualObservation(later)).is_err());
+    }
+
+    fn payment(principal: serde_json::Value) -> LoanPaymentRecordV1 {
+        let source = |n: u32| {
+            serde_json::json!({
+                "observation": format!("00000000-0000-0000-0000-{:012}", n),
+                "parse_product": format!("00000000-0000-0000-0000-{:012}", n + 1),
+                "facet": "00000000-0000-0000-0000-000000000900",
+                "amount": {"coefficient": "-100000", "scale": 2, "unit_id": "00000000-0000-0000-0000-000000000001"}
+            })
+        };
+        let portion = |class: &str, account: &str, amount: &str| {
+            serde_json::json!({
+                "class": class,
+                "account": account,
+                "amount": {"state": "Known", "value": {"coefficient": amount, "scale": 2, "unit_id": "00000000-0000-0000-0000-000000000001"}}
+            })
+        };
+        let principal = match principal {
+            serde_json::Value::Null => principal,
+            source_n => serde_json::json!({
+                "leg_id": "00000000-0000-0000-0000-000000000922",
+                "source": if source_n == 0 { serde_json::Value::Null } else { source(940) }
+            }),
+        };
+        serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000000920",
+            "schema_version": 1,
+            "loan": "00000000-0000-0000-0000-000000000811",
+            "event_id": "00000000-0000-0000-0000-000000000921",
+            "cash": {"leg_id": "00000000-0000-0000-0000-000000000923", "source": source(930)},
+            "principal_leg": principal,
+            "portions": [
+                portion("Principal", "00000000-0000-0000-0000-000000000810", "70000"),
+                portion("Interest", "00000000-0000-0000-0000-000000000850", "25000"),
+                portion("Fee", "00000000-0000-0000-0000-000000000860", "5000")
+            ],
+            "recognition": "00000000-0000-0000-0000-000000000924",
+            "interpretation": {"kind": "Interpretation", "authority": "Owner", "evidence": ["00000000-0000-0000-0000-000000000930"], "reason": "synthetic"},
+            "governing_policy": {"id": "00000000-0000-0000-0000-000000000700", "version": 1}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn loan_payment_references_loan_legs_rows_accounts_and_recognition() {
+        let m = describe(&AuthoritativeRecordV1::LoanPayment(payment(
+            serde_json::json!(1),
+        )))
+        .unwrap();
+        let refers = |kinds: &[&str], id: &str| {
+            m.references
+                .iter()
+                .any(|r| r.kinds == kinds && r.id.ends_with(id))
+        };
+        assert!(refers(&["AccountComponent"], "811"));
+        assert!(refers(&["FinancialEvent"], "921"));
+        assert!(refers(&["Recognition"], "924"));
+        assert!(refers(&["DatasetPolicy"], "700"));
+        for leg in ["922", "923"] {
+            assert!(refers(&["FinancialLeg"], leg));
+            assert!(
+                m.definitions
+                    .iter()
+                    .any(|d| d.kind == "AdoptedFinancialLeg" && d.id.ends_with(leg))
+            );
+        }
+        for row in ["930", "940"] {
+            assert!(refers(&["ObservationVersion"], row));
+        }
+        assert!(refers(&["AddressedParseProduct"], "941"));
+        for account in ["810", "850", "860"] {
+            assert!(refers(&["Account"], account));
+        }
+        assert!(refers(&["Unit"], "001"));
+
+        // A principal leg with no lender row adopts the leg and no source.
+        let m = describe(&AuthoritativeRecordV1::LoanPayment(payment(
+            serde_json::json!(0),
+        )))
+        .unwrap();
+        assert!(m.references.iter().any(|r| r.id.ends_with("922")));
+        assert!(!m.references.iter().any(|r| r.id.contains("940")));
+        // No principal leg adopts only the cash leg.
+        let m = describe(&AuthoritativeRecordV1::LoanPayment(payment(
+            serde_json::Value::Null,
+        )))
+        .unwrap();
+        let adopted: Vec<_> = m
+            .definitions
+            .iter()
+            .filter(|d| d.kind == "AdoptedFinancialLeg")
+            .collect();
+        assert_eq!(adopted.len(), 1);
+        let mut later = payment(serde_json::Value::Null);
+        later.schema_version = 2;
+        assert!(describe(&AuthoritativeRecordV1::LoanPayment(later)).is_err());
     }
 
     #[test]
