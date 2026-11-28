@@ -53,22 +53,16 @@ fn parse(bytes: Vec<u8>, rows: usize) -> Result<CaptureBatchV1, EngineError> {
 }
 const CSV: &str = include_str!("../../../fixtures/imports/synthetic-v1.csv");
 
-use std::{path::PathBuf, process::Command};
+#[path = "../../currents-types/tests/support/xtask.rs"]
+mod xtask;
+use std::process::Command;
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .into()
-}
 fn gate() -> Value {
-    let output = Command::new("cargo")
-        .current_dir(root())
-        .args(["xtask", "qualify", "financekit"])
-        .output()
-        .unwrap();
+    let output = xtask::spawn(Command::new("cargo"), |command| {
+        command.args(["qualify", "financekit"]);
+    })
+    .wait_with_output()
+    .unwrap();
     assert!(!output.status.success());
     serde_json::from_slice(&output.stdout).unwrap()
 }
@@ -109,17 +103,11 @@ fn cur_044_4() {
 #[test]
 fn cur_044_no_account_probe() {
     let report = gate(); // Ensure the actual xtask binary is built before testing its boundary.
-    let rejected = Command::new("cargo")
-        .current_dir(root())
-        .args([
-            "--quiet",
-            "xtask",
-            "qualify",
-            "financekit",
-            "--account=private-sentinel",
-        ])
-        .output()
-        .unwrap();
+    let rejected = xtask::spawn(Command::new("cargo"), |command| {
+        command.args(["qualify", "financekit", "--account=private-sentinel"]);
+    })
+    .wait_with_output()
+    .unwrap();
     assert!(!rejected.status.success());
     assert!(!String::from_utf8_lossy(&rejected.stdout).contains("private-sentinel"));
     assert!(!String::from_utf8_lossy(&rejected.stderr).contains("private-sentinel"));

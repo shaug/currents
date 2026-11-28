@@ -1,4 +1,6 @@
 //! Public stdin contract tests. All input values are synthetic.
+#[path = "../../currents-types/tests/support/xtask.rs"]
+mod xtask;
 use serde_json::{Value, json};
 use std::{
     io::Write,
@@ -15,14 +17,9 @@ fn fixture() -> Value {
     .unwrap()
 }
 fn inspect(input: &Value) -> (bool, Value, String) {
-    let mut child = Command::new("cargo")
-        .args(["xtask", "household-readiness"])
-        .current_dir(root())
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    let mut child = xtask::spawn(Command::new("cargo"), |command| {
+        command.arg("household-readiness").stdin(Stdio::piped());
+    });
     child
         .stdin
         .take()
