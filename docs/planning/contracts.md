@@ -153,7 +153,16 @@ owner assignment that holds a value, targets a redundant leg; the error's
 `affected_scope` names each such record and then its leg. The owner moves or
 releases that organization with an ordinary C10 change first, so the request
 shape is unchanged. Same-family transfer/payroll remaps replace the entire current revision with fresh
-identities; historical legs and evidence are never overwritten.
+identities; historical legs and evidence are never overwritten. A remap
+retires every leg of the prior revision, so it asks the C08 leg correction's
+organization question about them. `CompleteAssociationRequestV1.remapping`
+holds the owner's answers, as `Vec<OrganizationRemapV1>` with C08's rules,
+and only the remap's new legs may receive them. While a question has no
+answer the remap refuses with no plan, and the error's `affected_scope`
+names each record and then its leg, in record order. The plan holds the
+answers' records after the revision, and replay derives them again from the
+commit's own records. An initial revision and a duplicate merge take no
+answers.
 
 Explicit Clearing and TaxPrepayment internal roles are declared Asset accounts
 with known creation boundaries, not inferred external openings. Payroll withholding
@@ -1450,15 +1459,17 @@ version, and a rule record whose ID an earlier commit recorded.
 
 A leg correction asks about each current owner assignment that holds a value
 on a leg it retires, and the owner moves the value to the replacement legs
-through `CorrectionRequestV1.remapping` (C08). A segment replacement asks the
+through `CorrectionRequestV1.remapping` (C08). A transfer or payroll family
+remap asks the same question, and the owner answers through
+`CompleteAssociationRequestV1.remapping` (C07). A segment replacement asks the
 same question and has no remap. A duplicate merge refuses while such a value
 or a current note targets a redundant leg (C07). Only current versions ask:
 an edited note asks once, about its latest version. A rule assignment on a
-retired leg asks nothing and stays on that leg. Transfer and payroll family
-remaps, rule grants, rule predicates beyond account and exact reported
-values, splits by rule, history reports and the command route belong to
-later work. `OrganizationRecordV1.allocations` and standalone `Allocation`
-records stay refused.
+retired leg asks nothing and stays on that leg. Rule grants, rule
+predicates beyond account and exact reported values, splits by rule, history
+reports and the command route belong to later work.
+`OrganizationRecordV1.allocations` and standalone `Allocation` records stay
+refused.
 
 ### CUR-019 organization proposals
 
@@ -1807,7 +1818,7 @@ acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
 the opening again from the prior prefix as it does any adoption, and C05 checks
 the frozen entry against the recognition.
 
-`ManualPositionV1 { component,amount,as_of,method,evidence,ownership_share }`; `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `ManualEngine::observe(state,&ManualPositionV1)->Result<DecisionPlan,EngineError>`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. These create no institution operations.
+`LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
 
 ### CUR-023 currency exchange
 
@@ -1851,6 +1862,49 @@ exchange recognition, or a closure that includes one. An exchange's quote
 never converts a balance. Fees, unresolved exchanges and reporting conversion
 belong to later CUR-023 leaves, and FX gain or loss to none. There is no
 command route.
+
+### CUR-024 manual observations
+
+```text
+RecordManualPositionV1 { schema_version, id, prior_observation:Option<RecordId>, component, amount:Amount, as_of:TemporalValue, method, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> }
+ManualObservationV1 { id, schema_version, prior_observation, component, amount, as_of, method, evidence, ownership_share }
+```
+
+`ManualEngine::observe(state,&RecordManualPositionV1)->Result<DecisionPlan,EngineError>`
+records an owner's dated observation of one asset or liability. The plan holds
+one version-1 `ManualObservationV1` with the request's values, no
+invalidations and `NoEffect`. An observation never posts or anchors an
+opening. `AuthoritativeRecordV1` adds `ManualObservation(ManualObservationV1)`.
+The legacy `ManualPositionV1` and its `RecordManualPosition` tag keep their
+bytes and stay unsupported.
+
+The amount is in the source's convention, so a liability's amount is the
+positive amount owed. Any sign, including zero, is accepted. The planner
+refuses:
+
+- a component that is not declared, not external, `Closed`, or in a security
+  unit;
+- an amount in another unit than the component's, or beyond its exponent;
+- an as-of value that is not a civil date, and a blank method;
+- an evidence ID that names neither an import receipt nor an observation
+  version, or that repeats;
+- a known share with a zero denominator or a numerator above its denominator;
+- a known share whose value differs from the share that governs the component
+  on the as-of date. The governing perimeter's entry for its account decides,
+  or the catalog share when the perimeter is `NotSet`. A known perimeter that
+  leaves the account out refuses every known share. An unknown perimeter
+  accepts any known share, and a share that is not `Known` is always
+  accepted;
+- a prior observation that is not a current observation of the same
+  component, that is, one that another observation already replaces; and
+- an ID that another record already uses.
+
+Replay admits an observation only when `observe` at the prior prefix derives
+the same record, and refuses a commit that holds two observations replacing
+one prior observation. Storage references the component, the evidence and the
+prior observation, and allows one successor per prior observation. Position
+selection, freshness, the aggregate and any command route belong to later
+CUR-024 leaves.
 
 <a id="c12"></a>
 

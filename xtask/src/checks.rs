@@ -707,10 +707,23 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_2_remap_refuses_dropping_or_duplicating",
         "cur_019_2_merge_asks_remap",
         "cur_019_edited_note_needs_one_successor",
+        "cur_019_2_family_remap_asks_remap",
+        "cur_019_2_family_remap_refuses_wrong_answers",
         "cur_019_1_category_exception_survives_rule_version",
         "cur_019_rule_tiers_order",
         "cur_019_equal_priority_conflict_is_explicit",
         "cur_019_bulk_preview_lists_exact_identities",
+    ],
+)];
+/// Every CUR-024 test by package and target. Later CUR-024 leaves add theirs.
+const CUR_024_SUITES: &Suites = &[(
+    "currents-domain",
+    "cur_024",
+    &[
+        "cur_024_manual_observation_recorded",
+        "cur_024_manual_observation_refusals",
+        "cur_024_manual_revision_replaces_prior",
+        "cur_024_manual_observation_changes_no_position",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
@@ -808,6 +821,14 @@ fn ticket_cur_023() -> Result<Value> {
         "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, the destination checked against the source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, replay of the exact exchange, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; no fees, unresolved exchanges, reporting conversion, gain or loss, or command route"
     }))
 }
+fn ticket_cur_024() -> Result<Value> {
+    Ok(json!({
+        "ticket":"CUR-024",
+        "suites":ticket_suites("CUR024", CUR_024_SUITES)?,
+        "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
+        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; no position selection, aggregate, posting, loan or command route"
+    }))
+}
 fn ticket(name: &str) -> Result<Value> {
     if name == "CUR-016" {
         return ticket_cur_016();
@@ -826,6 +847,9 @@ fn ticket(name: &str) -> Result<Value> {
     }
     if name == "CUR-023" {
         return ticket_cur_023();
+    }
+    if name == "CUR-024" {
+        return ticket_cur_024();
     }
     if name == "CUR-044" {
         return crate::financekit_gate::ticket();
@@ -1543,7 +1567,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
 mod ticket_gate_tests {
     use super::{
         CUR_016_SUITES, CUR_017_SUITES, CUR_018_SUITES, CUR_019_SUITES, CUR_021_SUITES,
-        CUR_023_SUITES, Suites, ticket_suite,
+        CUR_023_SUITES, CUR_024_SUITES, Suites, ticket_suite,
     };
     fn list(names: &[&str]) -> String {
         let mut text: String = names.iter().map(|name| format!("{name}: test\n")).collect();
@@ -1620,6 +1644,10 @@ mod ticket_gate_tests {
     #[test]
     fn cur_023_gate_requires_full_inventory() {
         requires_full_inventory("CUR023", CUR_023_SUITES);
+    }
+    #[test]
+    fn cur_024_gate_requires_full_inventory() {
+        requires_full_inventory("CUR024", CUR_024_SUITES);
     }
 }
 

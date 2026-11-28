@@ -18,6 +18,7 @@ pub(crate) fn plan(
         || !request.recognitions.is_empty()
         || !r.captured_allocations.is_empty()
         || !r.residuals.is_empty()
+        || !request.remapping.is_empty()
         || r.legs.len() < 2
         || r.allocations.len() != r.legs.len()
         || state.records.contains_key(&r.id)
