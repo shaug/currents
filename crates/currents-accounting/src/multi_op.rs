@@ -184,6 +184,11 @@ impl ClosureControl {
         })
         .await;
     }
+    /// True once the writer has waited at the synthetic pause point.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) fn test_paused(&self) -> bool {
+        self.waker.lock().is_ok_and(|waker| waker.is_some())
+    }
     #[cfg(feature = "synthetic-test-fixtures")]
     pub(crate) fn test_release(&self) {
         self.released.store(true, Ordering::SeqCst);
