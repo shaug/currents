@@ -1,0 +1,9 @@
+{
+  "as_of": "2026-11-21",
+  "scope": ["00000000-0000-0000-0000-000000000010", "00000000-0000-0000-0000-000000006100"],
+  "completeness": "Complete",
+  "market_value": "1506.00",
+  "positions": [
+    {"source": "synthetic-broker", "identifier": "SYN-0001", "symbol": "SYNA", "quantity": "12", "market_value": "666.00"}
+  ]
+}

@@ -17,7 +17,7 @@ fn invalid() -> EngineError {
     EngineError::invalid()
 }
 
-fn snapshots(state: &DomainState) -> impl Iterator<Item = &HoldingsSnapshotV1> {
+pub(crate) fn snapshots(state: &DomainState) -> impl Iterator<Item = &HoldingsSnapshotV1> {
     state.records.values().filter_map(|record| match record {
         AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(snapshot),
         _ => None,
@@ -44,7 +44,7 @@ fn fields(row: &SyntheticHoldingRowV1) -> Vec<ReportedFieldV1> {
 }
 
 /// The snapshot record `draft` publishes after `state`, with the absences
-/// it asserts. Each holding names its observation, the security its
+/// it asserts and the prices its file reports. Each holding names its observation, the security its
 /// identifier names at `state` and its quantity in that security's unit, or
 /// no security when the identifier names none; a display symbol names
 /// nothing. A scope whose positions hold one security twice is refused.
@@ -78,7 +78,7 @@ pub(crate) fn derive(
         || scope.is_empty()
         || scope.len() > 256
         || scope.len() != draft.scope.len()
-        || rows.len() != draft.holdings.len()
+        || rows.len() != draft.holdings.len().saturating_add(draft.prices.len())
         || draft
             .market_value
             .is_some_and(|m| m.unit_id != currency.id || m.scale > currency.exponent)
@@ -128,6 +128,46 @@ pub(crate) fn derive(
             || facet.amount != quantity.map_or(SourceValue::Unknown, SourceValue::Known)
             || *holding != expected
             || security.is_some_and(|s| !listed.insert(s))
+        {
+            return Err(invalid());
+        }
+    }
+    for price in &draft.prices {
+        let (observation, facet) = rows.get(&price.observation).ok_or_else(invalid)?;
+        let row: SyntheticPriceRowV1 =
+            serde_json::from_str(&observation.sanitized_representation).map_err(|_| invalid())?;
+        let identifier = SecuritySourceIdV1 {
+            source: row.source.clone(),
+            identifier: row.identifier.clone(),
+        };
+        let quoted = UnitDefinition {
+            exponent: row.precision,
+            ..currency.clone()
+        };
+        // The row's day, as the parser states it.
+        let observed = observation.temporal.clone();
+        let dated = matches!(&observed, TemporalValue::Date { civil, original_text }
+            if *original_text == row.observed && civil.to_string() == row.observed);
+        let expected = SnapshotPriceV1 {
+            observation: observation.id,
+            security: InvestmentEngine::resolve(state, &identifier)?.map(|s| s.root),
+            venue: row.venue.clone(),
+            price: decimal(&row.price, &quoted)?,
+            observed: observed.clone(),
+            precision: row.precision,
+            basis: row.basis,
+        };
+        if !dated
+            || observation.semantic_kind != ObservationKind::Valuation
+            || observation.reported_fields != row.reported_fields()
+            || facet.kind != ObservationKind::Valuation
+            || facet.temporal != observed
+            || facet.amount != SourceValue::Known(expected.price)
+            || *price != expected
+            || row.venue.trim().is_empty()
+            || row.currency != currency.native_code
+            || row.precision > 18
+            || row.basis == 0
         {
             return Err(invalid());
         }
@@ -185,7 +225,10 @@ pub(crate) fn readmit(
     {
         return Err(invalid());
     }
-    let wanted: BTreeSet<RecordId> = snapshot.holdings.iter().map(|h| h.observation).collect();
+    let holdings = snapshot.holdings.iter().map(|h| h.observation);
+    let wanted: BTreeSet<RecordId> = holdings
+        .chain(snapshot.prices.iter().map(|p| p.observation))
+        .collect();
     let mut rows = Rows::new();
     for record in next.records.values() {
         let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {

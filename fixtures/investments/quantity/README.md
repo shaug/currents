@@ -37,6 +37,7 @@ with native code `SCW` and exponent 0.
 | `late`         | Q    | +1           | 2026-11-10 | a buy reported after the split         |
 | `merger`       | Q    | −6           | 2026-11-25 | a merger the engine cannot apply       |
 | `cash-in-lieu` | B    | +30.00       | 2026-11-20 | cash for the 0.5 SECW the split leaves |
+| `deposit`      | B    | +1,440.00    | 2026-11-01 | the deposit that leaves B 840.00 USD   |
 | `buy-w`        | QW   | +5           | 2026-11-03 | the buy that gives PW 5 SECW           |
 
 The `holdings-*.json` files are `SyntheticHoldings` snapshots for the CUR-021
@@ -52,3 +53,16 @@ Identifier `SYN-0001` names SECA and `SYN-9999` names no security.
 | `holdings-y-complete.json`            | Y     | Complete     | 2026-11-30 | SECA 2               |
 | `holdings-x-unmapped.json`            | X     | Partial      | 2026-11-30 | SECA 6, SYN-9999 5   |
 | `holdings-x-complete-unmapped.json`   | X     | Complete     | 2026-11-30 | SECA 6, SYN-9999 3   |
+| `holdings-x-2026-09-30.json`          | X     | Partial      | 2026-09-30 | SECA 6               |
+| `holdings-x-2026-10-31.json`          | X     | Partial      | 2026-10-31 | SECA 6               |
+| `holdings-x-2026-11-21.json`          | B, Q  | Complete     | 2026-11-21 | SECA 12              |
+
+The `prices-*.json` files are holdings files with no positions and one or
+more prices on scope Q. Identifier `SYN-0004` names SECC.
+
+| File                     | Price                 | Observed   | Precision | Basis |
+| ------------------------ | --------------------- | ---------- | --------- | ----- |
+| `prices-2026-11-19.json` | SECA 111              | 2026-11-19 | 2         | 1     |
+| `prices-2026-11-21.json` | SECA 55.5             | 2026-11-21 | 2         | 2     |
+| `prices-fractional.json` | SECA 55.555           | 2026-11-21 | 3         | 1     |
+| `prices-2026-11-30.json` | SECA 100 and SECC 100 | 2026-11-30 | 2         | 1     |
