@@ -1,4 +1,6 @@
 //! Complete association admission, separate from source description/arithmetic.
+use crate::lookup::Lookup;
+use crate::recognition::facet_of;
 use crate::{associations::IdentityEngine, catalog::CatalogEngine};
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,6 +51,48 @@ fn add(map: &mut BTreeMap<UnitId, Amount>, amount: Amount) -> Result<(), EngineE
     *current = current.checked_add(&amount)?;
     Ok(())
 }
+/// Check the bank movement lines the owner matched to transfer legs (#190).
+/// Each corroborates its leg whole: a movement facet of the leg's amount,
+/// allocated once, that no other current association family allocates.
+fn bank_lines(
+    state: &DomainState,
+    heads: &BTreeMap<RecordId, AssociationRevisionV1>,
+    request: &CompleteAssociationRequestV1,
+) -> Result<(), EngineError> {
+    let revision = &request.revision;
+    if revision.allocations.is_empty() {
+        return Ok(());
+    }
+    let lookup = Lookup::new(state);
+    let mut lines = BTreeSet::new();
+    for edge in &revision.allocations {
+        let leg = request
+            .legs
+            .iter()
+            .find(|l| l.id == edge.leg)
+            .ok_or_else(invalid)?;
+        let movement = leg.movement.normalized()?;
+        let (line, value) = facet_of(&lookup, &edge.source, true)?;
+        if edge.mode != FacetAllocationModeV1::Corroborating
+            || lookup.root(edge.source.observation)?.1 != ObservationKind::Movement
+            || value.normalized()? != movement
+            || edge.allocated.normalized()? != movement
+            || !lines.insert(line)
+        {
+            return Err(invalid());
+        }
+    }
+    for edge in heads
+        .values()
+        .filter(|h| h.root != revision.root)
+        .flat_map(|h| &h.allocations)
+    {
+        if lines.contains(&facet_of(&lookup, &edge.source, false)?.0) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
 pub(crate) fn initial(
     state: &DomainState,
     request: &CompleteAssociationRequestV1,
@@ -95,7 +139,7 @@ pub(crate) fn initial(
     let mut chain = families.get(&revision.root).cloned().unwrap_or_default();
     chain.push(revision.clone());
     IdentityEngine::revision_chain(&chain, revision.root)?;
-    if !revision.allocations.is_empty()
+    if (!revision.allocations.is_empty() && revision.kind != RelationshipKind::Transfer)
         || !revision.superseded_adoptions.is_empty()
         || revision.survivor.is_some()
     {
@@ -299,6 +343,7 @@ pub(crate) fn initial(
     if seen_edges.len() != revision.captured_allocations.len() {
         return Err(invalid());
     }
+    bank_lines(state, &heads, request)?;
     for (limit, used) in capacity.values() {
         let remaining = limit.checked_add(&used.checked_neg()?)?;
         if remaining.coefficient != 0

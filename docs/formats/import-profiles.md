@@ -47,6 +47,9 @@ A `SyntheticHoldings` file is one JSON object with exactly these fields:
 - `market_value`: optional total market value for the scope.
 - `positions`: objects with exactly `source`, `identifier`, optional `symbol`,
   `quantity` and optional `market_value`.
+- `prices`: optional objects with exactly `source`, `identifier`, `venue`,
+  `price`, `currency`, `observed` (strict YYYY-MM-DD), `precision` (decimal
+  places, at most 18) and `basis` (the security's quantity basis, from 1).
 
 `HoldingsProfileV1` supplies parser version `1`, the currency for market
 values, each declared security's identifier and unit, and the snapshot
@@ -57,6 +60,13 @@ exponent is refused. Any other position keeps its observation with an
 retained and never matched. A file that names one identifier twice is
 refused. The batch's snapshot draft has no absences; publication derives them
 from the dataset's positions.
+
+Each price follows the positions and becomes one `Valuation` observation whose
+facet states the price. Its `currency` must be the profile's currency, so a
+price in a security unit is refused, and a missing `basis` is refused. A price
+with more decimal places than its own `precision` is refused, never rounded;
+the precision may exceed the currency's exponent. The price names the security
+its identifier names, or none.
 
 ## Limits and completion
 

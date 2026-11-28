@@ -107,6 +107,8 @@ pub struct SyntheticHoldingsV1 {
     pub completeness: CoverageStatus,
     pub market_value: Option<String>,
     pub positions: Vec<SyntheticHoldingRowV1>,
+    #[serde(default)]
+    pub prices: Vec<SyntheticPriceRowV1>,
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -116,6 +118,44 @@ pub struct SyntheticHoldingRowV1 {
     pub symbol: Option<String>,
     pub quantity: String,
     pub market_value: Option<String>,
+}
+
+/// One price a holdings file reports for the security `source` and
+/// `identifier` name: `price` in `currency` per unit of quantity on quantity
+/// basis `basis`, quoted by `venue` on `observed` to `precision` decimal
+/// places.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SyntheticPriceRowV1 {
+    pub source: String,
+    pub identifier: String,
+    pub venue: String,
+    pub price: String,
+    pub currency: String,
+    pub observed: String,
+    pub precision: u8,
+    pub basis: u32,
+}
+impl SyntheticPriceRowV1 {
+    /// The fields the row reports, in file order, each a known string.
+    pub fn reported_fields(&self) -> Vec<ReportedFieldV1> {
+        [
+            ("source", self.source.clone()),
+            ("identifier", self.identifier.clone()),
+            ("venue", self.venue.clone()),
+            ("price", self.price.clone()),
+            ("currency", self.currency.clone()),
+            ("observed", self.observed.clone()),
+            ("precision", self.precision.to_string()),
+            ("basis", self.basis.to_string()),
+        ]
+        .into_iter()
+        .map(|(name, value)| ReportedFieldV1 {
+            name: name.into(),
+            value: SourceValue::Known(value),
+        })
+        .collect()
+    }
 }
 
 /// One explicitly typed metadata content reference is mandatory for every receipt.
