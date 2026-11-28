@@ -1,8 +1,11 @@
 //! CUR-024 dated manual observations of assets and liabilities, using the
-//! synthetic house and family loan in `fixtures/positions/loans-manual`.
+//! synthetic house and family loan in `fixtures/positions/loans-manual`, and a
+//! synthetic loan whose lender reports posted, statement, payoff and
+//! accrued-interest balances.
 use currents_domain::{
     ReplayEngine, catalog::CatalogEngine, investments::InvestmentEngine, manual::ManualEngine,
-    policy::PolicyEngine, position::PositionEngine,
+    policy::PolicyEngine, position::PositionEngine, recognition::RecognitionEngine,
+    reconciliation::ReconciliationEngine,
 };
 use currents_types::*;
 use serde_json::{Value, json};
@@ -582,4 +585,279 @@ fn cur_024_manual_observation_changes_no_position() {
     observe(&mut state, &loan(901));
     assert_eq!(state.through.0, head.0 + 2);
     assert_eq!(read(&state), before);
+}
+
+// Loan M owes a lender that reports through connection S1. Each report is one
+// balance of M as of 2026-11-30, and M's journal opens at 9,450.00 owed at the
+// end of 2026-11-01.
+
+/// Lender connection S1.
+const S1: u32 = 801;
+/// Loan M, a USD liability owned 1/1 with the S1 alias "M-1".
+const M: u32 = 4400;
+/// S1's reports for M.
+const POSTED: u32 = 6000;
+const STATEMENT: u32 = 6010;
+const PAYOFF: u32 = 6020;
+const ACCRUED: u32 = 6030;
+const LOAN_DAY: &str = "2026-11-30";
+
+/// S1's posted, statement, payoff and accrued-interest balances for M.
+const LENDER_REPORTS: [(u32, &str, BalanceKindV1); 4] = [
+    (POSTED, "9300.00", BalanceKindV1::Posted),
+    (STATEMENT, "9550.00", BalanceKindV1::Statement),
+    (PAYOFF, "9412.50", BalanceKindV1::Payoff),
+    (ACCRUED, "112.50", BalanceKindV1::AccruedInterest),
+];
+
+fn lender() -> SourceIdentityV1 {
+    SourceIdentityV1 {
+        source: "synthetic".into(),
+        connection_id: id(S1),
+        device_id: None,
+    }
+}
+
+/// S1's report `n` of M's balance of `kind`: observation `n`, its version-2
+/// product `n + 1`, its balance facet `n + 2` and its receipt `n + 3`.
+fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeRecordV1> {
+    let facet = id(n + 2);
+    let as_of = date(LOAN_DAY);
+    let receipt = serde_json::from_value(json!({
+        "id": id(n + 3),
+        "source": lender(),
+        "adapter_version": "synthetic/1",
+        "parser_version": "1",
+        "requested_coverage": [],
+        "reported_coverage": [],
+        "received_time": "2026-12-01T00:00:00Z",
+        "result": "Complete",
+        "cursor": {"state": "Absent"},
+        "truncated": false,
+        "complete": true,
+        "contents": []
+    }))
+    .unwrap();
+    vec![
+        AuthoritativeRecordV1::ImportReceipt(receipt),
+        AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
+            id: id(n),
+            source: lender(),
+            original_ids: vec!["M-1".into()],
+            sanitized_representation: "synthetic".into(),
+            reported_fields: vec![],
+            temporal: as_of.clone(),
+            semantic_kind: ObservationKind::Balance,
+            prior_version: None,
+            tombstone_of: None,
+            content_digest: Digest([0; 32]),
+        }),
+        AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
+            id: id(n + 1),
+            schema_version: 2,
+            product: ParseProductV1 {
+                source_version_id: id(n),
+                parser_id: "synthetic".into(),
+                parser_version: "1".into(),
+                facets: vec![MovementFacetV1 {
+                    lineage_key: facet,
+                    kind: ObservationKind::Balance,
+                    amount: SourceValue::Known(usd(value)),
+                    relationships: vec![],
+                    temporal: as_of,
+                }],
+            },
+            balance_kinds: vec![BalanceFacetKindV1 { facet, kind }],
+        }),
+    ]
+}
+
+/// Commit `records` with no accounting effect. Each receipt records this
+/// commit, as replay does.
+fn publish(state: &mut DomainState, records: Vec<AuthoritativeRecordV1>) {
+    let plan = DecisionPlan {
+        records,
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "synthetic".into(),
+        }),
+    };
+    apply(state, &plan);
+    for record in &plan.records {
+        if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
+            state
+                .receipt_commits
+                .entry(receipt.id)
+                .or_insert(state.through);
+        }
+    }
+}
+
+/// Loan M, opened at 9,450.00 owed at the end of 2026-11-01, then S1's
+/// `reports`. The opening's balance evidence binds no alias, so it is never
+/// an assertion of M.
+fn loan_world(reports: &[(u32, &str, BalanceKindV1)]) -> DomainState {
+    let mut state = monetary_state();
+    let mut request = catalog();
+    request.revision_id = id(M + 2);
+    request.catalog.component_id = component(M);
+    request.catalog.account_id = account(M);
+    request.ownership.account_id = account(M);
+    request.catalog.account_class = AccountClass::Liability;
+    request.catalog.normal_sign = NormalSign::Credit;
+    request.catalog.display_name = "Synthetic loan M".into();
+    request.catalog.aliases = vec![SourceAliasV1 {
+        source: lender(),
+        original_id: "M-1".into(),
+    }];
+    let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+    apply(&mut state, &plan);
+    state.accounting.as_mut().unwrap().accounts.insert(
+        account(M),
+        NativeAccountMappingV1 {
+            account_id: account(M),
+            unit_id: UnitId(id(1).0),
+            account_class: AccountClass::Liability,
+            path: format!("fixture/{}", account(M).0),
+        },
+    );
+
+    let balance = evidence(&mut state, 5000, 9450, None);
+    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
+        state.records.get_mut(&id(5000))
+    else {
+        panic!("opening observation")
+    };
+    observation.semantic_kind = ObservationKind::Balance;
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
+        state.records.get_mut(&id(5001))
+    else {
+        panic!("opening product")
+    };
+    product.product.facets[0].kind = ObservationKind::Balance;
+    // The amount owed credits M, balanced against opening equity.
+    let mut opening = posted(balance.clone(), 5100, 50);
+    for item in &mut opening.legs {
+        item.leg.account_id = account(M);
+        item.leg.movement = amount(-9450);
+    }
+    let terms = opening.financial.as_mut().unwrap();
+    terms.postings[0].account_id = account(M);
+    terms.postings[0].amount = amount(-9450);
+    terms.postings[1].amount = amount(9450);
+    terms.opening = Some(OpeningBasisV1 {
+        segment_id: id(5200),
+        component_id: component(M),
+        amount: balance.amount,
+        cutoff: date("2026-11-01"),
+        evidence: balance,
+        included_activity: vec![],
+    });
+    let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
+    apply(&mut state, &plan);
+
+    for (n, value, kind) in reports {
+        publish(&mut state, lender_report(*n, value, *kind));
+    }
+    state
+}
+
+/// A read of `state` through 2026-11-30.
+fn loan_basis(state: &DomainState) -> ReadBasis {
+    let mut read = basis(state);
+    read.effective_scope =
+        serde_json::from_value(json!({"start": null, "end": LOAN_DAY, "basis": "Effective"}))
+            .unwrap();
+    read
+}
+
+fn loan_position(state: &DomainState) -> PositionResponseV1 {
+    let scope = AccountScope {
+        accounts: vec![],
+        components: vec![component(M)],
+    };
+    PositionEngine::query(state, &loan_basis(state), &scope).unwrap()
+}
+
+/// An assertion's observation, kind, amount and as-of value.
+type Listed = (RecordId, BalanceKindV1, Amount, TemporalValue);
+
+fn listed(response: &PositionResponseV1) -> Vec<Listed> {
+    response
+        .assertions
+        .iter()
+        .map(|a| (a.id, a.kind, a.amount, a.as_of.clone()))
+        .collect()
+}
+
+/// What S1's `reports` list, in observation order.
+fn reported(reports: &[(u32, &str, BalanceKindV1)]) -> Vec<Listed> {
+    reports
+        .iter()
+        .map(|(n, value, kind)| (id(*n), *kind, usd(value), date(LOAN_DAY)))
+        .collect()
+}
+
+#[test]
+fn cur_024_loan_balance_kinds_kept_apart() {
+    let state = loan_world(&LENDER_REPORTS);
+    let response = loan_position(&state);
+    // Every balance is listed with its kind; only the posted one is selected.
+    assert_eq!(listed(&response), reported(&LENDER_REPORTS));
+    assert_eq!(response.selected_basis, vec![id(POSTED)]);
+    assert_eq!(response.missing_inputs, vec!["incompatible_balance_kind"]);
+    // Only the posted balance is compared with the journal's 9,450.00 owed.
+    let [discrepancy] = response.discrepancies.as_slice() else {
+        panic!("one discrepancy")
+    };
+    assert_eq!(discrepancy.evidence_dependencies, vec![id(POSTED)]);
+    // M counts 9,300.00 owed, normalized.
+    assert_eq!(response.aggregate, AggregateV1::Exact(amount(-9300)));
+
+    // Without the posted balance nothing is selected from S1, and M's
+    // anchored balance of 9,450.00 owed decides its amount.
+    let state = loan_world(&LENDER_REPORTS[1..]);
+    let response = loan_position(&state);
+    assert_eq!(listed(&response), reported(&LENDER_REPORTS[1..]));
+    assert!(response.selected_basis.is_empty());
+    assert_eq!(response.missing_inputs, vec!["incompatible_balance_kind"]);
+    assert!(response.discrepancies.is_empty());
+    let [anchored] = response.anchored_balance.as_slice() else {
+        panic!("one anchored balance")
+    };
+    assert_eq!(anchored.amount, SourceValue::Known(amount(-9450)));
+    assert_eq!(response.aggregate, AggregateV1::Exact(amount(-9450)));
+}
+
+#[test]
+fn cur_024_loan_payoff_not_reconciled() {
+    let state = loan_world(&LENDER_REPORTS);
+    let claim = |n: u32| {
+        let request = ReconciliationRequestV1 {
+            kind: ReconciliationKindV1::Balance,
+            scope: AccountScope {
+                accounts: vec![account(M)],
+                components: vec![],
+            },
+            cutoffs: loan_basis(&state).effective_scope,
+            evidence: vec![id(n)],
+            exclusions: vec![],
+            basis: loan_basis(&state),
+        };
+        ReconciliationEngine::evaluate(&state, &request).unwrap()
+    };
+    // A claim on the payoff balance, or on the accrued interest, compares
+    // nothing.
+    for n in [PAYOFF, ACCRUED] {
+        let claim = claim(n);
+        assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
+        assert_eq!(claim.reasons, vec![ClaimReasonV1::IncompatibleBalanceKinds]);
+        assert!(claim.differences.is_empty());
+        assert!(claim.matched_allocations.is_empty());
+    }
+    // The posted balance compares: S1 reports 150.00 less owed than the
+    // journal.
+    let posted = claim(POSTED);
+    assert_eq!(posted.reasons, vec![ClaimReasonV1::UnexplainedResidual]);
+    assert_eq!(posted.differences, vec![amount(-150)]);
 }
