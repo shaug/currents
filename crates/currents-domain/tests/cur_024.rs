@@ -1664,4 +1664,14 @@ fn cur_024_3_boundary_transfer_classified() {
     let response = position_on(&state, &[C, B], after);
     assert_eq!(response.aggregate, exact("10000.00"));
     assert!(response.ownership_effects.is_empty());
+
+    // A perimeter that writes C's whole share as 2/2 still gives both the
+    // same share.
+    adopt_perimeter(
+        &mut state,
+        SourceValue::Known(vec![entry(C, 2, 2), entry(B, 1, 1)]),
+    );
+    let response = position_on(&state, &[C, B], after);
+    assert_eq!(response.aggregate, exact("10000.00"));
+    assert!(response.ownership_effects.is_empty());
 }

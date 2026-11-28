@@ -2166,9 +2166,10 @@ requested date in `manual_assertions`. A component with no source candidate
 selects its latest observations when their amounts agree, before the
 anchored balance, and labels them with the governing freshness threshold
 that names the component. A liability's observation subtracts from the
-aggregate as an amount owed and moves no income or expense account. A known
-share always equals the governing share, so the aggregate counts a selected
-observation at that share. A selected observation whose share is not `Known`
+aggregate as an amount owed and moves no income or expense account. The
+aggregate counts a selected observation with a known share at the share that
+governs the requested date; admission checked that share only against the
+as-of date. A selected observation whose share is not `Known`
 leaves its component out of the aggregate with `unknown_ownership`, even
 under a known perimeter entry or catalog share (ruling G4 on #33). Any
 command route belongs to a later CUR-024 leaf.

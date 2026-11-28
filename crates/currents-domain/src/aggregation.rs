@@ -614,7 +614,11 @@ fn ownership_effects(
                 let Some(to) = counted.get(&received.account_id) else {
                     continue;
                 };
-                if from.by == to.by || from.share == to.share {
+                // Each side of a share comes from a `u64`, so the cross
+                // products fit in an `i128`. Equal shares may be written
+                // differently, such as 1/2 and 2/4.
+                let ((a, b), (c, d)) = (from.share, to.share);
+                if from.by == to.by || a * d == c * b {
                     continue;
                 }
                 let amount = match (sending.len(), receiving.len()) {
