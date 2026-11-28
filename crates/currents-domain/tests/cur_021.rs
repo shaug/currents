@@ -1,7 +1,6 @@
 //! CUR-021 security and position declarations, trades and holdings
 //! snapshots, using synthetic identities and exact public interfaces.
 use currents_accounting::AccountingAdapter;
-use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{
     ReplayEngine,
     associations::IdentityEngine,
@@ -852,64 +851,23 @@ fn snapshot_batch(name: &str, n: u32) -> CaptureBatchV1 {
 
 /// `snapshot_batch(name, n)` captured under receipt `receipt` instead.
 fn receipted_batch(name: &str, n: u32, receipt: u32) -> CaptureBatchV1 {
-    let path = format!(
-        "{}/../../fixtures/investments/quantity/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let bytes = std::fs::read(path).unwrap();
-    let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    let prices = source["prices"].as_array().map_or(0, Vec::len);
-    let rows = u32::try_from(source["positions"].as_array().unwrap().len() + prices).unwrap();
-    let context = ImportContextV1 {
-        receipt_id: id(receipt),
-        source: SourceIdentityV1 {
-            source: "synthetic".into(),
-            connection_id: id(102),
-            device_id: None,
-        },
-        captured_at: serde_json::from_str("\"2026-12-01T12:00:00Z\"").unwrap(),
-        received_at: serde_json::from_str("\"2026-12-01T13:00:00Z\"").unwrap(),
-        coverage: vec![],
-        row_ids: (0..rows)
-            .map(|i| ImportRowIdsV1 {
-                observation: id(n + 1 + 3 * i),
-                product: id(n + 2 + 3 * i),
-                facet: id(n + 3 + 3 * i),
-            })
-            .collect(),
-    };
-    let security = |n: u32, identifier: &str, unit: UnitDefinition| HoldingsSecurityV1 {
-        identifier: source_id(BROKER, identifier),
-        security: id(n),
-        unit,
-    };
-    let profile = HoldingsProfileV1 {
-        schema_version: 1,
-        parser_version: "1".into(),
-        currency: usd(),
-        securities: vec![
-            security(SECA, "SYN-0001", seca().unit),
-            security(SECB, "SYN-0002", secb().unit),
-            security(SECC, "SYN-0004", secc().unit),
-        ],
-        snapshot: id(n + 90),
-    };
-    let input = BoundedEvidence::new("holdings.json", bytes, context).unwrap();
-    FileParser::parse_holdings(input, profile).unwrap()
+    let securities = [
+        (SECA, "SYN-0001", seca().unit),
+        (SECB, "SYN-0002", secb().unit),
+        (SECC, "SYN-0004", secc().unit),
+    ];
+    holdings_batch(
+        &format!("investments/quantity/{name}"),
+        n,
+        receipt,
+        &securities,
+    )
 }
 
 /// The plan that publishes `name` after `state` as receipt `n`.
 fn snapshot_plan(state: &DomainState, name: &str, n: u32) -> DecisionPlan {
     let batch = ValidatedEvidenceBatchV1::new(snapshot_batch(name, n)).unwrap();
     EvidenceEngine::publish_holdings(state, batch).unwrap()
-}
-
-/// The snapshot record `plan` publishes.
-fn snapshot_of(plan: &DecisionPlan) -> &HoldingsSnapshotV1 {
-    let Some(AuthoritativeRecordV1::HoldingsSnapshot(snapshot)) = plan.records.last() else {
-        panic!("a snapshot record")
-    };
-    snapshot
 }
 
 /// `name` published after `state` and admitted by replay, with no
@@ -1281,79 +1239,6 @@ fn reinvestment(state: &DomainState, rows: &ActionRows) -> ReinvestmentRequestV1
         dividend,
         purchase,
     }
-}
-
-/// An owner's interpretation of the corporate action `evidence` reports.
-fn owner(evidence: Vec<RecordId>) -> InterpretationV1 {
-    InterpretationV1 {
-        evidence,
-        reason: "Owner confirmed the corporate action terms".into(),
-        ..interpretation()
-    }
-}
-
-/// Terms `n` that post `change` to `account` against `counter` on
-/// 2026-11-20: recognition `n`, lineage `n + 1` and postings `n + 2` and
-/// `n + 3`.
-fn action_terms(n: u32, (account, counter): (u32, u32), change: Amount) -> RecognitionTermsV1 {
-    let on = date("2026-11-20");
-    let posting = |k: u32, account: u32, amount: Amount| PostingV1 {
-        id: id(n + k),
-        account_id: account_id(account),
-        amount,
-        effective: on.clone(),
-        posting: on.clone(),
-    };
-    RecognitionTermsV1 {
-        recognition_id: RecognitionId(id(n).0),
-        lineage: id(n + 1),
-        postings: vec![
-            posting(2, account, change),
-            posting(3, counter, change.checked_neg().unwrap()),
-        ],
-        bookkeeping_date: on.clone(),
-        date_policy: PolicyReferenceV1 {
-            id: id(103),
-            version: 1,
-        },
-        unresolved_account: None,
-        opening: None,
-    }
-}
-
-/// Corporate action `n` on `security` effective 2026-11-20, with no
-/// adjustment or cash in lieu.
-fn action(n: u32, security: u32, terms: CorporateActionTermsV1) -> CorporateActionRequestV1 {
-    CorporateActionRequestV1 {
-        schema_version: 1,
-        id: id(n),
-        security: id(security),
-        effective: date("2026-11-20"),
-        terms,
-        adjustments: vec![],
-        cash_in_lieu: vec![],
-        interpretation: owner(vec![]),
-    }
-}
-
-/// A split of `numerator` for `denominator` from basis 1 to basis 2.
-fn split(numerator: i64, denominator: i64) -> CorporateActionTermsV1 {
-    CorporateActionTermsV1::Split(SplitV1 {
-        numerator,
-        denominator,
-        prior_basis: 1,
-        resulting_basis: 2,
-    })
-}
-
-/// The 2-for-1 split of SECA as action 8500, raising P by `change`.
-fn seca_split(change: Amount) -> CorporateActionRequestV1 {
-    let mut request = action(8500, SECA, split(2, 1));
-    request.adjustments.push(SplitAdjustmentRequestV1 {
-        position: id(P),
-        terms: action_terms(8501, (Q, QUANTITY_CONTROL), change),
-    });
-    request
 }
 
 /// The 3-for-2 split of SECW as action 8600: PW rises by 2 and its 0.5

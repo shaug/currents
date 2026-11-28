@@ -342,21 +342,22 @@ pub fn traded(state: &DomainState, request: &TradeRequestV1) -> DomainState {
 }
 
 /// The `SyntheticHoldings` file at `path` under the repository's
-/// `fixtures`, captured as receipt `n` with its rows from `n + 1` and
-/// snapshot `n + 90`, then published after `state` and admitted. The host
-/// names SECA by its source identifier.
-pub fn publish_snapshot(
-    state: &DomainState,
+/// `fixtures`, captured as receipt `receipt` with its rows from `n + 1` and
+/// snapshot `n + 90`. The host names each `(security, identifier, unit)` of
+/// `securities` by its source identifier.
+pub fn holdings_batch(
     path: &str,
     n: u32,
-) -> (HoldingsSnapshotV1, DomainState) {
+    receipt: u32,
+    securities: &[(u32, &str, UnitDefinition)],
+) -> CaptureBatchV1 {
     let path = format!("{}/../../fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(path).unwrap();
     let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let prices = source["prices"].as_array().map_or(0, Vec::len);
     let rows = u32::try_from(source["positions"].as_array().unwrap().len() + prices).unwrap();
     let context = ImportContextV1 {
-        receipt_id: id(n),
+        receipt_id: id(receipt),
         source: SourceIdentityV1 {
             source: "synthetic".into(),
             connection_id: id(102),
@@ -377,24 +378,41 @@ pub fn publish_snapshot(
         schema_version: 1,
         parser_version: "1".into(),
         currency: usd(),
-        securities: vec![HoldingsSecurityV1 {
-            identifier: source_id(BROKER, "SYN-0001"),
-            security: id(SECA),
-            unit: seca().unit,
-        }],
+        securities: securities
+            .iter()
+            .map(|(security, identifier, unit)| HoldingsSecurityV1 {
+                identifier: source_id(BROKER, identifier),
+                security: id(*security),
+                unit: unit.clone(),
+            })
+            .collect(),
         snapshot: id(n + 90),
     };
     let input = BoundedEvidence::new("holdings.json", bytes, context).unwrap();
-    let batch = FileParser::parse_holdings(input, profile).unwrap();
-    let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
-    let plan = EvidenceEngine::publish_holdings(state, batch).unwrap();
+    FileParser::parse_holdings(input, profile).unwrap()
+}
+
+/// The snapshot record `plan` publishes.
+pub fn snapshot_of(plan: &DecisionPlan) -> &HoldingsSnapshotV1 {
     let Some(AuthoritativeRecordV1::HoldingsSnapshot(snapshot)) = plan.records.last() else {
         panic!("a snapshot record")
     };
-    (
-        snapshot.clone(),
-        admit(state, &planned(state, &plan)).unwrap(),
-    )
+    snapshot
+}
+
+/// The `SyntheticHoldings` file at `path` under the repository's
+/// `fixtures`, captured as receipt `n` naming SECA, then published after
+/// `state` and admitted.
+pub fn publish_snapshot(
+    state: &DomainState,
+    path: &str,
+    n: u32,
+) -> (HoldingsSnapshotV1, DomainState) {
+    let batch = holdings_batch(path, n, n, &[(SECA, "SYN-0001", seca().unit)]);
+    let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
+    let plan = EvidenceEngine::publish_holdings(state, batch).unwrap();
+    let next = admit(state, &planned(state, &plan)).unwrap();
+    (snapshot_of(&plan).clone(), next)
 }
 
 /// The binding of the one holding that `snapshot` lists.
@@ -725,4 +743,105 @@ pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
 /// `value` whole units of `unit`, normalized as `balances` reports it.
 pub fn balance(value: i128, unit: u32) -> Amount {
     units(value, unit).normalized().unwrap()
+}
+
+/// The effective day of the CUR-021 corporate action tests.
+const ACTION_DAY: &str = "2026-11-20";
+
+/// An owner's interpretation of the corporate action `evidence` reports.
+pub fn owner(evidence: Vec<RecordId>) -> InterpretationV1 {
+    InterpretationV1 {
+        evidence,
+        reason: "Owner confirmed the corporate action terms".into(),
+        ..interpretation()
+    }
+}
+
+/// `action_terms_on` on 2026-11-20.
+pub fn action_terms(n: u32, accounts: (u32, u32), change: Amount) -> RecognitionTermsV1 {
+    action_terms_on(n, accounts, change, ACTION_DAY)
+}
+
+/// Terms `n` that post `change` to `account` against `counter` on `day`:
+/// recognition `n`, lineage `n + 1` and postings `n + 2` and `n + 3`.
+pub fn action_terms_on(
+    n: u32,
+    (account, counter): (u32, u32),
+    change: Amount,
+    day: &str,
+) -> RecognitionTermsV1 {
+    let on = date(day);
+    let posting = |k: u32, account: u32, amount: Amount| PostingV1 {
+        id: id(n + k),
+        account_id: account_id(account),
+        amount,
+        effective: on.clone(),
+        posting: on.clone(),
+    };
+    RecognitionTermsV1 {
+        recognition_id: RecognitionId(id(n).0),
+        lineage: id(n + 1),
+        postings: vec![
+            posting(2, account, change),
+            posting(3, counter, change.checked_neg().unwrap()),
+        ],
+        bookkeeping_date: on.clone(),
+        date_policy: PolicyReferenceV1 {
+            id: id(103),
+            version: 1,
+        },
+        unresolved_account: None,
+        opening: None,
+    }
+}
+
+/// `action_on` effective 2026-11-20.
+pub fn action(n: u32, security: u32, terms: CorporateActionTermsV1) -> CorporateActionRequestV1 {
+    action_on(n, security, terms, ACTION_DAY)
+}
+
+/// Corporate action `n` on `security` effective `day`, with no adjustment
+/// or cash in lieu.
+pub fn action_on(
+    n: u32,
+    security: u32,
+    terms: CorporateActionTermsV1,
+    day: &str,
+) -> CorporateActionRequestV1 {
+    CorporateActionRequestV1 {
+        schema_version: 1,
+        id: id(n),
+        security: id(security),
+        effective: date(day),
+        terms,
+        adjustments: vec![],
+        cash_in_lieu: vec![],
+        interpretation: owner(vec![]),
+    }
+}
+
+/// A split of `numerator` for `denominator` from basis 1 to basis 2.
+pub fn split(numerator: i64, denominator: i64) -> CorporateActionTermsV1 {
+    CorporateActionTermsV1::Split(SplitV1 {
+        numerator,
+        denominator,
+        prior_basis: 1,
+        resulting_basis: 2,
+    })
+}
+
+/// `seca_split_on` effective 2026-11-20.
+pub fn seca_split(change: Amount) -> CorporateActionRequestV1 {
+    seca_split_on(change, ACTION_DAY)
+}
+
+/// The 2-for-1 split of SECA effective `day` as action 8500, raising P by
+/// `change` in adjustment recognition 8501.
+pub fn seca_split_on(change: Amount, day: &str) -> CorporateActionRequestV1 {
+    let mut request = action_on(8500, SECA, split(2, 1), day);
+    request.adjustments.push(SplitAdjustmentRequestV1 {
+        position: id(P),
+        terms: action_terms_on(8501, (Q, QUANTITY_CONTROL), change, day),
+    });
+    request
 }

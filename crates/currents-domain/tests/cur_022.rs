@@ -451,7 +451,7 @@ fn cur_022_3_fee_and_unknown_cost_read() {
     // A split on or before the sale leaves its basis unknown.
     let state = trades(&base, &rows, &[(8200, Buy, "plain-buy")]);
     let plan =
-        InvestmentEngine::act(&state, &seca_split("2026-05-10", balance(1, SECA_UNIT))).unwrap();
+        InvestmentEngine::act(&state, &seca_split_on(balance(1, SECA_UNIT), "2026-05-10")).unwrap();
     let state = admit(&state, &planned(&state, &plan)).unwrap();
     let state = trades(&state, &rows, &[(8240, Sell, "fee-sale")]);
     assert_eq!(
@@ -479,56 +479,6 @@ fn cur_022_3_fee_and_unknown_cost_read() {
             reason: UnknownBasisV1::Transfer
         }
     );
-}
-
-/// The 2-for-1 split of SECA effective `day` as action 8500, raising P by
-/// `change` in adjustment recognition 8501.
-fn seca_split(day: &str, change: Amount) -> CorporateActionRequestV1 {
-    let on = date(day);
-    let posting = |n: u32, account: u32, amount: Amount| PostingV1 {
-        id: id(n),
-        account_id: account_id(account),
-        amount,
-        effective: on.clone(),
-        posting: on.clone(),
-    };
-    let terms = RecognitionTermsV1 {
-        recognition_id: RecognitionId(id(8501).0),
-        lineage: id(8502),
-        postings: vec![
-            posting(8503, Q, change),
-            posting(8504, QUANTITY_CONTROL, change.checked_neg().unwrap()),
-        ],
-        bookkeeping_date: on.clone(),
-        date_policy: PolicyReferenceV1 {
-            id: id(103),
-            version: 1,
-        },
-        unresolved_account: None,
-        opening: None,
-    };
-    CorporateActionRequestV1 {
-        schema_version: 1,
-        id: id(8500),
-        security: id(SECA),
-        effective: on.clone(),
-        terms: CorporateActionTermsV1::Split(SplitV1 {
-            numerator: 2,
-            denominator: 1,
-            prior_basis: 1,
-            resulting_basis: 2,
-        }),
-        adjustments: vec![SplitAdjustmentRequestV1 {
-            position: id(P),
-            terms,
-        }],
-        cash_in_lieu: vec![],
-        interpretation: InterpretationV1 {
-            evidence: vec![],
-            reason: "Owner confirmed the split terms".into(),
-            ..interpretation()
-        },
-    }
 }
 
 #[test]
