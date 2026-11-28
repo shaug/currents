@@ -93,7 +93,7 @@ CUR012 adds the compatible authoritative `AddressedParseProductV1 { id:RecordId,
 
 ### CUR-017 balance kind
 
-Schema version 2 adds `balance_kinds:Vec<BalanceFacetKindV1 { facet:RecordId, kind:BalanceKindV1 }>`, where `BalanceKindV1` is `Posted`, `Available`, `Statement` or `Unknown`. A version-2 product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. A version-1 product has no `balance_kinds` field, keeps its canonical bytes and admission rules, and reports every balance as `Unknown`; its wire form with the field is refused. Every other version is refused with `UnsupportedVersion`. Domain replay and storage admit both versions through `AddressedParseProductV1::validate`. The synthetic import profiles still emit version-1 movement products, and evidence batch admission still requires version 1. Every addressed product of one observation must report the same kind for a facet; a version-1 or unaddressed product reports `Unknown`. Reconciliation refuses an observation whose products disagree.
+Schema version 2 adds `balance_kinds:Vec<BalanceFacetKindV1 { facet:RecordId, kind:BalanceKindV1 }>`, where `BalanceKindV1` is `Posted`, `Available`, `Statement`, `Payoff`, `AccruedInterest` or `Unknown`. `Payoff` is a lender's payoff quote and `AccruedInterest` is a lender's accrued-interest figure (CUR-024); neither is a posted balance. A version-2 product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. A version-1 product has no `balance_kinds` field, keeps its canonical bytes and admission rules, and reports every balance as `Unknown`; its wire form with the field is refused. Every other version is refused with `UnsupportedVersion`. Domain replay and storage admit both versions through `AddressedParseProductV1::validate`. The synthetic import profiles still emit version-1 movement products, and evidence batch admission still requires version 1. Every addressed product of one observation must report the same kind for a facet; a version-1 or unaddressed product reports `Unknown`. Reconciliation refuses an observation whose products disagree.
 
 CUR-021 adds the `SyntheticHoldings` profile,
 `FileParser::parse_holdings(input,HoldingsProfileV1)`, and
@@ -697,9 +697,9 @@ journal balance exactly; there is no quantization. Its reasons are:
 - `IncompatibleBoundary`: the source balance's as-of date is not the
   boundary. `MissingDateMapping`: the balance or a live leg on the account has
   no civil date.
-- `IncompatibleBalanceKinds`: the source balance is `Available` or
-  `Statement`. `UnknownBalanceKind`: it is `Unknown`, as every balance of a
-  version-1 product is.
+- `IncompatibleBalanceKinds`: the source balance is `Available`,
+  `Statement`, `Payoff` or `AccruedInterest`. `UnknownBalanceKind`: it is
+  `Unknown`, as every balance of a version-1 product is.
 - `IncompatibleUnits`: the source balance is not in the account's unit.
 - `UnexplainedResidual`: the balances compare and differ. `differences` holds
   the source balance minus the journal balance, in the source's convention:
@@ -939,6 +939,7 @@ production planner.
 
 ```text
 PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>
+PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source, coverage }
 ```
 
 The query reports, for each component in scope, the source balances that
@@ -959,10 +960,11 @@ tombstone), its source identity equals the source of one of the component's
 aliases, and its original IDs contain that alias's original ID. A component's
 aliases are those its root and catalog revisions declare. `assertions` lists
 each such balance whose boundary does not start after the requested date
-ends, with the observation version's ID; a version with several balance
-facets lists each. Only a `Posted` balance in the component's unit with a
-known as-of time, bound to that component alone, is a candidate. Every other
-listed balance stays evidence and adds its code to `missing_inputs`.
+ends, with the observation version's ID and the balance's kind; a version
+with several balance facets lists each. Only a `Posted` balance in the
+component's unit with a known as-of time, bound to that component alone, is a
+candidate. Every other listed balance stays evidence and adds its code to
+`missing_inputs`.
 
 A date-only as-of is an interval and an instant is a point. All date-only
 values, the requested date included, read in one unknown timezone between
@@ -995,7 +997,8 @@ forward by later movements.
 `missing_inputs` lists each code that applies once, sorted:
 
 - `ambiguous_alias`: a balance's aliases bind two or more components.
-- `incompatible_balance_kind`: a balance is `Available` or `Statement`.
+- `incompatible_balance_kind`: a balance is `Available`, `Statement`,
+  `Payoff` or `AccruedInterest`.
 - `unknown_balance_kind`: a balance is `Unknown`, as every balance of a
   version-1 product is.
 - `incompatible_unit`: a balance is not in the component's unit.
@@ -1294,7 +1297,7 @@ production query dispatch.
 
 Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`.
 
-`OrganizationRequestV1 { economic_ids, field, value, allocation, provenance, override_action }` is the protocol `SetOrganization` payload; its bytes are unchanged and no route maps it yet. `RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { grant_id,rule_id,version,accounts,conditions,operation_kinds,revoked }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
+`OrganizationRequestV1 { economic_ids, field, value, allocation, provenance, override_action }` is the protocol `SetOrganization` payload; its bytes are unchanged and no route maps it yet. `RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,version,supersedes,grant_id,rule_id,rule_version,accounts,conditions,operation_kinds,revoked }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
 
 ### CUR-019 owner organization records
 
@@ -1308,7 +1311,7 @@ CategorySplitV1 { portions:Vec<CategoryPortionV1>, ratios:Vec<CategoryRatioV1>, 
 CategoryPortionV1 { category:RecordId, amount:Amount }
 CategoryRatioV1 { category:RecordId, weight:u32 }
 SplitRuleV1 = ExactAmounts | LargestRemainder
-OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueRequestV1> }
+OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueRequestV1>, authority:AuthorityKind, grant:Option<GrantId> }
 LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<LegValueV1>, action:OverrideActionV1, adopts:Option<RecordId> }
 LegValueV1 = Definition(RecordId) | Tags(Vec<RecordId>) | Amounts(Vec<CategoryPortionV1>) | Ratios(Vec<CategoryRatioV1>)
 OrganizationPreviewV1 { plan:DecisionPlan, skipped:Vec<LegId>, party_changes:Vec<LegId> }
@@ -1325,6 +1328,10 @@ RuleDefinitionV1 { id, version, supersedes:Option<RecordId>, scope:RuleScopeV1, 
 RulePreviewV1 { plan:DecisionPlan, changed:Vec<LegId>, skipped:Vec<HeldLegV1>, conflicts:Vec<HeldLegV1> }
 HeldLegV1 { leg:LegId, held:ResolvedFieldV1 }
 RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>
+RuleGrantV1 { id, version, supersedes:Option<RecordId>, grant_id:GrantId, rule_id:RecordId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1>, revoked:bool }
+RuleEvaluator::grant(state,&RuleGrantV1)->Result<DecisionPlan,EngineError>
+RuleAdoptionV1 { plan:DecisionPlan, adopted:Vec<LegId>, skipped:Vec<HeldLegV1>, proposals:Vec<HeldLegV1> }
+RuleEvaluator::adopt(state,rule:RecordId)->Result<RuleAdoptionV1,EngineError>
 ```
 
 Parties, aliases, categories, tags and notes are `OrganizationRecordV1`
@@ -1339,12 +1346,15 @@ first, then one assignment per changed leg. Its plan has no invalidations and
 version of its latest one, including a version that cleared the value, or a
 first version; its ID derives from the field, the leg and the version it
 supersedes. `Preserve` sets a value only on legs without one and lists the
-others in `skipped`. `Replace` supersedes the current value. `Clear` releases
+others in `skipped`: a leg holds a value when the owner set one, or when a
+rule tier resolves to one, adopted or matched. `Replace` supersedes the current value. `Clear` releases
 it with a version whose `value` is null; a leg with no value has nothing to
 clear and is refused.
 
-`set` refuses, with no plan, an empty change, a value request with no legs or
-a leg twice, and a request whose `value` is null for any action but `Clear`.
+`set` refuses, with no plan, an empty change, a change whose `authority` is
+not `Owner` or that names a `grant`, a value request with no legs or a leg
+twice, and a request whose `value` is null for any action but `Clear`. Only
+the internal rule evaluator exercises standing-rule authority.
 It and replay both refuse:
 
 - a record whose ID is nil, already recorded, or used twice in the commit;
@@ -1361,7 +1371,8 @@ It and replay both refuse:
 - an assignment on no legs, a leg twice or a missing leg; a `Clear` that names
   a value or supersedes a version without one; another action whose value
   does not fit its field, as the next paragraph says; a `Preserve` that
-  supersedes a value; a revision whose legs differ from its predecessor's;
+  supersedes a value, or an owner `Preserve` on a leg where a rule tier held
+  a value at the prior commit; a revision whose legs differ from its predecessor's;
   and an assignment, set directly or by adopting a proposal, on a leg that
   a reversed recognition names and no unreversed recognition holds;
 - two latest owner assignments for one leg and field.
@@ -1388,8 +1399,8 @@ or of kind `ReportingAllocation`, and an assignment of another schema
 version. Storage checks that an assignment's legs are `FinancialLeg` records,
 every definition its value names an `Organization` record, its predecessor an
 `OrganizationAssignment`, its proposal source an `OrganizationProposal` and
-its rule source a `RuleDefinition`. It also refuses a second successor of one
-assignment version, and a rule source that names a grant.
+its rule source a `RuleDefinition` and any grant it names a `RuleGrant`.
+It also refuses a second successor of one assignment version.
 
 `owner_assignment` gives the latest owner assignment that holds the leg for
 the field, including one that adopts a proposal or clears the value; the
@@ -1476,6 +1487,44 @@ records. It refuses a commit whose rule version and rule assignments differ
 from that plan, more than one rule version, a rule assignment without its
 version, and a rule record whose ID an earlier commit recorded.
 
+A standing grant is a `RuleGrantV1` record, and `AuthoritativeRecordV1` adds
+`RuleGrant(RuleGrantV1)`. It names one exact rule version by the rule's ID
+and `rule_version`, the accounts and fields (`operation_kinds`) it covers,
+and conditions: reported fields that one observation the leg binds must
+report exactly. Its `grant_id` is its first version's record ID. A first
+version is version 1 and not revoked; it names a recorded version, at least
+one account and field, each once, and each condition field once with a
+`Known` value. A revision is the next version of an unrevoked version that no
+other record supersedes; it sets `revoked` and changes nothing else, so a
+revoked grant stays revoked and a rule change needs a new grant.
+`RuleEvaluator::grant` plans one version with `AccountingIntent::NoEffect`,
+and replay applies the same rules. A grant is active while its latest
+version is not revoked.
+
+`RuleEvaluator::adopt` is the internal evaluator's path. It takes a rule's
+ID, evaluates the rule's latest version, and visits each leg that version
+matches where the rule has adopted no value, never a leg a correction
+retired. A leg is `skipped` when the owner, the account tier over a dataset
+rule or a higher-priority rule holds the field. It is adopted when the
+version would set the field and an active grant for that exact version covers
+it: the leg is on one of the grant's accounts, the field is one of its
+`operation_kinds` and one observation the leg binds reports every condition.
+Every other visited leg, uncovered or in an equal-priority conflict, is a
+proposal for the owner. Each list is in leg ID order, and held legs and
+proposals list the field's resolved value. The plan holds one assignment per
+adopted leg, shaped like a bulk application's but with source
+`Rule { rule, version, grant }` naming the covering grant with the lowest
+record ID, which marks standing-rule authority. It holds no records when
+nothing is adopted, has no invalidations and is `AccountingIntent::NoEffect`.
+A grant never replaces an owner value or a value the rule adopted earlier.
+Replay treats rule assignments without a rule version as an adoption: the
+commit must be exactly the plan `adopt` gives for their rule against the
+prior commit. So it refuses an assignment that names no grant, a revoked
+grant, a grant for another version, a grant recorded in the same commit, or a
+grant that does not cover the leg's account, field or conditions. The legacy
+`Rule(RuleV1)` record keeps its golden vector, and replay refuses it with a
+version error.
+
 A leg correction asks about each current owner assignment that holds a value
 on a leg it retires, and the owner moves the value to the replacement legs
 through `CorrectionRequestV1.remapping` (C08). A transfer or payroll family
@@ -1484,11 +1533,11 @@ remap asks the same question, and the owner answers through
 same question and has no remap. A duplicate merge refuses while such a value
 or a current note targets a redundant leg (C07). Only current versions ask:
 an edited note asks once, about its latest version. A rule assignment on a
-retired leg asks nothing and stays on that leg. Rule grants, rule
-predicates beyond account and exact reported values, splits by rule, history
-reports and the command route belong to later work.
-`OrganizationRecordV1.allocations` and standalone `Allocation` records stay
-refused.
+retired leg asks nothing and stays on that leg. The service's grant check
+and capability scopes (C03), rule predicates beyond account and exact
+reported values, splits by rule, history reports and the command route
+belong to later work. `OrganizationRecordV1.allocations` and standalone
+`Allocation` records stay refused.
 
 ### CUR-019 organization proposals
 

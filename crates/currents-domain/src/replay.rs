@@ -155,7 +155,10 @@ impl ReplayEngine {
                 AuthoritativeRecordV1::OrganizationProposal(v) => Some(v.id),
                 // `rules::validate` checks these below.
                 AuthoritativeRecordV1::RuleDefinition(v) => Some(v.id),
-                AuthoritativeRecordV1::Rule(v) => Some(v.id),
+                AuthoritativeRecordV1::RuleGrant(v) => Some(v.id),
+                // `RuleGrant` replaces the legacy grant record, which keeps
+                // only its golden vector.
+                AuthoritativeRecordV1::Rule(_) => return Err(EngineError::version()),
                 AuthoritativeRecordV1::Review(v) => Some(v.id),
                 AuthoritativeRecordV1::Commitment(v) => Some(RecordId(v.id.0)),
                 AuthoritativeRecordV1::Scenario(v) => Some(v.id),

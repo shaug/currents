@@ -104,6 +104,18 @@ fn strict_bounds() {
     let e: currents_protocol::ExplanationV1 =
         decode(&serde_json::to_vec(&outputs["explanation"]).unwrap()).unwrap();
     assert!(e.nodes.is_empty());
+    // Every listed position assertion states its balance kind.
+    let assertion = &outputs["position_assertion"];
+    let a: currents_types::PositionAssertionV1 =
+        decode(&serde_json::to_vec(assertion).unwrap()).unwrap();
+    assert_eq!(a.kind, currents_types::BalanceKindV1::Payoff);
+    assert_eq!(serde_json::to_value(a).unwrap(), *assertion);
+    let mut unkinded = assertion.clone();
+    unkinded.as_object_mut().unwrap().remove("kind");
+    assert!(
+        decode::<currents_types::PositionAssertionV1>(&serde_json::to_vec(&unkinded).unwrap())
+            .is_err()
+    );
 
     let unit = json!({"id":"00000000-0000-0000-0000-000000000001","exponent":18,"native_code":"USD","kind":"Currency"});
     assert!(decode::<currents_types::UnitDefinition>(&serde_json::to_vec(&unit).unwrap()).is_ok());
@@ -183,7 +195,7 @@ fn strict_bounds() {
         "decode has no mutation authority"
     );
     let records: Vec<AuthoritativeRecordV1> = decode(fixture("records.json").as_bytes()).unwrap();
-    assert_eq!(records.len(), 28);
+    assert_eq!(records.len(), 29);
     let operations: Vec<CommandBodyV1> = decode(fixture("operations.json").as_bytes()).unwrap();
     assert_eq!(operations.len(), 22);
     for record in records {
