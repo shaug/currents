@@ -66,7 +66,7 @@ macro_rules! tagged { ($name:ident { $($variant:ident($ty:ty)),* $(,)? }) => {
  #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
  #[serde(tag="kind",content="value",deny_unknown_fields)]
  pub enum $name {$($variant($ty)),*}
- // One `json!` per variant: a single `json!` array of every variant passes
- // the macro recursion limit once the enum has about fifty variants.
- impl $crate::schema::Schema for $name {fn schema()->serde_json::Value{let variants: Vec<serde_json::Value> = vec![$( serde_json::json!({"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":stringify!($variant)},"value":<$ty as $crate::schema::Schema>::schema()}}) ),*]; serde_json::json!({"oneOf":variants})}}
+ // Each variant's schema is its own `json!` call. One call over every
+ // variant nests a macro level per variant and passes the recursion limit.
+ impl $crate::schema::Schema for $name {fn schema()->serde_json::Value{serde_json::json!({"oneOf":serde_json::Value::Array(vec![$( serde_json::json!({"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":stringify!($variant)},"value":<$ty as $crate::schema::Schema>::schema()}})),*])})}}
 }; }

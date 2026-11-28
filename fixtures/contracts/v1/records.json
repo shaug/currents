@@ -584,5 +584,32 @@
       ],
       "schema_version": 1
     }
+  },
+  {
+    "kind": "RuleGrant",
+    "value": {
+      "accounts": [
+        "00000000-0000-0000-0000-000000000001"
+      ],
+      "conditions": [
+        {
+          "name": "description",
+          "value": {
+            "state": "Known",
+            "value": "SYNTHETIC MERCHANT"
+          }
+        }
+      ],
+      "grant_id": "00000000-0000-0000-0000-000000000003",
+      "id": "00000000-0000-0000-0000-000000000003",
+      "operation_kinds": [
+        "Category"
+      ],
+      "revoked": false,
+      "rule_id": "00000000-0000-0000-0000-000000000001",
+      "rule_version": 1,
+      "supersedes": null,
+      "version": 1
+    }
   }
 ]
