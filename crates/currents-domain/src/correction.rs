@@ -155,8 +155,9 @@ impl CorrectionEngine {
     /// of the position whose sale is dated on or after the earlier of the
     /// two trades' first dates, and lists each as retired; that sale may be
     /// adopted again (ruling G4 on #31). The planner refuses organization
-    /// records or owner values on a retired leg, a reinvested dividend's buy
-    /// and any recognition no trade owns. Dispatch remains disabled.
+    /// records or owner values on a retired leg, a reinvested dividend's
+    /// buy, a trade whose quantity is dated before the security's latest
+    /// split and any recognition no trade owns. Dispatch remains disabled.
     pub fn replace_trade(
         state: &DomainState,
         revision_id: RecordId,
@@ -174,6 +175,25 @@ impl CorrectionEngine {
         refuse_dependents(state, &chains, original.id, retired.id, &original.leg_ids)?;
         if trade.position != retired.position || trade.side != retired.side {
             return Err(invalid());
+        }
+        // A split already posted the quantity held before it, so a quantity
+        // dated before the latest split stays (#220 corrects splits).
+        if let SourceValue::Known(facet) = &retired.quantity {
+            let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
+                state.records.get(&RecordId(facet.leg_id.0))
+            else {
+                return Err(invalid());
+            };
+            let Some(AuthoritativeRecordV1::Position(position)) =
+                state.records.get(&retired.position)
+            else {
+                return Err(invalid());
+            };
+            if crate::investments::actions::after_splits(state, position.security, &leg.effective)
+                .is_err()
+            {
+                return Err(EngineError::version());
+            }
         }
         // The retired trade's recognition stops binding its facts, so the
         // new trade may bind them again. An earlier trade correction already

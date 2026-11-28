@@ -2108,8 +2108,9 @@ retired trade bound, each at its bound amount or as a later source revision of
 its facet, and the recognition it derives is the request's one replacement.
 The request has no organization remap. The planner refuses a recognition that
 no trade owns, such as a split adjustment or cash in lieu, either half of a
-reinvested dividend (ruling G7 on #31), a retired trade, and organization
-records or owner values on a retired leg. The other correction paths and
+reinvested dividend (ruling G7 on #31), a retired trade, a trade whose
+quantity is dated before the security's latest split (#220 corrects splits),
+and organization records or owner values on a retired leg. The other correction paths and
 segment replacement keep refusing trades; #147 owns segment replacement of
 quantity accounts.
 

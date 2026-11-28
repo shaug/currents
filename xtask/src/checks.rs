@@ -691,6 +691,7 @@ const CUR_022_SUITES: &Suites = &[(
         "cur_022_4_cost_correction_reverses_gain",
         "cur_022_4_date_correction_reorders_fifo",
         "cur_022_4_quantity_correction_reverses_later_allocations",
+        "cur_022_4_sale_correction_reverses_own_allocation",
         "cur_022_trade_correction_refusals",
     ],
 )];

@@ -80,6 +80,11 @@
     "carrying_cost": "39.00",
     "gross_gain": "13.50"
   },
+  "sale_correction": {
+    "revised_proceeds": "56.00",
+    "carrying_cost": "36.00",
+    "gross_gain": "20.00"
+  },
   "quantity_correction": {
     "revised_quantity": "0.25",
     "second_disposal": "13.00",

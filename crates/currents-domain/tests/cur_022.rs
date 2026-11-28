@@ -1648,4 +1648,68 @@ fn cur_022_trade_correction_refusals() {
     let split = admit(&state, &planned(&state, &plan)).unwrap();
     let request = retrade(&split, 8400, Buy, buy, Some("2026-02-03"));
     refused(&split, RecognitionId(id(8501).0), &request);
+    // A buy before the split, moved after it: the split already posted the
+    // quantity it held.
+    let later = retrade(&split, 8400, Buy, buy, Some("2026-04-02"));
+    refused(&split, recognition(8200), &later);
+}
+
+#[test]
+fn cur_022_4_sale_correction_reverses_own_allocation() {
+    let (_, rows) = basis_trading();
+    let mut state = adopted(&fractional(), &fractional_adoption());
+    let o = oracle("sale_correction");
+    // A revised cash row reports the sale's proceeds as 56.00.
+    let cash = revised(
+        &mut state,
+        &rows.cash["fifo-sale"],
+        8700,
+        usd(&o["revised_proceeds"]),
+    );
+    let request = retrade(
+        &state,
+        8400,
+        Sell,
+        (&cash, &rows.quantity["fifo-sale"]),
+        None,
+    );
+    let plan = replace_trade(&state, recognition(8240), &request).unwrap();
+    let RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_allocations,
+        ..
+    } = &trade_revision(&plan).remap_disposition
+    else {
+        panic!("a trade correction")
+    };
+    assert_eq!(retired_allocations, &[RecognitionId(id(9001).0)]);
+    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    assert_eq!(balance_of(&next, G), None);
+    assert_eq!(
+        balance_of(&next, DISPOSAL_CLEARING),
+        Some(usd(&o["revised_proceeds"]).checked_neg().unwrap())
+    );
+    // The replacement sale previews FIFO and is adopted again.
+    assert_eq!(
+        fifo(&next, 8400),
+        known_basis(&o["carrying_cost"], &o["gross_gain"])
+    );
+    let again = adoption(
+        9050,
+        8400,
+        "2026-03-02",
+        &[
+            (DISPOSAL_CLEARING, usd(&o["revised_proceeds"])),
+            (K, usd(&o["carrying_cost"]).checked_neg().unwrap()),
+            (G, usd(&o["gross_gain"]).checked_neg().unwrap()),
+        ],
+    );
+    let readopted = adopted(&next, &again);
+    assert_eq!(
+        balance_of(&readopted, G),
+        Some(usd(&o["gross_gain"]).checked_neg().unwrap())
+    );
+    assert_eq!(
+        balance_of(&readopted, DISPOSAL_CLEARING),
+        Some(usd(&"0".into()))
+    );
 }
