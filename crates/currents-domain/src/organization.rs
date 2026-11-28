@@ -14,11 +14,15 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct OrganizationEngine;
 
 /// One owner change: definitions and notes to create or revise, then values
-/// to set, replace or clear on legs.
+/// to set, replace or clear on legs. `authority` and `grant` are the
+/// provenance the caller claims. Only the owner, with no grant, can make a
+/// change; standing-rule authority belongs to the internal rule evaluator.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrganizationChangeV1 {
     pub records: Vec<OrganizationRecordV1>,
     pub values: Vec<LegValueRequestV1>,
+    pub authority: AuthorityKind,
+    pub grant: Option<GrantId>,
 }
 
 /// The owner's value for one field on listed legs. `value` is `None` exactly
@@ -58,7 +62,8 @@ pub struct SelectionV1 {
 }
 
 /// The plan for one change, the legs `Preserve` left alone because they
-/// already hold a value, and the legs whose resolved party the change alters.
+/// already hold an owner or rule value, and the legs whose resolved party the
+/// change alters.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrganizationPreviewV1 {
     pub plan: DecisionPlan,
@@ -148,9 +153,13 @@ impl OrganizationEngine {
         state: &DomainState,
         change: &OrganizationChangeV1,
     ) -> Result<OrganizationPreviewV1, EngineError> {
-        if change.records.is_empty() && change.values.is_empty() {
+        if (change.records.is_empty() && change.values.is_empty())
+            || change.authority != AuthorityKind::Owner
+            || change.grant.is_some()
+        {
             return Err(invalid());
         }
+        let resolver = Resolver::new(&state.records);
         let mut records: Vec<AuthoritativeRecordV1> = change
             .records
             .iter()
@@ -170,7 +179,9 @@ impl OrganizationEngine {
                 let prior = state.owner_assignment(leg, request.field);
                 let held = prior.is_some_and(|a| a.value.is_some());
                 match request.action {
-                    OverrideActionV1::Preserve if held => {
+                    OverrideActionV1::Preserve
+                        if held || rule_held(&resolver, leg, request.field)? =>
+                    {
                         skipped.push(leg);
                         continue;
                     }
@@ -690,6 +701,25 @@ impl<'a> Resolver<'a> {
     }
 }
 
+/// Whether a rule tier holds a value for `field` on `leg`: one the rule
+/// adopted, or one its matching version sets. An owner `Preserve` leaves the
+/// leg alone, as it does an owner value.
+fn rule_held(
+    resolver: &Resolver,
+    leg: LegId,
+    field: OrganizationFieldV1,
+) -> Result<bool, EngineError> {
+    Ok(match resolver.resolve(leg, field)? {
+        ResolvedFieldV1::Known { tier, .. }
+        | ResolvedFieldV1::Tags { tier, .. }
+        | ResolvedFieldV1::Split { tier, .. } => matches!(
+            tier,
+            OrganizationTierV1::AccountRule | OrganizationTierV1::DatasetRule
+        ),
+        ResolvedFieldV1::Conflict { .. } | ResolvedFieldV1::Unknown => false,
+    })
+}
+
 fn id_of(record: &AuthoritativeRecordV1) -> Option<RecordId> {
     match record {
         AuthoritativeRecordV1::Organization(o) => Some(o.id),
@@ -800,7 +830,8 @@ fn successors(
 ///   by adopting a proposal that an earlier commit recorded and that
 ///   suggests the value on each of its legs, or a rule's value. `Clear` names
 ///   no value and supersedes a version that holds one; any other action holds
-///   a value `holdable` accepts, and `Preserve` never supersedes a value. A
+///   a value `holdable` accepts, and `Preserve` never supersedes a value. An
+///   owner `Preserve` never sets a leg where `state` holds a rule value. A
 ///   revision keeps its predecessor's legs. No assignment holds a leg that
 ///   `state` retired: one a reversed recognition names and no live one does.
 /// - Each leg has at most one latest owner assignment per field.
@@ -811,6 +842,7 @@ pub(crate) fn validate(
 ) -> Result<(), EngineError> {
     let prior = &state.records;
     let mut retired = None;
+    let mut before = None;
     let mut fresh = BTreeSet::new();
     let mut touched = BTreeSet::new();
     let mut organized = false;
@@ -836,6 +868,14 @@ pub(crate) fn validate(
                 let retired = retired.get_or_insert_with(|| crate::dependents::retired_legs(state));
                 if a.legs.iter().any(|leg| retired.contains(leg)) {
                     return Err(invalid());
+                }
+                if a.source.is_owner() && a.override_action == OverrideActionV1::Preserve {
+                    let before = before.get_or_insert_with(|| Resolver::new(prior));
+                    for leg in &a.legs {
+                        if is_leg(prior, RecordId(leg.0)) && rule_held(before, *leg, a.field)? {
+                            return Err(invalid());
+                        }
+                    }
                 }
                 touched.extend(a.legs.iter().map(|leg| (*leg, a.field as u8)));
             }
@@ -920,7 +960,8 @@ fn assignment(
     next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     a: &OrganizationAssignmentV1,
 ) -> Result<(), EngineError> {
-    // `rules::validate` holds a rule source to the plan of its rule version.
+    // `rules::validate` holds a rule source to the plan of its rule version
+    // or adoption.
     if a.schema_version != 1 {
         return Err(EngineError::version());
     }

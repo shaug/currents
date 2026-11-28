@@ -3,8 +3,9 @@
 `processor-change.json` is synthetic input for the `cur_019_1_*`, `cur_019_2_*`,
 `cur_019_precedence_owner_provider_unknown`, `cur_019_alias_conflict_is_explicit`,
 `cur_019_s6_journey_rebuilds_identical_meaning`, `cur_019_rule_tiers_order`,
-`cur_019_equal_priority_conflict_is_explicit` and
-`cur_019_bulk_preview_lists_exact_identities` tests in
+`cur_019_equal_priority_conflict_is_explicit`,
+`cur_019_bulk_preview_lists_exact_identities`,
+`cur_019_owner_preserve_skips_rule_value` and `cur_019_3_*` tests in
 `crates/currents-domain/tests/cur_019.rs`.
 
 Account K holds three purchases. Observation O1 backs purchase L1 (96 USD on
@@ -44,6 +45,15 @@ moves to Dining: its preview lists L1 as held by the owner and L3 as a
 conflict with its adopted Restaurants, and both legs keep their values. The
 rule tests use L4 for tier order, priority and equal-priority conflicts.
 
-This covers aliases, the owner, rule and provider tiers, rule versions,
-source revisions on stable legs, and owner splits. It does not cover rule
-grants, splits by rule or the full S6 reporting journey.
+The `grants` section adds two purchases on K that arrive after R version 1:
+L9 (18 USD on 2026-11-16) and L10 (22 USD on 2026-11-18), both described
+"SQ *BLUE BOTTLE". #133's acceptance criteria call them L2 and L4. Grant G1
+covers R version 1, account K, the category field and R's description. With
+G1 active, the internal evaluator adopts Restaurants on both and each
+assignment names R, version 1 and G1. An owner value on L10 makes it a
+skipped leg. An equal-priority rival rule, a revoked G1, R at version 2, or a
+grant whose accounts omit K turns both legs into proposals for the owner.
+
+This covers aliases, the owner, rule and provider tiers, rule versions, rule
+grants, source revisions on stable legs, and owner splits. It does not cover
+splits by rule or the full S6 reporting journey.
