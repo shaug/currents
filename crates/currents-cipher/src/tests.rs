@@ -59,7 +59,7 @@ fn failed_open_waits_for_locked_initializer() {
         runtime().block_on(async {
             let key = Arc::new(Mutex::new(Some(DatasetKey::new([19; 32]))));
             let mut conn = connection_options(&controller_path).connect().await.unwrap();
-            initialize(&mut conn, &key, CipherProfileV1, false).await.unwrap();
+            initialize(&mut conn, &key, CipherProfileV1, Mode::ReadWrite).await.unwrap();
             conn.execute("CREATE TABLE payload(value INTEGER); INSERT INTO payload VALUES(7); PRAGMA journal_mode=DELETE;")
                 .await.unwrap();
             let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
@@ -101,4 +101,123 @@ fn failed_open_waits_for_locked_initializer() {
         pool.close().await;
     });
     std::fs::remove_file(path).unwrap();
+}
+
+fn scratch(name: &str) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("currents-cipher-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir(&dir).unwrap();
+    dir
+}
+fn key() -> DatasetKey {
+    DatasetKey::new([19; 32])
+}
+fn wrong_key() -> DatasetKey {
+    DatasetKey::new([70; 32])
+}
+
+/// Opens the file without a key, fails to read it and closes. Plain SQLite
+/// still opens an existing WAL and checkpoints it if it closes last.
+async fn rejected_unkeyed_open(path: &Path) {
+    let mut unkeyed = connection_options(path).connect().await.unwrap();
+    assert!(
+        sqlx::query("SELECT count(*) FROM sqlite_schema")
+            .fetch_all(&mut unkeyed)
+            .await
+            .is_err()
+    );
+    unkeyed.close().await.unwrap();
+}
+
+#[test]
+fn close_leaves_nothing_for_a_rejected_open_to_write() {
+    // Connections that return to a closing pool together also close together,
+    // and each can miss SQLite's last-connection checkpoint.
+    let dir = scratch("closed");
+    for round in 0..10 {
+        let path = dir.join(format!("closed-{round}.db"));
+        runtime().block_on(async {
+            let secured = open_pool(&path, key(), CipherProfileV1, 4).await.unwrap();
+            let pool = secured.pool().clone();
+            pool.execute("CREATE TABLE payload(value INTEGER); INSERT INTO payload VALUES(7);")
+                .await
+                .unwrap();
+            let mut slots = Vec::new();
+            for _ in 0..4 {
+                slots.push(pool.acquire().await.unwrap());
+            }
+            drop(slots);
+            secured.close().await;
+        });
+        let closed = std::fs::read(&path).unwrap();
+        runtime().block_on(async {
+            assert!(
+                open_pool(&path, wrong_key(), CipherProfileV1, 1)
+                    .await
+                    .is_err()
+            );
+            rejected_unkeyed_open(&path).await;
+        });
+        assert!(
+            std::fs::read(&path).unwrap() == closed,
+            "a rejected open changed a closed dataset"
+        );
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rejected_key_does_not_apply_a_crash_wal() {
+    const CHILD: &str = "CURRENTS_CIPHER_CRASH_WAL_DIR";
+    if let Some(dir) = std::env::var_os(CHILD) {
+        runtime().block_on(async {
+            let path = Path::new(&dir).join("crash.db");
+            let secured = open_pool(&path, key(), CipherProfileV1, 1).await.unwrap();
+            secured
+                .pool()
+                .execute("CREATE TABLE payload(value INTEGER); INSERT INTO payload VALUES(7);")
+                .await
+                .unwrap();
+            // Exit without closing, so the committed frames stay in the WAL.
+            std::process::exit(0);
+        });
+    }
+    let dir = scratch("crash");
+    let status = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "tests::rejected_key_does_not_apply_a_crash_wal"])
+        .env(CHILD, &dir)
+        .output()
+        .unwrap()
+        .status;
+    assert!(status.success(), "crash fixture failed");
+    let path = dir.join("crash.db");
+    let wal = dir.join("crash.db-wal");
+    let database = std::fs::read(&path).unwrap();
+    let frames = std::fs::read(&wal).unwrap();
+    assert!(!frames.is_empty(), "crash WAL not retained");
+    runtime().block_on(async {
+        assert!(
+            open_pool(&path, wrong_key(), CipherProfileV1, 1)
+                .await
+                .is_err()
+        );
+    });
+    assert!(
+        std::fs::read(&path).unwrap() == database,
+        "a rejected key changed the database file"
+    );
+    assert!(
+        std::fs::read(&wal).unwrap() == frames,
+        "a rejected key changed the WAL"
+    );
+    runtime().block_on(async {
+        let secured = open_pool(&path, key(), CipherProfileV1, 1).await.unwrap();
+        let value: i64 = sqlx::query_scalar("SELECT value FROM payload")
+            .fetch_one(secured.pool())
+            .await
+            .unwrap();
+        assert_eq!(value, 7);
+        secured.close().await;
+    });
+    std::fs::remove_dir_all(dir).unwrap();
 }

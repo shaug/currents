@@ -207,8 +207,9 @@ pub fn qualify() -> Result<Value, String> {
         "--",
         "--test-threads=1",
     ])?;
-    if !boundary.contains("1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out") {
-        return Err("private cipher failed-initializer boundary was not qualified".into());
+    // The failed-initializer boundary plus the two rejected-open tests (#192).
+    if !boundary.contains("3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out") {
+        return Err("private cipher boundary tests were not qualified".into());
     }
     let provenance = root().join("patches/doubleentry/verify.py");
     checked(
