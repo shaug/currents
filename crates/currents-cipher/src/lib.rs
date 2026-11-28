@@ -66,12 +66,24 @@ type RetainedKey = Arc<Mutex<Option<DatasetKey>>>;
 pub struct CipherPool {
     pool: SqlitePool,
     key: RetainedKey,
+    read_only: bool,
 }
 impl CipherPool {
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
+    /// A writable pool empties the WAL before it closes. Connections that close
+    /// at the same time can each miss SQLite's last-connection checkpoint and
+    /// leave committed frames behind; any later opener, even one with a
+    /// rejected key, would then copy them into the database file.
     pub async fn close(self) {
+        if !self.read_only
+            && let Ok(mut connection) = self.pool.acquire().await
+        {
+            let _ = sqlx::query("PRAGMA wal_checkpoint(TRUNCATE)")
+                .execute(&mut *connection)
+                .await;
+        }
         self.pool.close().await;
         if let Ok(mut key) = self.key.lock() {
             *key = None;
@@ -175,6 +187,40 @@ async fn open_pool_mode(
         return Err(CipherError);
     }
     let key = Arc::new(Mutex::new(Some(key)));
+    let opened = async {
+        // A writable connection that rejects the key still checkpoints an
+        // existing WAL, such as one left by a crash, when it closes last.
+        // Check the key on a read-only connection first, which cannot write.
+        let mut wal = path.as_os_str().to_owned();
+        wal.push("-wal");
+        if !read_only && Path::new(&wal).try_exists().map_err(|_| CipherError)? {
+            connect(path, &key, profile, 1, true).await?.close().await;
+        }
+        connect(path, &key, profile, max_connections, read_only).await
+    }
+    .await;
+    match opened {
+        Ok(pool) => Ok(CipherPool {
+            pool,
+            key,
+            read_only,
+        }),
+        Err(error) => {
+            if let Ok(mut retained) = key.lock() {
+                *retained = None;
+            }
+            Err(error)
+        }
+    }
+}
+/// Opens a pool and its first connection, or closes the pool and fails.
+async fn connect(
+    path: &Path,
+    key: &RetainedKey,
+    profile: CipherProfileV1,
+    max_connections: u32,
+    read_only: bool,
+) -> Result<SqlitePool, CipherError> {
     let retained = key.clone();
     let pool = SqlitePoolOptions::new()
         .max_connections(max_connections)
@@ -193,16 +239,15 @@ async fn open_pool_mode(
                 .read_only(read_only),
         );
     match pool.acquire().await {
-        Ok(connection) => drop(connection),
+        Ok(connection) => {
+            drop(connection);
+            Ok(pool)
+        }
         Err(_) => {
             pool.close().await;
-            if let Ok(mut retained) = key.lock() {
-                *retained = None;
-            }
-            return Err(CipherError);
+            Err(CipherError)
         }
     }
-    Ok(CipherPool { pool, key })
 }
 
 #[cfg(test)]
