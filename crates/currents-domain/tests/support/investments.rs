@@ -5,7 +5,8 @@
 //! exponent 4. Brokerage account X holds cash account B (external, USD,
 //! the recognition fixture's account 10); X itself is not a record.
 //! Position P links SECA, quantity account Q and carrying account K. Fee
-//! expense E is the recognition fixture's expense account 30.
+//! expense E is the recognition fixture's expense account 30. The CUR-022
+//! basis world adds realized-gain account G in USD.
 use super::fixture::*;
 use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
@@ -43,6 +44,8 @@ pub const QB: u32 = 6150;
 pub const B: u32 = 10;
 /// Fee expense E, in USD.
 pub const FEE_EXPENSE: u32 = 30;
+/// Realized-gain account G, in USD.
+pub const G: u32 = 6160;
 /// Position P.
 pub const P: u32 = 6200;
 
@@ -97,7 +100,9 @@ pub fn account(n: u32, unit: UnitId, origin: AccountOriginV1) -> CatalogRequestV
     let (class, sign) = match &origin {
         AccountOriginV1::External => (AccountClass::Asset, NormalSign::Debit),
         AccountOriginV1::Internal(control) => match control.role {
-            ControlRoleV1::IncomeFlow => (AccountClass::Income, NormalSign::Credit),
+            ControlRoleV1::IncomeFlow | ControlRoleV1::RealizedGain => {
+                (AccountClass::Income, NormalSign::Credit)
+            }
             ControlRoleV1::ExpenseFlow => (AccountClass::Expense, NormalSign::Debit),
             ControlRoleV1::Clearing
             | ControlRoleV1::TaxPrepayment
@@ -305,12 +310,25 @@ pub fn trading() -> (DomainState, Rows) {
     )
 }
 
-/// `world()` with position P declared and the CUR-022 basis rows imported.
+/// `world()` with position P declared, the CUR-022 basis rows imported and
+/// realized-gain account G committed.
 pub fn basis_trading() -> (DomainState, Rows) {
-    trading_from(
+    let (mut state, rows) = trading_from(
         include_str!("../../../../fixtures/investments/basis/cash-b.csv"),
         include_str!("../../../../fixtures/investments/basis/quantity-q.csv"),
-    )
+    );
+    let gain = account(G, unit_id(1), control(ControlRoleV1::RealizedGain));
+    let plan = CatalogEngine::set_complete(&state, &gain).unwrap();
+    commit_metadata(&mut state, &plan);
+    let mapping = state
+        .accounting
+        .as_mut()
+        .unwrap()
+        .accounts
+        .get_mut(&account_id(G))
+        .unwrap();
+    mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    (state, rows)
 }
 
 /// `world()` with position P declared, the USD rows of `cash` imported on B
