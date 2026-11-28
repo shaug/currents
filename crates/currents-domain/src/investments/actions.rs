@@ -142,6 +142,23 @@ fn by_position<T>(
     Ok(found)
 }
 
+/// Whether `recognition` is either half of a reinvested dividend: the
+/// recognition of the dividend adoption or of the buy that a
+/// `ReinvestmentV1` names. Corrections refuse both halves, so the link
+/// always names a dividend that matches its buy.
+pub(crate) fn reinvested(state: &DomainState, recognition: RecognitionId) -> bool {
+    state.records.values().any(|record| {
+        let AuthoritativeRecordV1::Reinvestment(link) = record else {
+            return false;
+        };
+        let income = matches!(state.records.get(&link.adoption),
+            Some(AuthoritativeRecordV1::ActivityAdoption(a)) if a.recognition == Some(recognition));
+        let buy = matches!(state.records.get(&link.trade),
+            Some(AuthoritativeRecordV1::Trade(t)) if t.recognition == recognition);
+        income || buy
+    })
+}
+
 impl InvestmentEngine {
     /// Plan a reinvested dividend: the posted adoption of the dividend row
     /// on a cash account against an income account, and the buy whose cash
