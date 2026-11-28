@@ -206,6 +206,12 @@ pub(crate) fn initial(
         else {
             return Err(invalid());
         };
+        // Until CUR-022 (#31), a revision never reverses a security quantity,
+        // as the correction and segment routes never do: a later split may
+        // already have restated it.
+        if crate::investments::quantity::holds_quantity(state, original)? {
+            return Err(EngineError::version());
+        }
         let entries = index.recognitions.get(id).ok_or_else(invalid)?;
         if original.id != *id
             || entries.is_empty()

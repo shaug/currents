@@ -1786,7 +1786,8 @@ family's root, the leg's date, the signed quantity (positive in, negative out)
 and an `Unknown` cost. Transfers across the household perimeter, changes in
 beneficial ownership and a command route are out of scope. Corrections and
 segment replacements keep refusing a recognition that posts a security
-quantity.
+quantity, and admission refuses a revision of a family whose retired
+recognitions post one: a later split may already have restated it.
 
 `FxRequestV1 { source_amount,destination_amount,quote,quote_direction,quote_time,source,fees,rounding,residual }`; `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`. `ManualPositionV1 { component,amount,as_of,method,evidence,ownership_share }`; `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `ManualEngine::observe(state,&ManualPositionV1)->Result<DecisionPlan,EngineError>`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. These create no institution operations.
 

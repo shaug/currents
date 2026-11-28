@@ -2434,6 +2434,22 @@ fn cur_021_transfer_keeps_security_identity() {
     let plan = InvestmentEngine::act(&state, &seca_split(units(10, SECA_UNIT))).unwrap();
     let split = committed(&state, &plan);
     assert!(IdentityEngine::associate(&split, &family).is_err());
+
+    // A revision of the committed family would reverse quantity postings a
+    // later split may already have restated, so it has no plan, as a
+    // correction of a trade has none.
+    let mut after = after;
+    let rows = [
+        ("send-x", "2026-11-03", "-10", "SCA"),
+        ("receipt-y-0", "2026-11-05", "10", "SCA"),
+    ];
+    let (capture, rows) = moves(&mut after, 7000, &rows);
+    let legs = [(Q, 0, SECA_UNIT, T), (QY, 1, SECA_UNIT, T)];
+    let mut revision = security_family(capture, &rows, 7200, &legs);
+    revision.revision.root = id(7150);
+    revision.revision.prior_revision = Some(id(7150));
+    revision.revision.retired_recognitions = family.revision.recognitions.clone();
+    assert!(IdentityEngine::associate(&after, &revision).is_err());
 }
 
 #[test]
