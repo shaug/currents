@@ -215,12 +215,24 @@ pub(crate) fn allocates(state: &DomainState, recognition: &RecognitionV1) -> boo
 
 /// Whether `recognition` posts to a carrying, disposal-clearing or
 /// realized-gain account. Replay requires a plan to emit such a recognition.
+/// An account with no component or no complete catalog has no role, so a
+/// posting to it does not count.
 pub(crate) fn moves_basis(
-    state: &DomainState,
+    lookup: &Lookup,
     recognition: &RecognitionV1,
 ) -> Result<bool, EngineError> {
     for posting in &recognition.postings {
-        if let AccountOriginV1::Internal(control) = account(state, posting.account_id)?.1.origin
+        let component = match lookup.components(posting.account_id) {
+            [] => continue,
+            [component] => component,
+            _ => return Err(invalid()),
+        };
+        let catalog = match lookup.current(component.id) {
+            Ok(catalog) => catalog,
+            Err(e) if e.class == ErrorClass::IncompleteBasis => continue,
+            Err(e) => return Err(e),
+        };
+        if let AccountOriginV1::Internal(control) = catalog.origin
             && matches!(
                 control.role,
                 ControlRoleV1::InvestmentCarrying

@@ -296,6 +296,8 @@ pub(crate) fn validate_transition(
             }
         }
     }
+    // One lookup serves every recognition's account roles below.
+    let lookup = crate::lookup::Lookup::new(next);
     for record in &commit.records {
         let requires_owner = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(_)
@@ -330,7 +332,7 @@ pub(crate) fn validate_transition(
                 !r.evidence_allocations.is_empty()
                     || !r.leg_ids.is_empty()
                     || crate::investments::quantity::holds_quantity(next, r)?
-                    || crate::investments::basis::moves_basis(next, r)?
+                    || crate::investments::basis::moves_basis(&lookup, r)?
             }
             _ => false,
         };
