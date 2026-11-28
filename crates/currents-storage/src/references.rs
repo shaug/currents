@@ -71,6 +71,7 @@ const RECORDS: &[&str] = &[
     "Reinvestment",
     "CorporateAction",
     "FxExchange",
+    "FxRates",
     "ManualObservation",
     "LoanPayment",
 ];
@@ -779,6 +780,16 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.policy(&v["governing_policy"]);
             m.interpretation(&v["interpretation"]);
         }
+        AuthoritativeRecordV1::FxRates(rates) => {
+            if rates.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            m.reference(&["ImportReceipt"], &v["receipt"], None);
+            for rate in v["rates"].as_array().ok_or_else(EngineError::invalid)? {
+                m.reference(&["ObservationVersion"], &rate["observation"], None);
+                m.reference(&["Unit"], &rate["base"], None);
+            }
+        }
         AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => {
             if snapshot.schema_version != 1 {
                 return Err(EngineError::version());
@@ -1312,6 +1323,44 @@ mod tests {
             exchange.schema_version = 3;
             assert!(describe(&AuthoritativeRecordV1::FxExchange(exchange)).is_err());
         }
+    }
+
+    #[test]
+    fn fx_rates_reference_their_receipt_observations_and_units() {
+        let day = serde_json::json!({"kind": "Date", "civil": "2026-11-10", "original_text": "2026-11-10"});
+        let usd = "00000000-0000-0000-0000-000000000001";
+        let eur = "00000000-0000-0000-0000-000000007000";
+        let rates: FxRatesV1 = serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000008090",
+            "schema_version": 1,
+            "receipt": "00000000-0000-0000-0000-000000008000",
+            "rates": [{
+                "observation": "00000000-0000-0000-0000-000000008001",
+                "base": eur,
+                "rate": {"coefficient": "110", "scale": 2, "unit_id": usd},
+                "observed": day,
+                "venue": "synthetic-bank",
+                "precision": 4
+            }]
+        }))
+        .unwrap();
+        let m = describe(&AuthoritativeRecordV1::FxRates(rates)).unwrap();
+        for (kind, id) in [
+            ("ImportReceipt", "00000000-0000-0000-0000-000000008000"),
+            ("ObservationVersion", "00000000-0000-0000-0000-000000008001"),
+            ("Unit", eur),
+            ("Unit", usd),
+        ] {
+            assert!(
+                m.references.iter().any(|r| r.kinds == [kind] && r.id == id),
+                "{kind} {id}"
+            );
+        }
+        assert!(
+            m.definitions
+                .iter()
+                .any(|d| d.kind == "FxRates" && d.id == "00000000-0000-0000-0000-000000008090")
+        );
     }
 
     #[test]

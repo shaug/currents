@@ -655,6 +655,10 @@ const CUR_021_SUITES: &Suites = &[
             "cur_021_quantity_opening_refusals",
             "cur_021_quantity_segment_replacement_refused",
             "cur_021_quantity_opening_replay",
+            "cur_021_transfer_keeps_security_identity",
+            "cur_021_transfer_partial_arrivals",
+            "cur_021_transfer_refuses_mixed_units",
+            "cur_021_transfer_owns_arrival_row",
         ],
     ),
     (
@@ -680,27 +684,37 @@ const CUR_022_SUITES: &Suites = &[(
     ],
 )];
 /// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
-const CUR_023_SUITES: &Suites = &[(
-    "currents-domain",
-    "cur_023",
-    &[
-        "cur_023_1_currencies_balance_separately",
-        "cur_023_1_exchange_control_excluded_from_wealth",
-        "cur_023_2_quote_direction",
-        "cur_023_2_reciprocal_quote_refused",
-        "cur_023_2_inconsistent_amount_refused",
-        "cur_023_2_quantization_within_increment",
-        "cur_023_exchange_role_rules",
-        "cur_023_replay_readmits_only_the_exact_exchange",
-        "cur_023_corrections_refuse_exchanges",
-        "cur_023_3_source_fee_charged_once",
-        "cur_023_3_destination_fee_charged_once",
-        "cur_023_3_both_fees",
-        "cur_023_3_no_rounding_plug",
-        "cur_023_2_mismatch_kept_unresolved",
-        "cur_023_unresolved_needs_owner_choice",
-    ],
-)];
+const CUR_023_SUITES: &Suites = &[
+    (
+        "currents-domain",
+        "cur_023",
+        &[
+            "cur_023_1_currencies_balance_separately",
+            "cur_023_1_exchange_control_excluded_from_wealth",
+            "cur_023_2_quote_direction",
+            "cur_023_2_reciprocal_quote_refused",
+            "cur_023_2_inconsistent_amount_refused",
+            "cur_023_2_quantization_within_increment",
+            "cur_023_exchange_role_rules",
+            "cur_023_replay_readmits_only_the_exact_exchange",
+            "cur_023_corrections_refuse_exchanges",
+            "cur_023_3_source_fee_charged_once",
+            "cur_023_3_destination_fee_charged_once",
+            "cur_023_3_both_fees",
+            "cur_023_3_no_rounding_plug",
+            "cur_023_2_mismatch_kept_unresolved",
+            "cur_023_unresolved_needs_owner_choice",
+            "cur_023_rates_publish_and_replay",
+            "cur_023_rate_rows_refused",
+            "cur_023_rate_lookup_rules",
+        ],
+    ),
+    (
+        "currents-acquisition",
+        "cur_023_source",
+        &["cur_023_rates_parse_rows"],
+    ),
+];
 /// Every CUR-019 test by package and target. Later CUR-019 leaves add theirs.
 const CUR_019_SUITES: &Suites = &[(
     "currents-domain",
@@ -845,7 +859,7 @@ fn ticket_cur_021() -> Result<Value> {
     Ok(json!({
         "ticket":"CUR-021",
         "suites":ticket_suites("CUR021", CUR_021_SUITES)?,
-        "scope":"synthetic security, security unit, control role and position declarations with replay, the ordinary adoption and association refusal of security units, buy and sale trades with cash and quantity in one entry, explicit missing sides, a position holdings read, the correction and segment refusal of quantity postings, synthetic holdings snapshots with versioned absence assertions that change no quantity, reinvested dividends as a linked income and buy pair that corrections and segment replacements refuse to change, splits that change quantity and basis but no carrying amount, distinct cash in lieu, unsupported corporate actions kept unresolved, synthetic prices with a quantity basis, and a valuation read that values a position only on a compatible price basis and keeps source totals as separate assertions, with allocation by known value and source value history, and quantity openings from snapshot holdings with unknown cost under the cash opening boundary, with quantity segment replacement refused; no FX, basis, quantity backfill or command route"
+        "scope":"synthetic security, security unit, control role and position declarations with replay, the ordinary adoption and association refusal of security units, buy and sale trades with cash and quantity in one entry, explicit missing sides, a position holdings read, the correction and segment refusal of quantity postings, synthetic holdings snapshots with versioned absence assertions that change no quantity, reinvested dividends as a linked income and buy pair that corrections and segment replacements refuse to change, splits that change quantity and basis but no carrying amount, distinct cash in lieu, unsupported corporate actions kept unresolved, synthetic prices with a quantity basis, and a valuation read that values a position only on a compatible price basis and keeps source totals as separate assertions, with allocation by known value and source value history, and quantity openings from snapshot holdings with unknown cost under the cash opening boundary, with quantity segment replacement refused, and security transfers between household accounts through a clearing account in the security's unit, which keep the carrying amount at the source and list each transfer with unknown cost; no FX, basis, carrying-amount transfer, quantity backfill or command route"
     }))
 }
 fn ticket_cur_022() -> Result<Value> {
@@ -869,7 +883,8 @@ fn ticket_cur_023() -> Result<Value> {
         "suites":ticket_suites("CUR023", CUR_023_SUITES)?,
         "exchange_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-usd-eur.csv")).map_err(|e| e.to_string())?),
         "fee_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-fees.csv")).map_err(|e| e.to_string())?),
-        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; no reporting conversion, gain or loss, or command route"
+        "rates_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/rates-2026-11.json")).map_err(|e| e.to_string())?),
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, and the latest rate for an exact currency pair on a day with no inversion; no reporting conversion, gain or loss, or command route"
     }))
 }
 fn ticket_cur_024() -> Result<Value> {

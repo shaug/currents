@@ -24,7 +24,6 @@ fn origin(
     let catalog = CatalogEngine::current(state, component.id)?;
     let index = state.accounting.as_ref().ok_or_else(invalid)?;
     let mapping = index.accounts.get(&account).ok_or_else(invalid)?;
-    crate::investments::quantity::ordinary_unit(&crate::catalog::unit(state, unit)?)?;
     if catalog.catalog.lifecycle != Lifecycle::Open
         || mapping.account_id != account
         || mapping.unit_id != unit
@@ -53,7 +52,9 @@ fn add(map: &mut BTreeMap<UnitId, Amount>, amount: Amount) -> Result<(), EngineE
 }
 /// Check the bank movement lines the owner matched to transfer legs (#190).
 /// Each corroborates its leg whole: a movement facet of the leg's amount,
-/// allocated once, that no other current association family allocates.
+/// allocated once, that no other current association family allocates. A
+/// quantity row that a trade, adoption or opening already binds would post
+/// its shares twice, so a leg in a security unit refuses it (#142).
 fn bank_lines(
     state: &DomainState,
     heads: &BTreeMap<RecordId, AssociationRevisionV1>,
@@ -81,6 +82,11 @@ fn bank_lines(
         {
             return Err(invalid());
         }
+        if lookup.unit(movement.unit_id)?.kind == UnitKind::Security
+            && crate::investments::quantity::bound(&lookup, line)?
+        {
+            return Err(invalid());
+        }
     }
     for edge in heads
         .values()
@@ -88,6 +94,41 @@ fn bank_lines(
         .flat_map(|h| &h.allocations)
     {
         if lines.contains(&facet_of(&lookup, &edge.source, false)?.0) {
+            return Err(invalid());
+        }
+    }
+    Ok(())
+}
+/// A security moves between accounts only in a transfer family whose every
+/// leg, and so its clearing account, uses that one security's unit (#142).
+/// Each leg moves the quantity account of a position in that security, and
+/// the family delivers every share it sends, so no share waits in clearing
+/// where a split would not restate it. Like a trade's quantity, each leg is
+/// dated on or after the security's latest split.
+fn security_family(
+    state: &DomainState,
+    request: &CompleteAssociationRequestV1,
+) -> Result<(), EngineError> {
+    let units: BTreeSet<UnitId> = request.legs.iter().map(|l| l.movement.unit_id).collect();
+    for unit in &units {
+        if crate::catalog::unit(state, *unit)?.kind != UnitKind::Security {
+            continue;
+        }
+        if request.revision.kind != RelationshipKind::Transfer || units.len() != 1 {
+            return Err(invalid());
+        }
+        let security = crate::investments::quantity::security_of(state, *unit)?;
+        let mut sent = Amount::new(0, 0, *unit)?;
+        for leg in &request.legs {
+            crate::investments::actions::after_splits(state, security, &leg.effective)?;
+            if crate::investments::holdings::position_of(state, leg.account_id)?.security
+                != security
+            {
+                return Err(invalid());
+            }
+            sent = sent.checked_add(&leg.movement)?;
+        }
+        if sent.coefficient != 0 {
             return Err(invalid());
         }
     }
@@ -157,6 +198,7 @@ pub(crate) fn initial(
     {
         return Err(invalid());
     }
+    security_family(state, request)?;
     let index = state.accounting.as_ref().ok_or_else(invalid)?;
     if index.prefix.through != state.through || !index.calendar_declared {
         return Err(invalid());
@@ -166,6 +208,12 @@ pub(crate) fn initial(
         else {
             return Err(invalid());
         };
+        // Until CUR-022 (#31), a revision never reverses a security quantity,
+        // as the correction and segment routes never do: a later split may
+        // already have restated it.
+        if crate::investments::quantity::holds_quantity(state, original)? {
+            return Err(EngineError::version());
+        }
         let entries = index.recognitions.get(id).ok_or_else(invalid)?;
         if original.id != *id
             || entries.is_empty()
