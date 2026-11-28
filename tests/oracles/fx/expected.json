@@ -1,0 +1,44 @@
+{
+  "cases": {
+    "validated": {
+      "Assets:Cash:A": {"USD": "-100.00"},
+      "Equity:ExchangeControl:XU": {"USD": "100.00"},
+      "Assets:Cash:E": {"EUR": "90.00"},
+      "Equity:ExchangeControl:XE": {"EUR": "-90.00"}
+    },
+    "half-cent": {
+      "Assets:Cash:A": {"USD": "-100.05"},
+      "Equity:ExchangeControl:XU": {"USD": "100.05"},
+      "Assets:Cash:E": {"EUR": "90.04"},
+      "Equity:ExchangeControl:XE": {"EUR": "-90.04"}
+    },
+    "source-fee": {
+      "Assets:Cash:A": {"USD": "-102.00"},
+      "Equity:ExchangeControl:XU": {"USD": "100.00"},
+      "Expenses:Fees:FU": {"USD": "2.00"},
+      "Assets:Cash:E": {"EUR": "90.00"},
+      "Equity:ExchangeControl:XE": {"EUR": "-90.00"}
+    },
+    "destination-fee": {
+      "Assets:Cash:A": {"USD": "-100.00"},
+      "Equity:ExchangeControl:XU": {"USD": "100.00"},
+      "Assets:Cash:E": {"EUR": "89.00"},
+      "Expenses:Fees:FE": {"EUR": "1.00"},
+      "Equity:ExchangeControl:XE": {"EUR": "-90.00"}
+    },
+    "unresolved": {
+      "Assets:Cash:A": {"USD": "-100.00"},
+      "Equity:ExchangeControl:XU": {"USD": "100.00"},
+      "Assets:Cash:E": {"EUR": "91.00"},
+      "Equity:ExchangeControl:XE": {"EUR": "-91.00"}
+    }
+  },
+  "after_journal": {
+    "Assets:Cash:A": {"USD": "-502.05"},
+    "Equity:ExchangeControl:XU": {"USD": "500.05"},
+    "Expenses:Fees:FU": {"USD": "2.00"},
+    "Assets:Cash:E": {"EUR": "450.04"},
+    "Equity:ExchangeControl:XE": {"EUR": "-451.04"},
+    "Expenses:Fees:FE": {"EUR": "1.00"}
+  }
+}
