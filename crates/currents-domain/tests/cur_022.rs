@@ -1203,6 +1203,9 @@ fn cur_022_cash_in_lieu_allocates_fraction() {
             remainder: remainder(&c["remainder"]),
         }
     );
+    // A cash in lieu is always FIFO.
+    let first_lot = RecognitionId(id(8204).0);
+    assert!(BasisEngine::allocate(&state, leg, explicit(&[(first_lot, 1)])).is_err());
     let request = cash_in_lieu_adoption();
     let plan = BasisEngine::adopt(&state, &request).unwrap();
     let next = admit(&state, &planned(&state, &plan)).unwrap();
