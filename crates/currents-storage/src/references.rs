@@ -755,12 +755,21 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.interpretation(&v["interpretation"]);
         }
         AuthoritativeRecordV1::FxExchange(exchange) => {
-            if exchange.schema_version != 1 {
+            if !matches!(exchange.schema_version, 1 | 2) {
                 return Err(EngineError::version());
             }
             m.reference(&["FinancialEvent"], &v["event_id"], None);
             m.reference(&["Recognition"], &v["recognition"], None);
-            m.reference(&["Unit"], &v["quote"]["per"], None);
+            // A version-1 record keeps its quote at the top level; a
+            // version-2 record keeps it in its status, and an unresolved
+            // exchange may state none.
+            let status = &v["status"]["value"];
+            for quote in [&v["quote"], &status["quote"], &status["stated"]["quote"]] {
+                m.reference(&["Unit"], &quote["per"], None);
+            }
+            for fee in v["fees"].as_array().into_iter().flatten() {
+                m.reference(&["Account"], &fee["account"], None);
+            }
             for side in [&v["source"], &v["destination"]] {
                 m.reference(&["FinancialLeg"], &side["leg_id"], None);
                 m.define("AdoptedFinancialLeg", &side["leg_id"], 0, false);
@@ -1148,6 +1157,41 @@ mod tests {
                 .iter()
                 .any(|d| d.kind == "AdoptedFinancialLeg" && d.id == id(7303))
         );
+
+        // A version-2 record names each fee's account and the quote in its
+        // status, validated or stated.
+        let quote = serde_json::json!({"price": eur("9", 1), "per": id(1), "quoted_at": day, "source": "synthetic-bank"});
+        let statuses = [
+            serde_json::json!({"kind": "Validated", "value": {"quote": quote, "increment": eur("1", 2), "exact": eur("90", 0), "remainder": eur("0", 0)}}),
+            serde_json::json!({"kind": "Unresolved", "value": {"stated": {"quote": quote, "implied": eur("90", 0), "difference": eur("1", 0)}, "explanation": "synthetic"}}),
+        ];
+        for status in statuses {
+            let mut exchange: FxExchangeV1 = serde_json::from_value(serde_json::json!({
+                "id": id(7300),
+                "schema_version": 2,
+                "event_id": id(7301),
+                "source": side(7302, 7100),
+                "destination": side(7303, 7200),
+                "fees": [{"side": "Destination", "amount": eur("1", 0), "account": id(7070)}],
+                "posted": eur("91", 0),
+                "status": status,
+                "recognition": id(7304),
+                "interpretation": {"kind": "Interpretation", "authority": "Owner", "evidence": [id(7100)], "reason": "synthetic"},
+                "governing_policy": {"id": id(104), "version": 1}
+            }))
+            .unwrap();
+            let m = describe(&AuthoritativeRecordV1::FxExchange(exchange.clone())).unwrap();
+            for (kind, n) in [("Account", 7070), ("Unit", 1), ("Recognition", 7304)] {
+                assert!(
+                    m.references
+                        .iter()
+                        .any(|r| r.kinds == [kind] && r.id == id(n)),
+                    "{kind} {n}"
+                );
+            }
+            exchange.schema_version = 3;
+            assert!(describe(&AuthoritativeRecordV1::FxExchange(exchange)).is_err());
+        }
     }
 
     #[test]
