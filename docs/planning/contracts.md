@@ -1289,9 +1289,9 @@ partial receipts each count once. Neither assertion nor any anchored
 balance is rewritten. When either side is unknown, the aggregate takes the
 least and the most total over the memberships the known sides allow. An
 amount that matters is not known when the receiving leg has an unresolved
-residual or is in a unit other than the reporting currency, even when the
-component's balance converts (ruling G8 on #32), or when its movement times
-the share has no exact decimal.
+residual, when the receiving leg or a sending leg is in a unit other than the
+reporting currency, even when that component's balance converts (ruling G8
+on #32), or when its movement times the share has no exact decimal.
 
 - `Exact(total)`: no in-perimeter component is omitted, and every transfer
   adjustment is known. A scope the known perimeter leaves wholly outside the

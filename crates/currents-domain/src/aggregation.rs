@@ -543,7 +543,9 @@ fn fee(
 /// receiving leg's movement, added at the receiving component's share and
 /// removed at the sending components' share, which must be one share. When
 /// a sending leg is on a component that does not count, the counted part of
-/// the receipt is not known. Fee legs move no funds between accounts, and
+/// the receipt is not known. When a leg on either side is in another
+/// currency than `currency`, the amount the counted balances hold is not
+/// known either (ruling G8 on #32). Fee legs move no funds between accounts, and
 /// funds that stay inside one counted amount adjust nothing.
 fn transfers(
     state: &DomainState,
@@ -565,8 +567,10 @@ fn transfers(
         let mut senders = BTreeSet::new();
         let mut sender_shares = BTreeSet::new();
         // A sending leg on a component that does not count, such as one out
-        // of scope, sends funds that no counted amount holds.
-        let mut uncounted_sender = false;
+        // of scope, sends funds that no counted amount holds. A sending leg
+        // in another currency on a component that counts holds them at the
+        // aggregate's rate, not as the receipt's amount.
+        let mut unknown_sender = false;
         let mut receiving = Vec::new();
         for id in &head.legs {
             let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(id.0))
@@ -577,9 +581,10 @@ fn transfers(
                 continue;
             }
             let Some(c) = counted.get(&leg.account_id) else {
-                uncounted_sender |= leg.movement.coefficient < 0;
+                unknown_sender |= leg.movement.coefficient < 0;
                 continue;
             };
+            unknown_sender |= leg.movement.coefficient < 0 && leg.movement.unit_id != currency;
             let m = member(state, day, head, leg, c.evidence, c.basis)?;
             match leg.movement.coefficient.signum() {
                 -1 => {
@@ -606,7 +611,7 @@ fn transfers(
             }
             let known = matches!(leg.unresolved_residual, SourceValue::Absent)
                 && leg.movement.unit_id == currency
-                && !uncounted_sender;
+                && !unknown_sender;
             // Funds in flight belong to the receiver; funds counted twice are
             // removed from the sender, whose share counted them.
             let added = owned(leg.movement, share).filter(|_| known);

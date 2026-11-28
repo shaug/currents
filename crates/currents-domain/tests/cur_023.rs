@@ -1605,6 +1605,68 @@ fn cur_023_liability_in_other_currency_subtracts() {
 }
 
 #[test]
+fn cur_023_transfer_in_other_currency_stays_unknown() {
+    let state = household(world(), eur_cents(10_000));
+    let mut state = eur_rate(&state, "1.10", "2026-11-29", 8000);
+    // EU, which converts, sends 100.00 EUR on 2026-11-12, and checking A
+    // receives 108.00 USD. Neither balance shows whether it holds its leg.
+    let leg = |n: u32, account: u32, movement: Amount| {
+        AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
+            id: LegId(id(n).0),
+            event_id: id(7759),
+            account_id: account_id(account),
+            movement,
+            allocations: vec![],
+            effective: date("2026-11-12"),
+            posting: date("2026-11-12"),
+            relationships: vec![],
+            unresolved_residual: SourceValue::Absent,
+            interpretation: SourceValue::Known(interpretation()),
+        })
+    };
+    let transfer = AssociationRevisionV1 {
+        id: id(7752),
+        schema_version: 1,
+        root: id(7752),
+        prior_revision: None,
+        kind: RelationshipKind::Transfer,
+        legs: vec![LegId(id(7750).0), LegId(id(7751).0)],
+        allocations: vec![],
+        captured_allocations: vec![],
+        recognitions: vec![],
+        residuals: vec![],
+        superseded_adoptions: vec![],
+        survivor: None,
+        retired_recognitions: vec![],
+        interpretation: interpretation(),
+        governing_policy: PolicyReferenceV1 {
+            id: id(104),
+            version: 1,
+        },
+    };
+    let plan = DecisionPlan {
+        records: vec![
+            leg(7750, E, eur_cents(-10_000)),
+            leg(7751, A, usd_cents(10_800)),
+            AuthoritativeRecordV1::AssociationRevision(transfer),
+        ],
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "synthetic".into(),
+        }),
+    };
+    apply(&mut state, &plan);
+    // The EUR leg's counted amount is EU's converted balance, not the USD
+    // receipt, so the transfer's adjustment is unknown (ruling G8 on #32).
+    let response = position(&state, &[A, E]);
+    let AggregateV1::Indeterminate { obstructions, .. } = &response.aggregate else {
+        panic!("indeterminate, not {:?}", response.aggregate)
+    };
+    assert_eq!(obstructions, &vec!["transfer_membership".to_string()]);
+    assert_eq!(response.conversions.len(), 1);
+}
+
+#[test]
 fn cur_023_explanation_names_the_rate() {
     let state = household(world(), eur_cents(10_000));
     let explain = |state: &DomainState| {

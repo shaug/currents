@@ -721,6 +721,7 @@ const CUR_023_SUITES: &Suites = &[
             "cur_023_exchange_quote_never_converts",
             "cur_023_converted_share_is_exact",
             "cur_023_liability_in_other_currency_subtracts",
+            "cur_023_transfer_in_other_currency_stays_unknown",
             "cur_023_explanation_names_the_rate",
         ],
     ),
