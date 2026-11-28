@@ -64,8 +64,6 @@ pub enum UnknownBasisV1 {
     /// A split by the disposal's date leaves a lot's remaining quantity
     /// with no decimal form within 18 places.
     Split,
-    /// An earlier cash in lieu of the position has no adopted basis.
-    CashInLieu,
     /// An unsupported corporate action on the security, such as a merger,
     /// is effective on or before the sale's date.
     UnresolvedAction(RecordId),
@@ -593,10 +591,12 @@ fn untraced(
 /// split scales the lots after the disposals before its day. Between
 /// splits, each adopted disposal takes the shares its record holds, then
 /// each other sale consumes FIFO in order. A cash in lieu with no adopted
-/// basis takes nothing. Calls `each` with every disposal with no adopted
-/// basis and what it takes or would take.
+/// basis consumes FIFO too when `unadopted_cash` is set, as it does for a
+/// preview, and otherwise takes nothing. Calls `each` with every disposal
+/// with no adopted basis and what it takes or would take.
 fn consume<'a>(
     inventory: &Inventory<'a>,
+    unadopted_cash: bool,
     mut each: impl FnMut(&Disposal<'a>, Taken) -> Result<(), EngineError>,
 ) -> Result<Option<Vec<Held>>, EngineError> {
     let mut lots = inventory.lots.clone();
@@ -612,7 +612,7 @@ fn consume<'a>(
         }
         for disposal in now.iter().filter(|disposal| disposal.adopted.is_none()) {
             let (day, sold, currency) = (disposal.day, disposal.sold, &inventory.currency);
-            let taken = if disposal.sale {
+            let taken = if disposal.sale || unadopted_cash {
                 take(&mut lots, day, sold, currency)?
             } else {
                 take(&mut lots.clone(), day, sold, currency)?
@@ -755,30 +755,26 @@ fn preview(state: &DomainState, disposal: LegId) -> Result<Preview, EngineError>
         return unknown(UnknownBasisV1::Transfer);
     }
     // An earlier disposal that its lots do not cover leaves the position
-    // short, so no later disposal has a traceable basis. An earlier cash in
-    // lieu takes its lots only once its basis is adopted.
+    // short, so no later disposal has a traceable basis. An earlier
+    // disposal with no adopted basis, a cash in lieu included, still counts
+    // as FIFO consumption (ruling G8 on #31).
     let mut short = false;
-    let mut pending = false;
     let mut found = None;
-    let exact = consume(&inventory, |disposal, taken| {
+    let exact = consume(&inventory, true, |disposal, taken| {
         if found.is_some() {
             return Ok(());
         }
         if disposal.id == target.id {
-            found = Some((short, pending, taken));
+            found = Some((short, taken));
         } else {
             short |= taken.short;
-            pending |= !disposal.sale;
         }
         Ok(())
     })?;
     if exact.is_none() {
         return unknown(UnknownBasisV1::Split);
     }
-    let (short, pending, taken) = found.ok_or_else(invalid)?;
-    if pending {
-        return unknown(UnknownBasisV1::CashInLieu);
-    }
+    let (short, taken) = found.ok_or_else(invalid)?;
     if short || taken.short {
         return unknown(UnknownBasisV1::NoLot);
     }
@@ -902,7 +898,7 @@ impl BasisEngine {
         on: Date,
     ) -> Result<Vec<LotV1>, EngineError> {
         let inventory = inventory(state, position, on)?;
-        let lots = consume(&inventory, |_, _| Ok(()))?.ok_or_else(EngineError::precision)?;
+        let lots = consume(&inventory, false, |_, _| Ok(()))?.ok_or_else(EngineError::precision)?;
         Ok(lots.into_iter().map(|held| held.lot).collect())
     }
 
@@ -910,13 +906,12 @@ impl BasisEngine {
     /// sale's quantity leg, or the cash leg of a split's cash in lieu, which
     /// disposes of its fraction on the split's day with the cash as gross
     /// proceeds and no fee. Adopted disposals take their recorded shares and
-    /// earlier sales consume their lots first; this disposal then takes lots
-    /// acquired by its date. The result is `Known` when every lot it takes
-    /// has a known cost, `Partial` when it takes lots of both kinds, and
-    /// `Unknown` otherwise, including when an unsupported corporate action
-    /// on the security is effective by then, an earlier cash in lieu of the
-    /// position has no adopted basis, or a split leaves a remaining quantity
-    /// with no decimal form within 18 places. A disposal with a live adopted
+    /// earlier disposals, adopted or not, consume their lots first; this
+    /// disposal then takes lots acquired by its date. The result is `Known`
+    /// when every lot it takes has a known cost, `Partial` when it takes lots
+    /// of both kinds, and `Unknown` otherwise, including when an unsupported
+    /// corporate action on the security is effective by then or a split
+    /// leaves a remaining quantity with no decimal form within 18 places. A disposal with a live adopted
     /// basis previews the result its record holds.
     pub fn allocate(
         state: &DomainState,
@@ -1095,7 +1090,7 @@ impl BasisEngine {
         let mut held = Amount::new(0, 0, quantity.unit_id)?;
         let mut cost = Amount::new(0, 0, currency)?;
         let mut unknown_cost = false;
-        let lots = consume(&inventory, |_, _| Ok(()))?.ok_or_else(EngineError::precision)?;
+        let lots = consume(&inventory, false, |_, _| Ok(()))?.ok_or_else(EngineError::precision)?;
         for held_lot in lots {
             let lot = held_lot.lot;
             if lot.remaining.coefficient == 0 {

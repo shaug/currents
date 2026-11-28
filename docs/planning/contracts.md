@@ -1988,7 +1988,7 @@ LotSelectionV1 = Fifo
 LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
 RemainderV1 { numerator:i64, denominator:i64 }
 KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
-UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | CashInLieu | UnresolvedAction(RecordId) | Transfer
+UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | UnresolvedAction(RecordId) | Transfer
 BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:RemainderV1 } | Partial { known:KnownPartV1, unknown_quantity:Amount } | Unknown { reason:UnknownBasisV1 }
 UnrealizedGapV1 = NoValue(UnknownValueV1) | UntracedQuantity | UnknownCost
 UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reason:UnrealizedGapV1 }
@@ -2016,8 +2016,10 @@ takes the opening cohort first, since it precedes every trade, and then buys
 by date and then recognition ID. A disposal with a live adopted basis takes
 exactly the lot shares its `DisposalBasisV1` records, before any other sale
 consumes lots, so a lot's remaining cost is what the carrying amount still
-holds for it. A cash in lieu takes its fraction only once its basis is
-adopted. A lot a disposal empties stays listed with nothing remaining.
+holds for it. In `lots`, a cash in lieu takes its fraction only once its
+basis is adopted, so the lots still hold that fraction's cost while the
+carrying amount does. A lot a disposal empties stays listed with nothing
+remaining.
 
 Each split of the security effective by `on` multiplies the remaining quantity
 of each lot acquired before its day by the split's ratio, after the disposals
@@ -2031,7 +2033,8 @@ remaining quantity with no decimal form within 18 places, `lots` and
 `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`
 previews the live disposal whose leg is `disposal`: a sale's quantity leg, or
 a cash in lieu's cash leg, whose cash is the gross proceeds with no fee. Any
-other leg is refused. Earlier disposals consume their lots first. Cost is in the carrying
+other leg is refused. Earlier disposals consume their lots first, whether or
+not their basis is adopted (ruling G8 on #31), a cash in lieu included. Cost is in the carrying
 currency's minor unit. A lot the sale empties gives its exact remaining cost. A
 lot it partly consumes gives remaining cost × sold ÷ remaining quantity,
 rounded half to even to the currency exponent, and `remainder` holds the exact
@@ -2044,8 +2047,7 @@ takes only unknown-cost lots (`UnknownCost`), the lots by its date do not
 cover it or an earlier disposal (`NoLot`), its cash side is missing
 (`MissingCash`), a trade of the position by its date has a missing quantity
 side (`MissingQuantity`), a split by its date leaves a remaining lot quantity
-with no decimal form within 18 places (`Split`), an earlier cash in lieu of
-the position has no adopted basis (`CashInLieu`), an unsupported corporate
+with no decimal form within 18 places (`Split`), an unsupported corporate
 action on the security is effective on or before it (`UnresolvedAction`,
 naming the first such action by record ID), or a recognition other than the
 position's trades, opening and split adjustments posts to the quantity account
@@ -2095,8 +2097,9 @@ trade posted. The planner refuses an `Unknown` result, a disposal with a live
 adopted basis, a disposal while a later disposal of the same position (in
 disposal order) has a live adopted basis (ruling G8 on #31), a gain account
 with another role or currency, and a posting to any other account. A sale
-whose cash side is missing previews `Unknown`, so it is refused too, and so is
-a sale after a cash in lieu with no adopted basis. The plan holds a version 1
+whose cash side is missing previews `Unknown`, so it is refused too. A cash in
+lieu that takes only unknown-cost lots previews `Unknown` and is never
+adopted; later disposals still count its FIFO consumption. The plan holds a version 1
 `DisposalBasisV1` and the recognition. The record's `trade` names the sale's
 trade or the cash in lieu's event. It also keeps the selection, the result,
 each lot share in FIFO order (the lot's recognition, the quantity taken, the

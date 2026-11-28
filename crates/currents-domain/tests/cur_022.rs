@@ -1243,27 +1243,21 @@ fn cur_022_cash_in_lieu_allocates_fraction() {
 #[test]
 fn cur_022_sale_after_split_uses_new_quantities() {
     let (state, rows) = split_once();
-    // Until the cash in lieu's basis is adopted, a later sale has none.
+    let s = &oracle("split")["sale"];
+    let known = BasisResultV1::Known {
+        carrying_cost: usd(&s["carrying_cost"]),
+        gross_gain: usd(&s["gross_gain"]),
+        fees: usd(&s["fees"]),
+        net_result: usd(&s["net_result"]),
+        remainder: remainder(&s["remainder"]),
+    };
+    // Before the cash in lieu's basis is adopted it still counts as FIFO
+    // consumption, so the sale previews the same basis.
     let early = trades(&state, &rows, &[(8240, Sell, "split-sale")]);
-    assert_eq!(
-        fifo(&early, 8240),
-        BasisResultV1::Unknown {
-            reason: UnknownBasisV1::CashInLieu
-        }
-    );
+    assert_eq!(fifo(&early, 8240), known);
     let adopted_first = adopted(&state, &cash_in_lieu_adoption());
     let sold = trades(&adopted_first, &rows, &[(8240, Sell, "split-sale")]);
-    let s = &oracle("split")["sale"];
-    assert_eq!(
-        fifo(&sold, 8240),
-        BasisResultV1::Known {
-            carrying_cost: usd(&s["carrying_cost"]),
-            gross_gain: usd(&s["gross_gain"]),
-            fees: usd(&s["fees"]),
-            net_result: usd(&s["net_result"]),
-            remainder: remainder(&s["remainder"]),
-        }
-    );
+    assert_eq!(fifo(&sold, 8240), known);
     let request = adoption(
         9020,
         8240,
@@ -1276,6 +1270,55 @@ fn cur_022_sale_after_split_uses_new_quantities() {
     );
     let next = adopted(&sold, &request);
     assert_eq!(balance_of(&next, K), Some(usd(&"17.33".into())));
+    // Once the later sale is adopted first, the cash in lieu is refused.
+    let sale_first = adopted(&early, &request);
+    assert!(BasisEngine::adopt(&sale_first, &cash_in_lieu_adoption()).is_err());
+}
+
+#[test]
+fn cur_022_unknown_cash_in_lieu_still_consumes() {
+    // The first buy's cash side is missing, so its lot has an unknown cost
+    // and the cash in lieu that FIFO takes from it can never be adopted.
+    let (state, rows) = basis_trading_of(
+        &declaration(SECA, "SCA", "SYN-0001", 0),
+        include_str!("../../../fixtures/investments/basis/split-cash-b.csv"),
+        include_str!("../../../fixtures/investments/basis/split-quantity-q.csv"),
+    );
+    let uncosted = trade(
+        &state,
+        8200,
+        Buy,
+        None,
+        Some(&rows.quantity["split-buy-1"]),
+        0,
+    );
+    let state = traded(&state, &uncosted);
+    let state = trades(&state, &rows, &[(8220, Buy, "split-buy-2")]);
+    let plan = InvestmentEngine::act(&state, &three_for_two(&state, &rows)).unwrap();
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    let leg = LegId(id(CASH_IN_LIEU_LEG).0);
+    assert_eq!(
+        BasisEngine::allocate(&state, leg, LotSelectionV1::Fifo).unwrap(),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::UnknownCost
+        }
+    );
+    assert!(BasisEngine::adopt(&state, &cash_in_lieu_adoption()).is_err());
+    // The later sale counts the cash in lieu's 0.5 as consumed, takes the
+    // unknown lot's remaining 1 and one known share at 26.00 ÷ 3.
+    let sold = trades(&state, &rows, &[(8240, Sell, "split-sale")]);
+    let s = &oracle("split")["sale"];
+    assert_eq!(
+        fifo(&sold, 8240),
+        BasisResultV1::Partial {
+            known: KnownPartV1 {
+                quantity: balance(1, SECA_UNIT),
+                carrying_cost: usd(&"8.67".into()),
+                remainder: remainder(&s["remainder"]),
+            },
+            unknown_quantity: balance(1, SECA_UNIT),
+        }
+    );
 }
 
 #[test]
