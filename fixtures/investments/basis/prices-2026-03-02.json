@@ -1,0 +1,10 @@
+{
+  "as_of": "2026-03-02",
+  "scope": ["00000000-0000-0000-0000-000000006100"],
+  "completeness": "Partial",
+  "market_value": null,
+  "positions": [],
+  "prices": [
+    {"source": "synthetic-broker", "identifier": "SYN-0001", "venue": "synthetic-exchange", "price": "150", "currency": "USD", "observed": "2026-03-02", "precision": 2, "basis": 1}
+  ]
+}

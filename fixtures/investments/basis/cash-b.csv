@@ -1,0 +1,15 @@
+original_id,amount,unit,effective,description
+fifo-buy-1,-30.00,USD,2026-02-02,synthetic buy of 0.30 SECA
+fifo-buy-2,-24.00,USD,2026-02-09,synthetic buy of 0.20 SECA
+fifo-sale,52.50,USD,2026-03-02,synthetic sale of 0.35 SECA
+known-buy,-600.00,USD,2026-03-02,synthetic buy of 5 SECA
+cohort-sale-3,390.00,USD,2026-04-01,synthetic sale of 3 SECA
+cohort-sale-12,1560.00,USD,2026-04-01,synthetic sale of 12 SECA
+early-sale,330.00,USD,2026-02-15,synthetic sale of 3 SECA before any buy
+plain-buy,-100.00,USD,2026-05-01,synthetic buy of 1 SECA with no fee
+fee-sale,115.00,USD,2026-05-15,synthetic sale of 1 SECA for 120.00 less a 5.00 fee
+fee-buy,-102.00,USD,2026-05-01,synthetic buy of 1 SECA for 100.00 plus a 2.00 fee
+uncosted-sale,120.00,USD,2026-06-15,synthetic sale of the 1 SECA bought with no cash row
+thirds-buy,-10.00,USD,2026-07-01,synthetic buy of 0.30 SECA
+thirds-sale-1,4.00,USD,2026-07-02,synthetic sale of 0.10 SECA
+thirds-sale-2,8.00,USD,2026-07-03,synthetic sale of 0.20 SECA

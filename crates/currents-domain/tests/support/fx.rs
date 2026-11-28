@@ -1,0 +1,203 @@
+//! Synthetic currencies and accounts for CUR-023.
+//!
+//! USD (the recognition fixture's unit 1) and EUR both have exponent 2.
+//! Cash account A is the recognition fixture's account 10 in USD, and cash
+//! account E is in EUR; both are external assets. XU and XE are the
+//! exchange-control accounts in USD and EUR. The rows of
+//! `fixtures/fx/exchange-usd-eur.csv` are imported by original ID.
+use super::fixture::*;
+use super::investments::{
+    account, account_id, commit_metadata, control, import, row_date, unit_id, usd,
+};
+use currents_domain::catalog::CatalogEngine;
+use currents_types::*;
+use std::collections::BTreeMap;
+
+pub const EUR: u32 = 7000;
+/// Cash account A, in USD.
+pub const A: u32 = 10;
+/// Cash account E, in EUR.
+pub const E: u32 = 7010;
+/// Exchange-control account XU, in USD.
+pub const XU: u32 = 7020;
+/// Exchange-control account XE, in EUR.
+pub const XE: u32 = 7030;
+
+pub fn eur() -> UnitDefinition {
+    UnitDefinition {
+        id: unit_id(EUR),
+        exponent: 2,
+        native_code: "EUR".into(),
+        kind: UnitKind::Currency,
+    }
+}
+
+/// `coefficient` at `scale` in `unit`.
+pub fn money(coefficient: i128, scale: u8, unit: u32) -> Amount {
+    Amount::new(coefficient, scale, unit_id(unit)).unwrap()
+}
+
+/// `cents` hundredths of USD.
+pub fn usd_cents(cents: i128) -> Amount {
+    money(cents, 2, 1)
+}
+
+/// `cents` hundredths of EUR.
+pub fn eur_cents(cents: i128) -> Amount {
+    money(cents, 2, EUR)
+}
+
+/// The recognition fixture's monetary state with EUR declared, and E, XU
+/// and XE committed.
+pub fn world() -> DomainState {
+    let mut state = monetary_state();
+    state.records.insert(
+        id(EUR + 1),
+        AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+            id: id(EUR + 1),
+            version: 1,
+            units: vec![eur()],
+        }),
+    );
+    let index = state.accounting.as_mut().unwrap();
+    index.units.insert(unit_id(EUR), eur());
+    for request in [
+        account(E, unit_id(EUR), AccountOriginV1::External),
+        account(XU, unit_id(1), control(ControlRoleV1::ExchangeControl)),
+        account(XE, unit_id(EUR), control(ControlRoleV1::ExchangeControl)),
+    ] {
+        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        commit_metadata(&mut state, &plan);
+    }
+    state
+}
+
+/// The imported exchange rows by original ID: USD rows on A, EUR rows on E.
+pub struct Rows {
+    pub usd: BTreeMap<String, SourceFacetBindingV1>,
+    pub eur: BTreeMap<String, SourceFacetBindingV1>,
+}
+
+/// The header and the rows of the fixture in `code`.
+fn rows_in(code: &str) -> String {
+    let csv = include_str!("../../../../fixtures/fx/exchange-usd-eur.csv");
+    let mut lines = csv.lines();
+    let mut kept = vec![lines.next().unwrap()];
+    kept.extend(lines.filter(|line| line.split(',').nth(2) == Some(code)));
+    kept.join("\n") + "\n"
+}
+
+/// `world()` with the synthetic exchange rows imported.
+pub fn exchanging() -> (DomainState, Rows) {
+    let mut state = world();
+    // Frozen entries name each account by its native path.
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let usd = import(&mut state, &rows_in("USD"), usd(), 7100);
+    let eur = import(&mut state, &rows_in("EUR"), eur(), 7200);
+    (state, Rows { usd, eur })
+}
+
+/// 0.9 EUR per USD, quoted at 2026-11-10T14:00Z by `synthetic-bank`.
+pub fn quote() -> FxQuoteV1 {
+    FxQuoteV1 {
+        price: money(9, 1, EUR),
+        per: unit_id(1),
+        quoted_at: serde_json::from_value(serde_json::json!({
+            "kind": "Instant",
+            "utc": "2026-11-10T14:00:00Z",
+            "original_offset": null,
+            "original_zone": null,
+            "precision": "Second",
+            "original_text": "2026-11-10T14:00Z"
+        }))
+        .unwrap(),
+        source: "synthetic-bank".into(),
+    }
+}
+
+/// Exchange request `n` of `paid` on A for `received` on E at `quote()`,
+/// with a 0.01 EUR increment. Its IDs start at `n`: the request, its event,
+/// the source leg, the destination leg, the recognition, its lineage, then
+/// its postings A, XU, E and XE.
+pub fn exchange(
+    state: &DomainState,
+    n: u32,
+    paid: &SourceFacetBindingV1,
+    received: &SourceFacetBindingV1,
+) -> FxRequestV1 {
+    let mut adopted = interpretation();
+    adopted.evidence = vec![paid.observation, received.observation];
+    let leg = |k: u32, binding: &SourceFacetBindingV1, account: u32| AdoptedLegV1 {
+        leg: FinancialLegV1 {
+            id: LegId(id(n + k).0),
+            event_id: id(n + 1),
+            account_id: account_id(account),
+            movement: binding.amount,
+            allocations: vec![EvidenceAllocationV1 {
+                observation: binding.observation,
+                facet: binding.facet,
+                amount: binding.amount,
+            }],
+            effective: row_date(state, binding),
+            posting: row_date(state, binding),
+            relationships: vec![],
+            unresolved_residual: SourceValue::Absent,
+            interpretation: SourceValue::Known(adopted.clone()),
+        },
+        sources: vec![binding.clone()],
+    };
+    let source = leg(2, paid, A);
+    let destination = leg(3, received, E);
+    let posting = |k: u32, account: u32, leg: &AdoptedLegV1, negate: bool| PostingV1 {
+        id: id(n + k),
+        account_id: account_id(account),
+        amount: if negate {
+            leg.leg.movement.checked_neg().unwrap()
+        } else {
+            leg.leg.movement
+        },
+        effective: leg.leg.effective.clone(),
+        posting: leg.leg.posting.clone(),
+    };
+    let postings = vec![
+        posting(6, A, &source, false),
+        posting(7, XU, &source, true),
+        posting(8, E, &destination, false),
+        posting(9, XE, &destination, true),
+    ];
+    FxRequestV1 {
+        schema_version: 1,
+        id: id(n),
+        event: FinancialEventV1 {
+            id: id(n + 1),
+            legs: vec![source.leg.id, destination.leg.id],
+            relationships: vec![],
+            interpretation: SourceValue::Known(adopted.clone()),
+        },
+        terms: RecognitionTermsV1 {
+            recognition_id: RecognitionId(id(n + 4).0),
+            lineage: id(n + 5),
+            postings,
+            bookkeeping_date: source.leg.effective.clone(),
+            date_policy: PolicyReferenceV1 {
+                id: id(103),
+                version: 1,
+            },
+            unresolved_account: None,
+            opening: None,
+        },
+        source,
+        destination,
+        quote: quote(),
+        increment: eur_cents(1),
+        source_control: account_id(XU),
+        destination_control: account_id(XE),
+        interpretation: adopted,
+        governing_policy: PolicyReferenceV1 {
+            id: id(104),
+            version: 1,
+        },
+    }
+}

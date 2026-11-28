@@ -1,0 +1,16 @@
+original_id,amount,unit,effective,description
+fifo-buy-1,0.30,SCA,2026-02-02,synthetic buy of 0.30 SECA
+fifo-buy-2,0.20,SCA,2026-02-09,synthetic buy of 0.20 SECA
+fifo-sale,-0.35,SCA,2026-03-02,synthetic sale of 0.35 SECA
+known-buy,5,SCA,2026-03-02,synthetic buy of 5 SECA
+cohort-sale-3,-3,SCA,2026-04-01,synthetic sale of 3 SECA
+cohort-sale-12,-12,SCA,2026-04-01,synthetic sale of 12 SECA
+early-sale,-3,SCA,2026-02-15,synthetic sale of 3 SECA before any buy
+plain-buy,1,SCA,2026-05-01,synthetic buy of 1 SECA with no fee
+fee-sale,-1,SCA,2026-05-15,synthetic sale of 1 SECA
+fee-buy,1,SCA,2026-05-01,synthetic buy of 1 SECA with a 2.00 fee
+uncosted-buy,1,SCA,2026-06-01,synthetic buy of 1 SECA whose cash row is missing
+uncosted-sale,-1,SCA,2026-06-15,synthetic sale of the 1 SECA bought with no cash row
+thirds-buy,0.30,SCA,2026-07-01,synthetic buy of 0.30 SECA
+thirds-sale-1,-0.10,SCA,2026-07-02,synthetic sale of 0.10 SECA
+thirds-sale-2,-0.20,SCA,2026-07-03,synthetic sale of 0.20 SECA
