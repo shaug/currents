@@ -1,0 +1,26 @@
+{
+  "unit": "USD",
+  "accounts": [
+    {"name": "M", "kind": "Liability", "display_name": "Synthetic mortgage"},
+    {"name": "I", "kind": "ExpenseFlow", "display_name": "Synthetic loan interest"},
+    {"name": "F", "kind": "ExpenseFlow", "display_name": "Synthetic loan fees"},
+    {"name": "G", "kind": "IncomeFlow", "display_name": "Synthetic interest income"}
+  ],
+  "openings": [
+    {"account": "M", "balance": "10000.00", "cutoff": "2026-10-31"},
+    {"account": "C", "balance": "12000.00", "cutoff": "2026-10-31"}
+  ],
+  "payment": {
+    "account": "C",
+    "movement": "-1000.00",
+    "date": "2026-11-15",
+    "lender_principal_movement": "700.00",
+    "portions": [
+      {"class": "Principal", "account": "M", "amount": "700.00"},
+      {"class": "Interest", "account": "I", "amount": "250.00"},
+      {"class": "Fee", "account": "F", "amount": "50.00"}
+    ]
+  },
+  "interest_charge": {"account": "M", "movement": "-40.00", "date": "2026-11-20", "expense": "I"},
+  "requested": "2026-11-28"
+}

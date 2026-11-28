@@ -472,7 +472,7 @@ fn journal(
 /// instant its as-of can mean is within the threshold, and `Stale` when even
 /// the newest is beyond it; otherwise the timezone decides, and it is
 /// `Unknown`.
-fn freshness(
+pub(crate) fn freshness(
     thresholds: &PolicySettingV1<Vec<FreshnessThresholdV1>>,
     key: RecordId,
     selected: RecordId,
@@ -704,7 +704,14 @@ impl PositionEngine {
                 (_, Ok(manual), _) if !manual.is_empty() => {
                     let ids: BTreeSet<RecordId> = manual.iter().map(|m| m.observation.id).collect();
                     selected.extend(ids.iter().copied());
-                    Found::Known(manual[0].amount, ids.into_iter().collect(), Basis::Manual)
+                    let unknown_share = manual
+                        .iter()
+                        .any(|m| !matches!(m.observation.ownership_share, SourceValue::Known(_)));
+                    Found::Known(
+                        manual[0].amount,
+                        ids.into_iter().collect(),
+                        Basis::Manual { unknown_share },
+                    )
                 }
                 (_, _, None) => Found::Missing("unknown_opening"),
                 (_, _, Some(anchored)) => match anchored.amount {
@@ -725,6 +732,8 @@ impl PositionEngine {
             manual_assertions.extend(listed.iter().map(manual_assertion));
             anchored_balance.extend(anchored);
         }
+        let (aggregate, conversions, ownership_effects) =
+            aggregation::aggregate(state, day, evaluated, found)?;
         Ok(PositionResponseV1 {
             basis: basis.clone(),
             scope: scope.clone(),
@@ -738,14 +747,17 @@ impl PositionEngine {
             coverage: coverage(state, &sources),
             discrepancies,
             missing_inputs: codes.into_iter().map(String::from).collect(),
-            aggregate: aggregation::aggregate(state, day, found)?,
+            aggregate,
+            conversions,
+            ownership_effects,
         })
     }
 
     /// The graph behind `component`'s position at `basis`, read as `query`
     /// reads it: the balances that could be selected, a selected manual
-    /// observation, the anchor and its opening, and the policy revisions the
-    /// query uses for the component.
+    /// observation, the anchor and its opening, each rate the aggregate reads
+    /// to convert the component's amount, and the policy revisions the query
+    /// uses for the component.
     /// It refuses what `query` refuses.
     pub fn explain(
         state: &DomainState,
@@ -831,6 +843,20 @@ impl PositionEngine {
             );
             graph.edge(anchor.segment, component, "anchors");
             graph.edge(opening, anchor.segment, "anchors");
+        }
+        // The rate the aggregate reads for the component, which converts its
+        // amount only when it is fresh or not assessed and the product is
+        // exact.
+        for conversion in Self::query(state, basis, &scope)?.conversions {
+            let summary = format!("rate observed {}", date_of(&conversion.observed));
+            graph.node(
+                conversion.observation,
+                ExplanationNodeKindV1::Evidence,
+                summary,
+            );
+            if conversion.converted.is_some() {
+                graph.edge(conversion.observation, component, "converts");
+            }
         }
         // Source priority decides the selection, and the ownership perimeter
         // and reporting currency decide what the aggregate counts. Freshness

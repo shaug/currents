@@ -119,10 +119,36 @@ dto!(CashInLieuRequestV1 {
 // A corporate action to record. A split names each position's quantity
 // change and cash in lieu; an unsupported action names neither.
 dto!(CorporateActionRequestV1 { schema_version:u32, id:RecordId, security:RecordId, effective:TemporalValue, terms:CorporateActionTermsV1, adjustments:Vec<SplitAdjustmentRequestV1>, cash_in_lieu:Vec<CashInLieuRequestV1>, interpretation:InterpretationV1 });
-// How a sale selects the lots it consumes. `Fifo` takes lots by acquisition
-// date and then by stable ID, with each lot of unknown acquisition date
-// first. Explicit selection is a later CUR-022 leaf.
-choices!(LotSelectionV1 { Fifo });
+// One lot an explicit selection takes from: the lot's recognition and the
+// quantity taken, in the security's unit.
+dto!(SelectedLotV1 {
+    lot: RecognitionId,
+    quantity: Amount
+});
+/// How a sale selects the lots it consumes. `Fifo` takes lots by acquisition
+/// date and then by stable ID, with each lot of unknown acquisition date
+/// first. `Explicit` takes the quantity it names from each lot it names, in
+/// that order, and `attributed_choice` records the owner's decision and
+/// reason. An explicit selection is analytical cost attribution, not a
+/// tax-lot election.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum LotSelectionV1 {
+    Fifo,
+    Explicit {
+        acquisitions: Vec<SelectedLotV1>,
+        attributed_choice: InterpretationV1,
+    },
+}
+impl crate::schema::Schema for LotSelectionV1 {
+    fn schema() -> serde_json::Value {
+        use serde_json::json;
+        let fifo = json!({"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"Fifo"}}});
+        let value = json!({"type":"object","additionalProperties":false,"required":["acquisitions","attributed_choice"],"properties":{"acquisitions":<Vec<SelectedLotV1>>::schema(),"attributed_choice":InterpretationV1::schema()}});
+        let explicit = json!({"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Explicit"},"value":value}});
+        json!({ "oneOf": [fifo, explicit] })
+    }
+}
 // An exact fraction of a currency's minor unit, `numerator / denominator`,
 // in lowest terms with a positive denominator.
 dto!(RemainderV1 {
@@ -168,9 +194,9 @@ tagged!(DisposalResultV1 {
 });
 // The adoption of one disposal's previewed basis. `disposal` is a sale's
 // quantity leg or a split's cash in lieu cash leg, and `gain_account` a
-// realized-gain account in the carrying
-// currency. `terms` carries the recognition's identities, postings and dates,
-// and has no unresolved account or opening.
+// realized-gain account in the carrying currency. `terms` carries the
+// recognition's identities, postings and dates, and has no unresolved account
+// or opening.
 dto!(DisposalBasisRequestV1 {
     schema_version: u32,
     id: RecordId,

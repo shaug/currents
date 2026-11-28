@@ -8,6 +8,7 @@ use currents_domain::{
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
     fx::FxEngine,
     investments::InvestmentEngine,
+    policy::PolicyEngine,
     position::PositionEngine,
     recognition::RecognitionEngine,
     segments::{ReemissionV1, SegmentEngine, SegmentReplacementV1},
@@ -1189,4 +1190,773 @@ fn cur_023_unresolved_needs_owner_choice() {
     for change in [&dropped as &dyn Fn(&mut FxExchangeV1), &smaller, &moved] {
         rejected(&state, &changed(&state, &plan, change));
     }
+}
+
+/// Balances in hundredths by journal account and unit code.
+type Ledger = BTreeMap<String, BTreeMap<String, i128>>;
+
+const ORACLE: &str = include_str!("../../../tests/oracles/fx/expected.json");
+const LEDGER_JOURNAL: &str = include_str!("../../../tests/oracles/fx/exchange.ledger");
+const BEANCOUNT_JOURNAL: &str = include_str!("../../../tests/oracles/fx/exchange.beancount");
+
+/// The journal account and unit code of each CUR-023 account, as
+/// `tests/oracles/fx/README.md` maps them.
+const JOURNAL_ACCOUNTS: [(u32, &str, &str); 6] = [
+    (A, "Assets:Cash:A", "USD"),
+    (E, "Assets:Cash:E", "EUR"),
+    (XU, "Equity:ExchangeControl:XU", "USD"),
+    (XE, "Equity:ExchangeControl:XE", "EUR"),
+    (FU, "Expenses:Fees:FU", "USD"),
+    (FE, "Expenses:Fees:FE", "EUR"),
+];
+
+/// The hundredths in `text`, a decimal with exactly two decimals.
+fn hundredths(text: &str) -> Result<i128, String> {
+    let (whole, fraction) = text
+        .split_once('.')
+        .ok_or_else(|| format!("no decimals in {text}"))?;
+    if fraction.len() != 2 || !fraction.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(format!("not two decimals: {text}"));
+    }
+    format!("{whole}{fraction}")
+        .parse()
+        .map_err(|_| format!("not a decimal: {text}"))
+}
+
+/// `balances` as expected.json states them: each account's hundredths per
+/// unit code.
+fn oracle_balances(balances: &serde_json::Value) -> Ledger {
+    let mut found = Ledger::new();
+    for (account, units) in balances.as_object().unwrap() {
+        for (unit, value) in units.as_object().unwrap() {
+            let cents = hundredths(value.as_str().unwrap()).unwrap();
+            found
+                .entry(account.clone())
+                .or_default()
+                .insert(unit.clone(), cents);
+        }
+    }
+    found
+}
+
+/// One journal transaction: the case its header names, and each posting's
+/// account, unit code and hundredths.
+struct JournalTransaction {
+    case: String,
+    postings: Vec<(String, String, i128)>,
+}
+
+/// The transactions of `text`, a journal in the oracle fixtures' own
+/// format: comment lines starting with `;`, Beancount `open` lines, a
+/// header `DATE * NAME` per transaction and indented postings of exactly an
+/// account, an amount and a unit. Any other line is an error, so a posting
+/// with a price, a cost or an elided amount is refused rather than read.
+fn journal(text: &str) -> Result<Vec<JournalTransaction>, String> {
+    let mut transactions: Vec<JournalTransaction> = vec![];
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with(';') {
+            continue;
+        }
+        let words: Vec<_> = trimmed.split_whitespace().collect();
+        if line.starts_with(char::is_whitespace) {
+            if trimmed.contains('@') {
+                return Err(format!("a priced posting: {trimmed}"));
+            }
+            let [account, amount, unit] = words.as_slice() else {
+                return Err(format!("not account, amount and unit: {trimmed}"));
+            };
+            let transaction = transactions
+                .last_mut()
+                .ok_or_else(|| format!("a posting before any header: {trimmed}"))?;
+            let posting = (account.to_string(), unit.to_string(), hundredths(amount)?);
+            transaction.postings.push(posting);
+            continue;
+        }
+        let date = words[0];
+        if date.len() != 10 || !date.starts_with(|c: char| c.is_ascii_digit()) {
+            return Err(format!("not a dated line: {trimmed}"));
+        }
+        match words.get(1) {
+            Some(&"open") if words.len() == 4 => {}
+            Some(&"*") if words.len() == 3 => transactions.push(JournalTransaction {
+                case: words[2].trim_matches('"').to_string(),
+                postings: vec![],
+            }),
+            _ => return Err(format!("not an open or a transaction: {trimmed}")),
+        }
+    }
+    Ok(transactions)
+}
+
+/// Each posting of `postings` added to `into`.
+fn add_postings(into: &mut Ledger, postings: &[(String, String, i128)]) {
+    for (account, unit, cents) in postings {
+        let total = into
+            .entry(account.clone())
+            .or_default()
+            .entry(unit.clone())
+            .or_default();
+        *total += cents;
+    }
+}
+
+/// The balances each case of `text` produces, and those of the whole
+/// journal.
+fn journal_balances(text: &str) -> Result<(BTreeMap<String, Ledger>, Ledger), String> {
+    let mut cases = BTreeMap::new();
+    let mut whole = Ledger::new();
+    for transaction in journal(text)? {
+        let case: &mut Ledger = cases.entry(transaction.case).or_default();
+        add_postings(case, &transaction.postings);
+        add_postings(&mut whole, &transaction.postings);
+    }
+    Ok((cases, whole))
+}
+
+/// `balances` by journal account and unit code, in hundredths.
+fn in_journal_terms(balances: &BTreeMap<AccountId, Amount>) -> Ledger {
+    let mut found = Ledger::new();
+    for (account, amount) in balances {
+        let (_, name, unit) = JOURNAL_ACCOUNTS
+            .iter()
+            .find(|(n, _, _)| account_id(*n) == *account)
+            .expect("a journal account");
+        let expected_unit = if *unit == "USD" { 1 } else { EUR };
+        assert_eq!(amount.unit_id, unit_id(expected_unit));
+        let cents = amount.checked_rescale(2).unwrap().coefficient;
+        found
+            .entry((*name).to_string())
+            .or_default()
+            .insert((*unit).to_string(), cents);
+    }
+    found
+}
+
+/// The engine request for each oracle case.
+fn oracle_requests(state: &DomainState, rows: &Rows) -> BTreeMap<&'static str, FxRequestV1> {
+    BTreeMap::from([
+        ("validated", usd_for_eur(state, rows)),
+        (
+            "half-cent",
+            exchange(state, 7300, &rows.usd["half-cent"], &rows.eur["half-cent"]),
+        ),
+        (
+            "source-fee",
+            with_fees(state, rows, "source-fee", "exchange", (true, false)),
+        ),
+        (
+            "destination-fee",
+            with_fees(state, rows, "exchange", "destination-fee", (false, true)),
+        ),
+        ("unresolved", mismatch(state, rows, Some(quote()))),
+    ])
+}
+
+#[test]
+fn cur_023_oracle_fixtures_match_engine() {
+    let oracle: serde_json::Value = serde_json::from_str(ORACLE).unwrap();
+    let expected: BTreeMap<String, Ledger> = oracle["cases"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(case, balances)| (case.clone(), oracle_balances(balances)))
+        .collect();
+    let after_journal = oracle_balances(&oracle["after_journal"]);
+
+    // The engine plans, freezes and admits each case with expected.json's
+    // balances.
+    let (state, rows) = exchanging();
+    let requests = oracle_requests(&state, &rows);
+    assert_eq!(
+        requests
+            .keys()
+            .map(|k| (*k).to_string())
+            .collect::<Vec<_>>(),
+        expected.keys().cloned().collect::<Vec<_>>()
+    );
+    for (case, request) in &requests {
+        let plan = FxEngine::recognize(&state, request).unwrap();
+        let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
+        AccountingAdapter::validate_limits(&batch).unwrap();
+        let next = admit(&state, &planned(&state, &plan)).unwrap();
+        assert_eq!(entry_postings(&batch), balances(&next), "{case}");
+        assert_eq!(
+            in_journal_terms(&balances(&next)),
+            expected[*case],
+            "{case}"
+        );
+    }
+
+    // Both journals' postings sum to the same balances, case by case and
+    // over the whole journal.
+    for text in [LEDGER_JOURNAL, BEANCOUNT_JOURNAL] {
+        let (cases, whole) = journal_balances(text).unwrap();
+        assert_eq!(cases, expected);
+        assert_eq!(whole, after_journal);
+
+        // One changed amount no longer matches.
+        let changed = text.replacen("-100.05 USD", "-100.06 USD", 1);
+        assert_ne!(changed, text);
+        let (cases, whole) = journal_balances(&changed).unwrap();
+        assert_ne!(cases, expected);
+        assert_ne!(whole, after_journal);
+    }
+}
+
+#[test]
+fn cur_023_oracle_journals_need_no_price() {
+    for text in [LEDGER_JOURNAL, BEANCOUNT_JOURNAL] {
+        assert!(!text.contains('@'));
+        let transactions = journal(text).unwrap();
+        assert_eq!(transactions.len(), 5);
+        for transaction in &transactions {
+            let mut sums: BTreeMap<&str, i128> = BTreeMap::new();
+            for (_, unit, cents) in &transaction.postings {
+                *sums.entry(unit.as_str()).or_default() += cents;
+            }
+            // Each exchange posts in both currencies, each summing to zero.
+            let units: Vec<_> = sums.keys().copied().collect();
+            assert_eq!(units, ["EUR", "USD"], "{}", transaction.case);
+            assert!(sums.values().all(|s| *s == 0), "{}", transaction.case);
+        }
+
+        // The reader refuses a price, at either spelling, and a posting
+        // whose amount a tool would infer.
+        let line = "Assets:Cash:E                         90.00 EUR";
+        assert!(text.contains(line));
+        for altered in [
+            format!("{line} @ 1.111111 USD"),
+            format!("{line} @@ 100.00 USD"),
+            "Assets:Cash:E".to_string(),
+        ] {
+            assert!(journal(&text.replacen(line, &altered, 1)).is_err());
+        }
+    }
+}
+
+// The household of the conversion tests: in USD on 2026-11-30, evaluated at
+// 2026-11-30T12:00Z. Checking A reports 1,000.00 USD, savings S 250.00 USD
+// and EU, account E, a EUR balance, each as of 2026-11-10 from S1. Rates come
+// from connection 102, whose threshold, when set, is 7 days. A threshold must
+// name a connection the state knows, so a test adopts it after the first
+// rates receipt.
+
+/// Savings account S, in USD.
+const S: u32 = 7040;
+/// Card C, a liability in EUR.
+const C: u32 = 7080;
+/// The rates connection.
+const RATES_CONNECTION: u32 = 102;
+const WEEK: u64 = 7 * 24 * 60 * 60;
+
+/// Declare external account `n` of `class` in `unit` with the S1 alias
+/// `alias`.
+fn declared(state: &mut DomainState, n: u32, unit: u32, class: AccountClass, alias: &str) {
+    let mut request = account(n, unit_id(unit), AccountOriginV1::External);
+    request.catalog.account_class = class;
+    if class == AccountClass::Liability {
+        request.catalog.normal_sign = NormalSign::Credit;
+    }
+    request.catalog.aliases = vec![SourceAliasV1 {
+        source: s1(),
+        original_id: alias.into(),
+    }];
+    let plan = CatalogEngine::set_complete(state, &request).unwrap();
+    commit_metadata(state, &plan);
+}
+
+/// `state` with checking A at 1,000.00 USD, savings S at 250.00 USD and EU
+/// at `eu` reported.
+fn household(mut state: DomainState, eu: Amount) -> DomainState {
+    aliased(&mut state, A, "A-1", 7700);
+    aliased(&mut state, E, "E-1", 7701);
+    declared(&mut state, S, 1, AccountClass::Asset, "S-1");
+    reported(&mut state, 7710, "A-1", usd_cents(100_000));
+    reported(&mut state, 7720, "S-1", usd_cents(25_000));
+    reported(&mut state, 7730, "E-1", eu);
+    state
+}
+
+/// A rates file of one row per `(base, quote, rate, observed, precision)`
+/// from `synthetic-bank`.
+fn rates_file(rows: &[(&str, &str, &str, &str, u8)]) -> Vec<u8> {
+    let rows: Vec<_> = rows
+        .iter()
+        .map(|(base, quote, rate, observed, precision)| {
+            json!({
+                "base": base, "quote": quote, "rate": rate, "observed": observed,
+                "venue": "synthetic-bank", "precision": precision
+            })
+        })
+        .collect();
+    serde_json::to_vec(&rows).unwrap()
+}
+
+/// `state` with one EUR to USD rate of `rate` observed on `day` published as
+/// receipt `n`, whose one row is observation `n + 1`.
+fn eur_rate(state: &DomainState, rate: &str, day: &str, n: u32) -> DomainState {
+    rated(state, &rates_file(&[("EUR", "USD", rate, day, 4)]), n)
+}
+
+/// A policy change to `value` at `state`'s commit.
+fn change<T>(state: &DomainState, value: SourceValue<T>) -> Option<PolicyChangeV1<T>> {
+    let basis = serde_json::from_value(json!({
+        "dataset_id": id(100),
+        "through_commit": state.through,
+        "effective_scope": {"start": null, "end": null, "basis": "Effective"},
+        "evaluation_instant": "2026-11-27T00:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "unit_catalog_version": 1
+    }))
+    .unwrap();
+    Some(PolicyChangeV1 { value, basis })
+}
+
+/// Commit policy family 104's first revision, effective from 2026-11-01,
+/// with `set` applied to a request that changes nothing.
+fn adopt(state: &mut DomainState, set: impl FnOnce(&DomainState, &mut SetDatasetPolicyV1)) {
+    let mut request = SetDatasetPolicyV1 {
+        policy_id: id(104),
+        prior_version: None,
+        effective_scope: serde_json::from_value(
+            json!({"start": "2026-11-01", "end": null, "basis": "Effective"}),
+        )
+        .unwrap(),
+        ownership_perimeter: None,
+        source_priority: None,
+        freshness_thresholds: None,
+        timezone: None,
+        reporting_currency: None,
+    };
+    set(state, &mut request);
+    let plan = PolicyEngine::set(state, &request).unwrap();
+    apply(state, &plan);
+}
+
+/// Adopt a 7-day threshold for the rates connection, which a published
+/// rates receipt names.
+fn weekly(state: &mut DomainState) {
+    adopt(state, |state, r| {
+        r.freshness_thresholds = change(
+            state,
+            SourceValue::Known(vec![FreshnessThresholdV1 {
+                source: id(RATES_CONNECTION),
+                seconds: CommitSeq(WEEK),
+            }]),
+        );
+    });
+}
+
+/// The read basis at `through` for 2026-11-30, evaluated at
+/// 2026-11-30T12:00Z.
+fn on_30th(through: CommitSeq) -> ReadBasis {
+    serde_json::from_value(json!({
+        "dataset_id": id(100),
+        "through_commit": through,
+        "effective_scope": {"start": null, "end": "2026-11-30", "basis": "Effective"},
+        "evaluation_instant": "2026-11-30T12:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "unit_catalog_version": 1
+    }))
+    .unwrap()
+}
+
+/// The position of `accounts` at `state`'s commit on 2026-11-30.
+fn position(state: &DomainState, accounts: &[u32]) -> PositionResponseV1 {
+    let scope = AccountScope {
+        accounts: vec![],
+        components: accounts.iter().map(|n| component(*n)).collect(),
+    };
+    PositionEngine::query(state, &on_30th(state.through), &scope).unwrap()
+}
+
+const HOUSEHOLD: &[u32] = &[A, S, E];
+
+/// An omitted component, its reason and its amount in its own unit.
+type Omission<'a> = (RecordId, &'a str, SourceValue<Amount>);
+
+/// The known subtotal and each omission.
+fn omissions(aggregate: &AggregateV1) -> (Amount, Vec<Omission<'_>>) {
+    let AggregateV1::KnownSubtotal {
+        known,
+        omitted,
+        obstructions,
+    } = aggregate
+    else {
+        panic!("a known subtotal, not {aggregate:?}")
+    };
+    let mut reasons: Vec<&str> = omitted.iter().map(|o| o.reason.as_str()).collect();
+    reasons.dedup();
+    assert_eq!(obstructions, &reasons);
+    (
+        known.normalized().unwrap(),
+        omitted
+            .iter()
+            .map(|o| (o.component, o.reason.as_str(), o.amount.clone()))
+            .collect(),
+    )
+}
+
+fn exact(aggregate: &AggregateV1) -> Amount {
+    let AggregateV1::Exact(total) = aggregate else {
+        panic!("an exact total, not {aggregate:?}")
+    };
+    *total
+}
+
+/// EU's conversion of `eu` with the EUR to USD rate `rate` of receipt `n`
+/// observed on `day`.
+fn conversion(
+    eu: Amount,
+    n: u32,
+    rate: Amount,
+    day: &str,
+    status: FreshnessStatus,
+    threshold: u64,
+    converted: Option<Amount>,
+) -> ConversionV1 {
+    ConversionV1 {
+        component: component(E),
+        amount: eu,
+        observation: id(n + 1),
+        rate,
+        observed: date(day),
+        status,
+        threshold_seconds: CommitSeq(threshold),
+        converted,
+    }
+}
+
+#[test]
+fn cur_023_4_fresh_rate_converts() {
+    let state = household(world(), eur_cents(10_000));
+    let mut state = eur_rate(&state, "1.10", "2026-11-29", 8000);
+    weekly(&mut state);
+    let response = position(&state, HOUSEHOLD);
+    assert_eq!(
+        exact(&response.aggregate),
+        usd_cents(136_000).normalized().unwrap()
+    );
+    assert_eq!(
+        response.conversions,
+        vec![conversion(
+            eur_cents(10_000).normalized().unwrap(),
+            8000,
+            money(110, 2, 1),
+            "2026-11-29",
+            FreshnessStatus::Fresh,
+            WEEK,
+            Some(usd_cents(11_000).normalized().unwrap()),
+        )]
+    );
+}
+
+#[test]
+fn cur_023_4_missing_rate_stays_unconverted() {
+    let state = household(world(), eur_cents(10_000));
+    // Only the reverse pair has a rate, and it is never inverted.
+    let usd_to_eur = rates_file(&[("USD", "EUR", "0.9", "2026-11-29", 4)]);
+    let mut state = rated(&state, &usd_to_eur, 8000);
+    weekly(&mut state);
+    let response = position(&state, HOUSEHOLD);
+    assert_eq!(
+        omissions(&response.aggregate),
+        (
+            usd_cents(125_000).normalized().unwrap(),
+            vec![(
+                component(E),
+                "missing_rate",
+                SourceValue::Known(eur_cents(10_000).normalized().unwrap())
+            )]
+        )
+    );
+    assert!(response.conversions.is_empty());
+}
+
+#[test]
+fn cur_023_4_stale_rate_labeled_unconverted() {
+    let eu = eur_cents(10_000).normalized().unwrap();
+    let rated_on_1st = |state: &DomainState| eur_rate(state, "1.10", "2026-11-01", 8000);
+    let unassessed = rated_on_1st(&household(world(), eu));
+    let mut stale = unassessed.clone();
+    weekly(&mut stale);
+
+    let response = position(&stale, HOUSEHOLD);
+    assert_eq!(
+        omissions(&response.aggregate),
+        (
+            usd_cents(125_000).normalized().unwrap(),
+            vec![(component(E), "stale_rate", SourceValue::Known(eu))]
+        )
+    );
+    let rate = money(110, 2, 1);
+    let day = "2026-11-01";
+    assert_eq!(
+        response.conversions,
+        vec![conversion(
+            eu,
+            8000,
+            rate,
+            day,
+            FreshnessStatus::Stale,
+            WEEK,
+            None
+        )]
+    );
+
+    // With no threshold set, the same rate converts.
+    let response = position(&unassessed, HOUSEHOLD);
+    assert_eq!(
+        exact(&response.aggregate),
+        usd_cents(136_000).normalized().unwrap()
+    );
+    assert_eq!(
+        response.conversions,
+        vec![conversion(
+            eu,
+            8000,
+            rate,
+            day,
+            FreshnessStatus::NotAssessed,
+            0,
+            Some(usd_cents(11_000).normalized().unwrap())
+        )]
+    );
+
+    // An unknown threshold setting leaves the rate's freshness unknown, so
+    // it does not convert either.
+    let mut state = household(world(), eu);
+    adopt(&mut state, |state, r| {
+        r.freshness_thresholds = change(state, SourceValue::Unknown);
+    });
+    let unknown = eur_rate(&state, "1.10", "2026-11-29", 8000);
+    let response = position(&unknown, HOUSEHOLD);
+    assert_eq!(omissions(&response.aggregate).1[0].1, "stale_rate");
+    assert_eq!(response.conversions[0].status, FreshnessStatus::Unknown);
+    assert_eq!(response.conversions[0].converted, None);
+}
+
+#[test]
+fn cur_023_4_future_rate_cannot_answer_old_basis() {
+    let state = household(world(), eur_cents(10_000));
+    let missing = |response: &PositionResponseV1| {
+        let (known, omitted) = omissions(&response.aggregate);
+        assert_eq!(known, usd_cents(125_000).normalized().unwrap());
+        assert_eq!(omitted.len(), 1);
+        assert_eq!((omitted[0].0, omitted[0].1), (component(E), "missing_rate"));
+        assert!(response.conversions.is_empty());
+    };
+    // A rate observed after the requested date never answers it.
+    let mut before = eur_rate(&state, "1.12", "2026-12-05", 8000);
+    weekly(&mut before);
+    missing(&position(&before, HOUSEHOLD));
+
+    // The 2026-11-29 rate converts at the commit that publishes it.
+    let after = eur_rate(&before, "1.10", "2026-11-29", 8100);
+    assert_eq!(
+        exact(&position(&after, HOUSEHOLD).aggregate),
+        usd_cents(136_000).normalized().unwrap()
+    );
+    // The commit before it, replayed and queried at its own commit, has no
+    // rate for 2026-11-30, and the later state refuses that basis.
+    missing(&position(&before, HOUSEHOLD));
+    let scope = AccountScope {
+        accounts: vec![],
+        components: HOUSEHOLD.iter().map(|n| component(*n)).collect(),
+    };
+    let refused = PositionEngine::query(&after, &on_30th(before.through), &scope).unwrap_err();
+    assert_eq!(refused.class, ErrorClass::StaleBasis);
+}
+
+#[test]
+fn cur_023_exchange_quote_never_converts() {
+    let (state, rows) = exchanging();
+    let state = exchanged(&state, &usd_for_eur(&state, &rows));
+    let response = position(&household(state, eur_cents(10_000)), HOUSEHOLD);
+    let (known, omitted) = omissions(&response.aggregate);
+    assert_eq!(known, usd_cents(125_000).normalized().unwrap());
+    assert_eq!(
+        omitted,
+        vec![(
+            component(E),
+            "missing_rate",
+            SourceValue::Known(eur_cents(10_000).normalized().unwrap())
+        )]
+    );
+    assert!(response.conversions.is_empty());
+}
+
+#[test]
+fn cur_023_converted_share_is_exact() {
+    let eu = eur_cents(10_001);
+    let mut state = household(world(), eu);
+    adopt(&mut state, |state, r| {
+        let share = |n: u32, denominator: u64| OwnershipV1 {
+            account_id: account_id(n),
+            numerator: CommitSeq(1),
+            denominator: CommitSeq(denominator),
+        };
+        let perimeter = vec![share(A, 1), share(S, 1), share(E, 2)];
+        r.ownership_perimeter = change(state, SourceValue::Known(perimeter));
+    });
+    let converts = eur_rate(&state, "1.10", "2026-11-29", 8000);
+    let response = position(&converts, HOUSEHOLD);
+    // 100.01 EUR at 1.10 is 110.011 USD, and half of it is 55.0055 USD.
+    assert_eq!(exact(&response.aggregate), money(13_050_055, 4, 1));
+    assert_eq!(
+        response.conversions[0].converted,
+        Some(money(110_011, 3, 1))
+    );
+
+    // 100.01 EUR at 1.100000000000000001 needs a scale of 20.
+    let file = rates_file(&[("EUR", "USD", "1.100000000000000001", "2026-11-29", 18)]);
+    let response = position(&rated(&state, &file, 8000), HOUSEHOLD);
+    assert_eq!(
+        omissions(&response.aggregate),
+        (
+            usd_cents(125_000).normalized().unwrap(),
+            vec![(component(E), "inexact_conversion", SourceValue::Known(eu))]
+        )
+    );
+    assert_eq!(response.conversions[0].status, FreshnessStatus::NotAssessed);
+    assert_eq!(response.conversions[0].converted, None);
+}
+
+#[test]
+fn cur_023_liability_in_other_currency_subtracts() {
+    let mut state = household(world(), eur_cents(10_000));
+    declared(&mut state, C, EUR, AccountClass::Liability, "C-1");
+    reported(&mut state, 7740, "C-1", eur_cents(5_000));
+    let mut state = eur_rate(&state, "1.10", "2026-11-29", 8000);
+    weekly(&mut state);
+    let response = position(&state, &[A, S, C]);
+    // 1,250.00 USD less the 55.00 USD the card owes.
+    assert_eq!(
+        exact(&response.aggregate),
+        usd_cents(119_500).normalized().unwrap()
+    );
+    let [card] = response.conversions.as_slice() else {
+        panic!("one conversion")
+    };
+    assert_eq!(
+        (card.component, card.amount, card.converted),
+        (component(C), money(50, 0, EUR), Some(money(55, 0, 1)))
+    );
+}
+
+#[test]
+fn cur_023_transfer_in_other_currency_stays_unknown() {
+    let state = household(world(), eur_cents(10_000));
+    let mut state = eur_rate(&state, "1.10", "2026-11-29", 8000);
+    // EU, which converts, sends 100.00 EUR on 2026-11-12, and checking A
+    // receives 108.00 USD. Neither balance shows whether it holds its leg.
+    let leg = |n: u32, account: u32, movement: Amount| {
+        AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
+            id: LegId(id(n).0),
+            event_id: id(7759),
+            account_id: account_id(account),
+            movement,
+            allocations: vec![],
+            effective: date("2026-11-12"),
+            posting: date("2026-11-12"),
+            relationships: vec![],
+            unresolved_residual: SourceValue::Absent,
+            interpretation: SourceValue::Known(interpretation()),
+        })
+    };
+    let transfer = AssociationRevisionV1 {
+        id: id(7752),
+        schema_version: 1,
+        root: id(7752),
+        prior_revision: None,
+        kind: RelationshipKind::Transfer,
+        legs: vec![LegId(id(7750).0), LegId(id(7751).0)],
+        allocations: vec![],
+        captured_allocations: vec![],
+        recognitions: vec![],
+        residuals: vec![],
+        superseded_adoptions: vec![],
+        survivor: None,
+        retired_recognitions: vec![],
+        interpretation: interpretation(),
+        governing_policy: PolicyReferenceV1 {
+            id: id(104),
+            version: 1,
+        },
+    };
+    let plan = DecisionPlan {
+        records: vec![
+            leg(7750, E, eur_cents(-10_000)),
+            leg(7751, A, usd_cents(10_800)),
+            AuthoritativeRecordV1::AssociationRevision(transfer),
+        ],
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "synthetic".into(),
+        }),
+    };
+    apply(&mut state, &plan);
+    // The EUR leg's counted amount is EU's converted balance, not the USD
+    // receipt, so the transfer's adjustment is unknown (ruling G8 on #32).
+    let response = position(&state, &[A, E]);
+    let AggregateV1::Indeterminate { obstructions, .. } = &response.aggregate else {
+        panic!("indeterminate, not {:?}", response.aggregate)
+    };
+    assert_eq!(obstructions, &vec!["transfer_membership".to_string()]);
+    assert_eq!(response.conversions.len(), 1);
+
+    // With EU owned one half, the transfer crosses the household boundary,
+    // and what the household gained or lost is unknown for the same reason.
+    adopt(&mut state, |state, r| {
+        let share = |n: u32, denominator: u64| OwnershipV1 {
+            account_id: account_id(n),
+            numerator: CommitSeq(1),
+            denominator: CommitSeq(denominator),
+        };
+        let perimeter = vec![share(A, 1), share(S, 1), share(E, 2)];
+        r.ownership_perimeter = change(state, SourceValue::Known(perimeter));
+    });
+    let [effect] = position(&state, &[A, E])
+        .ownership_effects
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        (effect.sending, effect.receiving, effect.household_change),
+        (component(E), component(A), SourceValue::Unknown)
+    );
+}
+
+#[test]
+fn cur_023_explanation_names_the_rate() {
+    let state = household(world(), eur_cents(10_000));
+    let explain = |state: &DomainState| {
+        PositionEngine::explain(state, &on_30th(state.through), component(E)).unwrap()
+    };
+    let converts = |explanation: &ExplanationV1, rate: RecordId| {
+        explanation
+            .edges
+            .iter()
+            .any(|e| (e.from, e.to, e.relationship.as_str()) == (rate, component(E), "converts"))
+    };
+    let mut fresh = eur_rate(&state, "1.10", "2026-11-29", 8000);
+    weekly(&mut fresh);
+    let explanation = explain(&fresh);
+    let node = explanation.nodes.iter().find(|n| n.id == id(8001)).unwrap();
+    assert_eq!(node.kind, ExplanationNodeKindV1::Evidence);
+    assert_eq!(node.summary, "rate observed 2026-11-29");
+    assert!(converts(&explanation, id(8001)));
+
+    // A stale rate is named, but it converts nothing.
+    let mut stale = eur_rate(&state, "1.10", "2026-11-01", 8000);
+    weekly(&mut stale);
+    let explanation = explain(&stale);
+    assert!(explanation.nodes.iter().any(|n| n.id == id(8001)));
+    assert!(!converts(&explanation, id(8001)));
+
+    // Without a rate, the explanation is as before.
+    let before = explain(&state);
+    assert!(before.edges.iter().all(|e| e.relationship != "converts"));
 }

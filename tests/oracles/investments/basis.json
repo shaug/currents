@@ -95,5 +95,26 @@
       "net_result": "14.66",
       "remainder": [-1, 3]
     }
+  },
+  "explicit_choice": {
+    "carrying_cost": "360.00",
+    "gross_gain": "30.00",
+    "fees": "0",
+    "net_result": "30.00",
+    "disposal": "390.00",
+    "carrying": "-360.00",
+    "gain": "-30.00",
+    "lot_remaining": "2",
+    "lot_remaining_cost": "240.00",
+    "opening_remaining": "10"
+  },
+  "explicit_two_lots": {
+    "carrying_cost": "490.00",
+    "gross_gain": "30.00"
+  },
+  "explicit_then_fifo": {
+    "opening_remaining": "6",
+    "lot_remaining": "2",
+    "lot_remaining_cost": "240.00"
   }
 }

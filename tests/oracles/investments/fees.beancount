@@ -1,0 +1,27 @@
+; CUR-022 basis oracle: fees. See README.md. Synthetic data only.
+; Cases: fees and fees_adoption.
+
+2026-01-01 open Assets:Broker:P        SECA  "FIFO"
+2026-01-01 open Assets:Broker:FeeBuy   SECA  "FIFO"
+2026-01-01 open Assets:Cash:B          USD
+2026-01-01 open Expenses:Fees:E        USD
+2026-01-01 open Income:RealizedGain:G  USD
+
+2026-05-01 * "plain-buy"
+  Assets:Broker:P                   1 SECA {100.00 USD}
+  Assets:Cash:B               -100.00 USD
+
+; A separate case: a buy of 1 SECA for 100.00 plus a 2.00 fee pays 102.00,
+; and its lot cost holds the fee once.
+2026-05-01 * "fee-buy"
+  Assets:Broker:FeeBuy              1 SECA {102.00 USD}
+  Assets:Cash:B               -102.00 USD
+
+; Gross 120.00 less a 5.00 fee: B receives 115.00 and E takes the fee once.
+; Cost 100.00, gross gain 20.00 and net result 15.00. Currents adopts it as
+; D +120.00, K -100.00 and G -20.00, and posts nothing more to E or B.
+2026-05-15 * "fee-sale"
+  Assets:Broker:P                  -1 SECA {}
+  Assets:Cash:B                115.00 USD
+  Expenses:Fees:E                5.00 USD
+  Income:RealizedGain:G        -20.00 USD

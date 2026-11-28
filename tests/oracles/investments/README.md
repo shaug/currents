@@ -103,3 +103,53 @@ SECA has exponent 0. P buys 1 SECA for 10.00 on 2026-02-02 and 2 SECA for
   and takes 1 of the second's 3. That share is 2,600 cents ÷ 3 = 866⅔ cents,
   so 8.67 with a remainder of −1/3 cent. Cost is 6.67 + 8.67 = 15.34 and the
   gain 30.00 − 15.34 = 14.66.
+
+## Explicit selection (`explicit_choice`, `explicit_two_lots`, `explicit_then_fifo`)
+
+The unknown cohort above sells 3 SECA for 390.00 on 2026-04-01, and the owner
+names 3 of the 2026-03-02 lot instead of FIFO.
+
+- Cost is 600.00 × 3 ÷ 5 = 360.00, and gross gain 390.00 − 360.00 = 30.00.
+  Adoption debits D with 390.00, credits K with 360.00 and G with 30.00.
+- The lot keeps 2 at 600.00 − 360.00 = 240.00, and the opening keeps all 10.
+- P then buys 3 SECA for 375.00 on 2026-04-15 and sells 4 for 520.00 on
+  2026-05-01. Naming the 2 the March lot has left and 2 of the April lot
+  costs 240.00 + 375.00 × 2 ÷ 3 = 490.00, a gross gain of 30.00.
+- Without the April buy, a FIFO sale of 4 on 2026-05-01 takes 4 of the
+  opening's unknown cost first, so it has no basis. The opening keeps 6 and
+  the March lot 2 at 240.00.
+
+## Beancount input files
+
+Each `.beancount` file is a hand-written Beancount journal of the cases it
+names. Beancount books lots itself, so it states the same basis by an
+independent route. The Currents tests do not read these files; `cur_050_2`
+(#59) runs Beancount against them.
+
+| File                          | Cases                                                  |
+| ----------------------------- | ------------------------------------------------------ |
+| `fractional.beancount`        | `fractional_fifo`, `unrealized`, `fractional_adoption` |
+| `thirds.beancount`            | `thirds`                                               |
+| `cohort.beancount`            | `cohort_partial`, `cohort_adoption`                    |
+| `future-purchase.beancount`   | `future_purchase`                                      |
+| `fees.beancount`              | `fees`, `fees_adoption`                                |
+| `triples.beancount`           | `triples`                                              |
+| `explicit.beancount`          | `explicit_choice`, `explicit_then_fifo`                |
+| `explicit-two-lots.beancount` | `explicit_two_lots`                                    |
+| `split.beancount`             | `split`                                                |
+
+The journals follow these conventions:
+
+- Position P is `Assets:Broker:P`, booked FIFO, with each lot at its cost.
+  Cash B, fee expense E and gain account G are `Assets:Cash:B`,
+  `Expenses:Fees:E` and `Income:RealizedGain:G`. A sale's gain posting states
+  the gross gain the case expects.
+- Beancount has no unknown cost. Shares of unknown cost, the opening cohort
+  and the shares a sale takes before any lot, are held without cost in their
+  own account against `Equity:QuantityControl`. Their proceeds stay in
+  `Equity:DisposalClearing:D`, as Currents keeps them in D.
+- An explicit selection names each lot by its cost and date.
+- Currents rounds a partly consumed lot's cost half to even to the cent;
+  Beancount keeps the exact per-unit cost. A gain therefore differs from
+  Beancount's exact gain by less than a cent, and `triples.beancount` allows
+  one cent.

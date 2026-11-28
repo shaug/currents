@@ -56,7 +56,9 @@
             "opening evidence"
           ]
         }
-      }
+      },
+      "conversions": [],
+      "ownership_effects": []
     }
   }
 }
