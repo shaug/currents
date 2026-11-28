@@ -514,6 +514,21 @@ pub(crate) fn initial(
     if capacity.keys().any(|key| held.contains(key)) {
         return Err(invalid());
     }
+    // A remap retires every leg of the prior revision. The owner answers each
+    // current organization record and owner value on them with the C08 remap,
+    // on this revision's legs only; until then the refusal names each record
+    // and its leg.
+    let retired: BTreeSet<LegId> = previous
+        .iter()
+        .flat_map(|old| old.legs.iter().copied())
+        .collect();
+    let questions = crate::dependents::organization_on(state, &retired);
+    let organization =
+        crate::correction::remapped(state, &questions, &request.remapping, &revision.legs)?
+            .ok_or_else(|| crate::dependents::organized(&questions))?;
+    for record in &organization {
+        insert(crate::correction::record_id(record).ok_or_else(invalid)?)?;
+    }
     let accounting = if revision.retired_recognitions.is_empty() {
         AccountingIntent::Recognitions(request.recognitions.clone())
     } else {
@@ -559,6 +574,17 @@ pub(crate) fn initial(
             .map(AuthoritativeRecordV1::Recognition),
     );
     records.push(AuthoritativeRecordV1::AssociationRevision(revision.clone()));
+    if !organization.is_empty() {
+        records.extend(organization);
+        let mut next = state.records.clone();
+        for record in &records {
+            next.insert(
+                crate::correction::record_id(record).ok_or_else(invalid)?,
+                record.clone(),
+            );
+        }
+        crate::organization::validate(state, &next, &records)?;
+    }
     Ok(DecisionPlan {
         records,
         invalidations: revision.legs.iter().map(|l| RecordId(l.0)).collect(),

@@ -32,6 +32,28 @@ pub(crate) enum Basis {
     Anchored(Box<Anchor>),
 }
 
+/// The share that governs one component on a date (C09).
+pub(crate) enum Governed {
+    /// The component counts at this share.
+    Share((i128, i128)),
+    /// The governing perimeter is not known.
+    Unknown,
+    /// The governing perimeter leaves the component's account outside the
+    /// household.
+    Outside,
+}
+
+/// The share that governs `root` on `day`: the governing perimeter's entry
+/// for its account, or its catalog share when no revision sets the
+/// perimeter.
+pub(crate) fn governing_share(
+    state: &DomainState,
+    root: &AccountComponentV1,
+    day: Date,
+) -> Result<Governed, EngineError> {
+    Ok(perimeter(&PolicyEngine::governing(state, day)?.ownership_perimeter).governs(root))
+}
+
 /// Where each component's ownership share comes from on the requested date.
 enum Perimeter {
     /// No revision sets the perimeter, so each catalog share applies.
@@ -67,6 +89,18 @@ fn perimeter(setting: &PolicySettingV1<Vec<OwnershipV1>>) -> Perimeter {
             ..
         } => Perimeter::Known(entries.iter().map(|e| (e.account_id, ratio(e))).collect()),
         PolicySettingV1::Set { .. } => Perimeter::Unknown,
+    }
+}
+
+impl Perimeter {
+    fn governs(&self, root: &AccountComponentV1) -> Governed {
+        match self {
+            Self::Catalog => Governed::Share(ratio(&root.ownership)),
+            Self::Unknown => Governed::Unknown,
+            Self::Known(entries) => entries
+                .get(&root.account_id)
+                .map_or(Governed::Outside, |share| Governed::Share(*share)),
+        }
     }
 }
 
@@ -530,13 +564,10 @@ pub(crate) fn aggregate(
         else {
             return Err(EngineError::invalid());
         };
-        let share = match &perimeter {
-            Perimeter::Catalog => Some(ratio(&root.ownership)),
-            Perimeter::Unknown => None,
-            Perimeter::Known(entries) => match entries.get(&root.account_id) {
-                Some(share) => Some(*share),
-                None => continue,
-            },
+        let share = match perimeter.governs(root) {
+            Governed::Share(share) => Some(share),
+            Governed::Unknown => None,
+            Governed::Outside => continue,
         };
         let count = match contribution(state, root, &found, share, currency)? {
             Ok(add) => Count::Adds(add),

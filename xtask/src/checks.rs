@@ -669,6 +669,35 @@ const CUR_021_SUITES: &Suites = &[
         ],
     ),
 ];
+/// Every CUR-022 test by package and target. Later CUR-022 leaves add theirs.
+const CUR_022_SUITES: &Suites = &[(
+    "currents-domain",
+    "cur_022",
+    &[
+        "cur_022_1_fractional_fifo_basis",
+        "cur_022_1_unrealized_needs_compatible_price",
+        "cur_022_2_unknown_cohort_blocks_fifo",
+        "cur_022_2_future_purchase_unavailable",
+        "cur_022_3_fee_and_unknown_cost_read",
+        "cur_022_basis_read_writes_nothing",
+    ],
+)];
+/// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
+const CUR_023_SUITES: &Suites = &[(
+    "currents-domain",
+    "cur_023",
+    &[
+        "cur_023_1_currencies_balance_separately",
+        "cur_023_1_exchange_control_excluded_from_wealth",
+        "cur_023_2_quote_direction",
+        "cur_023_2_reciprocal_quote_refused",
+        "cur_023_2_inconsistent_amount_refused",
+        "cur_023_2_quantization_within_increment",
+        "cur_023_exchange_role_rules",
+        "cur_023_replay_readmits_only_the_exact_exchange",
+        "cur_023_corrections_refuse_exchanges",
+    ],
+)];
 /// Every CUR-019 test by package and target. Later CUR-019 leaves add theirs.
 const CUR_019_SUITES: &Suites = &[(
     "currents-domain",
@@ -695,6 +724,23 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_2_remap_refuses_dropping_or_duplicating",
         "cur_019_2_merge_asks_remap",
         "cur_019_edited_note_needs_one_successor",
+        "cur_019_2_family_remap_asks_remap",
+        "cur_019_2_family_remap_refuses_wrong_answers",
+        "cur_019_1_category_exception_survives_rule_version",
+        "cur_019_rule_tiers_order",
+        "cur_019_equal_priority_conflict_is_explicit",
+        "cur_019_bulk_preview_lists_exact_identities",
+    ],
+)];
+/// Every CUR-024 test by package and target. Later CUR-024 leaves add theirs.
+const CUR_024_SUITES: &Suites = &[(
+    "currents-domain",
+    "cur_024",
+    &[
+        "cur_024_manual_observation_recorded",
+        "cur_024_manual_observation_refusals",
+        "cur_024_manual_revision_replaces_prior",
+        "cur_024_manual_observation_changes_no_position",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
@@ -774,7 +820,7 @@ fn ticket_cur_019() -> Result<Value> {
         "ticket":"CUR-019",
         "suites":ticket_suites("CUR019", CUR_019_SUITES)?,
         "processor_change_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/s6/processor-change.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and precedence resolution of each leg field from the owner value, then the provider proposal through exact-text aliases and reported categories on the latest source revision, then unknown, with explicit alias conflicts and the exact legs an alias change moves, and local organization proposals kept with their input fields, model, rule context and outputs, which hold no grant and set a value only when the owner adopts one; no rules, grants, remote AI, splits or command route"
+        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and precedence resolution of each leg field from the owner value, then the provider proposal through exact-text aliases and reported categories on the latest source revision, then unknown, with explicit alias conflicts and the exact legs an alias change moves, and local organization proposals kept with their input fields, model, rule context and outputs, which hold no grant and set a value only when the owner adopts one, and versioned account and dataset rules on account and exact reported fields, ranked by priority within their tier, whose bulk preview lists the exact changed, held and conflicting legs and whose plan writes one rule-sourced assignment per changed leg, which replay recomputes; a later rule version never changes an adopted value; no grants, remote AI, splits by rule or command route"
     }))
 }
 fn ticket_cur_021() -> Result<Value> {
@@ -782,6 +828,37 @@ fn ticket_cur_021() -> Result<Value> {
         "ticket":"CUR-021",
         "suites":ticket_suites("CUR021", CUR_021_SUITES)?,
         "scope":"synthetic security, security unit, control role and position declarations with replay, the ordinary adoption and association refusal of security units, buy and sale trades with cash and quantity in one entry, explicit missing sides, a position holdings read, the correction and segment refusal of quantity postings, synthetic holdings snapshots with versioned absence assertions that change no quantity, reinvested dividends as a linked income and buy pair, splits that change quantity and basis but no carrying amount, distinct cash in lieu, unsupported corporate actions kept unresolved, synthetic prices with a quantity basis, and a valuation read that values a position only on a compatible price basis and keeps source totals as separate assertions, with allocation by known value and source value history, and quantity openings from snapshot holdings with unknown cost under the cash opening boundary, with quantity segment replacement refused, and security transfers between household accounts through a clearing account in the security's unit, which keep the carrying amount at the source and list each transfer with unknown cost; no FX, basis, carrying-amount transfer, quantity backfill or command route"
+    }))
+}
+fn ticket_cur_022() -> Result<Value> {
+    let fixture = |path: &str| -> Result<String> {
+        Ok(sha(&fs::read(root().join(path)).map_err(|e| e.to_string())?))
+    };
+    Ok(json!({
+        "ticket":"CUR-022",
+        "suites":ticket_suites("CUR022", CUR_022_SUITES)?,
+        "cash_fixture_sha256":fixture("fixtures/investments/basis/cash-b.csv")?,
+        "quantity_fixture_sha256":fixture("fixtures/investments/basis/quantity-q.csv")?,
+        "opening_fixture_sha256":fixture("fixtures/investments/basis/holdings-q-2026-01-31.json")?,
+        "price_fixture_sha256":fixture("fixtures/investments/basis/prices-2026-03-02.json")?,
+        "oracle_sha256":fixture("tests/oracles/investments/basis.json")?,
+        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, FIFO basis previews of one sale as known, partial or unknown with exact cent rounding and remainder, and the unrealized difference between a computed value and the remaining known cost; no records, explicit selection, splits, transfers, corrections or command route"
+    }))
+}
+fn ticket_cur_023() -> Result<Value> {
+    Ok(json!({
+        "ticket":"CUR-023",
+        "suites":ticket_suites("CUR023", CUR_023_SUITES)?,
+        "exchange_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-usd-eur.csv")).map_err(|e| e.to_string())?),
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, the destination checked against the source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, replay of the exact exchange, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; no fees, unresolved exchanges, reporting conversion, gain or loss, or command route"
+    }))
+}
+fn ticket_cur_024() -> Result<Value> {
+    Ok(json!({
+        "ticket":"CUR-024",
+        "suites":ticket_suites("CUR024", CUR_024_SUITES)?,
+        "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
+        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; no position selection, aggregate, posting, loan or command route"
     }))
 }
 fn ticket(name: &str) -> Result<Value> {
@@ -799,6 +876,15 @@ fn ticket(name: &str) -> Result<Value> {
     }
     if name == "CUR-021" {
         return ticket_cur_021();
+    }
+    if name == "CUR-022" {
+        return ticket_cur_022();
+    }
+    if name == "CUR-023" {
+        return ticket_cur_023();
+    }
+    if name == "CUR-024" {
+        return ticket_cur_024();
     }
     if name == "CUR-044" {
         return crate::financekit_gate::ticket();
@@ -1515,8 +1601,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
 #[cfg(test)]
 mod ticket_gate_tests {
     use super::{
-        CUR_016_SUITES, CUR_017_SUITES, CUR_018_SUITES, CUR_019_SUITES, CUR_021_SUITES, Suites,
-        ticket_suite,
+        CUR_016_SUITES, CUR_017_SUITES, CUR_018_SUITES, CUR_019_SUITES, CUR_021_SUITES,
+        CUR_022_SUITES, CUR_023_SUITES, CUR_024_SUITES, Suites, ticket_suite,
     };
     fn list(names: &[&str]) -> String {
         let mut text: String = names.iter().map(|name| format!("{name}: test\n")).collect();
@@ -1589,6 +1675,18 @@ mod ticket_gate_tests {
     #[test]
     fn cur_018_gate_requires_full_inventory() {
         requires_full_inventory("CUR018", CUR_018_SUITES);
+    }
+    #[test]
+    fn cur_022_gate_requires_full_inventory() {
+        requires_full_inventory("CUR022", CUR_022_SUITES);
+    }
+    #[test]
+    fn cur_023_gate_requires_full_inventory() {
+        requires_full_inventory("CUR023", CUR_023_SUITES);
+    }
+    #[test]
+    fn cur_024_gate_requires_full_inventory() {
+        requires_full_inventory("CUR024", CUR_024_SUITES);
     }
 }
 
