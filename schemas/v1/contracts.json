@@ -22845,6 +22845,201 @@
           "additionalProperties": false,
           "properties": {
             "kind": {
+              "const": "FxRates"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "rates": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "base": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "observation": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "observed": {
+                        "oneOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "civil": {
+                                "format": "date",
+                                "type": "string"
+                              },
+                              "kind": {
+                                "const": "Date"
+                              },
+                              "original_text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "civil",
+                              "original_text"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "const": "Instant"
+                              },
+                              "original_offset": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "original_text": {
+                                "type": "string"
+                              },
+                              "original_zone": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 1048576,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "precision": {
+                                "enum": [
+                                  "Second",
+                                  "Millisecond",
+                                  "Microsecond",
+                                  "Nanosecond",
+                                  "Unknown"
+                                ],
+                                "type": "string"
+                              },
+                              "utc": {
+                                "format": "date-time",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "utc",
+                              "original_offset",
+                              "original_zone",
+                              "precision",
+                              "original_text"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "const": "Unknown"
+                              },
+                              "original_text": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "kind",
+                              "original_text"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "precision": {
+                        "maximum": 255,
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "rate": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "coefficient": {
+                            "maxLength": 40,
+                            "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                            "type": "string"
+                          },
+                          "scale": {
+                            "maximum": 18,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "unit_id": {
+                            "format": "uuid",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "coefficient",
+                          "scale",
+                          "unit_id"
+                        ],
+                        "type": "object"
+                      },
+                      "venue": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "observation",
+                      "base",
+                      "rate",
+                      "observed",
+                      "venue",
+                      "precision"
+                    ],
+                    "type": "object"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "receipt": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "schema_version": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "schema_version",
+                "receipt",
+                "rates"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
               "const": "DisposalBasis"
             },
             "value": {
@@ -64604,6 +64799,201 @@
                 "additionalProperties": false,
                 "properties": {
                   "kind": {
+                    "const": "FxRates"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "rates": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "base": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "observation": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "observed": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "civil": {
+                                      "format": "date",
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "const": "Date"
+                                    },
+                                    "original_text": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "civil",
+                                    "original_text"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Instant"
+                                    },
+                                    "original_offset": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 1048576,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "original_text": {
+                                      "type": "string"
+                                    },
+                                    "original_zone": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 1048576,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "precision": {
+                                      "enum": [
+                                        "Second",
+                                        "Millisecond",
+                                        "Microsecond",
+                                        "Nanosecond",
+                                        "Unknown"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "utc": {
+                                      "format": "date-time",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "utc",
+                                    "original_offset",
+                                    "original_zone",
+                                    "precision",
+                                    "original_text"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Unknown"
+                                    },
+                                    "original_text": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "original_text"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "precision": {
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rate": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "coefficient": {
+                                  "maxLength": 40,
+                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                  "type": "string"
+                                },
+                                "scale": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "coefficient",
+                                "scale",
+                                "unit_id"
+                              ],
+                              "type": "object"
+                            },
+                            "venue": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "observation",
+                            "base",
+                            "rate",
+                            "observed",
+                            "venue",
+                            "precision"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "receipt": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "schema_version",
+                      "receipt",
+                      "rates"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
                     "const": "DisposalBasis"
                   },
                   "value": {
@@ -84309,6 +84699,201 @@
                       "conditions",
                       "operation_kinds",
                       "revoked"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "FxRates"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "rates": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "base": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "observation": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "observed": {
+                              "oneOf": [
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "civil": {
+                                      "format": "date",
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "const": "Date"
+                                    },
+                                    "original_text": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "civil",
+                                    "original_text"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Instant"
+                                    },
+                                    "original_offset": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 1048576,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "original_text": {
+                                      "type": "string"
+                                    },
+                                    "original_zone": {
+                                      "anyOf": [
+                                        {
+                                          "maxLength": 1048576,
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "precision": {
+                                      "enum": [
+                                        "Second",
+                                        "Millisecond",
+                                        "Microsecond",
+                                        "Nanosecond",
+                                        "Unknown"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "utc": {
+                                      "format": "date-time",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "utc",
+                                    "original_offset",
+                                    "original_zone",
+                                    "precision",
+                                    "original_text"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "kind": {
+                                      "const": "Unknown"
+                                    },
+                                    "original_text": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "kind",
+                                    "original_text"
+                                  ],
+                                  "type": "object"
+                                }
+                              ]
+                            },
+                            "precision": {
+                              "maximum": 255,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rate": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "coefficient": {
+                                  "maxLength": 40,
+                                  "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                  "type": "string"
+                                },
+                                "scale": {
+                                  "maximum": 18,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "unit_id": {
+                                  "format": "uuid",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "coefficient",
+                                "scale",
+                                "unit_id"
+                              ],
+                              "type": "object"
+                            },
+                            "venue": {
+                              "maxLength": 1048576,
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "observation",
+                            "base",
+                            "rate",
+                            "observed",
+                            "venue",
+                            "precision"
+                          ],
+                          "type": "object"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "receipt": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "schema_version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "schema_version",
+                      "receipt",
+                      "rates"
                     ],
                     "type": "object"
                   }
