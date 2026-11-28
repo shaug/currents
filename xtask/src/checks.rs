@@ -707,7 +707,10 @@ const CUR_024_SUITES: &Suites = &[(
         "cur_024_manual_observation_recorded",
         "cur_024_manual_observation_refusals",
         "cur_024_manual_revision_replaces_prior",
-        "cur_024_manual_observation_changes_no_position",
+        "cur_024_2_manual_age_stays_at_as_of",
+        "cur_024_manual_selection_order",
+        "cur_024_4_manual_liability_sign",
+        "cur_024_manual_threshold_policy",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
@@ -802,7 +805,7 @@ fn ticket_cur_024() -> Result<Value> {
         "ticket":"CUR-024",
         "suites":ticket_suites("CUR024", CUR_024_SUITES)?,
         "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; no position selection, aggregate, posting, loan or command route"
+        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission, and position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; no owned-share counting, posting, loan or command route"
     }))
 }
 fn ticket(name: &str) -> Result<Value> {

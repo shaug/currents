@@ -1,11 +1,13 @@
 //! CUR-024 dated manual observations of assets and liabilities, using the
-//! synthetic house and family loan in `fixtures/positions/loans-manual`.
+//! synthetic house, family loan and checking account in
+//! `fixtures/positions/loans-manual`.
 use currents_domain::{
     ReplayEngine, catalog::CatalogEngine, investments::InvestmentEngine, manual::ManualEngine,
-    policy::PolicyEngine, position::PositionEngine,
+    policy::PolicyEngine, position::PositionEngine, recognition::RecognitionEngine,
 };
 use currents_types::*;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
@@ -21,6 +23,11 @@ const EUR: u32 = 731;
 /// House H and family loan L, from the fixture.
 const H: u32 = 810;
 const L: u32 = 820;
+/// Checking account C: the shared synthetic checking account.
+const C: u32 = 10;
+/// Source connections S1 and S2, which C's aliases name.
+const S1: u32 = 801;
+const S2: u32 = 802;
 /// An income account, a closed asset and a quantity account in a security
 /// unit, none of which takes an observation.
 const INCOME: u32 = 830;
@@ -40,11 +47,17 @@ fn manual() -> Value {
     .unwrap()
 }
 
+/// The fixture's position selection data.
+fn selection() -> Value {
+    manual()["selection"].clone()
+}
+
 /// The fixture's account number for component `name`.
 fn named(name: &str) -> u32 {
     match name {
         "H" => H,
         "L" => L,
+        "C" => C,
         _ => panic!("unknown component {name}"),
     }
 }
@@ -104,8 +117,17 @@ fn instant(text: &str) -> TemporalValue {
 
 /// The fixture observation `name`, recorded with ID `n`.
 fn observation(n: u32, name: &str) -> RecordManualPositionV1 {
-    let fixture = manual();
-    let o = fixture["observations"]
+    listed_observation(&manual()["observations"], n, name)
+}
+
+/// The fixture's selection observation `name`, recorded with ID `n`.
+fn selected(n: u32, name: &str) -> RecordManualPositionV1 {
+    listed_observation(&selection()["observations"], n, name)
+}
+
+/// The observation `name` in the fixture list `list`, recorded with ID `n`.
+fn listed_observation(list: &Value, n: u32, name: &str) -> RecordManualPositionV1 {
+    let o = list
         .as_array()
         .unwrap()
         .iter()
@@ -132,8 +154,9 @@ fn loan(n: u32) -> RecordManualPositionV1 {
     observation(n, "family_loan_owed")
 }
 
-/// The fixture's catalog request for component `name`.
-fn declared(spec: &Value) -> CatalogRequestV1 {
+/// The fixture's catalog request for component `spec`, at the fixture
+/// share `share`.
+fn declared(spec: &Value, share: &Value) -> CatalogRequestV1 {
     let n = named(spec["name"].as_str().unwrap());
     let mut request = investments::account(n, UnitId(id(1).0), AccountOriginV1::External);
     if spec["class"] == "Liability" {
@@ -141,7 +164,7 @@ fn declared(spec: &Value) -> CatalogRequestV1 {
         request.catalog.normal_sign = NormalSign::Credit;
     }
     request.catalog.display_name = spec["display_name"].as_str().unwrap().into();
-    let SourceValue::Known(catalog_share) = fixture_share(&spec["share"]) else {
+    let SourceValue::Known(catalog_share) = fixture_share(share) else {
         panic!("catalog share")
     };
     request.ownership.numerator = catalog_share.numerator;
@@ -249,16 +272,47 @@ fn observe(state: &mut DomainState, request: &RecordManualPositionV1) -> ManualO
     o
 }
 
-/// Policy family P, a EUR unit, and H and L from the fixture, each replayed.
-fn world() -> DomainState {
-    let mut state = state();
-    state.accounting = Some(AccountingIndexV1::empty(NativeHead {
-        semantics_version: 1,
-        checkpoint: Digest([0; 32]),
-    }));
-    replay(
-        &mut state,
-        vec![
+/// A state and the records of every commit replayed to reach it.
+struct Log {
+    state: DomainState,
+    commits: Vec<Vec<AuthoritativeRecordV1>>,
+}
+
+impl Log {
+    /// The empty state each log starts from.
+    fn genesis() -> DomainState {
+        let mut state = state();
+        state.accounting = Some(AccountingIndexV1::empty(NativeHead {
+            semantics_version: 1,
+            checkpoint: Digest([0; 32]),
+        }));
+        state
+    }
+
+    /// Replay `records` as the next commit and keep them.
+    fn push(&mut self, records: Vec<AuthoritativeRecordV1>) {
+        replay(&mut self.state, records.clone());
+        self.commits.push(records);
+    }
+
+    /// A state replayed again from genesis through every kept commit.
+    fn replayed(&self) -> DomainState {
+        let mut state = Self::genesis();
+        for records in &self.commits {
+            replay(&mut state, records.clone());
+        }
+        state
+    }
+
+    /// Policy family P, a EUR unit, and H and L from the fixture, each
+    /// replayed. Each component has the fixture's catalog share, or `share`
+    /// when one is given.
+    fn world(share: Option<&Value>) -> Self {
+        let mut log = Self {
+            state: Self::genesis(),
+            commits: Vec::new(),
+        };
+        log.push(vec![
             policy(),
             AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
                 id: id(730),
@@ -270,13 +324,19 @@ fn world() -> DomainState {
                     kind: UnitKind::Currency,
                 }],
             }),
-        ],
-    );
-    for spec in manual()["components"].as_array().unwrap() {
-        let plan = CatalogEngine::set_complete(&state, &declared(spec)).unwrap();
-        replay(&mut state, plan.records);
+        ]);
+        for spec in manual()["components"].as_array().unwrap() {
+            let request = declared(spec, share.unwrap_or(&spec["share"]));
+            let plan = CatalogEngine::set_complete(&log.state, &request).unwrap();
+            log.push(plan.records);
+        }
+        log
     }
-    state
+}
+
+/// Policy family P, a EUR unit, and H and L from the fixture, each replayed.
+fn world() -> DomainState {
+    Log::world(None).state
 }
 
 /// The world with an income account, a closed asset, a quantity account in
@@ -556,30 +616,494 @@ fn cur_024_manual_revision_replaces_prior() {
     refused(&before_second, both);
 }
 
-#[test]
-fn cur_024_manual_observation_changes_no_position() {
-    let mut state = world();
-    let scope = AccountScope {
+/// A threshold revision of family P from 2026-01-01 that sets one freshness
+/// threshold of `seconds` for `source`.
+fn threshold(state: &DomainState, source: RecordId, seconds: u64) -> SetDatasetPolicyV1 {
+    let mut request = perimeter(state, vec![]);
+    request.ownership_perimeter = None;
+    request.freshness_thresholds = Some(PolicyChangeV1 {
+        value: SourceValue::Known(vec![FreshnessThresholdV1 {
+            source,
+            seconds: CommitSeq(seconds),
+        }]),
+        basis: basis(state),
+    });
+    request
+}
+
+/// A scope of the components with account numbers `accounts`.
+fn scope(accounts: &[u32]) -> AccountScope {
+    AccountScope {
         accounts: vec![],
-        components: vec![component(H), component(L)],
+        components: accounts.iter().map(|n| component(*n)).collect(),
+    }
+}
+
+/// The position of `accounts` on the requested date.
+fn position(state: &DomainState, accounts: &[u32]) -> PositionResponseV1 {
+    PositionEngine::query(state, &basis(state), &scope(accounts)).unwrap()
+}
+
+/// How the position query lists the observation `request` records.
+fn listing(request: &RecordManualPositionV1) -> ManualAssertionV1 {
+    ManualAssertionV1 {
+        id: request.id,
+        component: request.component,
+        amount: request.amount,
+        as_of: request.as_of.clone(),
+        method: request.method.clone(),
+        ownership_share: request.ownership_share.clone(),
+    }
+}
+
+fn codes(response: &PositionResponseV1) -> Vec<&str> {
+    response.missing_inputs.iter().map(String::as_str).collect()
+}
+
+/// The reasons an aggregate names for what it leaves out.
+fn obstructions(aggregate: &AggregateV1) -> Vec<String> {
+    match aggregate {
+        AggregateV1::Indeterminate { obstructions, .. }
+        | AggregateV1::KnownSubtotal { obstructions, .. } => obstructions.clone(),
+        AggregateV1::Exact(_) | AggregateV1::Range { .. } => vec![],
+    }
+}
+
+fn exact(text: &str) -> AggregateV1 {
+    AggregateV1::Exact(usd(text).normalized().unwrap())
+}
+
+fn source(connection: u32) -> SourceIdentityV1 {
+    SourceIdentityV1 {
+        source: "synthetic".into(),
+        connection_id: id(connection),
+        device_id: None,
+    }
+}
+
+/// A posted balance of `value` USD on C from `connection` as of `day`:
+/// observation `n`, its product `n + 1`, its facet `n + 2` and its receipt
+/// `n + 3`. C's alias for the connection binds it.
+fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeRecordV1> {
+    let facet = id(n + 2);
+    vec![
+        AuthoritativeRecordV1::ImportReceipt(
+            serde_json::from_value(json!({
+                "id": id(n + 3),
+                "source": source(connection),
+                "adapter_version": "synthetic/1",
+                "parser_version": "1",
+                "requested_coverage": [],
+                "reported_coverage": [],
+                "received_time": "2026-11-27T00:00:00Z",
+                "result": "Complete",
+                "cursor": {"state": "Absent"},
+                "truncated": false,
+                "complete": true,
+                "contents": []
+            }))
+            .unwrap(),
+        ),
+        AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
+            id: id(n),
+            source: source(connection),
+            original_ids: vec![format!("C-{connection}")],
+            sanitized_representation: "synthetic".into(),
+            reported_fields: vec![],
+            temporal: date(day),
+            semantic_kind: ObservationKind::Balance,
+            prior_version: None,
+            tombstone_of: None,
+            content_digest: Digest([0; 32]),
+        }),
+        AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
+            id: id(n + 1),
+            schema_version: 2,
+            product: ParseProductV1 {
+                source_version_id: id(n),
+                parser_id: "synthetic".into(),
+                parser_version: "1".into(),
+                facets: vec![MovementFacetV1 {
+                    lineage_key: facet,
+                    kind: ObservationKind::Balance,
+                    amount: SourceValue::Known(usd(value)),
+                    relationships: vec![],
+                    temporal: date(day),
+                }],
+            },
+            balance_kinds: vec![BalanceFacetKindV1 {
+                facet,
+                kind: BalanceKindV1::Posted,
+            }],
+        }),
+    ]
+}
+
+/// Commit `records` with no accounting effect. Each receipt records this
+/// commit, as replay does.
+fn publish(state: &mut DomainState, records: Vec<AuthoritativeRecordV1>) {
+    let plan = DecisionPlan {
+        records,
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "synthetic".into(),
+        }),
     };
-    let read = |state: &DomainState| {
-        let basis = basis(state);
-        let mut response = PositionEngine::query(state, &basis, &scope).unwrap();
-        let mut explanations: Vec<_> = [H, L]
-            .map(|n| PositionEngine::explain(state, &basis, component(n)).unwrap())
-            .into();
-        // Only the read basis names the commit.
-        response.basis.through_commit = CommitSeq(0);
-        for explanation in &mut explanations {
-            explanation.basis.through_commit = CommitSeq(0);
+    apply(state, &plan);
+    for record in &plan.records {
+        if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
+            state.receipt_commits.insert(receipt.id, state.through);
         }
-        (response, explanations)
+    }
+}
+
+/// Plan the observation `request` records, check that it posts nothing, and
+/// commit it.
+fn record(state: &mut DomainState, request: &RecordManualPositionV1) {
+    let plan = ManualEngine::observe(state, request).unwrap();
+    recorded(&plan);
+    assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
+    apply(state, &plan);
+}
+
+/// Adopt C's opening from the fixture as its anchor: a balance observation
+/// as of the cutoff, posted against opening equity.
+fn anchor_checking(state: &mut DomainState) {
+    let checking = &selection()["checking"];
+    let cutoff = checking["cutoff"].as_str().unwrap();
+    let opening = usd(checking["anchor"].as_str().unwrap());
+    let mut balance = evidence(state, 250, 0, None);
+    balance.amount = opening;
+    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
+        state.records.get_mut(&id(250))
+    else {
+        panic!("balance observation")
     };
-    let before = read(&state);
-    let head = state.through;
-    observe(&mut state, &house(900));
-    observe(&mut state, &loan(901));
-    assert_eq!(state.through.0, head.0 + 2);
-    assert_eq!(read(&state), before);
+    observation.semantic_kind = ObservationKind::Balance;
+    observation.temporal = date(cutoff);
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
+        state.records.get_mut(&id(251))
+    else {
+        panic!("balance product")
+    };
+    let facet = &mut product.product.facets[0];
+    facet.kind = ObservationKind::Balance;
+    facet.amount = SourceValue::Known(opening);
+    facet.temporal = date(cutoff);
+    let mut request = posted(balance.clone(), 700, 50);
+    for item in &mut request.legs {
+        item.leg.movement = opening;
+        item.leg.effective = date(cutoff);
+        item.leg.posting = date(cutoff);
+        for allocation in &mut item.leg.allocations {
+            allocation.amount = opening;
+        }
+    }
+    let terms = request.financial.as_mut().unwrap();
+    terms.bookkeeping_date = date(cutoff);
+    for posting in &mut terms.postings {
+        posting.effective = date(cutoff);
+        posting.posting = date(cutoff);
+    }
+    terms.opening = Some(OpeningBasisV1 {
+        segment_id: id(707),
+        component_id: component(C),
+        amount: opening,
+        cutoff: date(cutoff),
+        evidence: balance,
+        included_activity: vec![],
+    });
+    let plan = RecognitionEngine::adopt(state, &request).unwrap();
+    apply(state, &plan);
+}
+
+/// The shared checking account as C, with aliases for S1 and S2 and the
+/// fixture's anchor, beside H and L, every component at the fixture's
+/// selection share.
+fn checking_world() -> DomainState {
+    let mut state = monetary_state();
+    let current = CatalogEngine::current(&state, component(C)).unwrap();
+    let mut revision = catalog();
+    revision.revision_id = id(C + 3);
+    revision.prior_revision = Some(current.id);
+    revision.catalog = current.catalog;
+    revision.catalog.aliases = [S1, S2]
+        .map(|connection| SourceAliasV1 {
+            source: source(connection),
+            original_id: format!("C-{connection}"),
+        })
+        .into();
+    let plan = CatalogEngine::set_complete(&state, &revision).unwrap();
+    apply(&mut state, &plan);
+    let share = selection()["share"].clone();
+    for spec in manual()["components"].as_array().unwrap() {
+        let plan = CatalogEngine::set_complete(&state, &declared(spec, &share)).unwrap();
+        apply(&mut state, &plan);
+    }
+    anchor_checking(&mut state);
+    state
+}
+
+/// Each account's total over the postings of every recognition, normalized.
+fn journal(state: &DomainState) -> BTreeMap<AccountId, Amount> {
+    let mut totals = BTreeMap::new();
+    for record in state.records.values() {
+        let AuthoritativeRecordV1::Recognition(recognition) = record else {
+            continue;
+        };
+        for posting in &recognition.postings {
+            let zero = Amount::new(0, 0, posting.amount.unit_id).unwrap();
+            let total = totals.entry(posting.account_id).or_insert(zero);
+            *total = total
+                .checked_add(&posting.amount)
+                .unwrap()
+                .normalized()
+                .unwrap();
+        }
+    }
+    totals
+}
+
+#[test]
+fn cur_024_2_manual_age_stays_at_as_of() {
+    let fixture = selection();
+    let mut log = Log::world(Some(&fixture["share"]));
+    let house = selected(900, "house_appraisal");
+    let plan = ManualEngine::observe(&log.state, &house).unwrap();
+    log.push(plan.records);
+    let at = |state: &DomainState, instant: &str| {
+        let mut basis = serde_json::to_value(basis(state)).unwrap();
+        basis["evaluation_instant"] = json!(instant);
+        let basis = serde_json::from_value(basis).unwrap();
+        PositionEngine::query(state, &basis, &scope(&[H])).unwrap()
+    };
+    let label = |status, seconds| FreshnessV1 {
+        source: house.id,
+        status,
+        as_of: date("2026-06-30"),
+        threshold_seconds: CommitSeq(seconds),
+    };
+
+    // Without a threshold for H, the observation is selected and its age is
+    // not assessed.
+    let unassessed = at(&log.state, "2026-11-28T12:00:00Z");
+    assert_eq!(unassessed.manual_assertions, vec![listing(&house)]);
+    assert_eq!(unassessed.selected_basis, vec![house.id]);
+    assert_eq!(
+        unassessed.freshness,
+        vec![label(FreshnessStatus::NotAssessed, 0)]
+    );
+
+    // An owner threshold of 180 days for H from 2026-01-01.
+    let seconds = fixture["house_threshold_seconds"].as_u64().unwrap();
+    assert_eq!(seconds, 180 * 24 * 60 * 60);
+    let request = threshold(&log.state, component(H), seconds);
+    let plan = PolicyEngine::set(&log.state, &request).unwrap();
+    log.push(plan.records);
+
+    let fresh = at(&log.state, "2026-11-28T12:00:00Z");
+    assert_eq!(fresh.manual_assertions, vec![listing(&house)]);
+    assert_eq!(fresh.selected_basis, vec![house.id]);
+    assert_eq!(
+        fresh.freshness,
+        vec![label(FreshnessStatus::Fresh, seconds)]
+    );
+    assert_eq!(fresh.aggregate, exact("400000.00"));
+
+    // The explanation names the selected observation and the threshold
+    // revision that labels it.
+    let revision = log
+        .state
+        .records
+        .values()
+        .find_map(|r| match r {
+            AuthoritativeRecordV1::DatasetPolicyRevision(r) => Some(r.id),
+            _ => None,
+        })
+        .unwrap();
+    let explanation =
+        PositionEngine::explain(&log.state, &basis(&log.state), component(H)).unwrap();
+    assert!(explanation.nodes.contains(&ExplanationNodeV1 {
+        id: house.id,
+        kind: ExplanationNodeKindV1::Evidence,
+        summary: "selected manual observation as of 2026-06-30".into(),
+    }));
+    let edges: Vec<_> = explanation
+        .edges
+        .iter()
+        .map(|e| (e.from, e.to, e.relationship.as_str()))
+        .collect();
+    assert!(edges.contains(&(component(H), house.id, "selected")));
+    assert!(edges.contains(&(revision, house.id, "labels")));
+
+    // Later, the same observation is stale: its amount and as-of stay put.
+    let stale = at(&log.state, "2027-01-15T12:00:00Z");
+    assert_eq!(stale.manual_assertions, fresh.manual_assertions);
+    assert_eq!(stale.selected_basis, fresh.selected_basis);
+    assert_eq!(stale.aggregate, fresh.aggregate);
+    assert_eq!(
+        stale.freshness,
+        vec![label(FreshnessStatus::Stale, seconds)]
+    );
+
+    // Reading again, or reading a state replayed from the same history,
+    // gives the same answer, and no read moves the head.
+    let head = |state: &DomainState| (state.through, state.domain_digest, state.records.clone());
+    let before = head(&log.state);
+    assert_eq!(at(&log.state, "2026-11-28T12:00:00Z"), fresh);
+    let replayed = log.replayed();
+    assert_eq!(head(&replayed), before);
+    assert_eq!(at(&replayed, "2026-11-28T12:00:00Z"), fresh);
+    assert_eq!(head(&log.state), before);
+}
+
+#[test]
+fn cur_024_manual_selection_order() {
+    let mut state = checking_world();
+    let estimate = selected(3000, "checking_estimate");
+    record(&mut state, &estimate);
+
+    // C has only its observation and its anchor: the observation is
+    // selected, and the anchored balance is still reported.
+    let response = position(&state, &[C]);
+    assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
+    assert_eq!(response.selected_basis, vec![estimate.id]);
+    let [anchored] = response.anchored_balance.as_slice() else {
+        panic!("one anchored balance")
+    };
+    assert_eq!(
+        anchored.amount,
+        SourceValue::Known(usd("10000.00").normalized().unwrap())
+    );
+    assert_eq!(response.aggregate, exact("9800.00"));
+
+    // A posted S1 balance is selected over the later observation, which is
+    // only listed.
+    publish(&mut state, report(2000, S1, "10250.00", "2026-11-10"));
+    let response = position(&state, &[C]);
+    assert_eq!(response.selected_basis, vec![id(2000)]);
+    assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
+    assert_eq!(response.aggregate, exact("10250.00"));
+    assert!(!codes(&response).contains(&"manual_conflict"));
+
+    // S2 reports another amount for the same date. The source conflict
+    // stays a conflict, and the observation does not replace it.
+    publish(&mut state, report(2010, S2, "10300.00", "2026-11-10"));
+    let response = position(&state, &[C]);
+    assert!(response.selected_basis.is_empty());
+    assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
+    assert!(codes(&response).contains(&"conflict"));
+    assert!(!codes(&response).contains(&"manual_conflict"));
+    assert_eq!(obstructions(&response.aggregate), vec!["conflict"]);
+
+    // A revised observation of H is not listed; its revision is.
+    let first = selected(3010, "house_appraisal");
+    record(&mut state, &first);
+    let mut revision = selected(3011, "house_appraisal");
+    revision.prior_observation = Some(first.id);
+    revision.amount = usd("410000.00");
+    revision.as_of = date("2026-09-30");
+    record(&mut state, &revision);
+    let response = position(&state, &[H]);
+    assert_eq!(response.manual_assertions, vec![listing(&revision)]);
+    assert_eq!(response.selected_basis, vec![revision.id]);
+    assert_eq!(response.aggregate, exact("410000.00"));
+
+    // An observation dated after the requested date is not listed.
+    let mut later = selected(3012, "house_appraisal");
+    later.amount = usd("420000.00");
+    later.as_of = date("2026-12-01");
+    record(&mut state, &later);
+    let response = position(&state, &[H]);
+    assert_eq!(response.manual_assertions, vec![listing(&revision)]);
+    assert_eq!(response.selected_basis, vec![revision.id]);
+
+    // Two current observations of H on one date with different amounts
+    // conflict, and neither is selected.
+    let mut rival = selected(3013, "house_appraisal");
+    rival.amount = usd("415000.00");
+    rival.as_of = date("2026-09-30");
+    record(&mut state, &rival);
+    let response = position(&state, &[H]);
+    assert_eq!(
+        response.manual_assertions,
+        vec![listing(&revision), listing(&rival)]
+    );
+    assert!(response.selected_basis.is_empty());
+    assert!(response.freshness.is_empty());
+    assert!(codes(&response).contains(&"manual_conflict"));
+    assert_eq!(obstructions(&response.aggregate), vec!["manual_conflict"]);
+}
+
+#[test]
+fn cur_024_4_manual_liability_sign() {
+    let mut state = checking_world();
+    let before = journal(&state);
+    let recognitions = |state: &DomainState| {
+        state
+            .records
+            .values()
+            .filter(|r| matches!(r, AuthoritativeRecordV1::Recognition(_)))
+            .count()
+    };
+    let recognized = recognitions(&state);
+
+    // 4,000.00 owed on L counts against C's anchored 10,000.00.
+    let october = selected(3020, "loan_owed_october");
+    record(&mut state, &october);
+    let response = position(&state, &[C, L]);
+    assert_eq!(response.selected_basis, vec![october.id]);
+    assert_eq!(response.aggregate, exact("6000.00"));
+
+    // A later observation of 3,000.00 owed is selected in its place.
+    let november = selected(3021, "loan_owed_november");
+    record(&mut state, &november);
+    let response = position(&state, &[C, L]);
+    assert_eq!(
+        response.manual_assertions,
+        vec![listing(&october), listing(&november)]
+    );
+    assert_eq!(response.selected_basis, vec![november.id]);
+    assert_eq!(response.aggregate, exact("7000.00"));
+
+    // Neither observation recognizes or posts anything, and every income
+    // and expense account keeps a zero balance.
+    assert_eq!(recognitions(&state), recognized);
+    let after = journal(&state);
+    assert_eq!(after, before);
+    let mut checked = 0;
+    for record in state.records.values() {
+        let AuthoritativeRecordV1::AccountComponent(c) = record else {
+            continue;
+        };
+        if matches!(
+            c.account_class,
+            AccountClass::Income | AccountClass::Expense
+        ) {
+            checked += 1;
+            let total = after.get(&c.account_id).map_or(0, |a| a.coefficient);
+            assert_eq!(total, 0, "{:?}", c.account_id);
+        }
+    }
+    assert!(checked > 0);
+}
+
+#[test]
+fn cur_024_manual_threshold_policy() {
+    let state = wider_world();
+    let seconds = selection()["house_threshold_seconds"].as_u64().unwrap();
+    // A threshold may name a declared external asset or liability.
+    for accepted in [H, L] {
+        let request = threshold(&state, component(accepted), seconds);
+        let plan = PolicyEngine::set(&state, &request).unwrap();
+        let [AuthoritativeRecordV1::DatasetPolicyRevision(revision)] = plan.records.as_slice()
+        else {
+            panic!("one revision")
+        };
+        assert_eq!(revision.freshness_thresholds, request.freshness_thresholds);
+    }
+    // It refuses an income component and an ID no record declares.
+    for refused in [component(INCOME), id(999)] {
+        assert!(PolicyEngine::set(&state, &threshold(&state, refused, seconds)).is_err());
+    }
 }
