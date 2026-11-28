@@ -103,7 +103,8 @@ impl CorrectionEngine {
             [owner.id, owner.event_id],
         )?;
         let Dependents { claims, questions } = dependents::assess(state, &change)?;
-        let Some(successors) = remapped(state, &questions, &request.remapping, &replacing)? else {
+        let Some(successors) = remapped(state, &questions, &request.remapping, &replacing.legs)?
+        else {
             return Ok(CorrectionPreviewV1::NeedsOrganizationDecision(questions));
         };
         let revision = RecognitionCorrectionRevisionV1 {
@@ -433,23 +434,23 @@ fn refuse_dependents(
 
 /// The organization records that answer `questions`, in request order, or
 /// `None` when the request gives no answer. Each question's record needs
-/// exactly one answer, on `replacing`'s legs only. A record's answer is its
+/// exactly one answer, on the `replacing` legs only. A record's answer is its
 /// successor version: the next version, with no allocations, that supersedes
 /// it. An assignment's answer gives the value each listed leg takes, in leg
 /// order; the plan releases the assignment and writes a first version on
 /// each leg. `organization::validate` checks the rest.
-fn remapped(
+pub(crate) fn remapped(
     state: &DomainState,
     questions: &[OrganizationQuestionV1],
     remapping: &[OrganizationRemapV1],
-    replacing: &ActivityAdoptionV1,
+    replacing: &[LegId],
 ) -> Result<Option<Vec<AuthoritativeRecordV1>>, EngineError> {
     let invalid = EngineError::invalid;
     let affected: BTreeSet<RecordId> = questions.iter().map(|q| q.record).collect();
     if remapping.is_empty() {
         return Ok(affected.is_empty().then(Vec::new));
     }
-    let replaces = |leg: &LegId| replacing.legs.contains(leg);
+    let replaces = |leg: &LegId| replacing.contains(leg);
     let mut answered = BTreeSet::new();
     let mut records = Vec::new();
     for answer in remapping {
@@ -534,10 +535,13 @@ fn remapped(
     Ok(Some(records))
 }
 
-/// The answers that `records`, a leg correction's organization records in
-/// plan order, give: a record's successor version, or an assignment's
-/// release followed by the first version it writes on each leg.
-fn answers(records: &[AuthoritativeRecordV1]) -> Result<Vec<OrganizationRemapV1>, EngineError> {
+/// The answers that `records`, a leg correction's or family remap's
+/// organization records in plan order, give: a record's successor version,
+/// or an assignment's release followed by the first version it writes on
+/// each leg.
+pub(crate) fn answers(
+    records: &[AuthoritativeRecordV1],
+) -> Result<Vec<OrganizationRemapV1>, EngineError> {
     let mut answers = Vec::new();
     for record in records {
         match record {
@@ -570,8 +574,8 @@ fn answers(records: &[AuthoritativeRecordV1]) -> Result<Vec<OrganizationRemapV1>
     Ok(answers)
 }
 
-/// The ID of a record a leg correction's plan holds.
-fn record_id(record: &AuthoritativeRecordV1) -> Option<RecordId> {
+/// The ID of a record a leg correction's or family remap's plan holds.
+pub(crate) fn record_id(record: &AuthoritativeRecordV1) -> Option<RecordId> {
     match record {
         AuthoritativeRecordV1::FinancialEvent(e) => Some(e.id),
         AuthoritativeRecordV1::FinancialLeg(l) => Some(RecordId(l.id.0)),
@@ -580,6 +584,7 @@ fn record_id(record: &AuthoritativeRecordV1) -> Option<RecordId> {
         AuthoritativeRecordV1::Organization(o) => Some(o.id),
         AuthoritativeRecordV1::OrganizationAssignment(a) => Some(a.id),
         AuthoritativeRecordV1::RecognitionCorrectionRevision(r) => Some(r.id),
+        AuthoritativeRecordV1::AssociationRevision(r) => Some(r.id),
         _ => None,
     }
 }

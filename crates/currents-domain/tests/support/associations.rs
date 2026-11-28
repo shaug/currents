@@ -190,6 +190,7 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
             events: vec![event],
             legs,
             recognitions,
+            remapping: vec![],
         },
     )
 }
