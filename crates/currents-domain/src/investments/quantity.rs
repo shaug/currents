@@ -339,6 +339,30 @@ pub struct PositionHoldingsV1 {
     pub unresolved: Vec<RecordId>,
 }
 
+/// What the recognitions not reversed post to `account`, in `unit`, on or
+/// before `through`.
+pub(crate) fn posted(
+    state: &DomainState,
+    account: AccountId,
+    unit: UnitId,
+    through: Date,
+) -> Result<Amount, EngineError> {
+    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let mut total = Amount::new(0, 0, unit)?;
+    for (id, entries) in &index.recognitions {
+        if index.reversed.contains(id) {
+            continue;
+        }
+        for posting in entries.iter().flat_map(|e| &e.postings) {
+            let posting = &posting.original;
+            if posting.account_id == account && day(&posting.effective)? <= through {
+                total = total.checked_add(&posting.amount)?;
+            }
+        }
+    }
+    total.normalized()
+}
+
 /// Whether `recognition` posts a security quantity. Until CUR-022 (#31)
 /// defines how a trade's quantity is corrected, corrections and segment
 /// replacements refuse such a recognition.
@@ -877,26 +901,8 @@ impl InvestmentEngine {
         };
         let security = Self::current(state, p.security)?;
         let (carrying, _) = account(state, p.carrying_account)?;
-        let mut quantity = Amount::new(0, 0, security.unit_id)?;
-        let mut carried = Amount::new(0, 0, carrying.unit_id)?;
-        for (id, entries) in &index.recognitions {
-            if index.reversed.contains(id) {
-                continue;
-            }
-            for posting in entries.iter().flat_map(|e| &e.postings) {
-                let posting = &posting.original;
-                let total = if posting.account_id == p.quantity_account {
-                    &mut quantity
-                } else if posting.account_id == p.carrying_account {
-                    &mut carried
-                } else {
-                    continue;
-                };
-                if day(&posting.effective)? <= through {
-                    *total = total.checked_add(&posting.amount)?;
-                }
-            }
-        }
+        let quantity = posted(state, p.quantity_account, security.unit_id, through)?;
+        let carried = posted(state, p.carrying_account, carrying.unit_id, through)?;
         let mut missing_quantity = Vec::new();
         let mut missing_cash = Vec::new();
         for record in state.records.values() {
@@ -929,8 +935,8 @@ impl InvestmentEngine {
         Ok(PositionHoldingsV1 {
             position,
             through,
-            quantity: quantity.normalized()?,
-            carrying: carried.normalized()?,
+            quantity,
+            carrying: carried,
             missing_quantity,
             missing_cash,
             snapshot,
