@@ -44,3 +44,4 @@ pub mod manual;
 
 pub mod organization;
 pub mod proposals;
+pub mod rules;
