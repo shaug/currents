@@ -2,16 +2,16 @@
 //!
 //! On macOS, Cargo copies a built binary to `target/debug/xtask` instead of
 //! hard-linking it, so every `cargo run -p xtask` deletes and re-copies that
-//! file, even when nothing changed. Cargo replaces the file while it holds its
-//! build lock but starts the file after it releases that lock, so one
-//! `cargo xtask` can start the file while another one replaces it. That start
-//! fails before xtask prints anything. Tests build xtask and start it under
-//! one lock instead, and release the lock only after the process has started.
+//! file, even when nothing changed. When one test's `cargo xtask` replaces the
+//! file while another test's xtask is starting, the start fails or macOS kills
+//! the new process, and xtask prints nothing. Tests therefore run a copy of the
+//! binary that nothing replaces.
 use std::{
     env,
     fs::{self, File},
     path::Path,
     process::{Child, Command, Stdio},
+    time::UNIX_EPOCH,
 };
 
 /// Builds xtask with `cargo` and starts it from the workspace root with
@@ -23,8 +23,11 @@ pub fn spawn(mut cargo: Command, configure: impl FnOnce(&mut Command)) -> Child 
     let target = env::var_os("CARGO_TARGET_DIR")
         .map(|dir| root.join(dir))
         .unwrap_or_else(|| root.join("target"));
-    fs::create_dir_all(&target).unwrap();
-    let lock = File::create(target.join("xtask-start.lock")).unwrap();
+    let copies = target.join("xtask-start");
+    fs::create_dir_all(&copies).unwrap();
+    // Building replaces target/debug/xtask, and copying reads it, so tests
+    // do both under one lock.
+    let lock = File::create(copies.join("lock")).unwrap();
     lock.lock().unwrap();
     let built = cargo
         .current_dir(&root)
@@ -36,16 +39,26 @@ pub fn spawn(mut cargo: Command, configure: impl FnOnce(&mut Command)) -> Child 
         "{}",
         String::from_utf8_lossy(&built.stderr)
     );
-    let mut xtask = Command::new(target.join("debug/xtask"));
+    let binary = target.join("debug/xtask");
+    let metadata = fs::metadata(&binary).unwrap();
+    let modified = metadata
+        .modified()
+        .unwrap()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    // A rebuilt binary gets a new name, so no test ever replaces a copy.
+    let copy = copies.join(format!("xtask-{}-{modified}", metadata.len()));
+    if !copy.exists() {
+        fs::copy(&binary, &copy).unwrap();
+    }
+    drop(lock);
+    let mut xtask = Command::new(copy);
     xtask
         .current_dir(&root)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     configure(&mut xtask);
-    // `spawn` returns once the new process runs the file, so a later copy
-    // cannot affect it.
-    let child = xtask.spawn().unwrap();
-    drop(lock);
-    child
+    xtask.spawn().unwrap()
 }
