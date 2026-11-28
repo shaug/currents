@@ -246,7 +246,13 @@ pub(super) async fn submit(
     operation: currents_protocol::OperationV1,
 ) -> CommandResultV1 {
     let mut body = f.body(n);
-    body.expected_head = f.prefix().await.through;
+    // The service's verified head follows every commit it makes and is
+    // replayed after a reopen, so it saves auditing the whole history for
+    // each command. The writer still refuses a head that disagrees with the file.
+    body.expected_head = match f.service.verified_projection() {
+        Ok(state) => state.through,
+        Err(_) => f.prefix().await.through,
+    };
     body.operation = operation;
     let preview = f
         .service
@@ -315,10 +321,10 @@ pub(super) async fn bootstrap_genesis(
     evidence: &[RetainedEvidence<'_>],
     shape: impl Fn(u32, &mut ObservationVersionV1, &mut AddressedParseProductV1),
 ) -> (Fixture, NativeHead) {
-    let f = Fixture::at_path(path.to_path_buf()).await;
-    let empty = f.prefix().await.native_head;
-    f.service.close().await.unwrap();
+    // Genesis goes in before any service opens the file, so the service
+    // replays once, from genesis, instead of first recovering an empty file.
     let store = open(path).await;
+    let empty = store.writer().audited_prefix().await.unwrap().native_head;
     let mut fixture = fixture::monetary_state();
     let mut records = Vec::new();
     for (_, r) in std::mem::take(&mut fixture.records) {
@@ -450,8 +456,9 @@ pub(super) async fn bootstrap_genesis(
         .await
         .unwrap();
     store.close().await.unwrap();
-    let mut f = f;
-    f.service = f.reopen().await; // Host/clock only; production domain planner installed by refresh.
+    // The fixture's service replays genesis; refresh installs the production
+    // domain planner.
+    let mut f = Fixture::at_path(path.to_path_buf()).await;
     refresh_financial(&mut f, None).await;
     (f, empty)
 }

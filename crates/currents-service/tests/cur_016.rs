@@ -15,6 +15,8 @@ mod claims;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
+#[path = "support/replay.rs"]
+mod replay;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -22,6 +24,7 @@ mod support;
 mod support_financial;
 #[path = "../../currents-domain/tests/support/transfers.rs"]
 mod transfers;
+use replay::{replay_commit, replay_through};
 use support_financial::*;
 
 #[tokio::test]
@@ -239,7 +242,6 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     use currents_accounting::AccountingAdapter;
     use currents_domain::correction::{CorrectionEngine, CorrectionRequestV1};
     use currents_protocol::OperationV1;
-    use currents_service::ReplayCoordinator;
     use currents_storage::{CommitControl, PreparedCommit};
     use std::sync::Arc;
 
@@ -509,15 +511,17 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
         source.writer().audited_prefix().await.unwrap().through,
         commit.commit
     );
-    let destination = open(&dir.path().join("independent-rebuild.db")).await;
-    let report = ReplayCoordinator::rebuild(source.history(), destination)
+    source.close().await.unwrap();
+
+    // Reopening recovers the whole history into an independent encrypted file.
+    f.service = f.reopen().await;
+    let report = f
+        .service
+        .recover_into(open(&dir.path().join("independent-rebuild.db")).await)
         .await
         .expect("C08 must re-admit the correction against its exact prior prefix");
     assert_eq!(report.through, commit.commit);
     assert_eq!(report.native_head, commit.native_head);
-    source.close().await.unwrap();
-
-    f.service = f.reopen().await;
     let current = refresh_financial(&mut f, None).await;
     for key in [activity.adoption_id, original_key] {
         assert_eq!(current.records.get(&key), old_basis.records.get(&key));
@@ -823,41 +827,6 @@ fn replayed(state: &DomainState) -> Replayed {
     )
 }
 
-/// Replays retained history through `through` into an empty encrypted
-/// destination, as recovery does, and returns the replayed state.
-async fn replay_through(
-    source: &currents_storage::HistoryReader,
-    through: CommitSeq,
-    destination: &currents_storage::EncryptedStore,
-) -> DomainState {
-    let empty = destination.writer().audited_prefix().await.unwrap();
-    assert_eq!(empty.through, CommitSeq(0));
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty.native_head)),
-        ..DomainState::default()
-    };
-    let mut stream = source.stream_prefix(through).await.unwrap();
-    while let Some(commit) = stream.next().await.unwrap() {
-        let mut next = state.clone();
-        currents_domain::ReplayEngine::apply(&mut next, &commit).unwrap();
-        next.accounting = Some(
-            source
-                .rebuild_commit(destination, &state, &commit)
-                .await
-                .unwrap(),
-        );
-        currents_domain::recognition::RecognitionEngine::audit(&next).unwrap();
-        currents_domain::associations::IdentityEngine::audit(&next).unwrap();
-        state = next;
-    }
-    assert_eq!(state.through, through);
-    assert_eq!(
-        &destination.writer().audited_prefix().await.unwrap(),
-        &state.accounting.as_ref().unwrap().prefix
-    );
-    state
-}
-
 /// The segment on `component` that no successor names.
 fn active_segment(state: &DomainState, component: RecordId) -> Option<&AccountingSegmentV1> {
     let segments: Vec<_> = state
@@ -957,7 +926,7 @@ async fn refused(
 
 #[tokio::test]
 async fn cur_016_segment_commit_reopens_and_rebuilds() {
-    use currents_service::{ReplayCoordinator, synthetic_commit_verified_segment};
+    use currents_service::synthetic_commit_verified_segment;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("segment-commit.db");
     let (mut f, old) = anchored_a(&path).await;
@@ -984,8 +953,16 @@ async fn cur_016_segment_commit_reopens_and_rebuilds() {
     let committed = store.history().audit_report().await.unwrap();
     store.close().await.unwrap();
 
-    // Close and reopen: recovery replays the replacement from retained history.
+    // Close and reopen: recovery replays the replacement from retained history
+    // into a fresh encrypted file, which a witness replays again below.
     f.service = f.reopen().await;
+    let rebuilt_path = dir.path().join("segment-rebuild.db");
+    let report = f
+        .service
+        .recover_into(open(&rebuilt_path).await)
+        .await
+        .expect("recovery re-admits the segment replacement");
+    assert_eq!(report, committed);
     let reopened = refresh_financial(&mut f, None).await;
     assert_eq!(&reopened.accounting.as_ref().unwrap().prefix, &after);
     for (id, record) in &old.records {
@@ -1009,15 +986,10 @@ async fn cur_016_segment_commit_reopens_and_rebuilds() {
     );
     f.service.close().await.unwrap();
 
-    // A fresh rebuild into a new encrypted file, then a replay of that file.
+    // Recovery left the source unchanged, and a witness replays the rebuilt file.
     let store = open(&path).await;
     assert_eq!(store.history().audit_report().await.unwrap(), committed);
-    let rebuilt_path = dir.path().join("segment-rebuild.db");
-    let report = ReplayCoordinator::rebuild(store.history(), open(&rebuilt_path).await)
-        .await
-        .expect("replay re-admits the segment replacement");
     store.close().await.unwrap();
-    assert_eq!(report, committed);
     let rebuilt = open(&rebuilt_path).await;
     assert_eq!(rebuilt.writer().audited_prefix().await.unwrap(), after);
     let witness = open(&dir.path().join("segment-witness.db")).await;
@@ -1484,7 +1456,7 @@ fn cross_account_request(state: &DomainState) -> SegmentReplacementV1 {
 #[tokio::test]
 async fn cur_016_1_encrypted_cross_account_commit() {
     use currents_protocol::OperationV1;
-    use currents_service::{ReplayCoordinator, synthetic_commit_verified_segment};
+    use currents_service::synthetic_commit_verified_segment;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cross-account.db");
     let evidence = [
@@ -1541,8 +1513,16 @@ async fn cur_016_1_encrypted_cross_account_commit() {
     let committed = store.history().audit_report().await.unwrap();
     store.close().await.unwrap();
 
-    // Reopen: recovery replays the replacement and both audits pass.
+    // Reopen: recovery replays the replacement into a fresh encrypted file,
+    // and both audits pass.
     f.service = f.reopen().await;
+    let rebuilt_path = dir.path().join("cross-account-rebuild.db");
+    let report = f
+        .service
+        .recover_into(open(&rebuilt_path).await)
+        .await
+        .expect("recovery re-admits the cross-account replacement");
+    assert_eq!(report, committed);
     let reopened = refresh_financial(&mut f, None).await;
     assert_eq!(&reopened.accounting.as_ref().unwrap().prefix, &after);
     for (id, record) in &old.records {
@@ -1565,14 +1545,7 @@ async fn cur_016_1_encrypted_cross_account_commit() {
     );
     f.service.close().await.unwrap();
 
-    // A fresh rebuild into a new encrypted file reaches the same native head.
-    let store = open(&path).await;
-    let rebuilt_path = dir.path().join("cross-account-rebuild.db");
-    let report = ReplayCoordinator::rebuild(store.history(), open(&rebuilt_path).await)
-        .await
-        .expect("replay re-admits the cross-account replacement");
-    store.close().await.unwrap();
-    assert_eq!(report, committed);
+    // The rebuilt file reaches the same native head.
     let rebuilt = open(&rebuilt_path).await;
     assert_eq!(rebuilt.writer().audited_prefix().await.unwrap(), after);
     rebuilt.close().await.unwrap();
@@ -1594,10 +1567,15 @@ struct Invalidated {
 async fn invalidated_a(dir: &std::path::Path) -> Invalidated {
     use currents_service::synthetic_commit_verified_segment;
     let path = dir.join("claims.db");
-    let (mut f, old) = anchored_a(&path).await;
+    let (f, old) = anchored_a(&path).await;
     f.service.close().await.unwrap();
 
-    let mut claimed = old.clone();
+    // A replay witness follows each claim commit, so the next claim is read
+    // at the head the last one left without reopening the service.
+    let store = open(&path).await;
+    let witness = open(&dir.join("claims-witness.db")).await;
+    let mut claimed = replay_through(&store.history(), old.through, &witness).await;
+    assert_eq!(replayed(&claimed), replayed(&old));
     let mut ids = Vec::new();
     for (n, start, end) in [
         (52_000, "2026-10-01", "2026-10-31"),
@@ -1605,19 +1583,26 @@ async fn invalidated_a(dir: &std::path::Path) -> Invalidated {
     ] {
         let request = claims::request(&claimed, account(ACCOUNT_A), start, end);
         let (claim, prepared) = claims::recorded(&claimed, &request, n);
-        let store = open(&path).await;
-        store.writer().commit(prepared).await.unwrap();
-        store.close().await.unwrap();
-        f.service = f.reopen().await;
-        claimed = refresh_financial(&mut f, None).await;
-        f.service.close().await.unwrap();
+        let receipt = store.writer().commit(prepared).await.unwrap();
+        let commit = store
+            .history()
+            .read_prefix(receipt.commit)
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+        claimed = replay_commit(&store.history(), &claimed, &commit, &witness).await;
         ids.push(claim.id);
     }
+    assert_eq!(
+        &witness.writer().audited_prefix().await.unwrap(),
+        &claimed.accounting.as_ref().unwrap().prefix
+    );
+    witness.close().await.unwrap();
     assert_eq!(claimed.through, CommitSeq(old.through.0 + 2));
 
     let request = a_replacement();
     let (plan, frozen) = ready_plan(&claimed, &request);
-    let store = open(&path).await;
     let receipt = synthetic_commit_verified_segment(
         store.writer(),
         &request,
@@ -1746,7 +1731,7 @@ const WAGES: u32 = 45;
 async fn cur_016_reinterpretation_encrypted_commit() {
     use currents_domain::correction::{CorrectionEngine, CorrectionRequestV1};
     use currents_protocol::OperationV1;
-    use currents_service::{ReplayCoordinator, synthetic_commit_verified_correction};
+    use currents_service::synthetic_commit_verified_correction;
     let journey: serde_json::Value = serde_json::from_str(include_str!(
         "../../../fixtures/journeys/s5/reinterpretation.json"
     ))
@@ -1880,13 +1865,17 @@ async fn cur_016_reinterpretation_encrypted_commit() {
         fixture::amount(-deposited)
     );
 
-    // A fresh rebuild and a reopened store reach the same native head.
-    let rebuilt = open(&dir.path().join("rebuild.db")).await;
-    let report = ReplayCoordinator::rebuild(source, rebuilt).await.unwrap();
-    assert_eq!(report.through, receipt.commit);
-    assert_eq!(report.native_head, receipt.native_head);
+    // A reopened service rebuilds into a fresh file and reaches the same
+    // native head.
     store.close().await.unwrap();
     f.service = f.reopen().await;
+    let report = f
+        .service
+        .recover_into(open(&dir.path().join("rebuild.db")).await)
+        .await
+        .unwrap();
+    assert_eq!(report.through, receipt.commit);
+    assert_eq!(report.native_head, receipt.native_head);
     let current = refresh_financial(&mut f, None).await;
     let index = current.accounting.as_ref().unwrap();
     assert_eq!(index.prefix.native_head, receipt.native_head);
