@@ -2,9 +2,11 @@
 //!
 //! Definitions (party, alias, category, tag) and notes are
 //! `OrganizationRecordV1` versions. A party, category or tag value on a leg is
-//! an `OrganizationAssignmentV1` version. An edit appends the next version and
-//! never changes an earlier one. `validate` holds every rule; the engine and
-//! replay both apply it, so replay accepts exactly what the engine can plan.
+//! an `OrganizationAssignmentV1` version: one definition, a set of tags, or a
+//! split of the leg's amount among categories. An edit appends the next
+//! version and never changes an earlier one. `validate` holds every rule; the
+//! engine and replay both apply it, so replay accepts exactly what the engine
+//! can plan.
 use crate::reconciliation::derived_id;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,17 +21,40 @@ pub struct OrganizationChangeV1 {
     pub values: Vec<LegValueRequestV1>,
 }
 
-/// The owner's value for one field on listed legs. `value` names a
-/// definition's first version, and is `None` exactly when `action` is `Clear`.
-/// `adopts` names the proposal the owner adopts, which suggested `value` on
-/// every listed leg; the assignments' source then names it.
+/// The owner's value for one field on listed legs. `value` is `None` exactly
+/// when `action` is `Clear`. `adopts` names the proposal the owner adopts,
+/// which suggested `value` on every listed leg; the assignments' source then
+/// names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LegValueRequestV1 {
     pub field: OrganizationFieldV1,
     pub legs: Vec<LegId>,
-    pub value: Option<RecordId>,
+    pub value: Option<LegValueV1>,
     pub action: OverrideActionV1,
     pub adopts: Option<RecordId>,
+}
+
+/// A value the owner asks each listed leg to hold. The engine finds a split's
+/// portions from each leg's own amount.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LegValueV1 {
+    /// A party's or category's first version.
+    Definition(RecordId),
+    /// Tag first versions, in any order.
+    Tags(Vec<RecordId>),
+    /// Each category's exact portion of the leg's signed amount.
+    Amounts(Vec<CategoryPortionV1>),
+    /// Each category's weight. Portions round to the unit's scale by the
+    /// largest remainder.
+    Ratios(Vec<CategoryRatioV1>),
+}
+
+/// The legs a category or tag selects, in leg ID order, and the exact total
+/// per unit, in unit ID order, of their amounts or matching portions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectionV1 {
+    pub legs: Vec<LegId>,
+    pub totals: Vec<Amount>,
 }
 
 /// The plan for one change, the legs `Preserve` left alone because they
@@ -66,6 +91,18 @@ pub enum ResolvedFieldV1 {
     /// party.
     Conflict {
         tier: OrganizationTierV1,
+        sources: Vec<RecordId>,
+    },
+    /// The leg's tags, a set sorted by ID.
+    Tags {
+        tier: OrganizationTierV1,
+        tags: Vec<RecordId>,
+        sources: Vec<RecordId>,
+    },
+    /// The leg's amount split among categories, sorted by category.
+    Split {
+        tier: OrganizationTierV1,
+        portions: Vec<CategoryPortionV1>,
         sources: Vec<RecordId>,
     },
     Unknown,
@@ -147,6 +184,10 @@ impl OrganizationEngine {
                     None => 1,
                     Some(a) => a.version.checked_add(1).ok_or_else(invalid)?,
                 };
+                let value = match &request.value {
+                    None => None,
+                    Some(value) => Some(assigned(&state.records, leg, value)?),
+                };
                 records.push(AuthoritativeRecordV1::OrganizationAssignment(
                     OrganizationAssignmentV1 {
                         id: assignment_id(request.field, leg, supersedes)?,
@@ -155,7 +196,7 @@ impl OrganizationEngine {
                         supersedes,
                         field: request.field,
                         legs: vec![leg],
-                        value: request.value,
+                        value,
                         override_action: request.action,
                         source: request
                             .adopts
@@ -203,6 +244,227 @@ impl OrganizationEngine {
         field: OrganizationFieldV1,
     ) -> Result<ResolvedFieldV1, EngineError> {
         Resolver::new(&state.records).provider(leg, field)
+    }
+
+    /// The legs whose resolved value falls under `definition`, a category's
+    /// or tag's first version, or under any definition beneath it. A leg
+    /// counts once, with its whole amount, or for a split, with the sum of
+    /// its portions under `definition`.
+    pub fn select(state: &DomainState, definition: RecordId) -> Result<SelectionV1, EngineError> {
+        let records = &state.records;
+        let field = match organization(records, definition) {
+            Some(o) if o.supersedes.is_none() && o.kind == OrganizationKind::Category => {
+                OrganizationFieldV1::Category
+            }
+            Some(o) if o.supersedes.is_none() && o.kind == OrganizationKind::Tag => {
+                OrganizationFieldV1::Tag
+            }
+            _ => return Err(invalid()),
+        };
+        let under = descendants(records, definition);
+        let resolver = Resolver::new(records);
+        let mut legs = Vec::new();
+        let mut totals: BTreeMap<UnitId, Amount> = BTreeMap::new();
+        for record in records.values() {
+            let AuthoritativeRecordV1::FinancialLeg(leg) = record else {
+                continue;
+            };
+            let matched = match resolver.resolve(leg.id, field)? {
+                ResolvedFieldV1::Known {
+                    value: OrganizationValueV1::Reference(value),
+                    ..
+                } if under.contains(&value) => Some(leg.movement),
+                ResolvedFieldV1::Tags { tags, .. } if tags.iter().any(|t| under.contains(t)) => {
+                    Some(leg.movement)
+                }
+                ResolvedFieldV1::Split { portions, .. } => {
+                    let mut sum = None;
+                    for portion in portions.iter().filter(|p| under.contains(&p.category)) {
+                        sum = Some(match sum {
+                            None => portion.amount,
+                            Some(sum) => portion.amount.checked_add(&sum)?,
+                        });
+                    }
+                    sum
+                }
+                _ => None,
+            };
+            if let Some(amount) = matched {
+                legs.push(leg.id);
+                let total = match totals.get(&amount.unit_id) {
+                    None => amount,
+                    Some(total) => total.checked_add(&amount)?,
+                };
+                totals.insert(amount.unit_id, total);
+            }
+        }
+        Ok(SelectionV1 {
+            legs,
+            totals: totals
+                .into_values()
+                .map(Amount::normalized)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+/// The value an assignment on `leg` stores for `value`. Tags and a split's
+/// categories are sorted; `validate` refuses a duplicate.
+fn assigned(
+    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    leg: LegId,
+    value: &LegValueV1,
+) -> Result<AssignedValueV1, EngineError> {
+    Ok(match value {
+        LegValueV1::Definition(id) => AssignedValueV1::Definition(*id),
+        LegValueV1::Tags(tags) => {
+            let mut tags = tags.clone();
+            tags.sort();
+            AssignedValueV1::Tags(tags)
+        }
+        LegValueV1::Amounts(portions) => {
+            let (amount, _) = leg_amount(records, leg)?;
+            let mut portions = portions
+                .iter()
+                .map(|p| {
+                    Ok(CategoryPortionV1 {
+                        category: p.category,
+                        amount: p.amount.normalized()?,
+                    })
+                })
+                .collect::<Result<Vec<_>, EngineError>>()?;
+            portions.sort_by_key(|p| p.category);
+            AssignedValueV1::Split(CategorySplitV1 {
+                portions,
+                ratios: vec![],
+                remainder: Amount::new(0, 0, amount.unit_id)?,
+                rule: SplitRuleV1::ExactAmounts,
+            })
+        }
+        LegValueV1::Ratios(ratios) => {
+            let (amount, exponent) = leg_amount(records, leg)?;
+            let mut ratios = ratios.clone();
+            ratios.sort_by_key(|r| r.category);
+            AssignedValueV1::Split(by_ratio(amount, exponent, ratios)?)
+        }
+    })
+}
+
+/// A leg's signed amount and its unit's scale.
+fn leg_amount(
+    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    leg: LegId,
+) -> Result<(Amount, u8), EngineError> {
+    let Some(AuthoritativeRecordV1::FinancialLeg(record)) = records.get(&RecordId(leg.0)) else {
+        return Err(invalid());
+    };
+    let unit = crate::catalog::unit_in(records, record.movement.unit_id)?;
+    Ok((record.movement, unit.exponent))
+}
+
+/// `amount` split by `ratios`, in category order. Each share rounds toward
+/// zero at scale `exponent`; the remainder goes one smallest unit at a time
+/// to the largest fractional remainders, and a stable sort leaves ties in
+/// category order.
+fn by_ratio(
+    amount: Amount,
+    exponent: u8,
+    ratios: Vec<CategoryRatioV1>,
+) -> Result<CategorySplitV1, EngineError> {
+    let total = amount.checked_rescale(exponent)?;
+    let sign = total.coefficient.signum();
+    let magnitude = total.coefficient.checked_abs().ok_or_else(invalid)?;
+    let weights = ratios
+        .iter()
+        .try_fold(0i128, |sum, r| sum.checked_add(i128::from(r.weight)))
+        .ok_or_else(invalid)?;
+    // Each share's whole smallest units and its fraction over `weights`.
+    let mut shares = Vec::with_capacity(ratios.len());
+    for ratio in &ratios {
+        let exact = magnitude
+            .checked_mul(i128::from(ratio.weight))
+            .ok_or_else(invalid)?;
+        let whole = exact.checked_div(weights).ok_or_else(invalid)?;
+        let fraction = exact.checked_rem(weights).ok_or_else(invalid)?;
+        shares.push((whole, fraction));
+    }
+    let allotted = shares
+        .iter()
+        .try_fold(0i128, |sum, (whole, _)| sum.checked_add(*whole))
+        .ok_or_else(invalid)?;
+    let left = magnitude.checked_sub(allotted).ok_or_else(invalid)?;
+    let mut order: Vec<usize> = (0..shares.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(shares.get(i).map(|s| s.1)));
+    let extra: BTreeSet<usize> = order
+        .into_iter()
+        .take(usize::try_from(left).map_err(|_| invalid())?)
+        .collect();
+    let signed = |units: i128| -> Result<Amount, EngineError> {
+        let coefficient = units.checked_mul(sign).ok_or_else(invalid)?;
+        Amount::new(coefficient, exponent, amount.unit_id)?.normalized()
+    };
+    let mut portions = Vec::with_capacity(ratios.len());
+    for (i, (ratio, (whole, _))) in ratios.iter().zip(shares).enumerate() {
+        let units = if extra.contains(&i) {
+            whole.checked_add(1).ok_or_else(invalid)?
+        } else {
+            whole
+        };
+        portions.push(CategoryPortionV1 {
+            category: ratio.category,
+            amount: signed(units)?,
+        });
+    }
+    Ok(CategorySplitV1 {
+        portions,
+        ratios,
+        remainder: signed(left)?,
+        rule: SplitRuleV1::LargestRemainder,
+    })
+}
+
+/// `root` and every definition whose parent chain, read through each
+/// definition's latest version, reaches it, by first version.
+fn descendants(
+    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    root: RecordId,
+) -> BTreeSet<RecordId> {
+    let definitions: Vec<&OrganizationRecordV1> = records
+        .values()
+        .filter_map(|record| match record {
+            AuthoritativeRecordV1::Organization(o) => Some(o),
+            _ => None,
+        })
+        .collect();
+    let superseded: BTreeSet<RecordId> = definitions.iter().filter_map(|o| o.supersedes).collect();
+    // Each definition's latest parent, keyed by its first version.
+    let mut parents = BTreeMap::new();
+    for latest in definitions.iter().filter(|o| !superseded.contains(&o.id)) {
+        let mut first = *latest;
+        for _ in 0..definitions.len() {
+            match first
+                .supersedes
+                .and_then(|prior| organization(records, prior))
+            {
+                Some(prior) => first = prior,
+                None => break,
+            }
+        }
+        if let Some(parent) = latest.parent {
+            parents.insert(first.id, parent);
+        }
+    }
+    let mut under = BTreeSet::from([root]);
+    loop {
+        let found = under.len();
+        for (child, parent) in &parents {
+            if under.contains(parent) {
+                under.insert(*child);
+            }
+        }
+        if under.len() == found {
+            return under;
+        }
     }
 }
 
@@ -309,12 +571,25 @@ impl<'a> Resolver<'a> {
         let owned = self
             .owner
             .get(&(leg, field as u8))
-            .and_then(|a| Some((a.id, a.value?)));
+            .and_then(|a| Some((a.id, a.value.as_ref()?)));
+        let tier = OrganizationTierV1::Owner;
         match owned {
-            Some((record, value)) => Ok(ResolvedFieldV1::Known {
-                tier: OrganizationTierV1::Owner,
-                value: OrganizationValueV1::Reference(value),
-                sources: vec![record],
+            Some((record, value)) => Ok(match value {
+                AssignedValueV1::Definition(value) => ResolvedFieldV1::Known {
+                    tier,
+                    value: OrganizationValueV1::Reference(*value),
+                    sources: vec![record],
+                },
+                AssignedValueV1::Tags(tags) => ResolvedFieldV1::Tags {
+                    tier,
+                    tags: tags.clone(),
+                    sources: vec![record],
+                },
+                AssignedValueV1::Split(split) => ResolvedFieldV1::Split {
+                    tier,
+                    portions: split.portions.clone(),
+                    sources: vec![record],
+                },
             }),
             // With no owner value, or a cleared one, the next tier answers.
             None => self.provider(leg, field),
@@ -445,6 +720,17 @@ pub(crate) fn is_value(
     first_version(records, value, kind_of(field))
 }
 
+/// The value an assignment holds when it adopts `value` suggested for
+/// `field`: a set of that one tag, or that definition.
+pub(crate) fn adoptable(field: OrganizationFieldV1, value: RecordId) -> AssignedValueV1 {
+    match field {
+        OrganizationFieldV1::Tag => AssignedValueV1::Tags(vec![value]),
+        OrganizationFieldV1::Party | OrganizationFieldV1::Category => {
+            AssignedValueV1::Definition(value)
+        }
+    }
+}
+
 /// A definition's first version, which values and parents name.
 fn first_version(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
@@ -484,9 +770,9 @@ fn successors(
 /// - An assignment holds the owner's value on existing legs, set directly or
 ///   by adopting a proposal that an earlier commit recorded and that
 ///   suggests the value on each of its legs. `Clear` names no value and
-///   supersedes a version that holds one; any other action names the first
-///   version of a definition of the field's kind, and `Preserve` never
-///   supersedes a value. A revision keeps its predecessor's legs.
+///   supersedes a version that holds one; any other action holds a value
+///   `holdable` accepts, and `Preserve` never supersedes a value. A revision
+///   keeps its predecessor's legs.
 /// - Each leg has at most one latest owner assignment per field.
 pub(crate) fn validate(
     prior: &BTreeMap<RecordId, AuthoritativeRecordV1>,
@@ -611,13 +897,10 @@ fn assignment(
     {
         return Err(invalid());
     }
-    let named = match (a.override_action, a.value) {
-        (OverrideActionV1::Clear, None) => true,
-        (OverrideActionV1::Clear, Some(_)) | (_, None) => false,
-        (_, Some(value)) => first_version(next, value, kind_of(a.field)),
-    };
-    if !named {
-        return Err(invalid());
+    match (a.override_action, &a.value) {
+        (OverrideActionV1::Clear, None) => {}
+        (OverrideActionV1::Clear, Some(_)) | (_, None) => return Err(invalid()),
+        (_, Some(value)) => holdable(next, a, value)?,
     }
     let prior = match a.supersedes {
         None if a.version == 1 => None,
@@ -640,6 +923,83 @@ fn assignment(
         OverrideActionV1::Clear if !held => Err(invalid()),
         _ => Ok(()),
     }
+}
+
+/// The rules a value meets for the assignment's field. A party holds one
+/// definition. A category holds one definition or, on one leg, a split. A
+/// tag holds a nonempty set. Every named definition is the first version of
+/// one of the field's kind, and tags and split categories are strictly
+/// ascending.
+fn holdable(
+    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    a: &OrganizationAssignmentV1,
+    value: &AssignedValueV1,
+) -> Result<(), EngineError> {
+    let kind = kind_of(a.field);
+    let named = value.definitions();
+    let shaped = match (a.field, value) {
+        (OrganizationFieldV1::Tag, AssignedValueV1::Tags(tags)) => !tags.is_empty(),
+        (
+            OrganizationFieldV1::Party | OrganizationFieldV1::Category,
+            AssignedValueV1::Definition(_),
+        ) => true,
+        (OrganizationFieldV1::Category, AssignedValueV1::Split(split)) => match a.legs.as_slice() {
+            [leg] => exact_split(next, *leg, split)?,
+            _ => false,
+        },
+        _ => false,
+    };
+    if !shaped
+        || !named.windows(2).all(|pair| pair.first() < pair.get(1))
+        || !named.iter().all(|id| first_version(next, *id, kind))
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+/// Whether `split` divides `leg`'s signed amount exactly into at least two
+/// portions. Each portion is in the leg's unit, representable at its scale,
+/// and zero or of the leg's sign. An `ExactAmounts` split has no ratios and
+/// a zero remainder; a `LargestRemainder` split is exactly what its ratios,
+/// each a positive weight on a portion's category, give.
+fn exact_split(
+    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    leg: LegId,
+    split: &CategorySplitV1,
+) -> Result<bool, EngineError> {
+    let (amount, exponent) = leg_amount(next, leg)?;
+    if split.portions.len() < 2 {
+        return Ok(false);
+    }
+    let mut sum = Amount::new(0, 0, amount.unit_id)?;
+    for portion in &split.portions {
+        let sign = portion.amount.coefficient.signum();
+        if portion.amount.unit_id != amount.unit_id
+            || portion.amount.checked_rescale(exponent).is_err()
+            || (sign != 0 && sign != amount.coefficient.signum())
+        {
+            return Ok(false);
+        }
+        sum = sum.checked_add(&portion.amount)?;
+    }
+    if sum.normalized()? != amount.normalized()? {
+        return Ok(false);
+    }
+    Ok(match split.rule {
+        SplitRuleV1::ExactAmounts => {
+            split.ratios.is_empty() && split.remainder == Amount::new(0, 0, amount.unit_id)?
+        }
+        SplitRuleV1::LargestRemainder => {
+            split.ratios.len() == split.portions.len()
+                && split
+                    .ratios
+                    .iter()
+                    .zip(&split.portions)
+                    .all(|(r, p)| r.weight > 0 && r.category == p.category)
+                && by_ratio(amount, exponent, split.ratios.clone())? == *split
+        }
+    })
 }
 
 /// No category, tag or alias parent chain, read through each definition's

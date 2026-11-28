@@ -1,6 +1,6 @@
 //! Validated immutable account catalog revisions; native identity never changes.
 use currents_types::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct CatalogEngine;
 pub(crate) fn incomplete() -> EngineError {
@@ -34,8 +34,15 @@ pub(crate) fn known_time(time: &TemporalValue) -> bool {
     )
 }
 pub(crate) fn unit(state: &DomainState, id: UnitId) -> Result<UnitDefinition, EngineError> {
+    unit_in(&state.records, id)
+}
+/// The unit catalogs' one definition of `id` among `records`.
+pub(crate) fn unit_in(
+    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    id: UnitId,
+) -> Result<UnitDefinition, EngineError> {
     let mut found = None;
-    for record in state.records.values() {
+    for record in records.values() {
         if let AuthoritativeRecordV1::UnitCatalog(catalog) = record {
             for unit in &catalog.units {
                 if unit.id == id {

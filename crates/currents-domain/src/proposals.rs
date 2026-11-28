@@ -185,15 +185,15 @@ pub(crate) fn adopted(
         return Ok(());
     };
     let (Some(AuthoritativeRecordV1::OrganizationProposal(p)), Some(value)) =
-        (prior.get(&id), a.value)
+        (prior.get(&id), &a.value)
     else {
         return Err(invalid());
     };
     let suggested = a.legs.iter().all(|&leg| {
-        p.outputs.contains(&ProposedValueV1 {
-            leg,
-            field: a.field,
-            value,
+        p.outputs.iter().any(|output| {
+            output.leg == leg
+                && output.field == a.field
+                && crate::organization::adoptable(output.field, output.value) == *value
         })
     });
     if suggested { Ok(()) } else { Err(invalid()) }
