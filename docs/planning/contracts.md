@@ -1421,8 +1421,9 @@ nothing in a currency, so it records no opening equity, carrying amount,
 purchase or cash. The planner refuses an amount that differs from the holding,
 evidence that is not a holding, a holding of another security or outside the
 snapshot's scope, an opening dated before the security's latest split, and a
-second opening of the account. After the opening, a trade on the account dated
-at or before the cutoff is refused, as cash activity is.
+second opening of the account. A split after a committed opening adjusts its
+quantity as usual. After the opening, a trade on the account dated at or before
+the cutoff is refused, as cash activity is.
 
 Segment replacement refuses a quantity account. Its backfill would reorder the
 unknown-cost cohorts that CUR-022 reads, so #147 adds it after CUR-022.

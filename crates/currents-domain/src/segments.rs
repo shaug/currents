@@ -134,6 +134,13 @@ pub(crate) fn initial(
     {
         return Err(incomplete());
     }
+    // Like a trade's quantity, a new quantity opening dated before the
+    // security's latest split is refused. A split after a retained opening
+    // already counted its quantity.
+    if admission && lookup.unit(c.unit_id)?.kind == UnitKind::Security {
+        let position = crate::investments::holdings::position_of(state, c.account_id)?;
+        crate::investments::actions::after_splits(state, position.security, &opening.cutoff)?;
+    }
     if !admission {
         // Retained history must still hold one linear chain per component.
         active(state, c.id)?;

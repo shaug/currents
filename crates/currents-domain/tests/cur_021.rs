@@ -1899,8 +1899,8 @@ fn cur_021_quantity_opening_refusals() {
     assert!(adopt(&state, &rows["row"], 7500, "2026-10-31").is_err());
     // An opening dated before a split of SECA.
     let plan = InvestmentEngine::act(&state, &action(7800, SECA, split(2, 1))).unwrap();
-    let split = admit(&state, &planned(&state, &plan)).unwrap();
-    assert!(adopt(&split, &evidence, 7500, "2026-10-31").is_err());
+    let after_split = admit(&state, &planned(&state, &plan)).unwrap();
+    assert!(adopt(&after_split, &evidence, 7500, "2026-10-31").is_err());
 
     // Before QY opens, either snapshot's holding opens it.
     assert!(adopt(&state, &second, 7520, "2026-11-30").is_ok());
@@ -1911,6 +1911,18 @@ fn cur_021_quantity_opening_refusals() {
     assert_eq!(
         holdings_of(&state, PY, "2026-11-30").quantity,
         balance(25, SECA_UNIT)
+    );
+    // A split after the opening doubles it, and the history still audits.
+    let mut request = action(7800, SECA, split(2, 1));
+    request.adjustments.push(SplitAdjustmentRequestV1 {
+        position: id(PY),
+        terms: action_terms(7810, (QY, QUANTITY_CONTROL), units(25, SECA_UNIT)),
+    });
+    let plan = InvestmentEngine::act(&state, &request).unwrap();
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    assert_eq!(
+        holdings_of(&state, PY, "2026-11-30").quantity,
+        balance(50, SECA_UNIT)
     );
 }
 
