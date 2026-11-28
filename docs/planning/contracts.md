@@ -2128,7 +2128,7 @@ in lieu, transfers, corrections, automatic allocation at sale time, gains in a
 reporting currency, and a command route belong to later CUR-022 leaves or other
 tickets.
 
-`LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
+Manual observations and loan payments follow below. These create no institution operations.
 
 ### CUR-023 currency exchange
 
@@ -2282,6 +2282,67 @@ that names the component. A liability's observation subtracts from the
 aggregate as an amount owed and moves no income or expense account. This
 leaf counts every component at its governing share. Owned-share counting of
 observations and any command route belong to later CUR-024 leaves.
+
+### CUR-024 known loan payments
+
+```text
+LoanPortionClassV1 = Principal | Interest | Fee
+LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceValue<Amount> }
+RecordLoanPaymentV1 { schema_version, id, loan, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation, governing_policy }
+LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> }
+LoanPaymentRecordV1 { id, schema_version, loan, event_id, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions, recognition:RecognitionId, interpretation, governing_policy }
+```
+
+`LoanEngine::recognize(state,&RecordLoanPaymentV1)->Result<DecisionPlan,EngineError>`
+plans a loan payment whose principal, interest and fees are known. `loan`
+names the loan's component. `portions` lists the principal, then the
+interest, then each fee. The principal's account is the loan's account, and
+interest and each fee post to an `ExpenseFlow` account. The plan holds the
+event, the cash leg, the principal leg when the principal is not zero, one
+version-1 `LoanPaymentRecordV1` and one `Activity` recognition, with no
+invalidations. `AuthoritativeRecordV1` adds `LoanPayment(LoanPaymentRecordV1)`.
+The legacy `LoanPaymentV1` and its `RecordLoanPayment` tag keep their bytes and
+stay unsupported, and this leaf adds no command route.
+
+The recognition credits the cash account by the payment, debits the loan by
+the principal and debits each interest or fee account by its amount. Two
+portions on one expense account post once, as their sum, on the cash leg's
+dates. The loan's posting takes the principal leg's dates. Each unit sums to
+zero. The cash leg binds exactly one movement row. The principal leg binds the
+lender's movement row when the request names one; otherwise it binds none, and
+the owner's adoption is its authority (ruling G6). The record keeps each
+portion's class, account and amount, so principal never reads as spending and
+interest never reads as debt reduction. Interest that the lender charges to the
+loan balance stays ordinary activity adoption against an expense account.
+
+The planner refuses:
+
+- a loan that is not an open external liability in a currency unit;
+- a cash leg on the loan, on an internal account, in another unit than the
+  loan's, or with a movement that is not negative;
+- a cash or lender row that an adoption, an opening's inclusion map or a
+  recognition already binds;
+- portions out of order, a principal on another account, known portions that
+  do not sum to the payment, or a negative portion;
+- a principal leg that is missing for a principal that is not zero, present for
+  a zero principal, or whose movement differs from the principal;
+- an interest or fee account that is not `ExpenseFlow`, and a posting to an
+  account the portions do not name;
+- a posting or leg on an account dated at or before the cutoff of that
+  account's opening (C08);
+- an amount beyond its unit's exponent; and
+- any `Unknown` portion, as `UnsupportedVersion`. A later CUR-024 leaf accepts
+  unknown portions.
+
+Replay admits a payment only as the plan `recognize` derives again from the
+prior prefix, from the request its record, event, legs and recognition
+restore. C05 checks the frozen entry against the recognition. Storage
+references the loan's component, the event, both legs, their rows, each
+portion's account and the recognition, and lets each leg be adopted once.
+Until a later ticket defines loan payment corrections (ruling G8), every
+correction route refuses a payment's recognition, as it refuses a trade's
+quantity. A segment replacement issues each closure recognition again through
+that same correction check, so it refuses one that includes a payment.
 
 <a id="c12"></a>
 

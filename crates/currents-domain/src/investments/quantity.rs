@@ -455,7 +455,7 @@ fn side(value: &SourceValue<AdoptedLegV1>) -> Result<Option<&AdoptedLegV1>, Engi
 
 /// The unit of `amount`, which must fit the unit's exponent. The engine
 /// never rounds.
-fn exact(lookup: &Lookup, amount: &Amount) -> Result<UnitDefinition, EngineError> {
+pub(crate) fn exact(lookup: &Lookup, amount: &Amount) -> Result<UnitDefinition, EngineError> {
     let unit = lookup.unit(amount.unit_id)?;
     amount.checked_rescale(unit.exponent)?;
     Ok(unit)
