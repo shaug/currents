@@ -1,13 +1,15 @@
 # Synthetic currency exchange inputs
 
 The CUR-023 tests in `crates/currents-domain/tests/cur_023.rs` import
-`exchange-usd-eur.csv`. Every account, quote and amount in it is invented.
+`exchange-usd-eur.csv` and `exchange-fees.csv`. Every account, quote and
+amount in them is invented.
 
-The file uses the `SyntheticCsv` import profile, which takes one unit per
-file, so the tests import its USD rows and its EUR rows separately. USD and
-EUR both have exponent 2. USD rows are on cash account A and EUR rows are on
-cash account E, both external assets. The exchange-control accounts XU (USD)
-and XE (EUR) hold no rows.
+The files use the `SyntheticCsv` import profile, which takes one unit per
+file, so the tests import the USD rows of both files together and the EUR
+rows of both files together. USD and EUR both have exponent 2. USD rows are
+on cash account A and EUR rows are on cash account E, both external assets.
+The exchange-control accounts XU (USD) and XE (EUR) and the fee expense
+accounts FU (USD) and FE (EUR) hold no rows.
 
 Rows with the same `original_id` are the two sides of one exchange. The
 quote is 0.9 EUR per USD, quoted at 2026-11-10T14:00Z by `synthetic-bank`,
@@ -23,3 +25,13 @@ unless the table says otherwise.
 | `nickel`       | −100.00  | +91.25   | 2026-11-10 | 0.9123 gives 91.23; a 0.05 increment, 91.25   |
 | `refund`       | +100.00  | −90.00   | 2026-11-10 | a positive source and a negative destination  |
 | `early`        | −100.00  | +90.00   | 2026-11-01 | legs on A's supported opening cutoff, refused |
+
+`exchange-fees.csv` holds the rows for fees and unresolved exchanges. The
+fees are 2.00 USD on the source side and 1.00 EUR on the destination side.
+
+| Row               | USD on A | EUR on E | Date       | Use                                              |
+| ----------------- | -------- | -------- | ---------- | ------------------------------------------------ |
+| `source-fee`      | −102.00  |          | 2026-11-10 | 100.00 USD converted after a 2.00 USD fee        |
+| `destination-fee` |          | +89.00   | 2026-11-10 | 90.00 EUR converted before a 1.00 EUR fee        |
+| `fee-plug`        |          | +89.01   | 2026-11-10 | 90.01 EUR before the fee, one cent off, refused  |
+| `mismatch`        |          | +91.00   | 2026-11-10 | one euro above the quote, kept as unresolved     |
