@@ -593,7 +593,7 @@ fn untraced(
 /// each other sale consumes FIFO in order. A cash in lieu with no adopted
 /// basis consumes FIFO too when `unadopted_cash` is set, as it does for a
 /// preview, and otherwise takes nothing. Calls `each` with every disposal
-/// with no adopted basis and what it takes or would take.
+/// with no adopted basis that consumes, and what it takes.
 fn consume<'a>(
     inventory: &Inventory<'a>,
     unadopted_cash: bool,
@@ -610,13 +610,9 @@ fn consume<'a>(
         for basis in now.iter().filter_map(|disposal| disposal.adopted) {
             apply(&mut lots, &basis.shares)?;
         }
-        for disposal in now.iter().filter(|disposal| disposal.adopted.is_none()) {
-            let (day, sold, currency) = (disposal.day, disposal.sold, &inventory.currency);
-            let taken = if disposal.sale || unadopted_cash {
-                take(&mut lots, day, sold, currency)?
-            } else {
-                take(&mut lots.clone(), day, sold, currency)?
-            };
+        let consumes = |d: &&Disposal| d.adopted.is_none() && (d.sale || unadopted_cash);
+        for disposal in now.iter().filter(consumes) {
+            let taken = take(&mut lots, disposal.day, disposal.sold, &inventory.currency)?;
             each(disposal, taken)?;
         }
         if let Some(split) = split
@@ -824,20 +820,6 @@ fn disposal_leg(state: &DomainState, record: RecordId) -> Result<LegId, EngineEr
     }
 }
 
-/// The position and order of the disposal a live basis names.
-fn adopted_order(
-    state: &DomainState,
-    basis: &DisposalBasisV1,
-) -> Result<(RecordId, Order), EngineError> {
-    if let Some(AuthoritativeRecordV1::Trade(trade)) = state.records.get(&basis.trade) {
-        let quantity = leg(state, &trade.quantity)?.ok_or_else(invalid)?;
-        return Ok((trade.position, (day(&quantity.effective)?, true, trade.id)));
-    }
-    let (action, paid) =
-        cash_in_lieu(state, |paid| paid.event_id == basis.trade).ok_or_else(incomplete)?;
-    Ok((paid.position, (day(&action.effective)?, false, basis.trade)))
-}
-
 /// Where a disposal basis posting goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Slot {
@@ -941,18 +923,18 @@ impl BasisEngine {
         let LotSelectionV1::Fifo = request.selection;
         let lookup = Lookup::new(state);
         let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-        let target = target(state, request.disposal)?;
+        let disposed = target(state, request.disposal)?;
         // One adoption per disposal, and none for a disposal after a later
         // disposal of its position is adopted.
         for basis in adoptions(state, index).values() {
-            let (position, order) = adopted_order(state, basis)?;
-            if position == target.position && order >= target.order {
+            let other = target(state, disposal_leg(state, basis.trade)?)?;
+            if other.position == disposed.position && other.order >= disposed.order {
                 return Err(invalid());
             }
         }
         let preview = preview(state, request.disposal)?;
-        let cash = target.cash.ok_or_else(invalid)?;
-        let Some(AuthoritativeRecordV1::Position(position)) = state.records.get(&target.position)
+        let cash = disposed.cash.ok_or_else(invalid)?;
+        let Some(AuthoritativeRecordV1::Position(position)) = state.records.get(&disposed.position)
         else {
             return Err(incomplete());
         };
@@ -965,7 +947,7 @@ impl BasisEngine {
         }
         // The disposal-clearing account the disposal posted its proceeds to.
         let Some(AuthoritativeRecordV1::Recognition(sold)) =
-            state.records.get(&RecordId(target.recognition.0))
+            state.records.get(&RecordId(disposed.recognition.0))
         else {
             return Err(incomplete());
         };
@@ -995,7 +977,7 @@ impl BasisEngine {
                 net_result,
                 ..
             } => {
-                post(Slot::Disposal, cash.movement.checked_add(&target.fee)?)?;
+                post(Slot::Disposal, cash.movement.checked_add(&disposed.fee)?)?;
                 post(Slot::Carrying, carrying_cost.checked_neg()?)?;
                 post(Slot::Gain, gross_gain.checked_neg()?)?;
                 DisposalResultV1::Known(KnownDisposalV1 {
@@ -1039,7 +1021,7 @@ impl BasisEngine {
         let basis = DisposalBasisV1 {
             id: request.id,
             schema_version: 1,
-            trade: target.id,
+            trade: disposed.id,
             selection: request.selection,
             result,
             shares: preview.shares,
