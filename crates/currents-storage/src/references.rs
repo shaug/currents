@@ -784,7 +784,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             if basis.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            m.reference(&["Trade"], &v["trade"], None);
+            m.reference(&["Trade", "FinancialEvent"], &v["trade"], None);
             m.reference(&["Recognition"], &v["recognition"], None);
             m.reference(&["Account"], &v["gain_account"], None);
             for share in v["shares"].as_array().ok_or_else(EngineError::invalid)? {

@@ -1854,8 +1854,10 @@ read's day, and `unresolved`, each unsupported action on the security effective
 by then. Replay restores each action's request from its records and derives
 the plan again from the prior prefix, and C05 checks each frozen entry against
 its recognition. A recognition that posts a security quantity needs an owner
-even when it binds no evidence. Lots and basis per share across splits stay
-with CUR-022.
+even when it binds no evidence. A split multiplies each lot's remaining
+quantity by its ratio and keeps the lot's cost and acquisition date, and a
+cash in lieu is a disposal of its fraction whose basis the owner adopts like a
+sale's (see the CUR-022 lots and FIFO basis checkpoint below).
 
 ### CUR-021 prices and valuation
 
@@ -1986,7 +1988,7 @@ LotSelectionV1 = Fifo
 LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
 RemainderV1 { numerator:i64, denominator:i64 }
 KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
-UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | UnresolvedAction(RecordId) | Transfer
+UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | CashInLieu | UnresolvedAction(RecordId) | Transfer
 BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:RemainderV1 } | Partial { known:KnownPartV1, unknown_quantity:Amount } | Unknown { reason:UnknownBasisV1 }
 UnrealizedGapV1 = NoValue(UnknownValueV1) | UntracedQuantity | UnknownCost
 UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reason:UnrealizedGapV1 }
@@ -2005,17 +2007,31 @@ dated by then gives a lot named by the buy's recognition, with a `Known`
 acquisition date. Its cost is the cash it paid, fee included, or `Unknown` when
 its cash side is missing. The opening cohort of `InvestmentEngine::holdings`
 gives a lot with an `Unknown` date and cost. A buy whose quantity side is
-missing gives no lot. Each live sale dated by `on` then consumes lots FIFO, in
-sale-date and then trade-ID order, taking only lots available by its own date.
-FIFO takes the opening cohort first, since it precedes every trade, and then
-buys by date and then recognition ID. A sale with a live adopted basis takes
+missing gives no lot. `quantity` and `cost` stay what the lot acquired. Each
+live disposal dated by `on` then consumes lots FIFO, in disposal order, taking
+only lots available by its own date. A disposal is a sale, ordered by its
+quantity leg's day, or a split's cash in lieu, a disposal of its `fraction` on
+the split's day before that day's sales; ties go by trade or event ID. FIFO
+takes the opening cohort first, since it precedes every trade, and then buys
+by date and then recognition ID. A disposal with a live adopted basis takes
 exactly the lot shares its `DisposalBasisV1` records, before any other sale
 consumes lots, so a lot's remaining cost is what the carrying amount still
-holds for it. A lot a sale empties stays listed with nothing remaining.
+holds for it. A cash in lieu takes its fraction only once its basis is
+adopted. A lot a disposal empties stays listed with nothing remaining.
+
+Each split of the security effective by `on` multiplies the remaining quantity
+of each lot acquired before its day by the split's ratio, after the disposals
+before that day and in split order, and keeps the lot's remaining cost, so the
+aggregate cost does not change. A lot's remaining quantity is analytical and
+may hold more places than the security's exponent. When a split leaves a
+remaining quantity with no decimal form within 18 places, `lots` and
+`unrealized` refuse with a precision error and every later disposal previews
+`Unknown` (`Split`); the read never rounds.
 
 `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`
-previews the live sale whose quantity leg is `disposal`; any other leg is
-refused. Earlier sales consume their lots first. Cost is in the carrying
+previews the live disposal whose leg is `disposal`: a sale's quantity leg, or
+a cash in lieu's cash leg, whose cash is the gross proceeds with no fee. Any
+other leg is refused. Earlier disposals consume their lots first. Cost is in the carrying
 currency's minor unit. A lot the sale empties gives its exact remaining cost. A
 lot it partly consumes gives remaining cost × sold ÷ remaining quantity,
 rounded half to even to the currency exponent, and `remainder` holds the exact
@@ -2023,23 +2039,26 @@ difference as a fraction of the minor unit, so a lot's costs always sum to its
 original cost. The result is `Known` when every lot taken has a known cost:
 `gross_gain` is gross proceeds (cash received plus fee) minus cost, `fees` is
 the trade's fee and `net_result` is gross gain minus fees. It is `Partial`, with
-no gain, when the sale takes lots of both kinds, and `Unknown` when it takes
-only unknown-cost lots (`UnknownCost`), the lots by its date do not cover it
-or an earlier sale (`NoLot`), its cash side is missing (`MissingCash`), a trade
-of the position by its date has a missing quantity side (`MissingQuantity`),
-the security splits on or before it (`Split`), an unsupported corporate action
-on the security is effective on or before it (`UnresolvedAction`, naming the
-first such action by record ID), or a recognition other than the position's
-trades and opening posts to the quantity account by its date (`Transfer`). A
-sale with a live adopted basis previews the result its record holds. Later
-CUR-022 leaves lift `Split` and `Transfer`.
+no gain, when the disposal takes lots of both kinds, and `Unknown` when it
+takes only unknown-cost lots (`UnknownCost`), the lots by its date do not
+cover it or an earlier disposal (`NoLot`), its cash side is missing
+(`MissingCash`), a trade of the position by its date has a missing quantity
+side (`MissingQuantity`), a split by its date leaves a remaining lot quantity
+with no decimal form within 18 places (`Split`), an earlier cash in lieu of
+the position has no adopted basis (`CashInLieu`), an unsupported corporate
+action on the security is effective on or before it (`UnresolvedAction`,
+naming the first such action by record ID), or a recognition other than the
+position's trades, opening and split adjustments posts to the quantity account
+by its date (`Transfer`). A disposal with a live adopted basis previews the
+result its record holds. A later CUR-022 leaf lifts `Transfer`.
 
 `BasisEngine::unrealized(state,position,currency:UnitId,on)->Result<UnrealizedV1,EngineError>`
 subtracts the remaining known cost of the lots on `on` from the position's
 computed value, from `ValuationEngine::value` over its quantity account.
 `currency` must be the carrying account's. The result is `Unavailable` when the
 value is unknown (`NoValue`), when the lots' remaining quantity differs from
-the quantity held or a trade has a missing quantity side (`UntracedQuantity`),
+the quantity held, as it does while a cash in lieu has no adopted basis, or a
+trade has a missing quantity side (`UntracedQuantity`),
 or when a remaining lot has an unknown cost (`UnknownCost`). The difference is
 analytical; it is not a realized gain, tax figure or investment return.
 
@@ -2056,11 +2075,13 @@ DisposalBasisV1 { id, schema_version, trade:RecordId, selection:LotSelectionV1, 
 
 Basis is a separate decision after the sale (ruling G1 on #31).
 `BasisEngine::adopt(state,&DisposalBasisRequestV1)->Result<DecisionPlan,EngineError>`
-adopts the `allocate` preview of the live sale whose quantity leg is
-`disposal`. `gain_account` is a C08 `RealizedGain` account in the carrying
-currency. `terms` holds the recognition's identities, postings and dates, with
-no unresolved account or opening. Every posting is on the sale's cash leg
-dates:
+adopts the `allocate` preview of the live disposal whose leg is `disposal`: a
+sale's quantity leg or a cash in lieu's cash leg. `gain_account` is a C08
+`RealizedGain` account in the carrying currency. `terms` holds the
+recognition's identities, postings and dates, with no unresolved account or
+opening. Every posting is on the disposal's cash leg dates. A cash in lieu's
+recognition credited disposal clearing with the cash it received, so its
+adoption clears that account like a sale's:
 
 - A `Known` result debits the disposal-clearing account the sale credited with
   its gross proceeds, credits the carrying account with the cost, and credits
@@ -2070,28 +2091,30 @@ dates:
   with the known cost only, and posts no gain (ruling G3 on #31).
 
 The sale's own postings stay as they are, so its fee stays the one expense the
-trade posted. The planner refuses an `Unknown` result, a sale with a live
-adopted basis, a sale while a later sale of the same position (by sale date and
-then trade ID) has a live adopted basis (ruling G8 on #31), a gain account with
-another role or currency, and a posting to any other account. A sale whose cash
-side is missing previews `Unknown`, so it is refused too. The plan holds a
-version 1 `DisposalBasisV1` and the recognition. The record keeps the sale's
-trade, the selection, the result, each lot share in FIFO order (the lot's
-recognition, the quantity taken, the cost taken or `Unknown`, and the rounding
-remainder of a partly consumed lot) and the recognition. A lot's shares and
-its remaining cost always sum to its original cost. `AuthoritativeRecordV1`
-adds `DisposalBasis(DisposalBasisV1)`, and C04 checks its trade, recognition,
-gain account and lot references.
+trade posted. The planner refuses an `Unknown` result, a disposal with a live
+adopted basis, a disposal while a later disposal of the same position (in
+disposal order) has a live adopted basis (ruling G8 on #31), a gain account
+with another role or currency, and a posting to any other account. A sale
+whose cash side is missing previews `Unknown`, so it is refused too, and so is
+a sale after a cash in lieu with no adopted basis. The plan holds a version 1
+`DisposalBasisV1` and the recognition. The record's `trade` names the sale's
+trade or the cash in lieu's event. It also keeps the selection, the result,
+each lot share in FIFO order (the lot's recognition, the quantity taken, the
+cost taken or `Unknown`, and the rounding remainder of a partly consumed lot)
+and the recognition. A lot's shares and its remaining cost always sum to its
+original cost. `AuthoritativeRecordV1` adds `DisposalBasis(DisposalBasisV1)`,
+and C04 checks its trade or event, recognition, gain account and lot
+references.
 
 Replay restores each disposal basis's request from its records and derives the
 plan again from the prior prefix; C05 then checks the frozen entry against the
 recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
-CUR-022 realized gain role checkpoint in C08). Explicit selection, splits, cash
-in lieu, transfers, corrections, automatic allocation at sale time, gains in a
-reporting currency, and a command route belong to later CUR-022 leaves or other
-tickets.
+CUR-022 realized gain role checkpoint in C08). Explicit selection, transfers,
+corrections (including a split's), automatic allocation at sale time, gains in
+a reporting currency, and a command route belong to later CUR-022 leaves or
+other tickets.
 
 `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
 
