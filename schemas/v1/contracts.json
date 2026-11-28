@@ -6271,6 +6271,8 @@
                               "Posted",
                               "Available",
                               "Statement",
+                              "Payoff",
+                              "AccruedInterest",
                               "Unknown"
                             ],
                             "type": "string"
@@ -46786,6 +46788,8 @@
                                     "Posted",
                                     "Available",
                                     "Statement",
+                                    "Payoff",
+                                    "AccruedInterest",
                                     "Unknown"
                                   ],
                                   "type": "string"
@@ -65265,6 +65269,8 @@
                                     "Posted",
                                     "Available",
                                     "Statement",
+                                    "Payoff",
+                                    "AccruedInterest",
                                     "Unknown"
                                   ],
                                   "type": "string"
@@ -83462,6 +83468,17 @@
                             "format": "uuid",
                             "type": "string"
                           },
+                          "kind": {
+                            "enum": [
+                              "Posted",
+                              "Available",
+                              "Statement",
+                              "Payoff",
+                              "AccruedInterest",
+                              "Unknown"
+                            ],
+                            "type": "string"
+                          },
                           "source": {
                             "additionalProperties": false,
                             "properties": {
@@ -83497,6 +83514,7 @@
                           "id",
                           "component",
                           "amount",
+                          "kind",
                           "as_of",
                           "source",
                           "coverage"
