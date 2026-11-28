@@ -32,6 +32,13 @@ commits only the trades its scenario names.
 | `triples-sale-1` | +40.00    | −1            | 2026-08-04 | adopted partial cents               |
 | `triples-sale-2` | +40.00    | −1            | 2026-08-05 | adopted partial cents               |
 | `triples-sale-3` | +40.00    | −1            | 2026-08-06 | adopted partial cents               |
+| `late-buy`       | −375.00   | +3            | 2026-04-15 | explicit selection                  |
+| `cohort-sale-4`  | +520.00   | −4            | 2026-05-01 | explicit selection, then FIFO       |
+| `other-buy`      | −330.00   | +3            | 2026-03-02 | another position (P2)               |
+
+The explicit selection test buys `other-buy` on position P2, which holds SECA
+on its own quantity account Q2 (ID ending `6180`) and carrying account K2
+(`6190`), so its quantity row moves Q2 rather than Q.
 
 `holdings-q-2026-01-31.json` is a complete `SyntheticHoldings` snapshot of Q
 that lists SECA 10. The unknown cohort test opens Q from it with cutoff
