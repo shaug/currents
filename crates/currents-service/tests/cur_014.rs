@@ -874,7 +874,9 @@ async fn cur_014_2_import_rejection_and_cancel() {
         .unwrap();
     let task = f.spawn(&body);
     // Cancel only once the command waits before COMMIT. A cancel that reaches
-    // it while it is still queued settles it as DefinitelyNotCommitted.
+    // it while it is still queued settles it as DefinitelyNotCommitted. The
+    // import posts no native operations, so completed_operations() stays 0
+    // and cannot show that the command started.
     support::wait_for(|| test_fixtures::paused(&control)).await;
     assert_eq!(
         f.service
