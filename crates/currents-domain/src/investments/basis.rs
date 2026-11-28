@@ -891,7 +891,7 @@ impl BasisEngine {
         };
         let unavailable = |reason| Ok(UnrealizedV1::Unavailable { reason });
         let value = match &valued.value {
-            HoldingValueV1::Computed(computed) => computed.value.normalized()?,
+            HoldingValueV1::Computed(computed) => computed.valued().normalized()?,
             HoldingValueV1::Unknown(why) => {
                 return unavailable(UnrealizedGapV1::NoValue(why.clone()));
             }

@@ -1,0 +1,4 @@
+original_id,amount,unit,effective,description
+cash-u,1000.00,USD,2026-11-01,synthetic USD deposit on U
+cash-v,100.00,EUR,2026-11-01,synthetic EUR deposit on V
+cash-v-odd,100.01,EUR,2026-11-01,synthetic EUR deposit of 100.01 on V
