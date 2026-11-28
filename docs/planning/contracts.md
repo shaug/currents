@@ -1455,8 +1455,9 @@ or a current note targets a redundant leg (C07). Only current versions ask:
 an edited note asks once, about its latest version. A rule assignment on a
 retired leg asks nothing and stays on that leg. Rule grants, rule
 predicates beyond account and exact reported values, splits by rule, history
-reports and the command route belong to later work. `OrganizationRecordV1.allocations` and standalone `Allocation`
-records stay refused.
+reports and the command route belong to later work.
+`OrganizationRecordV1.allocations` and standalone `Allocation` records stay
+refused.
 
 ### CUR-019 organization proposals
 
