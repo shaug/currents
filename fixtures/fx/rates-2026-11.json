@@ -1,0 +1,6 @@
+[
+  {"base": "EUR", "quote": "USD", "rate": "1.08", "observed": "2026-11-05", "venue": "synthetic-bank", "precision": 4},
+  {"base": "EUR", "quote": "USD", "rate": "1.10", "observed": "2026-11-10", "venue": "synthetic-bank", "precision": 4},
+  {"base": "EUR", "quote": "USD", "rate": "1.12", "observed": "2026-11-20", "venue": "synthetic-bank", "precision": 4},
+  {"base": "USD", "quote": "EUR", "rate": "0.9", "observed": "2026-11-10", "venue": "synthetic-bank", "precision": 4}
+]
