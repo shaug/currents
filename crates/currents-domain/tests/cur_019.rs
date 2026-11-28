@@ -11,7 +11,7 @@ use currents_domain::{
     },
     proposals::{ProducerOutputV1, ProducerResultV1, ProposalInputV1, ProposalProducer},
     recognition::RecognitionEngine,
-    rules::{HeldLegV1, RuleEvaluator, RulePreviewV1},
+    rules::{HeldLegV1, RuleAdoptionV1, RuleEvaluator, RulePreviewV1},
 };
 use currents_types::*;
 use std::cell::RefCell;
@@ -169,6 +169,8 @@ fn portion(category: u32, cents: i128) -> CategoryPortionV1 {
 /// The owner splits `purchase`'s leg into exact `portions`.
 fn split(purchase: u32, portions: &[CategoryPortionV1]) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![],
         values: vec![LegValueRequestV1 {
             field: OrganizationFieldV1::Category,
@@ -190,6 +192,8 @@ fn thirds(purchase: u32, categories: &[u32]) -> OrganizationChangeV1 {
         })
         .collect();
     OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![],
         values: vec![LegValueRequestV1 {
             field: OrganizationFieldV1::Category,
@@ -294,6 +298,8 @@ fn held_value(field: OrganizationFieldV1, n: u32) -> AssignedValueV1 {
 
 fn category(legs: &[u32], to: Option<u32>, action: OverrideActionV1) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![],
         values: vec![value(OrganizationFieldV1::Category, legs, to, action)],
     }
@@ -396,6 +402,8 @@ impl Organized {
     /// Both the engine and replay refuse a change that is exactly `records`.
     fn refuses_records(&self, records: Vec<OrganizationRecordV1>) {
         self.refuses(&OrganizationChangeV1 {
+            authority: AuthorityKind::Owner,
+            grant: None,
             records: records.clone(),
             values: vec![],
         });
@@ -434,6 +442,8 @@ impl Organized {
 
 fn records(records: Vec<OrganizationRecordV1>) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records,
         values: vec![],
     }
@@ -562,6 +572,8 @@ fn assignment(plan: &DecisionPlan) -> OrganizationAssignmentV1 {
 fn cur_019_owner_meaning_replays_identically() {
     let mut organized = Organized::new();
     organized.change(&OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: definitions(),
         values: vec![],
     });
@@ -574,6 +586,8 @@ fn cur_019_owner_meaning_replays_identically() {
     ];
     let set = |(field, to)| value(field, &[L1], Some(to), OverrideActionV1::Replace);
     let (plan, skipped) = organized.change(&OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![note],
         values: fields.map(set).to_vec(),
     });
@@ -649,6 +663,8 @@ fn cur_019_revision_guards() {
     let (coffee, _) = organized.change(&category(&[L1], Some(COFFEE), OverrideActionV1::Replace));
     let coffee_v1 = organized.definition(COFFEE);
     organized.change(&OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![revise(&coffee_v1, 700)],
         values: vec![],
     });
@@ -693,6 +709,8 @@ fn cur_019_revision_guards() {
         note.targets = vec![id(target)];
         organized.refuses_records(vec![note]);
         organized.refuses(&OrganizationChangeV1 {
+            authority: AuthorityKind::Owner,
+            grant: None,
             records: vec![],
             values: vec![LegValueRequestV1 {
                 field: OrganizationFieldV1::Category,
@@ -901,6 +919,8 @@ fn cur_019_precedence_owner_provider_unknown() {
     // Owner values win over the provider proposal, which they leave alone.
     let set = |field, purchase, to| value(field, &[purchase], Some(to), OverrideActionV1::Replace);
     organized.change(&OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![define(Q, OrganizationKind::Party, None, "Ritual")],
         values: vec![
             set(OrganizationFieldV1::Party, L1, Q),
@@ -1654,10 +1674,14 @@ fn cur_019_2_parent_and_child_tags_count_leg_once() {
     let mut organized = Organized::defined();
     // A tag twice in one set.
     organized.refuses(&OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![],
         values: vec![tag(L2, &[TRAVEL, TRAVEL])],
     });
     let (plan, _) = organized.change(&OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![],
         values: vec![tag(L1, &[FLIGHTS, TRAVEL]), tag(L6, &[FLIGHTS])],
     });
@@ -1811,6 +1835,8 @@ fn proposed() -> (Organized, Synthetic, OrganizationProposalV1) {
 /// The owner's change that adopts `proposal`'s category `to` on L5.
 fn adopt(proposal: RecordId, to: u32) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![],
         values: vec![LegValueRequestV1 {
             adopts: Some(proposal),
@@ -2054,6 +2080,8 @@ fn assignment_on(state: &DomainState, purchase: u32, field: OrganizationFieldV1)
 /// The owner's change that adopts `proposal`'s Groceries on L1.
 fn adopt_on_l1(proposal: RecordId) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![],
         values: vec![LegValueRequestV1 {
             adopts: Some(proposal),
@@ -2073,6 +2101,8 @@ fn organized_l1() -> (DomainState, RecordId) {
     let state = organize(
         &l1_world(),
         &OrganizationChangeV1 {
+            authority: AuthorityKind::Owner,
+            grant: None,
             records: vec![note_n()],
             values: vec![split(L1, &l1_split()).values[0].clone(), tag(L1, &[TRAVEL])],
         },
@@ -2430,6 +2460,8 @@ fn cur_019_2_merge_asks_remap() {
     // The owner moves Coffee to L7 first.
     let release = category(&[L8], None, OverrideActionV1::Clear);
     let moved = OrganizationChangeV1 {
+        authority: AuthorityKind::Owner,
+        grant: None,
         records: vec![],
         values: [coffee(&[L7]).values, release.values].concat(),
     };
@@ -2444,4 +2476,388 @@ fn cur_019_2_merge_asks_remap() {
     );
     // L8 is retired, so no owner value goes on it again.
     assert!(OrganizationEngine::set(&merged, &coffee(&[L8])).is_err());
+}
+
+/// Purchases L9 (18.00 USD on 2026-11-16) and L10 (22.00 USD on 2026-11-18),
+/// both "SQ *BLUE BOTTLE" on account K, from the S6 journey's grant section.
+/// #133's acceptance criteria call them L2 and L4. Observations O9 and O10
+/// back them.
+const L9: u32 = 8700;
+const L10: u32 = 8750;
+const O9: u32 = 8680;
+const O10: u32 = 8690;
+/// Rule R's equal-priority rival, which sets Dining.
+const RIVAL_RULE: u32 = 679;
+/// Grant G1 for R version 1, its revoking version 2 and a version 3 that
+/// would restore it; grant G3.
+const G1: u32 = 690;
+const G1_V2: u32 = 691;
+const G1_V3: u32 = 692;
+const G3: u32 = 693;
+
+/// Dataset rule R version 1: "SQ *BLUE BOTTLE" is Restaurants.
+fn r_v1() -> RuleDefinitionV1 {
+    rule(
+        R,
+        RuleScopeV1::Dataset,
+        1,
+        Some(&text("/rules/rule/description")),
+        RESTAURANTS,
+    )
+}
+
+/// R version 2, which moves to Dining.
+fn r_v2() -> RuleDefinitionV1 {
+    RuleDefinitionV1 {
+        id: id(R_V2),
+        version: 2,
+        supersedes: Some(id(R)),
+        adopted_value: id(DINING),
+        ..r_v1()
+    }
+}
+
+/// Grant G1: R version 1, account K, the category field and R's condition.
+fn g1() -> RuleGrantV1 {
+    RuleGrantV1 {
+        id: id(G1),
+        version: 1,
+        supersedes: None,
+        grant_id: GrantId(id(G1).0),
+        rule_id: id(R),
+        rule_version: 1,
+        accounts: vec![k()],
+        conditions: vec![reported("description", &text("/grants/grant/description"))],
+        operation_kinds: vec![OrganizationFieldV1::Category],
+        revoked: false,
+    }
+}
+
+/// G1 version 2, which revokes it.
+fn g1_revoked() -> RuleGrantV1 {
+    RuleGrantV1 {
+        id: id(G1_V2),
+        version: 2,
+        supersedes: Some(id(G1)),
+        revoked: true,
+        ..g1()
+    }
+}
+
+/// `plan`'s assignments, each claiming `source` and setting `to`.
+fn claimed(plan: &DecisionPlan, source: &RuleSourceV1, to: u32) -> Vec<AuthoritativeRecordV1> {
+    plan.records
+        .iter()
+        .map(|record| match record {
+            AuthoritativeRecordV1::OrganizationAssignment(a) => {
+                AuthoritativeRecordV1::OrganizationAssignment(OrganizationAssignmentV1 {
+                    source: OrganizationSourceV1::Rule(source.clone()),
+                    value: Some(AssignedValueV1::Definition(id(to))),
+                    ..a.clone()
+                })
+            }
+            other => other.clone(),
+        })
+        .collect()
+}
+
+impl Organized {
+    /// The ruled world after R version 1, `grant` and `before`, then the new
+    /// purchases L9 and L10, which R version 1 matches.
+    fn granted(grant: &RuleGrantV1, before: impl FnOnce(&mut Self)) -> Self {
+        let mut organized = Self::ruled();
+        organized.apply(&r_v1());
+        organized.grant(grant);
+        before(&mut organized);
+        let purchases = &journey()["grants"]["purchases"];
+        organized.arrive(L9, O9, &purchases[0]);
+        organized.arrive(L10, O10, &purchases[1]);
+        organized
+    }
+    /// Purchase `n` arrives after the organization commits. Replay keeps no
+    /// accounting index, so the index first catches up with those no-effect
+    /// commits, as admission would.
+    fn arrive(&mut self, n: u32, observation: u32, fields: &serde_json::Value) {
+        if let Some(index) = &mut self.state.accounting {
+            index.prefix.through = self.state.through;
+        }
+        purchase(&mut self.state, n, observation, fields);
+    }
+    /// Plan grant version `grant`, commit it and replay it.
+    fn grant(&mut self, grant: &RuleGrantV1) {
+        let plan = RuleEvaluator::grant(&self.state, grant).unwrap();
+        assert_eq!(
+            plan.records,
+            vec![AuthoritativeRecordV1::RuleGrant(grant.clone())]
+        );
+        assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
+        self.commit_records(plan.records);
+    }
+    /// The evaluator's adoption of rule `rule`. Its plan has no invalidations
+    /// and no accounting effect.
+    fn adoption(&self, rule: u32) -> RuleAdoptionV1 {
+        let adoption = RuleEvaluator::adopt(&self.state, id(rule)).unwrap();
+        assert!(adoption.plan.invalidations.is_empty());
+        assert!(matches!(
+            adoption.plan.accounting,
+            AccountingIntent::NoEffect(_)
+        ));
+        adoption
+    }
+    /// R adopts nothing, and returns L9 and L10 as proposals that hold
+    /// `held`.
+    fn proposes_only(&self, held: &ResolvedFieldV1) {
+        let adoption = self.adoption(R);
+        assert!(adoption.plan.records.is_empty());
+        assert!(adoption.adopted.is_empty() && adoption.skipped.is_empty());
+        let proposals = [L9, L10].map(|purchase| HeldLegV1 {
+            leg: leg(purchase),
+            held: held.clone(),
+        });
+        assert_eq!(adoption.proposals, proposals);
+    }
+}
+
+#[test]
+fn cur_019_owner_preserve_skips_rule_value() {
+    let field = OrganizationFieldV1::Category;
+    let mut organized = Organized::ruled();
+    let preview = organized.apply(&r_v1());
+    assert_eq!(preview.changed, vec![leg(L1), leg(L3)]);
+    let adopted = rule_assignment(&preview.plan, L3);
+    let restaurants = ruled(
+        OrganizationTierV1::DatasetRule,
+        RESTAURANTS,
+        &[adopted.id, id(R)],
+    );
+    // L9 arrives after R version 1, which matches it with no adopted value.
+    organized.arrive(L9, O9, &journey()["grants"]["purchases"][0]);
+    let matched = ruled(OrganizationTierV1::DatasetRule, RESTAURANTS, &[id(R)]);
+    assert_eq!(resolved(&organized.state, L9, field), matched);
+
+    // `Preserve` leaves L3's adopted value and L9's matched value, and sets
+    // L4, which R does not match.
+    let preserve = category(&[L3, L4, L9], Some(COFFEE), OverrideActionV1::Preserve);
+    let (plan, skipped) = organized.change(&preserve);
+    assert_eq!(skipped, vec![leg(L3), leg(L9)]);
+    assert_eq!(assignment(&plan).legs, vec![leg(L4)]);
+    assert_eq!(resolved(&organized.state, L3, field), restaurants);
+    assert_eq!(resolved(&organized.state, L9, field), matched);
+    assert_eq!(current(&organized.state, L4, field), Some(id(COFFEE)));
+
+    // Replay refuses an owner `Preserve` on L3 that the engine would skip.
+    let replace = category(&[L3], Some(COFFEE), OverrideActionV1::Replace);
+    let mut forged = assignment(
+        &OrganizationEngine::set(&organized.state, &replace)
+            .unwrap()
+            .plan,
+    );
+    forged.override_action = OverrideActionV1::Preserve;
+    organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationAssignment(forged)]);
+
+    // Only an owner `Replace` overrides the rule's value.
+    organized.change(&replace);
+    assert_eq!(
+        resolved(&organized.state, L3, field),
+        owned(&organized.state, L3, field)
+    );
+    assert_eq!(current(&organized.state, L3, field), Some(id(COFFEE)));
+}
+
+#[test]
+fn cur_019_3_internal_rule_adopts_with_attribution() {
+    let field = OrganizationFieldV1::Category;
+    let source = OrganizationSourceV1::Rule(RuleSourceV1 {
+        rule: id(R),
+        version: 1,
+        grant: Some(GrantId(id(G1).0)),
+    });
+    let mut organized = Organized::granted(&g1(), |_| {});
+    let adoption = organized.adoption(R);
+    assert_eq!(adoption.adopted, vec![leg(L9), leg(L10)]);
+    assert!(adoption.skipped.is_empty() && adoption.proposals.is_empty());
+    assert_eq!(adoption.plan.records.len(), 2);
+    organized.commit_records(adoption.plan.records.clone());
+    for purchase in [L9, L10] {
+        let adopted = rule_assignment(&adoption.plan, purchase);
+        assert_eq!(adopted.source, source);
+        assert_eq!(
+            adopted.value,
+            Some(AssignedValueV1::Definition(id(RESTAURANTS)))
+        );
+        assert_eq!(
+            resolved(&organized.state, purchase, field),
+            ruled(
+                OrganizationTierV1::DatasetRule,
+                RESTAURANTS,
+                &[adopted.id, id(R)]
+            )
+        );
+    }
+    // The adopted values stay; adopting again changes nothing.
+    let again = organized.adoption(R);
+    assert!(again.plan.records.is_empty() && again.adopted.is_empty());
+    assert!(again.skipped.is_empty() && again.proposals.is_empty());
+
+    // An owner value on L10 instead makes L10 a skipped leg, and its value
+    // stays.
+    let mut organized = Organized::granted(&g1(), |_| {});
+    organized.change(&category(&[L10], Some(COFFEE), OverrideActionV1::Replace));
+    let coffee = owned(&organized.state, L10, field);
+    let adoption = organized.adoption(R);
+    assert_eq!(adoption.adopted, vec![leg(L9)]);
+    assert_eq!(
+        adoption.skipped,
+        vec![HeldLegV1 {
+            leg: leg(L10),
+            held: coffee.clone(),
+        }]
+    );
+    assert!(adoption.proposals.is_empty());
+    assert_eq!(rule_assignment(&adoption.plan, L9).source, source);
+    organized.commit_records(adoption.plan.records);
+    assert_eq!(resolved(&organized.state, L10, field), coffee);
+}
+
+#[test]
+fn cur_019_3_external_caller_cannot_claim_rule_authority() {
+    let organized = Organized::granted(&g1(), |_| {});
+    let change = category(&[L9], Some(COFFEE), OverrideActionV1::Replace);
+    let grant = Some(GrantId(id(G1).0));
+    for (authority, grant) in [
+        (AuthorityKind::StandingRule, None),
+        (AuthorityKind::StandingRule, grant),
+        (AuthorityKind::Owner, grant),
+    ] {
+        organized.refuses(&OrganizationChangeV1 {
+            authority,
+            grant,
+            ..change.clone()
+        });
+    }
+    // The owner's own change is accepted.
+    assert!(OrganizationEngine::set(&organized.state, &change).is_ok());
+}
+
+#[test]
+fn cur_019_3_conflicting_rule_returns_proposal() {
+    let field = OrganizationFieldV1::Category;
+    let rival = rule(
+        RIVAL_RULE,
+        RuleScopeV1::Dataset,
+        1,
+        Some(&text("/rules/rule/description")),
+        DINING,
+    );
+    let organized = Organized::granted(&g1(), |organized| {
+        organized.apply(&rival);
+    });
+    let conflict = ResolvedFieldV1::Conflict {
+        tier: OrganizationTierV1::DatasetRule,
+        sources: sources(&[id(R), id(RIVAL_RULE)]),
+    };
+    organized.proposes_only(&conflict);
+    assert_eq!(resolved(&organized.state, L9, field), conflict);
+}
+
+#[test]
+fn cur_019_3_revoked_or_changed_version_grant_cannot_adopt() {
+    let restaurants = ruled(OrganizationTierV1::DatasetRule, RESTAURANTS, &[id(R)]);
+
+    // After G1 version 2 revokes it, R adopts nothing. A revoked grant stays
+    // revoked, and a revision changes nothing but `revoked`.
+    let revoked = Organized::granted(&g1(), |organized| organized.grant(&g1_revoked()));
+    revoked.proposes_only(&restaurants);
+    let restored = RuleGrantV1 {
+        id: id(G1_V3),
+        version: 3,
+        supersedes: Some(id(G1_V2)),
+        revoked: false,
+        ..g1()
+    };
+    let widened = RuleGrantV1 {
+        accounts: vec![k(), AccountId(id(E1).0)],
+        ..g1_revoked()
+    };
+    for grant in [restored, widened] {
+        assert!(RuleEvaluator::grant(&revoked.state, &grant).is_err());
+    }
+
+    // With G1 active and R at version 2, G1 does not cover version 2.
+    let moved = Organized::granted(&g1(), |organized| {
+        organized.apply(&r_v2());
+    });
+    moved.proposes_only(&ruled(OrganizationTierV1::DatasetRule, DINING, &[id(R_V2)]));
+
+    // A grant whose accounts omit K, or whose fields omit the category,
+    // adopts nothing on K.
+    for grant in [
+        RuleGrantV1 {
+            accounts: vec![AccountId(id(E1).0)],
+            ..g1()
+        },
+        RuleGrantV1 {
+            operation_kinds: vec![OrganizationFieldV1::Party],
+            ..g1()
+        },
+    ] {
+        Organized::granted(&grant, |_| {}).proposes_only(&restaurants);
+    }
+}
+
+#[test]
+fn cur_019_3_replay_rejects_forged_rule_authority() {
+    let organized = Organized::granted(&g1(), |_| {});
+    let adoption = organized.adoption(R);
+    let forged = |version, grant: u32, to| {
+        claimed(
+            &adoption.plan,
+            &RuleSourceV1 {
+                rule: id(R),
+                version,
+                grant: Some(GrantId(id(grant).0)),
+            },
+            to,
+        )
+    };
+
+    // A rule assignment that names no grant.
+    let unnamed = RuleSourceV1 {
+        rule: id(R),
+        version: 1,
+        grant: None,
+    };
+    organized.replay_refuses(claimed(&adoption.plan, &unnamed, RESTAURANTS));
+
+    // A rule assignment that names a revoked grant.
+    let mut revoked = Organized::granted(&g1(), |_| {});
+    revoked.grant(&g1_revoked());
+    revoked.replay_refuses(adoption.plan.records.clone());
+
+    // A rule assignment that names a grant for another version of R.
+    let moved = Organized::granted(&g1(), |organized| {
+        organized.apply(&r_v2());
+    });
+    moved.replay_refuses(forged(2, G1, DINING));
+
+    // A rule assignment that names a grant its own commit records, which was
+    // not active at the prior commit.
+    let elsewhere = Organized::granted(
+        &RuleGrantV1 {
+            accounts: vec![AccountId(id(E1).0)],
+            ..g1()
+        },
+        |_| {},
+    );
+    let mut beside = vec![AuthoritativeRecordV1::RuleGrant(RuleGrantV1 {
+        id: id(G3),
+        grant_id: GrantId(id(G3).0),
+        ..g1()
+    })];
+    beside.extend(forged(1, G3, RESTAURANTS));
+    elsewhere.replay_refuses(beside);
+
+    // Replay accepts the adoption as planned.
+    let mut organized = organized;
+    organized.commit_records(adoption.plan.records.clone());
 }
