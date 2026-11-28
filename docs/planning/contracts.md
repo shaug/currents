@@ -885,9 +885,12 @@ record. The plan holds the one revision, no invalidations and
 - a known ownership perimeter that names an account no component declares,
   names one account twice, or holds a zero denominator or a numerator above
   its denominator;
-- a known source priority or freshness threshold list that names a connection
-  no import receipt or account alias uses, or names one connection twice, or
-  a threshold of zero seconds; and
+- a known source priority that names a connection no import receipt or
+  account alias uses, or names one connection twice;
+- a known freshness threshold list that names one source twice, holds a
+  threshold of zero seconds, or names a source that is neither such a
+  connection nor a declared external asset or liability component (ruling G3
+  on #33); and
 - a known reporting currency that is not a declared `Currency` unit.
 
 `governing` gives, for each field, the value of the highest-version revision
@@ -928,6 +931,7 @@ production planner.
 ```text
 PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>
 PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source, coverage }
+ManualAssertionV1 { id, component, amount:Amount, as_of:TemporalValue, method, ownership_share:SourceValue<OwnershipShareV1> }
 ```
 
 The query reports, for each component in scope, the source balances that
@@ -967,8 +971,25 @@ highest-ranked connection among them. A priority that is `NotSet`, `Unknown`
 or names none of them decides nothing. Overlapping boundaries that are not
 identical ignore priority. The remaining candidates are all selected when
 their normalized amounts are equal; otherwise they are a conflict and none is
-selected. Receipt and commit order never decide. `selected_basis` lists the
-selected observation version IDs in ID order.
+selected. Receipt and commit order never decide.
+
+An owner's manual observation (C11) is the next tier (technical design
+section 6). `manual_assertions` lists each current observation of a
+component in scope, one that no later observation names as its prior,
+whose as-of date is on or before the requested date. Each entry holds the
+observation's ID, component, amount, as-of date, method and stated share, in
+component order and then ID order. A revised observation is not listed; its
+revision is, when its own date qualifies. A component with at least one
+source candidate keeps its source selection or conflict, and its
+observations are only listed. Otherwise the listed observations with the
+latest as-of date are all selected when their normalized amounts are equal.
+When they differ, none is selected and `missing_inputs` lists
+`manual_conflict`. The anchored balance decides only a component with no
+candidate and no listed observation. A manual observation is never rolled
+forward and never refreshes itself.
+
+`selected_basis` lists the selected observation version IDs and manual
+observation IDs in ID order.
 
 When the component's account has an active anchor (C08) whose cutoff is on or
 before the requested date, `anchored_balance` reports, in journal sign, the
@@ -994,6 +1015,8 @@ forward by later movements.
 - `unknown_amount`: a balance's amount is not known. It is not listed in
   `assertions`.
 - `conflict`: the remaining candidates' amounts differ.
+- `manual_conflict`: a component has no candidate, and its latest listed
+  manual observations' amounts differ.
 - `unknown_opening`: the component has no anchor at or before the requested
   date.
 - `missing_date_mapping`: a live leg on the component's account has no civil
@@ -1031,6 +1054,14 @@ requested date (`PolicyEngine::governing`) decide the status:
   status is `Unknown`. An instant as-of has one meaning; a date-only as-of
   spans from its start at UTC+14 to its end at UTC−12 (ruling G3 on #27).
 
+A selected manual observation has one entry too, after its component's
+place in component order. `source` is the observation's ID and `as_of` is
+its as-of date. Its threshold is the governing entry whose `source` is the
+component's ID (ruling G3 on #33), and the rules above decide its status.
+The status depends only on the as-of date and `basis.evaluation_instant`,
+so reading the position again never refreshes it. A manual observation adds
+no `coverage` entry and no discrepancy.
+
 `pending` lists each leg on a component's account of every `Pending`
 activity adoption that no expiry and no posted adoption has consumed
 (`RecognitionEngine::pending`), when the leg's civil effective date is on or
@@ -1067,11 +1098,12 @@ governing ownership share, in the reporting currency. A missing opening,
 rate, ownership or value never counts as zero.
 
 A component's amount is its selected assertion's amount, with the selected
-observation version IDs as evidence. Without a selection it is the anchored
-balance, with the segment and legs as evidence. Without either it is
-`Unknown`. Every amount is in the source's convention, so a liability's
+observation version IDs as evidence. Without a source selection it is its
+selected manual observation's amount, with the selected observation IDs as
+evidence. Without either it is the anchored balance, with the segment and
+legs as evidence. Without any of them it is `Unknown`. Every amount is in the source's convention, so a liability's
 amount is the positive amount owed (ruling G5 on #27). A selected source
-balance already reports it that way. The anchored balance is in journal sign
+balance and a manual observation already report it that way. The anchored balance is in journal sign
 and is converted by the account's normal sign, the same conversion C08
 openings and CUR-017 balance agreement use, so a credit-normal liability's
 anchored balance is negated.
@@ -1095,6 +1127,8 @@ Each in-perimeter component is omitted with the first reason that applies:
   `Unknown`.
 - `unsupported_class`: the component is not an asset or a liability.
 - `conflict`: its candidates conflict, even when it has an anchored balance.
+- `manual_conflict`: it has no candidate and its latest manual observations
+  conflict, even when it has an anchored balance.
 - `unknown_opening`: it has no selection and no anchor at or before the
   requested date.
 - `missing_date_mapping`: it has no selection, and its anchored amount is
@@ -1168,6 +1202,8 @@ A leg's membership in a counted amount is included, excluded or unknown:
   source of the opening's balance evidence reports `Complete` coverage by
   posting date from the leg's posting date through the cutoff, and that
   coverage counts for the leg by the rule above. Otherwise it is unknown.
+- A selected manual observation never decides a leg, so its membership is
+  unknown.
 - A leg on a component that its total or parts represent is unknown,
   because no counted balance of that component decides it.
 - Everything else is unknown. An as-of time alone never proves inclusion,
@@ -1245,18 +1281,20 @@ position cursor.
 in ID order:
 
 - `Evidence`: each observation version with a candidate balance for the
-  component (the position selection checkpoint).
+  component (the position selection checkpoint), and each selected manual
+  observation.
 - `Decision`: the anchor's segment and opening recognition, when the
   component's account has an active anchor whose cutoff is on or before the
   requested date.
 - `Policy`: the governing dataset policy revision that sets the source
   priority, ownership perimeter or reporting currency for the requested
-  date, and the one that sets the freshness thresholds when a balance is
-  selected.
+  date, and the one that sets the freshness thresholds when a balance or a
+  manual observation is selected.
 
 `edges` lists, in (from, to, relationship) order:
 
-- `selected`: the component to each selected observation version.
+- `selected`: the component to each selected observation version or manual
+  observation.
 - `conflicts_with`: between two candidates that conflict with different
   amounts, from the lower observation version ID to the higher.
 - `anchors`: the segment to the component, and the opening recognition to
@@ -1264,12 +1302,13 @@ in ID order:
 - `governs`: a source priority, ownership perimeter or reporting currency
   revision to the component.
 - `labels`: the freshness thresholds revision to each selected observation
-  version.
+  version or manual observation.
 
 A node summary names the node's role and a date: a balance's as-of date (an
 instant's UTC date), the anchor's cutoff, or a revision's first effective
-date. It never repeats an observation's sanitized representation or a
-source's original text.
+date. A manual observation's summary names its as-of date. It never repeats
+an observation's sanitized representation, a source's original text or a
+manual observation's method.
 
 The service's synthetic test planner
 (`crates/currents-service/tests/support/financial_service.rs`) answers
@@ -2056,9 +2095,17 @@ refuses:
 Replay admits an observation only when `observe` at the prior prefix derives
 the same record, and refuses a commit that holds two observations replacing
 one prior observation. Storage references the component, the evidence and the
-prior observation, and allows one successor per prior observation. Position
-selection, freshness, the aggregate and any command route belong to later
-CUR-024 leaves.
+prior observation, and allows one successor per prior observation.
+
+The position query (C09, the CUR-018 position selection, labels and
+aggregate checkpoints) lists each current observation on or before the
+requested date in `manual_assertions`. A component with no source candidate
+selects its latest observations when their amounts agree, before the
+anchored balance, and labels them with the governing freshness threshold
+that names the component. A liability's observation subtracts from the
+aggregate as an amount owed and moves no income or expense account. This
+leaf counts every component at its governing share. Owned-share counting of
+observations and any command route belong to later CUR-024 leaves.
 
 <a id="c12"></a>
 

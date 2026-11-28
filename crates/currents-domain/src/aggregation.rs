@@ -27,6 +27,9 @@ pub(crate) enum Found {
 pub(crate) enum Basis {
     /// The selected source balances, each by its source and as-of.
     Reported(Vec<(SourceIdentityV1, Boundary)>),
+    /// The selected manual observations. An owner's value names no source
+    /// line, so it never decides a transfer leg.
+    Manual,
     /// The anchored balance, which adds the legs its evidence lists to its
     /// anchor's opening.
     Anchored(Box<Anchor>),
@@ -327,7 +330,8 @@ fn covered(
 /// selected balances must agree. A leg's own dates are journal dates, not the
 /// source's, so they never decide a reported balance. The anchored balance
 /// decides as `opened` says. A component that another counts in place of,
-/// `None`, has no counted amount to decide from. Anything else is unknown.
+/// `None`, has no counted amount to decide from, and a selected manual
+/// observation never decides a leg. Anything else is unknown.
 fn member(
     state: &DomainState,
     day: Date,
@@ -337,7 +341,7 @@ fn member(
     basis: Option<&Basis>,
 ) -> Result<Member, EngineError> {
     let reported = match basis {
-        None => return Ok(Member::Unknown),
+        None | Some(Basis::Manual) => return Ok(Member::Unknown),
         Some(Basis::Reported(reported)) => reported,
         Some(Basis::Anchored(anchor)) => return opened(state, day, head, leg, evidence, anchor),
     };

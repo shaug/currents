@@ -84222,6 +84222,255 @@
                       "maxItems": 16384,
                       "type": "array"
                     },
+                    "manual_assertions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "amount": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "coefficient": {
+                                "maxLength": 40,
+                                "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                "type": "string"
+                              },
+                              "scale": {
+                                "maximum": 18,
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "unit_id": {
+                                "format": "uuid",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "coefficient",
+                              "scale",
+                              "unit_id"
+                            ],
+                            "type": "object"
+                          },
+                          "as_of": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "civil": {
+                                    "format": "date",
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "const": "Date"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "civil",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Instant"
+                                  },
+                                  "original_offset": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  },
+                                  "original_zone": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 1048576,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "precision": {
+                                    "enum": [
+                                      "Second",
+                                      "Millisecond",
+                                      "Microsecond",
+                                      "Nanosecond",
+                                      "Unknown"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "utc": {
+                                    "format": "date-time",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "utc",
+                                  "original_offset",
+                                  "original_zone",
+                                  "precision",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "kind": {
+                                    "const": "Unknown"
+                                  },
+                                  "original_text": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "kind",
+                                  "original_text"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          },
+                          "component": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "method": {
+                            "maxLength": 1048576,
+                            "type": "string"
+                          },
+                          "ownership_share": {
+                            "oneOf": [
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Missing"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Unknown"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Null"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Absent"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Deleted"
+                                  }
+                                },
+                                "required": [
+                                  "state"
+                                ],
+                                "type": "object"
+                              },
+                              {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "state": {
+                                    "const": "Known"
+                                  },
+                                  "value": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "denominator": {
+                                        "maxLength": 20,
+                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                        "type": "string"
+                                      },
+                                      "numerator": {
+                                        "maxLength": 20,
+                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "numerator",
+                                      "denominator"
+                                    ],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "state",
+                                  "value"
+                                ],
+                                "type": "object"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "component",
+                          "amount",
+                          "as_of",
+                          "method",
+                          "ownership_share"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 16384,
+                      "type": "array"
+                    },
                     "missing_inputs": {
                       "items": {
                         "maxLength": 1048576,
@@ -84775,6 +85024,7 @@
                     "basis",
                     "scope",
                     "assertions",
+                    "manual_assertions",
                     "movements",
                     "anchored_balance",
                     "selected_basis",

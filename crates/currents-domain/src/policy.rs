@@ -2,7 +2,7 @@
 //! a bootstrap `DatasetPolicy` record or an earlier revision. The governing
 //! lookup reads only revisions: never a bootstrap field, and never the latest
 //! revision outside its effective dates.
-use crate::catalog::{incomplete, unit};
+use crate::catalog::{CatalogEngine, incomplete, unit};
 use crate::position::PositionEngine;
 use crate::reconciliation::derived_id;
 use currents_types::*;
@@ -61,6 +61,24 @@ fn connections(state: &DomainState) -> BTreeSet<RecordId> {
         }
     }
     found
+}
+
+/// Whether `id` names a declared external asset or liability component,
+/// whose manual observations a freshness threshold can label (ruling G3 on
+/// #33).
+fn manual_component(state: &DomainState, id: RecordId) -> Result<bool, EngineError> {
+    if !matches!(
+        state.records.get(&id),
+        Some(AuthoritativeRecordV1::AccountComponent(_))
+    ) {
+        return Ok(false);
+    }
+    let current = CatalogEngine::current(state, id)?;
+    Ok(current.origin == AccountOriginV1::External
+        && matches!(
+            current.catalog.account_class,
+            AccountClass::Asset | AccountClass::Liability
+        ))
 }
 
 fn declared_accounts(state: &DomainState) -> BTreeSet<AccountId> {
@@ -202,13 +220,18 @@ impl PolicyEngine {
         {
             return Err(invalid());
         }
-        if let Some(thresholds) = adopted(state, dataset, &request.freshness_thresholds)?
-            && (!distinct(thresholds.iter().map(|t| t.source))
-                || thresholds
-                    .iter()
-                    .any(|t| t.seconds.0 == 0 || !connections.contains(&t.source)))
-        {
-            return Err(invalid());
+        if let Some(thresholds) = adopted(state, dataset, &request.freshness_thresholds)? {
+            if !distinct(thresholds.iter().map(|t| t.source)) {
+                return Err(invalid());
+            }
+            for threshold in thresholds {
+                if threshold.seconds.0 == 0
+                    || !(connections.contains(&threshold.source)
+                        || manual_component(state, threshold.source)?)
+                {
+                    return Err(invalid());
+                }
+            }
         }
         adopted(state, dataset, &request.timezone)?;
         if let Some(currency) = adopted(state, dataset, &request.reporting_currency)?
