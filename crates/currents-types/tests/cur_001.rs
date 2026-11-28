@@ -20,11 +20,10 @@ fn root() -> PathBuf {
         })
 }
 fn xtask(args: &[&str]) -> std::process::Output {
-    xtask::spawn(Command::new("cargo"), |command| {
-        command.args(args);
-    })
-    .wait_with_output()
-    .unwrap()
+    xtask::command(Command::new("cargo"))
+        .args(args)
+        .output()
+        .unwrap()
 }
 #[test]
 fn cur_001_1() {
@@ -174,24 +173,22 @@ fn cur_001_4() {
     let output = check();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("missing artifact"));
-    let missing_tool = xtask::spawn(Command::new("cargo"), |command| {
-        command
-            .args(["qualify", "msrv", "--probe"])
-            .env("CURRENTS_MSRV_BIN", &dir);
-    })
-    .wait_with_output()
-    .unwrap();
+    let missing_tool = xtask::command(Command::new("cargo"))
+        .args(["qualify", "msrv", "--probe"])
+        .env("CURRENTS_MSRV_BIN", &dir)
+        .output()
+        .unwrap();
     assert!(!missing_tool.status.success());
     assert!(String::from_utf8_lossy(&missing_tool.stderr).contains("BLOCKED"));
     for key in [
         "OPENSSL_NO_VENDOR",
         "X86_64_UNKNOWN_LINUX_GNU_OPENSSL_NO_VENDOR",
     ] {
-        let output = xtask::spawn(Command::new("cargo"), |command| {
-            command.args(["check", "core"]).env(key, "1");
-        })
-        .wait_with_output()
-        .unwrap();
+        let output = xtask::command(Command::new("cargo"))
+            .args(["check", "core"])
+            .env(key, "1")
+            .output()
+            .unwrap();
         assert!(!output.status.success());
         assert!(
             String::from_utf8_lossy(&output.stderr)

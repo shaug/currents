@@ -17,9 +17,13 @@ fn fixture() -> Value {
     .unwrap()
 }
 fn inspect(input: &Value) -> (bool, Value, String) {
-    let mut child = xtask::spawn(Command::new("cargo"), |command| {
-        command.arg("household-readiness").stdin(Stdio::piped());
-    });
+    let mut child = xtask::command(Command::new("cargo"))
+        .arg("household-readiness")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
     child
         .stdin
         .take()

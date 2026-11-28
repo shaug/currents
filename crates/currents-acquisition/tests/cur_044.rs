@@ -58,11 +58,10 @@ mod xtask;
 use std::process::Command;
 
 fn gate() -> Value {
-    let output = xtask::spawn(Command::new("cargo"), |command| {
-        command.args(["qualify", "financekit"]);
-    })
-    .wait_with_output()
-    .unwrap();
+    let output = xtask::command(Command::new("cargo"))
+        .args(["qualify", "financekit"])
+        .output()
+        .unwrap();
     assert!(!output.status.success());
     serde_json::from_slice(&output.stdout).unwrap()
 }
@@ -103,11 +102,10 @@ fn cur_044_4() {
 #[test]
 fn cur_044_no_account_probe() {
     let report = gate();
-    let rejected = xtask::spawn(Command::new("cargo"), |command| {
-        command.args(["qualify", "financekit", "--account=private-sentinel"]);
-    })
-    .wait_with_output()
-    .unwrap();
+    let rejected = xtask::command(Command::new("cargo"))
+        .args(["qualify", "financekit", "--account=private-sentinel"])
+        .output()
+        .unwrap();
     assert!(!rejected.status.success());
     assert!(!String::from_utf8_lossy(&rejected.stdout).contains("private-sentinel"));
     assert!(!String::from_utf8_lossy(&rejected.stderr).contains("private-sentinel"));

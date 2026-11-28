@@ -11,11 +11,10 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 fn run(args: &[&str]) -> Output {
-    xtask::spawn(Command::new("cargo"), |command| {
-        command.args(args);
-    })
-    .wait_with_output()
-    .unwrap()
+    xtask::command(Command::new("cargo"))
+        .args(args)
+        .output()
+        .unwrap()
 }
 fn pass(out: Output) {
     assert!(

@@ -10,15 +10,14 @@ use std::{
     env,
     fs::{self, File},
     path::Path,
-    process::{Child, Command, Stdio},
+    process::Command,
     time::UNIX_EPOCH,
 };
 
-/// Builds xtask with `cargo` and starts it from the workspace root with
-/// `configure` applied. Stdin is null and stdout and stderr are piped unless
-/// `configure` changes them. Callers pass `Command::new("cargo")` so that the
+/// Builds xtask with `cargo` and returns a command that runs a copy of it from
+/// the workspace root. Callers pass `Command::new("cargo")` so that the
 /// nested-cargo check sees which tests start cargo.
-pub fn spawn(mut cargo: Command, configure: impl FnOnce(&mut Command)) -> Child {
+pub fn command(mut cargo: Command) -> Command {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let target = env::var_os("CARGO_TARGET_DIR")
         .map(|dir| root.join(dir))
@@ -50,15 +49,13 @@ pub fn spawn(mut cargo: Command, configure: impl FnOnce(&mut Command)) -> Child 
     // A rebuilt binary gets a new name, so no test ever replaces a copy.
     let copy = copies.join(format!("xtask-{}-{modified}", metadata.len()));
     if !copy.exists() {
-        fs::copy(&binary, &copy).unwrap();
+        // A copy cut short by a crash must not be reused.
+        let partial = copy.with_extension("partial");
+        fs::copy(&binary, &partial).unwrap();
+        fs::rename(&partial, &copy).unwrap();
     }
     drop(lock);
     let mut xtask = Command::new(copy);
+    xtask.current_dir(root);
     xtask
-        .current_dir(&root)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    configure(&mut xtask);
-    xtask.spawn().unwrap()
 }
