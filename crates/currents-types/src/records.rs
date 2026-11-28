@@ -641,9 +641,26 @@ dto!(NativeHead {
 });
 dto!(DomainCommitV1 { seq:CommitSeq, previous_digest:Digest, records:Vec<AuthoritativeRecordV1>, decisions:Vec<DecisionEnvelopeV1>, native_head_after:NativeHead, command_result:CommandResultV1, digest:Digest });
 dto!(MetadataDeclarationV1 { accounts:Vec<AccountComponentV1>, units:Vec<UnitDefinition> });
-// `remapping` holds the owner's successor version of each organization record
-// on a leg the correction retires.
-dto!(CorrectionV1 { active_recognition:RecognitionId, replacement:Vec<RecognitionV1>, remapping:Vec<OrganizationRecordV1>, reason:String });
+// The value one replacement leg takes when an owner value moves to it.
+dto!(LegAssignedValueV1 {
+    leg: LegId,
+    value: AssignedValueV1
+});
+// The owner's answer for an assignment on a leg a correction retires: the
+// assignment it answers and the value each replacement leg takes, by leg.
+dto!(AssignmentRemapV1 {
+    supersedes: RecordId,
+    values: Vec<LegAssignedValueV1>
+});
+// The owner's answer for one current organization record or assignment on a
+// leg a correction retires.
+tagged!(OrganizationRemapV1 {
+    Record(OrganizationRecordV1),
+    Assignment(AssignmentRemapV1)
+});
+// `remapping` holds the owner's answer for each current organization record
+// and assignment on a leg the correction retires.
+dto!(CorrectionV1 { active_recognition:RecognitionId, replacement:Vec<RecognitionV1>, remapping:Vec<OrganizationRemapV1>, reason:String });
 dto!(NoEffectV1 { reason: String });
 tagged!(AccountingIntent { MetadataDeclaration(MetadataDeclarationV1), Recognition(RecognitionV1), Recognitions(Vec<RecognitionV1>), Correction(CorrectionV1), Corrections(Vec<CorrectionV1>), NoEffect(NoEffectV1) });
 dto!(DecisionPlan { records:Vec<AuthoritativeRecordV1>, invalidations:Vec<RecordId>, accounting:AccountingIntent });

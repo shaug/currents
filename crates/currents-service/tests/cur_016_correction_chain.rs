@@ -317,7 +317,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
         supersedes: Some(note.id),
         ..note.clone()
     };
-    request.remapping = vec![successor.clone()];
+    request.remapping = vec![OrganizationRemapV1::Record(successor.clone())];
     let CorrectionPreviewV1::Ready(plan) =
         CorrectionEngine::replace_legs(&initial, revision, &request, &replacing).unwrap()
     else {

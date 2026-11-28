@@ -2,10 +2,11 @@
 use crate::dependents::{self, Change, Dependents, OrganizationQuestionV1};
 use currents_types::{
     AccountId, AccountingIndexV1, AccountingIntent, ActivityAdoptionV1, ActivityRequestV1,
-    ActivityStatusV1, AuthoritativeRecordV1, DecisionPlan, DomainCommitV1, DomainState,
-    EngineError, LegId, OrganizationRecordV1, PolicyReferenceV1, RecognitionCorrectionRemapV1,
-    RecognitionCorrectionRevisionV1, RecognitionId, RecognitionKind, RecognitionTermsV1,
-    RecognitionV1, RecordId, StableLegsReinterpretationV1,
+    ActivityStatusV1, AssignmentRemapV1, AuthoritativeRecordV1, DecisionPlan, DomainCommitV1,
+    DomainState, EngineError, LegAssignedValueV1, LegId, OrganizationAssignmentV1,
+    OrganizationRemapV1, OrganizationSourceV1, OverrideActionV1, PolicyReferenceV1,
+    RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1, RecognitionId, RecognitionKind,
+    RecognitionTermsV1, RecognitionV1, RecordId, StableLegsReinterpretationV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,9 +18,9 @@ pub struct CorrectionEngine;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CorrectionPreviewV1 {
     Ready(Box<DecisionPlan>),
-    /// Organization records target a leg the correction retires, and the
-    /// request does not remap them. No plan exists: the owner must give each
-    /// record one successor version on the replacement legs.
+    /// Current organization records or owner values target a leg the
+    /// correction retires, and the request does not remap them. No plan
+    /// exists: the owner must give each one answer on the replacement legs.
     NeedsOrganizationDecision(Vec<OrganizationQuestionV1>),
 }
 
@@ -75,8 +76,8 @@ impl CorrectionEngine {
     /// replacement. Each facet keeps its bound total, unless the adoption
     /// binds a later source revision of that facet, which binds its own
     /// amount. The plan holds a version-3 revision, the new adoption's
-    /// records and the owner's successor version of each organization record
-    /// on a retired leg. Dispatch remains disabled.
+    /// records and the records that answer each current organization record
+    /// and owner value on a retired leg. Dispatch remains disabled.
     pub fn replace_legs(
         state: &DomainState,
         revision_id: RecordId,
@@ -102,17 +103,7 @@ impl CorrectionEngine {
             [owner.id, owner.event_id],
         )?;
         let Dependents { claims, questions } = dependents::assess(state, &change)?;
-        let mut taken: BTreeSet<RecordId> = [revision_id, recognition.lineage]
-            .into_iter()
-            .chain(recognition.postings.iter().map(|p| p.id))
-            .collect();
-        for record in &records {
-            if !taken.insert(record_id(record).ok_or_else(EngineError::invalid)?) {
-                return Err(EngineError::invalid());
-            }
-        }
-        let Some(successors) = remapped(state, &questions, &request.remapping, &replacing, taken)?
-        else {
+        let Some(successors) = remapped(state, &questions, &request.remapping, &replacing)? else {
             return Ok(CorrectionPreviewV1::NeedsOrganizationDecision(questions));
         };
         let revision = RecognitionCorrectionRevisionV1 {
@@ -131,12 +122,23 @@ impl CorrectionEngine {
             revision,
         ))
         .chain(records)
-        .chain(
-            successors
-                .into_iter()
-                .map(AuthoritativeRecordV1::Organization),
-        )
+        .chain(successors)
         .collect();
+        // Every record is new and has its own ID, and the organization
+        // records meet every rule replay applies to them.
+        let mut taken: BTreeSet<RecordId> = [recognition.lineage]
+            .into_iter()
+            .chain(recognition.postings.iter().map(|p| p.id))
+            .collect();
+        let mut next = state.records.clone();
+        for record in &plan.records {
+            let id = record_id(record).ok_or_else(EngineError::invalid)?;
+            if !taken.insert(id) {
+                return Err(EngineError::invalid());
+            }
+            next.insert(id, record.clone());
+        }
+        crate::organization::validate(state, &next, &plan.records)?;
         plan.invalidations.extend(claims);
         Ok(CorrectionPreviewV1::Ready(Box::new(plan)))
     }
@@ -280,13 +282,7 @@ pub(crate) fn readmit_replaced_legs(
     let request = CorrectionRequestV1 {
         active_recognition: revision.prior_recognition,
         replacement: vec![replacement.clone()],
-        remapping: body
-            .iter()
-            .filter_map(|record| match record {
-                AuthoritativeRecordV1::Organization(o) => Some(o.clone()),
-                _ => None,
-            })
-            .collect(),
+        remapping: answers(body)?,
         reason: revision.reason.clone(),
     };
     let plan = CorrectionEngine::readmit(prior, revision, &request, body)?;
@@ -431,55 +427,143 @@ fn refuse_dependents(
     Ok(())
 }
 
-/// The owner's successor versions for the organization `questions` name, or
-/// `None` when the request gives none. Each affected record needs exactly
-/// one successor: the next version, superseding it, with its kind and
-/// parent, no allocations and only `replacing`'s legs as targets. Its ID
-/// must be new and differ from every ID in `taken`.
+/// The organization records that answer `questions`, in request order, or
+/// `None` when the request gives no answer. Each question's record needs
+/// exactly one answer, on `replacing`'s legs only. A record's answer is its
+/// successor version: the next version, with no allocations, that supersedes
+/// it. An assignment's answer gives the value each listed leg takes, in leg
+/// order; the plan releases the assignment and writes a first version on
+/// each leg. `organization::validate` checks the rest.
 fn remapped(
     state: &DomainState,
     questions: &[OrganizationQuestionV1],
-    remapping: &[OrganizationRecordV1],
+    remapping: &[OrganizationRemapV1],
     replacing: &ActivityAdoptionV1,
-    mut taken: BTreeSet<RecordId>,
-) -> Result<Option<Vec<OrganizationRecordV1>>, EngineError> {
+) -> Result<Option<Vec<AuthoritativeRecordV1>>, EngineError> {
+    let invalid = EngineError::invalid;
     let affected: BTreeSet<RecordId> = questions.iter().map(|q| q.record).collect();
     if remapping.is_empty() {
         return Ok(affected.is_empty().then(Vec::new));
     }
+    let replaces = |leg: &LegId| replacing.legs.contains(leg);
     let mut answered = BTreeSet::new();
-    for next in remapping {
-        let Some(old) = next.supersedes else {
-            return Err(EngineError::invalid());
-        };
-        let Some(AuthoritativeRecordV1::Organization(prior)) = state.records.get(&old) else {
-            return Err(EngineError::invalid());
-        };
-        if !prior.allocations.is_empty() || !next.allocations.is_empty() {
-            return Err(EngineError::version());
-        }
-        let mut targets = BTreeSet::new();
-        if !affected.contains(&old)
-            || !answered.insert(old)
-            || prior.version.checked_add(1) != Some(next.version)
-            || next.kind != prior.kind
-            || next.parent != prior.parent
-            || next.targets.is_empty()
-            || next
-                .targets
-                .iter()
-                .any(|t| !targets.insert(*t) || !replacing.legs.contains(&LegId(t.0)))
-            || next.id.0.is_nil()
-            || state.records.contains_key(&next.id)
-            || !taken.insert(next.id)
-        {
-            return Err(EngineError::invalid());
+    let mut records = Vec::new();
+    for answer in remapping {
+        match answer {
+            OrganizationRemapV1::Record(next) => {
+                let old = next.supersedes.ok_or_else(invalid)?;
+                let Some(AuthoritativeRecordV1::Organization(prior)) = state.records.get(&old)
+                else {
+                    return Err(invalid());
+                };
+                if !prior.allocations.is_empty() || !next.allocations.is_empty() {
+                    return Err(EngineError::version());
+                }
+                if !affected.contains(&old)
+                    || !answered.insert(old)
+                    || !next.targets.iter().all(|t| replaces(&LegId(t.0)))
+                {
+                    return Err(invalid());
+                }
+                records.push(AuthoritativeRecordV1::Organization(next.clone()));
+            }
+            OrganizationRemapV1::Assignment(remap) => {
+                let Some(AuthoritativeRecordV1::OrganizationAssignment(prior)) =
+                    state.records.get(&remap.supersedes)
+                else {
+                    return Err(invalid());
+                };
+                // Releasing a value on several legs would drop it from legs
+                // that stay; owner values are per leg.
+                let [retired] = prior.legs.as_slice() else {
+                    return Err(EngineError::version());
+                };
+                if !affected.contains(&prior.id)
+                    || !answered.insert(prior.id)
+                    || remap.values.is_empty()
+                    || !remap.values.iter().all(|v| replaces(&v.leg))
+                    || !remap
+                        .values
+                        .windows(2)
+                        .all(|pair| pair[0].leg < pair[1].leg)
+                {
+                    return Err(invalid());
+                }
+                records.push(AuthoritativeRecordV1::OrganizationAssignment(
+                    OrganizationAssignmentV1 {
+                        id: crate::organization::assignment_id(
+                            prior.field,
+                            *retired,
+                            Some(prior.id),
+                        )?,
+                        schema_version: 1,
+                        version: prior.version.checked_add(1).ok_or_else(invalid)?,
+                        supersedes: Some(prior.id),
+                        field: prior.field,
+                        legs: prior.legs.clone(),
+                        value: None,
+                        override_action: OverrideActionV1::Clear,
+                        source: OrganizationSourceV1::Owner,
+                    },
+                ));
+                for value in &remap.values {
+                    records.push(AuthoritativeRecordV1::OrganizationAssignment(
+                        OrganizationAssignmentV1 {
+                            id: crate::organization::assignment_id(prior.field, value.leg, None)?,
+                            schema_version: 1,
+                            version: 1,
+                            supersedes: None,
+                            field: prior.field,
+                            legs: vec![value.leg],
+                            value: Some(value.value.clone()),
+                            override_action: OverrideActionV1::Replace,
+                            source: OrganizationSourceV1::Owner,
+                        },
+                    ));
+                }
+            }
         }
     }
     if answered != affected {
-        return Err(EngineError::invalid());
+        return Err(invalid());
     }
-    Ok(Some(remapping.to_vec()))
+    Ok(Some(records))
+}
+
+/// The answers that `records`, a leg correction's organization records in
+/// plan order, give: a record's successor version, or an assignment's
+/// release followed by the first version it writes on each leg.
+fn answers(records: &[AuthoritativeRecordV1]) -> Result<Vec<OrganizationRemapV1>, EngineError> {
+    let mut answers = Vec::new();
+    for record in records {
+        match record {
+            AuthoritativeRecordV1::Organization(o) => {
+                answers.push(OrganizationRemapV1::Record(o.clone()));
+            }
+            AuthoritativeRecordV1::OrganizationAssignment(a) => match (a.supersedes, &a.value) {
+                (Some(supersedes), None) => {
+                    answers.push(OrganizationRemapV1::Assignment(AssignmentRemapV1 {
+                        supersedes,
+                        values: vec![],
+                    }));
+                }
+                (None, Some(value)) => {
+                    let (Some(OrganizationRemapV1::Assignment(remap)), [leg]) =
+                        (answers.last_mut(), a.legs.as_slice())
+                    else {
+                        return Err(EngineError::invalid());
+                    };
+                    remap.values.push(LegAssignedValueV1 {
+                        leg: *leg,
+                        value: value.clone(),
+                    });
+                }
+                _ => return Err(EngineError::invalid()),
+            },
+            _ => {}
+        }
+    }
+    Ok(answers)
 }
 
 /// The ID of a record a leg correction's plan holds.
@@ -490,6 +574,8 @@ fn record_id(record: &AuthoritativeRecordV1) -> Option<RecordId> {
         AuthoritativeRecordV1::ActivityAdoption(a) => Some(a.id),
         AuthoritativeRecordV1::Recognition(r) => Some(RecordId(r.id.0)),
         AuthoritativeRecordV1::Organization(o) => Some(o.id),
+        AuthoritativeRecordV1::OrganizationAssignment(a) => Some(a.id),
+        AuthoritativeRecordV1::RecognitionCorrectionRevision(r) => Some(r.id),
         _ => None,
     }
 }

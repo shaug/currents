@@ -309,8 +309,9 @@ pub enum SegmentPreviewV1 {
     /// The new opening plus backfill at the old cutoff, minus the old opening.
     /// No plan exists: the owner must resolve the difference.
     UnresolvedResidual(Amount),
-    /// Organization records target a leg the replacement retires. No plan
-    /// exists: the owner must decide what each record now organizes.
+    /// Current organization records or owner values target a leg the
+    /// replacement retires. No plan exists: the owner must decide what each
+    /// one now organizes.
     NeedsOrganizationDecision(Vec<OrganizationQuestionV1>),
     /// The closure needs more native operations than one atomic C05 closure
     /// may hold. No plan exists, and the limit does not change.
