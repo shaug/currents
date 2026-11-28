@@ -102,7 +102,7 @@ fn cur_044_4() {
 }
 #[test]
 fn cur_044_no_account_probe() {
-    let report = gate(); // Ensure the actual xtask binary is built before testing its boundary.
+    let report = gate();
     let rejected = xtask::spawn(Command::new("cargo"), |command| {
         command.args(["qualify", "financekit", "--account=private-sentinel"]);
     })
