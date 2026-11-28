@@ -1,8 +1,10 @@
 //! Per-component position selection (C09). For each component in scope, the
 //! query lists the source balances its aliases bind, selects the latest
 //! compatible one at or before the requested date, and reports the journal's
-//! anchored balance or, without an anchor, the known movements. Beside them
-//! it labels each selected balance's freshness and lists pending activity,
+//! anchored balance or, without an anchor, the known movements. Without a
+//! source candidate, the owner's latest manual observation (C11) is selected
+//! before the anchored balance. Beside them it labels the freshness of each
+//! selected balance or observation and lists pending activity,
 //! the selected sources' reported coverage and any journal discrepancy. It
 //! reads the state and writes nothing. It never rolls a source balance
 //! forward. An explanation is the graph of one component's selection inputs
@@ -114,6 +116,90 @@ fn select<'a>(candidates: &'a [Candidate], priority: &[RecordId]) -> Selection<'
         Ok(pool)
     } else {
         Err(pool)
+    }
+}
+
+/// One current manual observation of a component, with its as-of date and
+/// its normalized amount.
+struct Manual<'s> {
+    observation: &'s ManualObservationV1,
+    day: Date,
+    amount: Amount,
+}
+
+/// Each component's current manual observations dated on or before `day`,
+/// in ID order. An observation is current when no other observation names
+/// it as its prior.
+fn manual<'s>(
+    state: &'s DomainState,
+    components: &BTreeMap<RecordId, SetAccountCatalogV1>,
+    day: Date,
+) -> Result<BTreeMap<RecordId, Vec<Manual<'s>>>, EngineError> {
+    let revised: BTreeSet<RecordId> = crate::manual::observations(state)
+        .filter_map(|o| o.prior_observation)
+        .collect();
+    let mut found: BTreeMap<RecordId, Vec<Manual<'s>>> = BTreeMap::new();
+    for observation in crate::manual::observations(state) {
+        if !components.contains_key(&observation.component) || revised.contains(&observation.id) {
+            continue;
+        }
+        // Admission accepts only a civil as-of date.
+        let TemporalValue::Date { civil, .. } = observation.as_of else {
+            return Err(EngineError::invalid());
+        };
+        if civil <= day {
+            found
+                .entry(observation.component)
+                .or_default()
+                .push(Manual {
+                    observation,
+                    day: civil,
+                    amount: observation.amount.normalized()?,
+                });
+        }
+    }
+    Ok(found)
+}
+
+/// The observations with the latest as-of date: all of them when their
+/// normalized amounts are equal, otherwise a conflict that holds them.
+fn select_manual<'a, 's>(
+    listed: &'a [Manual<'s>],
+) -> Result<Vec<&'a Manual<'s>>, Vec<&'a Manual<'s>>> {
+    let Some(latest) = listed.iter().map(|m| m.day).max() else {
+        return Ok(Vec::new());
+    };
+    let pool: Vec<&Manual> = listed.iter().filter(|m| m.day == latest).collect();
+    if pool.iter().all(|m| m.amount == pool[0].amount) {
+        Ok(pool)
+    } else {
+        Err(pool)
+    }
+}
+
+/// The manual tier for a component whose source selection is `chosen`. Only
+/// a component with no source candidate, so `Some` and empty, consults its
+/// observations.
+fn manual_tier<'a, 's>(
+    chosen: Option<&[&Candidate]>,
+    listed: &'a [Manual<'s>],
+) -> Result<Vec<&'a Manual<'s>>, Vec<&'a Manual<'s>>> {
+    match chosen {
+        Some([]) => select_manual(listed),
+        _ => Ok(Vec::new()),
+    }
+}
+
+/// How the position response lists a manual observation.
+fn manual_assertion(m: &Manual) -> ManualAssertionV1 {
+    let o = m.observation;
+    ManualAssertionV1 {
+        id: o.id,
+        component: o.component,
+        amount: o.amount,
+        as_of: o.as_of.clone(),
+        method: o.method.clone(),
+        ownership_share: o.ownership_share.clone(),
     }
 }
 
@@ -378,14 +464,20 @@ fn journal(
     }))
 }
 
-/// The freshness label of a selected balance at `evaluated`, in nanoseconds
-/// since the Unix epoch, under the governing `thresholds`. A known threshold
-/// for its connection makes it `Fresh` when even the oldest instant its as-of
-/// can mean is within the threshold, and `Stale` when even the newest is
-/// beyond it; otherwise the timezone decides, and it is `Unknown`.
+/// The freshness label of the selected balance or manual observation
+/// `selected`, as of `as_of`, at `evaluated`, in nanoseconds since the Unix
+/// epoch, under the governing `thresholds`. The threshold whose source is
+/// `key` applies: a balance's connection, or a manual observation's
+/// component. A known threshold makes it `Fresh` when even the oldest
+/// instant its as-of can mean is within the threshold, and `Stale` when even
+/// the newest is beyond it; otherwise the timezone decides, and it is
+/// `Unknown`.
 fn freshness(
     thresholds: &PolicySettingV1<Vec<FreshnessThresholdV1>>,
-    candidate: &Candidate,
+    key: RecordId,
+    selected: RecordId,
+    as_of: &TemporalValue,
+    boundary: Boundary,
     evaluated: i128,
 ) -> FreshnessV1 {
     let (status, seconds) = match thresholds {
@@ -393,14 +485,11 @@ fn freshness(
         PolicySettingV1::Set {
             value: SourceValue::Known(list),
             ..
-        } => match list
-            .iter()
-            .find(|t| t.source == candidate.source.connection_id)
-        {
+        } => match list.iter().find(|t| t.source == key) {
             None => (FreshnessStatus::NotAssessed, 0),
             Some(threshold) => {
                 let limit = i128::from(threshold.seconds.0).saturating_mul(NANOS_PER_SECOND);
-                let (oldest, newest) = candidate.boundary.span();
+                let (oldest, newest) = boundary.span();
                 let status = if evaluated.saturating_sub(oldest) <= limit {
                     FreshnessStatus::Fresh
                 } else if evaluated.saturating_sub(newest) > limit {
@@ -414,9 +503,9 @@ fn freshness(
         PolicySettingV1::Set { .. } => (FreshnessStatus::Unknown, 0),
     };
     FreshnessV1 {
-        source: candidate.observation,
+        source: selected,
         status,
-        as_of: candidate.as_of.clone(),
+        as_of: as_of.clone(),
         threshold_seconds: CommitSeq(seconds),
     }
 }
@@ -531,8 +620,10 @@ impl PositionEngine {
         let held = RecognitionEngine::pending(state)?;
         let mut codes = BTreeSet::new();
         let mut readings = balances(state, &components, Boundary::Date(day), &mut codes)?;
+        let mut observations = manual(state, &components, day)?;
 
         let mut assertions = Vec::new();
+        let mut manual_assertions = Vec::new();
         let mut movements = Vec::new();
         let mut anchored_balance = Vec::new();
         let mut selected = BTreeSet::new();
@@ -547,18 +638,38 @@ impl PositionEngine {
             if chosen.is_none() {
                 codes.insert("conflict");
             }
+            let listed = observations.remove(component).unwrap_or_default();
+            let manual_chosen = manual_tier(chosen.as_deref(), &listed);
+            if manual_chosen.is_err() {
+                codes.insert("manual_conflict");
+            }
             // Labels, coverage and discrepancies describe the selection and
             // never change it.
             for candidate in chosen.iter().flatten() {
                 labels.push(freshness(
                     &policy.freshness_thresholds,
-                    candidate,
+                    candidate.source.connection_id,
+                    candidate.observation,
+                    &candidate.as_of,
+                    candidate.boundary,
                     evaluated,
                 ));
                 if !sources.contains(&candidate.source) {
                     sources.push(candidate.source.clone());
                 }
                 discrepancies.extend(discrepancy(state, basis, catalog.account_id, candidate)?);
+            }
+            // A manual observation's threshold names its component (ruling
+            // G3 on #33).
+            for m in manual_chosen.iter().flatten() {
+                labels.push(freshness(
+                    &policy.freshness_thresholds,
+                    *component,
+                    m.observation.id,
+                    &m.observation.as_of,
+                    Boundary::Date(m.day),
+                    evaluated,
+                ));
             }
             pending_movements.extend(pending(state, &held, *component, catalog.account_id, day)?);
             let anchored = journal(
@@ -570,11 +681,12 @@ impl PositionEngine {
                 &mut codes,
                 &mut movements,
             )?;
-            // The selected amount, else the anchored balance, each in the
-            // source's convention: a liability's is the amount owed.
-            let amount = match (chosen, &anchored) {
-                (None, _) => Found::Missing("conflict"),
-                (Some(chosen), _) if !chosen.is_empty() => {
+            // The selected source amount, else the selected manual amount,
+            // else the anchored balance, each in the source's convention: a
+            // liability's is the amount owed.
+            let amount = match (chosen, manual_chosen, &anchored) {
+                (None, ..) => Found::Missing("conflict"),
+                (Some(chosen), ..) if !chosen.is_empty() => {
                     let ids: BTreeSet<RecordId> = chosen.iter().map(|c| c.observation).collect();
                     selected.extend(ids.iter().copied());
                     Found::Known(
@@ -588,8 +700,14 @@ impl PositionEngine {
                         ),
                     )
                 }
-                (Some(_), None) => Found::Missing("unknown_opening"),
-                (Some(_), Some(anchored)) => match anchored.amount {
+                (_, Err(_), _) => Found::Missing("manual_conflict"),
+                (_, Ok(manual), _) if !manual.is_empty() => {
+                    let ids: BTreeSet<RecordId> = manual.iter().map(|m| m.observation.id).collect();
+                    selected.extend(ids.iter().copied());
+                    Found::Known(manual[0].amount, ids.into_iter().collect(), Basis::Manual)
+                }
+                (_, _, None) => Found::Missing("unknown_opening"),
+                (_, _, Some(anchored)) => match anchored.amount {
                     SourceValue::Known(amount) => {
                         let (opening, _) = anchor(state, catalog.account_id, day)?
                             .ok_or_else(EngineError::invalid)?;
@@ -604,12 +722,14 @@ impl PositionEngine {
             };
             found.push((*component, amount));
             assertions.extend(reading.assertions);
+            manual_assertions.extend(listed.iter().map(manual_assertion));
             anchored_balance.extend(anchored);
         }
         Ok(PositionResponseV1 {
             basis: basis.clone(),
             scope: scope.clone(),
             assertions,
+            manual_assertions,
             movements,
             anchored_balance,
             selected_basis: selected.into_iter().collect(),
@@ -623,8 +743,9 @@ impl PositionEngine {
     }
 
     /// The graph behind `component`'s position at `basis`, read as `query`
-    /// reads it: the balances that could be selected, the anchor and its
-    /// opening, and the policy revisions the query uses for the component.
+    /// reads it: the balances that could be selected, a selected manual
+    /// observation, the anchor and its opening, and the policy revisions the
+    /// query uses for the component.
     /// It refuses what `query` refuses.
     pub fn explain(
         state: &DomainState,
@@ -646,7 +767,13 @@ impl PositionEngine {
             &mut BTreeSet::new(),
         )?;
         let candidates = readings.remove(&component).unwrap_or_default().candidates;
-        let (selected, conflicting) = match select(&candidates, &priority(&policy)) {
+        let choice = select(&candidates, &priority(&policy));
+        let listed = manual(state, &components, day)?
+            .remove(&component)
+            .unwrap_or_default();
+        // A manual conflict, like a source conflict, selects nothing.
+        let manual_selected = manual_tier(choice.as_deref().ok(), &listed).unwrap_or_default();
+        let (selected, conflicting) = match choice {
             Ok(selected) => (selected, Vec::new()),
             Err(conflicting) => (Vec::new(), conflicting),
         };
@@ -670,8 +797,17 @@ impl PositionEngine {
                 summary,
             );
         }
-        for candidate in &selected {
-            graph.edge(component, candidate.observation, "selected");
+        for m in &manual_selected {
+            let summary = format!("selected manual observation as of {}", m.day);
+            graph.node(m.observation.id, ExplanationNodeKindV1::Evidence, summary);
+        }
+        let picked: Vec<RecordId> = selected
+            .iter()
+            .map(|c| c.observation)
+            .chain(manual_selected.iter().map(|m| m.observation.id))
+            .collect();
+        for id in &picked {
+            graph.edge(component, *id, "selected");
         }
         for a in &conflicting {
             for b in &conflicting {
@@ -711,11 +847,11 @@ impl PositionEngine {
             graph.edge(revision, component, "governs");
         }
         if let Some(version) = version(&policy.freshness_thresholds)
-            && !selected.is_empty()
+            && !picked.is_empty()
         {
             let revision = graph.revision(state, version)?;
-            for candidate in &selected {
-                graph.edge(revision, candidate.observation, "labels");
+            for id in &picked {
+                graph.edge(revision, *id, "labels");
             }
         }
         Ok(ExplanationV1 {
