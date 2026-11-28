@@ -10,7 +10,8 @@ choices!(ControlRoleV1 {
     QuantityControl,
     InvestmentCarrying,
     DisposalClearing,
-    ExchangeControl
+    ExchangeControl,
+    RealizedGain
 });
 dto!(InternalAccountV1 {
     role: ControlRoleV1,

@@ -123,6 +123,12 @@ impl ReplayEngine {
                     }
                     Some(v.id)
                 }
+                AuthoritativeRecordV1::DisposalBasis(v) => {
+                    if v.schema_version != 1 {
+                        return Err(EngineError::version());
+                    }
+                    Some(v.id)
+                }
                 AuthoritativeRecordV1::FxRates(v) => {
                     if v.schema_version != 1 {
                         return Err(EngineError::version());

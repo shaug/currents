@@ -328,13 +328,14 @@ fn live<'a>(
     {
         return Err(invalid());
     }
-    // CUR-022 (#31) defines how a trade's quantity is corrected. Either half
-    // of a reinvested dividend is refused: correcting one half alone would
-    // leave the link naming a dividend that no longer matches its buy. No
-    // ticket corrects a currency exchange yet.
+    // CUR-022 (#31) defines how a trade's quantity and a disposal basis are
+    // corrected. Either half of a reinvested dividend is refused: correcting
+    // one half alone would leave the link naming a dividend that no longer
+    // matches its buy. No ticket corrects a currency exchange yet.
     if crate::investments::quantity::holds_quantity(state, original)?
         || crate::investments::actions::reinvested(state, original.id)
         || crate::fx::exchanges(state, original)
+        || crate::investments::basis::allocates(state, original)
     {
         return Err(EngineError::version());
     }

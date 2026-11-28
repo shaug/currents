@@ -681,6 +681,13 @@ const CUR_022_SUITES: &Suites = &[(
         "cur_022_2_future_purchase_unavailable",
         "cur_022_3_fee_and_unknown_cost_read",
         "cur_022_basis_read_writes_nothing",
+        "cur_022_1_sale_posts_basis_and_gain",
+        "cur_022_3_gross_and_net_gain_once",
+        "cur_022_3_unknown_basis_posts_no_gain",
+        "cur_022_4_partial_cents_sum_to_cost",
+        "cur_022_adoption_order_and_refusals",
+        "cur_022_corrections_refuse_allocations",
+        "cur_022_unresolved_action_leaves_basis_unknown",
     ],
 )];
 /// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
@@ -870,7 +877,7 @@ fn ticket_cur_022() -> Result<Value> {
         "opening_fixture_sha256":fixture("fixtures/investments/basis/holdings-q-2026-01-31.json")?,
         "price_fixture_sha256":fixture("fixtures/investments/basis/prices-2026-03-02.json")?,
         "oracle_sha256":fixture("tests/oracles/investments/basis.json")?,
-        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, FIFO basis previews of one sale as known, partial or unknown with exact cent rounding and remainder, and the unrealized difference between a computed value and the remaining known cost; no records, explicit selection, splits, transfers, corrections or command route"
+        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, FIFO basis previews of one sale as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; no explicit selection, splits, transfers, corrections, automatic allocation or command route"
     }))
 }
 fn ticket_cur_023() -> Result<Value> {

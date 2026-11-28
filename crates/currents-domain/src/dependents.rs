@@ -230,7 +230,8 @@ pub(crate) struct Dependents {
 /// forecast runs, occurrence matches, allocations and associations that name
 /// an affected account or a retired identity refuse the change, until their
 /// owners define correction rules. So does an organization record on a
-/// retired identity other than a leg.
+/// retired identity other than a leg, and a disposal basis on any retired
+/// identity.
 pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents, EngineError> {
     let names: BTreeSet<String> = change
         .accounts
@@ -239,6 +240,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         .chain(change.retired.iter().map(|r| r.0))
         .map(|id| id.to_string())
         .collect();
+    let retired: BTreeSet<String> = change.retired.iter().map(|id| id.0.to_string()).collect();
     let others: BTreeSet<String> = change
         .retired
         .iter()
@@ -259,6 +261,13 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
             }
             AuthoritativeRecordV1::Organization(_) => {
                 if names_any(&serialized(record)?, &others) {
+                    return Err(EngineError::version());
+                }
+            }
+            // "Correct a trade's cost, quantity or date and reverse dependent
+            // allocations" (#219) defines how an allocation is reversed.
+            AuthoritativeRecordV1::DisposalBasis(_) => {
+                if names_any(&serialized(record)?, &retired) {
                     return Err(EngineError::version());
                 }
             }
