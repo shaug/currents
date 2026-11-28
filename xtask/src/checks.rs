@@ -678,6 +678,22 @@ const CUR_022_SUITES: &Suites = &[(
         "cur_022_basis_read_writes_nothing",
     ],
 )];
+/// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
+const CUR_023_SUITES: &Suites = &[(
+    "currents-domain",
+    "cur_023",
+    &[
+        "cur_023_1_currencies_balance_separately",
+        "cur_023_1_exchange_control_excluded_from_wealth",
+        "cur_023_2_quote_direction",
+        "cur_023_2_reciprocal_quote_refused",
+        "cur_023_2_inconsistent_amount_refused",
+        "cur_023_2_quantization_within_increment",
+        "cur_023_exchange_role_rules",
+        "cur_023_replay_readmits_only_the_exact_exchange",
+        "cur_023_corrections_refuse_exchanges",
+    ],
+)];
 /// Every CUR-019 test by package and target. Later CUR-019 leaves add theirs.
 const CUR_019_SUITES: &Suites = &[(
     "currents-domain",
@@ -825,6 +841,14 @@ fn ticket_cur_022() -> Result<Value> {
         "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, FIFO basis previews of one sale as known, partial or unknown with exact cent rounding and remainder, and the unrealized difference between a computed value and the remaining known cost; no records, explicit selection, splits, transfers, corrections or command route"
     }))
 }
+fn ticket_cur_023() -> Result<Value> {
+    Ok(json!({
+        "ticket":"CUR-023",
+        "suites":ticket_suites("CUR023", CUR_023_SUITES)?,
+        "exchange_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-usd-eur.csv")).map_err(|e| e.to_string())?),
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, the destination checked against the source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, replay of the exact exchange, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; no fees, unresolved exchanges, reporting conversion, gain or loss, or command route"
+    }))
+}
 fn ticket_cur_024() -> Result<Value> {
     Ok(json!({
         "ticket":"CUR-024",
@@ -851,6 +875,9 @@ fn ticket(name: &str) -> Result<Value> {
     }
     if name == "CUR-022" {
         return ticket_cur_022();
+    }
+    if name == "CUR-023" {
+        return ticket_cur_023();
     }
     if name == "CUR-024" {
         return ticket_cur_024();
@@ -1571,7 +1598,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
 mod ticket_gate_tests {
     use super::{
         CUR_016_SUITES, CUR_017_SUITES, CUR_018_SUITES, CUR_019_SUITES, CUR_021_SUITES,
-        CUR_022_SUITES, CUR_024_SUITES, Suites, ticket_suite,
+        CUR_022_SUITES, CUR_023_SUITES, CUR_024_SUITES, Suites, ticket_suite,
     };
     fn list(names: &[&str]) -> String {
         let mut text: String = names.iter().map(|name| format!("{name}: test\n")).collect();
@@ -1648,6 +1675,10 @@ mod ticket_gate_tests {
     #[test]
     fn cur_022_gate_requires_full_inventory() {
         requires_full_inventory("CUR022", CUR_022_SUITES);
+    }
+    #[test]
+    fn cur_023_gate_requires_full_inventory() {
+        requires_full_inventory("CUR023", CUR_023_SUITES);
     }
     #[test]
     fn cur_024_gate_requires_full_inventory() {

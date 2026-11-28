@@ -32,3 +32,6 @@ pub use association_contracts::*;
 
 pub mod investment_contracts;
 pub use investment_contracts::*;
+
+pub mod fx_contracts;
+pub use fx_contracts::*;

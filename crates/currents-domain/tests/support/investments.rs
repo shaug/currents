@@ -105,7 +105,8 @@ pub fn account(n: u32, unit: UnitId, origin: AccountOriginV1) -> CatalogRequestV
             ControlRoleV1::UnresolvedEquity
             | ControlRoleV1::OpeningEquity
             | ControlRoleV1::QuantityControl
-            | ControlRoleV1::DisposalClearing => (AccountClass::Equity, NormalSign::Credit),
+            | ControlRoleV1::DisposalClearing
+            | ControlRoleV1::ExchangeControl => (AccountClass::Equity, NormalSign::Credit),
         },
     };
     let mut request = catalog();
