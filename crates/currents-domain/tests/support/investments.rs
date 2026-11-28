@@ -1,4 +1,4 @@
-//! Synthetic securities and investment accounts for CUR-021.
+//! Synthetic securities and investment accounts for CUR-021 and CUR-022.
 //!
 //! Unit USD has exponent 2. Security SECA has source identifier `SYN-0001`
 //! from source `synthetic-broker`, display symbol `SYNA` and quantity
@@ -10,8 +10,12 @@ use super::fixture::*;
 use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{
-    ReplayEngine, associations::IdentityEngine, catalog::CatalogEngine,
-    investments::InvestmentEngine, recognition::RecognitionEngine,
+    ReplayEngine,
+    associations::IdentityEngine,
+    catalog::CatalogEngine,
+    evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
+    investments::InvestmentEngine,
+    recognition::RecognitionEngine,
 };
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
@@ -295,6 +299,23 @@ pub struct Rows {
 
 /// `world()` with position P declared and the synthetic trade rows imported.
 pub fn trading() -> (DomainState, Rows) {
+    trading_from(
+        include_str!("../../../../fixtures/investments/quantity/cash-b.csv"),
+        include_str!("../../../../fixtures/investments/quantity/quantity-q.csv"),
+    )
+}
+
+/// `world()` with position P declared and the CUR-022 basis rows imported.
+pub fn basis_trading() -> (DomainState, Rows) {
+    trading_from(
+        include_str!("../../../../fixtures/investments/basis/cash-b.csv"),
+        include_str!("../../../../fixtures/investments/basis/quantity-q.csv"),
+    )
+}
+
+/// `world()` with position P declared, the USD rows of `cash` imported on B
+/// and the SECA rows of `quantity` on Q.
+pub fn trading_from(cash: &str, quantity: &str) -> (DomainState, Rows) {
     let mut state = world();
     let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
@@ -302,19 +323,160 @@ pub fn trading() -> (DomainState, Rows) {
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
     }
-    let cash = import(
-        &mut state,
-        include_str!("../../../../fixtures/investments/quantity/cash-b.csv"),
-        usd(),
-        8000,
-    );
-    let quantity = import(
-        &mut state,
-        include_str!("../../../../fixtures/investments/quantity/quantity-q.csv"),
-        seca().unit,
-        8100,
-    );
+    let cash = import(&mut state, cash, usd(), 8000);
+    let quantity = import(&mut state, quantity, seca().unit, 8100);
     (state, Rows { cash, quantity })
+}
+
+/// The civil day of `day`.
+pub fn civil(day: &str) -> Date {
+    let TemporalValue::Date { civil, .. } = date(day) else {
+        panic!("civil date")
+    };
+    civil
+}
+
+/// `request` planned, frozen and admitted after `state`.
+pub fn traded(state: &DomainState, request: &TradeRequestV1) -> DomainState {
+    let plan = InvestmentEngine::recognize(state, request).unwrap();
+    admit(state, &planned(state, &plan)).unwrap()
+}
+
+/// The `SyntheticHoldings` file at `path` under the repository's
+/// `fixtures`, captured as receipt `receipt` with its rows from `n + 1` and
+/// snapshot `n + 90`. The host names each `(security, identifier, unit)` of
+/// `securities` by its source identifier.
+pub fn holdings_batch(
+    path: &str,
+    n: u32,
+    receipt: u32,
+    securities: &[(u32, &str, UnitDefinition)],
+) -> CaptureBatchV1 {
+    let path = format!("{}/../../fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
+    let bytes = std::fs::read(path).unwrap();
+    let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let prices = source["prices"].as_array().map_or(0, Vec::len);
+    let rows = u32::try_from(source["positions"].as_array().unwrap().len() + prices).unwrap();
+    let context = ImportContextV1 {
+        receipt_id: id(receipt),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: id(102),
+            device_id: None,
+        },
+        captured_at: serde_json::from_str("\"2026-12-01T12:00:00Z\"").unwrap(),
+        received_at: serde_json::from_str("\"2026-12-01T13:00:00Z\"").unwrap(),
+        coverage: vec![],
+        row_ids: (0..rows)
+            .map(|i| ImportRowIdsV1 {
+                observation: id(n + 1 + 3 * i),
+                product: id(n + 2 + 3 * i),
+                facet: id(n + 3 + 3 * i),
+            })
+            .collect(),
+    };
+    let profile = HoldingsProfileV1 {
+        schema_version: 1,
+        parser_version: "1".into(),
+        currency: usd(),
+        securities: securities
+            .iter()
+            .map(|(security, identifier, unit)| HoldingsSecurityV1 {
+                identifier: source_id(BROKER, identifier),
+                security: id(*security),
+                unit: unit.clone(),
+            })
+            .collect(),
+        snapshot: id(n + 90),
+    };
+    let input = BoundedEvidence::new("holdings.json", bytes, context).unwrap();
+    FileParser::parse_holdings(input, profile).unwrap()
+}
+
+/// The snapshot record `plan` publishes.
+pub fn snapshot_of(plan: &DecisionPlan) -> &HoldingsSnapshotV1 {
+    let Some(AuthoritativeRecordV1::HoldingsSnapshot(snapshot)) = plan.records.last() else {
+        panic!("a snapshot record")
+    };
+    snapshot
+}
+
+/// The `SyntheticHoldings` file at `path` under the repository's
+/// `fixtures`, captured as receipt `n` naming SECA, then published after
+/// `state` and admitted.
+pub fn publish_snapshot(
+    state: &DomainState,
+    path: &str,
+    n: u32,
+) -> (HoldingsSnapshotV1, DomainState) {
+    let batch = holdings_batch(path, n, n, &[(SECA, "SYN-0001", seca().unit)]);
+    let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
+    let plan = EvidenceEngine::publish_holdings(state, batch).unwrap();
+    let next = admit(state, &planned(state, &plan)).unwrap();
+    (snapshot_of(&plan).clone(), next)
+}
+
+/// The binding of the one holding that `snapshot` lists.
+pub fn holding_binding(state: &DomainState, snapshot: &HoldingsSnapshotV1) -> SourceFacetBindingV1 {
+    let [holding] = snapshot.holdings.as_slice() else {
+        panic!("one holding")
+    };
+    let product = state
+        .records
+        .values()
+        .find_map(|record| match record {
+            AuthoritativeRecordV1::AddressedParseProduct(p)
+                if p.product.source_version_id == holding.observation =>
+            {
+                Some(p)
+            }
+            _ => None,
+        })
+        .unwrap();
+    let facet = &product.product.facets[0];
+    let SourceValue::Known(amount) = facet.amount else {
+        panic!("a known quantity")
+    };
+    SourceFacetBindingV1 {
+        observation: holding.observation,
+        parse_product: product.id,
+        facet: facet.lineage_key,
+        amount,
+    }
+}
+
+/// Opening `n` of quantity account `account` at `cutoff` from `evidence`.
+/// Its IDs start at `n`: the adoption, the leg, the event, the recognition,
+/// its lineage, its postings, then the segment. It posts the evidence's
+/// quantity to `account` against quantity control.
+pub fn quantity_opening(
+    evidence: &SourceFacetBindingV1,
+    n: u32,
+    cutoff: &str,
+    account: u32,
+) -> ActivityRequestV1 {
+    let on = date(cutoff);
+    let mut request = posted(evidence.clone(), n, QUANTITY_CONTROL);
+    let leg = &mut request.legs[0].leg;
+    leg.account_id = account_id(account);
+    leg.effective = on.clone();
+    leg.posting = on.clone();
+    let terms = request.financial.as_mut().unwrap();
+    terms.postings[0].account_id = account_id(account);
+    for posting in &mut terms.postings {
+        posting.effective = on.clone();
+        posting.posting = on.clone();
+    }
+    terms.bookkeeping_date = on.clone();
+    terms.opening = Some(OpeningBasisV1 {
+        segment_id: id(n + 7),
+        component_id: id(account + 1),
+        amount: evidence.amount,
+        cutoff: on,
+        evidence: evidence.clone(),
+        included_activity: vec![],
+    });
+    request
 }
 
 /// The date the imported row `binding` reports.
@@ -582,4 +744,105 @@ pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
 /// `value` whole units of `unit`, normalized as `balances` reports it.
 pub fn balance(value: i128, unit: u32) -> Amount {
     units(value, unit).normalized().unwrap()
+}
+
+/// The effective day of the CUR-021 corporate action tests.
+const ACTION_DAY: &str = "2026-11-20";
+
+/// An owner's interpretation of the corporate action `evidence` reports.
+pub fn owner(evidence: Vec<RecordId>) -> InterpretationV1 {
+    InterpretationV1 {
+        evidence,
+        reason: "Owner confirmed the corporate action terms".into(),
+        ..interpretation()
+    }
+}
+
+/// `action_terms_on` on 2026-11-20.
+pub fn action_terms(n: u32, accounts: (u32, u32), change: Amount) -> RecognitionTermsV1 {
+    action_terms_on(n, accounts, change, ACTION_DAY)
+}
+
+/// Terms `n` that post `change` to `account` against `counter` on `day`:
+/// recognition `n`, lineage `n + 1` and postings `n + 2` and `n + 3`.
+pub fn action_terms_on(
+    n: u32,
+    (account, counter): (u32, u32),
+    change: Amount,
+    day: &str,
+) -> RecognitionTermsV1 {
+    let on = date(day);
+    let posting = |k: u32, account: u32, amount: Amount| PostingV1 {
+        id: id(n + k),
+        account_id: account_id(account),
+        amount,
+        effective: on.clone(),
+        posting: on.clone(),
+    };
+    RecognitionTermsV1 {
+        recognition_id: RecognitionId(id(n).0),
+        lineage: id(n + 1),
+        postings: vec![
+            posting(2, account, change),
+            posting(3, counter, change.checked_neg().unwrap()),
+        ],
+        bookkeeping_date: on.clone(),
+        date_policy: PolicyReferenceV1 {
+            id: id(103),
+            version: 1,
+        },
+        unresolved_account: None,
+        opening: None,
+    }
+}
+
+/// `action_on` effective 2026-11-20.
+pub fn action(n: u32, security: u32, terms: CorporateActionTermsV1) -> CorporateActionRequestV1 {
+    action_on(n, security, terms, ACTION_DAY)
+}
+
+/// Corporate action `n` on `security` effective `day`, with no adjustment
+/// or cash in lieu.
+pub fn action_on(
+    n: u32,
+    security: u32,
+    terms: CorporateActionTermsV1,
+    day: &str,
+) -> CorporateActionRequestV1 {
+    CorporateActionRequestV1 {
+        schema_version: 1,
+        id: id(n),
+        security: id(security),
+        effective: date(day),
+        terms,
+        adjustments: vec![],
+        cash_in_lieu: vec![],
+        interpretation: owner(vec![]),
+    }
+}
+
+/// A split of `numerator` for `denominator` from basis 1 to basis 2.
+pub fn split(numerator: i64, denominator: i64) -> CorporateActionTermsV1 {
+    CorporateActionTermsV1::Split(SplitV1 {
+        numerator,
+        denominator,
+        prior_basis: 1,
+        resulting_basis: 2,
+    })
+}
+
+/// `seca_split_on` effective 2026-11-20.
+pub fn seca_split(change: Amount) -> CorporateActionRequestV1 {
+    seca_split_on(change, ACTION_DAY)
+}
+
+/// The 2-for-1 split of SECA effective `day` as action 8500, raising P by
+/// `change` in adjustment recognition 8501.
+pub fn seca_split_on(change: Amount, day: &str) -> CorporateActionRequestV1 {
+    let mut request = action_on(8500, SECA, split(2, 1), day);
+    request.adjustments.push(SplitAdjustmentRequestV1 {
+        position: id(P),
+        terms: action_terms_on(8501, (Q, QUANTITY_CONTROL), change, day),
+    });
+    request
 }
