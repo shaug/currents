@@ -717,6 +717,15 @@ const CUR_023_SUITES: &Suites = &[
             "cur_023_rates_publish_and_replay",
             "cur_023_rate_rows_refused",
             "cur_023_rate_lookup_rules",
+            "cur_023_4_fresh_rate_converts",
+            "cur_023_4_missing_rate_stays_unconverted",
+            "cur_023_4_stale_rate_labeled_unconverted",
+            "cur_023_4_future_rate_cannot_answer_old_basis",
+            "cur_023_exchange_quote_never_converts",
+            "cur_023_converted_share_is_exact",
+            "cur_023_liability_in_other_currency_subtracts",
+            "cur_023_transfer_in_other_currency_stays_unknown",
+            "cur_023_explanation_names_the_rate",
             "cur_023_oracle_fixtures_match_engine",
             "cur_023_oracle_journals_need_no_price",
             "cur_023_valuation_converts_other_currency_cash",
@@ -928,7 +937,7 @@ fn ticket_cur_023() -> Result<Value> {
         "oracle_beancount_sha256":fixture("tests/oracles/fx/exchange.beancount")?,
         "oracle_expected_sha256":fixture("tests/oracles/fx/expected.json")?,
         "valuation_fixture_sha256":valuation_fixtures()?,
-        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, and the latest rate for an exact currency pair on a day with no inversion; hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; account valuations that convert other-currency cash and the latest compatible price in any currency with that rate, rounded half to even to the valuation currency with the remainder recorded, a valuation-currency price winning on one day, and cash or a position left unknown without a rate; no household conversion, rate age, gain or loss, external oracle tool run or command route"
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, the latest rate for an exact currency pair on a day with no inversion, the household aggregate converting another currency's amount at a fresh or unassessed dated rate exactly before its ownership share, with missing, stale and inexact conversions omitted and every rate read listed and explained; hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; account valuations that convert other-currency cash and the latest compatible price in any currency with the latest rate on or before the day, rounded half to even to the valuation currency with the remainder recorded, a valuation-currency price winning on one day, and cash or a position left unknown without a rate; no rate age on valuations, gain or loss, external oracle tool run or command route"
     }))
 }
 fn ticket_cur_024() -> Result<Value> {

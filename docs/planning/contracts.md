@@ -587,7 +587,7 @@ lists no overlaps behaves like a version-1 request.
 
 Files: `crates/currents-domain/src/{reconciliation,position,aggregation,history,review}.rs`.
 
-`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:RecordId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:RecordId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
+`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:RecordId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:RecordId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
 
 `ReconciliationClaimV1 { id, kind:ReconciliationKindV1, comparison_version, basis:ReadBasis, scope, unit, cutoffs, evidence_dependencies, decision_dependencies, accounting_dependencies, dependency_digest, matched_allocations, differences, exclusions, status, reasons:Vec<ClaimReasonV1>, reason }`.
 `status` is `Proposed`, `PartiallySupported`, `ConfirmedForScope`, `Disputed`
@@ -1048,7 +1048,8 @@ forward by later movements.
   effective date. It leaves the movements and makes the anchored amount
   `Unknown`.
 
-`aggregate` follows the household aggregate checkpoint below. `freshness`,
+`aggregate` and `conversions` follow the household aggregate checkpoint
+below. `freshness`,
 `pending`, `coverage` and `discrepancies` follow the position labels
 checkpoint below. Each assertion's `coverage` is an unbounded `Unknown`
 entry. There is no route or query dispatch.
@@ -1116,6 +1117,7 @@ AggregateV1 = Exact(Amount)
   | Indeterminate { components:Vec<AggregateComponentV1>, obstructions:Vec<String> }
 AggregateComponentV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId> }
 AggregateOmissionV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String }
+ConversionV1 { component, amount:Amount, observation:RecordId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds, converted:Option<Amount> }
 ```
 
 The aggregate counts each in-perimeter component in scope once, at its exact
@@ -1162,7 +1164,12 @@ Each in-perimeter component is omitted with the first reason that applies:
 - `missing_date_mapping`: it has no selection, and its anchored amount is
   `Unknown`.
 - `missing_rate`: its amount is in a currency other than the reporting
-  currency. There is no FX conversion.
+  currency, and no rate converts that currency to the reporting currency on
+  the requested date.
+- `stale_rate`: its amount is in another currency, and the rate's freshness
+  is `Stale` or `Unknown`.
+- `inexact_conversion`: its amount times a fresh or unassessed rate has no
+  exact decimal at a scale of 18 or less.
 - `missing_value`: its amount is in a security or analytical unit. There is
   no valuation.
 - `inexact_share`: its amount times its share has no exact decimal at a scale
@@ -1170,6 +1177,29 @@ Each in-perimeter component is omitted with the first reason that applies:
 
 Every other component adds its amount times its share, and a liability
 subtracts it. The total is normalized and in the reporting currency.
+
+A component whose amount is in another currency is converted with a dated
+rate (ruling G3 on #32). The aggregate takes
+`FxEngine::rate(state, amount's currency, reporting currency, requested date)`
+from the CUR-023 FX rates checkpoint, so a rate observed after the requested
+date, a rate for the reverse pair and an exchange's quote never convert. The
+rate's freshness follows the position labels checkpoint: its as-of is its
+observed day, and its threshold is the governing entry for the connection of
+the rate's observation version, measured to `basis.evaluation_instant`. A
+`Fresh` or `NotAssessed` rate converts: the amount times the rate is exact,
+at the smallest scale no less than the amount's, and that product then takes
+the component's share. A `Stale` or `Unknown` rate converts nothing. An
+omitted component keeps its amount in its own unit. Overlap rules apply to a
+converted amount as to any amount, so a converted part counts and a total
+over it can be represented.
+
+`conversions` lists, in component order, each in-perimeter component whose
+amount in another currency has a rate, as the reasons above reach it:
+the component, its amount in its own unit, the rate's observation version
+and rate, the day observed, the rate's freshness status and threshold in
+seconds, and `converted`, the product before the share. `converted` is
+absent when the rate is stale or unknown or the product is inexact. A
+component with no rate is not listed.
 
 A total component that lists overlapping parts (the CUR-018 overlap
 declarations checkpoint in C08), such as a brokerage total over its cash and
@@ -1262,8 +1292,9 @@ partial receipts each count once. Neither assertion nor any anchored
 balance is rewritten. When either side is unknown, the aggregate takes the
 least and the most total over the memberships the known sides allow. An
 amount that matters is not known when the receiving leg has an unresolved
-residual or is in a unit other than the reporting currency, or when its
-movement times the share has no exact decimal.
+residual, when the receiving leg or a sending leg is in a unit other than the
+reporting currency, even when that component's balance converts (ruling G8
+on #32), or when its movement times the share has no exact decimal.
 
 - `Exact(total)`: no in-perimeter component is omitted, and every transfer
   adjustment is known. A scope the known perimeter leaves wholly outside the
@@ -1311,9 +1342,10 @@ counted amount holds the transfer yet. An entry holds:
   need owned-share allocations;
 - `sending_share` and `receiving_share`: the governing shares; and
 - `household_change`: the receiving share times the amount less the sending
-  share times the amount, normalized. It is `Unknown` when the amount is not
-  in the reporting currency or either product has no exact decimal at a
-  scale of 18 or less.
+  share times the amount, normalized. It is `Unknown` when the amount or
+  either leg is not in the reporting currency, even when a converted
+  component holds the leg (ruling G8 on #32), or either product has no exact
+  decimal at a scale of 18 or less.
 
 A transfer between components at equal shares adds no entry, and without a
 reporting currency or a known perimeter nothing counts, so the list is
@@ -1348,6 +1380,8 @@ in ID order:
 - `Decision`: the anchor's segment and opening recognition, when the
   component's account has an active anchor whose cutoff is on or before the
   requested date.
+- `Evidence`: the observation version of each rate the position query's
+  `conversions` lists for the component.
 - `Policy`: the governing dataset policy revision that sets the source
   priority, ownership perimeter or reporting currency for the requested
   date, and the one that sets the freshness thresholds when a balance or a
@@ -1365,10 +1399,12 @@ in ID order:
   revision to the component.
 - `labels`: the freshness thresholds revision to each selected observation
   version or manual observation.
+- `converts`: a rate's observation version to the component, when the rate
+  converts its amount.
 
 A node summary names the node's role and a date: a balance's as-of date (an
-instant's UTC date), the anchor's cutoff, or a revision's first effective
-date. A manual observation's summary names its as-of date. It never repeats
+instant's UTC date), the anchor's cutoff, a rate's observed day, or a
+revision's first effective date. A manual observation's summary names its as-of date. It never repeats
 an observation's sanitized representation, a source's original text or a
 manual observation's method.
 
@@ -2230,8 +2266,9 @@ derives the plan again from the prior prefix, so it refuses a record whose
 version, fees, status or derived amounts differ; C05 then checks the frozen
 entry against the recognition. Every correction path and segment replacement refuses an
 exchange recognition, or a closure that includes one. An exchange's quote
-never converts a balance. Reporting conversion belongs to a later CUR-023
-leaf, and FX gain or loss to none. There is no command route.
+never converts a balance; reporting conversion reads only dated rates (the
+CUR-018 household aggregate checkpoint in C09), and FX gain or loss belongs
+to no leaf. There is no command route.
 
 ### CUR-023 FX rates
 
@@ -2260,9 +2297,10 @@ rate, day or venue is refused.
 `FxEngine::rate(state,base,quote,on:Date)->Result<Option<FxRateV1>,EngineError>`
 returns the latest rate for exactly that pair observed on or before `on`,
 ordered by observed day, then by the commit of its receipt. It never inverts a
-rate for the reverse pair and never reads an exchange's quote. Account
-valuations convert with it (see CUR-021 prices and valuation); balances do not
-use rates, and a later CUR-023 leaf converts the household aggregate.
+rate for the reverse pair and never reads an exchange's quote. The household
+aggregate converts another currency's amount with it (the CUR-018 household
+aggregate checkpoint in C09), and account valuations convert cash and prices
+with it (see CUR-021 prices and valuation).
 
 ### CUR-024 manual observations
 
