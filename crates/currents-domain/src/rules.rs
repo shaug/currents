@@ -54,14 +54,12 @@ impl RuleEvaluator {
         state: &DomainState,
         rule: &RuleDefinitionV1,
     ) -> Result<RulePreviewV1, EngineError> {
-        propose(&state.records, rule)
+        propose(state, rule)
     }
 }
 
-fn propose(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    rule: &RuleDefinitionV1,
-) -> Result<RulePreviewV1, EngineError> {
+fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1, EngineError> {
+    let records = &state.records;
     definition(records, rule)?;
     let defined = AuthoritativeRecordV1::RuleDefinition(rule.clone());
     let mut next = records.clone();
@@ -137,7 +135,7 @@ fn propose(
             next.insert(a.id, record.clone());
         }
     }
-    crate::organization::validate(records, &next, &plan)?;
+    crate::organization::validate(state, &next, &plan)?;
     Ok(RulePreviewV1 {
         plan: DecisionPlan {
             records: plan,
@@ -213,14 +211,15 @@ fn definition(
 
 /// Replay accepts a rule version only with exactly the plan `propose` gives
 /// for it against the commit's other records, and a rule assignment only in
-/// that plan. Each of their IDs is fresh. `prior` holds the records before
-/// the commit, `next` the records after it and `records` the commit's new
+/// that plan. Each of their IDs is fresh. `state` is the prefix before the
+/// commit, `next` the records after it and `records` the commit's new
 /// records.
 pub(crate) fn validate(
-    prior: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    state: &DomainState,
     next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
+    let prior = &state.records;
     let mut ruled = Vec::new();
     let mut ids = Vec::new();
     for record in records {
@@ -244,9 +243,11 @@ pub(crate) fn validate(
         Some(AuthoritativeRecordV1::RuleDefinition(rule)) => rule,
         Some(_) => return Err(invalid()),
     };
-    let mut base = next.clone();
+    // The prefix with the commit's other records.
+    let mut base = state.clone();
+    base.records = next.clone();
     for id in &ids {
-        base.remove(id);
+        base.records.remove(id);
     }
     if propose(&base, rule)?.plan.records != ruled {
         return Err(invalid());

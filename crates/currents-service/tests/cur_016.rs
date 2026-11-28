@@ -201,16 +201,17 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
     reject(|r| r.replacement.clear());
     reject(|r| r.replacement.push(r.replacement[0].clone()));
     reject(|r| {
-        r.remapping.push(OrganizationRecordV1 {
-            id: fixture::id(9600),
-            version: 2,
-            kind: OrganizationKind::Note,
-            targets: vec![],
-            parent: None,
-            text: "Requires a leg correction".into(),
-            allocations: vec![],
-            supersedes: Some(fixture::id(9603)),
-        })
+        r.remapping
+            .push(OrganizationRemapV1::Record(OrganizationRecordV1 {
+                id: fixture::id(9600),
+                version: 2,
+                kind: OrganizationKind::Note,
+                targets: vec![],
+                parent: None,
+                text: "Requires a leg correction".into(),
+                allocations: vec![],
+                supersedes: Some(fixture::id(9603)),
+            }))
     });
     reject(|r| r.replacement[0].postings[0].account_id = AccountId(fixture::id(9601).0));
     reject(|r| r.replacement[0].postings[0].amount.coefficient += 1);

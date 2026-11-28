@@ -2232,7 +2232,7 @@ fn cur_016_leg_split_asks_organization_remap() {
         supersedes: Some(id(NOTE)),
         ..prior.clone()
     };
-    correction.0.remapping = vec![successor.clone()];
+    correction.0.remapping = vec![OrganizationRemapV1::Record(successor.clone())];
     let plan = legs_ready(&state, &correction);
     assert_eq!(
         plan.records.last(),
@@ -2274,13 +2274,16 @@ fn cur_016_leg_split_asks_organization_remap() {
         vec![successor.clone(), twice],
         vec![retired],
     ] {
-        correction.0.remapping = remapping;
+        correction.0.remapping = remapping
+            .into_iter()
+            .map(OrganizationRemapV1::Record)
+            .collect();
         assert!(replace_legs(&state, &correction).is_err());
     }
-    correction.0.remapping = vec![OrganizationRecordV1 {
+    correction.0.remapping = vec![OrganizationRemapV1::Record(OrganizationRecordV1 {
         targets: vec![id(NEW_ADOPTION + 1), id(NEW_ADOPTION + 11)],
         ..successor
-    }];
+    })];
     legs_ready(&state, &correction);
     assert_eq!(snapshot(&state), before);
 }

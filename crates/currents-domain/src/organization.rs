@@ -130,7 +130,7 @@ fn assignments(
 
 /// An assignment's ID derives from its field, leg and the version it
 /// supersedes, so a planned version names one record.
-fn assignment_id(
+pub(crate) fn assignment_id(
     field: OrganizationFieldV1,
     leg: LegId,
     supersedes: Option<RecordId>,
@@ -210,7 +210,7 @@ impl OrganizationEngine {
                 next.insert(id, record.clone());
             }
         }
-        validate(&state.records, &next, &records)?;
+        validate(state, &next, &records)?;
         let party_changes = party_changes(state, &next, change)?;
         Ok(OrganizationPreviewV1 {
             plan: DecisionPlan {
@@ -786,7 +786,7 @@ fn successors(
 
 /// Check every organization record and assignment in `records`, the new
 /// records of one commit, against `next`, the records after that commit.
-/// `prior` holds the records before it.
+/// `state` is the prefix before it.
 ///
 /// - Every new record has a fresh, distinct ID.
 /// - A first version is version 1 and supersedes nothing. A revision is the
@@ -801,13 +801,16 @@ fn successors(
 ///   suggests the value on each of its legs, or a rule's value. `Clear` names
 ///   no value and supersedes a version that holds one; any other action holds
 ///   a value `holdable` accepts, and `Preserve` never supersedes a value. A
-///   revision keeps its predecessor's legs.
+///   revision keeps its predecessor's legs. No assignment holds a leg that
+///   `state` retired: one a reversed recognition names and no live one does.
 /// - Each leg has at most one latest owner assignment per field.
 pub(crate) fn validate(
-    prior: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    state: &DomainState,
     next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
+    let prior = &state.records;
+    let mut retired = None;
     let mut fresh = BTreeSet::new();
     let mut touched = BTreeSet::new();
     let mut organized = false;
@@ -830,6 +833,10 @@ pub(crate) fn validate(
             AuthoritativeRecordV1::OrganizationAssignment(a) => {
                 assignment(next, a)?;
                 crate::proposals::adopted(prior, a)?;
+                let retired = retired.get_or_insert_with(|| crate::dependents::retired_legs(state));
+                if a.legs.iter().any(|leg| retired.contains(leg)) {
+                    return Err(invalid());
+                }
                 touched.extend(a.legs.iter().map(|leg| (*leg, a.field as u8)));
             }
             _ => {}

@@ -152,9 +152,9 @@ impl ReplayEngine {
                 records.insert(id, record);
             }
         }
-        crate::organization::validate(&state.records, &records, &commit.records)?;
+        crate::organization::validate(state, &records, &commit.records)?;
         crate::proposals::validate(&state.records, &records, &commit.records)?;
-        crate::rules::validate(&state.records, &records, &commit.records)?;
+        crate::rules::validate(state, &records, &commit.records)?;
         let mut projection = state.clone();
         projection.records = records;
         projection.dataset_policies =
