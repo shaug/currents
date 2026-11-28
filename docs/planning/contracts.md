@@ -1715,7 +1715,11 @@ distinct facts that nothing else binds. The plan holds both plans' records, the
 and the dividend's cash is never an extra deposit. The pair owns the dividend
 row, so a later adoption of it is refused. Replay derives the link again from
 the restored adoption and trade, which must be new in the same commit; each of
-them readmits its own records.
+them readmits its own records. `correct`, `correct_durable`, `reinterpret` and
+`replace_legs` refuse a recognition of either half as an unsupported version,
+with no plan, and so does a segment replacement whose closure re-emits one. The
+link therefore always names the dividend that matches its buy. Correcting the
+dividend and the buy together is left to a follow-up.
 
 `InvestmentEngine::act(state,&CorporateActionRequestV1)` records one corporate
 action on a security, effective on one civil day. A security's first quantity
