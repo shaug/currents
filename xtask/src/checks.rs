@@ -750,6 +750,8 @@ const CUR_024_SUITES: &Suites = &[(
         "cur_024_manual_observation_refusals",
         "cur_024_manual_revision_replaces_prior",
         "cur_024_manual_observation_changes_no_position",
+        "cur_024_loan_balance_kinds_kept_apart",
+        "cur_024_loan_payoff_not_reconciled",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
@@ -868,7 +870,7 @@ fn ticket_cur_024() -> Result<Value> {
         "ticket":"CUR-024",
         "suites":ticket_suites("CUR024", CUR_024_SUITES)?,
         "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; no position selection, aggregate, posting, loan or command route"
+        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission, and lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; no manual position selection, aggregate, posting, loan payment or command route"
     }))
 }
 fn ticket(name: &str) -> Result<Value> {
