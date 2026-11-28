@@ -1,13 +1,13 @@
 # S6: Processor change and category exception
 
-`processor-change.json` is synthetic input for the `cur_019_1_*`,
+`processor-change.json` is synthetic input for the `cur_019_1_*`, `cur_019_2_*`,
 `cur_019_precedence_owner_provider_unknown`, `cur_019_alias_conflict_is_explicit`,
 `cur_019_s6_journey_rebuilds_identical_meaning`, `cur_019_rule_tiers_order`,
 `cur_019_equal_priority_conflict_is_explicit` and
 `cur_019_bulk_preview_lists_exact_identities` tests in
 `crates/currents-domain/tests/cur_019.rs`.
 
-Account K holds two purchases. Observation O1 backs purchase L1 (96 USD on
+Account K holds three purchases. Observation O1 backs purchase L1 (96 USD on
 2026-11-03) and reports the description "SQ *BLUE BOTTLE" and the category
 "Restaurants". Observation O2 backs purchase L2 (40 USD on 2026-11-10) and
 reports the description "BLUE BOTTLE COFFEE 0412" and no category.
@@ -20,19 +20,30 @@ L1's category to Coffee. A source revision of O1 then reports the category
 "Dining". When the owner clears the value, L1 reports "Dining" from the
 provider.
 
+Observation O6 backs purchase L6 (100 USD on 2026-11-12), whose description
+matches no alias. At the end of the journey the owner splits L6 equally among
+Groceries, Household and Pharmacy. Each third rounds to 33.33 USD, and the
+0.01 USD remainder goes to Groceries, the lowest category ID among three
+equal fractions. Every purchase moves a negative amount on account K, so each
+portion and the remainder have that sign too.
+
 The journey test replays this history twice from the same base and checks
 that both replays report the same value, tier and source records for every
 leg and field.
 
-The `rules` section adds two more purchases on K: L3 (12 USD on 2026-11-12,
-described "SQ *BLUE BOTTLE") and L4 (30 USD on 2026-11-14, described "CORNER
-MARKET"). #132's acceptance criteria call them L2 and L3. Dataset rule R sets
-Restaurants on "SQ *BLUE BOTTLE". After the owner sets Coffee on L1, R
-version 1 changes only L3. R version 2 sets Dining: its preview lists L1 as
-held by the owner and L3 as a conflict with its adopted Restaurants, and both
-legs keep their values. The rule tests use L4 for tier order, priority and
-equal-priority conflicts.
+`split` gives the `cur_019_2_*` tests an exact split of L1 into Groceries
+(60 USD) and Household (36 USD), and `thirds` gives L6's portions and
+remainder in hundredths.
 
-This covers aliases, the owner, rule and provider tiers, rule versions, and
-source revisions on stable legs. It does not cover rule grants, reporting
-splits or the full S6 reporting journey.
+The `rules` section adds two more purchases on K for the rule tests: L3 (12
+USD on 2026-11-12, described "SQ *BLUE BOTTLE") and L4 (30 USD on
+2026-11-14, described "CORNER MARKET"). #132's acceptance criteria call them
+L2 and L3. Dataset rule R gives "SQ *BLUE BOTTLE" the category Restaurants.
+After the owner sets Coffee on L1, R version 1 changes only L3. R version 2
+moves to Dining: its preview lists L1 as held by the owner and L3 as a
+conflict with its adopted Restaurants, and both legs keep their values. The
+rule tests use L4 for tier order, priority and equal-priority conflicts.
+
+This covers aliases, the owner, rule and provider tiers, rule versions,
+source revisions on stable legs, and owner splits. It does not cover rule
+grants, splits by rule or the full S6 reporting journey.

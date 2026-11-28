@@ -6,7 +6,9 @@ use currents_domain::ReplayEngine;
 use currents_domain::associations::IdentityEngine;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
-use currents_domain::organization::{LegValueRequestV1, OrganizationChangeV1, OrganizationEngine};
+use currents_domain::organization::{
+    LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationEngine,
+};
 use currents_domain::recognition::RecognitionEngine;
 use currents_domain::reconciliation::{
     ClaimApplicabilityV1, InvalidationReasonV1, ReconciliationEngine,
@@ -1347,7 +1349,7 @@ fn cur_017_3_cosmetic_tag_keeps_claim() {
             values: vec![LegValueRequestV1 {
                 field: OrganizationFieldV1::Tag,
                 legs: vec![leg],
-                value: Some(id(3600)),
+                value: Some(LegValueV1::Tags(vec![id(3600)])),
                 action: OverrideActionV1::Replace,
                 adopts: None,
             }],

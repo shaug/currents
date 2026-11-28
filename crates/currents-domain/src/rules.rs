@@ -5,7 +5,9 @@
 //! a version previews every leg it matches. Its plan holds the version and
 //! one assignment, sourced from that version, on each leg whose field it
 //! changes. Replay recomputes the plan and accepts exactly it.
-use crate::organization::{OrganizationTierV1, ResolvedFieldV1, Resolver, first_version, kind_of};
+use crate::organization::{
+    OrganizationTierV1, ResolvedFieldV1, Resolver, adoptable, first_version, kind_of, resolved,
+};
 use crate::reconciliation::derived_id;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -71,6 +73,7 @@ fn propose(
         grant: None,
     };
     let tier = tier_of(&rule.scope);
+    let value = adoptable(rule.field, rule.adopted_value);
     let mut plan = vec![defined];
     let mut changed = Vec::new();
     let mut skipped = Vec::new();
@@ -86,7 +89,9 @@ fn propose(
         // The tier that holds the field, whether this version is among its
         // winners, and whether they disagree.
         let (holder, wins, conflicted) = match &held {
-            ResolvedFieldV1::Known { tier, sources, .. } => {
+            ResolvedFieldV1::Known { tier, sources, .. }
+            | ResolvedFieldV1::Tags { tier, sources, .. }
+            | ResolvedFieldV1::Split { tier, sources, .. } => {
                 (*tier, sources.contains(&rule.id), false)
             }
             ResolvedFieldV1::Conflict { tier, sources } => {
@@ -99,7 +104,7 @@ fn propose(
         if holder < tier {
             skipped.push(listed);
         } else if let Some(prior) = adopted {
-            if prior.value == Some(rule.adopted_value) {
+            if prior.value == Some(value.clone()) {
                 skipped.push(listed);
             } else {
                 conflicts.push(listed);
@@ -118,7 +123,7 @@ fn propose(
                     supersedes: None,
                     field: rule.field,
                     legs: vec![leg.id],
-                    value: Some(rule.adopted_value),
+                    value: Some(value.clone()),
                     override_action: OverrideActionV1::Preserve,
                     source: OrganizationSourceV1::Rule(source.clone()),
                 },
@@ -357,8 +362,8 @@ fn matched(
 /// holds it. Each rule whose latest version is in the tier and sets the field
 /// holds the value it adopted on the leg, or else, when its latest version
 /// matches the leg, that version's value. The highest priority, read from each
-/// rule's latest version, wins. One distinct value is `Known`, several are a
-/// `Conflict`. The sources are each winning rule's assignment and the version
+/// rule's latest version, wins. One distinct value is the answer, `Known` for
+/// a definition and `Tags` for a tag, and several are a `Conflict`. The sources are each winning rule's assignment and the version
 /// that adopted it, or its matching version.
 pub(crate) fn tier(
     resolver: &Resolver,
@@ -376,7 +381,7 @@ pub(crate) fn tier(
         return Ok(None);
     }
     let (record, observations) = resolver.observations(leg)?;
-    let mut candidates: Vec<(u32, RecordId, Vec<RecordId>)> = Vec::new();
+    let mut candidates: Vec<(u32, AssignedValueV1, Vec<RecordId>)> = Vec::new();
     for (rule, latest) in rules {
         if let Some(a) = resolver.rules.adopted(*rule, leg, field) {
             let OrganizationSourceV1::Rule(source) = &a.source else {
@@ -387,32 +392,29 @@ pub(crate) fn tier(
                 .versions
                 .get(&(*rule, source.version))
                 .ok_or_else(invalid)?;
-            let value = a.value.ok_or_else(invalid)?;
+            let value = a.value.clone().ok_or_else(invalid)?;
             candidates.push((latest.priority, value, vec![a.id, *version]));
         } else if matched(record, &observations, latest) {
-            candidates.push((latest.priority, latest.adopted_value, vec![latest.id]));
+            let value = adoptable(field, latest.adopted_value);
+            candidates.push((latest.priority, value, vec![latest.id]));
         }
     }
     let Some(top) = candidates.iter().map(|c| c.0).max() else {
         return Ok(None);
     };
-    let mut values = BTreeSet::new();
+    let mut values = Vec::new();
     let mut sources = BTreeSet::new();
     for (priority, value, records) in candidates {
         if priority == top {
-            values.insert(value);
+            if !values.contains(&value) {
+                values.push(value);
+            }
             sources.extend(records);
         }
     }
     let sources = sources.into_iter().collect();
-    Ok(Some(
-        match values.into_iter().collect::<Vec<_>>().as_slice() {
-            [value] => ResolvedFieldV1::Known {
-                tier,
-                value: OrganizationValueV1::Reference(*value),
-                sources,
-            },
-            _ => ResolvedFieldV1::Conflict { tier, sources },
-        },
-    ))
+    Ok(Some(match values.as_slice() {
+        [value] => resolved(tier, value, sources),
+        _ => ResolvedFieldV1::Conflict { tier, sources },
+    }))
 }
