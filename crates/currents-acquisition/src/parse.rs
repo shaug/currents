@@ -2,7 +2,7 @@
 use crate::capture::{BoundedEvidence, MAX_CHUNK_BYTES};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 type CsvRow = SyntheticImportRowV1;
 pub struct FileParser;
@@ -284,6 +284,7 @@ fn assemble(
         products,
         contents,
         snapshot,
+        rates: None,
     })
 }
 /// What one row reports: its retained bytes, its original identities and
@@ -355,7 +356,10 @@ impl FileParser {
             return Err(EngineError::version());
         }
         profile.unit.validate()?;
-        if profile.format == ImportFormatV1::SyntheticHoldings {
+        if matches!(
+            profile.format,
+            ImportFormatV1::SyntheticHoldings | ImportFormatV1::SyntheticRates
+        ) {
             return Err(EngineError::invalid());
         }
         screen(&input.bytes, &input.context)?;
@@ -593,5 +597,106 @@ impl FileParser {
             out,
             Some(Box::new(snapshot)),
         )
+    }
+
+    /// Parse a `SyntheticRates` file. Each row becomes one `Valuation`
+    /// observation whose facet states the rate as an amount in the quote
+    /// currency, to the precision the row quotes, and one rate in the
+    /// batch's rates draft. A row names its currencies by the native codes
+    /// of `profile`'s units.
+    pub fn parse_rates(
+        input: BoundedEvidence,
+        profile: RatesProfileV1,
+    ) -> Result<CaptureBatchV1, EngineError> {
+        if profile.schema_version != 1 || profile.parser_version != "1" {
+            return Err(EngineError::version());
+        }
+        let mut codes = BTreeMap::new();
+        for unit in &profile.currencies {
+            unit.validate()?;
+            if unit.kind != UnitKind::Currency || codes.insert(&unit.native_code, unit).is_some() {
+                return Err(EngineError::invalid());
+            }
+        }
+        let first = profile
+            .currencies
+            .first()
+            .cloned()
+            .ok_or_else(EngineError::invalid)?;
+        screen(&input.bytes, &input.context)?;
+        let ctx = input.context;
+        let reused = ctx.receipt_id == profile.rates
+            || ctx
+                .row_ids
+                .iter()
+                .any(|r| [r.observation, r.product, r.facet].contains(&profile.rates));
+        if input.bytes.len() > MAX_CHUNK_BYTES || profile.rates.0.is_nil() || reused {
+            return Err(EngineError::invalid());
+        }
+        let source: Vec<SyntheticRateRowV1> =
+            serde_json::from_slice(&input.bytes).map_err(invalid)?;
+        if source.is_empty() || source.len() != ctx.row_ids.len() || source.len() > 9_998 {
+            return Err(EngineError::invalid());
+        }
+        let file_digest = digest(&input.bytes);
+        let mut pairs = BTreeSet::new();
+        let mut out = Vec::new();
+        let mut rates = Vec::new();
+        for (position, (row, ids)) in source.iter().zip(&ctx.row_ids).enumerate() {
+            let (Some(base), Some(quote)) = (codes.get(&row.base), codes.get(&row.quote)) else {
+                return Err(EngineError::invalid());
+            };
+            if base.id == quote.id || row.venue.trim().is_empty() || row.precision > 18 {
+                return Err(EngineError::invalid());
+            }
+            let quoted = UnitDefinition {
+                exponent: row.precision,
+                ..(*quote).clone()
+            };
+            let rate = amount(row.rate.clone(), &quoted)?;
+            let on = day(&row.observed)?;
+            if rate.coefficient <= 0 || !pairs.insert((base.id, quote.id, &row.observed)) {
+                return Err(EngineError::invalid());
+            }
+            rates.push(FxRateV1 {
+                observation: ids.observation,
+                base: base.id,
+                rate,
+                observed: on.clone(),
+                venue: row.venue.clone(),
+                precision: row.precision,
+            });
+            let row = Row {
+                bytes: serde_json::to_vec(row).map_err(invalid)?,
+                original_ids: row_ids(file_digest, position)?,
+                fields: row.reported_fields(),
+                temporal: on,
+                kind: ObservationKind::Valuation,
+                amount: SourceValue::Known(rate),
+            };
+            out.push(observed(
+                &ctx,
+                ids,
+                (ImportFormatV1::SyntheticRates, &profile.parser_version),
+                row,
+            )?);
+        }
+        let record = FxRatesV1 {
+            id: profile.rates,
+            schema_version: 1,
+            receipt: ctx.receipt_id,
+            rates,
+        };
+        let mut batch = assemble(
+            input.bytes,
+            ctx,
+            ImportFormatV1::SyntheticRates,
+            profile.parser_version,
+            first,
+            out,
+            None,
+        )?;
+        batch.rates = Some(Box::new(record));
+        Ok(batch)
     }
 }

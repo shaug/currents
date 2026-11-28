@@ -1,0 +1,41 @@
+; CUR-023 currency exchange oracle. See README.md. Synthetic data only.
+; Each transaction balances in USD and in EUR on its own, through one
+; exchange-control account per currency, and carries no price.
+
+; 100.00 USD at 0.9 EUR per USD is exactly 90.00 EUR.
+2026-11-10 * validated
+    Assets:Cash:A                       -100.00 USD
+    Equity:ExchangeControl:XU            100.00 USD
+    Assets:Cash:E                         90.00 EUR
+    Equity:ExchangeControl:XE            -90.00 EUR
+
+; 100.05 USD at 0.9 is exactly 90.045 EUR, which rounds half to even to 90.04.
+2026-11-10 * half-cent
+    Assets:Cash:A                       -100.05 USD
+    Equity:ExchangeControl:XU            100.05 USD
+    Assets:Cash:E                         90.04 EUR
+    Equity:ExchangeControl:XE            -90.04 EUR
+
+; 102.00 USD paid, of which 2.00 USD is the fee and 100.00 USD converts.
+2026-11-10 * source-fee
+    Assets:Cash:A                       -102.00 USD
+    Equity:ExchangeControl:XU            100.00 USD
+    Expenses:Fees:FU                       2.00 USD
+    Assets:Cash:E                         90.00 EUR
+    Equity:ExchangeControl:XE            -90.00 EUR
+
+; 90.00 EUR converted, of which 1.00 EUR is the fee and 89.00 EUR arrives.
+2026-11-10 * destination-fee
+    Assets:Cash:A                       -100.00 USD
+    Equity:ExchangeControl:XU            100.00 USD
+    Assets:Cash:E                         89.00 EUR
+    Expenses:Fees:FE                       1.00 EUR
+    Equity:ExchangeControl:XE            -90.00 EUR
+
+; 91.00 EUR arrives for 100.00 USD. The owner keeps it unresolved, and the
+; journal states no rate.
+2026-11-10 * unresolved
+    Assets:Cash:A                       -100.00 USD
+    Equity:ExchangeControl:XU            100.00 USD
+    Assets:Cash:E                         91.00 EUR
+    Equity:ExchangeControl:XE            -91.00 EUR

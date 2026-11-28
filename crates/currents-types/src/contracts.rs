@@ -47,6 +47,22 @@ dto!(ManualPositionV1 { component:RecordId, amount:Amount, as_of:TemporalValue, 
 // amount owed. `prior_observation` names the observation this one replaces.
 dto!(RecordManualPositionV1 { schema_version:u32, id:RecordId, prior_observation:Option<RecordId>, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
 dto!(LoanPaymentV1 { cash:PostingV1, principal:SourceValue<PostingV1>, interest:SourceValue<PostingV1>, fees:Vec<PostingV1>, unknown_allocation:SourceValue<Amount>, source:SourceIdentityV1 });
+// What one portion of a loan payment pays.
+choices!(LoanPortionClassV1 {
+    Principal,
+    Interest,
+    Fee
+});
+// One portion of a loan payment: its class, the account it posts to and its
+// amount. The principal posts to the loan; interest and each fee post to an
+// `ExpenseFlow` account.
+dto!(LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceValue<Amount> });
+// An owner's adoption of a loan payment whose split is known (C11). `cash`
+// binds the paying account's movement row. `principal_leg` moves the loan by
+// a principal that is not zero, and binds the lender's movement row when the
+// owner retains one (ruling G6). `portions` lists the principal, then the
+// interest, then each fee. `terms` has no unresolved account or opening.
+dto!(RecordLoanPaymentV1 { schema_version:u32, id:RecordId, loan:RecordId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:RecordId, checkpoint:SourceValue<String> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
 dto!(RecognitionRequestV1 { leg_ids:Vec<LegId>, facet_allocations:Vec<EvidenceAllocationV1>, postings:Vec<PostingV1>, native_dates:Vec<TemporalValue>, interpretation:InterpretationV1, authority_basis:PolicyReferenceV1 });
@@ -86,6 +102,10 @@ dto!(PositionAssertionV1 {
     source: SourceIdentityV1,
     coverage: CoverageV1
 });
+// One current manual observation (C11) the position query lists for a
+// component: its amount in the source's convention, its as-of date, its
+// method and the owner's stated share.
+dto!(ManualAssertionV1 { id:RecordId, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, ownership_share:SourceValue<OwnershipShareV1> });
 dto!(AnchoredBalanceV1 { component:RecordId, opening:RecordId, amount:SourceValue<Amount>, through:TemporalValue, dependencies:Vec<RecordId> });
 choices!(FreshnessStatus {
     Fresh,
@@ -128,7 +148,18 @@ impl Schema for AggregateV1 {
         json!({"oneOf":[v("Exact",Amount::schema()),v("KnownSubtotal",json!({"type":"object","additionalProperties":false,"required":["known","omitted","obstructions"],"properties":{"known":Amount::schema(),"omitted":Vec::<AggregateOmissionV1>::schema(),"obstructions":Vec::<String>::schema()}})),v("Range",json!({"type":"object","additionalProperties":false,"required":["low","high"],"properties":{"low":Amount::schema(),"high":Amount::schema()}})),v("Indeterminate",json!({"type":"object","additionalProperties":false,"required":["components","obstructions"],"properties":{"components":Vec::<AggregateComponentV1>::schema(),"obstructions":Vec::<String>::schema()}}))]})
     }
 }
-dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, movements:Vec<AccountMovementV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<String>, aggregate:AggregateV1 });
+// One component amount in another currency that the household aggregate
+// converts, or would convert, to the reporting currency with a dated rate
+// (C09): the amount in its own unit, the rate's observation version, rate
+// and observed day, the rate's freshness status and threshold, and the
+// exact product before the ownership share. `converted` is absent when the
+// rate is stale or unknown or the product is inexact.
+dto!(ConversionV1 { component:RecordId, amount:Amount, observation:RecordId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds:CommitSeq, converted:Option<Amount> });
+// A transfer between two counted components held at different shares, with
+// what it moved into or out of the household: the receiving share times the
+// amount less the sending share times the amount (C09, ruling G5 on #33).
+dto!(OwnershipEffectV1 { association:RecordId, sending:RecordId, receiving:RecordId, amount:Amount, sending_share:OwnershipShareV1, receiving_share:OwnershipShareV1, household_change:SourceValue<Amount> });
+dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<AccountMovementV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<String>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1> });
 dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<RecordId>, categories:Vec<RecordId>, tags:Vec<RecordId>, dates:DateScope, page_cursor:Option<String> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });
 dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<String> });

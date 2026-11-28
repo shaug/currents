@@ -14,3 +14,10 @@ uncosted-sale,-1,SCA,2026-06-15,synthetic sale of the 1 SECA bought with no cash
 thirds-buy,0.30,SCA,2026-07-01,synthetic buy of 0.30 SECA
 thirds-sale-1,-0.10,SCA,2026-07-02,synthetic sale of 0.10 SECA
 thirds-sale-2,-0.20,SCA,2026-07-03,synthetic sale of 0.20 SECA
+triples-buy,3,SCA,2026-08-03,synthetic buy of 3 SECA
+triples-sale-1,-1,SCA,2026-08-04,synthetic sale of 1 SECA
+triples-sale-2,-1,SCA,2026-08-05,synthetic sale of 1 SECA
+triples-sale-3,-1,SCA,2026-08-06,synthetic sale of 1 SECA
+late-buy,3,SCA,2026-04-15,synthetic buy of 3 SECA after the cohort sale
+cohort-sale-4,-4,SCA,2026-05-01,synthetic sale of 4 SECA
+other-buy,3,SCA,2026-03-02,synthetic buy of 3 SECA on another position

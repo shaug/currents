@@ -37,6 +37,7 @@
         "components": []
       },
       "assertions": [],
+      "manual_assertions": [],
       "movements": [],
       "anchored_balance": [],
       "selected_basis": [],
@@ -55,7 +56,9 @@
             "opening evidence"
           ]
         }
-      }
+      },
+      "conversions": [],
+      "ownership_effects": []
     }
   }
 }

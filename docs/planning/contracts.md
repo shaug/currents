@@ -103,6 +103,12 @@ prices, from that profile only, and `EvidenceEngine::publish` refuses a
 holdings batch; see [CUR-021 holdings snapshots](#cur-021-holdings-snapshots)
 and [CUR-021 prices and valuation](#cur-021-prices-and-valuation).
 
+CUR-023 adds the `SyntheticRates` profile,
+`FileParser::parse_rates(input,RatesProfileV1)`, and `CaptureBatchV1.rates`,
+set only by that profile. Evidence batch admission accepts `Valuation`
+observations from that profile, one per rate, and `EvidenceEngine::publish`
+refuses a rates batch; see [CUR-023 FX rates](#cur-023-fx-rates).
+
 `FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `IdentityEngine::associate(state:&DomainState,request:AssociationRequestV1)->Result<DecisionPlan,EngineError>`. `AssociationRequestV1` specifies relationship type, legs/facets, exact allocations, survivor/corrections and reasons. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:RecordId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
 ### CUR015 complete relationship route
@@ -142,7 +148,12 @@ A transfer revision's `allocations` may name the bank movement lines the owner
 matched to its legs. Each is `Corroborating`, names a movement facet whose
 amount equals its leg's movement, appears once in the revision and is not
 allocated by another family's current revision. A payroll revision's
-`allocations` stay empty.
+`allocations` stay empty. A transfer family may move a security (see CUR-021
+security transfers in C11) when every leg, and so its clearing account, is in
+that one security's unit, each leg moves the quantity account of a position in
+that security, and the family delivers every share it sends. Admission refuses
+a family that mixes two security units or a security unit with a currency, and
+a payroll family in a security unit.
 Fresh finite `Recognitions` and `Corrections` batches retain original per-entry
 dates in one bounded C05 manifest/C04 closure; declared retired originals equal
 the native reversal set. No within-batch reversal chains, recursive scripts or
@@ -499,15 +510,17 @@ equity class) balances quantity movements and takes a security unit.
 Investment carrying amount (`InvestmentCarrying`, asset class) and disposal
 clearing (`DisposalClearing`, equity class) take a currency unit.
 `CatalogEngine::set_complete` refuses each in any other unit kind, and refuses
-every earlier role (unresolved equity, opening equity, income flow, expense
-flow, clearing and tax prepayment) in a security unit. An external account may
-be in a security unit.
+every earlier role except clearing (unresolved equity, opening equity, income
+flow, expense flow and tax prepayment) in a security unit. A clearing account
+takes any unit, so shares in transit clear in their own unit. An external
+account may be in a security unit.
 
 Activity adoption refuses a leg or posting in a security unit, and a posting to
 any of the three new roles. The one exception is a quantity opening (see the
 CUR-021 quantity openings checkpoint in C11), which posts a quantity account
 against `QuantityControl` in the security's unit. Association admission refuses
-a leg or posting in a security unit. Apart from that opening, only the C11
+a leg or posting in a security unit, except in a transfer family that moves one
+security (C07). Apart from that opening and those transfers, only the C11
 investment engine moves quantities. Existing roles, records and command tags
 keep their bytes.
 
@@ -522,6 +535,25 @@ posts to an exchange-control account (see the CUR-023 currency exchange
 checkpoint in C11). The CUR-018 aggregate omits an exchange-control account
 as `unsupported_class`, like every equity-class account. Existing roles,
 records and command tags keep their bytes.
+
+### CUR-022 realized gain role
+
+`ControlRoleV1` adds `RealizedGain`, an internal income-class role that takes
+a currency unit only (ruling G2 on #31). `CatalogEngine::set_complete` refuses
+it in a security or analytical unit. Activity adoption refuses a posting to a
+realized-gain account. Association admission refuses one too, since it
+accepts only the roles named for each relationship kind, and a trade refuses
+one because it posts only to its position's slots. Only an adopted disposal
+basis posts to a realized-gain account (see the CUR-022 disposal basis
+checkpoint in C11). The CUR-018 aggregate omits it as `unsupported_class`, like
+every income-class account. Existing roles, records and command tags keep their
+bytes.
+
+For basis results, every correction path and segment replacement refuses a
+recognition that a `DisposalBasisV1` names, and the dependent check refuses a
+change that retires an identity a live `DisposalBasisV1` names. "Correct a
+trade's cost, quantity or date and reverse dependent allocations" (#219)
+defines the reversal.
 
 ### CUR-018 overlap declarations
 
@@ -555,7 +587,7 @@ lists no overlaps behaves like a version-1 request.
 
 Files: `crates/currents-domain/src/{reconciliation,position,aggregation,history,review}.rs`.
 
-`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:RecordId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:RecordId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
+`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:RecordId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:RecordId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
 
 `ReconciliationClaimV1 { id, kind:ReconciliationKindV1, comparison_version, basis:ReadBasis, scope, unit, cutoffs, evidence_dependencies, decision_dependencies, accounting_dependencies, dependency_digest, matched_allocations, differences, exclusions, status, reasons:Vec<ClaimReasonV1>, reason }`.
 `status` is `Proposed`, `PartiallySupported`, `ConfirmedForScope`, `Disputed`
@@ -878,9 +910,12 @@ record. The plan holds the one revision, no invalidations and
 - a known ownership perimeter that names an account no component declares,
   names one account twice, or holds a zero denominator or a numerator above
   its denominator;
-- a known source priority or freshness threshold list that names a connection
-  no import receipt or account alias uses, or names one connection twice, or
-  a threshold of zero seconds; and
+- a known source priority that names a connection no import receipt or
+  account alias uses, or names one connection twice;
+- a known freshness threshold list that names one source twice, holds a
+  threshold of zero seconds, or names a source that is neither such a
+  connection nor a declared external asset or liability component (ruling G3
+  on #33); and
 - a known reporting currency that is not a declared `Currency` unit.
 
 `governing` gives, for each field, the value of the highest-version revision
@@ -921,6 +956,7 @@ production planner.
 ```text
 PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>
 PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source, coverage }
+ManualAssertionV1 { id, component, amount:Amount, as_of:TemporalValue, method, ownership_share:SourceValue<OwnershipShareV1> }
 ```
 
 The query reports, for each component in scope, the source balances that
@@ -960,8 +996,25 @@ highest-ranked connection among them. A priority that is `NotSet`, `Unknown`
 or names none of them decides nothing. Overlapping boundaries that are not
 identical ignore priority. The remaining candidates are all selected when
 their normalized amounts are equal; otherwise they are a conflict and none is
-selected. Receipt and commit order never decide. `selected_basis` lists the
-selected observation version IDs in ID order.
+selected. Receipt and commit order never decide.
+
+An owner's manual observation (C11) is the next tier (technical design
+section 6). `manual_assertions` lists each current observation of a
+component in scope, one that no later observation names as its prior,
+whose as-of date is on or before the requested date. Each entry holds the
+observation's ID, component, amount, as-of date, method and stated share, in
+component order and then ID order. A revised observation is not listed; its
+revision is, when its own date qualifies. A component with at least one
+source candidate keeps its source selection or conflict, and its
+observations are only listed. Otherwise the listed observations with the
+latest as-of date are all selected when their normalized amounts are equal.
+When they differ, none is selected and `missing_inputs` lists
+`manual_conflict`. The anchored balance decides only a component with no
+candidate and no listed observation. A manual observation is never rolled
+forward and never refreshes itself.
+
+`selected_basis` lists the selected observation version IDs and manual
+observation IDs in ID order.
 
 When the component's account has an active anchor (C08) whose cutoff is on or
 before the requested date, `anchored_balance` reports, in journal sign, the
@@ -987,13 +1040,16 @@ forward by later movements.
 - `unknown_amount`: a balance's amount is not known. It is not listed in
   `assertions`.
 - `conflict`: the remaining candidates' amounts differ.
+- `manual_conflict`: a component has no candidate, and its latest listed
+  manual observations' amounts differ.
 - `unknown_opening`: the component has no anchor at or before the requested
   date.
 - `missing_date_mapping`: a live leg on the component's account has no civil
   effective date. It leaves the movements and makes the anchored amount
   `Unknown`.
 
-`aggregate` follows the household aggregate checkpoint below. `freshness`,
+`aggregate` and `conversions` follow the household aggregate checkpoint
+below. `freshness`,
 `pending`, `coverage` and `discrepancies` follow the position labels
 checkpoint below. Each assertion's `coverage` is an unbounded `Unknown`
 entry. There is no route or query dispatch.
@@ -1024,6 +1080,14 @@ requested date (`PolicyEngine::governing`) decide the status:
   status is `Unknown`. An instant as-of has one meaning; a date-only as-of
   spans from its start at UTC+14 to its end at UTC−12 (ruling G3 on #27).
 
+A selected manual observation has one entry too, after its component's
+place in component order. `source` is the observation's ID and `as_of` is
+its as-of date. Its threshold is the governing entry whose `source` is the
+component's ID (ruling G3 on #33), and the rules above decide its status.
+The status depends only on the as-of date and `basis.evaluation_instant`,
+so reading the position again never refreshes it. A manual observation adds
+no `coverage` entry and no discrepancy.
+
 `pending` lists each leg on a component's account of every `Pending`
 activity adoption that no expiry and no posted adoption has consumed
 (`RecognitionEngine::pending`), when the leg's civil effective date is on or
@@ -1053,6 +1117,7 @@ AggregateV1 = Exact(Amount)
   | Indeterminate { components:Vec<AggregateComponentV1>, obstructions:Vec<String> }
 AggregateComponentV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId> }
 AggregateOmissionV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String }
+ConversionV1 { component, amount:Amount, observation:RecordId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds, converted:Option<Amount> }
 ```
 
 The aggregate counts each in-perimeter component in scope once, at its exact
@@ -1060,11 +1125,12 @@ governing ownership share, in the reporting currency. A missing opening,
 rate, ownership or value never counts as zero.
 
 A component's amount is its selected assertion's amount, with the selected
-observation version IDs as evidence. Without a selection it is the anchored
-balance, with the segment and legs as evidence. Without either it is
-`Unknown`. Every amount is in the source's convention, so a liability's
+observation version IDs as evidence. Without a source selection it is its
+selected manual observation's amount, with the selected observation IDs as
+evidence. Without either it is the anchored balance, with the segment and
+legs as evidence. Without any of them it is `Unknown`. Every amount is in the source's convention, so a liability's
 amount is the positive amount owed (ruling G5 on #27). A selected source
-balance already reports it that way. The anchored balance is in journal sign
+balance and a manual observation already report it that way. The anchored balance is in journal sign
 and is converted by the account's normal sign, the same conversion C08
 openings and CUR-017 balance agreement use, so a credit-normal liability's
 anchored balance is negated.
@@ -1083,17 +1149,27 @@ with `unknown_reporting_currency`.
 
 Each in-perimeter component is omitted with the first reason that applies:
 
-- `unknown_ownership`: the governing perimeter is `Unknown`.
+- `unknown_ownership`: the governing perimeter is `Unknown`, or the
+  component's amount is its selected manual observations' and one of them
+  states a share that is not `Known` (ruling G4 on #33). The owner's unknown
+  share wins over a known perimeter entry or catalog share.
 - `unknown_reporting_currency`: the governing reporting currency is
   `Unknown`.
 - `unsupported_class`: the component is not an asset or a liability.
 - `conflict`: its candidates conflict, even when it has an anchored balance.
+- `manual_conflict`: it has no candidate and its latest manual observations
+  conflict, even when it has an anchored balance.
 - `unknown_opening`: it has no selection and no anchor at or before the
   requested date.
 - `missing_date_mapping`: it has no selection, and its anchored amount is
   `Unknown`.
 - `missing_rate`: its amount is in a currency other than the reporting
-  currency. There is no FX conversion.
+  currency, and no rate converts that currency to the reporting currency on
+  the requested date.
+- `stale_rate`: its amount is in another currency, and the rate's freshness
+  is `Stale` or `Unknown`.
+- `inexact_conversion`: its amount times a fresh or unassessed rate has no
+  exact decimal at a scale of 18 or less.
 - `missing_value`: its amount is in a security or analytical unit. There is
   no valuation.
 - `inexact_share`: its amount times its share has no exact decimal at a scale
@@ -1101,6 +1177,29 @@ Each in-perimeter component is omitted with the first reason that applies:
 
 Every other component adds its amount times its share, and a liability
 subtracts it. The total is normalized and in the reporting currency.
+
+A component whose amount is in another currency is converted with a dated
+rate (ruling G3 on #32). The aggregate takes
+`FxEngine::rate(state, amount's currency, reporting currency, requested date)`
+from the CUR-023 FX rates checkpoint, so a rate observed after the requested
+date, a rate for the reverse pair and an exchange's quote never convert. The
+rate's freshness follows the position labels checkpoint: its as-of is its
+observed day, and its threshold is the governing entry for the connection of
+the rate's observation version, measured to `basis.evaluation_instant`. A
+`Fresh` or `NotAssessed` rate converts: the amount times the rate is exact,
+at the smallest scale no less than the amount's, and that product then takes
+the component's share. A `Stale` or `Unknown` rate converts nothing. An
+omitted component keeps its amount in its own unit. Overlap rules apply to a
+converted amount as to any amount, so a converted part counts and a total
+over it can be represented.
+
+`conversions` lists, in component order, each in-perimeter component whose
+amount in another currency has a rate, as the reasons above reach it:
+the component, its amount in its own unit, the rate's observation version
+and rate, the day observed, the rate's freshness status and threshold in
+seconds, and `converted`, the product before the share. `converted` is
+absent when the rate is stale or unknown or the product is inexact. A
+component with no rate is not listed.
 
 A total component that lists overlapping parts (the CUR-018 overlap
 declarations checkpoint in C08), such as a brokerage total over its cash and
@@ -1161,6 +1260,8 @@ A leg's membership in a counted amount is included, excluded or unknown:
   source of the opening's balance evidence reports `Complete` coverage by
   posting date from the leg's posting date through the cutoff, and that
   coverage counts for the leg by the rule above. Otherwise it is unknown.
+- A selected manual observation never decides a leg, so its membership is
+  unknown.
 - A leg on a component that its total or parts represent is unknown,
   because no counted balance of that component decides it.
 - Everything else is unknown. An as-of time alone never proves inclusion,
@@ -1191,8 +1292,9 @@ partial receipts each count once. Neither assertion nor any anchored
 balance is rewritten. When either side is unknown, the aggregate takes the
 least and the most total over the memberships the known sides allow. An
 amount that matters is not known when the receiving leg has an unresolved
-residual or is in a unit other than the reporting currency, or when its
-movement times the share has no exact decimal.
+residual, when the receiving leg or a sending leg is in a unit other than the
+reporting currency, even when that component's balance converts (ruling G8
+on #32), or when its movement times the share has no exact decimal.
 
 - `Exact(total)`: no in-perimeter component is omitted, and every transfer
   adjustment is known. A scope the known perimeter leaves wholly outside the
@@ -1213,6 +1315,41 @@ movement times the share has no exact decimal.
 `obstructions` lists each omission reason once, sorted, with
 `transfer_membership` when a transfer leaves the total without one amount
 or range.
+
+```text
+OwnershipEffectV1 { association, sending, receiving, amount:Amount, sending_share:OwnershipShareV1, receiving_share:OwnershipShareV1, household_change:SourceValue<Amount> }
+```
+
+`PositionResponseV1` ends with `ownership_effects:Vec<OwnershipEffectV1>`,
+which names each transfer that moves funds across the household boundary
+(ruling G5 on #33). The entries describe the total and never change it, and
+association records stay unchanged.
+
+The query reads the current revision of each `Transfer` association family,
+in revision ID order. It pairs each sending leg with each receiving leg, as
+the transfer rules above define them, when both legs are on components that
+count or that their total represents, those components hold the funds in
+different counted amounts, and their governing shares differ. A pair adds
+one entry unless both legs' memberships are excluded, because then no
+counted amount holds the transfer yet. An entry holds:
+
+- `association`: the current revision's ID;
+- `sending` and `receiving`: the two legs' components;
+- `amount`: the receiving leg's movement when the transfer has one sending
+  leg, otherwise the sending leg's outflow when it has one receiving leg,
+  normalized. Fee legs never count. A transfer with several sending and
+  several receiving legs lists no entry, because pairing its legs would
+  need owned-share allocations;
+- `sending_share` and `receiving_share`: the governing shares; and
+- `household_change`: the receiving share times the amount less the sending
+  share times the amount, normalized. It is `Unknown` when the amount or
+  either leg is not in the reporting currency, even when a converted
+  component holds the leg (ruling G8 on #32), or either product has no exact
+  decimal at a scale of 18 or less.
+
+A transfer between components at equal shares adds no entry, and without a
+reporting currency or a known perimeter nothing counts, so the list is
+empty.
 
 ### CUR-018 position explanation checkpoint
 
@@ -1238,18 +1375,22 @@ position cursor.
 in ID order:
 
 - `Evidence`: each observation version with a candidate balance for the
-  component (the position selection checkpoint).
+  component (the position selection checkpoint), and each selected manual
+  observation.
 - `Decision`: the anchor's segment and opening recognition, when the
   component's account has an active anchor whose cutoff is on or before the
   requested date.
+- `Evidence`: the observation version of each rate the position query's
+  `conversions` lists for the component.
 - `Policy`: the governing dataset policy revision that sets the source
   priority, ownership perimeter or reporting currency for the requested
-  date, and the one that sets the freshness thresholds when a balance is
-  selected.
+  date, and the one that sets the freshness thresholds when a balance or a
+  manual observation is selected.
 
 `edges` lists, in (from, to, relationship) order:
 
-- `selected`: the component to each selected observation version.
+- `selected`: the component to each selected observation version or manual
+  observation.
 - `conflicts_with`: between two candidates that conflict with different
   amounts, from the lower observation version ID to the higher.
 - `anchors`: the segment to the component, and the opening recognition to
@@ -1257,12 +1398,15 @@ in ID order:
 - `governs`: a source priority, ownership perimeter or reporting currency
   revision to the component.
 - `labels`: the freshness thresholds revision to each selected observation
-  version.
+  version or manual observation.
+- `converts`: a rate's observation version to the component, when the rate
+  converts its amount.
 
 A node summary names the node's role and a date: a balance's as-of date (an
-instant's UTC date), the anchor's cutoff, or a revision's first effective
-date. It never repeats an observation's sanitized representation or a
-source's original text.
+instant's UTC date), the anchor's cutoff, a rate's observed day, or a
+revision's first effective date. A manual observation's summary names its as-of date. It never repeats
+an observation's sanitized representation, a source's original text or a
+manual observation's method.
 
 The service's synthetic test planner
 (`crates/currents-service/tests/support/financial_service.rs`) answers
@@ -1638,7 +1782,8 @@ account in the security's unit. Each observation keeps C07's one facet, so the
 two sides bind separate rows. `terms` holds the recognition's identities,
 postings and dates, with no unresolved account or opening. The planner refuses
 a request with neither side known, a fact another adoption or recognition
-already binds, and a movement at or before a supported opening's cutoff.
+already binds or the current revision of an association family allocates, and
+a movement at or before a supported opening's cutoff.
 
 The known sides post in one recognition, so they freeze as one C05 entry and
 commit together. Each unit balances on its own. A known buy posts the cash
@@ -1871,23 +2016,62 @@ acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
 the opening again from the prior prefix as it does any adoption, and C05 checks
 the frozen entry against the recognition.
 
+### CUR-021 security transfers
+
+```text
+PositionTransferV1 { family:RecordId, recognition, effective:Date, quantity:Amount, cost:SourceValue<Amount> }
+```
+
+Shares that move between two of the household's accounts keep their security
+identity. The owner records the move as a C07 transfer family, through
+`IdentityEngine::associate`, whose every leg is in one security's unit. Each
+leg posts the quantity account of a position in that security against a
+`Clearing` account in that unit on the leg's own date, so the clearing account
+holds the shares in transit and holds the remainder between partial arrivals.
+The family must deliver every share it sends: its legs sum to zero. The last
+arrival therefore posts a position's quantity account, and a split dated
+inside the transit window has no plan, because a quantity posting falls on or
+after its date. The family posts no cash, no purchase and no sale, records no
+trade and leaves quantity control alone. Admission refuses a family that mixes
+two security units or a security unit with a currency, a leg on an account
+that is no such position's quantity account, a family whose legs do not sum to
+zero, and a leg dated before the security's latest split, as it refuses a
+trade's quantity. A row that the family's current revision allocates
+to a leg (C07 bank movement lines) is the family's; a trade that binds it is
+refused. Admission likewise refuses a row that a trade, adoption or opening
+already binds, so the same shares never post twice.
+
+The carrying amount stays at the source position until CUR-022 (#31) moves
+carrying amounts with their lineage. `InvestmentEngine::holdings` adds
+`transfers`, in date order: each recognition of a current transfer family that
+posts the position's quantity account on or before the read's day, with the
+family's root, the leg's date, the signed quantity (positive in, negative out)
+and an `Unknown` cost. Transfers across the household perimeter, changes in
+beneficial ownership and a command route are out of scope. Corrections and
+segment replacements keep refusing a recognition that posts a security
+quantity, and admission refuses a revision of a family whose retired
+recognitions post one: a later split may already have restated it.
+
 ### CUR-022 lots and FIFO basis
 
 ```text
-LotSelectionV1 = Fifo
+SelectedLotV1 { lot:RecognitionId, quantity:Amount }
+LotSelectionV1 = Fifo | Explicit { acquisitions:Vec<SelectedLotV1>, attributed_choice:InterpretationV1 }
 LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
-RemainderV1 { numerator:i128, denominator:i128 }
+RemainderV1 { numerator:i64, denominator:i64 }
 KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
-UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | Transfer
+UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | UnresolvedAction(RecordId) | Transfer
 BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:RemainderV1 } | Partial { known:KnownPartV1, unknown_quantity:Amount } | Unknown { reason:UnknownBasisV1 }
 UnrealizedGapV1 = NoValue(UnknownValueV1) | UntracedQuantity | UnknownCost
 UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reason:UnrealizedGapV1 }
 ```
 
-`BasisEngine` in `investments/basis.rs` reads; it writes no record,
-recognition or posting. These types are domain read results, not records, so
-`schemas/v1/contracts.json` does not list them. `Explicit` selection is a later
-CUR-022 leaf.
+`BasisEngine::lots`, `allocate` and `unrealized` in `investments/basis.rs`
+read; they write no record, recognition or posting. `LotSelectionV1`,
+`SelectedLotV1` and `RemainderV1` are C02 types, since the disposal basis
+record holds them; the other types are domain read results, not records, so
+`schemas/v1/contracts.json` does not list them. `LotSelectionV1` encodes as
+`{"kind":"Fifo"}` or `{"kind":"Explicit","value":{...}}`.
 
 `BasisEngine::lots(state,position,on)->Result<Vec<LotV1>,EngineError>` lists
 the lots a position holds on `on`. A live buy whose quantity side is known and
@@ -1898,26 +2082,46 @@ gives a lot with an `Unknown` date and cost. A buy whose quantity side is
 missing gives no lot. Each live sale dated by `on` then consumes lots FIFO, in
 sale-date and then trade-ID order, taking only lots available by its own date.
 FIFO takes the opening cohort first, since it precedes every trade, and then
-buys by date and then recognition ID. A lot a sale empties stays listed with
-nothing remaining.
+buys by date and then recognition ID. A sale with a live adopted basis takes
+exactly the lot shares its `DisposalBasisV1` records, FIFO or explicit, before
+any other sale consumes lots, so a lot's remaining cost is what the carrying
+amount still holds for it and later FIFO sales take what remains. A lot a sale
+empties stays listed with nothing remaining.
 
 `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`
 previews the live sale whose quantity leg is `disposal`; any other leg is
-refused. Earlier sales consume their lots first. Cost is in the carrying
-currency's minor unit. A lot the sale empties gives its exact remaining cost. A
-lot it partly consumes gives remaining cost × sold ÷ remaining quantity,
-rounded half to even to the currency exponent, and `remainder` holds the exact
-difference as a fraction of the minor unit, so a lot's costs always sum to its
-original cost. The result is `Known` when every lot taken has a known cost:
-`gross_gain` is gross proceeds (cash received plus fee) minus cost, `fees` is
+refused. Earlier sales consume their lots first. Under `Fifo` the sale then
+takes lots FIFO. Under `Explicit` it takes each `SelectedLotV1` quantity from
+the lot it names, in the order named (technical design section 16): the choice
+is analytical cost attribution, not a tax-lot election. `attributed_choice` is
+an owner `Interpretation` with a non-empty reason, whose evidence is retained
+source evidence. The engine refuses an explicit selection that names a lot
+other than a lot of the sale's position available by the sale's date, a lot of
+unknown acquisition date such as the opening cohort, a lot twice, a quantity
+that is not positive or exceeds what the lot has left after earlier sales, or
+quantities that do not sum to the sale's. An explicit selection may name
+unknown-cost lots, and the result is then `Partial` or `Unknown` as under
+FIFO. A sale with a missing cash side, a split, an unresolved corporate action,
+a missing quantity side or a transfer by its date previews `Unknown` under any
+attributed selection, and the engine does not check that selection's lots.
+Cost is in the carrying currency's minor unit. A lot the sale empties gives
+its exact remaining cost. A lot it partly consumes gives remaining cost × sold
+÷ remaining quantity, rounded half to even to the currency exponent, and
+`remainder` holds the exact difference as a fraction of the minor unit, so a
+lot's costs always sum to its original cost; a sale that partly consumes
+several lots sums their remainders. The result is `Known` when every lot taken
+has a known cost: `gross_gain` is gross proceeds (cash received plus fee) minus cost, `fees` is
 the trade's fee and `net_result` is gross gain minus fees. It is `Partial`, with
 no gain, when the sale takes lots of both kinds, and `Unknown` when it takes
 only unknown-cost lots (`UnknownCost`), the lots by its date do not cover it
 or an earlier sale (`NoLot`), its cash side is missing (`MissingCash`), a trade
 of the position by its date has a missing quantity side (`MissingQuantity`),
-the security splits on or before it (`Split`), or a recognition other than the
-position's trades and opening posts to the quantity account by its date
-(`Transfer`). Later CUR-022 leaves lift `Split` and `Transfer`.
+the security splits on or before it (`Split`), an unsupported corporate action
+on the security is effective on or before it (`UnresolvedAction`, naming the
+first such action by record ID), or a recognition other than the position's
+trades and opening posts to the quantity account by its date (`Transfer`). A
+sale with a live adopted basis previews the result its record holds. Later
+CUR-022 leaves lift `Split` and `Transfer`.
 
 `BasisEngine::unrealized(state,position,currency:UnitId,on)->Result<UnrealizedV1,EngineError>`
 subtracts the remaining known cost of the lots on `on` from the position's
@@ -1928,14 +2132,71 @@ the quantity held or a trade has a missing quantity side (`UntracedQuantity`),
 or when a remaining lot has an unknown cost (`UnknownCost`). The difference is
 analytical; it is not a realized gain, tax figure or investment return.
 
-`LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
+### CUR-022 disposal basis
+
+```text
+LotShareV1 { lot:RecognitionId, quantity:Amount, cost:SourceValue<Amount>, remainder:RemainderV1 }
+KnownDisposalV1 { carrying_cost:Amount, gross_gain:Amount, fees:Amount, net_result:Amount }
+PartialDisposalV1 { quantity:Amount, carrying_cost:Amount, unknown_quantity:Amount }
+DisposalResultV1 = Known(KnownDisposalV1) | Partial(PartialDisposalV1)
+DisposalBasisRequestV1 { schema_version, id, disposal:LegId, selection:LotSelectionV1, gain_account:AccountId, terms:RecognitionTermsV1 }
+DisposalBasisV1 { id, schema_version, trade:RecordId, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId }
+```
+
+Basis is a separate decision after the sale (ruling G1 on #31).
+`BasisEngine::adopt(state,&DisposalBasisRequestV1)->Result<DecisionPlan,EngineError>`
+adopts the `allocate` preview of the live sale whose quantity leg is
+`disposal`. `gain_account` is a C08 `RealizedGain` account in the carrying
+currency. `terms` holds the recognition's identities, postings and dates, with
+no unresolved account or opening. Every posting is on the sale's cash leg
+dates:
+
+- A `Known` result debits the disposal-clearing account the sale credited with
+  its gross proceeds, credits the carrying account with the cost, and credits
+  the gain account with the gross gain, or debits it with a loss. A zero gain
+  or cost posts nothing to its account.
+- A `Partial` result debits disposal clearing and credits the carrying account
+  with the known cost only, and posts no gain (ruling G3 on #31).
+
+The sale's own postings stay as they are, so its fee stays the one expense the
+trade posted. The planner refuses an `Unknown` result, a sale with a live
+adopted basis, a sale while a later sale of the same position (by sale date and
+then trade ID) has a live adopted basis (ruling G8 on #31), a gain account with
+another role or currency, and a posting to any other account. A sale whose cash
+side is missing previews `Unknown`, so it is refused too. The plan holds a
+version 1 `DisposalBasisV1` and the recognition. The record keeps the sale's
+trade, the selection (an explicit one with its attributed choice), the result,
+each lot share in the order the sale takes them (the lot's recognition, the
+quantity taken, the cost taken or `Unknown`, and the rounding remainder of a
+partly consumed lot) and the recognition. A lot's shares and
+its remaining cost always sum to its original cost. `AuthoritativeRecordV1`
+adds `DisposalBasis(DisposalBasisV1)`, and C04 checks its trade, recognition,
+gain account and lot references, and an explicit selection's lot and evidence
+references.
+
+Replay restores each disposal basis's request from its records and derives the
+plan again from the prior prefix; C05 then checks the frozen entry against the
+recognition. A recognition that posts to a carrying, disposal-clearing or
+realized-gain account needs a plan that emits it. Every correction path and
+segment replacement refuses a recognition a `DisposalBasisV1` names (see the
+CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
+splits, cash in lieu, transfers, corrections, automatic allocation at sale
+time, gains in a reporting currency, tax-lot elections, and a command route
+belong to later CUR-022 leaves or other tickets.
+
+Manual observations and loan payments follow below. These create no institution operations.
 
 ### CUR-023 currency exchange
 
 ```text
 FxQuoteV1 { price:Amount, per:UnitId, quoted_at:TemporalValue, source }
-FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, quote:FxQuoteV1, increment:Amount, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
-FxExchangeV1 { id, schema_version, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, quote:FxQuoteV1, increment, exact, posted, remainder, recognition, interpretation, governing_policy }
+FxFeeV1 { side:FxSideV1, amount:Amount, account:AccountId }
+FxSideV1 = Source | Destination
+FxBasisV1 = Validated(FxRateTermsV1 { quote:FxQuoteV1, increment:Amount }) | Unresolved(FxUnresolvedTermsV1 { quote:Option<FxQuoteV1>, explanation })
+FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, fees:Vec<FxFeeV1>, basis:FxBasisV1, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
+FxExchangeV1 v1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, quote:FxQuoteV1, increment, exact, posted, remainder, recognition, interpretation, governing_policy }
+FxExchangeV1 v2 { id, schema_version:2, event_id, source, destination, fees:Vec<FxFeeV1>, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
+FxStatusV1 = Validated(FxValidatedV1 { quote, increment, exact, remainder }) | Unresolved(FxUnresolvedV1 { stated:Option<FxStatedQuoteV1 { quote, implied, difference }>, explanation })
 ```
 
 `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`
@@ -1950,28 +2211,82 @@ exchange-control account (C08) is in its side's currency. `increment` is the
 destination's declared cash increment: a positive multiple of the
 destination unit's smallest step (ruling G6 on #32).
 
-The planner computes `exact`, the source amount times the quote, and accepts
-the request only when the destination amount equals `exact` rounded half to
-even to a multiple of `increment`. It never adds a rounding posting. A ready
-plan posts one recognition: the source account credited against the source
-exchange-control account, and the destination account debited against the
-destination exchange-control account. Each unit sums to zero, so C05 freezes
-one entry, and the two amounts never offset each other. The planner refuses
-a posting to any other account or in another unit than its account's, and a
-leg at or before a supported opening's cutoff. The plan holds the event, both
-legs, a version 1 `FxExchangeV1` and the recognition. The record keeps
-`exact`, the posted destination amount and `remainder` (`exact` minus the
-posted amount). `AuthoritativeRecordV1` adds `FxExchange(FxExchangeV1)`, and
-C04 checks its event, legs, sources, recognition, quote unit and policy
-references.
+`fees` holds at most one fee per side, the source fee first. Each fee is a
+positive amount in its side's currency, smaller than its leg's movement, and
+names an open `ExpenseFlow` account in that currency. A source fee is part of
+the source movement, so the converted source amount is the movement less the
+fee. A destination fee is withheld from the destination movement, so the
+converted destination amount is the movement plus the fee. A fee in a third
+currency or bound to its own movement fact is out of scope.
 
-Replay restores each exchange's request from its records and derives the plan
-again from the prior prefix; C05 then checks the frozen entry against the
-recognition. Every correction path and segment replacement refuses an
+`basis` states how the owner asks for the exchange. For a `Validated` basis
+the planner computes `exact`, the converted source amount times the quote,
+and accepts the request only when the converted destination amount equals
+`exact` rounded half to even to a multiple of `increment`. It never adds a
+rounding posting. An `Unresolved` basis (ruling G7 on #32) is the owner's
+explicit choice for amounts that do not match a quote; the planner never
+picks it on its own. Its explanation is not blank and at most 256 bytes. Its
+quote, when stated, passes the same quote checks and is kept as a source
+assertion: the record keeps the destination amount it implies (the converted
+source amount times the quote) and the difference (the converted destination
+amount minus the implied amount). Without a quote the difference is unknown.
+An unresolved exchange states no validated or implied rate.
+
+A ready plan posts one recognition: the source account credited against the
+source exchange-control account, the destination account debited against the
+destination exchange-control account, and each fee once to its expense
+account. Each control posting takes its side's converted amount. Each unit
+sums to zero, so C05 freezes one entry, and the two amounts never offset each
+other. The planner refuses a posting to any other account or in another unit
+than its account's, and a leg at or before a supported opening's cutoff. The
+plan holds the event, both legs, an `FxExchangeV1` and the recognition. A
+validated exchange without fees produces a version-1 record, whose bytes are
+unchanged; it keeps `exact`, `posted` (the converted destination amount) and
+`remainder` (`exact` minus `posted`). Every other exchange produces a
+version-2 record with its fees and status. `AuthoritativeRecordV1` adds
+`FxExchange(FxExchangeV1)`, and C04 checks its event, legs, sources,
+recognition, quote units, fee accounts and policy references.
+
+Replay restores each exchange's request, fees and basis from its records and
+derives the plan again from the prior prefix, so it refuses a record whose
+version, fees, status or derived amounts differ; C05 then checks the frozen
+entry against the recognition. Every correction path and segment replacement refuses an
 exchange recognition, or a closure that includes one. An exchange's quote
-never converts a balance. Fees, unresolved exchanges and reporting conversion
-belong to later CUR-023 leaves, and FX gain or loss to none. There is no
-command route.
+never converts a balance; reporting conversion reads only dated rates (the
+CUR-018 household aggregate checkpoint in C09), and FX gain or loss belongs
+to no leaf. There is no command route.
+
+### CUR-023 FX rates
+
+```text
+FxRateV1 { observation, base:UnitId, rate:Amount, observed:TemporalValue, venue, precision:u8 }
+FxRatesV1 { id, schema_version, receipt, rates:Vec<FxRateV1> }
+```
+
+A dated FX rate is evidence, apart from any exchange (ruling G2 on #32). The
+C07 `SyntheticRates` profile parses one rates file into a receipt and one
+`Valuation` observation and product per row.
+`EvidenceEngine::publish_rates(state,ValidatedEvidenceBatchV1)` publishes
+them with a version 1 `FxRatesV1` and `NoEffect` accounting.
+`AuthoritativeRecordV1` adds `FxRates(FxRatesV1)`, and C04 checks its
+receipt, observation and unit references.
+
+Each rate prices one unit of `base` as an amount in the quote currency, which
+is the rate's unit, and keeps the day observed, the venue and the decimal
+places the venue quotes. The planner refuses a base equal to its quote, a unit
+that is not a declared currency with the row's code, a rate that is not
+positive, a rate with more places than its precision, a precision beyond 18,
+and one pair observed twice on one day in one file. Replay derives the record
+again from the prior prefix and the commit's own observations, so a forged
+rate, day or venue is refused.
+
+`FxEngine::rate(state,base,quote,on:Date)->Result<Option<FxRateV1>,EngineError>`
+returns the latest rate for exactly that pair observed on or before `on`,
+ordered by observed day, then by the commit of its receipt. It never inverts a
+rate for the reverse pair and never reads an exchange's quote. The household
+aggregate converts another currency's amount with it (the CUR-018 household
+aggregate checkpoint in C09); a later CUR-023 leaf converts account
+valuations.
 
 ### CUR-024 manual observations
 
@@ -2012,9 +2327,82 @@ refuses:
 Replay admits an observation only when `observe` at the prior prefix derives
 the same record, and refuses a commit that holds two observations replacing
 one prior observation. Storage references the component, the evidence and the
-prior observation, and allows one successor per prior observation. Position
-selection, freshness, the aggregate and any command route belong to later
-CUR-024 leaves.
+prior observation, and allows one successor per prior observation.
+
+The position query (C09, the CUR-018 position selection, labels and
+aggregate checkpoints) lists each current observation on or before the
+requested date in `manual_assertions`. A component with no source candidate
+selects its latest observations when their amounts agree, before the
+anchored balance, and labels them with the governing freshness threshold
+that names the component. A liability's observation subtracts from the
+aggregate as an amount owed and moves no income or expense account. The
+aggregate counts a selected observation with a known share at the share that
+governs the requested date; admission checked that share only against the
+as-of date. A selected observation whose share is not `Known`
+leaves its component out of the aggregate with `unknown_ownership`, even
+under a known perimeter entry or catalog share (ruling G4 on #33). Any
+command route belongs to a later CUR-024 leaf.
+
+### CUR-024 known loan payments
+
+```text
+LoanPortionClassV1 = Principal | Interest | Fee
+LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceValue<Amount> }
+RecordLoanPaymentV1 { schema_version, id, loan, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation, governing_policy }
+LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> }
+LoanPaymentRecordV1 { id, schema_version, loan, event_id, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions, recognition:RecognitionId, interpretation, governing_policy }
+```
+
+`LoanEngine::recognize(state,&RecordLoanPaymentV1)->Result<DecisionPlan,EngineError>`
+plans a loan payment whose principal, interest and fees are known. `loan`
+names the loan's component. `portions` lists the principal, then the
+interest, then each fee. The principal's account is the loan's account, and
+interest and each fee post to an `ExpenseFlow` account. The plan holds the
+event, the cash leg, the principal leg when the principal is not zero, one
+version-1 `LoanPaymentRecordV1` and one `Activity` recognition, with no
+invalidations. `AuthoritativeRecordV1` adds `LoanPayment(LoanPaymentRecordV1)`.
+The legacy `LoanPaymentV1` and its `RecordLoanPayment` tag keep their bytes and
+stay unsupported, and this leaf adds no command route.
+
+The recognition credits the cash account by the payment, debits the loan by
+the principal and debits each interest or fee account by its amount. Two
+portions on one expense account post once, as their sum, on the cash leg's
+dates. The loan's posting takes the principal leg's dates. Each unit sums to
+zero. The cash leg binds exactly one movement row. The principal leg binds the
+lender's movement row when the request names one; otherwise it binds none, and
+the owner's adoption is its authority (ruling G6). The record keeps each
+portion's class, account and amount, so principal never reads as spending and
+interest never reads as debt reduction. Interest that the lender charges to the
+loan balance stays ordinary activity adoption against an expense account.
+
+The planner refuses:
+
+- a loan that is not an open external liability in a currency unit;
+- a cash leg on the loan, on an internal account, in another unit than the
+  loan's, or with a movement that is not negative;
+- a cash or lender row that an adoption, an opening's inclusion map or a
+  recognition already binds;
+- portions out of order, a principal on another account, known portions that
+  do not sum to the payment, or a negative portion;
+- a principal leg that is missing for a principal that is not zero, present for
+  a zero principal, or whose movement differs from the principal;
+- an interest or fee account that is not `ExpenseFlow`, and a posting to an
+  account the portions do not name;
+- a posting or leg on an account dated at or before the cutoff of that
+  account's opening (C08);
+- an amount beyond its unit's exponent; and
+- any `Unknown` portion, as `UnsupportedVersion`. A later CUR-024 leaf accepts
+  unknown portions.
+
+Replay admits a payment only as the plan `recognize` derives again from the
+prior prefix, from the request its record, event, legs and recognition
+restore. C05 checks the frozen entry against the recognition. Storage
+references the loan's component, the event, both legs, their rows, each
+portion's account and the recognition, and lets each leg be adopted once.
+Until a later ticket defines loan payment corrections (ruling G8), every
+correction route refuses a payment's recognition, as it refuses a trade's
+quantity. A segment replacement issues each closure recognition again through
+that same correction check, so it refuses one that includes a payment.
 
 <a id="c12"></a>
 

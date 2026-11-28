@@ -21,5 +21,62 @@
       "method": "synthetic owner statement",
       "share": "Unknown"
     }
-  ]
+  ],
+  "selection": {
+    "share": [1, 1],
+    "checking": {"name": "C", "anchor": "10000.00", "cutoff": "2026-10-31"},
+    "house_threshold_seconds": 15552000,
+    "observations": [
+      {
+        "name": "house_appraisal",
+        "component": "H",
+        "amount": "400000.00",
+        "as_of": "2026-06-30",
+        "method": "synthetic appraisal",
+        "share": [1, 1]
+      },
+      {
+        "name": "loan_owed_october",
+        "component": "L",
+        "amount": "4000.00",
+        "as_of": "2026-10-01",
+        "method": "synthetic owner statement",
+        "share": [1, 1]
+      },
+      {
+        "name": "loan_owed_november",
+        "component": "L",
+        "amount": "3000.00",
+        "as_of": "2026-11-01",
+        "method": "synthetic owner statement",
+        "share": [1, 1]
+      },
+      {
+        "name": "checking_estimate",
+        "component": "C",
+        "amount": "9800.00",
+        "as_of": "2026-11-20",
+        "method": "synthetic owner estimate",
+        "share": [1, 1]
+      }
+    ]
+  },
+  "ownership": {
+    "cutoff": "2026-10-31",
+    "savings": [
+      {"name": "J", "class": "Asset", "display_name": "Synthetic joint savings", "share": [1, 2], "opening": "4000.00", "opened": "2026-10-31", "anchor": "4000.00"},
+      {"name": "B", "class": "Asset", "display_name": "Synthetic savings", "share": [1, 1], "opening": "100.00", "opened": "2026-10-30", "anchor": "0.00"}
+    ],
+    "observations": [
+      {
+        "name": "house_share_unknown",
+        "component": "H",
+        "amount": "400000.00",
+        "as_of": "2026-06-30",
+        "method": "synthetic appraisal",
+        "share": "Unknown"
+      }
+    ],
+    "transfer": {"amount": "1000.00", "on": "2026-11-10", "before": "2026-11-09", "after": "2026-11-12"}
+  }
 }

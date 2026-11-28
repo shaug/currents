@@ -1,13 +1,18 @@
 # Synthetic currency exchange inputs
 
 The CUR-023 tests in `crates/currents-domain/tests/cur_023.rs` import
-`exchange-usd-eur.csv`. Every account, quote and amount in it is invented.
+`exchange-usd-eur.csv`, `exchange-fees.csv` and `rates-2026-11.json`, and
+`crates/currents-acquisition/tests/cur_023_source.rs` parses the rates file.
+Every account, quote, rate and amount in them is invented.
 
-The file uses the `SyntheticCsv` import profile, which takes one unit per
-file, so the tests import its USD rows and its EUR rows separately. USD and
-EUR both have exponent 2. USD rows are on cash account A and EUR rows are on
-cash account E, both external assets. The exchange-control accounts XU (USD)
-and XE (EUR) hold no rows.
+## Exchanges
+
+The files use the `SyntheticCsv` import profile, which takes one unit per
+file, so the tests import the USD rows of both files together and the EUR
+rows of both files together. USD and EUR both have exponent 2. USD rows are
+on cash account A and EUR rows are on cash account E, both external assets.
+The exchange-control accounts XU (USD) and XE (EUR) and the fee expense
+accounts FU (USD) and FE (EUR) hold no rows.
 
 Rows with the same `original_id` are the two sides of one exchange. The
 quote is 0.9 EUR per USD, quoted at 2026-11-10T14:00Z by `synthetic-bank`,
@@ -23,3 +28,43 @@ unless the table says otherwise.
 | `nickel`       | −100.00  | +91.25   | 2026-11-10 | 0.9123 gives 91.23; a 0.05 increment, 91.25   |
 | `refund`       | +100.00  | −90.00   | 2026-11-10 | a positive source and a negative destination  |
 | `early`        | −100.00  | +90.00   | 2026-11-01 | legs on A's supported opening cutoff, refused |
+
+`exchange-fees.csv` holds the rows for fees and unresolved exchanges. The
+fees are 2.00 USD on the source side and 1.00 EUR on the destination side.
+
+| Row               | USD on A | EUR on E | Date       | Use                                              |
+| ----------------- | -------- | -------- | ---------- | ------------------------------------------------ |
+| `source-fee`      | −102.00  |          | 2026-11-10 | 100.00 USD converted after a 2.00 USD fee        |
+| `destination-fee` |          | +89.00   | 2026-11-10 | 90.00 EUR converted before a 1.00 EUR fee        |
+| `fee-plug`        |          | +89.01   | 2026-11-10 | 90.01 EUR before the fee, one cent off, refused  |
+| `mismatch`        |          | +91.00   | 2026-11-10 | one euro above the quote, kept as unresolved     |
+
+## Rates
+
+`rates-2026-11.json` uses the `SyntheticRates` profile. Each rate prices one
+unit of its base currency in its quote currency. `synthetic-bank` quotes every
+rate to 4 decimal places.
+
+| Base | Quote | Rate | Observed   |
+| ---- | ----- | ---- | ---------- |
+| EUR  | USD   | 1.08 | 2026-11-05 |
+| EUR  | USD   | 1.10 | 2026-11-10 |
+| EUR  | USD   | 1.12 | 2026-11-20 |
+| USD  | EUR   | 0.9  | 2026-11-10 |
+
+## Household conversion
+
+The household conversion tests in `cur_023.rs` write their rates files
+inline, one row each, from the same `synthetic-bank` venue and connection.
+Checking A reports 1,000.00 USD, savings S 250.00 USD and EU, cash account
+E, 100.00 EUR, each as of 2026-11-10. The household reports in USD on
+2026-11-30, evaluated at 2026-11-30T12:00Z, and the rates connection's
+freshness threshold is 7 days unless a test says otherwise.
+
+| Base | Quote | Rate                 | Observed   | Use                                    |
+| ---- | ----- | -------------------- | ---------- | -------------------------------------- |
+| EUR  | USD   | 1.10                 | 2026-11-29 | a fresh rate: EU converts to 110.00    |
+| USD  | EUR   | 0.9                  | 2026-11-29 | the reverse pair, never inverted       |
+| EUR  | USD   | 1.10                 | 2026-11-01 | a stale rate under the 7-day threshold |
+| EUR  | USD   | 1.12                 | 2026-12-05 | observed after the requested date      |
+| EUR  | USD   | 1.100000000000000001 | 2026-11-29 | 100.01 EUR times it needs scale 20     |

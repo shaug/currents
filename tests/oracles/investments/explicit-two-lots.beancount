@@ -1,0 +1,37 @@
+; CUR-022 basis oracle: explicit selection from two lots. See README.md.
+; Synthetic data only.
+; Case: explicit_two_lots.
+; Beancount has no unknown cost. The opening cohort, of unknown cost and
+; acquisition date, is held without cost in Assets:Broker:P:Cohort.
+
+2026-01-01 open Assets:Broker:P            SECA  "FIFO"
+2026-01-01 open Assets:Broker:P:Cohort     SECA
+2026-01-01 open Assets:Cash:B              USD
+2026-01-01 open Equity:QuantityControl     SECA
+2026-01-01 open Income:RealizedGain:G      USD
+
+2026-01-31 * "opening cohort"
+  Assets:Broker:P:Cohort           10 SECA
+  Equity:QuantityControl          -10 SECA
+
+2026-03-02 * "known-buy"
+  Assets:Broker:P                   5 SECA {120.00 USD}
+  Assets:Cash:B               -600.00 USD
+
+2026-04-01 * "cohort-sale-3" "explicit: 3 of the 2026-03-02 lot"
+  Assets:Broker:P                  -3 SECA {120.00 USD, 2026-03-02}
+  Assets:Cash:B                390.00 USD
+  Income:RealizedGain:G        -30.00 USD
+
+2026-04-15 * "late-buy"
+  Assets:Broker:P                   3 SECA {125.00 USD}
+  Assets:Cash:B               -375.00 USD
+
+; The owner names the 2 the 2026-03-02 lot has left and 2 of the 2026-04-15
+; lot. Cost 240.00 + 2 x 125.00 = 490.00 and gross gain 520.00 - 490.00 =
+; 30.00.
+2026-05-01 * "cohort-sale-4" "explicit: 2 of each lot"
+  Assets:Broker:P                  -2 SECA {120.00 USD, 2026-03-02}
+  Assets:Broker:P                  -2 SECA {125.00 USD, 2026-04-15}
+  Assets:Cash:B                520.00 USD
+  Income:RealizedGain:G        -30.00 USD

@@ -1,4 +1,5 @@
 //! Pure evidence publication. No storage handles, clocks, UUID generation or monetary authority.
+use crate::investments::holdings::Rows;
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -108,15 +109,20 @@ impl ValidatedEvidenceBatchV1 {
             return Err(EngineError::invalid());
         }
         let holdings = batch.format == ImportFormatV1::SyntheticHoldings;
-        // A holdings batch lists each position, then each price.
+        let rates = batch.format == ImportFormatV1::SyntheticRates;
+        // A holdings batch lists each position, then each price; a rates
+        // batch lists each rate.
         let listed = batch.snapshot.as_ref().map_or(0, |s| s.holdings.len());
-        let kind = |position: usize| match (holdings, position < listed) {
+        let kind = |position: usize| match (holdings || rates, position < listed) {
             (false, _) => ObservationKind::Movement,
             (true, true) => ObservationKind::Holding,
             (true, false) => ObservationKind::Valuation,
         };
         let mut ids = BTreeSet::from([receipt.id]);
-        if receipt.id.0.is_nil() || holdings != batch.snapshot.is_some() {
+        if receipt.id.0.is_nil()
+            || holdings != batch.snapshot.is_some()
+            || rates != batch.rates.is_some()
+        {
             return Err(EngineError::invalid());
         }
         for (position, (observation, product)) in
@@ -165,7 +171,7 @@ impl ValidatedEvidenceBatchV1 {
             {
                 return Err(EngineError::invalid());
             }
-            if !holdings {
+            if !holdings && !rates {
                 validate_row(observation, facet, &batch.unit, file.digest, position)?;
             } else if observation.original_ids != file_ids(file.digest, position)? {
                 return Err(EngineError::invalid());
@@ -177,6 +183,10 @@ impl ValidatedEvidenceBatchV1 {
         if let Some(snapshot) = &batch.snapshot {
             let bytes = bytes.get(&file.digest).ok_or_else(EngineError::invalid)?;
             snapshot_file(&batch, snapshot, bytes)?;
+        }
+        if let Some(draft) = &batch.rates {
+            let bytes = bytes.get(&file.digest).ok_or_else(EngineError::invalid)?;
+            rates_file(&batch, draft, bytes)?;
         }
         Ok(Self(batch))
     }
@@ -237,7 +247,7 @@ impl EvidenceEngine {
         batch: ValidatedEvidenceBatchV1,
     ) -> Result<DecisionPlan, EngineError> {
         let batch = batch.0;
-        if batch.snapshot.is_some() {
+        if batch.snapshot.is_some() || batch.rates.is_some() {
             return Err(EngineError::invalid());
         }
         let mut records = Vec::new();
@@ -301,49 +311,81 @@ impl EvidenceEngine {
         state: &DomainState,
         batch: ValidatedEvidenceBatchV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let batch = batch.0;
-        let draft = batch.snapshot.ok_or_else(EngineError::invalid)?;
-        if state.records.contains_key(&batch.receipt.id) {
+        let draft = batch.0.snapshot.clone().ok_or_else(EngineError::invalid)?;
+        derived(
+            state,
+            batch.0,
+            |rows| {
+                crate::investments::holdings::derive(state, rows, &draft)
+                    .map(AuthoritativeRecordV1::HoldingsSnapshot)
+            },
+            "Holdings snapshot evidence only; no quantity change.",
+        )
+    }
+
+    /// Publish dated FX rates: their receipt, one new observation and
+    /// product for each rate, and the rates record. It converts nothing.
+    pub fn publish_rates(
+        state: &DomainState,
+        batch: ValidatedEvidenceBatchV1,
+    ) -> Result<DecisionPlan, EngineError> {
+        let draft = batch.0.rates.clone().ok_or_else(EngineError::invalid)?;
+        derived(
+            state,
+            batch.0,
+            |rows| crate::fx::rates(state, rows, &draft).map(AuthoritativeRecordV1::FxRates),
+            crate::fx::RATES_ONLY,
+        )
+    }
+}
+
+/// The plan that publishes `batch` after `state`: its receipt, then each
+/// observation and product, all new, then the one record `derive` gives
+/// from those rows, with `NoEffect` accounting for `reason`.
+fn derived(
+    state: &DomainState,
+    batch: CaptureBatchV1,
+    derive: impl FnOnce(&Rows) -> Result<AuthoritativeRecordV1, EngineError>,
+    reason: &str,
+) -> Result<DecisionPlan, EngineError> {
+    if state.records.contains_key(&batch.receipt.id) {
+        return Err(EngineError::invalid());
+    }
+    let mut rows = Rows::new();
+    for (observation, product) in batch.observations.iter().zip(&batch.products) {
+        if state.records.contains_key(&observation.id) || state.records.contains_key(&product.id) {
             return Err(EngineError::invalid());
         }
-        let mut records = vec![AuthoritativeRecordV1::ImportReceipt(batch.receipt)];
-        let mut rows = BTreeMap::new();
-        for (observation, product) in batch.observations.iter().zip(&batch.products) {
-            if state.records.contains_key(&observation.id)
-                || state.records.contains_key(&product.id)
-            {
-                return Err(EngineError::invalid());
-            }
-            let facet = product
-                .product
-                .facets
-                .first()
-                .ok_or_else(EngineError::invalid)?;
-            rows.insert(observation.id, (observation, facet));
-        }
-        let snapshot = crate::investments::holdings::derive(state, &rows, &draft)?;
-        records.extend(
-            batch
-                .observations
-                .iter()
-                .cloned()
-                .map(AuthoritativeRecordV1::ObservationVersion),
-        );
-        records.extend(
-            batch
-                .products
-                .into_iter()
-                .map(AuthoritativeRecordV1::AddressedParseProduct),
-        );
-        records.push(AuthoritativeRecordV1::HoldingsSnapshot(snapshot));
-        Ok(DecisionPlan {
-            records,
-            invalidations: vec![],
-            accounting: AccountingIntent::NoEffect(NoEffectV1 {
-                reason: "Holdings snapshot evidence only; no quantity change.".into(),
-            }),
-        })
+        let facet = product
+            .product
+            .facets
+            .first()
+            .ok_or_else(EngineError::invalid)?;
+        rows.insert(observation.id, (observation, facet));
     }
+    let record = derive(&rows)?;
+    let mut records = vec![AuthoritativeRecordV1::ImportReceipt(batch.receipt)];
+    records.extend(
+        batch
+            .observations
+            .iter()
+            .cloned()
+            .map(AuthoritativeRecordV1::ObservationVersion),
+    );
+    records.extend(
+        batch
+            .products
+            .into_iter()
+            .map(AuthoritativeRecordV1::AddressedParseProduct),
+    );
+    records.push(record);
+    Ok(DecisionPlan {
+        records,
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: reason.into(),
+        }),
+    })
 }
 
 /// The file and row identities a synthetic row's observation lists first.
@@ -431,6 +473,27 @@ fn snapshot_file(
     }
     for ((price, row), observation) in snapshot.prices.iter().zip(&source.prices).zip(prices) {
         if price.observation != observation.id
+            || observation.sanitized_representation
+                != serde_json::to_string(row).map_err(invalid)?
+        {
+            return Err(EngineError::invalid());
+        }
+    }
+    Ok(())
+}
+
+/// A rates batch's draft states exactly what its file states: one rate per
+/// row, in file order, each naming its row's observation.
+fn rates_file(batch: &CaptureBatchV1, rates: &FxRatesV1, file: &[u8]) -> Result<(), EngineError> {
+    let source: Vec<SyntheticRateRowV1> = serde_json::from_slice(file).map_err(invalid)?;
+    if rates.receipt != batch.receipt.id
+        || rates.rates.len() != source.len()
+        || source.len() != batch.observations.len()
+    {
+        return Err(EngineError::invalid());
+    }
+    for ((rate, row), observation) in rates.rates.iter().zip(&source).zip(&batch.observations) {
+        if rate.observation != observation.id
             || observation.sanitized_representation
                 != serde_json::to_string(row).map_err(invalid)?
         {
