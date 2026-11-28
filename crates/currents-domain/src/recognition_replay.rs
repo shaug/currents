@@ -178,6 +178,9 @@ pub(crate) fn validate_transition(
                 prior,
                 &crate::investments::actions::action_request(next, action)?,
             )?),
+            AuthoritativeRecordV1::ManualObservation(observation) => {
+                Some(crate::manual::readmit(prior, next, observation)?)
+            }
             // A revision is the plan the engine derives again from the prior
             // prefix. Two revisions of one family version share an ID, so the
             // projection must keep exactly this one.
@@ -227,6 +230,7 @@ pub(crate) fn validate_transition(
                         events: vec![],
                         legs: vec![],
                         recognitions: vec![],
+                        remapping: crate::correction::answers(&commit.records)?,
                     },
                 )?)
             }
@@ -265,6 +269,9 @@ pub(crate) fn validate_transition(
                         events,
                         legs,
                         recognitions,
+                        // The commit's organization records answer the
+                        // organization on the legs a remap retires.
+                        remapping: crate::correction::answers(&commit.records)?,
                     },
                 )?)
             }
@@ -296,7 +303,8 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::HoldingsSnapshot(_)
             | AuthoritativeRecordV1::Reinvestment(_)
             | AuthoritativeRecordV1::CorporateAction(_)
-            | AuthoritativeRecordV1::DatasetPolicyRevision(_) => true,
+            | AuthoritativeRecordV1::DatasetPolicyRevision(_)
+            | AuthoritativeRecordV1::ManualObservation(_) => true,
             // Only a security declaration declares a security unit.
             AuthoritativeRecordV1::UnitCatalog(catalog) => catalog
                 .units
