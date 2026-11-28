@@ -687,6 +687,10 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_4_proposal_retains_provenance",
         "cur_019_4_proposal_cannot_adopt_or_run_commands",
         "cur_019_4_owner_adopts_proposal",
+        "cur_019_2_correction_split_asks_remap",
+        "cur_019_2_remap_refuses_dropping_or_duplicating",
+        "cur_019_2_merge_asks_remap",
+        "cur_019_edited_note_needs_one_successor",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones

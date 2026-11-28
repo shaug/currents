@@ -2,6 +2,9 @@
 //! identities and the exact public interfaces.
 use currents_domain::{
     ReplayEngine,
+    associations::IdentityEngine,
+    correction::{CorrectionEngine, CorrectionPreviewV1, CorrectionRequestV1},
+    dependents::OrganizationQuestionV1,
     organization::{
         LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationEngine,
         OrganizationTierV1, ResolvedFieldV1, SelectionV1,
@@ -15,6 +18,9 @@ use std::cell::RefCell;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+mod admission;
+use admission::{admit, admitted, planned};
 
 /// The expense account E1 that both purchases debit.
 const E1: u32 = 30;
@@ -85,8 +91,20 @@ fn reported(name: &str, value: &str) -> ReportedFieldV1 {
 /// A posted purchase whose observation `evidence_id` reports the fixture's
 /// `fields`: its amount, date, description and any category.
 fn purchase(state: &mut DomainState, n: u32, evidence_id: u32, fields: &serde_json::Value) {
+    let request = purchase_request(state, n, evidence_id, fields);
+    let plan = RecognitionEngine::adopt(state, &request).unwrap();
+    apply(state, &plan);
+}
+
+/// The observation `evidence_id` that reports `fields`, added to `state`, and
+/// the posted request `n` that adopts it against E1.
+fn purchase_request(
+    state: &mut DomainState,
+    n: u32,
+    evidence_id: u32,
+    fields: &serde_json::Value,
+) -> ActivityRequestV1 {
     let value = i128::from(fields["amount"].as_i64().unwrap());
-    let day = fields["date"].as_str().unwrap();
     let source = fixture::evidence(state, evidence_id, value, None);
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
         state.records.get_mut(&id(evidence_id))
@@ -99,6 +117,12 @@ fn purchase(state: &mut DomainState, n: u32, evidence_id: u32, fields: &serde_js
         }
     }
     let mut request = posted(source, n, E1);
+    on_day(&mut request, fields["date"].as_str().unwrap());
+    request
+}
+
+/// Date `request`'s legs and postings on `day`.
+fn on_day(request: &mut ActivityRequestV1, day: &str) {
     for adopted in &mut request.legs {
         adopted.leg.effective = date(day);
         adopted.leg.posting = date(day);
@@ -109,8 +133,6 @@ fn purchase(state: &mut DomainState, n: u32, evidence_id: u32, fields: &serde_js
         posting.effective = date(day);
         posting.posting = date(day);
     }
-    let plan = RecognitionEngine::adopt(state, &request).unwrap();
-    apply(state, &plan);
 }
 
 /// Account K holding purchases L1, L2 and L6, before any organization.
@@ -227,6 +249,22 @@ fn definitions() -> Vec<OrganizationRecordV1> {
     ]
 }
 
+/// The definitions, then Groceries, Household and Pharmacy.
+fn every_definition() -> Vec<OrganizationRecordV1> {
+    let mut records = definitions();
+    records.extend([
+        define(
+            GROCERIES,
+            OrganizationKind::Category,
+            Some(FOOD),
+            "Groceries",
+        ),
+        define(HOUSEHOLD, OrganizationKind::Category, None, "Household"),
+        define(PHARMACY, OrganizationKind::Category, None, "Pharmacy"),
+    ]);
+    records
+}
+
 fn value(
     field: OrganizationFieldV1,
     legs: &[u32],
@@ -315,21 +353,7 @@ impl Organized {
     }
     fn defined_on(base: DomainState) -> Self {
         let mut organized = Self::on(base);
-        let mut records = definitions();
-        records.extend([
-            define(
-                GROCERIES,
-                OrganizationKind::Category,
-                Some(FOOD),
-                "Groceries",
-            ),
-            define(HOUSEHOLD, OrganizationKind::Category, None, "Household"),
-            define(PHARMACY, OrganizationKind::Category, None, "Pharmacy"),
-        ]);
-        organized.change(&OrganizationChangeV1 {
-            records,
-            values: vec![],
-        });
+        organized.change(&records(every_definition()));
         organized
     }
     /// Preview `change`, commit its plan and replay it.
@@ -1537,4 +1561,468 @@ fn cur_019_4_owner_adopts_proposal() {
             })
         );
     }
+}
+
+// Leg corrections and duplicate merges. These states admit every commit
+// through domain replay and the native accounting index, as the service does.
+
+/// L1's replacement adoption. Its legs are L1a (`L1A + 1`, 60.00 USD) and L1b
+/// (`L1A + 11`, 36.00 USD), and its recognition is `L1A + 3`.
+const L1A: u32 = 8300;
+const CORRECTION: u32 = 8400;
+/// Note N's second and third versions.
+const N2: u32 = 631;
+const N3: u32 = 632;
+/// Purchases L7 and L8: the same 25.00 USD purchase on 2026-11-14 reported by
+/// observations O7 and O8. Their merge `MERGE` keeps L7.
+const L7: u32 = 8500;
+const L8: u32 = 8550;
+const O7: u32 = 8060;
+const O8: u32 = 8070;
+const MERGE: u32 = 8600;
+
+fn l1a() -> LegId {
+    leg(L1A)
+}
+fn l1b() -> LegId {
+    LegId(id(L1A + 11).0)
+}
+
+/// Account K with each of `purchases`, as `(purchase, observation, fields)`,
+/// then every definition, admitted.
+fn admitted_world(purchases: &[(u32, u32, serde_json::Value)]) -> DomainState {
+    let mut state = monetary_state();
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    for (n, observation, fields) in purchases {
+        let request = purchase_request(&mut state, *n, *observation, fields);
+        let plan = RecognitionEngine::adopt(&state, &request).unwrap();
+        state = admitted(&state, &plan);
+    }
+    organize(&state, &records(every_definition()))
+}
+
+/// The state after the owner's `change` is admitted.
+fn organize(state: &DomainState, change: &OrganizationChangeV1) -> DomainState {
+    admitted(state, &OrganizationEngine::set(state, change).unwrap().plan)
+}
+
+/// Purchase L1 and every definition, admitted.
+fn l1_world() -> DomainState {
+    admitted_world(&[(L1, O1, journey()["purchases"][0].clone())])
+}
+
+/// Note N on L1.
+fn note_n() -> OrganizationRecordV1 {
+    OrganizationRecordV1 {
+        id: id(N),
+        version: 1,
+        kind: OrganizationKind::Note,
+        targets: vec![id(L1 + 1)],
+        parent: None,
+        text: "Shared with a roommate".into(),
+        allocations: vec![],
+        supersedes: None,
+    }
+}
+
+/// The current owner assignment of `field` on `purchase`'s leg.
+fn assignment_on(state: &DomainState, purchase: u32, field: OrganizationFieldV1) -> RecordId {
+    state.owner_assignment(leg(purchase), field).unwrap().id
+}
+
+/// The owner's change that adopts `proposal`'s Groceries on L1.
+fn adopt_on_l1(proposal: RecordId) -> OrganizationChangeV1 {
+    OrganizationChangeV1 {
+        records: vec![],
+        values: vec![LegValueRequestV1 {
+            adopts: Some(proposal),
+            ..value(
+                OrganizationFieldV1::Category,
+                &[L1],
+                Some(GROCERIES),
+                OverrideActionV1::Replace,
+            )
+        }],
+    }
+}
+
+/// L1 with its split Groceries 60.00 and Household 36.00, tag Travel and
+/// note N, then a proposal of Groceries on L1 that the owner has not adopted.
+fn organized_l1() -> (DomainState, RecordId) {
+    let state = organize(
+        &l1_world(),
+        &OrganizationChangeV1 {
+            records: vec![note_n()],
+            values: vec![split(L1, &l1_split()).values[0].clone(), tag(L1, &[TRAVEL])],
+        },
+    );
+    let input = ProposalInputV1 {
+        legs: vec![leg(L1)],
+        fields: vec![ProposalInputFieldV1 {
+            leg: leg(L1),
+            observation: id(O1),
+            name: "description".into(),
+            text: text("/purchases/0/description"),
+        }],
+        context: vec![id(GROCERIES)],
+    };
+    let producer = Synthetic::new(vec![ProducerOutputV1::Value(suggest(
+        L1,
+        OrganizationFieldV1::Category,
+        GROCERIES,
+    ))]);
+    let plan = OrganizationEngine::propose(&state, &input, &producer).unwrap();
+    (admitted(&state, &plan), proposal(&plan).id)
+}
+
+/// The correction that replaces L1 with L1a and L1b, both bound to O1's one
+/// facet and recognized against E1, answering with `remapping`.
+fn l1_correction(
+    state: &DomainState,
+    remapping: Vec<OrganizationRemapV1>,
+) -> (CorrectionRequestV1, ActivityRequestV1) {
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
+        state.records.get(&id(O1 + 1))
+    else {
+        panic!("O1's parse product missing")
+    };
+    let source = SourceFacetBindingV1 {
+        observation: id(O1),
+        parse_product: id(O1 + 1),
+        facet: product.product.facets[0].lineage_key,
+        amount: amount(-60),
+    };
+    let mut adoption = posted(source, L1A, E1);
+    let mut second = adoption.legs[0].clone();
+    second.leg.id = l1b();
+    second.leg.movement = amount(-36);
+    second.leg.allocations[0].amount = amount(-36);
+    second.sources[0].amount = amount(-36);
+    adoption.event.legs.push(second.leg.id);
+    adoption.legs.push(second);
+    let terms = adoption.financial.as_mut().unwrap();
+    let template = terms.postings[0].clone();
+    terms.postings.push(PostingV1 {
+        id: id(L1A + 22),
+        amount: amount(-36),
+        ..template.clone()
+    });
+    terms.postings.push(PostingV1 {
+        id: id(L1A + 23),
+        account_id: AccountId(id(E1).0),
+        amount: amount(36),
+        ..template
+    });
+    on_day(&mut adoption, &text("/purchases/0/date"));
+    let request = CorrectionRequestV1 {
+        active_recognition: RecognitionId(id(L1 + 3).0),
+        replacement: vec![recognized(&adoption)],
+        remapping,
+        reason: "Split L1 into its two receipts".into(),
+    };
+    (request, adoption)
+}
+
+fn correct(
+    state: &DomainState,
+    (request, adoption): &(CorrectionRequestV1, ActivityRequestV1),
+) -> Result<CorrectionPreviewV1, EngineError> {
+    CorrectionEngine::replace_legs(state, id(CORRECTION), request, adoption)
+}
+
+/// The ready plan of `correction`.
+fn corrected(
+    state: &DomainState,
+    correction: &(CorrectionRequestV1, ActivityRequestV1),
+) -> DecisionPlan {
+    match correct(state, correction) {
+        Ok(CorrectionPreviewV1::Ready(plan)) => *plan,
+        other => panic!("expected a ready plan: {other:?}"),
+    }
+}
+
+/// The question for `record` on L1.
+fn on_l1(record: RecordId) -> OrganizationQuestionV1 {
+    OrganizationQuestionV1 {
+        record,
+        leg: leg(L1),
+    }
+}
+
+/// `assignment`'s answer: each leg takes its value.
+fn remap(assignment: RecordId, values: &[(LegId, AssignedValueV1)]) -> OrganizationRemapV1 {
+    OrganizationRemapV1::Assignment(AssignmentRemapV1 {
+        supersedes: assignment,
+        values: values
+            .iter()
+            .map(|(leg, value)| LegAssignedValueV1 {
+                leg: *leg,
+                value: value.clone(),
+            })
+            .collect(),
+    })
+}
+
+/// Version `n` of `prior`, on `targets`.
+fn successor(prior: &OrganizationRecordV1, n: u32, targets: &[LegId]) -> OrganizationRemapV1 {
+    OrganizationRemapV1::Record(OrganizationRecordV1 {
+        targets: targets.iter().map(|leg| RecordId(leg.0)).collect(),
+        ..revise(prior, n)
+    })
+}
+
+/// Groceries on L1a, Household on L1b, Travel on both and N on L1a.
+fn l1_remap(state: &DomainState) -> Vec<OrganizationRemapV1> {
+    let travel = held_value(OrganizationFieldV1::Tag, TRAVEL);
+    vec![
+        remap(
+            assignment_on(state, L1, OrganizationFieldV1::Category),
+            &[
+                (l1a(), held_value(OrganizationFieldV1::Category, GROCERIES)),
+                (l1b(), held_value(OrganizationFieldV1::Category, HOUSEHOLD)),
+            ],
+        ),
+        remap(
+            assignment_on(state, L1, OrganizationFieldV1::Tag),
+            &[(l1a(), travel.clone()), (l1b(), travel)],
+        ),
+        successor(&note_n(), N2, &[l1a()]),
+    ]
+}
+
+#[test]
+fn cur_019_2_correction_split_asks_remap() {
+    let (state, proposal) = organized_l1();
+    let split = assignment_on(&state, L1, OrganizationFieldV1::Category);
+    let tagged = assignment_on(&state, L1, OrganizationFieldV1::Tag);
+    let mut asked = vec![on_l1(split), on_l1(tagged), on_l1(id(N))];
+    asked.sort_by_key(|q| q.record);
+    assert_eq!(
+        correct(&state, &l1_correction(&state, vec![])).unwrap(),
+        CorrectionPreviewV1::NeedsOrganizationDecision(asked)
+    );
+    // Before the correction, the owner may still adopt the proposal on L1.
+    assert!(OrganizationEngine::set(&state, &adopt_on_l1(proposal)).is_ok());
+
+    // The commit replays: admission derives it again from the prior state.
+    let plan = corrected(&state, &l1_correction(&state, l1_remap(&state)));
+    let after = admitted(&state, &plan);
+    for field in [OrganizationFieldV1::Category, OrganizationFieldV1::Tag] {
+        assert_eq!(after.owner_value(leg(L1), field), None);
+    }
+    assert_eq!(
+        current(&after, L1A, OrganizationFieldV1::Category),
+        Some(id(GROCERIES))
+    );
+    assert_eq!(
+        after
+            .owner_value(l1b(), OrganizationFieldV1::Category)
+            .map(|v| v.value),
+        Some(held_value(OrganizationFieldV1::Category, HOUSEHOLD))
+    );
+    let OrganizationRemapV1::Record(n2) = successor(&note_n(), N2, &[l1a()]) else {
+        panic!("a record successor")
+    };
+    assert_eq!(
+        after.records[&id(N2)],
+        AuthoritativeRecordV1::Organization(n2)
+    );
+    // Travel counts L1a and L1b once each, and the retired L1 not at all.
+    assert_eq!(
+        select(&after, TRAVEL),
+        SelectionV1 {
+            legs: vec![l1a(), l1b()],
+            totals: vec![usd(-9600)],
+        }
+    );
+    assert_eq!(
+        select(&after, GROCERIES),
+        SelectionV1 {
+            legs: vec![l1a()],
+            totals: vec![usd(-6000)],
+        }
+    );
+    assert_eq!(
+        select(&after, HOUSEHOLD),
+        SelectionV1 {
+            legs: vec![l1b()],
+            totals: vec![usd(-3600)],
+        }
+    );
+
+    // Replay refuses the commit without the tag's records.
+    let mut dropped = plan.clone();
+    dropped.records.retain(|r| {
+        !matches!(r, AuthoritativeRecordV1::OrganizationAssignment(a)
+            if a.field == OrganizationFieldV1::Tag)
+    });
+    assert!(admit(&state, &planned(&state, &dropped)).is_err());
+
+    // L1 is retired: no owner value goes on it, directly or by adopting the
+    // proposal.
+    let direct = category(&[L1], Some(GROCERIES), OverrideActionV1::Replace);
+    assert!(OrganizationEngine::set(&after, &direct).is_err());
+    assert!(OrganizationEngine::set(&after, &adopt_on_l1(proposal)).is_err());
+}
+
+#[test]
+fn cur_019_2_remap_refuses_dropping_or_duplicating() {
+    let (state, _) = organized_l1();
+    let good = l1_remap(&state);
+    corrected(&state, &l1_correction(&state, good.clone()));
+    let split = assignment_on(&state, L1, OrganizationFieldV1::Category);
+    let with = |at: usize, answer: OrganizationRemapV1| {
+        let mut remapping = good.clone();
+        remapping[at] = answer;
+        remapping
+    };
+    // L1b's portions sum to 35.00, so the two legs hold 95.00.
+    let short = AssignedValueV1::Split(CategorySplitV1 {
+        portions: vec![portion(GROCERIES, -100), portion(HOUSEHOLD, -3400)],
+        ratios: vec![],
+        remainder: Amount::new(0, 0, UnitId(id(1).0)).unwrap(),
+        rule: SplitRuleV1::ExactAmounts,
+    });
+    let groceries = held_value(OrganizationFieldV1::Category, GROCERIES);
+    let travel = define(TRAVEL, OrganizationKind::Tag, None, "Travel");
+    let refused = [
+        // The tag has no answer.
+        vec![good[0].clone(), good[2].clone()],
+        // N has two successors.
+        [good.clone(), vec![successor(&note_n(), N3, &[l1b()])]].concat(),
+        with(
+            0,
+            remap(split, &[(l1a(), groceries.clone()), (l1b(), short)]),
+        ),
+        // Travel's definition is on no retired leg.
+        [good.clone(), vec![successor(&travel, N3, &[])]].concat(),
+        // N, or the category, still targets L1.
+        with(2, successor(&note_n(), N2, &[leg(L1)])),
+        with(0, remap(split, &[(leg(L1), groceries)])),
+    ];
+    for remapping in refused {
+        let correction = l1_correction(&state, remapping.clone());
+        assert!(
+            correct(&state, &correction).is_err(),
+            "accepted {remapping:?}"
+        );
+    }
+}
+
+#[test]
+fn cur_019_edited_note_needs_one_successor() {
+    let edited = OrganizationRecordV1 {
+        text: "Shared with two roommates".into(),
+        ..revise(&note_n(), N2)
+    };
+    let state = organize(&l1_world(), &records(vec![note_n()]));
+    let state = organize(&state, &records(vec![edited.clone()]));
+    assert_eq!(
+        correct(&state, &l1_correction(&state, vec![])).unwrap(),
+        CorrectionPreviewV1::NeedsOrganizationDecision(vec![on_l1(id(N2))])
+    );
+    let stale = successor(&note_n(), N3, &[l1a()]);
+    assert!(correct(&state, &l1_correction(&state, vec![stale])).is_err());
+
+    let answer = successor(&edited, N3, &[l1a()]);
+    let after = admitted(
+        &state,
+        &corrected(&state, &l1_correction(&state, vec![answer])),
+    );
+    let Some(AuthoritativeRecordV1::Organization(third)) = after.records.get(&id(N3)) else {
+        panic!("N's third version missing")
+    };
+    assert_eq!(
+        (third.version, third.supersedes, third.text.as_str()),
+        (3, Some(id(N2)), "Shared with two roommates")
+    );
+}
+
+/// L7 and L8 with every definition, admitted, and the merge that keeps L7.
+fn duplicated() -> (DomainState, CompleteAssociationRequestV1) {
+    let fields = serde_json::json!({
+        "amount": -25,
+        "date": "2026-11-14",
+        "description": "CORNER CAFE"
+    });
+    let state = admitted_world(&[(L7, O7, fields.clone()), (L8, O8, fields)]);
+    let binding = |observation: u32| {
+        let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
+            state.records.get(&id(observation + 1))
+        else {
+            panic!("parse product missing")
+        };
+        SourceFacetBindingV1 {
+            observation: id(observation),
+            parse_product: id(observation + 1),
+            facet: product.product.facets[0].lineage_key,
+            amount: amount(-25),
+        }
+    };
+    let recognition = |purchase: u32| RecognitionId(id(purchase + 3).0);
+    let revision = AssociationRevisionV1 {
+        id: id(MERGE),
+        schema_version: 1,
+        root: id(MERGE),
+        prior_revision: None,
+        kind: RelationshipKind::Duplicate,
+        legs: vec![leg(L7), leg(L8)],
+        allocations: [O7, O8]
+            .into_iter()
+            .map(|observation| QuantifiedFacetAllocationV1 {
+                source: binding(observation),
+                leg: leg(L7),
+                allocated: amount(-25),
+                mode: FacetAllocationModeV1::Corroborating,
+            })
+            .collect(),
+        captured_allocations: vec![],
+        recognitions: vec![recognition(L7)],
+        residuals: vec![],
+        superseded_adoptions: vec![id(L8)],
+        survivor: Some(leg(L7)),
+        retired_recognitions: vec![recognition(L8)],
+        interpretation: interpretation(),
+        governing_policy: PolicyReferenceV1 {
+            id: id(104),
+            version: 1,
+        },
+    };
+    let merge = CompleteAssociationRequestV1 {
+        revision,
+        events: vec![],
+        legs: vec![],
+        recognitions: vec![],
+    };
+    (state, merge)
+}
+
+#[test]
+fn cur_019_2_merge_asks_remap() {
+    let (state, merge) = duplicated();
+    let coffee = |legs: &[u32]| category(legs, Some(COFFEE), OverrideActionV1::Replace);
+    let state = organize(&state, &coffee(&[L8]));
+    let on_l8 = assignment_on(&state, L8, OrganizationFieldV1::Category);
+    let refused = IdentityEngine::associate(&state, &merge).unwrap_err();
+    assert_eq!(refused.affected_scope, vec![on_l8, RecordId(leg(L8).0)]);
+
+    // The owner moves Coffee to L7 first.
+    let release = category(&[L8], None, OverrideActionV1::Clear);
+    let moved = OrganizationChangeV1 {
+        records: vec![],
+        values: [coffee(&[L7]).values, release.values].concat(),
+    };
+    let state = organize(&state, &moved);
+    let merged = admitted(&state, &IdentityEngine::associate(&state, &merge).unwrap());
+    assert_eq!(
+        select(&merged, COFFEE),
+        SelectionV1 {
+            legs: vec![leg(L7)],
+            totals: vec![usd(-2500)],
+        }
+    );
+    // L8 is retired, so no owner value goes on it again.
+    assert!(OrganizationEngine::set(&merged, &coffee(&[L8])).is_err());
 }

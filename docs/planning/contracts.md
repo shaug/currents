@@ -148,7 +148,11 @@ dates in one bounded C05 manifest/C04 closure; declared retired originals equal
 the native reversal set. No within-batch reversal chains, recursive scripts or
 arbitrary segment replacement are introduced. Duplicate admission selects one
 existing C08 posted single-leg survivor and reverses all other approved originals.
-Same-family transfer/payroll remaps replace the entire current revision with fresh
+It refuses while the current version of an organization record, or a current
+owner assignment that holds a value, targets a redundant leg; the error's
+`affected_scope` names each such record and then its leg. The owner moves or
+releases that organization with an ordinary C10 change first, so the request
+shape is unchanged. Same-family transfer/payroll remaps replace the entire current revision with fresh
 identities; historical legs and evidence are never overwritten.
 
 Explicit Clearing and TaxPrepayment internal roles are declared Asset accounts
@@ -239,19 +243,38 @@ those portions must total its amount. The old facet version stays as
 evidence.
 
 `CorrectionPreviewV1` is `Ready(Box<DecisionPlan>)` or
-`NeedsOrganizationDecision`, which lists each organization record on a
-retired leg with that leg, and no plan. The owner answers through
-`CorrectionRequestV1.remapping`, which holds `OrganizationRecordV1` successor
-versions: exactly one per affected record, with the next version, the same
-kind and parent, `supersedes` naming the record, no allocations and only
-replacement legs as targets. A remap that drops, duplicates or adds a record
-is refused, and so are records with allocations. The old record stays
-byte-identical.
+`NeedsOrganizationDecision`, which lists, with no plan, each question on a
+retired leg in record order: the current version of each organization record
+that targets the leg, and each current owner assignment (C10) that holds a
+value on it. A version that a later one supersedes, and a version that clears
+its value, ask nothing. The owner answers through
+`CorrectionRequestV1.remapping`:
+
+```text
+OrganizationRemapV1 = Record(OrganizationRecordV1) | Assignment(AssignmentRemapV1)
+AssignmentRemapV1 { supersedes:RecordId, values:Vec<LegAssignedValueV1> }
+LegAssignedValueV1 { leg:LegId, value:AssignedValueV1 }
+CorrectionV1 { active_recognition, replacement, remapping:Vec<OrganizationRemapV1>, reason }
+```
+
+Each question's record needs exactly one answer. A record's answer is its
+successor version: the next version of the same kind, `supersedes` naming
+the asked version, no allocations and only replacement legs as targets. An
+assignment's answer names the asked version and gives the value each listed
+replacement leg takes, at least one leg, in ascending leg order. The plan
+releases the asked assignment with its next version, which clears the value
+on its own legs, and writes a first version of the field on each listed leg,
+with the ID `set` would derive. Each value follows C10's rules for the leg
+it is on, so a split's portions sum exactly to that leg's amount. A remap that
+drops, duplicates or adds an answer, answers an older version, or targets a
+retired leg is refused, and so are records with allocations. The old records
+stay byte-identical.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
 `ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
 both adoptions, then the new event, legs, adoption and recognition, then the
-organization successors. Its accounting intent is one `Correction`, so C05
+organization records of each answer in request order. The planner and replay
+check those records with C10's rules. Its accounting intent is one `Correction`, so C05
 reverses the original once at its own dates and adds the replacement at its
 dates. The plan invalidates the original recognition, its legs and the claims
 the change reaches; the old adoption, event and legs also retire for the
@@ -397,11 +420,14 @@ import commits invalidate no claim when they commit; a reader sees their
 changes in the claim's dependency digest (C09).
 
 Organization records on legs that stay keep their targets. A replacement that
-retires a leg that an organization record targets returns
+retires a leg that the current version of an organization record targets, or
+that a current owner assignment holds a value on, returns
 `SegmentPreviewV1::NeedsOrganizationDecision`, which lists each record and
-leg, and no plan. A leg correction returns
+leg, and no plan. Segments have no remap: the owner releases the value or
+record with an ordinary C10 change and adds it again on the new opening leg
+afterwards. A leg correction returns
 `CorrectionPreviewV1::NeedsOrganizationDecision` the same way until the
-request remaps each record. An organization record that names another retired identity
+request answers each question. An organization record that names another retired identity
 refuses the change. So does a review record, forecast run, occurrence match,
 allocation or association that names an account the change touches or a
 retired identity. The durable correction keeps refusing any forecast run,
@@ -1290,7 +1316,9 @@ It and replay both refuse:
 - an assignment on no legs, a leg twice or a missing leg; a `Clear` that names
   a value or supersedes a version without one; another action whose value
   does not fit its field, as the next paragraph says; a `Preserve` that
-  supersedes a value; and a revision whose legs differ from its predecessor's;
+  supersedes a value; a revision whose legs differ from its predecessor's;
+  and an assignment, set directly or by adopting a proposal, on a leg that
+  a reversed recognition names and no unreversed recognition holds;
 - two latest owner assignments for one leg and field.
 
 A party holds one `Definition`. A category holds one `Definition` or, on an
@@ -1360,11 +1388,15 @@ so a leg tagged with both a tag and its child, or split between two
 categories under one parent, appears once. `legs` is in leg ID order and
 `totals` holds one exact total per unit, in unit ID order.
 
-Corrections and segment replacements refuse a change while an assignment
-names a leg they retire, until a later CUR-019 leaf defines its remap.
-`OrganizationRecordV1` successors in corrections work as before. Rules,
-grants, splits by rule, history reports and the command route belong to
-later work. `OrganizationRecordV1.allocations` stays refused.
+A leg correction asks about each current owner assignment that holds a value
+on a leg it retires, and the owner moves the value to the replacement legs
+through `CorrectionRequestV1.remapping` (C08). A segment replacement asks the
+same question and has no remap. A duplicate merge refuses while such a value
+or a current note targets a redundant leg (C07). Only current versions ask:
+an edited note asks once, about its latest version. Transfer and payroll
+family remaps, rules, grants, splits by rule, history reports and the command
+route belong to later work. `OrganizationRecordV1.allocations` and standalone
+`Allocation` records stay refused.
 
 ### CUR-019 organization proposals
 

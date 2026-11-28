@@ -5,11 +5,86 @@
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// An organization record that targets a leg the change retires.
+/// The current version of an organization record, or an owner assignment
+/// that holds a value, on a leg the change retires.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OrganizationQuestionV1 {
     pub record: RecordId,
     pub leg: LegId,
+}
+
+/// Each current organization record and each current owner assignment that
+/// holds a value on one of `legs`, with that leg, in record order. A version
+/// that a later one supersedes, and a version that clears the value, ask
+/// nothing.
+pub(crate) fn organization_on(
+    state: &DomainState,
+    legs: &BTreeSet<LegId>,
+) -> Vec<OrganizationQuestionV1> {
+    let superseded: BTreeSet<RecordId> = state
+        .records
+        .values()
+        .filter_map(|record| match record {
+            AuthoritativeRecordV1::Organization(o) => o.supersedes,
+            AuthoritativeRecordV1::OrganizationAssignment(a) => a.supersedes,
+            _ => None,
+        })
+        .collect();
+    let mut questions = Vec::new();
+    for record in state.records.values() {
+        let (id, targets): (RecordId, Vec<LegId>) = match record {
+            AuthoritativeRecordV1::Organization(o) => {
+                (o.id, o.targets.iter().map(|t| LegId(t.0)).collect())
+            }
+            AuthoritativeRecordV1::OrganizationAssignment(a)
+                if a.source.is_owner() && a.value.is_some() =>
+            {
+                (a.id, a.legs.clone())
+            }
+            _ => continue,
+        };
+        if superseded.contains(&id) {
+            continue;
+        }
+        questions.extend(
+            legs.iter()
+                .filter(|leg| targets.contains(leg))
+                .map(|&leg| OrganizationQuestionV1 { record: id, leg }),
+        );
+    }
+    questions
+}
+
+/// The refusal of a change while `questions` remain: it names each record and
+/// its leg, in order.
+pub(crate) fn organized(questions: &[OrganizationQuestionV1]) -> EngineError {
+    EngineError {
+        affected_scope: questions
+            .iter()
+            .flat_map(|q| [q.record, RecordId(q.leg.0)])
+            .collect(),
+        ..EngineError::invalid()
+    }
+}
+
+/// The legs no live recognition holds any more: each leg of a reversed
+/// recognition that no unreversed recognition names.
+pub(crate) fn retired_legs(state: &DomainState) -> BTreeSet<LegId> {
+    let Some(index) = &state.accounting else {
+        return BTreeSet::new();
+    };
+    let (mut reversed, mut live) = (BTreeSet::new(), BTreeSet::new());
+    for record in state.records.values() {
+        if let AuthoritativeRecordV1::Recognition(r) = record {
+            let legs = if index.reversed.contains(&r.id) {
+                &mut reversed
+            } else {
+                &mut live
+            };
+            legs.extend(r.leg_ids.iter().copied());
+        }
+    }
+    reversed.difference(&live).copied().collect()
 }
 
 /// A posting date: a civil day, or another temporal value kept whole.
@@ -145,16 +220,17 @@ impl Change {
 pub(crate) struct Dependents {
     /// The claims the change invalidates, in record order.
     pub(crate) claims: Vec<RecordId>,
-    /// Each organization record on a leg the change retires, with that leg.
-    /// The change needs the owner's decision while any remain.
+    /// Each current organization record and owner value on a leg the change
+    /// retires, with that leg. The change needs the owner's decision while
+    /// any remain.
     pub(crate) questions: Vec<OrganizationQuestionV1>,
 }
 
 /// Assess every dependent record against one change. Review records,
-/// forecast runs, occurrence matches, allocations, associations and
-/// organization assignments that name an affected account or a retired
-/// identity refuse the change, until their owners define correction rules. So
-/// does an organization record on a retired identity other than a leg.
+/// forecast runs, occurrence matches, allocations and associations that name
+/// an affected account or a retired identity refuse the change, until their
+/// owners define correction rules. So does an organization record on a
+/// retired identity other than a leg.
 pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents, EngineError> {
     let names: BTreeSet<String> = change
         .accounts
@@ -163,40 +239,28 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         .chain(change.retired.iter().map(|r| r.0))
         .map(|id| id.to_string())
         .collect();
+    let others: BTreeSet<String> = change
+        .retired
+        .iter()
+        .filter(|id| !change.retired_legs.contains(&LegId(id.0)))
+        .map(|id| id.0.to_string())
+        .collect();
     let mut claims = Vec::new();
-    let mut questions = Vec::new();
     for (key, record) in &state.records {
         match record {
             AuthoritativeRecordV1::Review(_)
             | AuthoritativeRecordV1::ForecastRun(_)
             | AuthoritativeRecordV1::OccurrenceMatch(_)
             | AuthoritativeRecordV1::Allocation(_)
-            | AuthoritativeRecordV1::Association(_)
-            | AuthoritativeRecordV1::OrganizationAssignment(_) => {
+            | AuthoritativeRecordV1::Association(_) => {
                 if names_any(&serialized(record)?, &names) {
                     return Err(EngineError::version());
                 }
             }
-            AuthoritativeRecordV1::Organization(organization) => {
-                let legs: Vec<_> = change
-                    .retired_legs
-                    .iter()
-                    .filter(|leg| organization.targets.contains(&RecordId(leg.0)))
-                    .map(|&leg| OrganizationQuestionV1 {
-                        record: organization.id,
-                        leg,
-                    })
-                    .collect();
-                let others: BTreeSet<String> = change
-                    .retired
-                    .iter()
-                    .filter(|id| !change.retired_legs.contains(&LegId(id.0)))
-                    .map(|id| id.0.to_string())
-                    .collect();
+            AuthoritativeRecordV1::Organization(_) => {
                 if names_any(&serialized(record)?, &others) {
                     return Err(EngineError::version());
                 }
-                questions.extend(legs);
             }
             AuthoritativeRecordV1::ReconciliationClaim(claim) => {
                 if *key != claim.id {
@@ -211,7 +275,10 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
             _ => {}
         }
     }
-    Ok(Dependents { claims, questions })
+    Ok(Dependents {
+        claims,
+        questions: organization_on(state, &change.retired_legs),
+    })
 }
 
 fn serialized(record: &AuthoritativeRecordV1) -> Result<serde_json::Value, EngineError> {
