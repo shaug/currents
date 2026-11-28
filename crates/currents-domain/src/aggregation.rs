@@ -7,6 +7,7 @@
 //! and counted by both balances, they are removed.
 use crate::associations::{IdentityEngine, current_heads};
 use crate::catalog::{incomplete, unit};
+use crate::dependencies::Anchor;
 use crate::policy::{PolicyEngine, dataset};
 use crate::position::Boundary;
 use crate::reconciliation::facets;
@@ -26,8 +27,9 @@ pub(crate) enum Found {
 pub(crate) enum Basis {
     /// The selected source balances, each by its source and as-of.
     Reported(Vec<(SourceIdentityV1, Boundary)>),
-    /// The anchored balance, which adds the legs its evidence lists.
-    Anchored,
+    /// The anchored balance, which adds the legs its evidence lists to its
+    /// anchor's opening.
+    Anchored(Box<Anchor>),
 }
 
 /// Where each component's ownership share comes from on the requested date.
@@ -188,16 +190,24 @@ impl Member {
     }
 }
 
-/// The source lines allocated to `leg`, each with its source and its one
-/// reported date, `None` when that date is unknown. A line is a movement
-/// facet that the leg itself or its association's current revision
-/// allocates, or a captured relationship row that the revision allocates,
-/// dated by the row.
+/// One source line allocated to a transfer leg.
+struct Line<'a> {
+    source: &'a SourceIdentityV1,
+    /// Its one reported date, `None` when that date is unknown.
+    date: Option<Boundary>,
+    /// The observation and facet of a movement facet; `None` for a captured
+    /// relationship row.
+    facet: Option<(RecordId, RecordId)>,
+}
+
+/// The source lines allocated to `leg`. A line is a movement facet that the
+/// leg itself or its association's current revision allocates, or a
+/// captured relationship row that the revision allocates, dated by the row.
 fn lines<'a>(
     state: &'a DomainState,
     head: &AssociationRevisionV1,
     leg: &FinancialLegV1,
-) -> Result<Vec<(&'a SourceIdentityV1, Option<Boundary>)>, EngineError> {
+) -> Result<Vec<Line<'a>>, EngineError> {
     let allocated = leg
         .allocations
         .iter()
@@ -219,7 +229,11 @@ fn lines<'a>(
             .into_iter()
             .find(|(f, _)| f.lineage_key == facet)
             .and_then(|(f, _)| Boundary::of(&f.temporal));
-        found.push((&version.source, date));
+        found.push(Line {
+            source: &version.source,
+            date,
+            facet: Some((observation, facet)),
+        });
     }
     for edge in head.captured_allocations.iter().filter(|e| e.leg == leg.id) {
         let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
@@ -228,9 +242,21 @@ fn lines<'a>(
             return Err(incomplete());
         };
         let row = IdentityEngine::retained_facet(state, &edge.source, leg.movement.unit_id)?;
-        found.push((&capture.source, Boundary::of(&row.effective)));
+        found.push(Line {
+            source: &capture.source,
+            date: Boundary::of(&row.effective),
+            facet: None,
+        });
     }
     Ok(found)
+}
+
+/// Coverage from `source` can decide a leg only when the leg has no line or
+/// has a line from `source`. A line from another source alone, such as a
+/// captured relationship row, never stands for `source`'s own line, so it
+/// never shows whether that line exists.
+fn decides(lines: &[Line<'_>], source: &SourceIdentityV1) -> bool {
+    lines.is_empty() || lines.iter().any(|l| l.source == source)
 }
 
 /// A receipt from `source` reports complete posting-date coverage from
@@ -263,14 +289,11 @@ fn covered(
 /// from that source is dated on or before the balance's as-of. It excludes
 /// it when every such line is dated after the as-of and a receipt from that
 /// source reports complete posting-date coverage from the leg's posting date
-/// through the as-of. Coverage proves nothing for a leg that a line from
-/// another source already stands for, because the balance's own line would
-/// never be allocated to it. Several selected balances must agree. A leg's
-/// own dates are journal dates, not the source's, so they never decide a
-/// reported balance. The anchored balance includes the legs it adds and, adding none
-/// after `day`, excludes a leg dated after it. A component that another
-/// counts in place of, `None`, has no counted amount to decide from.
-/// Anything else is unknown.
+/// through the as-of, provided that coverage decides the leg. Several
+/// selected balances must agree. A leg's own dates are journal dates, not the
+/// source's, so they never decide a reported balance. The anchored balance
+/// decides as `opened` says. A component that another counts in place of,
+/// `None`, has no counted amount to decide from. Anything else is unknown.
 fn member(
     state: &DomainState,
     day: Date,
@@ -282,26 +305,16 @@ fn member(
     let reported = match basis {
         None => return Ok(Member::Unknown),
         Some(Basis::Reported(reported)) => reported,
-        Some(Basis::Anchored) if evidence.contains(&RecordId(leg.id.0)) => {
-            return Ok(Member::Included);
-        }
-        Some(Basis::Anchored) => {
-            let later = Boundary::of(&leg.effective).is_some_and(|m| m.after(Boundary::Date(day)));
-            return Ok(if later {
-                Member::Excluded
-            } else {
-                Member::Unknown
-            });
-        }
+        Some(Basis::Anchored(anchor)) => return opened(state, day, head, leg, evidence, anchor),
     };
     let lines = lines(state, head, leg)?;
     let mut joined: Option<Member> = None;
     for (source, as_of) in reported {
-        let dates = || lines.iter().filter(|(s, _)| *s == source).map(|(_, d)| *d);
+        let dates = || lines.iter().filter(|l| l.source == source).map(|l| l.date);
         let each = if dates().any(|d| d.is_some_and(|d| d.by(*as_of))) {
             Member::Included
         } else if dates().all(|d| d.is_some_and(|d| d.after(*as_of)))
-            && lines.iter().all(|(s, _)| *s == source)
+            && decides(&lines, source)
             && covered(state, source, leg, *as_of)
         {
             Member::Excluded
@@ -311,6 +324,62 @@ fn member(
         joined = Some(joined.map_or(each, |j| j.and(each)));
     }
     Ok(joined.unwrap_or(Member::Unknown))
+}
+
+/// Whether the anchored balance includes `leg` (#190). It includes the legs
+/// it adds after the cutoff, its `evidence`, and adds none after `day`, so
+/// it excludes a leg dated after `day`. A leg at or before the cutoff is
+/// inside the opening when the opening's `included_activity` names one of
+/// its lines. It is outside when the inclusion set is complete and omits
+/// it: a receipt from the opening evidence's source reports complete
+/// posting-date coverage from the leg's posting date through the cutoff,
+/// and that coverage decides the leg. Anything else is unknown.
+fn opened(
+    state: &DomainState,
+    day: Date,
+    head: &AssociationRevisionV1,
+    leg: &FinancialLegV1,
+    evidence: &[RecordId],
+    anchor: &Anchor,
+) -> Result<Member, EngineError> {
+    if evidence.contains(&RecordId(leg.id.0)) {
+        return Ok(Member::Included);
+    }
+    let cutoff = Boundary::Date(anchor.cutoff);
+    let Some(effective) = Boundary::of(&leg.effective) else {
+        return Ok(Member::Unknown);
+    };
+    if effective.after(Boundary::Date(day)) {
+        return Ok(Member::Excluded);
+    }
+    if !effective.by(cutoff) {
+        return Ok(Member::Unknown);
+    }
+    let lines = lines(state, head, leg)?;
+    let named = anchor
+        .opening
+        .included_activity
+        .iter()
+        .map(|source| crate::recognition::fact(state, source))
+        .collect::<Result<BTreeSet<_>, _>>()?;
+    for (observation, facet) in lines.iter().filter_map(|l| l.facet) {
+        let (root, _) = crate::recognition::source_root(state, observation)?;
+        if named.contains(&(root, facet)) {
+            return Ok(Member::Included);
+        }
+    }
+    let Some(AuthoritativeRecordV1::ObservationVersion(balance)) =
+        state.records.get(&anchor.opening.evidence.observation)
+    else {
+        return Err(incomplete());
+    };
+    Ok(
+        if decides(&lines, &balance.source) && covered(state, &balance.source, leg, cutoff) {
+            Member::Excluded
+        } else {
+            Member::Unknown
+        },
+    )
 }
 
 /// A component that counts, or that another counts in place of, by its
