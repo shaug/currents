@@ -531,6 +531,29 @@
     }
   },
   {
+    "kind": "RuleDefinition",
+    "value": {
+      "adopted_value": "00000000-0000-0000-0000-000000000002",
+      "field": "Category",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "predicate": [
+        {
+          "name": "description",
+          "value": {
+            "state": "Known",
+            "value": "SYNTHETIC MERCHANT"
+          }
+        }
+      ],
+      "priority": 1,
+      "scope": {
+        "kind": "Dataset"
+      },
+      "supersedes": null,
+      "version": 1
+    }
+  },
+  {
     "kind": "OrganizationProposal",
     "value": {
       "confidence": 9900,
