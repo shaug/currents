@@ -22,6 +22,9 @@ use fixture::*;
 #[path = "support/admission.rs"]
 mod admission;
 use admission::{admit, admitted, planned};
+#[path = "support/associations.rs"]
+#[allow(dead_code)]
+mod association_fixtures;
 
 /// The expense account E1 that both purchases debit.
 const E1: u32 = 30;
@@ -2444,6 +2447,7 @@ fn duplicated() -> (DomainState, CompleteAssociationRequestV1) {
         events: vec![],
         legs: vec![],
         recognitions: vec![],
+        remapping: vec![],
     };
     (state, merge)
 }
@@ -2476,6 +2480,263 @@ fn cur_019_2_merge_asks_remap() {
     );
     // L8 is retired, so no owner value goes on it again.
     assert!(OrganizationEngine::set(&merged, &coffee(&[L8])).is_err());
+}
+
+// Transfer and payroll family remaps. The CUR-015 fixtures' transfer family
+// has legs `2001`..`2004`: a 1,000 USD send on account 10, receipts of 600
+// and 400 USD on accounts 60 and 70, and a 10 USD fee on account 10. Their
+// payroll family has legs `2001`..`2005`, gross pay first.
+
+/// A family leg: `family_leg(0)` is the transfer's send or the payroll's
+/// gross pay.
+fn family_leg(n: u32) -> LegId {
+    LegId(id(2001 + n).0)
+}
+
+/// The leg a remap gives in place of `family_leg(n)`.
+fn remapped_leg(n: u32) -> LegId {
+    LegId(id(7200 + n).0)
+}
+
+/// The admitted transfer family, or the payroll family, and every definition.
+fn family_world(payroll: bool) -> (DomainState, CompleteAssociationRequestV1) {
+    let (mut state, family) = if payroll {
+        association_fixtures::payroll_request()
+    } else {
+        association_fixtures::transfer_request()
+    };
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let state = admitted(&state, &IdentityEngine::associate(&state, &family).unwrap());
+    (organize(&state, &records(every_definition())), family)
+}
+
+/// The remap of `family` that replaces each of its legs with the same
+/// movement on a fresh leg, answering with `remapping`: revision 7000,
+/// event 7100, legs from 7200, recognitions from 7300, lineages from 7400
+/// and postings from 7500.
+fn family_remap(
+    family: &CompleteAssociationRequestV1,
+    remapping: Vec<OrganizationRemapV1>,
+) -> CompleteAssociationRequestV1 {
+    let mut next = family.clone();
+    next.revision.id = id(7000);
+    next.revision.prior_revision = Some(family.revision.id);
+    next.revision.retired_recognitions = family.revision.recognitions.clone();
+    next.events[0].id = id(7100);
+    for (n, leg) in (0u32..).zip(&mut next.legs) {
+        let old = leg.id;
+        leg.id = remapped_leg(n);
+        leg.event_id = id(7100);
+        for edge in &mut next.revision.captured_allocations {
+            if edge.leg == old {
+                edge.leg = leg.id;
+            }
+        }
+        let recognition = &mut next.recognitions[n as usize];
+        recognition.id = RecognitionId(id(7300 + n).0);
+        recognition.lineage = id(7400 + n);
+        recognition.leg_ids = vec![leg.id];
+        recognition.postings[0].id = id(7500 + 2 * n);
+        recognition.postings[1].id = id(7501 + 2 * n);
+    }
+    next.revision.legs = next.legs.iter().map(|l| l.id).collect();
+    next.revision.recognitions = next.recognitions.iter().map(|r| r.id).collect();
+    next.events[0].legs = next.revision.legs.clone();
+    next.remapping = remapping;
+    next
+}
+
+/// Note N on `targets`.
+fn note_on(targets: &[LegId]) -> OrganizationRecordV1 {
+    OrganizationRecordV1 {
+        targets: targets.iter().map(|leg| RecordId(leg.0)).collect(),
+        ..note_n()
+    }
+}
+
+/// The owner's value `to` of `field` on family leg `n`.
+fn family_value(field: OrganizationFieldV1, n: u32, to: u32) -> LegValueRequestV1 {
+    LegValueRequestV1 {
+        legs: vec![family_leg(n)],
+        ..value(field, &[], Some(to), OverrideActionV1::Replace)
+    }
+}
+
+/// The family with note N on its first two legs, Travel on its first leg and
+/// Household on leg `last`, and the answers that move each one to the
+/// replacement of the same leg.
+fn organized_family(
+    payroll: bool,
+    last: u32,
+) -> (
+    DomainState,
+    CompleteAssociationRequestV1,
+    Vec<OrganizationRemapV1>,
+) {
+    let (state, family) = family_world(payroll);
+    let note = note_on(&[family_leg(0), family_leg(1)]);
+    let state = organize(
+        &state,
+        &OrganizationChangeV1 {
+            authority: AuthorityKind::Owner,
+            grant: None,
+            records: vec![note.clone()],
+            values: vec![
+                family_value(OrganizationFieldV1::Tag, 0, TRAVEL),
+                family_value(OrganizationFieldV1::Category, last, HOUSEHOLD),
+            ],
+        },
+    );
+    let owner = |n: u32, field| state.owner_assignment(family_leg(n), field).unwrap().id;
+    let answers = vec![
+        remap(
+            owner(0, OrganizationFieldV1::Tag),
+            &[(
+                remapped_leg(0),
+                held_value(OrganizationFieldV1::Tag, TRAVEL),
+            )],
+        ),
+        remap(
+            owner(last, OrganizationFieldV1::Category),
+            &[(
+                remapped_leg(last),
+                held_value(OrganizationFieldV1::Category, HOUSEHOLD),
+            )],
+        ),
+        successor(&note, N2, &[remapped_leg(0), remapped_leg(1)]),
+    ];
+    (state, family, answers)
+}
+
+#[test]
+fn cur_019_2_family_remap_asks_remap() {
+    for (payroll, last) in [(false, 3), (true, 4)] {
+        let (state, family, answers) = organized_family(payroll, last);
+        let owner = |n: u32, field| state.owner_assignment(family_leg(n), field).unwrap().id;
+        // A remap gives every replaced leg a fresh identity: a remap that
+        // keeps one of the family's leg IDs everywhere it names that leg is
+        // refused for the reused ID, before any organization question.
+        let fresh = serde_json::to_string(&family_remap(&family, vec![])).unwrap();
+        let kept: CompleteAssociationRequestV1 = serde_json::from_str(
+            &fresh.replace(&remapped_leg(1).0.to_string(), &family_leg(1).0.to_string()),
+        )
+        .unwrap();
+        let refused = IdentityEngine::associate(&state, &kept).unwrap_err();
+        assert!(refused.affected_scope.is_empty(), "{refused:?}");
+
+        // Without answers there is no plan, and the refusal names each
+        // current record and owner value with its retired leg.
+        let mut asked = [
+            (id(N), family_leg(0)),
+            (id(N), family_leg(1)),
+            (owner(0, OrganizationFieldV1::Tag), family_leg(0)),
+            (owner(last, OrganizationFieldV1::Category), family_leg(last)),
+        ];
+        asked.sort();
+        let refused =
+            IdentityEngine::associate(&state, &family_remap(&family, vec![])).unwrap_err();
+        assert_eq!(
+            refused.affected_scope,
+            asked
+                .iter()
+                .flat_map(|(record, leg)| [*record, RecordId(leg.0)])
+                .collect::<Vec<_>>(),
+            "payroll={payroll}"
+        );
+
+        // The answered remap commits and replays: admission derives it again
+        // from the prior state and the commit's own records.
+        let plan = IdentityEngine::associate(&state, &family_remap(&family, answers)).unwrap();
+        let after = admitted(&state, &plan);
+        for (n, field) in [
+            (0, OrganizationFieldV1::Tag),
+            (last, OrganizationFieldV1::Category),
+        ] {
+            assert_eq!(after.owner_value(family_leg(n), field), None);
+        }
+        let movement = |n: usize| family.legs[n].movement.normalized().unwrap();
+        assert_eq!(
+            select(&after, TRAVEL),
+            SelectionV1 {
+                legs: vec![remapped_leg(0)],
+                totals: vec![movement(0)],
+            }
+        );
+        assert_eq!(
+            select(&after, HOUSEHOLD),
+            SelectionV1 {
+                legs: vec![remapped_leg(last)],
+                totals: vec![movement(last as usize)],
+            }
+        );
+        let Some(AuthoritativeRecordV1::Organization(n2)) = after.records.get(&id(N2)) else {
+            panic!("N's second version missing")
+        };
+        assert_eq!(
+            (n2.supersedes, n2.targets.clone()),
+            (
+                Some(id(N)),
+                vec![RecordId(remapped_leg(0).0), RecordId(remapped_leg(1).0)]
+            )
+        );
+
+        // Replay refuses the commit without the tag's records.
+        let mut dropped = plan.clone();
+        dropped.records.retain(|r| {
+            !matches!(r, AuthoritativeRecordV1::OrganizationAssignment(a)
+                if a.field == OrganizationFieldV1::Tag)
+        });
+        assert!(admit(&state, &planned(&state, &dropped)).is_err());
+
+        // The family's old legs are retired: no owner value goes on them.
+        let travel = OrganizationChangeV1 {
+            authority: AuthorityKind::Owner,
+            grant: None,
+            records: vec![],
+            values: vec![family_value(OrganizationFieldV1::Tag, 0, TRAVEL)],
+        };
+        assert!(OrganizationEngine::set(&after, &travel).is_err());
+    }
+}
+
+#[test]
+fn cur_019_2_family_remap_refuses_wrong_answers() {
+    let (state, family, good) = organized_family(false, 3);
+    assert!(IdentityEngine::associate(&state, &family_remap(&family, good.clone())).is_ok());
+    let category = state
+        .owner_assignment(family_leg(3), OrganizationFieldV1::Category)
+        .unwrap()
+        .id;
+    let household = held_value(OrganizationFieldV1::Category, HOUSEHOLD);
+    let note = note_on(&[family_leg(0), family_leg(1)]);
+    let travel = define(TRAVEL, OrganizationKind::Tag, None, "Travel");
+    let with = |at: usize, answer: OrganizationRemapV1| {
+        let mut remapping = good.clone();
+        remapping[at] = answer;
+        remapping
+    };
+    let refused = [
+        // The tag has no answer.
+        vec![good[1].clone(), good[2].clone()],
+        // N has two successors.
+        [good.clone(), vec![successor(&note, N3, &[remapped_leg(2)])]].concat(),
+        // Travel's definition is on no retired leg.
+        [good.clone(), vec![successor(&travel, N3, &[])]].concat(),
+        // N, or the category, still targets a retired leg.
+        with(2, successor(&note, N2, &[remapped_leg(0), family_leg(1)])),
+        with(1, remap(category, &[(family_leg(3), household.clone())])),
+        // The category goes to a leg outside the remap.
+        with(1, remap(category, &[(leg(L1), household)])),
+    ];
+    for remapping in refused {
+        let remap = family_remap(&family, remapping.clone());
+        assert!(
+            IdentityEngine::associate(&state, &remap).is_err(),
+            "accepted {remapping:?}"
+        );
+    }
 }
 
 /// Purchases L9 (18.00 USD on 2026-11-16) and L10 (22.00 USD on 2026-11-18),
