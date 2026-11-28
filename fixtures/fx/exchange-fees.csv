@@ -1,0 +1,5 @@
+original_id,amount,unit,effective,description
+source-fee,-102.00,USD,2026-11-10,synthetic USD paid for 90.00 EUR with a 2.00 USD fee
+destination-fee,89.00,EUR,2026-11-10,synthetic EUR received for 100.00 USD less a 1.00 EUR fee
+fee-plug,89.01,EUR,2026-11-10,synthetic EUR one cent above the quote after a 1.00 EUR fee
+mismatch,91.00,EUR,2026-11-10,synthetic EUR one euro above the quote

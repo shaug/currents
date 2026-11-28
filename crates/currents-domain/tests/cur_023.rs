@@ -50,6 +50,14 @@ fn record(plan: &DecisionPlan) -> &FxExchangeV1 {
     exchange
 }
 
+/// The validated status of `exchange`.
+fn validated(exchange: &FxExchangeV1) -> &FxValidatedV1 {
+    let FxStatusV1::Validated(status) = &*exchange.status else {
+        panic!("a validated exchange")
+    };
+    status
+}
+
 /// `request` planned, frozen and admitted after `state`.
 fn exchanged(state: &DomainState, request: &FxRequestV1) -> DomainState {
     let plan = FxEngine::recognize(state, request).unwrap();
@@ -299,11 +307,26 @@ fn cur_023_2_quote_direction() {
     let request = usd_for_eur(&state, &rows);
     let plan = FxEngine::recognize(&state, &request).unwrap();
     let exchange = record(&plan);
-    assert_eq!(exchange.quote, quote());
-    assert_eq!(exchange.exact, eur_cents(9000).normalized().unwrap());
+    let status = validated(exchange);
+    assert_eq!(status.quote, quote());
+    assert_eq!(status.exact, eur_cents(9000).normalized().unwrap());
     assert_eq!(exchange.posted, eur_cents(9000).normalized().unwrap());
-    assert_eq!(exchange.remainder, eur_cents(0).normalized().unwrap());
+    assert_eq!(status.remainder, eur_cents(0).normalized().unwrap());
     assert_eq!(exchange.recognition, request.terms.recognition_id);
+
+    // A validated exchange without fees keeps its version-1 bytes: the
+    // quote, increment, exact amount and remainder at the top level, and no
+    // fees or status.
+    assert_eq!(exchange.schema_version, 1);
+    let wire = serde_json::to_value(exchange).unwrap();
+    let mut keys: Vec<_> = wire.as_object().unwrap().keys().cloned().collect();
+    keys.sort();
+    let v1 = "destination event_id exact governing_policy id increment interpretation \
+              posted quote recognition remainder schema_version source";
+    assert_eq!(keys.join(" "), v1);
+    assert_eq!(wire["quote"], serde_json::to_value(quote()).unwrap());
+    let read: FxExchangeV1 = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(serde_json::to_value(read).unwrap(), wire);
 }
 
 #[test]
@@ -311,8 +334,8 @@ fn cur_023_2_reciprocal_quote_refused() {
     let (state, rows) = exchanging();
     // 1.111111 USD per EUR is the reciprocal direction for USD to EUR.
     let mut reciprocal = usd_for_eur(&state, &rows);
-    reciprocal.quote.price = money(1_111_111, 6, 1);
-    reciprocal.quote.per = unit_id(EUR);
+    rate(&mut reciprocal).quote.price = money(1_111_111, 6, 1);
+    rate(&mut reciprocal).quote.per = unit_id(EUR);
     refused(&state, &reciprocal);
     // 0.9 EUR per USD with a destination of 111.11 EUR, the source divided
     // by the quote.
@@ -324,13 +347,13 @@ fn cur_023_2_reciprocal_quote_refused() {
 #[test]
 fn cur_023_2_inconsistent_amount_refused() {
     let (state, rows) = exchanging();
-    let request = exchange(
+    let mut request = exchange(
         &state,
         7300,
         &rows.usd["exchange"],
         &rows.eur["off-by-cent"],
     );
-    assert_eq!(request.increment, eur_cents(1));
+    assert_eq!(rate(&mut request).increment, eur_cents(1));
     assert_eq!(request.destination.leg.movement, eur_cents(9001));
     refused(&state, &request);
 }
@@ -343,12 +366,12 @@ fn cur_023_2_quantization_within_increment() {
     let ready = exchange(&state, 7300, paid, &rows.eur["half-cent"]);
     let plan = FxEngine::recognize(&state, &ready).unwrap();
     let exchange_record = record(&plan);
-    assert_eq!(exchange_record.exact, money(90_045, 3, EUR));
+    assert_eq!(validated(exchange_record).exact, money(90_045, 3, EUR));
     assert_eq!(
         exchange_record.posted,
         eur_cents(9004).normalized().unwrap()
     );
-    assert_eq!(exchange_record.remainder, money(5, 3, EUR));
+    assert_eq!(validated(exchange_record).remainder, money(5, 3, EUR));
     admit(&state, &planned(&state, &plan)).unwrap();
     refused(
         &state,
@@ -357,19 +380,20 @@ fn cur_023_2_quantization_within_increment() {
 
     // 100.00 USD at 0.9123 is 91.23 EUR; a 0.05 EUR increment gives 91.25.
     let mut nickel = exchange(&state, 7300, &rows.usd["nickel"], &rows.eur["nickel"]);
-    nickel.quote.price = money(9123, 4, EUR);
-    nickel.increment = eur_cents(5);
+    rate(&mut nickel).quote.price = money(9123, 4, EUR);
+    rate(&mut nickel).increment = eur_cents(5);
     let plan = FxEngine::recognize(&state, &nickel).unwrap();
     let exchange_record = record(&plan);
-    assert_eq!(exchange_record.exact, eur_cents(9123));
+    let status = validated(exchange_record);
+    assert_eq!(status.exact, eur_cents(9123));
     assert_eq!(exchange_record.posted, eur_cents(9125));
-    assert_eq!(exchange_record.remainder, eur_cents(-2));
-    assert_eq!(exchange_record.increment, eur_cents(5));
+    assert_eq!(status.remainder, eur_cents(-2));
+    assert_eq!(status.increment, eur_cents(5));
     admit(&state, &planned(&state, &plan)).unwrap();
 
     // An increment finer than the cent is refused.
     let mut fine = usd_for_eur(&state, &rows);
-    fine.increment = money(1, 3, EUR);
+    rate(&mut fine).increment = money(1, 3, EUR);
     refused(&state, &fine);
 }
 
@@ -480,6 +504,31 @@ fn cur_023_exchange_role_rules() {
     );
 }
 
+/// The candidate commit of `plan` after `state`, with its exchange record
+/// changed by `change`.
+fn changed(
+    state: &DomainState,
+    plan: &DecisionPlan,
+    change: &dyn Fn(&mut FxExchangeV1),
+) -> investments::Candidate {
+    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
+    let mut records = plan.records.clone();
+    for r in &mut records {
+        if let AuthoritativeRecordV1::FxExchange(x) = r {
+            change(x);
+        }
+    }
+    candidate(state, records, batch)
+}
+
+/// The validated status of `exchange`, to change.
+fn validated_mut(exchange: &mut FxExchangeV1) -> &mut FxValidatedV1 {
+    let FxStatusV1::Validated(status) = &mut *exchange.status else {
+        panic!("a validated exchange")
+    };
+    status
+}
+
 #[test]
 fn cur_023_replay_readmits_only_the_exact_exchange() {
     let (state, rows) = exchanging();
@@ -488,18 +537,21 @@ fn cur_023_replay_readmits_only_the_exact_exchange() {
     assert!(next.records.contains_key(&id(7300)));
 
     let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
-    let changed = |change: &dyn Fn(&mut FxExchangeV1)| {
-        let mut records = plan.records.clone();
-        for r in &mut records {
-            if let AuthoritativeRecordV1::FxExchange(x) = r {
-                change(x);
-            }
-        }
-        candidate(&state, records, batch.clone())
-    };
-    rejected(&state, &changed(&|x| x.quote.price = money(91, 2, EUR)));
-    rejected(&state, &changed(&|x| x.exact = eur_cents(9001)));
-    rejected(&state, &changed(&|x| x.remainder = eur_cents(1)));
+    let changed = |change: &dyn Fn(&mut FxExchangeV1)| changed(&state, &plan, change);
+    rejected(
+        &state,
+        &changed(&|x| validated_mut(x).quote.price = money(91, 2, EUR)),
+    );
+    rejected(
+        &state,
+        &changed(&|x| validated_mut(x).exact = eur_cents(9001)),
+    );
+    rejected(
+        &state,
+        &changed(&|x| validated_mut(x).remainder = eur_cents(1)),
+    );
+    // The same exchange restated as version 2.
+    rejected(&state, &changed(&|x| x.schema_version = 2));
 
     // A frozen entry that holds only one currency's postings.
     for unit in [unit_id(1), unit_id(EUR)] {
@@ -580,4 +632,305 @@ fn cur_023_corrections_refuse_exchanges() {
         }],
     };
     unsupported(SegmentEngine::replace(&state, &replacement).map(|_| ()));
+}
+
+/// The postings of `plan`'s recognition by account, each account once.
+fn posted_by_account(plan: &DecisionPlan) -> BTreeMap<AccountId, Amount> {
+    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
+        panic!("one recognition")
+    };
+    let mut found = BTreeMap::new();
+    for p in &recognition.postings {
+        let fresh = found.insert(p.account_id, p.amount.normalized().unwrap());
+        assert!(fresh.is_none(), "one posting per account");
+    }
+    found
+}
+
+/// `request` is ready and posts exactly `cents` hundredths on each account,
+/// in USD on A, XU and FU and in EUR elsewhere; the C05 freeze and replay
+/// agree. Returns its plan.
+fn ready(state: &DomainState, request: &FxRequestV1, cents: &[(u32, i128)]) -> DecisionPlan {
+    let unit = |account| {
+        if [A, XU, FU].contains(&account) {
+            1
+        } else {
+            EUR
+        }
+    };
+    let expected: Vec<_> = cents
+        .iter()
+        .map(|&(a, c)| (a, money(c, 2, unit(a))))
+        .collect();
+    let expected = amounts(&expected);
+    let plan = FxEngine::recognize(state, request).unwrap();
+    assert_eq!(posted_by_account(&plan), expected);
+    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
+    AccountingAdapter::validate_limits(&batch).unwrap();
+    assert_eq!(entry_postings(&batch), expected);
+    let next = admit(state, &planned(state, &plan)).unwrap();
+    assert_eq!(balances(&next), expected);
+    plan
+}
+
+/// Request 7300 of the USD row `paid` for the EUR row `received`, with a
+/// 2.00 USD source fee and a 1.00 EUR destination fee when `fees` asks.
+fn with_fees(
+    state: &DomainState,
+    rows: &Rows,
+    paid: &str,
+    received: &str,
+    fees: (bool, bool),
+) -> FxRequestV1 {
+    let (source, destination) = (
+        fees.0.then(|| usd_cents(200)),
+        fees.1.then(|| eur_cents(100)),
+    );
+    charged(
+        state,
+        7300,
+        &rows.usd[paid],
+        &rows.eur[received],
+        source,
+        destination,
+    )
+}
+
+/// `amount` normalized, as records keep it.
+fn norm(amount: Amount) -> Amount {
+    amount.normalized().unwrap()
+}
+
+#[test]
+fn cur_023_3_source_fee_charged_once() {
+    let (state, rows) = exchanging();
+    let request = with_fees(&state, &rows, "source-fee", "exchange", (true, false));
+    let cents = [(A, -10200), (XU, 10000), (FU, 200), (E, 9000), (XE, -9000)];
+    let plan = ready(&state, &request, &cents);
+    let exchange = record(&plan);
+    assert_eq!(exchange.schema_version, 2);
+    assert_eq!(exchange.fees, request.fees);
+    assert_eq!(exchange.posted, norm(eur_cents(9000)));
+    let status = validated(exchange);
+    assert_eq!(status.exact, norm(eur_cents(9000)));
+    assert_eq!(status.remainder, norm(eur_cents(0)));
+}
+
+#[test]
+fn cur_023_3_destination_fee_charged_once() {
+    let (state, rows) = exchanging();
+    let request = with_fees(&state, &rows, "exchange", "destination-fee", (false, true));
+    let cents = [(A, -10000), (XU, 10000), (E, 8900), (FE, 100), (XE, -9000)];
+    let plan = ready(&state, &request, &cents);
+    let exchange = record(&plan);
+    assert_eq!(exchange.fees, request.fees);
+    assert_eq!(exchange.posted, norm(eur_cents(9000)));
+    assert_eq!(validated(exchange).exact, norm(eur_cents(9000)));
+}
+
+#[test]
+fn cur_023_3_both_fees() {
+    let (state, rows) = exchanging();
+    let request = with_fees(&state, &rows, "source-fee", "destination-fee", (true, true));
+    let cents = [
+        (A, -10200),
+        (XU, 10000),
+        (FU, 200),
+        (E, 8900),
+        (FE, 100),
+        (XE, -9000),
+    ];
+    // `ready` also checks that each account, each fee's included, takes one
+    // posting.
+    let plan = ready(&state, &request, &cents);
+    assert_eq!(record(&plan).fees, request.fees);
+}
+
+#[test]
+fn cur_023_3_no_rounding_plug() {
+    let (state, rows) = exchanging();
+    // 102.00 USD less 2.00 converts to 90.00 EUR, and 89.01 plus 1.00 is
+    // 90.01: one cent off, so it is not a validated exchange.
+    let off = with_fees(&state, &rows, "source-fee", "fee-plug", (true, true));
+    assert_eq!(off.destination.leg.movement, eur_cents(8901));
+    refused(&state, &off);
+    // No plug posting rescues it, on the fee account or the control account.
+    for account in [FE, XE] {
+        let mut plugged = off.clone();
+        let postings = &mut plugged.terms.postings;
+        let xe = postings
+            .iter_mut()
+            .find(|p| p.account_id == account_id(XE))
+            .unwrap();
+        xe.amount = eur_cents(-9000);
+        let plug = PostingV1 {
+            id: id(7312),
+            account_id: account_id(account),
+            amount: eur_cents(-1),
+            ..xe.clone()
+        };
+        postings.push(plug);
+        refused(&state, &plugged);
+    }
+
+    // A source-side fee in EUR.
+    let destination_only = with_fees(&state, &rows, "exchange", "destination-fee", (false, true));
+    let mut euro_source = destination_only.clone();
+    euro_source.fees[0].side = FxSideV1::Source;
+    refused(&state, &euro_source);
+    // Two fees on one side, and fees listed destination first.
+    let source_only = with_fees(&state, &rows, "source-fee", "exchange", (true, false));
+    let mut twice = source_only.clone();
+    twice.fees.push(twice.fees[0].clone());
+    refused(&state, &twice);
+    let both = with_fees(&state, &rows, "source-fee", "destination-fee", (true, true));
+    let mut doubled = both.clone();
+    doubled.fees[1].side = FxSideV1::Source;
+    refused(&state, &doubled);
+    let mut reversed = both;
+    reversed.fees.reverse();
+    refused(&state, &reversed);
+    // A zero fee, and a fee at least as large as its row.
+    for cents in [0, 10200, 10300] {
+        let mut wrong = source_only.clone();
+        wrong.fees[0].amount = usd_cents(cents);
+        refused(&state, &wrong);
+    }
+    for cents in [8900, 9000] {
+        let mut large = destination_only.clone();
+        large.fees[0].amount = eur_cents(cents);
+        refused(&state, &large);
+    }
+    // A fee account that is not an expense account, or is one in the other
+    // currency.
+    for account in [XU, A, FE] {
+        let mut elsewhere = source_only.clone();
+        elsewhere.fees[0].account = account_id(account);
+        refused(&state, &elsewhere);
+    }
+}
+
+/// The exchange of 100.00 USD for the `mismatch` row's 91.00 EUR, which
+/// the owner submits as unresolved with `quote`.
+fn mismatch(state: &DomainState, rows: &Rows, quote: Option<FxQuoteV1>) -> FxRequestV1 {
+    let mut request = exchange(state, 7300, &rows.usd["exchange"], &rows.eur["mismatch"]);
+    request.basis = FxBasisV1::Unresolved(FxUnresolvedTermsV1 {
+        quote,
+        explanation: "synthetic bank applied a spread it did not state".into(),
+    });
+    request
+}
+
+/// The unresolved status of `exchange`.
+fn unresolved(exchange: &mut FxExchangeV1) -> &mut FxUnresolvedV1 {
+    let FxStatusV1::Unresolved(status) = &mut *exchange.status else {
+        panic!("an unresolved exchange")
+    };
+    status
+}
+
+#[test]
+fn cur_023_2_mismatch_kept_unresolved() {
+    let (state, rows) = exchanging();
+    let cents = [(A, -10000), (XU, 10000), (E, 9100), (XE, -9100)];
+    let request = mismatch(&state, &rows, Some(quote()));
+    let mut exchange = record(&ready(&state, &request, &cents)).clone();
+    assert_eq!(exchange.schema_version, 2);
+    assert!(exchange.fees.is_empty());
+    assert_eq!(exchange.posted, norm(eur_cents(9100)));
+    // The record claims no validated rate.
+    let wire = serde_json::to_value(&exchange).unwrap();
+    for key in ["quote", "increment", "exact", "remainder"] {
+        assert!(wire.get(key).is_none());
+    }
+    let status = unresolved(&mut exchange);
+    let stated = FxStatedQuoteV1 {
+        quote: quote(),
+        implied: norm(eur_cents(9000)),
+        difference: norm(eur_cents(100)),
+    };
+    assert_eq!(status.stated, Some(stated.clone()));
+    assert_eq!(
+        status.explanation,
+        "synthetic bank applied a spread it did not state"
+    );
+
+    // Without a quote it commits too, and its difference is unknown.
+    let plan = ready(&state, &mismatch(&state, &rows, None), &cents);
+    assert_eq!(unresolved(&mut record(&plan).clone()).stated, None);
+
+    // An unresolved exchange posts its fees as a validated one does.
+    let mut with_fee = with_fees(&state, &rows, "source-fee", "mismatch", (true, false));
+    with_fee.basis = request.basis.clone();
+    let cents = [(A, -10200), (XU, 10000), (FU, 200), (E, 9100), (XE, -9100)];
+    let mut exchange = record(&ready(&state, &with_fee, &cents)).clone();
+    assert_eq!(exchange.fees, with_fee.fees);
+    assert_eq!(unresolved(&mut exchange).stated, Some(stated));
+}
+
+#[test]
+fn cur_023_unresolved_needs_owner_choice() {
+    let (state, rows) = exchanging();
+    // The same amounts without the unresolved mode.
+    refused(
+        &state,
+        &exchange(&state, 7300, &rows.usd["exchange"], &rows.eur["mismatch"]),
+    );
+    // An unresolved request with a blank or overlong explanation, or with a
+    // stated quote in the reciprocal direction.
+    for explanation in [String::new(), "   ".into(), "x".repeat(257)] {
+        let mut request = mismatch(&state, &rows, Some(quote()));
+        let FxBasisV1::Unresolved(terms) = &mut request.basis else {
+            panic!("unresolved")
+        };
+        terms.explanation = explanation;
+        refused(&state, &request);
+    }
+    let mut reciprocal = quote();
+    reciprocal.price = money(1_111_111, 6, 1);
+    reciprocal.per = unit_id(EUR);
+    refused(&state, &mismatch(&state, &rows, Some(reciprocal)));
+
+    // Replay derives the status again and refuses a record whose status,
+    // implied amount, difference or fees changed.
+    let plan = FxEngine::recognize(&state, &mismatch(&state, &rows, Some(quote()))).unwrap();
+    admit(&state, &planned(&state, &plan)).unwrap();
+    let stated = |x: &mut FxExchangeV1| unresolved(x).stated.as_mut().unwrap().clone();
+    let difference = |x: &mut FxExchangeV1| {
+        unresolved(x).stated = Some(FxStatedQuoteV1 {
+            difference: eur_cents(0),
+            ..stated(x)
+        });
+    };
+    let implied = |x: &mut FxExchangeV1| {
+        unresolved(x).stated = Some(FxStatedQuoteV1 {
+            implied: eur_cents(9100),
+            ..stated(x)
+        });
+    };
+    let validated_status = |x: &mut FxExchangeV1| {
+        *x.status = FxStatusV1::Validated(FxValidatedV1 {
+            quote: quote(),
+            increment: eur_cents(1),
+            exact: eur_cents(9000),
+            remainder: eur_cents(-100),
+        });
+    };
+    for change in [
+        &difference as &dyn Fn(&mut FxExchangeV1),
+        &implied,
+        &validated_status,
+    ] {
+        rejected(&state, &changed(&state, &plan, change));
+    }
+
+    let fees = with_fees(&state, &rows, "source-fee", "destination-fee", (true, true));
+    let plan = FxEngine::recognize(&state, &fees).unwrap();
+    admit(&state, &planned(&state, &plan)).unwrap();
+    let dropped = |x: &mut FxExchangeV1| x.fees.truncate(1);
+    let smaller = |x: &mut FxExchangeV1| x.fees[0].amount = usd_cents(100);
+    let moved = |x: &mut FxExchangeV1| x.fees[1].side = FxSideV1::Source;
+    for change in [&dropped as &dyn Fn(&mut FxExchangeV1), &smaller, &moved] {
+        rejected(&state, &changed(&state, &plan, change));
+    }
 }
