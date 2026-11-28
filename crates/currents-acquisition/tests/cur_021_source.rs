@@ -48,7 +48,10 @@ fn context(rows: u32) -> ImportContextV1 {
 
 /// `source` parsed by the holdings profile, which names SECA and SECB.
 fn parse(source: &serde_json::Value) -> Result<CaptureBatchV1, EngineError> {
-    let rows = source["positions"].as_array().map_or(0, Vec::len);
+    let rows = ["positions", "prices"]
+        .iter()
+        .map(|list| source[list].as_array().map_or(0, Vec::len))
+        .sum::<usize>();
     let security = |n: u32, identifier: &str, unit: UnitDefinition| HoldingsSecurityV1 {
         identifier: SecuritySourceIdV1 {
             source: "synthetic-broker".into(),
@@ -135,4 +138,52 @@ fn cur_021_snapshot_rejects_bad_input() {
     };
     let input = BoundedEvidence::new("quantity-q.csv", csv.to_vec(), context(3)).unwrap();
     assert!(FileParser::parse(input, holdings).is_err());
+}
+
+#[test]
+fn cur_021_price_rejects_bad_input() {
+    let original: serde_json::Value = serde_json::from_slice(include_bytes!(
+        "../../../fixtures/investments/quantity/prices-2026-11-19.json"
+    ))
+    .unwrap();
+    let batch = parse(&original).unwrap();
+    // The price is one Valuation observation of 111 USD, on SECA's basis 1.
+    let [observation] = batch.observations.as_slice() else {
+        panic!("one price observation")
+    };
+    assert_eq!(observation.semantic_kind, ObservationKind::Valuation);
+    let price = Amount::new(111, 0, unit(1, "USD", 2, UnitKind::Currency).id).unwrap();
+    assert_eq!(
+        batch.products[0].product.facets[0].amount,
+        SourceValue::Known(price)
+    );
+    let [recorded] = batch.snapshot.as_deref().unwrap().prices.as_slice() else {
+        panic!("one price")
+    };
+    assert_eq!(
+        (recorded.security, recorded.price, recorded.basis),
+        (Some(id(6000)), price, 1)
+    );
+    assert!(ValidatedEvidenceBatchV1::new(batch).is_ok());
+
+    let mut unbased = original.clone();
+    unbased["prices"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("basis");
+    let mut security_unit = original.clone();
+    security_unit["prices"][0]["currency"] = "SCA".into();
+    for bad in [unbased, security_unit] {
+        assert_eq!(
+            parse(&bad).err().unwrap().class,
+            ErrorClass::InvalidReference
+        );
+    }
+    // The row quotes two decimal places.
+    let mut precise = original;
+    precise["prices"][0]["price"] = "111.125".into();
+    assert_eq!(
+        parse(&precise).err().unwrap().class,
+        ErrorClass::PrecisionOrOverflow
+    );
 }

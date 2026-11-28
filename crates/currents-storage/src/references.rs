@@ -766,6 +766,10 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.reference(&["Security"], &absence["security"], None);
                 m.reference(&["HoldingsSnapshot"], &absence["prior"], None);
             }
+            for price in v["prices"].as_array().ok_or_else(EngineError::invalid)? {
+                m.reference(&["ObservationVersion"], &price["observation"], None);
+                m.reference(&["Security"], &price["security"], None);
+            }
         }
         AuthoritativeRecordV1::Reinvestment(link) => {
             if link.schema_version != 1 {
@@ -970,5 +974,43 @@ mod tests {
         assert!(m.references.iter().any(
             |r| r.kinds == ["DatasetPolicy"] && r.id == "00000000-0000-0000-0000-000000000700"
         ));
+    }
+
+    #[test]
+    fn holdings_snapshot_references_its_price_observations_and_securities() {
+        let day = serde_json::json!({"kind": "Date", "civil": "2026-11-19", "original_text": "2026-11-19"});
+        let usd = "00000000-0000-0000-0000-000000000001";
+        let snapshot: HoldingsSnapshotV1 = serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000007090",
+            "schema_version": 1,
+            "receipt": "00000000-0000-0000-0000-000000007000",
+            "as_of": day,
+            "scope": ["00000000-0000-0000-0000-000000006100"],
+            "completeness": "Partial",
+            "currency": usd,
+            "holdings": [],
+            "market_value": null,
+            "absences": [],
+            "prices": [{
+                "observation": "00000000-0000-0000-0000-000000007001",
+                "security": "00000000-0000-0000-0000-000000006000",
+                "venue": "synthetic-exchange",
+                "price": {"coefficient": "111", "scale": 0, "unit_id": usd},
+                "observed": day,
+                "precision": 2,
+                "basis": 1
+            }]
+        }))
+        .unwrap();
+        let m = describe(&AuthoritativeRecordV1::HoldingsSnapshot(snapshot)).unwrap();
+        for (kind, id) in [
+            ("ObservationVersion", "00000000-0000-0000-0000-000000007001"),
+            ("Security", "00000000-0000-0000-0000-000000006000"),
+        ] {
+            assert!(
+                m.references.iter().any(|r| r.kinds == [kind] && r.id == id),
+                "{kind}"
+            );
+        }
     }
 }
