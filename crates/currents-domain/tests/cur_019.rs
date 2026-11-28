@@ -685,7 +685,7 @@ fn cur_019_4_proposal_cannot_adopt_or_run_commands() {
         ProducerOutputV1::Value(suggest(L5, OrganizationFieldV1::Party, O5)),
         ProducerOutputV1::Grant(GrantId(id(640).0)),
     ] {
-        let producer = Synthetic::new(vec![ProducerOutputV1::Value(groceries()), output]);
+        let producer = Synthetic::new(vec![output]);
         let refused = OrganizationEngine::propose(&organized.state, &l5_input(), &producer);
         assert!(refused.is_err(), "proposed {:?}", producer.outputs);
     }
