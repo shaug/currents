@@ -742,9 +742,10 @@ fn balance(
     match source.kind {
         BalanceKindV1::Posted => {}
         BalanceKindV1::Unknown => reason(ClaimReasonV1::UnknownBalanceKind),
-        BalanceKindV1::Available | BalanceKindV1::Statement => {
-            reason(ClaimReasonV1::IncompatibleBalanceKinds)
-        }
+        BalanceKindV1::Available
+        | BalanceKindV1::Statement
+        | BalanceKindV1::Payoff
+        | BalanceKindV1::AccruedInterest => reason(ClaimReasonV1::IncompatibleBalanceKinds),
     }
     if source.amount.unit_id != unit {
         reason(ClaimReasonV1::IncompatibleUnits);

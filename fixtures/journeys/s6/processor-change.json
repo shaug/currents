@@ -54,6 +54,25 @@
       {"version": 2, "category": "Dining"}
     ]
   },
+  "grants": {
+    "grant": {"grant": "G1", "rule": "R", "version": 1, "account": "K", "field": "category", "description": "SQ *BLUE BOTTLE"},
+    "purchases": [
+      {
+        "leg": "L9",
+        "observation": "O9",
+        "date": "2026-11-16",
+        "amount": -18,
+        "description": "SQ *BLUE BOTTLE"
+      },
+      {
+        "leg": "L10",
+        "observation": "O10",
+        "date": "2026-11-18",
+        "amount": -22,
+        "description": "SQ *BLUE BOTTLE"
+      }
+    ]
+  },
   "split": {
     "leg": "L1",
     "portions": [
