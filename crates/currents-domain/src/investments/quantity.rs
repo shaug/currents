@@ -918,18 +918,14 @@ impl InvestmentEngine {
         let (carrying, _) = account(state, p.carrying_account)?;
         let quantity = posted(state, p.quantity_account, security.unit_id, through)?;
         let carried = posted(state, p.carrying_account, carrying.unit_id, through)?;
+        // The active segment of the quantity account names its live opening.
+        let (component, _) = account(state, p.quantity_account)?;
         let mut opening = None;
-        for record in state.records.values() {
-            let AuthoritativeRecordV1::ActivityAdoption(adoption) = record else {
-                continue;
-            };
-            let (Some(basis), Some(id)) = (&adoption.opening, adoption.recognition) else {
-                continue;
-            };
-            if index.reversed.contains(&id) || day(&basis.cutoff)? > through {
-                continue;
-            }
-            let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&RecordId(id.0))
+        if let Some(segment) = crate::segments::active(state, component.id)?
+            && !index.reversed.contains(&segment.opening)
+        {
+            let Some(AuthoritativeRecordV1::Recognition(r)) =
+                state.records.get(&RecordId(segment.opening.0))
             else {
                 return Err(incomplete());
             };
@@ -938,20 +934,16 @@ impl InvestmentEngine {
                 .iter()
                 .filter(|posting| posting.account_id == p.quantity_account)
                 .collect();
-            let [posting] = posted.as_slice() else {
-                continue;
-            };
-            let cohort = OpeningCohortV1 {
-                recognition: id,
-                cutoff: day(&basis.cutoff)?,
-                quantity: posting.amount.normalized()?,
-                cost: SourceValue::Unknown,
-                acquired: SourceValue::Unknown,
-            };
-            // Segment replacement is refused for a quantity account, so it
-            // has at most one live opening.
-            if opening.replace(cohort).is_some() {
-                return Err(invalid());
+            if let [posting] = posted.as_slice()
+                && day(&posting.effective)? <= through
+            {
+                opening = Some(OpeningCohortV1 {
+                    recognition: segment.opening,
+                    cutoff: day(&posting.effective)?,
+                    quantity: posting.amount.normalized()?,
+                    cost: SourceValue::Unknown,
+                    acquired: SourceValue::Unknown,
+                });
             }
         }
         let mut missing_quantity = Vec::new();
