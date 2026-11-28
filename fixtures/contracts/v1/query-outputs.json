@@ -107,5 +107,31 @@
       "device_id": null,
       "source": "synthetic"
     }
+  },
+  "ownership_effect": {
+    "amount": {
+      "coefficient": "1000",
+      "scale": 0,
+      "unit_id": "00000000-0000-0000-0000-000000000001"
+    },
+    "association": "00000000-0000-0000-0000-000000000005",
+    "household_change": {
+      "state": "Known",
+      "value": {
+        "coefficient": "-500",
+        "scale": 0,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      }
+    },
+    "receiving": "00000000-0000-0000-0000-000000000007",
+    "receiving_share": {
+      "denominator": "2",
+      "numerator": "1"
+    },
+    "sending": "00000000-0000-0000-0000-000000000006",
+    "sending_share": {
+      "denominator": "1",
+      "numerator": "1"
+    }
   }
 }

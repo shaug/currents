@@ -1115,7 +1115,10 @@ with `unknown_reporting_currency`.
 
 Each in-perimeter component is omitted with the first reason that applies:
 
-- `unknown_ownership`: the governing perimeter is `Unknown`.
+- `unknown_ownership`: the governing perimeter is `Unknown`, or the
+  component's amount is its selected manual observations' and one of them
+  states a share that is not `Known` (ruling G4 on #33). The owner's unknown
+  share wins over a known perimeter entry or catalog share.
 - `unknown_reporting_currency`: the governing reporting currency is
   `Unknown`.
 - `unsupported_class`: the component is not an asset or a liability.
@@ -1249,6 +1252,40 @@ movement times the share has no exact decimal.
 `obstructions` lists each omission reason once, sorted, with
 `transfer_membership` when a transfer leaves the total without one amount
 or range.
+
+```text
+OwnershipEffectV1 { association, sending, receiving, amount:Amount, sending_share:OwnershipShareV1, receiving_share:OwnershipShareV1, household_change:SourceValue<Amount> }
+```
+
+`PositionResponseV1` ends with `ownership_effects:Vec<OwnershipEffectV1>`,
+which names each transfer that moves funds across the household boundary
+(ruling G5 on #33). The entries describe the total and never change it, and
+association records stay unchanged.
+
+The query reads the current revision of each `Transfer` association family,
+in revision ID order. It pairs each sending leg with each receiving leg, as
+the transfer rules above define them, when both legs are on components that
+count or that their total represents, those components hold the funds in
+different counted amounts, and their governing shares differ. A pair adds
+one entry unless both legs' memberships are excluded, because then no
+counted amount holds the transfer yet. An entry holds:
+
+- `association`: the current revision's ID;
+- `sending` and `receiving`: the two legs' components;
+- `amount`: the receiving leg's movement when the transfer has one sending
+  leg, otherwise the sending leg's outflow when it has one receiving leg,
+  normalized. Fee legs never count. A transfer with several sending and
+  several receiving legs lists no entry, because pairing its legs would
+  need owned-share allocations;
+- `sending_share` and `receiving_share`: the governing shares; and
+- `household_change`: the receiving share times the amount less the sending
+  share times the amount, normalized. It is `Unknown` when the amount is not
+  in the reporting currency or either product has no exact decimal at a
+  scale of 18 or less.
+
+A transfer between components at equal shares adds no entry, and without a
+reporting currency or a known perimeter nothing counts, so the list is
+empty.
 
 ### CUR-018 position explanation checkpoint
 
@@ -2059,9 +2096,12 @@ requested date in `manual_assertions`. A component with no source candidate
 selects its latest observations when their amounts agree, before the
 anchored balance, and labels them with the governing freshness threshold
 that names the component. A liability's observation subtracts from the
-aggregate as an amount owed and moves no income or expense account. This
-leaf counts every component at its governing share. Owned-share counting of
-observations and any command route belong to later CUR-024 leaves.
+aggregate as an amount owed and moves no income or expense account. A known
+share always equals the governing share, so the aggregate counts a selected
+observation at that share. A selected observation whose share is not `Known`
+leaves its component out of the aggregate with `unknown_ownership`, even
+under a known perimeter entry or catalog share (ruling G4 on #33). Any
+command route belongs to a later CUR-024 leaf.
 
 <a id="c12"></a>
 

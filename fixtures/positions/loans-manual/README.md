@@ -39,3 +39,18 @@ for 2026-11-28.
 - `checking_estimate`: the owner estimates C at 9,800.00 as of 2026-11-20.
 
 Each observation states share 1 and leaves its evidence empty.
+
+## Owned shares
+
+`ownership` holds the data for the owned-share tests. Those tests keep each
+component's catalog share from `components`, so house H is owned 1/2.
+Checking account C, owned 1/1, opens at 10,000.00 at the end of the `cutoff`,
+2026-10-31, as in `selection`. Two more USD assets open at the same cutoff:
+
+- `J`: synthetic joint savings, owned 1/2, opening at 4,000.00.
+- `B`: synthetic savings, owned 1/1, opening at zero.
+
+`house_share_unknown` observes H at 400,000.00 as of 2026-06-30, and the
+owner does not know the share. `transfer` moves 1,000.00 from C to J on
+2026-11-10, and in a separate test world from C to B. The tests read positions on the day `before` it, 2026-11-09, and
+on the day `after` it, 2026-11-12.
