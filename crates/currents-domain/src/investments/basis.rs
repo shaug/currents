@@ -669,8 +669,7 @@ struct Target<'a> {
 }
 
 /// The live disposal whose leg is `disposal`: a sale's quantity leg, or the
-/// cash leg of a split's cash in lieu, disposed of on the split's day with
-/// no fee.
+/// cash leg of a split's cash in lieu.
 fn target(state: &DomainState, disposal: LegId) -> Result<Target<'_>, EngineError> {
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     let trade = state.records.values().find_map(|record| match record {
@@ -682,35 +681,75 @@ fn target(state: &DomainState, disposal: LegId) -> Result<Target<'_>, EngineErro
         _ => None,
     });
     let found = if let Some(trade) = trade {
-        if trade.side != TradeSideV1::Sell {
-            return Err(invalid());
-        }
-        let quantity = leg(state, &trade.quantity)?.ok_or_else(invalid)?;
-        Target {
-            id: trade.id,
-            position: trade.position,
-            order: (day(&quantity.effective)?, true, trade.id),
-            cash: leg(state, &trade.cash)?,
-            fee: trade.fee,
-            recognition: trade.recognition,
-        }
+        sale_target(state, trade)?
     } else {
         let (action, paid) =
             cash_in_lieu(state, |paid| paid.cash.leg_id == disposal).ok_or_else(incomplete)?;
-        let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
-            state.records.get(&RecordId(disposal.0))
-        else {
-            return Err(incomplete());
-        };
-        Target {
-            id: paid.event_id,
-            position: paid.position,
-            order: (day(&action.effective)?, false, paid.event_id),
-            cash: Some(cash),
-            fee: Amount::new(0, 0, cash.movement.unit_id)?,
-            recognition: paid.recognition,
-        }
+        cash_target(state, action, paid)?
     };
+    live(index, found)
+}
+
+/// The live disposal a disposal basis names by `record`: a sale's trade or
+/// a cash in lieu's event.
+fn adopted_target<'a>(
+    state: &'a DomainState,
+    index: &AccountingIndexV1,
+    record: RecordId,
+) -> Result<Target<'a>, EngineError> {
+    let found = match state.records.get(&record) {
+        Some(AuthoritativeRecordV1::Trade(trade)) => sale_target(state, trade)?,
+        Some(AuthoritativeRecordV1::FinancialEvent(_)) => {
+            let (action, paid) =
+                cash_in_lieu(state, |paid| paid.event_id == record).ok_or_else(invalid)?;
+            cash_target(state, action, paid)?
+        }
+        _ => return Err(incomplete()),
+    };
+    live(index, found)
+}
+
+/// The disposal a sale is, ordered on its quantity leg's day after that
+/// day's cash in lieu.
+fn sale_target<'a>(state: &'a DomainState, trade: &TradeV1) -> Result<Target<'a>, EngineError> {
+    if trade.side != TradeSideV1::Sell {
+        return Err(invalid());
+    }
+    let quantity = leg(state, &trade.quantity)?.ok_or_else(invalid)?;
+    Ok(Target {
+        id: trade.id,
+        position: trade.position,
+        order: (day(&quantity.effective)?, true, trade.id),
+        cash: leg(state, &trade.cash)?,
+        fee: trade.fee,
+        recognition: trade.recognition,
+    })
+}
+
+/// The disposal a split's cash in lieu is, on the split's day before that
+/// day's sales, with no fee.
+fn cash_target<'a>(
+    state: &'a DomainState,
+    action: &CorporateActionV1,
+    paid: &CashInLieuV1,
+) -> Result<Target<'a>, EngineError> {
+    let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
+        state.records.get(&RecordId(paid.cash.leg_id.0))
+    else {
+        return Err(incomplete());
+    };
+    Ok(Target {
+        id: paid.event_id,
+        position: paid.position,
+        order: (day(&action.effective)?, false, paid.event_id),
+        cash: Some(cash),
+        fee: Amount::new(0, 0, cash.movement.unit_id)?,
+        recognition: paid.recognition,
+    })
+}
+
+/// `found`, unless its recognition is reversed.
+fn live<'a>(index: &AccountingIndexV1, found: Target<'a>) -> Result<Target<'a>, EngineError> {
     if index.reversed.contains(&found.recognition) {
         return Err(invalid());
     }
@@ -927,7 +966,7 @@ impl BasisEngine {
         // One adoption per disposal, and none for a disposal after a later
         // disposal of its position is adopted.
         for basis in adoptions(state, index).values() {
-            let other = target(state, disposal_leg(state, basis.trade)?)?;
+            let other = adopted_target(state, index, basis.trade)?;
             if other.position == disposed.position && other.order >= disposed.order {
                 return Err(invalid());
             }
