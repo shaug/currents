@@ -21,12 +21,12 @@ impl EncryptedStore {
     ) -> Result<Self, EngineError> {
         let pool = open_pool(path, key, profile, 4)
             .await
-            .map_err(|_| schema::failure())?;
+            .map_err(schema::cipher_failure)?;
         let initialize = async {
             let objects: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema")
                 .fetch_one(pool.pool())
                 .await
-                .map_err(|_| schema::failure())?;
+                .map_err(schema::sql_failure)?;
             // Do not repair or add schema objects to an existing dataset before
             // checking it. The native foreign-schema guard still owns creation.
             if objects > 0 {
@@ -52,6 +52,13 @@ impl EncryptedStore {
                 attestation,
             }),
             Err(error) => {
+                // A later connection that failed its checks also ends in a
+                // pool timeout. Do not report that as unavailable.
+                let error = if pool.rejected() && error == EngineError::unavailable() {
+                    schema::failure()
+                } else {
+                    error
+                };
                 pool.close().await;
                 Err(error)
             }
@@ -82,3 +89,6 @@ impl EncryptedStore {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

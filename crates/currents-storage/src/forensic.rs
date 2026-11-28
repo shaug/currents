@@ -14,7 +14,7 @@ impl ForensicStore {
     ) -> Result<Self, EngineError> {
         let pool = currents_cipher::open_pool_read_only(path, key, profile, 4)
             .await
-            .map_err(|_| crate::schema::failure())?;
+            .map_err(crate::schema::cipher_failure)?;
         let result = crate::HistoryReader::new(pool.pool().clone())
             .audit_report()
             .await;
@@ -50,7 +50,7 @@ impl ReadOnlyStore {
     ) -> Result<Self, EngineError> {
         let pool = currents_cipher::open_pool_read_only(path, key, profile, 4)
             .await
-            .map_err(|_| crate::schema::failure())?;
+            .map_err(crate::schema::cipher_failure)?;
         Ok(Self { pool })
     }
     pub fn history(&self) -> crate::HistoryReader {

@@ -1,0 +1,83 @@
+//! A store that cannot open in time reports a retryable failure, not damage.
+use super::*;
+use currents_types::{ErrorClass, SafeNextAction};
+use sqlx::Executor;
+use std::time::Duration;
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()
+        .unwrap()
+}
+fn key() -> DatasetKey {
+    DatasetKey::new([0x24; 32])
+}
+
+#[test]
+fn locked_open_is_retryable_and_wrong_key_is_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("locked.db");
+    runtime().block_on(async {
+        let store = EncryptedStore::open(&path, key(), CipherProfileV1)
+            .await
+            .unwrap();
+        store.close().await.unwrap();
+    });
+
+    // Another connection holds an exclusive lock past the 2 s acquisition
+    // deadline. It runs on its own thread: a timed-out opener waits on drop
+    // for its native initializer, which waits for this lock.
+    let (ready, locked) = std::sync::mpsc::channel();
+    let holder_path = path.clone();
+    let holder = std::thread::spawn(move || {
+        runtime().block_on(async {
+            let pool = open_pool(&holder_path, key(), CipherProfileV1, 1)
+                .await
+                .unwrap();
+            let mut connection = pool.pool().acquire().await.unwrap();
+            connection
+                .execute("PRAGMA journal_mode=DELETE; BEGIN EXCLUSIVE;")
+                .await
+                .unwrap();
+            ready.send(()).unwrap();
+            std::thread::sleep(Duration::from_secs(3));
+            connection.execute("ROLLBACK").await.unwrap();
+            drop(connection);
+            pool.close().await;
+        });
+    });
+    locked.recv_timeout(Duration::from_secs(10)).unwrap();
+    let error = runtime()
+        .block_on(EncryptedStore::open(&path, key(), CipherProfileV1))
+        .err()
+        .expect("the lock must outlast the acquisition deadline");
+    assert_eq!(
+        error,
+        EngineError {
+            class: ErrorClass::StorageFailure,
+            affected_scope: vec![],
+            next_action: SafeNextAction::RetrySameCommand,
+        }
+    );
+    holder.join().unwrap();
+
+    // The retry succeeds once the lock is gone.
+    runtime().block_on(async {
+        let store = EncryptedStore::open(&path, key(), CipherProfileV1)
+            .await
+            .unwrap();
+        store.close().await.unwrap();
+    });
+
+    // A wrong key also ends in a pool timeout, and it stays damage.
+    let error = runtime()
+        .block_on(EncryptedStore::open(
+            &path,
+            DatasetKey::new([0x25; 32]),
+            CipherProfileV1,
+        ))
+        .err()
+        .expect("a wrong key must not open the store");
+    assert_eq!(error.class, ErrorClass::IntegrityFailure);
+}

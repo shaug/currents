@@ -465,7 +465,7 @@ impl HistoryReader {
         let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
             .fetch_one(&self.pool)
             .await
-            .map_err(|_| schema::failure())?;
+            .map_err(schema::sql_failure)?;
         let mut stream = self
             .stream_prefix(CommitSeq(
                 u64::try_from(head).map_err(|_| schema::failure())?,
@@ -479,7 +479,7 @@ impl HistoryReader {
     }
     /// A fixed database snapshot. Each next() holds at most one bounded commit.
     pub async fn stream_prefix(&self, through: CommitSeq) -> Result<HistoryStream, EngineError> {
-        let mut tx = self.pool.begin().await.map_err(|_| schema::failure())?;
+        let mut tx = self.pool.begin().await.map_err(schema::sql_failure)?;
         let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
             .fetch_one(&mut *tx)
             .await
