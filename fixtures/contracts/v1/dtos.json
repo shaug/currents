@@ -125,6 +125,7 @@
           "through_commit": "1",
           "unit_catalog_version": 1
         },
+        "conversions": [],
         "coverage": [],
         "discrepancies": [],
         "freshness": [],
