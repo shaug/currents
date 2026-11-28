@@ -463,9 +463,12 @@ flow, clearing and tax prepayment) in a security unit. An external account may
 be in a security unit.
 
 Activity adoption refuses a leg or posting in a security unit, and a posting to
-any of the three new roles. Association admission refuses a leg or posting in
-a security unit. Only the C11 investment engine moves quantities. Existing
-roles, records and command tags keep their bytes.
+any of the three new roles. The one exception is a quantity opening (see the
+CUR-021 quantity openings checkpoint in C11), which posts a quantity account
+against `QuantityControl` in the security's unit. Association admission refuses
+a leg or posting in a security unit. Apart from that opening, only the C11
+investment engine moves quantities. Existing roles, records and command tags
+keep their bytes.
 
 ### CUR-018 overlap declarations
 
