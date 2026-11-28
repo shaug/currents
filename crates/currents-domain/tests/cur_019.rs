@@ -7,6 +7,7 @@ use currents_domain::{
         ResolvedFieldV1,
     },
     recognition::RecognitionEngine,
+    rules::{HeldLegV1, RuleEvaluator, RulePreviewV1},
 };
 use currents_types::*;
 #[path = "support/recognition.rs"]
@@ -904,4 +905,373 @@ fn cur_019_s6_journey_rebuilds_identical_meaning() {
         let found = (leg(purchase), field, expected);
         assert!(last.contains(&found), "{found:?} not in {last:?}");
     }
+}
+
+/// Purchases L3 (12.00 USD, "SQ *BLUE BOTTLE", 2026-11-12) and L4 (30.00
+/// USD, "CORNER MARKET"), also on account K, from the S6 journey's rule
+/// section. #132's acceptance criteria call them L2 and L3. Observations O3
+/// and O4 back them.
+const L3: u32 = 8150;
+const L4: u32 = 8200;
+const O3: u32 = 8030;
+const O4: u32 = 8040;
+/// Categories Restaurants, Dining and Household.
+const RESTAURANTS: u32 = 613;
+const DINING: u32 = 614;
+const HOUSEHOLD: u32 = 615;
+/// Rule versions. `R` is the S6 journey's rule and `R_V2` its version 2.
+const R: u32 = 670;
+const R_V2: u32 = 671;
+const LOW: u32 = 672;
+const HIGH: u32 = 673;
+const ON_K: u32 = 674;
+const HIGHEST: u32 = 675;
+const GROCERY_RULE: u32 = 676;
+const HOUSEHOLD_RULE: u32 = 677;
+
+/// Account K, which every purchase posts to.
+fn k() -> AccountId {
+    AccountId(id(10).0)
+}
+
+/// Version 1 of a category rule with ID `n`, matching a reported
+/// `description` when one is given.
+fn rule(
+    n: u32,
+    scope: RuleScopeV1,
+    priority: u32,
+    description: Option<&str>,
+    to: u32,
+) -> RuleDefinitionV1 {
+    RuleDefinitionV1 {
+        id: id(n),
+        version: 1,
+        supersedes: None,
+        scope,
+        priority,
+        predicate: description
+            .map(|text| reported("description", text))
+            .into_iter()
+            .collect(),
+        field: OrganizationFieldV1::Category,
+        adopted_value: id(to),
+    }
+}
+
+/// The assignment `plan` holds for `purchase`'s leg.
+fn planned(plan: &DecisionPlan, purchase: u32) -> OrganizationAssignmentV1 {
+    plan.records
+        .iter()
+        .find_map(|record| match record {
+            AuthoritativeRecordV1::OrganizationAssignment(a) if a.legs == [leg(purchase)] => {
+                Some(a.clone())
+            }
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// `value` in `tier`, from `sources_of`.
+fn ruled(tier: OrganizationTierV1, value: u32, sources_of: &[RecordId]) -> ResolvedFieldV1 {
+    ResolvedFieldV1::Known {
+        tier,
+        value: OrganizationValueV1::Reference(id(value)),
+        sources: sources(sources_of),
+    }
+}
+
+impl Organized {
+    /// Account K holding L1, L3 and L4, with Food, Coffee, Groceries,
+    /// Restaurants, Dining and Household committed.
+    fn ruled() -> Self {
+        let mut base = monetary_state();
+        let journey = journey();
+        purchase(&mut base, L1, O1, &journey["purchases"][0]);
+        purchase(&mut base, L3, O3, &journey["rules"]["purchases"][0]);
+        purchase(&mut base, L4, O4, &journey["rules"]["purchases"][1]);
+        let mut organized = Self {
+            state: base.clone(),
+            base,
+            history: vec![],
+        };
+        let category = |n, parent, text| define(n, OrganizationKind::Category, parent, text);
+        organized.change(&records(vec![
+            category(FOOD, None, "Food"),
+            category(COFFEE, Some(FOOD), "Coffee"),
+            category(GROCERIES, Some(FOOD), "Groceries"),
+            category(RESTAURANTS, Some(FOOD), "Restaurants"),
+            category(DINING, Some(FOOD), "Dining"),
+            category(HOUSEHOLD, None, "Household"),
+        ]));
+        organized
+    }
+    /// Preview rule version `rule`, commit its plan and replay it.
+    fn apply(&mut self, rule: &RuleDefinitionV1) -> RulePreviewV1 {
+        let preview = RuleEvaluator::propose(&self.state, rule).unwrap();
+        assert!(preview.plan.invalidations.is_empty());
+        assert!(matches!(
+            preview.plan.accounting,
+            AccountingIntent::NoEffect(_)
+        ));
+        assert_eq!(
+            preview.plan.records[0],
+            AuthoritativeRecordV1::RuleDefinition(rule.clone())
+        );
+        self.commit_records(preview.plan.records.clone());
+        preview
+    }
+}
+
+#[test]
+fn cur_019_1_category_exception_survives_rule_version() {
+    let field = OrganizationFieldV1::Category;
+    let mut organized = Organized::ruled();
+    let description = text("/rules/rule/description");
+    assert_eq!(text("/rules/versions/0/category"), "Restaurants");
+    assert_eq!(text("/rules/versions/1/category"), "Dining");
+    organized.change(&category(&[L1], Some(COFFEE), OverrideActionV1::Replace));
+    let coffee = owned(&organized.state, L1, field);
+
+    // Version 1 changes only L3: the owner holds L1, and L4 does not match.
+    let v1 = rule(R, RuleScopeV1::Dataset, 1, Some(&description), RESTAURANTS);
+    let preview = organized.apply(&v1);
+    assert_eq!(preview.changed, vec![leg(L3)]);
+    let owner_held = HeldLegV1 {
+        leg: leg(L1),
+        held: coffee.clone(),
+    };
+    assert_eq!(preview.skipped, vec![owner_held.clone()]);
+    assert!(preview.conflicts.is_empty());
+    let adopted = planned(&preview.plan, L3);
+    assert_eq!(
+        adopted.source,
+        OrganizationSourceV1::Rule(RuleSourceV1 {
+            rule: id(R),
+            version: 1,
+            grant: None,
+        })
+    );
+    let restaurants = ruled(
+        OrganizationTierV1::DatasetRule,
+        RESTAURANTS,
+        &[adopted.id, id(R)],
+    );
+    assert_eq!(resolved(&organized.state, L3, field), restaurants);
+
+    // Version 2 lists L3's adopted value as a conflict and leaves it.
+    let v2 = RuleDefinitionV1 {
+        id: id(R_V2),
+        version: 2,
+        supersedes: Some(id(R)),
+        adopted_value: id(DINING),
+        ..v1
+    };
+    let preview = organized.apply(&v2);
+    assert!(preview.changed.is_empty());
+    assert_eq!(preview.plan.records.len(), 1);
+    assert_eq!(preview.skipped, vec![owner_held]);
+    assert_eq!(
+        preview.conflicts,
+        vec![HeldLegV1 {
+            leg: leg(L3),
+            held: restaurants.clone(),
+        }]
+    );
+    let replayed = organized.through(organized.history.len());
+    for state in [&organized.state, &replayed] {
+        assert_eq!(resolved(state, L1, field), coffee);
+        assert_eq!(resolved(state, L3, field), restaurants);
+    }
+
+    // Only an owner `Replace` on the listed leg changes it.
+    organized.change(&category(&[L3], Some(DINING), OverrideActionV1::Replace));
+    assert_eq!(
+        resolved(&organized.state, L3, field),
+        owned(&organized.state, L3, field)
+    );
+    assert_eq!(current(&organized.state, L3, field), Some(id(DINING)));
+}
+
+#[test]
+fn cur_019_rule_tiers_order() {
+    let field = OrganizationFieldV1::Category;
+    let market = text("/rules/purchases/1/description");
+    let low = rule(LOW, RuleScopeV1::Dataset, 1, Some(&market), GROCERIES);
+    let high = rule(HIGH, RuleScopeV1::Dataset, 9, Some(&market), HOUSEHOLD);
+    let on_k = rule(ON_K, RuleScopeV1::Account(k()), 1, Some(&market), DINING);
+    let dataset = OrganizationTierV1::DatasetRule;
+
+    // Within the dataset tier, priority 9 outranks priority 1 in either
+    // order.
+    let mut organized = Organized::ruled();
+    let first = organized.apply(&low);
+    assert_eq!(first.changed, vec![leg(L4)]);
+    let second = organized.apply(&high);
+    assert_eq!(second.changed, vec![leg(L4)]);
+    let household = planned(&second.plan, L4);
+    let winner = ruled(dataset, HOUSEHOLD, &[household.id, id(HIGH)]);
+    assert_eq!(resolved(&organized.state, L4, field), winner);
+    let mut reversed = Organized::ruled();
+    reversed.apply(&high);
+    let preview = reversed.apply(&low);
+    assert!(preview.changed.is_empty());
+    assert_eq!(
+        preview.skipped,
+        vec![HeldLegV1 {
+            leg: leg(L4),
+            held: winner.clone(),
+        }]
+    );
+    assert_eq!(resolved(&reversed.state, L4, field), winner);
+
+    // An account rule for K with priority 1 outranks the dataset rule with
+    // priority 9, and the resolver names its rule and version.
+    let preview = organized.apply(&on_k);
+    assert_eq!(preview.changed, vec![leg(L4)]);
+    let dining = planned(&preview.plan, L4);
+    assert_eq!(
+        dining.source,
+        OrganizationSourceV1::Rule(RuleSourceV1 {
+            rule: id(ON_K),
+            version: 1,
+            grant: None,
+        })
+    );
+    let account = ruled(
+        OrganizationTierV1::AccountRule,
+        DINING,
+        &[dining.id, id(ON_K)],
+    );
+    assert_eq!(resolved(&organized.state, L4, field), account);
+
+    // The account tier now holds L4 against any dataset rule.
+    let highest = rule(
+        HIGHEST,
+        RuleScopeV1::Dataset,
+        u32::MAX,
+        Some(&market),
+        RESTAURANTS,
+    );
+    let preview = RuleEvaluator::propose(&organized.state, &highest).unwrap();
+    assert!(preview.changed.is_empty());
+    assert_eq!(
+        preview.skipped,
+        vec![HeldLegV1 {
+            leg: leg(L4),
+            held: account,
+        }]
+    );
+}
+
+#[test]
+fn cur_019_equal_priority_conflict_is_explicit() {
+    let field = OrganizationFieldV1::Category;
+    let market = text("/rules/purchases/1/description");
+    let groceries = rule(
+        GROCERY_RULE,
+        RuleScopeV1::Dataset,
+        5,
+        Some(&market),
+        GROCERIES,
+    );
+    let household = rule(
+        HOUSEHOLD_RULE,
+        RuleScopeV1::Dataset,
+        5,
+        Some(&market),
+        HOUSEHOLD,
+    );
+    let mut organized = Organized::ruled();
+    let adopted = planned(&organized.apply(&groceries).plan, L4);
+
+    let conflict = ResolvedFieldV1::Conflict {
+        tier: OrganizationTierV1::DatasetRule,
+        sources: sources(&[adopted.id, id(GROCERY_RULE), id(HOUSEHOLD_RULE)]),
+    };
+    let preview = organized.apply(&household);
+    assert!(preview.changed.is_empty());
+    assert!(preview.skipped.is_empty());
+    assert_eq!(
+        preview.conflicts,
+        vec![HeldLegV1 {
+            leg: leg(L4),
+            held: conflict.clone(),
+        }]
+    );
+    assert_eq!(
+        preview.plan.records,
+        vec![AuthoritativeRecordV1::RuleDefinition(household)]
+    );
+    assert_eq!(resolved(&organized.state, L4, field), conflict);
+    let replayed = organized.through(organized.history.len());
+    assert_eq!(resolved(&replayed, L4, field), conflict);
+}
+
+#[test]
+fn cur_019_bulk_preview_lists_exact_identities() {
+    let field = OrganizationFieldV1::Category;
+    let mut organized = Organized::ruled();
+    organized.change(&category(&[L1], Some(COFFEE), OverrideActionV1::Replace));
+    let every = rule(ON_K, RuleScopeV1::Account(k()), 1, None, GROCERIES);
+    let preview = RuleEvaluator::propose(&organized.state, &every).unwrap();
+    assert_eq!(preview.changed, vec![leg(L3), leg(L4)]);
+    assert_eq!(
+        preview.skipped,
+        vec![HeldLegV1 {
+            leg: leg(L1),
+            held: owned(&organized.state, L1, field),
+        }]
+    );
+    assert!(preview.conflicts.is_empty());
+    let source = OrganizationSourceV1::Rule(RuleSourceV1 {
+        rule: id(ON_K),
+        version: 1,
+        grant: None,
+    });
+    let [first, second, third] = preview.plan.records.as_slice() else {
+        panic!("a rule and two assignments: {:?}", preview.plan.records)
+    };
+    assert_eq!(first, &AuthoritativeRecordV1::RuleDefinition(every.clone()));
+    for (record, purchase) in [(second, L3), (third, L4)] {
+        let AuthoritativeRecordV1::OrganizationAssignment(a) = record else {
+            panic!("assignment: {record:?}")
+        };
+        assert_eq!(a.legs, vec![leg(purchase)]);
+        assert_eq!(a.source, source);
+        assert_eq!(a.value, Some(id(GROCERIES)));
+    }
+
+    // Replay refuses a commit that adds L1 or drops L4, and a rule
+    // assignment without its rule version.
+    let mut added = preview.plan.records.clone();
+    added.push(AuthoritativeRecordV1::OrganizationAssignment(
+        OrganizationAssignmentV1 {
+            id: id(7000),
+            legs: vec![leg(L1)],
+            ..planned(&preview.plan, L3)
+        },
+    ));
+    organized.replay_refuses(added);
+    let mut dropped = preview.plan.records.clone();
+    dropped.pop();
+    organized.replay_refuses(dropped);
+    organized.replay_refuses(preview.plan.records[1..].to_vec());
+
+    // Replay accepts the plan as previewed.
+    organized.commit_records(preview.plan.records.clone());
+    for purchase in [L3, L4] {
+        let adopted = planned(&preview.plan, purchase);
+        assert_eq!(
+            resolved(&organized.state, purchase, field),
+            ruled(
+                OrganizationTierV1::AccountRule,
+                GROCERIES,
+                &[adopted.id, id(ON_K)]
+            )
+        );
+    }
+    assert_eq!(
+        resolved(&organized.state, L1, field),
+        owned(&organized.state, L1, field)
+    );
 }

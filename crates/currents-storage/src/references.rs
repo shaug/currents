@@ -56,6 +56,7 @@ const RECORDS: &[&str] = &[
     "ReconciliationDisposition",
     "Organization",
     "OrganizationAssignment",
+    "RuleDefinition",
     "Rule",
     "Review",
     "Commitment",
@@ -811,10 +812,17 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.allocations(&v["allocations"]);
         }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            // Rule and proposal sources name record kinds later CUR-019
-            // leaves define.
-            if a.schema_version != 1 || a.source != OrganizationSourceV1::Owner {
-                return Err(EngineError::version());
+            // Proposal sources and rule grants name record kinds later
+            // CUR-019 leaves define.
+            match &a.source {
+                _ if a.schema_version != 1 => return Err(EngineError::version()),
+                OrganizationSourceV1::Owner => {}
+                OrganizationSourceV1::Rule(RuleSourceV1 { grant: None, .. }) => {
+                    m.reference(&["RuleDefinition"], &v["source"]["value"]["rule"], None);
+                }
+                OrganizationSourceV1::Rule(_) | OrganizationSourceV1::Proposal(_) => {
+                    return Err(EngineError::version());
+                }
             }
             match (a.version, a.supersedes) {
                 (1, None) => {}
@@ -831,6 +839,18 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.many(&["FinancialLeg"], &v["legs"]);
             m.reference(&["Organization"], &v["value"], None);
+        }
+        AuthoritativeRecordV1::RuleDefinition(r) => {
+            match (r.version, r.supersedes) {
+                (1, None) => {}
+                (version, Some(prior)) if version > 1 && prior != r.id => {
+                    m.reference(&["RuleDefinition"], &v["supersedes"], None);
+                    m.define("RuleDefinitionSuccessor", &v["supersedes"], 0, false);
+                }
+                _ => return Err(EngineError::invalid()),
+            }
+            m.reference(&["Account"], &v["scope"]["value"], None);
+            m.reference(&["Organization"], &v["adopted_value"], None);
         }
         AuthoritativeRecordV1::Rule(_) => m.many(&["Account"], &v["accounts"]),
         AuthoritativeRecordV1::Review(_) => m.many(RECORDS, &v["targets"]),

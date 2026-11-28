@@ -38,8 +38,7 @@ pub struct OrganizationPreviewV1 {
     pub party_changes: Vec<LegId>,
 }
 
-/// Where a leg's value for one field comes from, in precedence order. The two
-/// rule tiers stay empty until rules exist.
+/// Where a leg's value for one field comes from, in precedence order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum OrganizationTierV1 {
     Owner,
@@ -60,7 +59,7 @@ pub enum ResolvedFieldV1 {
     },
     /// The tier holds different values. `sources` names every record behind
     /// them, such as each alias whose exact text matches and names another
-    /// party.
+    /// party, or each equal-priority rule.
     Conflict {
         tier: OrganizationTierV1,
         sources: Vec<RecordId>,
@@ -72,7 +71,7 @@ fn invalid() -> EngineError {
     EngineError::invalid()
 }
 
-fn kind_of(field: OrganizationFieldV1) -> OrganizationKind {
+pub(crate) fn kind_of(field: OrganizationFieldV1) -> OrganizationKind {
     match field {
         OrganizationFieldV1::Party => OrganizationKind::Party,
         OrganizationFieldV1::Category => OrganizationKind::Category,
@@ -180,8 +179,8 @@ impl OrganizationEngine {
         })
     }
 
-    /// `leg`'s value for `field`: the owner's value, then the provider
-    /// proposal, then unknown. Rule tiers sit between the two and are empty.
+    /// `leg`'s value for `field`: the owner's value, then the account rule
+    /// tier, the dataset rule tier, the provider proposal, then unknown.
     pub fn resolve(
         state: &DomainState,
         leg: LegId,
@@ -243,8 +242,9 @@ fn party_changes(
 }
 
 /// Indexes of one set of records for resolving leg values.
-struct Resolver<'a> {
+pub(crate) struct Resolver<'a> {
     records: &'a BTreeMap<RecordId, AuthoritativeRecordV1>,
+    pub(crate) rules: crate::rules::RuleIndex<'a>,
     /// Each leg's latest owner assignment per field.
     owner: BTreeMap<(LegId, u8), &'a OrganizationAssignmentV1>,
     /// Each alias's latest version, by its exact text.
@@ -254,7 +254,7 @@ struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    fn new(records: &'a BTreeMap<RecordId, AuthoritativeRecordV1>) -> Self {
+    pub(crate) fn new(records: &'a BTreeMap<RecordId, AuthoritativeRecordV1>) -> Self {
         let mut superseded = BTreeSet::new();
         let mut revisions: BTreeMap<RecordId, Vec<RecordId>> = BTreeMap::new();
         for record in records.values() {
@@ -290,13 +290,14 @@ impl<'a> Resolver<'a> {
         }
         Self {
             records,
+            rules: crate::rules::RuleIndex::new(records),
             owner,
             aliases,
             revisions,
         }
     }
 
-    fn resolve(
+    pub(crate) fn resolve(
         &self,
         leg: LegId,
         field: OrganizationFieldV1,
@@ -305,15 +306,44 @@ impl<'a> Resolver<'a> {
             .owner
             .get(&(leg, field as u8))
             .and_then(|a| Some((a.id, a.value?)));
-        match owned {
-            Some((record, value)) => Ok(ResolvedFieldV1::Known {
+        if let Some((record, value)) = owned {
+            return Ok(ResolvedFieldV1::Known {
                 tier: OrganizationTierV1::Owner,
                 value: OrganizationValueV1::Reference(value),
                 sources: vec![record],
-            }),
-            // With no owner value, or a cleared one, the next tier answers.
-            None => self.provider(leg, field),
+            });
         }
+        // With no owner value, or a cleared one, the next tier answers.
+        for tier in [
+            OrganizationTierV1::AccountRule,
+            OrganizationTierV1::DatasetRule,
+        ] {
+            if let Some(found) = crate::rules::tier(self, leg, field, tier)? {
+                return Ok(found);
+            }
+        }
+        self.provider(leg, field)
+    }
+
+    /// `leg`'s record and the latest version of each observation its
+    /// allocations bind, leaving out tombstones.
+    pub(crate) fn observations(
+        &self,
+        leg: LegId,
+    ) -> Result<(&'a FinancialLegV1, Vec<&'a ObservationVersionV1>), EngineError> {
+        let Some(AuthoritativeRecordV1::FinancialLeg(record)) = self.records.get(&RecordId(leg.0))
+        else {
+            return Err(invalid());
+        };
+        let bound: BTreeSet<RecordId> = record.allocations.iter().map(|a| a.observation).collect();
+        let mut found = Vec::new();
+        for id in bound {
+            let observation = self.latest(id)?;
+            if observation.tombstone_of.is_none() {
+                found.push(observation);
+            }
+        }
+        Ok((record, found))
     }
 
     /// Each observation the leg's facets bind, read at its latest version,
@@ -325,10 +355,7 @@ impl<'a> Resolver<'a> {
         leg: LegId,
         field: OrganizationFieldV1,
     ) -> Result<ResolvedFieldV1, EngineError> {
-        let Some(AuthoritativeRecordV1::FinancialLeg(record)) = self.records.get(&RecordId(leg.0))
-        else {
-            return Err(invalid());
-        };
+        let (_, observations) = self.observations(leg)?;
         // Each distinct proposed value, and every record behind any of them.
         let mut values: Vec<OrganizationValueV1> = Vec::new();
         let mut sources = BTreeSet::new();
@@ -338,13 +365,7 @@ impl<'a> Resolver<'a> {
             }
             sources.extend(records.iter().copied());
         };
-        let observations: BTreeSet<RecordId> =
-            record.allocations.iter().map(|a| a.observation).collect();
-        for bound in observations {
-            let observation = self.latest(bound)?;
-            if observation.tombstone_of.is_some() {
-                continue;
-            }
+        for observation in observations {
             let reported = |name: &str| {
                 observation
                     .reported_fields
@@ -432,7 +453,7 @@ fn is_leg(records: &BTreeMap<RecordId, AuthoritativeRecordV1>, id: RecordId) -> 
 }
 
 /// A definition's first version, which values and parents name.
-fn first_version(
+pub(crate) fn first_version(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     id: RecordId,
     kind: OrganizationKind,
@@ -467,7 +488,7 @@ fn successors(
 ///   parent; a category or tag may name the first version of another of its
 ///   kind; an alias names a party's first version. No parent chain returns
 ///   to where it started. A note targets existing legs and has no parent.
-/// - An assignment holds the owner's value on existing legs. `Clear` names
+/// - An assignment holds the owner's or a rule's value on existing legs. `Clear` names
 ///   no value and supersedes a version that holds one; any other action names
 ///   the first version of a definition of the field's kind, and `Preserve`
 ///   never supersedes a value. A revision keeps its predecessor's legs.
@@ -581,8 +602,9 @@ fn assignment(
     next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     a: &OrganizationAssignmentV1,
 ) -> Result<(), EngineError> {
-    // Rule and proposal sources belong to later CUR-019 leaves.
-    if a.schema_version != 1 || a.source != OrganizationSourceV1::Owner {
+    // Proposal sources belong to a later CUR-019 leaf. `rules::validate`
+    // holds a rule source to the plan of its rule version.
+    if a.schema_version != 1 || matches!(a.source, OrganizationSourceV1::Proposal(_)) {
         return Err(EngineError::version());
     }
     let mut seen = BTreeSet::new();
