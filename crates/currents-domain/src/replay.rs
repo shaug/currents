@@ -133,6 +133,8 @@ impl ReplayEngine {
                 // `organization::validate` checks these below.
                 AuthoritativeRecordV1::Organization(v) => Some(v.id),
                 AuthoritativeRecordV1::OrganizationAssignment(v) => Some(v.id),
+                // `proposals::validate` checks these below.
+                AuthoritativeRecordV1::OrganizationProposal(v) => Some(v.id),
                 // `rules::validate` checks these below.
                 AuthoritativeRecordV1::RuleDefinition(v) => Some(v.id),
                 AuthoritativeRecordV1::Rule(v) => Some(v.id),
@@ -151,6 +153,7 @@ impl ReplayEngine {
             }
         }
         crate::organization::validate(&state.records, &records, &commit.records)?;
+        crate::proposals::validate(&state.records, &records, &commit.records)?;
         crate::rules::validate(&state.records, &records, &commit.records)?;
         let mut projection = state.clone();
         projection.records = records;

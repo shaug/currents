@@ -56,6 +56,7 @@ const RECORDS: &[&str] = &[
     "ReconciliationDisposition",
     "Organization",
     "OrganizationAssignment",
+    "OrganizationProposal",
     "RuleDefinition",
     "Rule",
     "Review",
@@ -812,17 +813,17 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.allocations(&v["allocations"]);
         }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            // Proposal sources and rule grants name record kinds later
-            // CUR-019 leaves define.
+            // Rule grants name record kinds a later CUR-019 leaf defines.
             match &a.source {
                 _ if a.schema_version != 1 => return Err(EngineError::version()),
                 OrganizationSourceV1::Owner => {}
+                OrganizationSourceV1::Proposal(_) => {
+                    m.reference(&["OrganizationProposal"], &v["source"]["value"], None);
+                }
                 OrganizationSourceV1::Rule(RuleSourceV1 { grant: None, .. }) => {
                     m.reference(&["RuleDefinition"], &v["source"]["value"]["rule"], None);
                 }
-                OrganizationSourceV1::Rule(_) | OrganizationSourceV1::Proposal(_) => {
-                    return Err(EngineError::version());
-                }
+                OrganizationSourceV1::Rule(_) => return Err(EngineError::version()),
             }
             match (a.version, a.supersedes) {
                 (1, None) => {}
@@ -851,6 +852,21 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.reference(&["Account"], &v["scope"]["value"], None);
             m.reference(&["Organization"], &v["adopted_value"], None);
+        }
+        AuthoritativeRecordV1::OrganizationProposal(p) => {
+            if p.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            m.many(&["FinancialLeg"], &v["legs"]);
+            for input in v["inputs"].as_array().ok_or_else(EngineError::invalid)? {
+                m.reference(&["FinancialLeg"], &input["leg"], None);
+                m.reference(&["ObservationVersion"], &input["observation"], None);
+            }
+            m.many(RECORDS, &v["context"]);
+            for output in v["outputs"].as_array().ok_or_else(EngineError::invalid)? {
+                m.reference(&["FinancialLeg"], &output["leg"], None);
+                m.reference(&["Organization"], &output["value"], None);
+            }
         }
         AuthoritativeRecordV1::Rule(_) => m.many(&["Account"], &v["accounts"]),
         AuthoritativeRecordV1::Review(_) => m.many(RECORDS, &v["targets"]),

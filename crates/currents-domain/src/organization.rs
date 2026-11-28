@@ -21,12 +21,15 @@ pub struct OrganizationChangeV1 {
 
 /// The owner's value for one field on listed legs. `value` names a
 /// definition's first version, and is `None` exactly when `action` is `Clear`.
+/// `adopts` names the proposal the owner adopts, which suggested `value` on
+/// every listed leg; the assignments' source then names it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LegValueRequestV1 {
     pub field: OrganizationFieldV1,
     pub legs: Vec<LegId>,
     pub value: Option<RecordId>,
     pub action: OverrideActionV1,
+    pub adopts: Option<RecordId>,
 }
 
 /// The plan for one change, the legs `Preserve` left alone because they
@@ -153,7 +156,9 @@ impl OrganizationEngine {
                         legs: vec![leg],
                         value: request.value,
                         override_action: request.action,
-                        source: OrganizationSourceV1::Owner,
+                        source: request
+                            .adopts
+                            .map_or(OrganizationSourceV1::Owner, OrganizationSourceV1::Proposal),
                     },
                 ));
             }
@@ -273,7 +278,7 @@ impl<'a> Resolver<'a> {
         }
         let mut owner = BTreeMap::new();
         for a in assignments(records) {
-            if a.source == OrganizationSourceV1::Owner && !superseded.contains(&a.id) {
+            if a.source.is_owner() && !superseded.contains(&a.id) {
                 for leg in &a.legs {
                     owner.insert((*leg, a.field as u8), a);
                 }
@@ -452,6 +457,15 @@ fn is_leg(records: &BTreeMap<RecordId, AuthoritativeRecordV1>, id: RecordId) -> 
     )
 }
 
+/// Whether `value` names a definition a value of `field` can hold.
+pub(crate) fn is_value(
+    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    field: OrganizationFieldV1,
+    value: RecordId,
+) -> bool {
+    first_version(records, value, kind_of(field))
+}
+
 /// A definition's first version, which values and parents name.
 pub(crate) fn first_version(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
@@ -488,7 +502,9 @@ fn successors(
 ///   parent; a category or tag may name the first version of another of its
 ///   kind; an alias names a party's first version. No parent chain returns
 ///   to where it started. A note targets existing legs and has no parent.
-/// - An assignment holds the owner's or a rule's value on existing legs. `Clear` names
+/// - An assignment holds the owner's value on existing legs, set directly or
+///   by adopting a proposal that an earlier commit recorded and that
+///   suggests the value on each of its legs, or a rule's value. `Clear` names
 ///   no value and supersedes a version that holds one; any other action names
 ///   the first version of a definition of the field's kind, and `Preserve`
 ///   never supersedes a value. A revision keeps its predecessor's legs.
@@ -519,6 +535,7 @@ pub(crate) fn validate(
             }
             AuthoritativeRecordV1::OrganizationAssignment(a) => {
                 assignment(next, a)?;
+                crate::proposals::adopted(prior, a)?;
                 touched.extend(a.legs.iter().map(|leg| (*leg, a.field as u8)));
             }
             _ => {}
@@ -542,7 +559,7 @@ pub(crate) fn validate(
     // At most one latest owner assignment per leg and field.
     let mut current = BTreeSet::new();
     for a in assignments(next) {
-        if a.source != OrganizationSourceV1::Owner || next_assignment.contains_key(&a.id) {
+        if !a.source.is_owner() || next_assignment.contains_key(&a.id) {
             continue;
         }
         for leg in &a.legs {
@@ -602,9 +619,8 @@ fn assignment(
     next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     a: &OrganizationAssignmentV1,
 ) -> Result<(), EngineError> {
-    // Proposal sources belong to a later CUR-019 leaf. `rules::validate`
-    // holds a rule source to the plan of its rule version.
-    if a.schema_version != 1 || matches!(a.source, OrganizationSourceV1::Proposal(_)) {
+    // `rules::validate` holds a rule source to the plan of its rule version.
+    if a.schema_version != 1 {
         return Err(EngineError::version());
     }
     let mut seen = BTreeSet::new();
@@ -629,7 +645,7 @@ fn assignment(
         Some(prior) if prior != a.id => match next.get(&prior) {
             Some(AuthoritativeRecordV1::OrganizationAssignment(p))
                 if p.field == a.field
-                    && p.source == a.source
+                    && p.source.is_owner()
                     && p.legs == a.legs
                     && p.version.checked_add(1) == Some(a.version) =>
             {

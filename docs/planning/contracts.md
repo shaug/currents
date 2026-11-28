@@ -1045,18 +1045,89 @@ perimeter or the reporting currency is `Unknown`, nothing counts, so each
 component keeps its own reason. A part whose total is out of scope or outside
 the household counts on its own.
 
-- `Exact(total)`: no in-perimeter component is omitted. A scope the known
-  perimeter leaves wholly outside the household gives `Exact` zero.
-- `KnownSubtotal`: some components are omitted and at least one counts.
-  `known` is the total of those that count, and `omitted` lists each omitted
-  component in component order with its amount in its own unit, its evidence
-  and its reason. A known subtotal is not complete net worth.
-- `Indeterminate`: every in-perimeter component is omitted, or the reporting
-  currency is `Unknown`. `components` lists each in-perimeter component in
-  component order with its amount in its own unit and its evidence.
+Funds that a transfer moves between two counting components count once
+(ruling G7 on #27). The aggregate reads the current revision of each
+`Transfer` association family and each of its legs on the account of a
+component that counts or that its total or parts represent. A leg
+with a negative movement sends and one with a positive movement receives.
+A leg with a captured `Fee` allocation moves no funds between accounts, so
+it neither sends nor receives. The aggregate never adjusts by a receipt on
+an omitted component or outside the household, and it never changes the
+association or its claims.
 
-`obstructions` lists each omission reason once, sorted. The query never
-returns `Range`; transfer adjustments belong to later CUR-018 work.
+A leg's membership in a counted amount is included, excluded or unknown:
+
+- A selected source balance includes the leg when a source line allocated to
+  the leg comes from the balance's source and is dated on or before the
+  balance's as-of. A line is a movement facet that the leg's own
+  `allocations` or the revision's `allocations` name, dated by the facet's
+  one reported date, or a captured relationship row that the revision's
+  `captured_allocations` name, from the capture's source and dated by the
+  row. Admission allocates only captured rows to transfer legs.
+- It excludes the leg when every such line is dated after the as-of and a
+  receipt from that source reports `Complete` coverage by posting date from
+  the leg's posting date through the as-of. Coverage counts only when no
+  line from another source is allocated to the leg: such a line already
+  stands for the leg, so the balance's own line would never be allocated to
+  it.
+- Several selected balances must agree; otherwise the leg is unknown.
+- The leg's own dates are journal dates, not the balance source's, so they
+  never decide a reported balance's membership.
+- The anchored balance includes the legs it adds as evidence. It adds none
+  after the requested date, so it excludes a leg whose effective date is
+  after that date.
+- A leg on a component that its total or parts represent is unknown,
+  because no counted balance of that component decides it.
+- Everything else is unknown. An as-of time alone never proves inclusion,
+  and dates compare as in the position selection checkpoint, so an answer
+  that depends on the timezone is unknown.
+
+The sending side of a transfer is included when every sending leg is, and
+excluded when every one is; otherwise it is unknown. For each receiving
+leg, the aggregate adjusts once by the leg's movement:
+
+- The sending side is included and the receiving leg is excluded: the funds
+  are in flight to the receiver, so the aggregate adds the amount at the
+  receiving component's share.
+- The sending side is excluded and the receiving leg is included: both
+  balances count the funds, so the aggregate removes the sender's copy at
+  the sending components' share. Sending components at different shares
+  leave that amount unknown.
+- The two agree: no adjustment.
+
+When a sending leg is on a component that does not count, such as one out
+of scope, the counted part of each receipt is not known, so any adjustment
+the transfer needs is unknown.
+
+A receiving leg whose funds one counted amount holds on both sides, such as
+a move from a brokerage's cash part to its holdings part while the total
+counts, adjusts nothing. Each receiving leg adjusts only its own amount, so
+partial receipts each count once. Neither assertion nor any anchored
+balance is rewritten. When either side is unknown, the aggregate takes the
+least and the most total over the memberships the known sides allow. An
+amount that matters is not known when the receiving leg has an unresolved
+residual or is in a unit other than the reporting currency, or when its
+movement times the share has no exact decimal.
+
+- `Exact(total)`: no in-perimeter component is omitted, and every transfer
+  adjustment is known. A scope the known perimeter leaves wholly outside the
+  household gives `Exact` zero.
+- `KnownSubtotal`: some components are omitted, at least one counts, and
+  every transfer adjustment is known. `known` is the total of those that
+  count with the adjustments, and `omitted` lists each omitted component in
+  component order with its amount in its own unit, its evidence and its
+  reason. A known subtotal is not complete net worth.
+- `Range { low, high }`: no component is omitted, and the transfer
+  memberships allow totals from `low` to `high`, both normalized.
+- `Indeterminate`: every in-perimeter component is omitted, the reporting
+  currency is `Unknown`, a transfer amount that matters is not known, or the
+  transfer memberships allow several totals while a component is omitted.
+  `components` lists each in-perimeter component in component order with its
+  amount in its own unit and its evidence.
+
+`obstructions` lists each omission reason once, sorted, with
+`transfer_membership` when a transfer leaves the total without one amount
+or range.
 
 ### CUR-018 position explanation checkpoint
 
@@ -1120,7 +1191,7 @@ production query dispatch.
 
 ## C10: Organization and deterministic rules, owner CUR-019
 
-Files: `crates/currents-domain/src/{organization,rules}.rs`.
+Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`.
 
 `OrganizationRequestV1 { economic_ids, field, value, allocation, provenance, override_action }` is the protocol `SetOrganization` payload; its bytes are unchanged and no route maps it yet. `RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { grant_id,rule_id,version,accounts,conditions,operation_kinds,revoked }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
 
@@ -1132,7 +1203,7 @@ OrganizationFieldV1 = Party | Category | Tag
 OrganizationSourceV1 = Owner | Rule(RuleSourceV1 { rule, version, grant:Option<GrantId> }) | Proposal(RecordId)
 OrganizationAssignmentV1 { id, schema_version, version, supersedes:Option<RecordId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<RecordId>, override_action:OverrideActionV1, source:OrganizationSourceV1 }
 OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueRequestV1> }
-LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<RecordId>, action:OverrideActionV1 }
+LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<RecordId>, action:OverrideActionV1, adopts:Option<RecordId> }
 OrganizationPreviewV1 { plan:DecisionPlan, skipped:Vec<LegId>, party_changes:Vec<LegId> }
 DomainState::owner_assignment(leg,field)->Option<&OrganizationAssignmentV1>
 DomainState::owner_value(leg,field)->Option<OwnerValueV1 { record, version, value }>
@@ -1185,16 +1256,16 @@ It and replay both refuse:
 - two latest owner assignments for one leg and field.
 
 Replay refuses, with a version error, an organization record with allocations
-or of kind `ReportingAllocation`, an assignment of another schema version, and
-an assignment whose source is a proposal, until a later CUR-019 leaf defines
-proposals. Storage checks that an assignment's legs are `FinancialLeg`
-records, its value an `Organization` record, its predecessor an
-`OrganizationAssignment` and its rule a `RuleDefinition`. It also refuses a
-second successor of one assignment version, a proposal source and a rule
-source that names a grant.
+or of kind `ReportingAllocation`, and an assignment of another schema
+version. Storage checks that an assignment's legs are `FinancialLeg` records,
+its value an `Organization` record, its predecessor an
+`OrganizationAssignment`, its proposal source an `OrganizationProposal` and
+its rule source a `RuleDefinition`. It also refuses a second successor of one
+assignment version, and a rule source that names a grant.
 
 `owner_assignment` gives the latest owner assignment that holds the leg for
-the field, including one that clears the value; the engine plans from it.
+the field, including one that adopts a proposal or clears the value; the
+engine plans from it.
 `owner_value` gives that assignment's ID, version and the definition it
 names, or `None` when there is none or it clears the value. Replay through
 an earlier commit reports that commit's value.
@@ -1230,16 +1301,17 @@ fresh ID, version 1 for a first version, and a revision that is the next
 version of its rule's latest version and changes only `adopted_value`: it
 keeps the scope, priority, predicate and field. A rule with another predicate
 or priority is a new rule, so a revision changes only legs its preview
-visits. Its `adopted_value` is the first version of a definition of the field's kind, and
-its predicate names each reported field once with a `Known` value. A leg
+visits. Its `adopted_value` is the first version of a definition of the
+field's kind, and its predicate names each reported field once with a `Known`
+value. A leg
 matches a version when the leg is on the scope's account, for an account
 rule, and one observation the leg binds, read at its latest revision, reports
 every predicate field exactly. An empty predicate matches every leg in scope.
 
 A rule tier holds, for each rule whose latest version is in the tier and sets
 the field, the value the rule adopted on the leg, or else, when that version
-matches the leg, its value. The highest priority wins. One distinct value among the winners is `Known`;
-several are a `Conflict`. The sources are each winner's assignment and the
+matches the leg, its value. The highest priority wins. One distinct value
+among the winners is `Known`; several are a `Conflict`. The sources are each winner's assignment and the
 version that adopted it, or its matching version.
 
 `RuleEvaluator::propose` previews one rule version as the owner's bulk
@@ -1254,16 +1326,66 @@ source `Rule { rule, version, grant: null }`. Its ID derives from the field,
 the leg and that source. The plan has no invalidations and
 `AccountingIntent::NoEffect`, so a rule never changes openings,
 recognitions, review state or owner values. A later version never changes a
-value an earlier one adopted; only an owner `Replace` changes it. Replay recomputes
-the plan for a commit's rule version against the commit's other records and
-refuses a commit whose rule version and rule assignments differ from it, more
-than one rule version, and a rule assignment without its version.
+value an earlier one adopted; only an owner `Replace` changes it. Replay
+recomputes the plan for a commit's rule version against the commit's other
+records. It refuses a commit whose rule version and rule assignments differ
+from that plan, more than one rule version, a rule assignment without its
+version, and a rule record whose ID an earlier commit recorded.
 
 Corrections and segment replacements refuse a change while an assignment
 names a leg they retire, until a later CUR-019 leaf defines its remap.
 `OrganizationRecordV1` successors in corrections work as before. Grants,
-proposals, rule predicates beyond account and exact reported values, splits,
-tag counting and the command route belong to later work.
+rule predicates beyond account and exact reported values, splits, tag
+counting and the command route belong to later work.
+
+### CUR-019 organization proposals
+
+```text
+ProposalInputFieldV1 { leg, observation:RecordId, name, text }
+ProposedValueV1 { leg, field:OrganizationFieldV1, value:RecordId }
+OrganizationProposalV1 { id, schema_version, legs:Vec<LegId>, inputs:Vec<ProposalInputFieldV1>, model, model_version, context:Vec<RecordId>, outputs:Vec<ProposedValueV1>, confidence:u32, note }
+ProposalInputV1 { legs, fields:Vec<ProposalInputFieldV1>, context }
+ProducerResultV1 { model, model_version, outputs:Vec<ProducerOutputV1>, confidence, note }
+ProducerOutputV1 = Value(ProposedValueV1) | Grant(GrantId)
+trait ProposalProducer { fn propose(&self, &ProposalInputV1) -> ProducerResultV1 }
+OrganizationEngine::propose(state,&ProposalInputV1,&dyn ProposalProducer)->Result<DecisionPlan,EngineError>
+```
+
+A local `ProposalProducer` suggests party, category or tag values for legs.
+It is synchronous and has no network, file or engine access; only test
+support defines one, and no remote AI adapter exists. `AuthoritativeRecordV1`
+adds `OrganizationProposal(OrganizationProposalV1)`, schema version 1. It
+keeps the exact input the producer read (legs, source fields and the rule
+context of definitions and rule versions it could choose from), the model ID
+and version, the outputs, the confidence in basis points and the producer's
+note. Source text and the note are data; nothing in a proposal is an
+instruction to the engine.
+
+`propose` gives the input to the producer once and plans its result as one
+proposal record, with no invalidations and `AccountingIntent::NoEffect`. Its
+ID derives from the prefix and the record. A proposal holds no grant and sets
+no value, whatever its confidence. `propose` refuses a result that names a
+grant. It and replay both refuse a proposal whose ID is nil, recorded or
+repeated; whose legs are empty, repeated or not `FinancialLeg` records; whose
+input field is not on its legs or is not reported with that exact text by the
+named observation version; whose context entry is missing or repeated; whose
+output is not on its legs, repeats a field on a leg or does not name the
+first version of a definition of the field's kind; or whose confidence
+exceeds 10,000. Replay refuses another schema version with a version error.
+Storage checks that its legs are `FinancialLeg` records, its observations
+`ObservationVersion` records, its context entries records and its output
+values `Organization` records.
+
+The owner adopts a proposal through `OrganizationEngine::set` with `adopts`
+naming it; each assignment's source is then `Proposal(id)`. An adopted value
+is an owner value: `owner_assignment` and `owner_value` report it, `resolve`
+gives it at the owner tier, and owner versions with either source supersede
+each other. A stored proposal is not the provider tier and changes no
+resolved value. The engine and replay
+refuse an assignment whose source names a record that an earlier commit did
+not record as a proposal, so a proposal never adopts itself in its own
+commit, or whose value the proposal did not suggest for its field on every
+one of the assignment's legs.
 
 <a id="c11"></a>
 

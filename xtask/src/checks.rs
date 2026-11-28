@@ -580,6 +580,22 @@ const CUR_018_SUITES: &Suites = &[
             "cur_018_4_explanation_names_selection_inputs",
             "cur_018_4_refuses_another_commit",
             "cur_018_4_lagging_index_refused",
+            "cur_018_2_sender_included_receiver_excluded_adds_clearing_once",
+            "cur_018_2_receiver_included_suppresses_clearing",
+            "cur_018_2_both_included_removes_overlap_once",
+            "cur_018_2_balance_receipt_before_feed",
+            "cur_018_2_partial_receipts",
+            "cur_018_2_unknown_amount_is_indeterminate",
+            "cur_018_journal_balance_membership",
+            "cur_018_transfer_beside_an_omission",
+            "cur_018_transfer_into_a_represented_part",
+            "cur_018_transfer_inside_one_counted_total",
+            "cur_018_transfer_fee_leg_moves_no_funds",
+            "cur_018_transfer_between_unequal_shares",
+            "cur_018_senders_at_different_shares",
+            "cur_018_later_transfer_needs_coverage",
+            "cur_018_admitted_transfer_rows_decide_membership",
+            "cur_018_uncounted_sender_leaves_amount_unknown",
         ],
     ),
     (
@@ -640,6 +656,10 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_precedence_owner_provider_unknown",
         "cur_019_alias_conflict_is_explicit",
         "cur_019_s6_journey_rebuilds_identical_meaning",
+        "cur_019_4_injected_source_text_stays_data",
+        "cur_019_4_proposal_retains_provenance",
+        "cur_019_4_proposal_cannot_adopt_or_run_commands",
+        "cur_019_4_owner_adopts_proposal",
         "cur_019_1_category_exception_survives_rule_version",
         "cur_019_rule_tiers_order",
         "cur_019_equal_priority_conflict_is_explicit",
@@ -714,7 +734,8 @@ fn ticket_cur_018() -> Result<Value> {
         "ticket":"CUR-018",
         "suites":ticket_suites("CUR018", CUR_018_SUITES)?,
         "source_precedence_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/position/source-precedence.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic effective-dated dataset policy revisions with replay re-admission and the governing-policy lookup, and in-process per-component position selection by source as-of boundary with the anchored balance or known movements, freshness labels, pending activity, the selected sources' reported coverage and unrecorded balance discrepancies, and the household aggregate at exact governing ownership shares in the reporting currency with named omissions, and version-2 catalog overlap declarations so the aggregate counts a brokerage total or its parts, never both, and per-component explanations of the selection inputs at the same read basis, answered with position queries through the encrypted service's test planner; no command route, preview or transfer adjustment"
+        "transfer_overlap_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/position/transfer-overlap.json")).map_err(|e| e.to_string())?),
+        "scope":"synthetic effective-dated dataset policy revisions with replay re-admission and the governing-policy lookup, and in-process per-component position selection by source as-of boundary with the anchored balance or known movements, freshness labels, pending activity, the selected sources' reported coverage and unrecorded balance discrepancies, and the household aggregate at exact governing ownership shares in the reporting currency with named omissions, version-2 catalog overlap declarations so the aggregate counts a brokerage total or its parts, never both, transfer membership from allocated source lines and complete coverage so in-flight funds count once as an exact amount, a range or an indeterminate total, and per-component explanations of the selection inputs at the same read basis, answered with position queries through the encrypted service's test planner; no command route or preview"
     }))
 }
 fn ticket_cur_019() -> Result<Value> {
@@ -722,7 +743,7 @@ fn ticket_cur_019() -> Result<Value> {
         "ticket":"CUR-019",
         "suites":ticket_suites("CUR019", CUR_019_SUITES)?,
         "processor_change_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/s6/processor-change.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and precedence resolution of each leg field from the owner value, then the provider proposal through exact-text aliases and reported categories on the latest source revision, then unknown, with explicit alias conflicts and the exact legs an alias change moves, and versioned account and dataset rules on account and exact reported fields, ranked by priority within their tier, whose bulk preview lists the exact changed, held and conflicting legs and whose plan writes one rule-sourced assignment per changed leg, which replay recomputes; a later rule version never changes an adopted value; no grants, proposals, splits or command route"
+        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and precedence resolution of each leg field from the owner value, then the provider proposal through exact-text aliases and reported categories on the latest source revision, then unknown, with explicit alias conflicts and the exact legs an alias change moves, and local organization proposals kept with their input fields, model, rule context and outputs, which hold no grant and set a value only when the owner adopts one, and versioned account and dataset rules on account and exact reported fields, ranked by priority within their tier, whose bulk preview lists the exact changed, held and conflicting legs and whose plan writes one rule-sourced assignment per changed leg, which replay recomputes; a later rule version never changes an adopted value; no grants, remote AI, splits or command route"
     }))
 }
 fn ticket_cur_021() -> Result<Value> {

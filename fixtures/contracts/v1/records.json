@@ -552,5 +552,37 @@
       "supersedes": null,
       "version": 1
     }
+  },
+  {
+    "kind": "OrganizationProposal",
+    "value": {
+      "confidence": 9900,
+      "context": [
+        "00000000-0000-0000-0000-000000000002"
+      ],
+      "id": "00000000-0000-0000-0000-000000000001",
+      "inputs": [
+        {
+          "leg": "00000000-0000-0000-0000-000000000003",
+          "name": "description",
+          "observation": "00000000-0000-0000-0000-000000000004",
+          "text": "synthetic"
+        }
+      ],
+      "legs": [
+        "00000000-0000-0000-0000-000000000003"
+      ],
+      "model": "synthetic",
+      "model_version": "1",
+      "note": "synthetic",
+      "outputs": [
+        {
+          "field": "Category",
+          "leg": "00000000-0000-0000-0000-000000000003",
+          "value": "00000000-0000-0000-0000-000000000002"
+        }
+      ],
+      "schema_version": 1
+    }
   }
 ]
