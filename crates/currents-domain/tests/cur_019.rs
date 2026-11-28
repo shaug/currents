@@ -2162,11 +2162,16 @@ fn cur_019_2_family_remap_asks_remap() {
     for (payroll, last) in [(false, 3), (true, 4)] {
         let (state, family, answers) = organized_family(payroll, last);
         let owner = |n: u32, field| state.owner_assignment(family_leg(n), field).unwrap().id;
-        // A remap gives every replaced leg a fresh identity: keeping one of
-        // the family's leg IDs is refused.
-        let mut kept = family_remap(&family, answers.clone());
-        kept.legs[1].id = family_leg(1);
-        assert!(IdentityEngine::associate(&state, &kept).is_err());
+        // A remap gives every replaced leg a fresh identity: a remap that
+        // keeps one of the family's leg IDs everywhere it names that leg is
+        // refused for the reused ID, before any organization question.
+        let fresh = serde_json::to_string(&family_remap(&family, vec![])).unwrap();
+        let kept: CompleteAssociationRequestV1 = serde_json::from_str(
+            &fresh.replace(&remapped_leg(1).0.to_string(), &family_leg(1).0.to_string()),
+        )
+        .unwrap();
+        let refused = IdentityEngine::associate(&state, &kept).unwrap_err();
+        assert!(refused.affected_scope.is_empty(), "{refused:?}");
 
         // Without answers there is no plan, and the refusal names each
         // current record and owner value with its retired leg.
