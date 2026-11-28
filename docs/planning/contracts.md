@@ -523,6 +523,25 @@ checkpoint in C11). The CUR-018 aggregate omits an exchange-control account
 as `unsupported_class`, like every equity-class account. Existing roles,
 records and command tags keep their bytes.
 
+### CUR-022 realized gain role
+
+`ControlRoleV1` adds `RealizedGain`, an internal income-class role that takes
+a currency unit only (ruling G2 on #31). `CatalogEngine::set_complete` refuses
+it in a security or analytical unit. Activity adoption refuses a posting to a
+realized-gain account. Association admission refuses one too, since it
+accepts only the roles named for each relationship kind, and a trade refuses
+one because it posts only to its position's slots. Only an adopted disposal
+basis posts to a realized-gain account (see the CUR-022 disposal basis
+checkpoint in C11). The CUR-018 aggregate omits it as `unsupported_class`, like
+every income-class account. Existing roles, records and command tags keep their
+bytes.
+
+For basis results, every correction path and segment replacement refuses a
+recognition that a `DisposalBasisV1` names, and the dependent check refuses a
+change that retires an identity a live `DisposalBasisV1` names. "Correct a
+trade's cost, quantity or date and reverse dependent allocations" (#219)
+defines the reversal.
+
 ### CUR-018 overlap declarations
 
 `CatalogRequestV1` schema version 2 adds `overlaps:Vec<RecordId>`: the
@@ -1823,16 +1842,18 @@ the frozen entry against the recognition.
 ```text
 LotSelectionV1 = Fifo
 LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
-RemainderV1 { numerator:i128, denominator:i128 }
+RemainderV1 { numerator:i64, denominator:i64 }
 KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
-UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | Transfer
+UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | UnresolvedAction(RecordId) | Transfer
 BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:RemainderV1 } | Partial { known:KnownPartV1, unknown_quantity:Amount } | Unknown { reason:UnknownBasisV1 }
 UnrealizedGapV1 = NoValue(UnknownValueV1) | UntracedQuantity | UnknownCost
 UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reason:UnrealizedGapV1 }
 ```
 
-`BasisEngine` in `investments/basis.rs` reads; it writes no record,
-recognition or posting. These types are domain read results, not records, so
+`BasisEngine::lots`, `allocate` and `unrealized` in `investments/basis.rs`
+read; they write no record, recognition or posting. `LotSelectionV1` and
+`RemainderV1` are C02 types, since the disposal basis record holds them; the
+other types are domain read results, not records, so
 `schemas/v1/contracts.json` does not list them. `Explicit` selection is a later
 CUR-022 leaf.
 
@@ -1845,8 +1866,10 @@ gives a lot with an `Unknown` date and cost. A buy whose quantity side is
 missing gives no lot. Each live sale dated by `on` then consumes lots FIFO, in
 sale-date and then trade-ID order, taking only lots available by its own date.
 FIFO takes the opening cohort first, since it precedes every trade, and then
-buys by date and then recognition ID. A lot a sale empties stays listed with
-nothing remaining.
+buys by date and then recognition ID. A sale with a live adopted basis takes
+exactly the lot shares its `DisposalBasisV1` records, before any other sale
+consumes lots, so a lot's remaining cost is what the carrying amount still
+holds for it. A lot a sale empties stays listed with nothing remaining.
 
 `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`
 previews the live sale whose quantity leg is `disposal`; any other leg is
@@ -1862,9 +1885,12 @@ no gain, when the sale takes lots of both kinds, and `Unknown` when it takes
 only unknown-cost lots (`UnknownCost`), the lots by its date do not cover it
 or an earlier sale (`NoLot`), its cash side is missing (`MissingCash`), a trade
 of the position by its date has a missing quantity side (`MissingQuantity`),
-the security splits on or before it (`Split`), or a recognition other than the
-position's trades and opening posts to the quantity account by its date
-(`Transfer`). Later CUR-022 leaves lift `Split` and `Transfer`.
+the security splits on or before it (`Split`), an unsupported corporate action
+on the security is effective on or before it (`UnresolvedAction`, naming the
+first such action by record ID), or a recognition other than the position's
+trades and opening posts to the quantity account by its date (`Transfer`). A
+sale with a live adopted basis previews the result its record holds. Later
+CUR-022 leaves lift `Split` and `Transfer`.
 
 `BasisEngine::unrealized(state,position,currency:UnitId,on)->Result<UnrealizedV1,EngineError>`
 subtracts the remaining known cost of the lots on `on` from the position's
@@ -1874,6 +1900,56 @@ value is unknown (`NoValue`), when the lots' remaining quantity differs from
 the quantity held or a trade has a missing quantity side (`UntracedQuantity`),
 or when a remaining lot has an unknown cost (`UnknownCost`). The difference is
 analytical; it is not a realized gain, tax figure or investment return.
+
+### CUR-022 disposal basis
+
+```text
+LotShareV1 { lot:RecognitionId, quantity:Amount, cost:SourceValue<Amount>, remainder:RemainderV1 }
+KnownDisposalV1 { carrying_cost:Amount, gross_gain:Amount, fees:Amount, net_result:Amount }
+PartialDisposalV1 { quantity:Amount, carrying_cost:Amount, unknown_quantity:Amount }
+DisposalResultV1 = Known(KnownDisposalV1) | Partial(PartialDisposalV1)
+DisposalBasisRequestV1 { schema_version, id, disposal:LegId, selection:LotSelectionV1, gain_account:AccountId, terms:RecognitionTermsV1 }
+DisposalBasisV1 { id, schema_version, trade:RecordId, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId }
+```
+
+Basis is a separate decision after the sale (ruling G1 on #31).
+`BasisEngine::adopt(state,&DisposalBasisRequestV1)->Result<DecisionPlan,EngineError>`
+adopts the `allocate` preview of the live sale whose quantity leg is
+`disposal`. `gain_account` is a C08 `RealizedGain` account in the carrying
+currency. `terms` holds the recognition's identities, postings and dates, with
+no unresolved account or opening. Every posting is on the sale's cash leg
+dates:
+
+- A `Known` result debits the disposal-clearing account the sale credited with
+  its gross proceeds, credits the carrying account with the cost, and credits
+  the gain account with the gross gain, or debits it with a loss. A zero gain
+  or cost posts nothing to its account.
+- A `Partial` result debits disposal clearing and credits the carrying account
+  with the known cost only, and posts no gain (ruling G3 on #31).
+
+The sale's own postings stay as they are, so its fee stays the one expense the
+trade posted. The planner refuses an `Unknown` result, a sale with a live
+adopted basis, a sale while a later sale of the same position (by sale date and
+then trade ID) has a live adopted basis (ruling G8 on #31), a gain account with
+another role or currency, and a posting to any other account. A sale whose cash
+side is missing previews `Unknown`, so it is refused too. The plan holds a
+version 1 `DisposalBasisV1` and the recognition. The record keeps the sale's
+trade, the selection, the result, each lot share in FIFO order (the lot's
+recognition, the quantity taken, the cost taken or `Unknown`, and the rounding
+remainder of a partly consumed lot) and the recognition. A lot's shares and
+its remaining cost always sum to its original cost. `AuthoritativeRecordV1`
+adds `DisposalBasis(DisposalBasisV1)`, and C04 checks its trade, recognition,
+gain account and lot references.
+
+Replay restores each disposal basis's request from its records and derives the
+plan again from the prior prefix; C05 then checks the frozen entry against the
+recognition. A recognition that posts to a carrying, disposal-clearing or
+realized-gain account needs a plan that emits it. Every correction path and
+segment replacement refuses a recognition a `DisposalBasisV1` names (see the
+CUR-022 realized gain role checkpoint in C08). Explicit selection, splits, cash
+in lieu, transfers, corrections, automatic allocation at sale time, gains in a
+reporting currency, and a command route belong to later CUR-022 leaves or other
+tickets.
 
 `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
 

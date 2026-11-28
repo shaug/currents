@@ -472,14 +472,15 @@ impl SegmentEngine {
         {
             return Err(invalid());
         }
-        // CUR-022 (#31) defines how a trade's quantity is replaced, so a
-        // closure that holds a security quantity is refused until then. No
-        // ticket replaces a currency exchange yet.
+        // CUR-022 (#31) defines how a trade's quantity and a disposal basis
+        // are replaced, so a closure that holds either is refused until then.
+        // No ticket replaces a currency exchange yet.
         for again in &request.reemissions {
             if let Some(AuthoritativeRecordV1::Recognition(original)) =
                 state.records.get(&RecordId(again.original.0))
                 && (crate::investments::quantity::holds_quantity(state, original)?
-                    || crate::fx::exchanges(state, original))
+                    || crate::fx::exchanges(state, original)
+                    || crate::investments::basis::allocates(state, original))
             {
                 return Err(EngineError::version());
             }

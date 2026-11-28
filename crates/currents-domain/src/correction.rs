@@ -328,10 +328,11 @@ fn live<'a>(
     {
         return Err(invalid());
     }
-    // CUR-022 (#31) defines how a trade's quantity is corrected. No ticket
-    // corrects a currency exchange yet.
+    // CUR-022 (#31) defines how a trade's quantity and a disposal basis are
+    // corrected. No ticket corrects a currency exchange yet.
     if crate::investments::quantity::holds_quantity(state, original)?
         || crate::fx::exchanges(state, original)
+        || crate::investments::basis::allocates(state, original)
     {
         return Err(EngineError::version());
     }

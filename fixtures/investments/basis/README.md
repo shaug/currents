@@ -28,6 +28,10 @@ commits only the trades its scenario names.
 | `thirds-buy`     | −10.00    | +0.30         | 2026-07-01 | partial cents                       |
 | `thirds-sale-1`  | +4.00     | −0.10         | 2026-07-02 | partial cents                       |
 | `thirds-sale-2`  | +8.00     | −0.20         | 2026-07-03 | partial cents                       |
+| `triples-buy`    | −100.00   | +3            | 2026-08-03 | adopted partial cents               |
+| `triples-sale-1` | +40.00    | −1            | 2026-08-04 | adopted partial cents               |
+| `triples-sale-2` | +40.00    | −1            | 2026-08-05 | adopted partial cents               |
+| `triples-sale-3` | +40.00    | −1            | 2026-08-06 | adopted partial cents               |
 
 `holdings-q-2026-01-31.json` is a complete `SyntheticHoldings` snapshot of Q
 that lists SECA 10. The unknown cohort test opens Q from it with cutoff

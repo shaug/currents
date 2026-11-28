@@ -172,6 +172,12 @@ pub(crate) fn validate_transition(
                 prior,
                 &crate::fx::request(next, exchange)?,
             )?),
+            AuthoritativeRecordV1::DisposalBasis(basis) => {
+                Some(crate::investments::BasisEngine::adopt(
+                    prior,
+                    &crate::investments::basis::request(next, basis)?,
+                )?)
+            }
             AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(
                 crate::investments::holdings::readmit(prior, next, snapshot)?,
             ),
@@ -305,6 +311,7 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::Position(_)
             | AuthoritativeRecordV1::Trade(_)
             | AuthoritativeRecordV1::FxExchange(_)
+            | AuthoritativeRecordV1::DisposalBasis(_)
             | AuthoritativeRecordV1::HoldingsSnapshot(_)
             | AuthoritativeRecordV1::Reinvestment(_)
             | AuthoritativeRecordV1::CorporateAction(_)
@@ -316,12 +323,14 @@ pub(crate) fn validate_transition(
                 .iter()
                 .any(|unit| unit.kind == UnitKind::Security),
             AuthoritativeRecordV1::FinancialLeg(l) => !l.allocations.is_empty(),
-            // A recognition that moves a security quantity needs an owner
-            // even when it binds no evidence, as a split adjustment does.
+            // A recognition that moves a security quantity or a basis needs
+            // an owner even when it binds no evidence, as a split adjustment
+            // or a disposal basis does.
             AuthoritativeRecordV1::Recognition(r) => {
                 !r.evidence_allocations.is_empty()
                     || !r.leg_ids.is_empty()
                     || crate::investments::quantity::holds_quantity(next, r)?
+                    || crate::investments::basis::moves_basis(next, r)?
             }
             _ => false,
         };
