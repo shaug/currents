@@ -81,7 +81,15 @@ fn opening_basis<'s, 'r>(
         return Err(EngineError::invalid());
     }
     let cutoff = civil(&opening.cutoff)?;
-    if source_time(lookup, &opening.evidence, ObservationKind::Balance)? != cutoff
+    // A security quantity opens from the holding a snapshot lists for its
+    // position on the cutoff; every other account from a balance.
+    let evidence = if lookup.unit(c.unit_id)?.kind == UnitKind::Security {
+        crate::investments::holdings::opening_evidence(state, c, &opening.evidence, cutoff)?;
+        ObservationKind::Holding
+    } else {
+        ObservationKind::Balance
+    };
+    if source_time(lookup, &opening.evidence, evidence)? != cutoff
         || civil(&leg.leg.effective)? != cutoff
         || civil(&terms.bookkeeping_date)? != cutoff
     {
@@ -125,6 +133,13 @@ pub(crate) fn initial(
         })
     {
         return Err(incomplete());
+    }
+    // Like a trade's quantity, a new quantity opening dated before the
+    // security's latest split is refused. A split after a retained opening
+    // already counted its quantity.
+    if admission && lookup.unit(c.unit_id)?.kind == UnitKind::Security {
+        let position = crate::investments::holdings::position_of(state, c.account_id)?;
+        crate::investments::actions::after_splits(state, position.security, &opening.cutoff)?;
     }
     if !admission {
         // Retained history must still hold one linear chain per component.
@@ -309,8 +324,9 @@ pub enum SegmentPreviewV1 {
     /// The new opening plus backfill at the old cutoff, minus the old opening.
     /// No plan exists: the owner must resolve the difference.
     UnresolvedResidual(Amount),
-    /// Organization records target a leg the replacement retires. No plan
-    /// exists: the owner must decide what each record now organizes.
+    /// Current organization records or owner values target a leg the
+    /// replacement retires. No plan exists: the owner must decide what each
+    /// one now organizes.
     NeedsOrganizationDecision(Vec<OrganizationQuestionV1>),
     /// The closure needs more native operations than one atomic C05 closure
     /// may hold. No plan exists, and the limit does not change.
@@ -479,6 +495,11 @@ impl SegmentEngine {
         else {
             return Err(incomplete());
         };
+        // A quantity account's openings and backfill reorder the unknown-cost
+        // cohorts that CUR-022 (#31) reads, so #147 owns its replacement.
+        if lookup.unit(c.unit_id)?.kind == UnitKind::Security {
+            return Err(EngineError::version());
+        }
         let mut owners = state.records.values().filter_map(|r| match r {
             AuthoritativeRecordV1::ActivityAdoption(a) if a.recognition == Some(prior.opening) => {
                 Some(a)

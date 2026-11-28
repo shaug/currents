@@ -50,9 +50,14 @@ dto!(SnapshotHoldingV1 { observation:RecordId, security:Option<RecordId>, quanti
 // of its security. Each later assertion for the position is the next
 // version and names the snapshot that holds the one before.
 dto!(HoldingAbsenceV1 { position:RecordId, security:RecordId, version:u32, prior:Option<RecordId> });
-// A source's holdings for an account scope as of one day. It records no
-// quantity change.
-dto!(HoldingsSnapshotV1 { id:RecordId, schema_version:u32, receipt:RecordId, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings:Vec<SnapshotHoldingV1>, market_value:Option<Amount>, absences:Vec<HoldingAbsenceV1> });
+// A price a holdings file reports: its observation, the security its
+// identifier names or none, the venue that quotes it, the price of one unit
+// of quantity on quantity basis `basis` in the snapshot's currency, the day
+// observed and the decimal places the source quotes it to.
+dto!(SnapshotPriceV1 { observation:RecordId, security:Option<RecordId>, venue:String, price:Amount, observed:TemporalValue, precision:u8, basis:u32 });
+// A source's holdings for an account scope as of one day, and the prices it
+// reports. It records no quantity change.
+dto!(HoldingsSnapshotV1 { id:RecordId, schema_version:u32, receipt:RecordId, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings:Vec<SnapshotHoldingV1>, market_value:Option<Amount>, absences:Vec<HoldingAbsenceV1>, prices:Vec<SnapshotPriceV1> });
 // A reinvested dividend: the ordinary posted adoption of the dividend row
 // against an income account, and the buy of the position's security that
 // the dividend pays for. They plan and commit together.

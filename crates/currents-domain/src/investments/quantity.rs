@@ -315,19 +315,34 @@ impl InvestmentEngine {
     }
 }
 
+/// The quantity a supported opening of a position's quantity account posts
+/// on its cutoff. The opening records no purchase, so the cohort's cost and
+/// acquisition date are unknown. A read result, not a record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OpeningCohortV1 {
+    pub recognition: RecognitionId,
+    pub cutoff: Date,
+    pub quantity: Amount,
+    pub cost: SourceValue<Amount>,
+    pub acquired: SourceValue<Date>,
+}
+
 /// What one position holds through a date: its recognized quantity and
-/// carrying amount, the trades by then whose quantity or cash side is
-/// missing, the latest snapshot quantity, any current absence assertion,
-/// the unmapped positions of the latest snapshot that covers it, the
-/// security's quantity basis and its unresolved corporate actions. A
-/// snapshot never changes the recognized quantity. A read result, not a
-/// record.
+/// carrying amount, its opening cohort, the trades by then whose quantity
+/// or cash side is missing, the latest snapshot quantity, any current
+/// absence assertion, the unmapped positions of the latest snapshot that
+/// covers it, the security's quantity basis and its unresolved corporate
+/// actions. A snapshot never changes the recognized quantity. A read
+/// result, not a record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PositionHoldingsV1 {
     pub position: RecordId,
     pub through: Date,
     pub quantity: Amount,
     pub carrying: Amount,
+    /// The live opening of the quantity account, when its cutoff is by
+    /// `through`.
+    pub opening: Option<OpeningCohortV1>,
     pub missing_quantity: Vec<RecordId>,
     pub missing_cash: Vec<RecordId>,
     pub snapshot: Option<super::holdings::SnapshotQuantityV1>,
@@ -337,6 +352,30 @@ pub struct PositionHoldingsV1 {
     pub basis: u32,
     /// Each unsupported corporate action on the security effective by then.
     pub unresolved: Vec<RecordId>,
+}
+
+/// What the recognitions not reversed post to `account`, in `unit`, on or
+/// before `through`.
+pub(crate) fn posted(
+    state: &DomainState,
+    account: AccountId,
+    unit: UnitId,
+    through: Date,
+) -> Result<Amount, EngineError> {
+    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let mut total = Amount::new(0, 0, unit)?;
+    for (id, entries) in &index.recognitions {
+        if index.reversed.contains(id) {
+            continue;
+        }
+        for posting in entries.iter().flat_map(|e| &e.postings) {
+            let posting = &posting.original;
+            if posting.account_id == account && day(&posting.effective)? <= through {
+                total = total.checked_add(&posting.amount)?;
+            }
+        }
+    }
+    total.normalized()
 }
 
 /// Whether `recognition` posts a security quantity. Until CUR-022 (#31)
@@ -860,9 +899,9 @@ impl InvestmentEngine {
     }
 
     /// What `position` holds through `through`: the quantity and carrying
-    /// amount its recognitions not reversed post on or before that day, the
-    /// trades by then whose quantity or cash side is missing, and what
-    /// snapshots as of that day or earlier report for it.
+    /// amount its recognitions not reversed post on or before that day, its
+    /// opening cohort, the trades by then whose quantity or cash side is
+    /// missing, and what snapshots as of that day or earlier report for it.
     pub fn holdings(
         state: &DomainState,
         position: RecordId,
@@ -877,24 +916,34 @@ impl InvestmentEngine {
         };
         let security = Self::current(state, p.security)?;
         let (carrying, _) = account(state, p.carrying_account)?;
-        let mut quantity = Amount::new(0, 0, security.unit_id)?;
-        let mut carried = Amount::new(0, 0, carrying.unit_id)?;
-        for (id, entries) in &index.recognitions {
-            if index.reversed.contains(id) {
-                continue;
-            }
-            for posting in entries.iter().flat_map(|e| &e.postings) {
-                let posting = &posting.original;
-                let total = if posting.account_id == p.quantity_account {
-                    &mut quantity
-                } else if posting.account_id == p.carrying_account {
-                    &mut carried
-                } else {
-                    continue;
-                };
-                if day(&posting.effective)? <= through {
-                    *total = total.checked_add(&posting.amount)?;
-                }
+        let quantity = posted(state, p.quantity_account, security.unit_id, through)?;
+        let carried = posted(state, p.carrying_account, carrying.unit_id, through)?;
+        // The active segment of the quantity account names its live opening.
+        let (component, _) = account(state, p.quantity_account)?;
+        let mut opening = None;
+        if let Some(segment) = crate::segments::active(state, component.id)?
+            && !index.reversed.contains(&segment.opening)
+        {
+            let Some(AuthoritativeRecordV1::Recognition(r)) =
+                state.records.get(&RecordId(segment.opening.0))
+            else {
+                return Err(incomplete());
+            };
+            let posted: Vec<&PostingV1> = r
+                .postings
+                .iter()
+                .filter(|posting| posting.account_id == p.quantity_account)
+                .collect();
+            if let [posting] = posted.as_slice()
+                && day(&posting.effective)? <= through
+            {
+                opening = Some(OpeningCohortV1 {
+                    recognition: segment.opening,
+                    cutoff: day(&posting.effective)?,
+                    quantity: posting.amount.normalized()?,
+                    cost: SourceValue::Unknown,
+                    acquired: SourceValue::Unknown,
+                });
             }
         }
         let mut missing_quantity = Vec::new();
@@ -929,8 +978,9 @@ impl InvestmentEngine {
         Ok(PositionHoldingsV1 {
             position,
             through,
-            quantity: quantity.normalized()?,
-            carrying: carried.normalized()?,
+            quantity,
+            carrying: carried,
+            opening,
             missing_quantity,
             missing_cash,
             snapshot,

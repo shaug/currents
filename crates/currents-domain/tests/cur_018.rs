@@ -2710,7 +2710,21 @@ fn admit(state: &mut DomainState, request: CompleteAssociationRequestV1) {
 /// Posted balances from `connection` as of 2026-11-10 of 4,000.00 for A,
 /// 600.00 for 60 and 400.00 for 70, each receipt reporting `coverage`.
 fn s2_balances(state: &mut DomainState, connection: u32, coverage: Vec<CoverageV1>) {
-    for (n, original, value) in [(6000, "A-1", 4000), (6010, "S-1", 600), (6020, "T-1", 400)] {
+    s2_reported(state, connection, coverage, [4000, 600, 400]);
+}
+
+/// Posted balances from `connection` as of 2026-11-10 of `values` for A, 60
+/// and 70, each receipt reporting `coverage`.
+fn s2_reported(
+    state: &mut DomainState,
+    connection: u32,
+    coverage: Vec<CoverageV1>,
+    values: [i128; 3],
+) {
+    for ((n, original), value) in [(6000, "A-1"), (6010, "S-1"), (6020, "T-1")]
+        .into_iter()
+        .zip(values)
+    {
         let mut report = Report::posted(n, connection, value, "2026-11-10");
         report.original_ids = vec![original];
         report.coverage = coverage.clone();
@@ -2757,9 +2771,9 @@ fn cur_018_admitted_transfer_rows_decide_membership() {
         total(&state, REQUESTED, &[CHECKING, 60, 70]),
         AggregateV1::Exact(amount(5000))
     );
-    // Balances from S1 have no line of their own on the legs, which the
-    // relationship rows already stand for, so complete S1 coverage proves
-    // nothing: 5,000.00, less or plus 1,000.00.
+    // Balances from S1 have no S1 line on the legs, and a relationship row
+    // never stands for one, so complete S1 coverage proves nothing:
+    // 5,000.00, less or plus 1,000.00.
     let (mut state, request) = admitted_s2(S1);
     admit(&mut state, request);
     s2_balances(
@@ -2773,6 +2787,191 @@ fn cur_018_admitted_transfer_rows_decide_membership() {
             low: amount(4000),
             high: amount(6000),
         }
+    );
+}
+
+/// The S2 transfer with an S1 bank line matched to each movement leg whose
+/// entry in `days` gives the line's date: A's outflow, then the receipts on
+/// 60 and 70.
+fn matched_s2(days: [Option<&str>; 3]) -> (DomainState, CompleteAssociationRequestV1) {
+    let (mut state, mut request) = admitted_s2(S1);
+    for (i, day) in days.into_iter().enumerate() {
+        let Some(day) = day else { continue };
+        let leg = &request.legs[i];
+        let n = 6100 + 10 * u32::try_from(i).unwrap();
+        let (records, binding) = line(n, S1, leg.movement.coefficient, day);
+        publish(&mut state, records);
+        request
+            .revision
+            .allocations
+            .push(QuantifiedFacetAllocationV1 {
+                source: binding,
+                leg: leg.id,
+                allocated: leg.movement,
+                mode: FacetAllocationModeV1::Corroborating,
+            });
+    }
+    (state, request)
+}
+
+#[test]
+fn cur_018_matched_bank_lines_decide_admitted_membership() {
+    use currents_domain::associations::IdentityEngine;
+    let coverage = || vec![posting_coverage("2026-11-01", "2026-11-10")];
+    // Admission allocates S1's own lines to the legs: A's outflow line is
+    // dated 2026-11-01, and the receipt lines are dated 2026-11-12, after
+    // the as-of. Complete S1 coverage then shows that 60 and 70 exclude
+    // their receipts, so 1,000.00 is in flight: 4,000.00 + 1,000.00.
+    let (mut state, request) =
+        matched_s2([Some("2026-11-01"), Some("2026-11-12"), Some("2026-11-12")]);
+    let plan = IdentityEngine::associate(&state, &request).unwrap();
+    apply(&mut state, &plan);
+    s2_reported(&mut state, S1, coverage(), [4000, 0, 0]);
+    assert_eq!(
+        total(&state, REQUESTED, &[CHECKING, 60, 70]),
+        AggregateV1::Exact(amount(5000))
+    );
+    // Without a matched S1 line, the receipts' relationship rows never
+    // stand for S1's lines, so coverage proves nothing: 4,000.00 to
+    // 5,000.00.
+    let (mut state, request) = matched_s2([Some("2026-11-01"), None, None]);
+    let plan = IdentityEngine::associate(&state, &request).unwrap();
+    apply(&mut state, &plan);
+    s2_reported(&mut state, S1, coverage(), [4000, 0, 0]);
+    assert_eq!(
+        total(&state, REQUESTED, &[CHECKING, 60, 70]),
+        AggregateV1::Range {
+            low: amount(4000),
+            high: amount(5000),
+        }
+    );
+}
+
+#[test]
+fn cur_018_admission_checks_matched_bank_lines() {
+    use currents_domain::associations::IdentityEngine;
+    let (state, request) = matched_s2([Some("2026-11-01"), None, None]);
+    IdentityEngine::associate(&state, &request).unwrap();
+    for case in 0..4 {
+        let (mut state, mut bad) = (state.clone(), request.clone());
+        let edge = &mut bad.revision.allocations[0];
+        match case {
+            // A bank line restates the leg whole; it does not add to it.
+            0 => edge.mode = FacetAllocationModeV1::Additive,
+            // The allocation is the leg's amount.
+            1 => edge.allocated = amount(-900),
+            // The line is a movement of the leg's amount.
+            2 => {
+                let (records, binding) = line(6200, S1, -900, "2026-11-01");
+                publish(&mut state, records);
+                edge.source = binding;
+                edge.allocated = amount(-900);
+            }
+            // Each line is allocated once.
+            _ => {
+                let again = edge.clone();
+                bad.revision.allocations.push(again);
+            }
+        }
+        assert!(
+            IdentityEngine::associate(&state, &bad).is_err(),
+            "case {case}"
+        );
+    }
+}
+
+/// The connection of the source whose balance anchors A.
+const OPENING: u32 = 102;
+
+/// A, anchored by a 3,300.00 opening at the end of 2026-11-01, sends
+/// 1,000.00 to B on that cutoff. The outflow allocates a line from the
+/// opening's source dated `line_day`, which the opening's
+/// `included_activity` names when `named`. B reports 2,000.00 as of
+/// 2026-11-05 and includes the receipt.
+fn opened_transfer(line_day: &str, named: bool) -> DomainState {
+    let mut state = positions();
+    declare_savings_b(&mut state);
+    let (records, binding) = line(5100, OPENING, -1000, line_day);
+    publish(&mut state, records);
+    let mut opening = supported_opening(&mut state);
+    if named {
+        let terms = opening.financial.as_mut().unwrap();
+        let basis = terms.opening.as_mut().unwrap();
+        basis.included_activity.push(binding.clone());
+    }
+    let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
+    apply(&mut state, &plan);
+    let mut sending = transfer_leg(
+        &mut state,
+        5100,
+        OPENING,
+        account(CHECKING),
+        -1000,
+        "2026-11-01",
+        false,
+    );
+    sending.allocations = vec![EvidenceAllocationV1 {
+        observation: binding.observation,
+        facet: binding.facet,
+        amount: binding.amount,
+    }];
+    let receiving = transfer_leg(
+        &mut state,
+        5200,
+        S2,
+        account(SAVINGS_B),
+        1000,
+        RECEIVED,
+        true,
+    );
+    let legs = [sending.id, receiving.id];
+    publish(
+        &mut state,
+        vec![
+            AuthoritativeRecordV1::FinancialLeg(sending),
+            AuthoritativeRecordV1::FinancialLeg(receiving),
+            transfer_revision(TRANSFER, None, &legs, vec![]),
+        ],
+    );
+    let mut report = Report::posted(2010, S2, 2000, AS_OF);
+    report.original_ids = vec!["B-2"];
+    publish(&mut state, report.records());
+    state
+}
+
+#[test]
+fn cur_018_opening_inclusion_decides_earlier_legs() {
+    // The opening names the outflow's line, so A's 3,300.00 already left
+    // with it, and B holds the funds once: 5,300.00.
+    assert_eq!(
+        total(&opened_transfer("2026-11-01", true), ASKED, SCOPED),
+        AggregateV1::Exact(amount(5300))
+    );
+    // The line is dated 2026-11-02, after the cutoff, and the opening does
+    // not name it. Without coverage, A may still hold the funds: 4,300.00
+    // to 5,300.00.
+    let mut state = opened_transfer("2026-11-02", false);
+    assert_eq!(
+        total(&state, ASKED, SCOPED),
+        AggregateV1::Range {
+            low: amount(4300),
+            high: amount(5300),
+        }
+    );
+    // Complete coverage from the opening's source through the cutoff makes
+    // the inclusion set complete, so A still holds the funds that B also
+    // counts: 5,300.00 less 1,000.00.
+    publish(
+        &mut state,
+        vec![receipt(
+            5400,
+            OPENING,
+            vec![posting_coverage("2026-11-01", "2026-11-01")],
+        )],
+    );
+    assert_eq!(
+        total(&state, ASKED, SCOPED),
+        AggregateV1::Exact(amount(4300))
     );
 }
 

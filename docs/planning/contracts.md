@@ -98,9 +98,10 @@ Schema version 2 adds `balance_kinds:Vec<BalanceFacetKindV1 { facet:RecordId, ki
 CUR-021 adds the `SyntheticHoldings` profile,
 `FileParser::parse_holdings(input,HoldingsProfileV1)`, and
 `CaptureBatchV1.snapshot`, which only that profile sets. Evidence batch
-admission accepts `Holding` observations from that profile only, and
-`EvidenceEngine::publish` refuses a holdings batch; see [CUR-021 holdings
-snapshots](#cur-021-holdings-snapshots).
+admission accepts `Holding` observations, then `Valuation` observations for its
+prices, from that profile only, and `EvidenceEngine::publish` refuses a
+holdings batch; see [CUR-021 holdings snapshots](#cur-021-holdings-snapshots)
+and [CUR-021 prices and valuation](#cur-021-prices-and-valuation).
 
 `FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `IdentityEngine::associate(state:&DomainState,request:AssociationRequestV1)->Result<DecisionPlan,EngineError>`. `AssociationRequestV1` specifies relationship type, legs/facets, exact allocations, survivor/corrections and reasons. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:RecordId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
@@ -137,12 +138,21 @@ explicit survivor where applicable, owner interpretation and governing policy.
 `CompleteAssociationRequestV1` supplies the explicit new events/legs/recognitions.
 Transfer/payroll admission checks one prior prefix, source capacity, role, dated
 postings, declared account/unit ownership and current allocation exclusivity.
+A transfer revision's `allocations` may name the bank movement lines the owner
+matched to its legs. Each is `Corroborating`, names a movement facet whose
+amount equals its leg's movement, appears once in the revision and is not
+allocated by another family's current revision. A payroll revision's
+`allocations` stay empty.
 Fresh finite `Recognitions` and `Corrections` batches retain original per-entry
 dates in one bounded C05 manifest/C04 closure; declared retired originals equal
 the native reversal set. No within-batch reversal chains, recursive scripts or
 arbitrary segment replacement are introduced. Duplicate admission selects one
 existing C08 posted single-leg survivor and reverses all other approved originals.
-Same-family transfer/payroll remaps replace the entire current revision with fresh
+It refuses while the current version of an organization record, or a current
+owner assignment that holds a value, targets a redundant leg; the error's
+`affected_scope` names each such record and then its leg. The owner moves or
+releases that organization with an ordinary C10 change first, so the request
+shape is unchanged. Same-family transfer/payroll remaps replace the entire current revision with fresh
 identities; historical legs and evidence are never overwritten.
 
 Explicit Clearing and TaxPrepayment internal roles are declared Asset accounts
@@ -233,19 +243,38 @@ those portions must total its amount. The old facet version stays as
 evidence.
 
 `CorrectionPreviewV1` is `Ready(Box<DecisionPlan>)` or
-`NeedsOrganizationDecision`, which lists each organization record on a
-retired leg with that leg, and no plan. The owner answers through
-`CorrectionRequestV1.remapping`, which holds `OrganizationRecordV1` successor
-versions: exactly one per affected record, with the next version, the same
-kind and parent, `supersedes` naming the record, no allocations and only
-replacement legs as targets. A remap that drops, duplicates or adds a record
-is refused, and so are records with allocations. The old record stays
-byte-identical.
+`NeedsOrganizationDecision`, which lists, with no plan, each question on a
+retired leg in record order: the current version of each organization record
+that targets the leg, and each current owner assignment (C10) that holds a
+value on it. A version that a later one supersedes, and a version that clears
+its value, ask nothing. The owner answers through
+`CorrectionRequestV1.remapping`:
+
+```text
+OrganizationRemapV1 = Record(OrganizationRecordV1) | Assignment(AssignmentRemapV1)
+AssignmentRemapV1 { supersedes:RecordId, values:Vec<LegAssignedValueV1> }
+LegAssignedValueV1 { leg:LegId, value:AssignedValueV1 }
+CorrectionV1 { active_recognition, replacement, remapping:Vec<OrganizationRemapV1>, reason }
+```
+
+Each question's record needs exactly one answer. A record's answer is its
+successor version: the next version of the same kind, `supersedes` naming
+the asked version, no allocations and only replacement legs as targets. An
+assignment's answer names the asked version and gives the value each listed
+replacement leg takes, at least one leg, in ascending leg order. The plan
+releases the asked assignment with its next version, which clears the value
+on its own legs, and writes a first version of the field on each listed leg,
+with the ID `set` would derive. Each value follows C10's rules for the leg
+it is on, so a split's portions sum exactly to that leg's amount. A remap that
+drops, duplicates or adds an answer, answers an older version, or targets a
+retired leg is refused, and so are records with allocations. The old records
+stay byte-identical.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
 `ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
 both adoptions, then the new event, legs, adoption and recognition, then the
-organization successors. Its accounting intent is one `Correction`, so C05
+organization records of each answer in request order. The planner and replay
+check those records with C10's rules. Its accounting intent is one `Correction`, so C05
 reverses the original once at its own dates and adds the replacement at its
 dates. The plan invalidates the original recognition, its legs and the claims
 the change reaches; the old adoption, event and legs also retire for the
@@ -391,11 +420,14 @@ import commits invalidate no claim when they commit; a reader sees their
 changes in the claim's dependency digest (C09).
 
 Organization records on legs that stay keep their targets. A replacement that
-retires a leg that an organization record targets returns
+retires a leg that the current version of an organization record targets, or
+that a current owner assignment holds a value on, returns
 `SegmentPreviewV1::NeedsOrganizationDecision`, which lists each record and
-leg, and no plan. A leg correction returns
+leg, and no plan. Segments have no remap: the owner releases the value or
+record with an ordinary C10 change and adds it again on the new opening leg
+afterwards. A leg correction returns
 `CorrectionPreviewV1::NeedsOrganizationDecision` the same way until the
-request remaps each record. An organization record that names another retired identity
+request answers each question. An organization record that names another retired identity
 refuses the change. So does a review record, forecast run, occurrence match,
 allocation or association that names an account the change touches or a
 retired identity. The durable correction keeps refusing any forecast run,
@@ -463,9 +495,12 @@ flow, clearing and tax prepayment) in a security unit. An external account may
 be in a security unit.
 
 Activity adoption refuses a leg or posting in a security unit, and a posting to
-any of the three new roles. Association admission refuses a leg or posting in
-a security unit. Only the C11 investment engine moves quantities. Existing
-roles, records and command tags keep their bytes.
+any of the three new roles. The one exception is a quantity opening (see the
+CUR-021 quantity openings checkpoint in C11), which posts a quantity account
+against `QuantityControl` in the security's unit. Association admission refuses
+a leg or posting in a security unit. Apart from that opening, only the C11
+investment engine moves quantities. Existing roles, records and command tags
+keep their bytes.
 
 ### CUR-018 overlap declarations
 
@@ -1081,19 +1116,27 @@ A leg's membership in a counted amount is included, excluded or unknown:
   `allocations` or the revision's `allocations` name, dated by the facet's
   one reported date, or a captured relationship row that the revision's
   `captured_allocations` name, from the capture's source and dated by the
-  row. Admission allocates only captured rows to transfer legs.
+  row. Admission allocates captured rows to transfer legs, and the bank
+  movement lines the owner matched to them (#190).
 - It excludes the leg when every such line is dated after the as-of and a
   receipt from that source reports `Complete` coverage by posting date from
-  the leg's posting date through the as-of. Coverage counts only when no
-  line from another source is allocated to the leg: such a line already
-  stands for the leg, so the balance's own line would never be allocated to
-  it.
+  the leg's posting date through the as-of. That coverage counts only when
+  the leg has no line or has a line from that source. A line from another
+  source, such as a relationship row, never stands for the balance's own
+  line, so it cannot show that the balance omits the leg.
 - Several selected balances must agree; otherwise the leg is unknown.
 - The leg's own dates are journal dates, not the balance source's, so they
   never decide a reported balance's membership.
 - The anchored balance includes the legs it adds as evidence. It adds none
   after the requested date, so it excludes a leg whose effective date is
   after that date.
+- A leg whose effective date is at or before the anchor's cutoff is inside
+  the opening when the opening's `included_activity` names one of the
+  leg's movement-facet lines, compared by fact. It is outside when the
+  opening's inclusion set is complete and omits it: a receipt from the
+  source of the opening's balance evidence reports `Complete` coverage by
+  posting date from the leg's posting date through the cutoff, and that
+  coverage counts for the leg by the rule above. Otherwise it is unknown.
 - A leg on a component that its total or parts represent is unknown,
   because no counted balance of that component decides it.
 - Everything else is unknown. An as-of time alone never proves inclusion,
@@ -1273,7 +1316,9 @@ It and replay both refuse:
 - an assignment on no legs, a leg twice or a missing leg; a `Clear` that names
   a value or supersedes a version without one; another action whose value
   does not fit its field, as the next paragraph says; a `Preserve` that
-  supersedes a value; and a revision whose legs differ from its predecessor's;
+  supersedes a value; a revision whose legs differ from its predecessor's;
+  and an assignment, set directly or by adopting a proposal, on a leg that
+  a reversed recognition names and no unreversed recognition holds;
 - two latest owner assignments for one leg and field.
 
 A party holds one `Definition`. A category holds one `Definition` or, on an
@@ -1343,11 +1388,15 @@ so a leg tagged with both a tag and its child, or split between two
 categories under one parent, appears once. `legs` is in leg ID order and
 `totals` holds one exact total per unit, in unit ID order.
 
-Corrections and segment replacements refuse a change while an assignment
-names a leg they retire, until a later CUR-019 leaf defines its remap.
-`OrganizationRecordV1` successors in corrections work as before. Rules,
-grants, splits by rule, history reports and the command route belong to
-later work. `OrganizationRecordV1.allocations` stays refused.
+A leg correction asks about each current owner assignment that holds a value
+on a leg it retires, and the owner moves the value to the replacement legs
+through `CorrectionRequestV1.remapping` (C08). A segment replacement asks the
+same question and has no remap. A duplicate merge refuses while such a value
+or a current note targets a redundant leg (C07). Only current versions ask:
+an edited note asks once, about its latest version. Transfer and payroll
+family remaps, rules, grants, splits by rule, history reports and the command
+route belong to later work. `OrganizationRecordV1.allocations` and standalone
+`Allocation` records stay refused.
 
 ### CUR-019 organization proposals
 
@@ -1407,7 +1456,7 @@ suggested party or category as that `Definition`, and a suggested tag as a
 
 Files: `crates/currents-domain/src/investments/{quantity,holdings,basis,valuation}.rs`, `crates/currents-domain/src/{fx,loans,manual}.rs`.
 
-`TradeRequestV1` specifies adopted security identity, cash/quantity legs, fees, dates and source references. `LotSelectionV1 = Fifo | Explicit { acquisitions, attributed_choice }`; `BasisResultV1 = Known { carrying_cost,gross_gain,fees,net_result,remainder } | Partial { known,unknown_quantity } | Unknown { reason }`. `InvestmentEngine::recognize(state,&TradeRequestV1)->Result<DecisionPlan,EngineError>`; `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`; `ValuationEngine::value(state,basis:&ReadBasis,account:AccountId)->Result<PositionResponseV1,EngineError>`. Supported corporate-action payloads specify split numerator/denominator, effective date and resulting basis; cash-in-lieu distinct. Unknown cohorts participate in FIFO eligibility; transfers preserve lineage.
+`TradeRequestV1` specifies adopted security identity, cash/quantity legs, fees, dates and source references. `LotSelectionV1 = Fifo | Explicit { acquisitions, attributed_choice }`; `BasisResultV1 = Known { carrying_cost,gross_gain,fees,net_result,remainder } | Partial { known,unknown_quantity } | Unknown { reason }`. `InvestmentEngine::recognize(state,&TradeRequestV1)->Result<DecisionPlan,EngineError>`; `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`; `ValuationEngine::value(state,accounts:&[AccountId],currency:UnitId,on:Date)->Result<AccountValuationV1,EngineError>` (see CUR-021 prices and valuation; CUR-018 and CUR-023 later fold it into `PositionResponseV1`). Supported corporate-action payloads specify split numerator/denominator, effective date and resulting basis; cash-in-lieu distinct. Unknown cohorts participate in FIFO eligibility; transfers preserve lineage.
 
 ### CUR-021 securities and positions
 
@@ -1497,7 +1546,7 @@ extends `ReplacedLegs` to trade quantity legs.
 ```text
 SnapshotHoldingV1 { observation, security:Option<RecordId>, quantity:Option<Amount>, market_value:Option<Amount> }
 HoldingAbsenceV1 { position, security, version, prior:Option<RecordId> }
-HoldingsSnapshotV1 { id, schema_version, receipt, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings, market_value:Option<Amount>, absences }
+HoldingsSnapshotV1 { id, schema_version, receipt, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings, market_value:Option<Amount>, absences, prices }
 ```
 
 A holdings snapshot is evidence of what a source reports an account scope
@@ -1609,6 +1658,92 @@ the plan again from the prior prefix, and C05 checks each frozen entry against
 its recognition. A recognition that posts a security quantity needs an owner
 even when it binds no evidence. Lots and basis per share across splits stay
 with CUR-022.
+
+### CUR-021 prices and valuation
+
+```text
+SnapshotPriceV1 { observation, security:Option<RecordId>, venue, price:Amount, observed:TemporalValue, precision:u8, basis:u32 }
+ReportedValueV1 { snapshot, as_of, value }
+ComputedValueV1 { value, remainder, price, observed }
+UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis }
+HoldingValueV1 = Computed(ComputedValueV1) | Unknown(UnknownValueV1)
+PositionValueV1 { position, security, quantity, basis, value:HoldingValueV1, reported:Option<ReportedValueV1> }
+CashValueV1 { account, balance }
+AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<RecordId>, source_total:Option<ReportedValueV1> }
+ShareV1 { security, value, share }
+AllocationV1 { shares, unknown:Vec<RecordId> }
+```
+
+A holdings file may list prices after its positions. Each price becomes one
+`Valuation` observation and one `SnapshotPriceV1` in the snapshot record: the
+security its identifier names, or none; the venue; the price of one unit of
+quantity in the snapshot's currency; the day observed; the decimal places the
+source quotes; and the quantity basis the price applies to. Replay derives
+each price again from its observation, so a forged price is refused. A price
+records no quantity change and no recognition.
+
+`ValuationEngine::value(state,accounts,currency,on)` reads an account scope on
+one day and writes nothing. Each account is an external cash account in
+`currency` or a position's quantity account; any other account, including
+cash in another currency, is refused until CUR-023 adds conversion. A cash
+account shows the balance live recognitions post through `on`. A position
+takes the latest price on or before `on`, in `currency`, whose basis equals
+the security's quantity basis on `on`. Its value is quantity times price,
+rounded half to even to the currency's exponent, with the exact product minus
+that value as the remainder. A price on another basis gives no computed value:
+the position is `Unknown(BasisMismatch)`, naming the latest such price. With no
+price it is `Unknown(NoPrice)`. Either way, `reported` shows the market value
+of the latest snapshot that lists the position as an assertion. `known` is the
+cash plus the computed values, and `unknown` lists the positions with none.
+`source_total` is the latest snapshot total on or before `on` whose scope is
+exactly `accounts`. It is never added to `known`.
+
+`ValuationEngine::allocation(&AccountValuationV1)` gives each security's
+computed value and its share of `known`, in hundredths of a percent rounded
+half to even, and lists apart each security with a position of unknown value.
+A known subtotal that is not positive is refused.
+`ValuationEngine::account_history(state,accounts)` lists the totals of the
+snapshots whose scope is exactly `accounts`, and
+`ValuationEngine::position_history(state,position)` the market values of the
+snapshots that list the position. Both order by as-of day, then by receipt
+commit, and hold only source assertions.
+
+### CUR-021 quantity openings
+
+```text
+OpeningCohortV1 { recognition, cutoff:Date, quantity:Amount, cost:SourceValue<Amount>, acquired:SourceValue<Date> }
+```
+
+A quantity account opens through the C08 opening route,
+`RecognitionEngine::adopt` with `OpeningBasisV1`, as a cash account does. Its
+evidence is one snapshot holding instead of a balance row. A snapshot as of the
+cutoff lists the holding for the security of the position whose quantity
+account opens, and its scope covers that account. The opening amount equals the
+holding's quantity. The opening posts the quantity account against a
+`QuantityControl` account in the security's unit on the cutoff. It posts
+nothing in a currency, so it records no opening equity, carrying amount,
+purchase or cash. The planner refuses an amount that differs from the holding,
+evidence that is not a holding, a holding of another security or outside the
+snapshot's scope, an opening dated before the security's latest split, and a
+second opening of the account. A split after a committed opening adjusts its
+quantity as usual. After the opening, a trade on the account dated at or before
+the cutoff is refused, as cash activity is.
+
+Segment replacement refuses a quantity account. Its backfill would reorder the
+unknown-cost cohorts that CUR-022 reads, so #147 adds it after CUR-022.
+
+The opening's segment anchors no CUR-018 position balance or balance claim for
+the quantity account. Those reads add live legs to the opening, and a split
+adjustment changes the quantity with no leg. `PositionEngine::query` therefore
+still reports `unknown_opening` for the account, and `InvestmentEngine::holdings`
+reports its quantity.
+
+`InvestmentEngine::holdings` adds `opening`, the live opening of the position's
+quantity account when its cutoff is on or before the read's day. It reports the
+opening's recognition, cutoff and quantity, with an `Unknown` cost and
+acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
+the opening again from the prior prefix as it does any adoption, and C05 checks
+the frozen entry against the recognition.
 
 `FxRequestV1 { source_amount,destination_amount,quote,quote_direction,quote_time,source,fees,rounding,residual }`; `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`. `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
 

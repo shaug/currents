@@ -113,6 +113,17 @@ pub(crate) fn plan(
     {
         return Err(invalid());
     }
+    // Current organization on a redundant leg must move or be released first.
+    let redundant = r
+        .legs
+        .iter()
+        .filter(|leg| **leg != survivor)
+        .copied()
+        .collect();
+    let questions = crate::dependents::organization_on(state, &redundant);
+    if !questions.is_empty() {
+        return Err(crate::dependents::organized(&questions));
+    }
     Ok(DecisionPlan {
         records: vec![AuthoritativeRecordV1::AssociationRevision(r.clone())],
         invalidations: r.legs.iter().map(|id| RecordId(id.0)).collect(),

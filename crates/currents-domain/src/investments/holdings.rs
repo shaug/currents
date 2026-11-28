@@ -17,7 +17,7 @@ fn invalid() -> EngineError {
     EngineError::invalid()
 }
 
-fn snapshots(state: &DomainState) -> impl Iterator<Item = &HoldingsSnapshotV1> {
+pub(crate) fn snapshots(state: &DomainState) -> impl Iterator<Item = &HoldingsSnapshotV1> {
     state.records.values().filter_map(|record| match record {
         AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(snapshot),
         _ => None,
@@ -44,7 +44,7 @@ fn fields(row: &SyntheticHoldingRowV1) -> Vec<ReportedFieldV1> {
 }
 
 /// The snapshot record `draft` publishes after `state`, with the absences
-/// it asserts. Each holding names its observation, the security its
+/// it asserts and the prices its file reports. Each holding names its observation, the security its
 /// identifier names at `state` and its quantity in that security's unit, or
 /// no security when the identifier names none; a display symbol names
 /// nothing. A scope whose positions hold one security twice is refused.
@@ -78,7 +78,7 @@ pub(crate) fn derive(
         || scope.is_empty()
         || scope.len() > 256
         || scope.len() != draft.scope.len()
-        || rows.len() != draft.holdings.len()
+        || rows.len() != draft.holdings.len().saturating_add(draft.prices.len())
         || draft
             .market_value
             .is_some_and(|m| m.unit_id != currency.id || m.scale > currency.exponent)
@@ -132,6 +132,46 @@ pub(crate) fn derive(
             return Err(invalid());
         }
     }
+    for price in &draft.prices {
+        let (observation, facet) = rows.get(&price.observation).ok_or_else(invalid)?;
+        let row: SyntheticPriceRowV1 =
+            serde_json::from_str(&observation.sanitized_representation).map_err(|_| invalid())?;
+        let identifier = SecuritySourceIdV1 {
+            source: row.source.clone(),
+            identifier: row.identifier.clone(),
+        };
+        let quoted = UnitDefinition {
+            exponent: row.precision,
+            ..currency.clone()
+        };
+        // The row's day, as the parser states it.
+        let observed = observation.temporal.clone();
+        let dated = matches!(&observed, TemporalValue::Date { civil, original_text }
+            if *original_text == row.observed && civil.to_string() == row.observed);
+        let expected = SnapshotPriceV1 {
+            observation: observation.id,
+            security: InvestmentEngine::resolve(state, &identifier)?.map(|s| s.root),
+            venue: row.venue.clone(),
+            price: decimal(&row.price, &quoted)?,
+            observed: observed.clone(),
+            precision: row.precision,
+            basis: row.basis,
+        };
+        if !dated
+            || observation.semantic_kind != ObservationKind::Valuation
+            || observation.reported_fields != row.reported_fields()
+            || facet.kind != ObservationKind::Valuation
+            || facet.temporal != observed
+            || facet.amount != SourceValue::Known(expected.price)
+            || *price != expected
+            || row.venue.trim().is_empty()
+            || row.currency != currency.native_code
+            || row.precision > 18
+            || row.basis == 0
+        {
+            return Err(invalid());
+        }
+    }
     // The position each security in scope belongs to.
     let mut held = BTreeMap::new();
     for record in state.records.values() {
@@ -169,6 +209,53 @@ pub(crate) fn derive(
     Ok(snapshot)
 }
 
+/// The one position whose quantity account is `account`.
+pub(crate) fn position_of(
+    state: &DomainState,
+    account: AccountId,
+) -> Result<&PositionV1, EngineError> {
+    let mut positions = state.records.values().filter_map(|record| match record {
+        AuthoritativeRecordV1::Position(p) if p.quantity_account == account => Some(p),
+        _ => None,
+    });
+    match (positions.next(), positions.next()) {
+        (Some(position), None) => Ok(position),
+        _ => Err(invalid()),
+    }
+}
+
+/// Check the evidence of an opening of `component`'s account at `cutoff`:
+/// one snapshot as of the cutoff lists it as a holding of the security of
+/// the one position whose quantity account that is, with the evidence's
+/// quantity, and its scope covers that account.
+pub(crate) fn opening_evidence(
+    state: &DomainState,
+    component: &AccountComponentV1,
+    evidence: &SourceFacetBindingV1,
+    cutoff: Date,
+) -> Result<(), EngineError> {
+    let position = position_of(state, component.account_id)?;
+    let mut listed = snapshots(state).filter_map(|snapshot| {
+        snapshot
+            .holdings
+            .iter()
+            .find(|h| h.observation == evidence.observation)
+            .map(|holding| (snapshot, holding))
+    });
+    let (Some((snapshot, holding)), None) = (listed.next(), listed.next()) else {
+        return Err(invalid());
+    };
+    let quantity = holding.quantity.ok_or_else(invalid)?;
+    if !matches!(snapshot.as_of, TemporalValue::Date { civil, .. } if civil == cutoff)
+        || !snapshot.scope.contains(&position.quantity_account)
+        || holding.security != Some(position.security)
+        || quantity.normalized()? != evidence.amount.normalized()?
+    {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 /// The plan replay derives again for `snapshot`: its receipt and each
 /// listed observation are new in `next`, and the record is the one `derive`
 /// gives from the prior prefix.
@@ -185,7 +272,10 @@ pub(crate) fn readmit(
     {
         return Err(invalid());
     }
-    let wanted: BTreeSet<RecordId> = snapshot.holdings.iter().map(|h| h.observation).collect();
+    let holdings = snapshot.holdings.iter().map(|h| h.observation);
+    let wanted: BTreeSet<RecordId> = holdings
+        .chain(snapshot.prices.iter().map(|p| p.observation))
+        .collect();
     let mut rows = Rows::new();
     for record in next.records.values() {
         let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {

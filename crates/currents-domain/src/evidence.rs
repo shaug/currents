@@ -108,10 +108,12 @@ impl ValidatedEvidenceBatchV1 {
             return Err(EngineError::invalid());
         }
         let holdings = batch.format == ImportFormatV1::SyntheticHoldings;
-        let kind = if holdings {
-            ObservationKind::Holding
-        } else {
-            ObservationKind::Movement
+        // A holdings batch lists each position, then each price.
+        let listed = batch.snapshot.as_ref().map_or(0, |s| s.holdings.len());
+        let kind = |position: usize| match (holdings, position < listed) {
+            (false, _) => ObservationKind::Movement,
+            (true, true) => ObservationKind::Holding,
+            (true, false) => ObservationKind::Valuation,
         };
         let mut ids = BTreeSet::from([receipt.id]);
         if receipt.id.0.is_nil() || holdings != batch.snapshot.is_some() {
@@ -130,7 +132,7 @@ impl ValidatedEvidenceBatchV1 {
                 || observation.source != batch.source_identity
                 || observation.prior_version.is_some()
                 || observation.tombstone_of.is_some()
-                || observation.semantic_kind != kind
+                || observation.semantic_kind != kind(position)
                 || observation.sanitized_representation.len() > 1_048_576
                 || bytes.get(&observation.content_digest).copied()
                     != Some(observation.sanitized_representation.as_bytes())
@@ -149,7 +151,7 @@ impl ValidatedEvidenceBatchV1 {
                     return Err(EngineError::invalid());
                 }
             }
-            if facet.kind != kind
+            if facet.kind != kind(position)
                 || !facet.relationships.is_empty()
                 || facet.temporal != observation.temporal
             {
@@ -386,7 +388,7 @@ pub(crate) fn decimal(text: &str, unit: &UnitDefinition) -> Result<Amount, Engin
 
 /// A holdings batch's snapshot draft states exactly what its file states:
 /// the scope, completeness, as-of date and total, and one observation per
-/// position in file order.
+/// position and then per price, in file order.
 fn snapshot_file(
     batch: &CaptureBatchV1,
     snapshot: &HoldingsSnapshotV1,
@@ -408,17 +410,27 @@ fn snapshot_file(
         || snapshot.market_value != total
         || !snapshot.absences.is_empty()
         || snapshot.holdings.len() != source.positions.len()
-        || source.positions.len() != batch.observations.len()
+        || snapshot.prices.len() != source.prices.len()
+        || source.positions.len().saturating_add(source.prices.len()) != batch.observations.len()
     {
         return Err(EngineError::invalid());
     }
+    let (positions, prices) = batch.observations.split_at(source.positions.len());
     for ((holding, row), observation) in snapshot
         .holdings
         .iter()
         .zip(&source.positions)
-        .zip(&batch.observations)
+        .zip(positions)
     {
         if holding.observation != observation.id
+            || observation.sanitized_representation
+                != serde_json::to_string(row).map_err(invalid)?
+        {
+            return Err(EngineError::invalid());
+        }
+    }
+    for ((price, row), observation) in snapshot.prices.iter().zip(&source.prices).zip(prices) {
+        if price.observation != observation.id
             || observation.sanitized_representation
                 != serde_json::to_string(row).map_err(invalid)?
         {
