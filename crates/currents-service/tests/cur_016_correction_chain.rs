@@ -3,20 +3,24 @@ use currents_accounting::AccountingAdapter;
 use currents_domain::correction::{CorrectionEngine, CorrectionPreviewV1, CorrectionRequestV1};
 use currents_protocol::OperationV1;
 use currents_service as service_api;
-use currents_service::{ReplayCoordinator, synthetic_commit_verified_correction};
-use currents_storage::{CommitControl, PreparedCommit};
+use currents_service::synthetic_commit_verified_correction;
+use currents_storage::{CommitControl, PreparedCommit, ReplayReport};
 use currents_types::*;
 use std::sync::Arc;
 
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
+#[path = "support/replay.rs"]
+#[allow(dead_code)]
+mod replay;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
 #[path = "support/financial_service.rs"]
 #[allow(dead_code)]
 mod support_financial;
+use replay::replay_through;
 use support_financial::*;
 
 fn fresh_correction(
@@ -117,8 +121,14 @@ fn moved_purchase(n: u32, prior_pending: Option<RecordId>) -> ActivityRequestV1 
     replacing
 }
 
-/// Commit `prepared` through the encrypted writer while the service is closed.
-async fn commit(f: &mut support::Fixture, path: &std::path::Path, prepared: PreparedCommit) {
+/// Commit `prepared` through the encrypted writer while the service is closed,
+/// then reopen. Recovery rebuilds the whole history into a fresh encrypted
+/// file, and the rebuild's report is returned.
+async fn commit(
+    f: &mut support::Fixture,
+    path: &std::path::Path,
+    prepared: PreparedCommit,
+) -> ReplayReport {
     f.service.close().await.unwrap();
     let store = open(path).await;
     synthetic_commit_verified_correction(store.writer(), prepared)
@@ -126,6 +136,11 @@ async fn commit(f: &mut support::Fixture, path: &std::path::Path, prepared: Prep
         .unwrap();
     store.close().await.unwrap();
     f.service = f.reopen().await;
+    let rebuilt = tempfile::tempdir().unwrap();
+    f.service
+        .recover_into(open(&rebuilt.path().join("rebuild.db")).await)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -175,7 +190,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     let second = reinterpretation(&once, middle, 9500, EXPENSE);
     let tip = second.replacement[0].id;
     let plan = reinterpret(&once, &second, 55_030, None).unwrap();
-    commit(&mut f, &path, prepared(&once, plan, 55_030).unwrap()).await;
+    let report = commit(&mut f, &path, prepared(&once, plan, 55_030).unwrap()).await;
     let current = refresh_financial(&mut f, None).await;
     let index = current.accounting.as_ref().unwrap();
     assert!(index.reversed.contains(&root));
@@ -199,14 +214,10 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     use currents_domain::recognition::RecognitionEngine;
     RecognitionEngine::audit(&current).unwrap();
 
-    // A fresh rebuild re-admits both reinterpretations.
+    // The rebuild after the second commit re-admitted both reinterpretations.
     f.service.close().await.unwrap();
     let store = open(&path).await;
     let head = store.writer().audited_prefix().await.unwrap().native_head;
-    let fresh = open(&dir.path().join("reinterpreted-rebuild.db")).await;
-    let report = ReplayCoordinator::rebuild(store.history(), fresh)
-        .await
-        .unwrap();
     assert_eq!(report.native_head, head);
     store.close().await.unwrap();
 
@@ -265,7 +276,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let frozen_batch = AccountingAdapter::freeze(&plan.accounting, &adopted).unwrap();
     f.service.close().await.unwrap();
     let store = open(&path).await;
-    store
+    let noted = store
         .writer()
         .commit(PreparedCommit {
             evidence: vec![],
@@ -291,9 +302,12 @@ async fn cur_016_leg_correction_encrypted_commit() {
         })
         .await
         .unwrap();
+    // A witness replay reads the state after the note; the service stays
+    // closed until the correction commits.
+    let witness = open(&dir.path().join("note-witness.db")).await;
+    let initial = replay_through(&store.history(), noted.commit, &witness).await;
+    witness.close().await.unwrap();
     store.close().await.unwrap();
-    f.service = f.reopen().await;
-    let initial = refresh_financial(&mut f, None).await;
 
     // New legs move the purchase from 2026-11-01 to 2026-11-02.
     let replacing = moved_purchase(9800, None);
@@ -323,7 +337,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     else {
         panic!("the note has its successor");
     };
-    commit(&mut f, &path, prepared(&initial, *plan, 56_010).unwrap()).await;
+    let report = commit(&mut f, &path, prepared(&initial, *plan, 56_010).unwrap()).await;
     let current = refresh_financial(&mut f, None).await;
     let index = current.accounting.as_ref().unwrap();
     assert!(index.reversed.contains(&original));
@@ -349,8 +363,8 @@ async fn cur_016_leg_correction_encrypted_commit() {
     use currents_domain::recognition::RecognitionEngine;
     RecognitionEngine::audit(&current).unwrap();
 
-    // History through the earlier commit still holds the old belief, and a
-    // fresh rebuild re-admits the correction.
+    // History through the earlier commit still holds the old belief, and the
+    // rebuild after the commit re-admitted the correction.
     f.service.close().await.unwrap();
     let store = open(&path).await;
     store
@@ -359,10 +373,6 @@ async fn cur_016_leg_correction_encrypted_commit() {
         .await
         .unwrap();
     let head = store.writer().audited_prefix().await.unwrap().native_head;
-    let fresh = open(&dir.path().join("leg-rebuild.db")).await;
-    let report = ReplayCoordinator::rebuild(store.history(), fresh)
-        .await
-        .unwrap();
     assert_eq!(report.native_head, head);
     store.close().await.unwrap();
 }
@@ -400,7 +410,7 @@ async fn cur_016_leg_pending_encrypted_commit() {
     else {
         panic!("no organization depends on the purchase");
     };
-    commit(&mut f, &path, prepared(&initial, *plan, 57_010).unwrap()).await;
+    let report = commit(&mut f, &path, prepared(&initial, *plan, 57_010).unwrap()).await;
     let current = refresh_financial(&mut f, None).await;
     assert!(RecognitionEngine::pending(&current).unwrap().is_empty());
     assert!(
@@ -416,8 +426,8 @@ async fn cur_016_leg_pending_encrypted_commit() {
         initial.records.get(&purchase.adoption_id)
     );
 
-    // History through the earlier commit still holds the old purchase, and a
-    // fresh rebuild re-admits the correction.
+    // History through the earlier commit still holds the old purchase, and
+    // the rebuild after the commit re-admitted the correction.
     f.service.close().await.unwrap();
     let store = open(&path).await;
     store
@@ -426,10 +436,6 @@ async fn cur_016_leg_pending_encrypted_commit() {
         .await
         .unwrap();
     let head = store.writer().audited_prefix().await.unwrap().native_head;
-    let fresh = open(&dir.path().join("leg-pending-rebuild.db")).await;
-    let report = ReplayCoordinator::rebuild(store.history(), fresh)
-        .await
-        .unwrap();
     assert_eq!(report.native_head, head);
     store.close().await.unwrap();
 }
@@ -488,14 +494,16 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
         .verify_checkpoint(once.through, once.domain_digest)
         .await
         .unwrap();
-    let fresh = open(&dir.path().join("chain-rebuild.db")).await;
-    let report = ReplayCoordinator::rebuild(store.history(), fresh)
+    store.close().await.unwrap();
+
+    // Reopening rebuilds the whole history into a fresh encrypted file.
+    f.service = f.reopen().await;
+    let report = f
+        .service
+        .recover_into(open(&dir.path().join("chain-rebuild.db")).await)
         .await
         .unwrap();
     assert_eq!(report.native_head, committed.native_head);
-    store.close().await.unwrap();
-
-    f.service = f.reopen().await;
     let current = refresh_financial(&mut f, None).await;
     assert_eq!(
         current.records.get(&adoption),
