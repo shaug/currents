@@ -693,6 +693,12 @@ const CUR_023_SUITES: &Suites = &[(
         "cur_023_exchange_role_rules",
         "cur_023_replay_readmits_only_the_exact_exchange",
         "cur_023_corrections_refuse_exchanges",
+        "cur_023_3_source_fee_charged_once",
+        "cur_023_3_destination_fee_charged_once",
+        "cur_023_3_both_fees",
+        "cur_023_3_no_rounding_plug",
+        "cur_023_2_mismatch_kept_unresolved",
+        "cur_023_unresolved_needs_owner_choice",
     ],
 )];
 /// Every CUR-019 test by package and target. Later CUR-019 leaves add theirs.
@@ -743,7 +749,12 @@ const CUR_024_SUITES: &Suites = &[(
         "cur_024_manual_observation_recorded",
         "cur_024_manual_observation_refusals",
         "cur_024_manual_revision_replaces_prior",
-        "cur_024_manual_observation_changes_no_position",
+        "cur_024_2_manual_age_stays_at_as_of",
+        "cur_024_manual_selection_order",
+        "cur_024_4_manual_liability_sign",
+        "cur_024_manual_threshold_policy",
+        "cur_024_loan_balance_kinds_kept_apart",
+        "cur_024_loan_payoff_not_reconciled",
         "cur_024_1_known_payment_decomposed",
         "cur_024_loan_payment_refusals",
         "cur_024_4_loan_liability_sign",
@@ -857,7 +868,8 @@ fn ticket_cur_023() -> Result<Value> {
         "ticket":"CUR-023",
         "suites":ticket_suites("CUR023", CUR_023_SUITES)?,
         "exchange_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-usd-eur.csv")).map_err(|e| e.to_string())?),
-        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, the destination checked against the source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, replay of the exact exchange, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; no fees, unresolved exchanges, reporting conversion, gain or loss, or command route"
+        "fee_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-fees.csv")).map_err(|e| e.to_string())?),
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; no reporting conversion, gain or loss, or command route"
     }))
 }
 fn ticket_cur_024() -> Result<Value> {
@@ -866,7 +878,7 @@ fn ticket_cur_024() -> Result<Value> {
         "suites":ticket_suites("CUR024", CUR_024_SUITES)?,
         "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
         "loan_payments_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/loan-payments.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; known loan payments that post cash, principal, interest and fees in one recognition with each portion classified, replay re-admission and the correction and segment refusal of payments; no position selection of manual observations, aggregate of manual positions, unknown portions or command route"
+        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; and lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; known loan payments that post cash, principal, interest and fees in one recognition with each portion classified, replay re-admission and the correction and segment refusal of payments; no owned-share counting, unknown loan payment portions or command route"
     }))
 }
 fn ticket(name: &str) -> Result<Value> {

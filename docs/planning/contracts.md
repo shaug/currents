@@ -93,7 +93,7 @@ CUR012 adds the compatible authoritative `AddressedParseProductV1 { id:RecordId,
 
 ### CUR-017 balance kind
 
-Schema version 2 adds `balance_kinds:Vec<BalanceFacetKindV1 { facet:RecordId, kind:BalanceKindV1 }>`, where `BalanceKindV1` is `Posted`, `Available`, `Statement` or `Unknown`. A version-2 product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. A version-1 product has no `balance_kinds` field, keeps its canonical bytes and admission rules, and reports every balance as `Unknown`; its wire form with the field is refused. Every other version is refused with `UnsupportedVersion`. Domain replay and storage admit both versions through `AddressedParseProductV1::validate`. The synthetic import profiles still emit version-1 movement products, and evidence batch admission still requires version 1. Every addressed product of one observation must report the same kind for a facet; a version-1 or unaddressed product reports `Unknown`. Reconciliation refuses an observation whose products disagree.
+Schema version 2 adds `balance_kinds:Vec<BalanceFacetKindV1 { facet:RecordId, kind:BalanceKindV1 }>`, where `BalanceKindV1` is `Posted`, `Available`, `Statement`, `Payoff`, `AccruedInterest` or `Unknown`. `Payoff` is a lender's payoff quote and `AccruedInterest` is a lender's accrued-interest figure (CUR-024); neither is a posted balance. A version-2 product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. A version-1 product has no `balance_kinds` field, keeps its canonical bytes and admission rules, and reports every balance as `Unknown`; its wire form with the field is refused. Every other version is refused with `UnsupportedVersion`. Domain replay and storage admit both versions through `AddressedParseProductV1::validate`. The synthetic import profiles still emit version-1 movement products, and evidence batch admission still requires version 1. Every addressed product of one observation must report the same kind for a facet; a version-1 or unaddressed product reports `Unknown`. Reconciliation refuses an observation whose products disagree.
 
 CUR-021 adds the `SyntheticHoldings` profile,
 `FileParser::parse_holdings(input,HoldingsProfileV1)`, and
@@ -678,9 +678,9 @@ journal balance exactly; there is no quantization. Its reasons are:
 - `IncompatibleBoundary`: the source balance's as-of date is not the
   boundary. `MissingDateMapping`: the balance or a live leg on the account has
   no civil date.
-- `IncompatibleBalanceKinds`: the source balance is `Available` or
-  `Statement`. `UnknownBalanceKind`: it is `Unknown`, as every balance of a
-  version-1 product is.
+- `IncompatibleBalanceKinds`: the source balance is `Available`,
+  `Statement`, `Payoff` or `AccruedInterest`. `UnknownBalanceKind`: it is
+  `Unknown`, as every balance of a version-1 product is.
 - `IncompatibleUnits`: the source balance is not in the account's unit.
 - `UnexplainedResidual`: the balances compare and differ. `differences` holds
   the source balance minus the journal balance, in the source's convention:
@@ -878,9 +878,12 @@ record. The plan holds the one revision, no invalidations and
 - a known ownership perimeter that names an account no component declares,
   names one account twice, or holds a zero denominator or a numerator above
   its denominator;
-- a known source priority or freshness threshold list that names a connection
-  no import receipt or account alias uses, or names one connection twice, or
-  a threshold of zero seconds; and
+- a known source priority that names a connection no import receipt or
+  account alias uses, or names one connection twice;
+- a known freshness threshold list that names one source twice, holds a
+  threshold of zero seconds, or names a source that is neither such a
+  connection nor a declared external asset or liability component (ruling G3
+  on #33); and
 - a known reporting currency that is not a declared `Currency` unit.
 
 `governing` gives, for each field, the value of the highest-version revision
@@ -920,6 +923,8 @@ production planner.
 
 ```text
 PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>
+PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source, coverage }
+ManualAssertionV1 { id, component, amount:Amount, as_of:TemporalValue, method, ownership_share:SourceValue<OwnershipShareV1> }
 ```
 
 The query reports, for each component in scope, the source balances that
@@ -940,10 +945,11 @@ tombstone), its source identity equals the source of one of the component's
 aliases, and its original IDs contain that alias's original ID. A component's
 aliases are those its root and catalog revisions declare. `assertions` lists
 each such balance whose boundary does not start after the requested date
-ends, with the observation version's ID; a version with several balance
-facets lists each. Only a `Posted` balance in the component's unit with a
-known as-of time, bound to that component alone, is a candidate. Every other
-listed balance stays evidence and adds its code to `missing_inputs`.
+ends, with the observation version's ID and the balance's kind; a version
+with several balance facets lists each. Only a `Posted` balance in the
+component's unit with a known as-of time, bound to that component alone, is a
+candidate. Every other listed balance stays evidence and adds its code to
+`missing_inputs`.
 
 A date-only as-of is an interval and an instant is a point. All date-only
 values, the requested date included, read in one unknown timezone between
@@ -958,8 +964,25 @@ highest-ranked connection among them. A priority that is `NotSet`, `Unknown`
 or names none of them decides nothing. Overlapping boundaries that are not
 identical ignore priority. The remaining candidates are all selected when
 their normalized amounts are equal; otherwise they are a conflict and none is
-selected. Receipt and commit order never decide. `selected_basis` lists the
-selected observation version IDs in ID order.
+selected. Receipt and commit order never decide.
+
+An owner's manual observation (C11) is the next tier (technical design
+section 6). `manual_assertions` lists each current observation of a
+component in scope, one that no later observation names as its prior,
+whose as-of date is on or before the requested date. Each entry holds the
+observation's ID, component, amount, as-of date, method and stated share, in
+component order and then ID order. A revised observation is not listed; its
+revision is, when its own date qualifies. A component with at least one
+source candidate keeps its source selection or conflict, and its
+observations are only listed. Otherwise the listed observations with the
+latest as-of date are all selected when their normalized amounts are equal.
+When they differ, none is selected and `missing_inputs` lists
+`manual_conflict`. The anchored balance decides only a component with no
+candidate and no listed observation. A manual observation is never rolled
+forward and never refreshes itself.
+
+`selected_basis` lists the selected observation version IDs and manual
+observation IDs in ID order.
 
 When the component's account has an active anchor (C08) whose cutoff is on or
 before the requested date, `anchored_balance` reports, in journal sign, the
@@ -976,7 +999,8 @@ forward by later movements.
 `missing_inputs` lists each code that applies once, sorted:
 
 - `ambiguous_alias`: a balance's aliases bind two or more components.
-- `incompatible_balance_kind`: a balance is `Available` or `Statement`.
+- `incompatible_balance_kind`: a balance is `Available`, `Statement`,
+  `Payoff` or `AccruedInterest`.
 - `unknown_balance_kind`: a balance is `Unknown`, as every balance of a
   version-1 product is.
 - `incompatible_unit`: a balance is not in the component's unit.
@@ -984,6 +1008,8 @@ forward by later movements.
 - `unknown_amount`: a balance's amount is not known. It is not listed in
   `assertions`.
 - `conflict`: the remaining candidates' amounts differ.
+- `manual_conflict`: a component has no candidate, and its latest listed
+  manual observations' amounts differ.
 - `unknown_opening`: the component has no anchor at or before the requested
   date.
 - `missing_date_mapping`: a live leg on the component's account has no civil
@@ -1021,6 +1047,14 @@ requested date (`PolicyEngine::governing`) decide the status:
   status is `Unknown`. An instant as-of has one meaning; a date-only as-of
   spans from its start at UTC+14 to its end at UTC−12 (ruling G3 on #27).
 
+A selected manual observation has one entry too, after its component's
+place in component order. `source` is the observation's ID and `as_of` is
+its as-of date. Its threshold is the governing entry whose `source` is the
+component's ID (ruling G3 on #33), and the rules above decide its status.
+The status depends only on the as-of date and `basis.evaluation_instant`,
+so reading the position again never refreshes it. A manual observation adds
+no `coverage` entry and no discrepancy.
+
 `pending` lists each leg on a component's account of every `Pending`
 activity adoption that no expiry and no posted adoption has consumed
 (`RecognitionEngine::pending`), when the leg's civil effective date is on or
@@ -1057,11 +1091,12 @@ governing ownership share, in the reporting currency. A missing opening,
 rate, ownership or value never counts as zero.
 
 A component's amount is its selected assertion's amount, with the selected
-observation version IDs as evidence. Without a selection it is the anchored
-balance, with the segment and legs as evidence. Without either it is
-`Unknown`. Every amount is in the source's convention, so a liability's
+observation version IDs as evidence. Without a source selection it is its
+selected manual observation's amount, with the selected observation IDs as
+evidence. Without either it is the anchored balance, with the segment and
+legs as evidence. Without any of them it is `Unknown`. Every amount is in the source's convention, so a liability's
 amount is the positive amount owed (ruling G5 on #27). A selected source
-balance already reports it that way. The anchored balance is in journal sign
+balance and a manual observation already report it that way. The anchored balance is in journal sign
 and is converted by the account's normal sign, the same conversion C08
 openings and CUR-017 balance agreement use, so a credit-normal liability's
 anchored balance is negated.
@@ -1085,6 +1120,8 @@ Each in-perimeter component is omitted with the first reason that applies:
   `Unknown`.
 - `unsupported_class`: the component is not an asset or a liability.
 - `conflict`: its candidates conflict, even when it has an anchored balance.
+- `manual_conflict`: it has no candidate and its latest manual observations
+  conflict, even when it has an anchored balance.
 - `unknown_opening`: it has no selection and no anchor at or before the
   requested date.
 - `missing_date_mapping`: it has no selection, and its anchored amount is
@@ -1158,6 +1195,8 @@ A leg's membership in a counted amount is included, excluded or unknown:
   source of the opening's balance evidence reports `Complete` coverage by
   posting date from the leg's posting date through the cutoff, and that
   coverage counts for the leg by the rule above. Otherwise it is unknown.
+- A selected manual observation never decides a leg, so its membership is
+  unknown.
 - A leg on a component that its total or parts represent is unknown,
   because no counted balance of that component decides it.
 - Everything else is unknown. An as-of time alone never proves inclusion,
@@ -1235,18 +1274,20 @@ position cursor.
 in ID order:
 
 - `Evidence`: each observation version with a candidate balance for the
-  component (the position selection checkpoint).
+  component (the position selection checkpoint), and each selected manual
+  observation.
 - `Decision`: the anchor's segment and opening recognition, when the
   component's account has an active anchor whose cutoff is on or before the
   requested date.
 - `Policy`: the governing dataset policy revision that sets the source
   priority, ownership perimeter or reporting currency for the requested
-  date, and the one that sets the freshness thresholds when a balance is
-  selected.
+  date, and the one that sets the freshness thresholds when a balance or a
+  manual observation is selected.
 
 `edges` lists, in (from, to, relationship) order:
 
-- `selected`: the component to each selected observation version.
+- `selected`: the component to each selected observation version or manual
+  observation.
 - `conflicts_with`: between two candidates that conflict with different
   amounts, from the lower observation version ID to the higher.
 - `anchors`: the segment to the component, and the opening recognition to
@@ -1254,12 +1295,13 @@ in ID order:
 - `governs`: a source priority, ownership perimeter or reporting currency
   revision to the component.
 - `labels`: the freshness thresholds revision to each selected observation
-  version.
+  version or manual observation.
 
 A node summary names the node's role and a date: a balance's as-of date (an
 instant's UTC date), the anchor's cutoff, or a revision's first effective
-date. It never repeats an observation's sanitized representation or a
-source's original text.
+date. A manual observation's summary names its as-of date. It never repeats
+an observation's sanitized representation, a source's original text or a
+manual observation's method.
 
 The service's synthetic test planner
 (`crates/currents-service/tests/support/financial_service.rs`) answers
@@ -1931,8 +1973,13 @@ Manual observations and loan payments follow below. These create no institution 
 
 ```text
 FxQuoteV1 { price:Amount, per:UnitId, quoted_at:TemporalValue, source }
-FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, quote:FxQuoteV1, increment:Amount, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
-FxExchangeV1 { id, schema_version, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, quote:FxQuoteV1, increment, exact, posted, remainder, recognition, interpretation, governing_policy }
+FxFeeV1 { side:FxSideV1, amount:Amount, account:AccountId }
+FxSideV1 = Source | Destination
+FxBasisV1 = Validated(FxRateTermsV1 { quote:FxQuoteV1, increment:Amount }) | Unresolved(FxUnresolvedTermsV1 { quote:Option<FxQuoteV1>, explanation })
+FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, fees:Vec<FxFeeV1>, basis:FxBasisV1, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
+FxExchangeV1 v1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, quote:FxQuoteV1, increment, exact, posted, remainder, recognition, interpretation, governing_policy }
+FxExchangeV1 v2 { id, schema_version:2, event_id, source, destination, fees:Vec<FxFeeV1>, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
+FxStatusV1 = Validated(FxValidatedV1 { quote, increment, exact, remainder }) | Unresolved(FxUnresolvedV1 { stated:Option<FxStatedQuoteV1 { quote, implied, difference }>, explanation })
 ```
 
 `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`
@@ -1947,28 +1994,49 @@ exchange-control account (C08) is in its side's currency. `increment` is the
 destination's declared cash increment: a positive multiple of the
 destination unit's smallest step (ruling G6 on #32).
 
-The planner computes `exact`, the source amount times the quote, and accepts
-the request only when the destination amount equals `exact` rounded half to
-even to a multiple of `increment`. It never adds a rounding posting. A ready
-plan posts one recognition: the source account credited against the source
-exchange-control account, and the destination account debited against the
-destination exchange-control account. Each unit sums to zero, so C05 freezes
-one entry, and the two amounts never offset each other. The planner refuses
-a posting to any other account or in another unit than its account's, and a
-leg at or before a supported opening's cutoff. The plan holds the event, both
-legs, a version 1 `FxExchangeV1` and the recognition. The record keeps
-`exact`, the posted destination amount and `remainder` (`exact` minus the
-posted amount). `AuthoritativeRecordV1` adds `FxExchange(FxExchangeV1)`, and
-C04 checks its event, legs, sources, recognition, quote unit and policy
-references.
+`fees` holds at most one fee per side, the source fee first. Each fee is a
+positive amount in its side's currency, smaller than its leg's movement, and
+names an open `ExpenseFlow` account in that currency. A source fee is part of
+the source movement, so the converted source amount is the movement less the
+fee. A destination fee is withheld from the destination movement, so the
+converted destination amount is the movement plus the fee. A fee in a third
+currency or bound to its own movement fact is out of scope.
 
-Replay restores each exchange's request from its records and derives the plan
-again from the prior prefix; C05 then checks the frozen entry against the
-recognition. Every correction path and segment replacement refuses an
+`basis` states how the owner asks for the exchange. For a `Validated` basis
+the planner computes `exact`, the converted source amount times the quote,
+and accepts the request only when the converted destination amount equals
+`exact` rounded half to even to a multiple of `increment`. It never adds a
+rounding posting. An `Unresolved` basis (ruling G7 on #32) is the owner's
+explicit choice for amounts that do not match a quote; the planner never
+picks it on its own. Its explanation is not blank and at most 256 bytes. Its
+quote, when stated, passes the same quote checks and is kept as a source
+assertion: the record keeps the destination amount it implies (the converted
+source amount times the quote) and the difference (the converted destination
+amount minus the implied amount). Without a quote the difference is unknown.
+An unresolved exchange states no validated or implied rate.
+
+A ready plan posts one recognition: the source account credited against the
+source exchange-control account, the destination account debited against the
+destination exchange-control account, and each fee once to its expense
+account. Each control posting takes its side's converted amount. Each unit
+sums to zero, so C05 freezes one entry, and the two amounts never offset each
+other. The planner refuses a posting to any other account or in another unit
+than its account's, and a leg at or before a supported opening's cutoff. The
+plan holds the event, both legs, an `FxExchangeV1` and the recognition. A
+validated exchange without fees produces a version-1 record, whose bytes are
+unchanged; it keeps `exact`, `posted` (the converted destination amount) and
+`remainder` (`exact` minus `posted`). Every other exchange produces a
+version-2 record with its fees and status. `AuthoritativeRecordV1` adds
+`FxExchange(FxExchangeV1)`, and C04 checks its event, legs, sources,
+recognition, quote units, fee accounts and policy references.
+
+Replay restores each exchange's request, fees and basis from its records and
+derives the plan again from the prior prefix, so it refuses a record whose
+version, fees, status or derived amounts differ; C05 then checks the frozen
+entry against the recognition. Every correction path and segment replacement refuses an
 exchange recognition, or a closure that includes one. An exchange's quote
-never converts a balance. Fees, unresolved exchanges and reporting conversion
-belong to later CUR-023 leaves, and FX gain or loss to none. There is no
-command route.
+never converts a balance. Reporting conversion belongs to a later CUR-023
+leaf, and FX gain or loss to none. There is no command route.
 
 ### CUR-024 manual observations
 
@@ -2009,9 +2077,17 @@ refuses:
 Replay admits an observation only when `observe` at the prior prefix derives
 the same record, and refuses a commit that holds two observations replacing
 one prior observation. Storage references the component, the evidence and the
-prior observation, and allows one successor per prior observation. Position
-selection, freshness, the aggregate and any command route belong to later
-CUR-024 leaves.
+prior observation, and allows one successor per prior observation.
+
+The position query (C09, the CUR-018 position selection, labels and
+aggregate checkpoints) lists each current observation on or before the
+requested date in `manual_assertions`. A component with no source candidate
+selects its latest observations when their amounts agree, before the
+anchored balance, and labels them with the governing freshness threshold
+that names the component. A liability's observation subtracts from the
+aggregate as an amount owed and moves no income or expense account. This
+leaf counts every component at its governing share. Owned-share counting of
+observations and any command route belong to later CUR-024 leaves.
 
 ### CUR-024 known loan payments
 
