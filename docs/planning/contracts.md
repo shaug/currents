@@ -511,6 +511,18 @@ a leg or posting in a security unit. Apart from that opening, only the C11
 investment engine moves quantities. Existing roles, records and command tags
 keep their bytes.
 
+### CUR-023 currency exchange
+
+`ControlRoleV1` adds `ExchangeControl`, an internal equity-class role that
+takes a currency unit only. `CatalogEngine::set_complete` refuses it in a
+security or analytical unit. Activity adoption refuses a posting to an
+exchange-control account. Association admission refuses one too, since it
+accepts only the roles named for each relationship kind. Only the C11 FX engine
+posts to an exchange-control account (see the CUR-023 currency exchange
+checkpoint in C11). The CUR-018 aggregate omits an exchange-control account
+as `unsupported_class`, like every equity-class account. Existing roles,
+records and command tags keep their bytes.
+
 ### CUR-018 overlap declarations
 
 `CatalogRequestV1` schema version 2 adds `overlaps:Vec<RecordId>`: the
@@ -1806,7 +1818,50 @@ acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
 the opening again from the prior prefix as it does any adoption, and C05 checks
 the frozen entry against the recognition.
 
-`FxRequestV1 { source_amount,destination_amount,quote,quote_direction,quote_time,source,fees,rounding,residual }`; `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`. `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
+`LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
+
+### CUR-023 currency exchange
+
+```text
+FxQuoteV1 { price:Amount, per:UnitId, quoted_at:TemporalValue, source }
+FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, quote:FxQuoteV1, increment:Amount, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
+FxExchangeV1 { id, schema_version, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, quote:FxQuoteV1, increment, exact, posted, remainder, recognition, interpretation, governing_policy }
+```
+
+`FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`
+plans one currency exchange. The quote is the price of one unit of the source
+currency (`per`) as an amount in the destination currency, so its direction
+is destination per source. It also holds the quote time and the quoting
+source. Each leg is bound to one movement fact that no other adoption or
+recognition binds. The source leg is a negative movement of an open external
+account in the source currency, and the destination leg is a positive
+movement of an open external account in a different currency. Each
+exchange-control account (C08) is in its side's currency. `increment` is the
+destination's declared cash increment: a positive multiple of the
+destination unit's smallest step (ruling G6 on #32).
+
+The planner computes `exact`, the source amount times the quote, and accepts
+the request only when the destination amount equals `exact` rounded half to
+even to a multiple of `increment`. It never adds a rounding posting. A ready
+plan posts one recognition: the source account credited against the source
+exchange-control account, and the destination account debited against the
+destination exchange-control account. Each unit sums to zero, so C05 freezes
+one entry, and the two amounts never offset each other. The planner refuses
+a posting to any other account or in another unit than its account's, and a
+leg at or before a supported opening's cutoff. The plan holds the event, both
+legs, a version 1 `FxExchangeV1` and the recognition. The record keeps
+`exact`, the posted destination amount and `remainder` (`exact` minus the
+posted amount). `AuthoritativeRecordV1` adds `FxExchange(FxExchangeV1)`, and
+C04 checks its event, legs, sources, recognition, quote unit and policy
+references.
+
+Replay restores each exchange's request from its records and derives the plan
+again from the prior prefix; C05 then checks the frozen entry against the
+recognition. Every correction path and segment replacement refuses an
+exchange recognition, or a closure that includes one. An exchange's quote
+never converts a balance. Fees, unresolved exchanges and reporting conversion
+belong to later CUR-023 leaves, and FX gain or loss to none. There is no
+command route.
 
 ### CUR-024 manual observations
 

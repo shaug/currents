@@ -512,12 +512,14 @@ fn monetary(
                 // Complete associations own quantified clearing/payroll terms;
                 // enabling catalog roles does not relax the old activity route.
                 // The investment engine owns every other quantity posting and
-                // every carrying posting.
+                // every carrying posting, and the FX engine every
+                // exchange-control posting.
                 ControlRoleV1::Clearing
                 | ControlRoleV1::TaxPrepayment
                 | ControlRoleV1::QuantityControl
                 | ControlRoleV1::InvestmentCarrying
-                | ControlRoleV1::DisposalClearing => {
+                | ControlRoleV1::DisposalClearing
+                | ControlRoleV1::ExchangeControl => {
                     return Err(EngineError::version());
                 }
             },
