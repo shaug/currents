@@ -57,6 +57,7 @@ const RECORDS: &[&str] = &[
     "Organization",
     "OrganizationAssignment",
     "OrganizationProposal",
+    "RuleDefinition",
     "Rule",
     "Review",
     "Commitment",
@@ -816,12 +817,17 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.allocations(&v["allocations"]);
         }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            // Rule sources name record kinds a later CUR-019 leaf defines.
-            if a.schema_version != 1 || !a.source.is_owner() {
-                return Err(EngineError::version());
-            }
-            if let OrganizationSourceV1::Proposal(_) = a.source {
-                m.reference(&["OrganizationProposal"], &v["source"]["value"], None);
+            // Rule grants name record kinds a later CUR-019 leaf defines.
+            match &a.source {
+                _ if a.schema_version != 1 => return Err(EngineError::version()),
+                OrganizationSourceV1::Owner => {}
+                OrganizationSourceV1::Proposal(_) => {
+                    m.reference(&["OrganizationProposal"], &v["source"]["value"], None);
+                }
+                OrganizationSourceV1::Rule(RuleSourceV1 { grant: None, .. }) => {
+                    m.reference(&["RuleDefinition"], &v["source"]["value"]["rule"], None);
+                }
+                OrganizationSourceV1::Rule(_) => return Err(EngineError::version()),
             }
             match (a.version, a.supersedes) {
                 (1, None) => {}
@@ -840,6 +846,18 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             for definition in a.value.iter().flat_map(AssignedValueV1::definitions) {
                 m.reference(&["Organization"], &serde_json::json!(definition), None);
             }
+        }
+        AuthoritativeRecordV1::RuleDefinition(r) => {
+            match (r.version, r.supersedes) {
+                (1, None) => {}
+                (version, Some(prior)) if version > 1 && prior != r.id => {
+                    m.reference(&["RuleDefinition"], &v["supersedes"], None);
+                    m.define("RuleDefinitionSuccessor", &v["supersedes"], 0, false);
+                }
+                _ => return Err(EngineError::invalid()),
+            }
+            m.reference(&["Account"], &v["scope"]["value"], None);
+            m.reference(&["Organization"], &v["adopted_value"], None);
         }
         AuthoritativeRecordV1::OrganizationProposal(p) => {
             if p.schema_version != 1 {

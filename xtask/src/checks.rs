@@ -692,6 +692,10 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_2_remap_refuses_dropping_or_duplicating",
         "cur_019_2_merge_asks_remap",
         "cur_019_edited_note_needs_one_successor",
+        "cur_019_1_category_exception_survives_rule_version",
+        "cur_019_rule_tiers_order",
+        "cur_019_equal_priority_conflict_is_explicit",
+        "cur_019_bulk_preview_lists_exact_identities",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
@@ -771,7 +775,7 @@ fn ticket_cur_019() -> Result<Value> {
         "ticket":"CUR-019",
         "suites":ticket_suites("CUR019", CUR_019_SUITES)?,
         "processor_change_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/s6/processor-change.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and precedence resolution of each leg field from the owner value, then the provider proposal through exact-text aliases and reported categories on the latest source revision, then unknown, with explicit alias conflicts and the exact legs an alias change moves, and local organization proposals kept with their input fields, model, rule context and outputs, which hold no grant and set a value only when the owner adopts one; no rules, grants, remote AI, splits or command route"
+        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and precedence resolution of each leg field from the owner value, then the provider proposal through exact-text aliases and reported categories on the latest source revision, then unknown, with explicit alias conflicts and the exact legs an alias change moves, and local organization proposals kept with their input fields, model, rule context and outputs, which hold no grant and set a value only when the owner adopts one, and versioned account and dataset rules on account and exact reported fields, ranked by priority within their tier, whose bulk preview lists the exact changed, held and conflicting legs and whose plan writes one rule-sourced assignment per changed leg, which replay recomputes; a later rule version never changes an adopted value; no grants, remote AI, splits by rule or command route"
     }))
 }
 fn ticket_cur_021() -> Result<Value> {

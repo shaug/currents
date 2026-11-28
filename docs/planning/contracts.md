@@ -1254,7 +1254,7 @@ production query dispatch.
 
 Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`.
 
-`OrganizationRequestV1 { economic_ids, field, value, allocation, provenance, override_action }` is the protocol `SetOrganization` payload; its bytes are unchanged and no route maps it yet. `RuleDefinitionV1 { id,version,scope,priority,predicate,allowed_operation,adopted_value }`; `RuleGrantV1 { grant_id,rule_id,version,accounts,conditions,operation_kinds,revoked }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<Vec<DecisionPlan>,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
+`OrganizationRequestV1 { economic_ids, field, value, allocation, provenance, override_action }` is the protocol `SetOrganization` payload; its bytes are unchanged and no route maps it yet. `RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { grant_id,rule_id,version,accounts,conditions,operation_kinds,revoked }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
 
 ### CUR-019 owner organization records
 
@@ -1280,6 +1280,11 @@ OrganizationEngine::resolve(state,leg,field)->Result<ResolvedFieldV1,EngineError
 OrganizationEngine::provider(state,leg,field)->Result<ResolvedFieldV1,EngineError>
 SelectionV1 { legs:Vec<LegId>, totals:Vec<Amount> }
 OrganizationEngine::select(state,definition)->Result<SelectionV1,EngineError>
+RuleScopeV1 = Account(AccountId) | Dataset
+RuleDefinitionV1 { id, version, supersedes:Option<RecordId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:RecordId }
+RulePreviewV1 { plan:DecisionPlan, changed:Vec<LegId>, skipped:Vec<HeldLegV1>, conflicts:Vec<HeldLegV1> }
+HeldLegV1 { leg:LegId, held:ResolvedFieldV1 }
+RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>
 ```
 
 Parties, aliases, categories, tags and notes are `OrganizationRecordV1`
@@ -1339,13 +1344,12 @@ ratio split's portions and remainder from each leg's own amount, so every
 request order gives the same record.
 
 Replay refuses, with a version error, an organization record with allocations
-or of kind `ReportingAllocation`, an assignment of another schema version, and
-an assignment whose source is a rule until a later CUR-019 leaf defines
-rules. Storage checks that an assignment's legs are `FinancialLeg` records,
+or of kind `ReportingAllocation`, and an assignment of another schema
+version. Storage checks that an assignment's legs are `FinancialLeg` records,
 every definition its value names an `Organization` record, its predecessor an
-`OrganizationAssignment` and its proposal source an `OrganizationProposal`.
-It also refuses a second successor of one assignment version, and a rule
-source.
+`OrganizationAssignment`, its proposal source an `OrganizationProposal` and
+its rule source a `RuleDefinition`. It also refuses a second successor of one
+assignment version, and a rule source that names a grant.
 
 `owner_assignment` gives the latest owner assignment that holds the leg for
 the field, including one that adopts a proposal or clears the value; the
@@ -1356,10 +1360,11 @@ an earlier commit reports that commit's value.
 
 `resolve` gives a leg's value for one field from the first tier that has
 one, in the order owner value, account rule, dataset rule, provider proposal.
-The two rule tiers stay empty until rules exist. With no answer the field is
-`Unknown`. An owner value has that assignment as the source. A `Definition`
-resolves to `Known` with a `Reference` to it, a tag set to `Tags`, and a
-split to `Split` with its portions. A cleared value leaves the field to the next tier. It refuses an ID that is not a `FinancialLeg`.
+With no answer the field is `Unknown`. An owner value has that assignment as
+the source. A `Definition` resolves to `Known` with a `Reference` to it, a
+tag set to `Tags`, and a split to `Split` with its portions. A cleared value
+leaves the field to the next tier. It refuses an ID that is not a
+`FinancialLeg`.
 
 `provider` gives the provider tier alone, which an owner value hides but
 never changes. Each observation a leg's allocations bind is read at its latest
@@ -1388,15 +1393,60 @@ so a leg tagged with both a tag and its child, or split between two
 categories under one parent, appears once. `legs` is in leg ID order and
 `totals` holds one exact total per unit, in unit ID order.
 
+A rule version is a `RuleDefinitionV1` record, and
+`AuthoritativeRecordV1` adds `RuleDefinition(RuleDefinitionV1)`. A rule's ID
+is its first version's ID. Versions follow the organization version rules: a
+fresh ID, version 1 for a first version, and a revision that is the next
+version of its rule's latest version and changes only `adopted_value`: it
+keeps the scope, priority, predicate and field. A rule with another predicate
+or priority is a new rule, so a revision changes only legs its preview
+visits. Its `adopted_value` is the first version of a definition of the
+field's kind, and its predicate names each reported field once with a `Known`
+value. A leg
+matches a version when the leg is on the scope's account, for an account
+rule, and one observation the leg binds, read at its latest revision, reports
+every predicate field exactly. An empty predicate matches every leg in scope.
+
+A rule tier holds, for each rule whose latest version is in the tier and sets
+the field, the value the rule adopted on the leg, or else, when that version
+matches the leg, its value. The highest priority wins. One distinct value
+among the winners is the answer: `Known` for a party or category, and `Tags`
+holding that one tag for a tag. Several are a `Conflict`. The sources are
+each winner's assignment and the version that adopted it, or its matching
+version.
+
+`RuleEvaluator::propose` previews one rule version as the owner's bulk
+change. It visits each leg the version matches and each leg the rule adopted
+a value on, even one a source revision no longer matches, but never a leg a
+correction retired. Each such leg, in
+leg ID order, is `skipped` when the owner, the
+account tier over a dataset rule, a higher-priority rule or the rule's own
+equal adopted value holds the field; it is a conflict when a rule of equal
+priority sets another value or the value an earlier version adopted differs;
+otherwise it is `changed`. Each held or conflicting leg lists the field's
+resolved value with the version in place. The plan holds the version, then one
+assignment per changed leg: version 1, `Preserve`, the version's value as a
+`Definition`, or as `Tags` for a tag, and source `Rule { rule, version, grant: null }`. Its ID derives from the field,
+the leg and that source. The plan has no invalidations and
+`AccountingIntent::NoEffect`, so a rule never changes openings,
+recognitions, review state or owner values. A later version never changes a
+value an earlier one adopted; only an owner `Replace` changes it. Replay
+recomputes the plan for a commit's rule version against the commit's other
+records. It refuses a commit whose rule version and rule assignments differ
+from that plan, more than one rule version, a rule assignment without its
+version, and a rule record whose ID an earlier commit recorded.
+
 A leg correction asks about each current owner assignment that holds a value
 on a leg it retires, and the owner moves the value to the replacement legs
 through `CorrectionRequestV1.remapping` (C08). A segment replacement asks the
 same question and has no remap. A duplicate merge refuses while such a value
 or a current note targets a redundant leg (C07). Only current versions ask:
-an edited note asks once, about its latest version. Transfer and payroll
-family remaps, rules, grants, splits by rule, history reports and the command
-route belong to later work. `OrganizationRecordV1.allocations` and standalone
-`Allocation` records stay refused.
+an edited note asks once, about its latest version. A rule assignment on a
+retired leg asks nothing and stays on that leg. Transfer and payroll family
+remaps, rule grants, rule predicates beyond account and exact reported
+values, splits by rule, history reports and the command route belong to
+later work. `OrganizationRecordV1.allocations` and standalone `Allocation`
+records stay refused.
 
 ### CUR-019 organization proposals
 
