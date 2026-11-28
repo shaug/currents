@@ -98,6 +98,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
             events: vec![],
             legs: vec![],
             recognitions: vec![],
+            remapping: vec![],
         }),
     )
     .await;

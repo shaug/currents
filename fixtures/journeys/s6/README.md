@@ -1,8 +1,10 @@
 # S6: Processor change and category exception
 
 `processor-change.json` is synthetic input for the `cur_019_1_*`, `cur_019_2_*`,
-`cur_019_precedence_owner_provider_unknown`, `cur_019_alias_conflict_is_explicit`
-and `cur_019_s6_journey_rebuilds_identical_meaning` tests in
+`cur_019_precedence_owner_provider_unknown`, `cur_019_alias_conflict_is_explicit`,
+`cur_019_s6_journey_rebuilds_identical_meaning`, `cur_019_rule_tiers_order`,
+`cur_019_equal_priority_conflict_is_explicit` and
+`cur_019_bulk_preview_lists_exact_identities` tests in
 `crates/currents-domain/tests/cur_019.rs`.
 
 Account K holds three purchases. Observation O1 backs purchase L1 (96 USD on
@@ -33,6 +35,15 @@ leg and field.
 (60 USD) and Household (36 USD), and `thirds` gives L6's portions and
 remainder in hundredths.
 
-This covers aliases, the owner and provider tiers, source revisions on stable
-legs, and owner splits. It does not cover rules, splits by rule or the full
-S6 reporting journey.
+The `rules` section adds two more purchases on K for the rule tests: L3 (12
+USD on 2026-11-12, described "SQ *BLUE BOTTLE") and L4 (30 USD on
+2026-11-14, described "CORNER MARKET"). #132's acceptance criteria call them
+L2 and L3. Dataset rule R gives "SQ *BLUE BOTTLE" the category Restaurants.
+After the owner sets Coffee on L1, R version 1 changes only L3. R version 2
+moves to Dining: its preview lists L1 as held by the owner and L3 as a
+conflict with its adopted Restaurants, and both legs keep their values. The
+rule tests use L4 for tier order, priority and equal-priority conflicts.
+
+This covers aliases, the owner, rule and provider tiers, rule versions,
+source revisions on stable legs, and owner splits. It does not cover rule
+grants, splits by rule or the full S6 reporting journey.

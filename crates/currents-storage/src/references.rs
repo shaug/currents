@@ -57,6 +57,7 @@ const RECORDS: &[&str] = &[
     "Organization",
     "OrganizationAssignment",
     "OrganizationProposal",
+    "RuleDefinition",
     "Rule",
     "Review",
     "Commitment",
@@ -68,6 +69,7 @@ const RECORDS: &[&str] = &[
     "HoldingsSnapshot",
     "Reinvestment",
     "CorporateAction",
+    "ManualObservation",
 ];
 const EVIDENCE: &[&str] = &[
     "ObservationVersion",
@@ -806,6 +808,24 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.interpretation(&v["interpretation"]);
         }
+        AuthoritativeRecordV1::ManualObservation(observation) => {
+            if observation.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            if observation.prior_observation == Some(observation.id) {
+                return Err(EngineError::invalid());
+            }
+            m.reference(&["AccountComponent"], &v["component"], None);
+            m.many(&["ImportReceipt", "ObservationVersion"], &v["evidence"]);
+            // One observation replaces each prior one, so a chain never forks.
+            m.reference(&["ManualObservation"], &v["prior_observation"], None);
+            m.define(
+                "ManualObservationSuccessor",
+                &v["prior_observation"],
+                0,
+                false,
+            );
+        }
         AuthoritativeRecordV1::ReconciliationDisposition(_) => {
             m.reference(&["ReconciliationClaim"], &v["claim"], None);
         }
@@ -816,12 +836,17 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.allocations(&v["allocations"]);
         }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            // Rule sources name record kinds a later CUR-019 leaf defines.
-            if a.schema_version != 1 || !a.source.is_owner() {
-                return Err(EngineError::version());
-            }
-            if let OrganizationSourceV1::Proposal(_) = a.source {
-                m.reference(&["OrganizationProposal"], &v["source"]["value"], None);
+            // Rule grants name record kinds a later CUR-019 leaf defines.
+            match &a.source {
+                _ if a.schema_version != 1 => return Err(EngineError::version()),
+                OrganizationSourceV1::Owner => {}
+                OrganizationSourceV1::Proposal(_) => {
+                    m.reference(&["OrganizationProposal"], &v["source"]["value"], None);
+                }
+                OrganizationSourceV1::Rule(RuleSourceV1 { grant: None, .. }) => {
+                    m.reference(&["RuleDefinition"], &v["source"]["value"]["rule"], None);
+                }
+                OrganizationSourceV1::Rule(_) => return Err(EngineError::version()),
             }
             match (a.version, a.supersedes) {
                 (1, None) => {}
@@ -840,6 +865,18 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             for definition in a.value.iter().flat_map(AssignedValueV1::definitions) {
                 m.reference(&["Organization"], &serde_json::json!(definition), None);
             }
+        }
+        AuthoritativeRecordV1::RuleDefinition(r) => {
+            match (r.version, r.supersedes) {
+                (1, None) => {}
+                (version, Some(prior)) if version > 1 && prior != r.id => {
+                    m.reference(&["RuleDefinition"], &v["supersedes"], None);
+                    m.define("RuleDefinitionSuccessor", &v["supersedes"], 0, false);
+                }
+                _ => return Err(EngineError::invalid()),
+            }
+            m.reference(&["Account"], &v["scope"]["value"], None);
+            m.reference(&["Organization"], &v["adopted_value"], None);
         }
         AuthoritativeRecordV1::OrganizationProposal(p) => {
             if p.schema_version != 1 {
@@ -974,6 +1011,57 @@ mod tests {
         assert!(m.references.iter().any(
             |r| r.kinds == ["DatasetPolicy"] && r.id == "00000000-0000-0000-0000-000000000700"
         ));
+    }
+
+    fn observation(prior: Option<&str>) -> ManualObservationV1 {
+        serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000000902",
+            "schema_version": 1,
+            "prior_observation": prior,
+            "component": "00000000-0000-0000-0000-000000000811",
+            "amount": {"coefficient": "40000000", "scale": 2, "unit_id": "00000000-0000-0000-0000-000000000001"},
+            "as_of": {"kind": "Date", "civil": "2026-06-30", "original_text": "2026-06-30"},
+            "method": "synthetic appraisal",
+            "evidence": ["00000000-0000-0000-0000-000000000880"],
+            "ownership_share": {"state": "Known", "value": {"numerator": "1", "denominator": "2"}}
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn manual_observation_references_component_evidence_and_prior() {
+        let prior = "00000000-0000-0000-0000-000000000900";
+        let m = describe(&AuthoritativeRecordV1::ManualObservation(observation(
+            Some(prior),
+        )))
+        .unwrap();
+        let refers = |kinds: &[&str], id: &str| {
+            m.references
+                .iter()
+                .any(|r| r.kinds == kinds && r.id.ends_with(id))
+        };
+        assert!(refers(&["AccountComponent"], "811"));
+        assert!(refers(&["ImportReceipt", "ObservationVersion"], "880"));
+        assert!(refers(&["ManualObservation"], "900"));
+        assert!(refers(&["Unit"], "001"));
+        assert!(
+            m.definitions
+                .iter()
+                .any(|d| d.kind == "ManualObservationSuccessor" && d.id == prior)
+        );
+        let first = describe(&AuthoritativeRecordV1::ManualObservation(observation(None))).unwrap();
+        assert!(
+            first
+                .definitions
+                .iter()
+                .all(|d| d.kind == "ManualObservation")
+        );
+        let mut own = observation(None);
+        own.prior_observation = Some(own.id);
+        assert!(describe(&AuthoritativeRecordV1::ManualObservation(own)).is_err());
+        let mut later = observation(None);
+        later.schema_version = 2;
+        assert!(describe(&AuthoritativeRecordV1::ManualObservation(later)).is_err());
     }
 
     #[test]
