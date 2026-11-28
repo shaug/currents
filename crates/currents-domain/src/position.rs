@@ -135,20 +135,11 @@ fn manual<'s>(
     components: &BTreeMap<RecordId, SetAccountCatalogV1>,
     day: Date,
 ) -> Result<BTreeMap<RecordId, Vec<Manual<'s>>>, EngineError> {
-    let observations: Vec<&ManualObservationV1> = state
-        .records
-        .values()
-        .filter_map(|record| match record {
-            AuthoritativeRecordV1::ManualObservation(o) => Some(o),
-            _ => None,
-        })
-        .collect();
-    let revised: BTreeSet<RecordId> = observations
-        .iter()
+    let revised: BTreeSet<RecordId> = crate::manual::observations(state)
         .filter_map(|o| o.prior_observation)
         .collect();
     let mut found: BTreeMap<RecordId, Vec<Manual<'s>>> = BTreeMap::new();
-    for observation in observations {
+    for observation in crate::manual::observations(state) {
         if !components.contains_key(&observation.component) || revised.contains(&observation.id) {
             continue;
         }
