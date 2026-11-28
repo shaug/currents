@@ -1349,6 +1349,7 @@ fn cur_017_3_cosmetic_tag_keeps_claim() {
                 legs: vec![leg],
                 value: Some(id(3600)),
                 action: OverrideActionV1::Replace,
+                adopts: None,
             }],
         },
     )
