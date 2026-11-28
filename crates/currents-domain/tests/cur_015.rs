@@ -669,6 +669,7 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
         events: vec![],
         legs: vec![],
         recognitions: vec![],
+        remapping: vec![],
     };
     let plan = IdentityEngine::associate(&projection, &request).unwrap();
     assert_eq!(

@@ -1,0 +1,25 @@
+{
+  "unit": "USD",
+  "components": [
+    {"name": "H", "class": "Asset", "display_name": "Synthetic house", "share": [1, 2]},
+    {"name": "L", "class": "Liability", "display_name": "Synthetic family loan", "share": [1, 1]}
+  ],
+  "observations": [
+    {
+      "name": "house_appraisal",
+      "component": "H",
+      "amount": "400000.00",
+      "as_of": "2026-06-30",
+      "method": "synthetic appraisal",
+      "share": [1, 2]
+    },
+    {
+      "name": "family_loan_owed",
+      "component": "L",
+      "amount": "4000.00",
+      "as_of": "2026-06-30",
+      "method": "synthetic owner statement",
+      "share": "Unknown"
+    }
+  ]
+}

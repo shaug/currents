@@ -690,6 +690,7 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
             events: vec![],
             legs: vec![],
             recognitions: vec![],
+            remapping: vec![],
         }),
     )
     .await;

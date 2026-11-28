@@ -42,6 +42,10 @@ dto!(OwnershipShareV1 {
     denominator: CommitSeq
 });
 dto!(ManualPositionV1 { component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:OwnershipShareV1 });
+// An owner's dated observation of one external asset or liability (C11).
+// `amount` is in the source's convention, so a liability's is the positive
+// amount owed. `prior_observation` names the observation this one replaces.
+dto!(RecordManualPositionV1 { schema_version:u32, id:RecordId, prior_observation:Option<RecordId>, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
 dto!(LoanPaymentV1 { cash:PostingV1, principal:SourceValue<PostingV1>, interest:SourceValue<PostingV1>, fees:Vec<PostingV1>, unknown_allocation:SourceValue<Amount>, source:SourceIdentityV1 });
 dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:RecordId, checkpoint:SourceValue<String> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
