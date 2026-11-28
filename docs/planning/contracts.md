@@ -511,6 +511,18 @@ a leg or posting in a security unit. Apart from that opening, only the C11
 investment engine moves quantities. Existing roles, records and command tags
 keep their bytes.
 
+### CUR-023 currency exchange
+
+`ControlRoleV1` adds `ExchangeControl`, an internal equity-class role that
+takes a currency unit only. `CatalogEngine::set_complete` refuses it in a
+security or analytical unit. Activity adoption refuses a posting to an
+exchange-control account. Association admission refuses one too, since it
+accepts only the roles named for each relationship kind. Only the C11 FX engine
+posts to an exchange-control account (see the CUR-023 currency exchange
+checkpoint in C11). The CUR-018 aggregate omits an exchange-control account
+as `unsupported_class`, like every equity-class account. Existing roles,
+records and command tags keep their bytes.
+
 ### CUR-018 overlap declarations
 
 `CatalogRequestV1` schema version 2 adds `overlaps:Vec<RecordId>`: the
@@ -1684,7 +1696,11 @@ distinct facts that nothing else binds. The plan holds both plans' records, the
 and the dividend's cash is never an extra deposit. The pair owns the dividend
 row, so a later adoption of it is refused. Replay derives the link again from
 the restored adoption and trade, which must be new in the same commit; each of
-them readmits its own records.
+them readmits its own records. `correct`, `correct_durable`, `reinterpret` and
+`replace_legs` refuse a recognition of either half as an unsupported version,
+with no plan, and so does a segment replacement whose closure re-emits one. The
+link therefore always names the dividend that matches its buy. Correcting the
+dividend and the buy together is left to a follow-up.
 
 `InvestmentEngine::act(state,&CorporateActionRequestV1)` records one corporate
 action on a security, effective on one civil day. A security's first quantity
@@ -1806,7 +1822,107 @@ acquisition date; CUR-022 reads it as an unknown-basis cohort. Replay derives
 the opening again from the prior prefix as it does any adoption, and C05 checks
 the frozen entry against the recognition.
 
-`FxRequestV1 { source_amount,destination_amount,quote,quote_direction,quote_time,source,fees,rounding,residual }`; `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`. Manual observations and loan payments follow below. These create no institution operations.
+### CUR-022 lots and FIFO basis
+
+```text
+LotSelectionV1 = Fifo
+LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
+RemainderV1 { numerator:i128, denominator:i128 }
+KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
+UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | Transfer
+BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:RemainderV1 } | Partial { known:KnownPartV1, unknown_quantity:Amount } | Unknown { reason:UnknownBasisV1 }
+UnrealizedGapV1 = NoValue(UnknownValueV1) | UntracedQuantity | UnknownCost
+UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reason:UnrealizedGapV1 }
+```
+
+`BasisEngine` in `investments/basis.rs` reads; it writes no record,
+recognition or posting. These types are domain read results, not records, so
+`schemas/v1/contracts.json` does not list them. `Explicit` selection is a later
+CUR-022 leaf.
+
+`BasisEngine::lots(state,position,on)->Result<Vec<LotV1>,EngineError>` lists
+the lots a position holds on `on`. A live buy whose quantity side is known and
+dated by then gives a lot named by the buy's recognition, with a `Known`
+acquisition date. Its cost is the cash it paid, fee included, or `Unknown` when
+its cash side is missing. The opening cohort of `InvestmentEngine::holdings`
+gives a lot with an `Unknown` date and cost. A buy whose quantity side is
+missing gives no lot. Each live sale dated by `on` then consumes lots FIFO, in
+sale-date and then trade-ID order, taking only lots available by its own date.
+FIFO takes the opening cohort first, since it precedes every trade, and then
+buys by date and then recognition ID. A lot a sale empties stays listed with
+nothing remaining.
+
+`BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`
+previews the live sale whose quantity leg is `disposal`; any other leg is
+refused. Earlier sales consume their lots first. Cost is in the carrying
+currency's minor unit. A lot the sale empties gives its exact remaining cost. A
+lot it partly consumes gives remaining cost × sold ÷ remaining quantity,
+rounded half to even to the currency exponent, and `remainder` holds the exact
+difference as a fraction of the minor unit, so a lot's costs always sum to its
+original cost. The result is `Known` when every lot taken has a known cost:
+`gross_gain` is gross proceeds (cash received plus fee) minus cost, `fees` is
+the trade's fee and `net_result` is gross gain minus fees. It is `Partial`, with
+no gain, when the sale takes lots of both kinds, and `Unknown` when it takes
+only unknown-cost lots (`UnknownCost`), the lots by its date do not cover it
+or an earlier sale (`NoLot`), its cash side is missing (`MissingCash`), a trade
+of the position by its date has a missing quantity side (`MissingQuantity`),
+the security splits on or before it (`Split`), or a recognition other than the
+position's trades and opening posts to the quantity account by its date
+(`Transfer`). Later CUR-022 leaves lift `Split` and `Transfer`.
+
+`BasisEngine::unrealized(state,position,currency:UnitId,on)->Result<UnrealizedV1,EngineError>`
+subtracts the remaining known cost of the lots on `on` from the position's
+computed value, from `ValuationEngine::value` over its quantity account.
+`currency` must be the carrying account's. The result is `Unavailable` when the
+value is unknown (`NoValue`), when the lots' remaining quantity differs from
+the quantity held or a trade has a missing quantity side (`UntracedQuantity`),
+or when a remaining lot has an unknown cost (`UnknownCost`). The difference is
+analytical; it is not a realized gain, tax figure or investment return.
+
+Manual observations and loan payments follow below. These create no institution operations.
+
+### CUR-023 currency exchange
+
+```text
+FxQuoteV1 { price:Amount, per:UnitId, quoted_at:TemporalValue, source }
+FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, quote:FxQuoteV1, increment:Amount, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
+FxExchangeV1 { id, schema_version, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, quote:FxQuoteV1, increment, exact, posted, remainder, recognition, interpretation, governing_policy }
+```
+
+`FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`
+plans one currency exchange. The quote is the price of one unit of the source
+currency (`per`) as an amount in the destination currency, so its direction
+is destination per source. It also holds the quote time and the quoting
+source. Each leg is bound to one movement fact that no other adoption or
+recognition binds. The source leg is a negative movement of an open external
+account in the source currency, and the destination leg is a positive
+movement of an open external account in a different currency. Each
+exchange-control account (C08) is in its side's currency. `increment` is the
+destination's declared cash increment: a positive multiple of the
+destination unit's smallest step (ruling G6 on #32).
+
+The planner computes `exact`, the source amount times the quote, and accepts
+the request only when the destination amount equals `exact` rounded half to
+even to a multiple of `increment`. It never adds a rounding posting. A ready
+plan posts one recognition: the source account credited against the source
+exchange-control account, and the destination account debited against the
+destination exchange-control account. Each unit sums to zero, so C05 freezes
+one entry, and the two amounts never offset each other. The planner refuses
+a posting to any other account or in another unit than its account's, and a
+leg at or before a supported opening's cutoff. The plan holds the event, both
+legs, a version 1 `FxExchangeV1` and the recognition. The record keeps
+`exact`, the posted destination amount and `remainder` (`exact` minus the
+posted amount). `AuthoritativeRecordV1` adds `FxExchange(FxExchangeV1)`, and
+C04 checks its event, legs, sources, recognition, quote unit and policy
+references.
+
+Replay restores each exchange's request from its records and derives the plan
+again from the prior prefix; C05 then checks the frozen entry against the
+recognition. Every correction path and segment replacement refuses an
+exchange recognition, or a closure that includes one. An exchange's quote
+never converts a balance. Fees, unresolved exchanges and reporting conversion
+belong to later CUR-023 leaves, and FX gain or loss to none. There is no
+command route.
 
 ### CUR-024 manual observations
 

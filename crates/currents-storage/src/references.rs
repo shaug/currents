@@ -69,6 +69,7 @@ const RECORDS: &[&str] = &[
     "HoldingsSnapshot",
     "Reinvestment",
     "CorporateAction",
+    "FxExchange",
     "ManualObservation",
     "LoanPayment",
 ];
@@ -753,6 +754,21 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.policy(&v["governing_policy"]);
             m.interpretation(&v["interpretation"]);
         }
+        AuthoritativeRecordV1::FxExchange(exchange) => {
+            if exchange.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            m.reference(&["FinancialEvent"], &v["event_id"], None);
+            m.reference(&["Recognition"], &v["recognition"], None);
+            m.reference(&["Unit"], &v["quote"]["per"], None);
+            for side in [&v["source"], &v["destination"]] {
+                m.reference(&["FinancialLeg"], &side["leg_id"], None);
+                m.define("AdoptedFinancialLeg", &side["leg_id"], 0, false);
+                m.adopted_source(&side["source"]);
+            }
+            m.policy(&v["governing_policy"]);
+            m.interpretation(&v["interpretation"]);
+        }
         AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => {
             if snapshot.schema_version != 1 {
                 return Err(EngineError::version());
@@ -1182,6 +1198,64 @@ mod tests {
         let mut later = payment(serde_json::Value::Null);
         later.schema_version = 2;
         assert!(describe(&AuthoritativeRecordV1::LoanPayment(later)).is_err());
+    }
+
+    #[test]
+    fn fx_exchange_references_its_legs_sources_and_recognition() {
+        let id = |n: u32| format!("00000000-0000-0000-0000-{n:012}");
+        let day = serde_json::json!({"kind": "Date", "civil": "2026-11-10", "original_text": "2026-11-10"});
+        let eur = |coefficient: &str, scale: u8| serde_json::json!({"coefficient": coefficient, "scale": scale, "unit_id": id(7000)});
+        let side = |leg: u32, observation: u32| {
+            serde_json::json!({
+                "leg_id": id(leg),
+                "source": {
+                    "observation": id(observation),
+                    "parse_product": id(observation + 1),
+                    "facet": id(observation + 2),
+                    "amount": eur("1", 0)
+                }
+            })
+        };
+        let exchange: FxExchangeV1 = serde_json::from_value(serde_json::json!({
+            "id": id(7300),
+            "schema_version": 1,
+            "event_id": id(7301),
+            "source": side(7302, 7100),
+            "destination": side(7303, 7200),
+            "quote": {"price": eur("9", 1), "per": id(1), "quoted_at": day, "source": "synthetic-bank"},
+            "increment": eur("1", 2),
+            "exact": eur("90", 0),
+            "posted": eur("90", 0),
+            "remainder": eur("0", 0),
+            "recognition": id(7304),
+            "interpretation": {"kind": "Interpretation", "authority": "Owner", "evidence": [id(7100)], "reason": "synthetic"},
+            "governing_policy": {"id": id(104), "version": 1}
+        }))
+        .unwrap();
+        let m = describe(&AuthoritativeRecordV1::FxExchange(exchange)).unwrap();
+        for (kind, n) in [
+            ("FinancialEvent", 7301),
+            ("FinancialLeg", 7302),
+            ("FinancialLeg", 7303),
+            ("ObservationVersion", 7100),
+            ("AddressedParseProduct", 7201),
+            ("Recognition", 7304),
+            ("Unit", 1),
+            ("Unit", 7000),
+            ("DatasetPolicy", 104),
+        ] {
+            assert!(
+                m.references
+                    .iter()
+                    .any(|r| r.kinds == [kind] && r.id == id(n)),
+                "{kind} {n}"
+            );
+        }
+        assert!(
+            m.definitions
+                .iter()
+                .any(|d| d.kind == "AdoptedFinancialLeg" && d.id == id(7303))
+        );
     }
 
     #[test]

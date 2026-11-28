@@ -5,11 +5,11 @@
 //! spending and interest never reads as debt reduction.
 use crate::catalog::{CatalogEngine, incomplete, known_time, version};
 use crate::investments::quantity::{
-    Expected, account, entry_by, exact, known_leg, owner_interpretation,
+    account, exact, known_leg, owner_interpretation, slotted_entry,
 };
 use crate::lookup::Lookup;
 use currents_types::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub struct LoanEngine;
 
@@ -155,7 +155,7 @@ impl LoanEngine {
         // principal. Interest and each fee post to an expense account on the
         // cash leg's dates.
         let cash_dates = (&cash.leg.effective, &cash.leg.posting);
-        let mut required = Expected::<AccountId>::new();
+        let mut required = BTreeMap::new();
         required.insert(cash.leg.account_id, (payment, cash_dates.0, cash_dates.1));
         let mut legs = vec![cash];
         let principal = known(&lookup, loan.unit_id, principal)?;
@@ -213,7 +213,7 @@ impl LoanEngine {
                 return Err(invalid());
             }
         }
-        let recognition = entry_by(&lookup, &legs, &request.terms, &required, &mut ids, Ok)?;
+        let recognition = slotted_entry(&lookup, Ok, &legs, &request.terms, &required, &mut ids)?;
 
         let payment = LoanPaymentRecordV1 {
             id: request.id,
@@ -251,13 +251,12 @@ impl LoanEngine {
     }
 }
 
-/// Whether a loan payment posts through `recognition`. Until a later ticket
-/// defines how a loan payment is corrected (ruling G8), a correction refuses
-/// such a recognition, and so does a segment replacement that would issue it
-/// again.
-pub(crate) fn pays(state: &DomainState, recognition: RecognitionId) -> bool {
+/// Whether a loan payment record names `recognition`. Until a later ticket
+/// defines how a loan payment is corrected (ruling G8), corrections and
+/// segment replacements refuse such a recognition, as they refuse trades.
+pub(crate) fn pays(state: &DomainState, recognition: &RecognitionV1) -> bool {
     state.records.values().any(|record| {
-        matches!(record, AuthoritativeRecordV1::LoanPayment(p) if p.recognition == recognition)
+        matches!(record, AuthoritativeRecordV1::LoanPayment(p) if p.recognition == recognition.id)
     })
 }
 

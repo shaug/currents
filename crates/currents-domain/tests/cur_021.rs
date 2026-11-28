@@ -1,12 +1,11 @@
 //! CUR-021 security and position declarations, trades and holdings
 //! snapshots, using synthetic identities and exact public interfaces.
 use currents_accounting::AccountingAdapter;
-use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{
     ReplayEngine,
     associations::IdentityEngine,
     catalog::CatalogEngine,
-    correction::CorrectionEngine,
+    correction::{CorrectionEngine, CorrectionPreviewV1},
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
     investments::{
         InvestmentEngine, ValuationEngine,
@@ -435,19 +434,6 @@ fn cur_021_replay_readmits_declarations() {
     ReplayEngine::apply(&mut state.clone(), &commit(&state, plan.records)).unwrap();
 }
 
-fn civil(day: &str) -> Date {
-    let TemporalValue::Date { civil, .. } = date(day) else {
-        panic!("civil date")
-    };
-    civil
-}
-
-/// `request` planned, frozen and admitted after `state`.
-fn traded(state: &DomainState, request: &TradeRequestV1) -> DomainState {
-    let plan = InvestmentEngine::recognize(state, request).unwrap();
-    admit(state, &planned(state, &plan)).unwrap()
-}
-
 /// The buy of 10 SECA for 1,000 USD on 2026-11-03, as trade 8200.
 fn buy_of(state: &DomainState, rows: &Rows) -> TradeRequestV1 {
     trade(
@@ -865,64 +851,23 @@ fn snapshot_batch(name: &str, n: u32) -> CaptureBatchV1 {
 
 /// `snapshot_batch(name, n)` captured under receipt `receipt` instead.
 fn receipted_batch(name: &str, n: u32, receipt: u32) -> CaptureBatchV1 {
-    let path = format!(
-        "{}/../../fixtures/investments/quantity/{name}",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let bytes = std::fs::read(path).unwrap();
-    let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    let prices = source["prices"].as_array().map_or(0, Vec::len);
-    let rows = u32::try_from(source["positions"].as_array().unwrap().len() + prices).unwrap();
-    let context = ImportContextV1 {
-        receipt_id: id(receipt),
-        source: SourceIdentityV1 {
-            source: "synthetic".into(),
-            connection_id: id(102),
-            device_id: None,
-        },
-        captured_at: serde_json::from_str("\"2026-12-01T12:00:00Z\"").unwrap(),
-        received_at: serde_json::from_str("\"2026-12-01T13:00:00Z\"").unwrap(),
-        coverage: vec![],
-        row_ids: (0..rows)
-            .map(|i| ImportRowIdsV1 {
-                observation: id(n + 1 + 3 * i),
-                product: id(n + 2 + 3 * i),
-                facet: id(n + 3 + 3 * i),
-            })
-            .collect(),
-    };
-    let security = |n: u32, identifier: &str, unit: UnitDefinition| HoldingsSecurityV1 {
-        identifier: source_id(BROKER, identifier),
-        security: id(n),
-        unit,
-    };
-    let profile = HoldingsProfileV1 {
-        schema_version: 1,
-        parser_version: "1".into(),
-        currency: usd(),
-        securities: vec![
-            security(SECA, "SYN-0001", seca().unit),
-            security(SECB, "SYN-0002", secb().unit),
-            security(SECC, "SYN-0004", secc().unit),
-        ],
-        snapshot: id(n + 90),
-    };
-    let input = BoundedEvidence::new("holdings.json", bytes, context).unwrap();
-    FileParser::parse_holdings(input, profile).unwrap()
+    let securities = [
+        (SECA, "SYN-0001", seca().unit),
+        (SECB, "SYN-0002", secb().unit),
+        (SECC, "SYN-0004", secc().unit),
+    ];
+    holdings_batch(
+        &format!("investments/quantity/{name}"),
+        n,
+        receipt,
+        &securities,
+    )
 }
 
 /// The plan that publishes `name` after `state` as receipt `n`.
 fn snapshot_plan(state: &DomainState, name: &str, n: u32) -> DecisionPlan {
     let batch = ValidatedEvidenceBatchV1::new(snapshot_batch(name, n)).unwrap();
     EvidenceEngine::publish_holdings(state, batch).unwrap()
-}
-
-/// The snapshot record `plan` publishes.
-fn snapshot_of(plan: &DecisionPlan) -> &HoldingsSnapshotV1 {
-    let Some(AuthoritativeRecordV1::HoldingsSnapshot(snapshot)) = plan.records.last() else {
-        panic!("a snapshot record")
-    };
-    snapshot
 }
 
 /// `name` published after `state` and admitted by replay, with no
@@ -1197,7 +1142,11 @@ fn secw() -> SecurityDeclarationV1 {
 /// Position PW holds 5 SECW, from trade 8300, with no cash side. Income
 /// account I is a dividend income account.
 fn acting() -> (DomainState, ActionRows) {
-    let mut state = world();
+    acting_from(world())
+}
+
+/// `acting()` built on `state`, a `world()` with any earlier commits.
+fn acting_from(mut state: DomainState) -> (DomainState, ActionRows) {
     let plan = InvestmentEngine::declare_security(&state, &secw()).unwrap();
     commit_metadata(&mut state, &plan);
     for request in [
@@ -1294,79 +1243,6 @@ fn reinvestment(state: &DomainState, rows: &ActionRows) -> ReinvestmentRequestV1
         dividend,
         purchase,
     }
-}
-
-/// An owner's interpretation of the corporate action `evidence` reports.
-fn owner(evidence: Vec<RecordId>) -> InterpretationV1 {
-    InterpretationV1 {
-        evidence,
-        reason: "Owner confirmed the corporate action terms".into(),
-        ..interpretation()
-    }
-}
-
-/// Terms `n` that post `change` to `account` against `counter` on
-/// 2026-11-20: recognition `n`, lineage `n + 1` and postings `n + 2` and
-/// `n + 3`.
-fn action_terms(n: u32, (account, counter): (u32, u32), change: Amount) -> RecognitionTermsV1 {
-    let on = date("2026-11-20");
-    let posting = |k: u32, account: u32, amount: Amount| PostingV1 {
-        id: id(n + k),
-        account_id: account_id(account),
-        amount,
-        effective: on.clone(),
-        posting: on.clone(),
-    };
-    RecognitionTermsV1 {
-        recognition_id: RecognitionId(id(n).0),
-        lineage: id(n + 1),
-        postings: vec![
-            posting(2, account, change),
-            posting(3, counter, change.checked_neg().unwrap()),
-        ],
-        bookkeeping_date: on.clone(),
-        date_policy: PolicyReferenceV1 {
-            id: id(103),
-            version: 1,
-        },
-        unresolved_account: None,
-        opening: None,
-    }
-}
-
-/// Corporate action `n` on `security` effective 2026-11-20, with no
-/// adjustment or cash in lieu.
-fn action(n: u32, security: u32, terms: CorporateActionTermsV1) -> CorporateActionRequestV1 {
-    CorporateActionRequestV1 {
-        schema_version: 1,
-        id: id(n),
-        security: id(security),
-        effective: date("2026-11-20"),
-        terms,
-        adjustments: vec![],
-        cash_in_lieu: vec![],
-        interpretation: owner(vec![]),
-    }
-}
-
-/// A split of `numerator` for `denominator` from basis 1 to basis 2.
-fn split(numerator: i64, denominator: i64) -> CorporateActionTermsV1 {
-    CorporateActionTermsV1::Split(SplitV1 {
-        numerator,
-        denominator,
-        prior_basis: 1,
-        resulting_basis: 2,
-    })
-}
-
-/// The 2-for-1 split of SECA as action 8500, raising P by `change`.
-fn seca_split(change: Amount) -> CorporateActionRequestV1 {
-    let mut request = action(8500, SECA, split(2, 1));
-    request.adjustments.push(SplitAdjustmentRequestV1 {
-        position: id(P),
-        terms: action_terms(8501, (Q, QUANTITY_CONTROL), change),
-    });
-    request
 }
 
 /// The 3-for-2 split of SECW as action 8600: PW rises by 2 and its 0.5
@@ -1489,6 +1365,93 @@ fn cur_021_2_reinvested_dividend_is_one_pair() {
         0,
     );
     assert!(InvestmentEngine::reinvest(&state, &other).is_err());
+}
+
+/// `adoption` with every leg, posting and bookkeeping date on `day`.
+fn on_day(adoption: &mut ActivityRequestV1, day: &str) {
+    for item in &mut adoption.legs {
+        item.leg.effective = date(day);
+        item.leg.posting = date(day);
+    }
+    let terms = adoption.financial.as_mut().unwrap();
+    terms.bookkeeping_date = date(day);
+    for posting in &mut terms.postings {
+        posting.effective = date(day);
+        posting.posting = date(day);
+    }
+}
+
+#[test]
+fn cur_021_reinvested_dividend_corrections_refused() {
+    let (state, rows) = acting();
+    let request = reinvestment(&state, &rows);
+    let dividend = request.dividend.financial.as_ref().unwrap().recognition_id;
+    // The same 50 USD dividend on B, adopted alone and reinvested.
+    let alone = RecognitionEngine::adopt(&state, &request.dividend).unwrap();
+    let ordinary = committed(&state, &alone);
+    let pair = InvestmentEngine::reinvest(&state, &request).unwrap();
+    let reinvested = committed(&state, &pair);
+
+    // Each correction path: new identities, fee expense instead of income,
+    // and new legs dated 2026-11-16 instead of 2026-11-15.
+    let identity = reissued(&ordinary, dividend, 8800);
+    let mut expense = identity.clone();
+    expense.replacement[0].postings[1].account_id = account_id(FEE_EXPENSE);
+    let mut adoption = posted(rows.cash["dividend"].clone(), 8500, INCOME);
+    on_day(&mut adoption, "2026-11-16");
+    let later = CorrectionV1 {
+        active_recognition: dividend,
+        replacement: vec![recognized(&adoption)],
+        remapping: vec![],
+        reason: "Synthetic leg correction".into(),
+    };
+    let policy = PolicyReferenceV1 {
+        id: id(104),
+        version: 1,
+    };
+    // correct, correct_durable, reinterpret and replace_legs, in that order.
+    let paths = |state: &DomainState| {
+        vec![
+            CorrectionEngine::correct(state, &identity).map(|_| ()),
+            CorrectionEngine::correct_durable(state, id(8850), &identity).map(|_| ()),
+            CorrectionEngine::reinterpret(state, id(8850), &expense, &policy, None).map(|_| ()),
+            CorrectionEngine::replace_legs(state, id(8850), &later, &adoption)
+                .map(|preview| assert!(matches!(preview, CorrectionPreviewV1::Ready(_)))),
+        ]
+    };
+    // The ordinary dividend keeps each correction plan.
+    assert_eq!(paths(&ordinary), vec![Ok(()); 4]);
+    // The reinvested dividend's income half is refused with no plan.
+    assert_eq!(paths(&reinvested), vec![Err(EngineError::version()); 4]);
+
+    // A segment replacement of B whose closure re-emits the dividend.
+    // B opens on 2026-11-01 before any activity posts to it.
+    let mut state = world();
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let opening = supported_opening(&mut state);
+    let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
+    let (state, rows) = acting_from(committed(&state, &plan));
+    let plan = InvestmentEngine::reinvest(&state, &reinvestment(&state, &rows)).unwrap();
+    let state = committed(&state, &plan);
+    let again = reissued(&state, dividend, 8800);
+    let replacement = SegmentReplacementV1 {
+        prior_segment: id(707),
+        opening,
+        backfill: vec![],
+        approved_accounts: vec![account_id(B)],
+        transfers: vec![],
+        reemissions: vec![ReemissionV1 {
+            id: id(8960),
+            original: dividend,
+            replacement: again.replacement[0].clone(),
+        }],
+    };
+    assert_eq!(
+        SegmentEngine::replace(&state, &replacement),
+        Err(EngineError::version())
+    );
 }
 
 #[test]
@@ -1969,35 +1932,6 @@ fn opening_world() -> DomainState {
     state
 }
 
-/// The binding of the one holding that `snapshot` lists.
-fn holding_binding(state: &DomainState, snapshot: &HoldingsSnapshotV1) -> SourceFacetBindingV1 {
-    let [holding] = snapshot.holdings.as_slice() else {
-        panic!("one holding")
-    };
-    let product = state
-        .records
-        .values()
-        .find_map(|record| match record {
-            AuthoritativeRecordV1::AddressedParseProduct(p)
-                if p.product.source_version_id == holding.observation =>
-            {
-                Some(p)
-            }
-            _ => None,
-        })
-        .unwrap();
-    let facet = &product.product.facets[0];
-    let SourceValue::Known(amount) = facet.amount else {
-        panic!("a known quantity")
-    };
-    SourceFacetBindingV1 {
-        observation: holding.observation,
-        parse_product: product.id,
-        facet: facet.lineage_key,
-        amount,
-    }
-}
-
 /// `opening_world()` after the complete 2026-10-31 snapshot of Y, which
 /// lists SECA 25, with the binding of that holding.
 fn y_snapshot() -> (DomainState, SourceFacetBindingV1) {
@@ -2008,35 +1942,6 @@ fn y_snapshot() -> (DomainState, SourceFacetBindingV1) {
     );
     let binding = holding_binding(&state, &snapshot);
     (state, binding)
-}
-
-/// Opening `n` of QY at `cutoff` from `evidence`. Its IDs start at `n`:
-/// the adoption, the leg, the event, the recognition, its lineage, its
-/// postings, then the segment. It posts the evidence's quantity to QY
-/// against quantity control.
-fn quantity_opening(evidence: &SourceFacetBindingV1, n: u32, cutoff: &str) -> ActivityRequestV1 {
-    let on = date(cutoff);
-    let mut request = posted(evidence.clone(), n, QUANTITY_CONTROL);
-    let leg = &mut request.legs[0].leg;
-    leg.account_id = account_id(QY);
-    leg.effective = on.clone();
-    leg.posting = on.clone();
-    let terms = request.financial.as_mut().unwrap();
-    terms.postings[0].account_id = account_id(QY);
-    for posting in &mut terms.postings {
-        posting.effective = on.clone();
-        posting.posting = on.clone();
-    }
-    terms.bookkeeping_date = on.clone();
-    terms.opening = Some(OpeningBasisV1 {
-        segment_id: id(n + 7),
-        component_id: id(QY + 1),
-        amount: evidence.amount,
-        cutoff: on,
-        evidence: evidence.clone(),
-        included_activity: vec![],
-    });
-    request
 }
 
 /// `request` adopted, frozen and admitted after `state`.
@@ -2066,7 +1971,8 @@ fn cur_021_quantity_opening_from_holdings() {
         balance(25, SECA_UNIT)
     );
     let plan =
-        RecognitionEngine::adopt(&state, &quantity_opening(&evidence, 7500, "2026-10-31")).unwrap();
+        RecognitionEngine::adopt(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY))
+            .unwrap();
     let AccountingIntent::Recognition(opening) = &plan.accounting else {
         panic!("one recognition")
     };
@@ -2129,7 +2035,7 @@ fn cur_021_quantity_opening_boundary() {
     // With no opening, a buy on the cutoff has a plan.
     assert!(InvestmentEngine::recognize(&state, &buy(&state, 7700, "on-cutoff")).is_ok());
 
-    let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31"));
+    let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY));
     assert!(InvestmentEngine::recognize(&state, &buy(&state, 7700, "on-cutoff")).is_err());
     let state = traded(&state, &buy(&state, 7720, "after"));
     let read = holdings_of(&state, PY, "2026-11-30");
@@ -2144,7 +2050,7 @@ fn cur_021_quantity_opening_refusals() {
     let second = holding_binding(&state, &later);
     let rows = qy_rows(&mut state, &[("row", 25, "2026-10-31")], 7600);
     let adopt = |state: &DomainState, evidence: &SourceFacetBindingV1, n: u32, day: &str| {
-        RecognitionEngine::adopt(state, &quantity_opening(evidence, n, day))
+        RecognitionEngine::adopt(state, &quantity_opening(evidence, n, day, QY))
     };
 
     // An opening of 24 bound to the 25 position.
@@ -2160,7 +2066,7 @@ fn cur_021_quantity_opening_refusals() {
 
     // Before QY opens, either snapshot's holding opens it.
     assert!(adopt(&state, &second, 7520, "2026-11-30").is_ok());
-    let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31"));
+    let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY));
     // A second opening of QY, from either holding.
     assert!(adopt(&state, &second, 7520, "2026-11-30").is_err());
     assert!(adopt(&state, &evidence, 7540, "2026-10-31").is_err());
@@ -2211,12 +2117,12 @@ fn cur_021_quantity_segment_replacement_refused() {
     let (earlier, mut state) = published(&state, "holdings-y-complete-2026-10-15.json", 7100);
     let earlier = holding_binding(&state, &earlier);
     let rows = qy_rows(&mut state, &[("backfill", 5, "2026-10-20")], 7600);
-    let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31"));
-    let mut backfill = quantity_opening(&rows["backfill"], 7540, "2026-10-20");
+    let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY));
+    let mut backfill = quantity_opening(&rows["backfill"], 7540, "2026-10-20", QY);
     backfill.financial.as_mut().unwrap().opening = None;
     let mut replacement = SegmentReplacementV1 {
         prior_segment: id(7507),
-        opening: quantity_opening(&earlier, 7520, "2026-10-15"),
+        opening: quantity_opening(&earlier, 7520, "2026-10-15", QY),
         backfill: vec![backfill],
         approved_accounts: vec![account_id(QY), account_id(QUANTITY_CONTROL)],
         transfers: vec![],
@@ -2237,7 +2143,8 @@ fn cur_021_quantity_segment_replacement_refused() {
 fn cur_021_quantity_opening_replay() {
     let (state, evidence) = y_snapshot();
     let plan =
-        RecognitionEngine::adopt(&state, &quantity_opening(&evidence, 7500, "2026-10-31")).unwrap();
+        RecognitionEngine::adopt(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY))
+            .unwrap();
     let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
     // Frozen operations that add a balanced USD pair to the opening entry.
     let mut forged = batch.clone();

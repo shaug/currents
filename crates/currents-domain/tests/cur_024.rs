@@ -1469,9 +1469,7 @@ fn cur_024_loan_payment_replay() {
     assert_eq!(anchored(&paid, "M"), normal("-9300.00"));
 
     // A correction of the payment's recognition is refused, and so is a
-    // segment replacement of M whose closure names it. Only a transfer
-    // family's recognitions can join a closure, so this one is refused before
-    // the correction check runs.
+    // segment replacement of M whose closure includes it.
     let original = request.terms.recognition_id;
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
         paid.records.get(&RecordId(original.0))
@@ -1493,9 +1491,15 @@ fn cur_024_loan_payment_replay() {
         id: id(104),
         version: 1,
     };
-    assert!(CorrectionEngine::correct(&paid, &correction).is_err());
-    assert!(CorrectionEngine::correct_durable(&paid, id(1750), &correction).is_err());
-    assert!(CorrectionEngine::reinterpret(&paid, id(1750), &correction, &policy, None).is_err());
+    let head = (paid.through, paid.domain_digest);
+    // Each refusal says no rule exists yet, rather than that the request is
+    // malformed.
+    let unsupported = |error: EngineError| assert_eq!(error.class, ErrorClass::UnsupportedVersion);
+    unsupported(CorrectionEngine::correct(&paid, &correction).unwrap_err());
+    unsupported(CorrectionEngine::correct_durable(&paid, id(1750), &correction).unwrap_err());
+    unsupported(
+        CorrectionEngine::reinterpret(&paid, id(1750), &correction, &policy, None).unwrap_err(),
+    );
 
     // The replacement opens M a day earlier from a balance of 10,000.00.
     let mut earlier = paid.clone();
@@ -1524,6 +1528,9 @@ fn cur_024_loan_payment_replay() {
             replacement: again,
         }],
     };
-    let result = SegmentEngine::replace(&earlier, &replacement);
-    assert!(result.is_err(), "{result:?}");
+    match SegmentEngine::replace(&earlier, &replacement) {
+        Err(error) => unsupported(error),
+        Ok(preview) => panic!("a segment replacement was not refused: {preview:?}"),
+    }
+    assert_eq!((paid.through, paid.domain_digest), head);
 }

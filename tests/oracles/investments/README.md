@@ -1,0 +1,57 @@
+# Investment basis oracles
+
+`basis.json` holds the expected CUR-022 basis results, computed by hand from
+the synthetic inputs in `fixtures/investments/basis/`. The CUR-022 tests in
+`crates/currents-domain/tests/cur_022.rs` read it and compare each engine
+result with it. Amounts are decimal strings in USD or SECA. A remainder is
+`[numerator, denominator]` in cents.
+
+## Fractional FIFO (`fractional_fifo`, `unrealized`)
+
+P buys 0.30 SECA for 30.00 on 2026-02-02 and 0.20 SECA for 24.00 on
+2026-02-09, then sells 0.35 SECA for 52.50 on 2026-03-02.
+
+- FIFO takes all of the first lot, 0.30 at 30.00, and 0.05 of the second.
+- The second lot's share is 24.00 × 0.05 ÷ 0.20 = 6.00 exactly, so the
+  remainder is 0.
+- Cost is 30.00 + 6.00 = 36.00. Gross gain is 52.50 − 36.00 = 16.50. The
+  fee is 0, so the net result is 16.50.
+- The second lot keeps 0.15 at 24.00 − 6.00 = 18.00. Consumed and remaining
+  costs sum to 36.00 + 18.00 = 54.00, the two buys' cost.
+- At 150 USD on basis 1, the 0.15 remaining is worth 22.50, and 22.50 −
+  18.00 = 4.50.
+
+## Partial cents (`thirds`)
+
+P buys 0.30 SECA for 10.00 on 2026-07-01, sells 0.10 on 2026-07-02 and 0.20
+on 2026-07-03.
+
+- The first sale's share is 1,000 cents × 0.10 ÷ 0.30 = 333⅓ cents. Half to
+  even gives 3.33 and a remainder of 1/3 cent.
+- The lot keeps 10.00 − 3.33 = 6.67. The second sale empties it and takes the
+  exact 6.67, with no remainder. 3.33 + 6.67 = 10.00.
+
+## Unknown cohort (`cohort_partial`)
+
+A quantity opening of 10 SECA has cutoff 2026-01-31 and unknown cost and date.
+P buys 5 SECA for 600.00 on 2026-03-02.
+
+- A sale of 3 on 2026-04-01 takes 3 of the opening first, so its basis is
+  unknown.
+- A sale of 12 takes all 10 of the opening and then 2 of the buy. The known
+  part is 2 at 600.00 × 2 ÷ 5 = 240.00, and 10 is unknown.
+
+## Future purchase (`future_purchase`)
+
+P sells 3 SECA on 2026-02-15 and buys 5 SECA for 600.00 on 2026-03-02. The
+sale precedes every lot, so it takes nothing and the buy keeps 5 at 600.00.
+
+## Fees (`fees`)
+
+P buys 1 SECA for 100.00 with no fee and sells it for gross 120.00 with a
+5.00 fee, receiving 115.00.
+
+- Cost 100.00, gross gain 120.00 − 100.00 = 20.00, fees 5.00 and net
+  result 20.00 − 5.00 = 15.00.
+- A buy of 1 SECA for 100.00 plus a 2.00 fee pays 102.00, so its lot cost is
+  102.00 with the fee counted once.

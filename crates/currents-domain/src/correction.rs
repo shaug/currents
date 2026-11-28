@@ -328,12 +328,16 @@ fn live<'a>(
     {
         return Err(invalid());
     }
-    // CUR-022 (#31) defines how a trade's quantity is corrected.
-    if crate::investments::quantity::holds_quantity(state, original)? {
-        return Err(EngineError::version());
-    }
-    // A later ticket defines how a loan payment is corrected (ruling G8).
-    if crate::loans::pays(state, original.id) {
+    // CUR-022 (#31) defines how a trade's quantity is corrected. Either half
+    // of a reinvested dividend is refused: correcting one half alone would
+    // leave the link naming a dividend that no longer matches its buy. No
+    // ticket corrects a currency exchange yet, and a later ticket defines how
+    // a loan payment is corrected (ruling G8).
+    if crate::investments::quantity::holds_quantity(state, original)?
+        || crate::investments::actions::reinvested(state, original.id)
+        || crate::fx::exchanges(state, original)
+        || crate::loans::pays(state, original)
+    {
         return Err(EngineError::version());
     }
     let [replacement] = request.replacement.as_slice() else {
