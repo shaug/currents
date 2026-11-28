@@ -1257,6 +1257,17 @@ fn cur_019_bulk_preview_lists_exact_identities() {
     organized.replay_refuses(dropped);
     organized.replay_refuses(preview.plan.records[1..].to_vec());
 
+    // Replay refuses a rule version that reuses an existing record's ID,
+    // even with the plan it would have without that record.
+    let reused = RuleDefinitionV1 {
+        id: id(HOUSEHOLD),
+        ..every.clone()
+    };
+    let mut without = organized.state.clone();
+    without.records.remove(&id(HOUSEHOLD));
+    let plan = RuleEvaluator::propose(&without, &reused).unwrap().plan;
+    organized.replay_refuses(plan.records);
+
     // Replay accepts the plan as previewed.
     organized.commit_records(preview.plan.records.clone());
     for purchase in [L3, L4] {

@@ -201,9 +201,11 @@ fn definition(
 
 /// Replay accepts a rule version only with exactly the plan `propose` gives
 /// for it against the commit's other records, and a rule assignment only in
-/// that plan. `next` holds the records after the commit and `records` the
-/// commit's new records.
+/// that plan. Each of their IDs is fresh. `prior` holds the records before
+/// the commit, `next` the records after it and `records` the commit's new
+/// records.
 pub(crate) fn validate(
+    prior: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
@@ -219,6 +221,9 @@ pub(crate) fn validate(
             }
             _ => continue,
         };
+        if prior.contains_key(&id) {
+            return Err(invalid());
+        }
         base.remove(&id);
         ruled.push(record.clone());
     }
