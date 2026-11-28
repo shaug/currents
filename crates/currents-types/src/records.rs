@@ -435,7 +435,9 @@ dto!(RecognitionCorrectionRevisionV1 {
 /// identities only; a version-2 revision keeps the legs and records a new
 /// interpretation. A version-3 revision retires the adoption that owns the
 /// legs and names the fresh adoption that replaces them for the same source
-/// facets.
+/// facets. A version-4 revision retires a trade, names the fresh trade of
+/// the same position and side that replaces it, and lists the recognition
+/// of each disposal basis the correction reverses, in sale order.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum RecognitionCorrectionRemapV1 {
@@ -445,6 +447,11 @@ pub enum RecognitionCorrectionRemapV1 {
         retired_adoption: RecordId,
         replacement_adoption: RecordId,
     },
+    ReplacedTrade {
+        retired_trade: RecordId,
+        replacement_trade: RecordId,
+        retired_allocations: Vec<RecognitionId>,
+    },
 }
 impl RecognitionCorrectionRemapV1 {
     /// The revision schema version this disposition requires.
@@ -453,6 +460,7 @@ impl RecognitionCorrectionRemapV1 {
             Self::UnchangedStableLegs => 1,
             Self::ReinterpretedStableLegs(_) => 2,
             Self::ReplacedLegs { .. } => 3,
+            Self::ReplacedTrade { .. } => 4,
         }
     }
 }
@@ -480,6 +488,23 @@ impl Schema for RecognitionCorrectionRemapV1 {
                         "properties": {
                             "retired_adoption": RecordId::schema(),
                             "replacement_adoption": RecordId::schema()
+                        }
+                    }
+                }
+            },
+            {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["ReplacedTrade"],
+                "properties": {
+                    "ReplacedTrade": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["retired_trade", "replacement_trade", "retired_allocations"],
+                        "properties": {
+                            "retired_trade": RecordId::schema(),
+                            "replacement_trade": RecordId::schema(),
+                            "retired_allocations": Vec::<RecognitionId>::schema()
                         }
                     }
                 }

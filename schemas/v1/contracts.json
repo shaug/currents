@@ -8227,6 +8227,42 @@
                         "ReplacedLegs"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "ReplacedTrade": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "replacement_trade": {
+                              "format": "uuid",
+                              "type": "string"
+                            },
+                            "retired_allocations": {
+                              "items": {
+                                "format": "uuid",
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "retired_trade": {
+                              "format": "uuid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "retired_trade",
+                            "replacement_trade",
+                            "retired_allocations"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "ReplacedTrade"
+                      ],
+                      "type": "object"
                     }
                   ]
                 },
@@ -50181,6 +50217,42 @@
                               "ReplacedLegs"
                             ],
                             "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "ReplacedTrade": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "replacement_trade": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "retired_allocations": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "retired_trade": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "retired_trade",
+                                  "replacement_trade",
+                                  "retired_allocations"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "ReplacedTrade"
+                            ],
+                            "type": "object"
                           }
                         ]
                       },
@@ -70093,6 +70165,42 @@
                             },
                             "required": [
                               "ReplacedLegs"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "ReplacedTrade": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "replacement_trade": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  },
+                                  "retired_allocations": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "retired_trade": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "retired_trade",
+                                  "replacement_trade",
+                                  "retired_allocations"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "ReplacedTrade"
                             ],
                             "type": "object"
                           }

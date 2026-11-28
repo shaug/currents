@@ -666,6 +666,20 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 );
                 m.define("ReplacedAdoption", &replaced["retired_adoption"], 0, false);
             }
+            if let RecognitionCorrectionRemapV1::ReplacedTrade {
+                retired_trade,
+                replacement_trade,
+                ..
+            } = &r.remap_disposition
+            {
+                if retired_trade == replacement_trade {
+                    return Err(EngineError::invalid());
+                }
+                let replaced = &v["remap_disposition"]["ReplacedTrade"];
+                m.reference(&["Trade"], &replaced["retired_trade"], None);
+                m.reference(&["Trade"], &replaced["replacement_trade"], None);
+                m.many(&["Recognition"], &replaced["retired_allocations"]);
+            }
             if r.prior_recognition == r.replacement_recognition || r.reason.trim().is_empty() {
                 return Err(EngineError::invalid());
             }

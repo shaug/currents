@@ -310,9 +310,10 @@ replacement starts a chain that its adoption owns, so a later identity
 correction, reinterpretation or leg correction starts from that live tip. The
 planner refuses a facet another adoption owns, a correction of a retired
 original and a second reversal. Merges of separate adoptions use the CUR-015
-duplicate route, and associated families use CUR-015 remaps. Trade quantity
-legs and allocation remaps stay unsupported: every correction path refuses a
-recognition with a security-unit posting (see CUR-021 trades in C11). There is
+duplicate route, and associated families use CUR-015 remaps. Allocation remaps
+stay unsupported. Every path above refuses a recognition with a security-unit
+posting; a trade's cost, quantity or date changes only through
+`replace_trade` (see the CUR-022 trade correction checkpoint in C11). There is
 no command route.
 
 A purchase that consumed a pending adoption keeps it consumed exactly once.
@@ -551,9 +552,10 @@ bytes.
 
 For basis results, every correction path and segment replacement refuses a
 recognition that a `DisposalBasisV1` names, and the dependent check refuses a
-change that retires an identity a live `DisposalBasisV1` names. "Correct a
-trade's cost, quantity or date and reverse dependent allocations" (#219)
-defines the reversal.
+change that retires an identity a live `DisposalBasisV1` names. A basis whose
+recognition is reversed, or that the change reverses, no longer counts. Only a
+trade correction reverses a basis (see the CUR-022 trade correction checkpoint
+in C11).
 
 ### CUR-018 overlap declarations
 
@@ -1731,9 +1733,10 @@ on or before it, and the trades by then whose quantity or cash side is
 missing. Replay restores each trade's request from its records and derives
 the plan again from the prior prefix; C05 then checks the frozen entry against
 the recognition, so a batch that holds only one side's postings is refused.
-Every correction path and segment replacement refuses a recognition that
-holds a security-unit posting, or a closure that includes one, until CUR-022
-extends `ReplacedLegs` to trade quantity legs.
+Segment replacement and every correction path except `replace_trade` refuse a
+recognition that holds a security-unit posting, or a closure that includes
+one. A trade correction replaces the whole trade (see the CUR-022 trade
+correction checkpoint).
 
 ### CUR-021 holdings snapshots
 
@@ -2089,9 +2092,48 @@ recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
 CUR-022 realized gain role checkpoint in C08). Explicit selection, splits, cash
-in lieu, transfers, corrections, automatic allocation at sale time, gains in a
-reporting currency, and a command route belong to later CUR-022 leaves or other
-tickets.
+in lieu, transfers, automatic allocation at sale time, gains in a reporting
+currency, and a command route belong to later CUR-022 leaves or other tickets.
+
+### CUR-022 trade correction
+
+```text
+RecognitionCorrectionRemapV1 += ReplacedTrade { retired_trade:RecordId, replacement_trade:RecordId, retired_allocations:Vec<RecognitionId> }
+```
+
+`CorrectionEngine::replace_trade(state,revision_id,&CorrectionRequestV1,&TradeRequestV1)->Result<DecisionPlan,EngineError>`
+corrects a live trade's cost, quantity or date (ruling G1 on #25). The trade
+request is a fresh trade of the same position and side. It binds the facts the
+retired trade bound, each at its bound amount or as a later source revision of
+its facet, and the recognition it derives is the request's one replacement.
+The request has no organization remap. The planner refuses a recognition that
+no trade owns, such as a split adjustment or cash in lieu, either half of a
+reinvested dividend (ruling G7 on #31), a retired trade, and organization
+records or owner values on a retired leg. The other correction paths and
+segment replacement keep refusing trades; #147 owns segment replacement of
+quantity accounts.
+
+The plan holds a version-4 `RecognitionCorrectionRevisionV1` whose
+`ReplacedTrade` disposition names both trades, then the new trade's event,
+legs, `TradeV1` and recognition. In the same commit it reverses, at its own
+dates, the recognition of every live `DisposalBasisV1` of the position whose
+sale is dated on or after the earlier of the two trades' first posting dates
+(ruling G4 on #31), and lists each in `retired_allocations` in sale order. The
+accounting intent is one `Correction` when no basis depends on the trade, and
+otherwise `Corrections`: the trade's reversal and replacement, then one
+reversal with no replacement per listed basis. C05 checks those entries in
+that order. A reversed basis is no longer current: its sale previews FIFO
+again and may be adopted again; the engine never adopts it on its own. The
+plan invalidates the old recognition, its legs, each reversed basis
+recognition and the claims the net posting change reaches, which includes the
+reversed allocations. The old trade, its event and legs, and each reversed
+basis stay byte-identical, so replay through an earlier commit still shows the
+adopted result.
+
+Replay derives the whole commit again from the prior prefix and the commit's
+own records. The chain audit follows each trade correction as one edge from
+the retired trade to its replacement, which starts the next edge, so a later
+trade correction starts from the live tip.
 
 `LoanPaymentV1 { cash,principal,interest,fees,unknown_allocation,source }`; `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`. Manual observations follow below. These create no institution operations.
 

@@ -83,3 +83,28 @@ P buys 3 SECA for 100.00 on 2026-08-03 and sells 1 SECA for 40.00 on each of
 - The third sale empties the lot and takes the exact 33.33.
 - 33.33 + 33.34 + 33.33 = 100.00, and the gains are 40.00 minus each cost:
   6.67, 6.66 and 6.67.
+
+## Trade corrections (`cost_correction`, `date_correction`, `quantity_correction`)
+
+Each scenario starts from the fractional FIFO trades with the 0.35 SECA sale
+adopted: D +52.50, K −36.00 and G −16.50. A correction reverses that
+allocation in its own commit.
+
+- Cost: a revised cash row reports the first buy at 33.00. The reversal takes
+  D back to −52.50, the sale's credited proceeds, and G to 0. K holds 33.00 +
+  24.00 = 57.00. A fresh preview takes 0.30 at 33.00 and 0.05 of the second buy
+  at 6.00, so the cost is 39.00 and the gain 52.50 − 39.00 = 13.50.
+- Date: the second buy moves to 2026-01-26, so FIFO takes it first. The sale
+  takes 0.20 at 24.00 and 0.15 of the first buy at 30.00 × 0.15 ÷ 0.30 =
+  15.00. The cost is 39.00 and the gain 13.50.
+- Quantity: P also sells 0.10 SECA for 13.00 on 2026-03-20 and buys 0.20 SECA
+  for 25.00 on 2026-04-01. The second sale takes 0.10 of the 0.15 left in the
+  second buy, at 18.00 × 0.10 ÷ 0.15 = 12.00, and is adopted with D +13.00, K
+  −12.00 and G −1.00. Before the correction K holds 30.00 + 24.00 + 25.00 −
+  36.00 − 12.00 = 31.00 and G −17.50. A revised quantity row reports the
+  second buy as 0.25 SECA for the same 24.00. Both sales are on or after its
+  date, so both allocations are reversed: G is 0, K is 79.00 and D is −65.50.
+  The first sale then takes 0.30 at 30.00 and 0.05 of 0.25 at 24.00 × 0.05 ÷
+  0.25 = 4.80, cost 34.80 and gain 17.70. The second takes 0.10 of the 0.20
+  left at 19.20, so 9.60, and gains 3.40. Moving the 2026-04-01 buy, which
+  follows both sales, reverses neither.

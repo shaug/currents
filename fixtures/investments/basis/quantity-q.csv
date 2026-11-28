@@ -18,3 +18,5 @@ triples-buy,3,SCA,2026-08-03,synthetic buy of 3 SECA
 triples-sale-1,-1,SCA,2026-08-04,synthetic sale of 1 SECA
 triples-sale-2,-1,SCA,2026-08-05,synthetic sale of 1 SECA
 triples-sale-3,-1,SCA,2026-08-06,synthetic sale of 1 SECA
+fifo-sale-2,-0.10,SCA,2026-03-20,synthetic sale of 0.10 SECA
+fifo-buy-3,0.20,SCA,2026-04-01,synthetic buy of 0.20 SECA

@@ -204,9 +204,8 @@ fn adoptions<'a>(
 }
 
 /// Whether a disposal basis names `recognition`. Corrections and segment
-/// replacements refuse such a recognition until "Correct a trade's cost,
-/// quantity or date and reverse dependent allocations" (#219) defines the
-/// reversal.
+/// replacements refuse such a recognition; only a trade correction reverses
+/// it, as a dependent allocation.
 pub(crate) fn allocates(state: &DomainState, recognition: &RecognitionV1) -> bool {
     state.records.values().any(|record| {
         matches!(record, AuthoritativeRecordV1::DisposalBasis(b) if b.recognition == recognition.id)
@@ -650,6 +649,29 @@ fn preview(state: &DomainState, disposal: LegId) -> Result<Preview, EngineError>
 fn sale_order(state: &DomainState, trade: &TradeV1) -> Result<(Date, RecordId), EngineError> {
     let quantity = leg(state, &trade.quantity)?.ok_or_else(invalid)?;
     Ok((day(&quantity.effective)?, trade.id))
+}
+
+/// The live disposal bases of `position` whose sale is dated on or after
+/// `from`, in sale order. A correction of one of the position's trades
+/// reverses them (ruling G4 on #31).
+pub(crate) fn dependent(
+    state: &DomainState,
+    position: RecordId,
+    from: Date,
+) -> Result<Vec<&DisposalBasisV1>, EngineError> {
+    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let mut found = Vec::new();
+    for basis in adoptions(state, index).into_values() {
+        let Some(AuthoritativeRecordV1::Trade(sale)) = state.records.get(&basis.trade) else {
+            return Err(incomplete());
+        };
+        let order = sale_order(state, sale)?;
+        if sale.position == position && order.0 >= from {
+            found.push((order, basis));
+        }
+    }
+    found.sort_by_key(|(order, _)| *order);
+    Ok(found.into_iter().map(|(_, basis)| basis).collect())
 }
 
 /// Where a disposal basis posting goes.

@@ -64,5 +64,34 @@
     "gains": ["6.67", "6.66", "6.67"],
     "remainders": [[1, 3], [-1, 2], [0, 1]],
     "original_cost": "100.00"
+  },
+  "cost_correction": {
+    "revised_cash": "-33.00",
+    "disposal_after": "-52.50",
+    "carrying_after": "57.00",
+    "carrying_cost": "39.00",
+    "gross_gain": "13.50",
+    "prior_carrying_cost": "36.00",
+    "prior_gross_gain": "16.50"
+  },
+  "date_correction": {
+    "moved_to": "2026-01-26",
+    "shares": [["0.20", "24.00"], ["0.15", "15.00"]],
+    "carrying_cost": "39.00",
+    "gross_gain": "13.50"
+  },
+  "quantity_correction": {
+    "revised_quantity": "0.25",
+    "second_disposal": "13.00",
+    "second_carrying": "-12.00",
+    "second_gain": "-1.00",
+    "carrying_before": "31.00",
+    "gain_before": "-17.50",
+    "carrying_after": "79.00",
+    "disposal_after": "-65.50",
+    "first_carrying_cost": "34.80",
+    "first_gross_gain": "17.70",
+    "second_carrying_cost": "9.60",
+    "second_gross_gain": "3.40"
   }
 }

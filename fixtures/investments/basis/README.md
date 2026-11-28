@@ -32,6 +32,12 @@ commits only the trades its scenario names.
 | `triples-sale-1` | +40.00    | −1            | 2026-08-04 | adopted partial cents               |
 | `triples-sale-2` | +40.00    | −1            | 2026-08-05 | adopted partial cents               |
 | `triples-sale-3` | +40.00    | −1            | 2026-08-06 | adopted partial cents               |
+| `fifo-sale-2`    | +13.00    | −0.10         | 2026-03-20 | trade corrections: a later sale     |
+| `fifo-buy-3`     | −25.00    | +0.20         | 2026-04-01 | trade corrections: a buy after both |
+
+The trade correction tests also revise two rows in the test itself: the cash
+row of `fifo-buy-1` to −33.00 and the quantity row of `fifo-buy-2` to +0.25.
+Each revision is a new observation version of the row.
 
 `holdings-q-2026-01-31.json` is a complete `SyntheticHoldings` snapshot of Q
 that lists SECA 10. The unknown cohort test opens Q from it with cutoff
