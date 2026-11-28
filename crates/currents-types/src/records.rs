@@ -549,9 +549,49 @@ impl Schema for OrganizationSourceV1 {
         ]})
     }
 }
-// One version of a field's value on legs. `value` names a definition's first
-// version, and is null when the version clears the value.
-dto!(OrganizationAssignmentV1 { id:RecordId, schema_version:u32, version:u32, supersedes:Option<RecordId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<RecordId>, override_action:OverrideActionV1, source:OrganizationSourceV1 });
+// One category's portion of a leg's signed amount.
+dto!(CategoryPortionV1 {
+    category: RecordId,
+    amount: Amount
+});
+// One category's exact share in a split by ratio: its weight over the sum of
+// the split's weights.
+dto!(CategoryRatioV1 {
+    category: RecordId,
+    weight: u32
+});
+// How a split found its portions.
+choices!(SplitRuleV1 {
+    ExactAmounts,
+    LargestRemainder
+});
+// A leg's signed amount divided among categories. The portions, sorted by
+// category, sum exactly to the leg's amount. A `LargestRemainder` split keeps
+// its exact ratios and the remainder that rounding each share down to the
+// unit's scale left; the remainder goes one smallest unit at a time to the
+// largest fractional remainders, ties to the lower category ID. An
+// `ExactAmounts` split has no ratios and a zero remainder.
+dto!(CategorySplitV1 { portions:Vec<CategoryPortionV1>, ratios:Vec<CategoryRatioV1>, remainder:Amount, rule:SplitRuleV1 });
+// The value an assignment holds: a party's or an unsplit category's first
+// version, a set of tag first versions sorted by ID, or a category split.
+tagged!(AssignedValueV1 {
+    Definition(RecordId),
+    Tags(Vec<RecordId>),
+    Split(CategorySplitV1)
+});
+impl AssignedValueV1 {
+    /// Every definition the value names.
+    pub fn definitions(&self) -> Vec<RecordId> {
+        match self {
+            Self::Definition(id) => vec![*id],
+            Self::Tags(tags) => tags.clone(),
+            Self::Split(split) => split.portions.iter().map(|p| p.category).collect(),
+        }
+    }
+}
+// One version of a field's value on legs. `value` is null when the version
+// clears the value.
+dto!(OrganizationAssignmentV1 { id:RecordId, schema_version:u32, version:u32, supersedes:Option<RecordId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<AssignedValueV1>, override_action:OverrideActionV1, source:OrganizationSourceV1 });
 dto!(RuleV1 { id:RecordId, version:u32, operation_kinds:Vec<DecisionKind>, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, grant_id:GrantId, revoked:bool });
 dto!(ReviewRecordV1 { id:RecordId, targets:Vec<RecordId>, disposition:ReviewDisposition, reason:String });
 dto!(ScenarioV1 { id:RecordId, version:u32, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<String> });
@@ -636,17 +676,17 @@ impl DomainState {
         Some(OwnerValueV1 {
             record: current.id,
             version: current.version,
-            value: current.value?,
+            value: current.value.clone()?,
         })
     }
 }
 /// A leg's current owner value: the assignment version that holds it and the
-/// definition it names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// value it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnerValueV1 {
     pub record: RecordId,
     pub version: u32,
-    pub value: RecordId,
+    pub value: AssignedValueV1,
 }
 impl Schema for Health {
     fn schema() -> serde_json::Value {

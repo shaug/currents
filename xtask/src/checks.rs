@@ -640,6 +640,10 @@ const CUR_019_SUITES: &Suites = &[(
         "cur_019_precedence_owner_provider_unknown",
         "cur_019_alias_conflict_is_explicit",
         "cur_019_s6_journey_rebuilds_identical_meaning",
+        "cur_019_2_split_sums_exactly",
+        "cur_019_2_largest_remainder_is_deterministic",
+        "cur_019_2_parent_and_child_tags_count_leg_once",
+        "cur_019_2_category_selector_sums_portions",
     ],
 )];
 /// A suite qualifies only when its listed tests are exactly the required ones
