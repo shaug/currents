@@ -121,7 +121,9 @@ fn security_family(
         let mut sent = Amount::new(0, 0, *unit)?;
         for leg in &request.legs {
             crate::investments::actions::after_splits(state, security, &leg.effective)?;
-            if !crate::investments::quantity::position_account(state, leg.account_id, security) {
+            if crate::investments::holdings::position_of(state, leg.account_id)?.security
+                != security
+            {
                 return Err(invalid());
             }
             sent = sent.checked_add(&leg.movement)?;

@@ -122,18 +122,6 @@ pub(crate) fn security_of(state: &DomainState, unit: UnitId) -> Result<RecordId,
     found.ok_or_else(incomplete)
 }
 
-/// Whether `account` is the quantity account of a position in `security`.
-pub(crate) fn position_account(
-    state: &DomainState,
-    account: AccountId,
-    security: RecordId,
-) -> bool {
-    state.records.values().any(|record| {
-        matches!(record, AuthoritativeRecordV1::Position(p)
-            if p.quantity_account == account && p.security == security)
-    })
-}
-
 /// The one component of `account` and its current catalog revision.
 pub(crate) fn account(
     state: &DomainState,
