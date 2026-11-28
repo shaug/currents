@@ -318,6 +318,15 @@ fn cur_022_2_future_purchase_unavailable() {
         (known(balance(600, 1)), known(usd(&o["remaining_cost"]))),
     );
     assert_eq!(lots_on(&state, "2026-03-02"), [buy]);
+    // The uncovered sale leaves P short, so a later sale that the buy
+    // could cover still has no known basis.
+    let state = trades(&state, &rows, &[(8260, Sell, "cohort-sale-3")]);
+    assert_eq!(
+        fifo(&state, 8260),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::NoLot
+        }
+    );
 }
 
 #[test]

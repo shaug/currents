@@ -71,7 +71,8 @@ pub struct KnownPartV1 {
 pub enum UnknownBasisV1 {
     /// FIFO takes only lots of unknown cost.
     UnknownCost,
-    /// The lots acquired by the sale's date do not cover its quantity.
+    /// The lots acquired by the sale's date do not cover its quantity, or
+    /// an earlier sale's lots did not cover that sale.
     NoLot,
     /// The sale's cash side is missing.
     MissingCash,
@@ -470,12 +471,16 @@ impl BasisEngine {
             return unknown(UnknownBasisV1::Transfer);
         }
         let mut lots = inventory.lots;
+        // An earlier sale that its lots do not cover leaves the position
+        // short, so no later sale has a traceable basis.
+        let mut short = false;
         for sale in &inventory.sales {
             let taken = take(&mut lots, sale.day, sale.sold, &inventory.currency)?;
             if sale.trade.id != trade.id {
+                short |= taken.short;
                 continue;
             }
-            if taken.short {
+            if short || taken.short {
                 return unknown(UnknownBasisV1::NoLot);
             }
             if taken.known.coefficient == 0 {

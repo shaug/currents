@@ -1787,7 +1787,7 @@ original cost. The result is `Known` when every lot taken has a known cost:
 the trade's fee and `net_result` is gross gain minus fees. It is `Partial`, with
 no gain, when the sale takes lots of both kinds, and `Unknown` when it takes
 only unknown-cost lots (`UnknownCost`), the lots by its date do not cover it
-(`NoLot`), its cash side is missing (`MissingCash`), a trade of the position by
+or an earlier sale (`NoLot`), its cash side is missing (`MissingCash`), a trade of the position by
 its date has a missing quantity side (`MissingQuantity`), the security splits
 on or before it (`Split`), or a recognition other than the position's trades
 and opening posts to the quantity account by its date (`Transfer`). Later
