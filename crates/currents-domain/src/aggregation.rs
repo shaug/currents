@@ -31,8 +31,9 @@ pub(crate) enum Basis {
     /// The selected source balances, each by its source and as-of.
     Reported(Vec<(SourceIdentityV1, Boundary)>),
     /// The selected manual observations. An owner's value names no source
-    /// line, so it never decides a transfer leg.
-    Manual,
+    /// line, so it never decides a transfer leg. `unknown_share` holds when
+    /// one of them states a share that is not known.
+    Manual { unknown_share: bool },
     /// The anchored balance, which adds the legs its evidence lists to its
     /// anchor's opening.
     Anchored(Box<Anchor>),
@@ -428,7 +429,7 @@ fn member(
     basis: Option<&Basis>,
 ) -> Result<Member, EngineError> {
     let reported = match basis {
-        None | Some(Basis::Manual) => return Ok(Member::Unknown),
+        None | Some(Basis::Manual { .. }) => return Ok(Member::Unknown),
         Some(Basis::Reported(reported)) => reported,
         Some(Basis::Anchored(anchor)) => return opened(state, day, head, leg, evidence, anchor),
     };
@@ -512,6 +513,7 @@ fn opened(
 /// component whose amount holds its funds: itself, or the total that counts
 /// in its place.
 struct Counted<'a> {
+    component: RecordId,
     share: (i128, i128),
     evidence: &'a [RecordId],
     basis: Option<&'a Basis>,
@@ -532,6 +534,36 @@ fn fee(
         }
     }
     Ok(false)
+}
+
+/// The current revisions of every `Transfer` association family, in
+/// revision ID order.
+fn transfer_heads(state: &DomainState) -> Result<Vec<AssociationRevisionV1>, EngineError> {
+    let mut heads: Vec<_> = current_heads(state)?
+        .into_values()
+        .filter(|h| h.kind == RelationshipKind::Transfer)
+        .collect();
+    heads.sort_by_key(|h| h.id);
+    Ok(heads)
+}
+
+/// The legs of transfer `head` that move funds between accounts: every leg
+/// but a fee leg, in the revision's order.
+fn moving_legs<'s>(
+    state: &'s DomainState,
+    head: &AssociationRevisionV1,
+) -> Result<Vec<&'s FinancialLegV1>, EngineError> {
+    let mut found = Vec::new();
+    for id in &head.legs {
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(id.0))
+        else {
+            return Err(incomplete());
+        };
+        if !fee(state, head, leg)? {
+            found.push(leg);
+        }
+    }
+    Ok(found)
 }
 
 /// What the current transfers between counted components add to the total:
@@ -558,11 +590,7 @@ fn transfers(
     if counted.is_empty() {
         return Ok(Some((low, high)));
     }
-    let heads = current_heads(state)?;
-    for head in heads
-        .values()
-        .filter(|h| h.kind == RelationshipKind::Transfer)
-    {
+    for head in &transfer_heads(state)? {
         let mut sending: Option<Member> = None;
         let mut senders = BTreeSet::new();
         let mut sender_shares = BTreeSet::new();
@@ -572,14 +600,7 @@ fn transfers(
         // aggregate's rate, not as the receipt's amount.
         let mut unknown_sender = false;
         let mut receiving = Vec::new();
-        for id in &head.legs {
-            let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(id.0))
-            else {
-                return Err(incomplete());
-            };
-            if fee(state, head, leg)? {
-                continue;
-            }
+        for leg in moving_legs(state, head)? {
             let Some(c) = counted.get(&leg.account_id) else {
                 unknown_sender |= leg.movement.coefficient < 0;
                 continue;
@@ -641,15 +662,106 @@ fn transfers(
     Ok(Some((low, high)))
 }
 
+fn share_of((numerator, denominator): (i128, i128)) -> Result<OwnershipShareV1, EngineError> {
+    let side = |n: i128| {
+        u64::try_from(n)
+            .map(CommitSeq)
+            .map_err(|_| EngineError::invalid())
+    };
+    Ok(OwnershipShareV1 {
+        numerator: side(numerator)?,
+        denominator: side(denominator)?,
+    })
+}
+
+/// Each current transfer that moves funds between two counted components at
+/// different shares, with what the household gained or lost (ruling G5 on
+/// #33). Each sending leg pairs with each receiving leg on another counted
+/// amount. The pair's amount is the receiving leg's movement when the
+/// transfer has one sending leg, else the sending leg's outflow when it has
+/// one receiving leg; with several of each, pairing would need owned-share
+/// allocations, so the transfer lists nothing. A pair that both balances
+/// exclude has not reached the total yet. The entries never change the
+/// total.
+fn ownership_effects(
+    state: &DomainState,
+    day: Date,
+    currency: UnitId,
+    counted: &BTreeMap<AccountId, Counted<'_>>,
+) -> Result<Vec<OwnershipEffectV1>, EngineError> {
+    let mut effects = Vec::new();
+    if counted.is_empty() {
+        return Ok(effects);
+    }
+    for head in &transfer_heads(state)? {
+        let (sending, receiving): (Vec<_>, Vec<_>) = moving_legs(state, head)?
+            .into_iter()
+            .filter(|l| l.movement.coefficient != 0)
+            .partition(|l| l.movement.coefficient < 0);
+        for sent in &sending {
+            let Some(from) = counted.get(&sent.account_id) else {
+                continue;
+            };
+            for received in &receiving {
+                let Some(to) = counted.get(&received.account_id) else {
+                    continue;
+                };
+                // Equal shares may be written differently, such as 1/2 and
+                // 2/4. Each side comes from a `u64`, so the cross products
+                // fit in an `i128`.
+                let ((a, b), (c, d)) = (from.share, to.share);
+                let cross = a.checked_mul(d);
+                if from.by == to.by || (cross.is_some() && cross == c.checked_mul(b)) {
+                    continue;
+                }
+                let amount = match (sending.len(), receiving.len()) {
+                    (1, _) => received.movement,
+                    (_, 1) => sent.movement.checked_neg()?,
+                    _ => continue,
+                };
+                let excluded = |leg: &FinancialLegV1, c: &Counted<'_>| {
+                    member(state, day, head, leg, c.evidence, c.basis)
+                        .map(|m| m == Member::Excluded)
+                };
+                if excluded(sent, from)? && excluded(received, to)? {
+                    continue;
+                }
+                // A leg in another currency, which a converted component can
+                // now hold, leaves the change unknown (ruling G8 on #32).
+                let in_currency = [amount, sent.movement, received.movement]
+                    .iter()
+                    .all(|a| a.unit_id == currency);
+                let change = match (owned(amount, to.share), owned(amount, from.share)) {
+                    (Some(gained), Some(lost)) if in_currency => {
+                        SourceValue::Known(gained.checked_add(&lost.checked_neg()?)?.normalized()?)
+                    }
+                    _ => SourceValue::Unknown,
+                };
+                effects.push(OwnershipEffectV1 {
+                    association: head.id,
+                    sending: from.component,
+                    receiving: to.component,
+                    amount: amount.normalized()?,
+                    sending_share: share_of(from.share)?,
+                    receiving_share: share_of(to.share)?,
+                    household_change: change,
+                });
+            }
+        }
+    }
+    Ok(effects)
+}
+
 /// The household aggregate of `found` on `day`, evaluated at `evaluated`
 /// in nanoseconds since the Unix epoch, one entry per component in scope,
-/// in component order, with each conversion it reads in component order.
+/// in component order, with each conversion it reads in component order and
+/// the transfers between counted components at different shares.
 pub(crate) fn aggregate(
     state: &DomainState,
     day: Date,
     evaluated: i128,
     found: Vec<(RecordId, Found)>,
-) -> Result<(AggregateV1, Vec<ConversionV1>), EngineError> {
+) -> Result<(AggregateV1, Vec<ConversionV1>, Vec<OwnershipEffectV1>), EngineError> {
     let governing = PolicyEngine::governing(state, day)?;
     let perimeter = perimeter(&governing.ownership_perimeter);
     let currency = reporting_currency(state, &governing.reporting_currency)?;
@@ -668,9 +780,21 @@ pub(crate) fn aggregate(
         else {
             return Err(EngineError::invalid());
         };
+        // An owner who states that the share is not known leaves the
+        // component out, whatever share governs (ruling G4 on #33).
+        let unstated = matches!(
+            found,
+            Found::Known(
+                _,
+                _,
+                Basis::Manual {
+                    unknown_share: true
+                }
+            )
+        );
         let share = match perimeter.governs(root) {
-            Governed::Share(share) => Some(share),
-            Governed::Unknown => None,
+            Governed::Share(share) if !unstated => Some(share),
+            Governed::Share(_) | Governed::Unknown => None,
             Governed::Outside => continue,
         };
         let (count, conversion) = contribution(state, &rates, root, &found, share, currency)?;
@@ -710,6 +834,7 @@ pub(crate) fn aggregate(
                     counted.insert(
                         *account,
                         Counted {
+                            component: c.component,
                             share: *share,
                             evidence: &c.evidence,
                             basis: Some(basis),
@@ -729,6 +854,7 @@ pub(crate) fn aggregate(
                     counted.insert(
                         *account,
                         Counted {
+                            component: c.component,
                             share: *share,
                             evidence: &c.evidence,
                             basis: None,
@@ -763,8 +889,10 @@ pub(crate) fn aggregate(
                 obstructions,
             },
             conversions,
+            Vec::new(),
         ));
     };
+    let effects = ownership_effects(state, day, currency, &counted)?;
     let adjusted = transfers(state, day, currency, &counted)?;
     let aggregate = match adjusted {
         Some((low, high)) if omitted.is_empty() => {
@@ -799,5 +927,5 @@ pub(crate) fn aggregate(
             }
         }
     };
-    Ok((aggregate, conversions))
+    Ok((aggregate, conversions, effects))
 }

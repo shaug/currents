@@ -57,7 +57,8 @@
           ]
         }
       },
-      "conversions": []
+      "conversions": [],
+      "ownership_effects": []
     }
   }
 }

@@ -110,6 +110,11 @@ fn strict_bounds() {
         decode(&serde_json::to_vec(assertion).unwrap()).unwrap();
     assert_eq!(a.kind, currents_types::BalanceKindV1::Payoff);
     assert_eq!(serde_json::to_value(a).unwrap(), *assertion);
+    // An ownership effect states both shares and the household change.
+    let effect = &outputs["ownership_effect"];
+    let o: currents_types::OwnershipEffectV1 =
+        decode(&serde_json::to_vec(effect).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(o).unwrap(), *effect);
     let mut unkinded = assertion.clone();
     unkinded.as_object_mut().unwrap().remove("kind");
     assert!(

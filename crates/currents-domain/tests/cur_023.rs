@@ -1664,6 +1664,26 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     };
     assert_eq!(obstructions, &vec!["transfer_membership".to_string()]);
     assert_eq!(response.conversions.len(), 1);
+
+    // With EU owned one half, the transfer crosses the household boundary,
+    // and what the household gained or lost is unknown for the same reason.
+    adopt(&mut state, |state, r| {
+        let share = |n: u32, denominator: u64| OwnershipV1 {
+            account_id: account_id(n),
+            numerator: CommitSeq(1),
+            denominator: CommitSeq(denominator),
+        };
+        let perimeter = vec![share(A, 1), share(S, 1), share(E, 2)];
+        r.ownership_perimeter = change(state, SourceValue::Known(perimeter));
+    });
+    let [effect] = position(&state, &[A, E])
+        .ownership_effects
+        .try_into()
+        .unwrap();
+    assert_eq!(
+        (effect.sending, effect.receiving, effect.household_change),
+        (component(E), component(A), SourceValue::Unknown)
+    );
 }
 
 #[test]
