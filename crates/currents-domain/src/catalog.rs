@@ -75,7 +75,7 @@ fn origin(
                 | ControlRoleV1::QuantityControl
                 | ControlRoleV1::DisposalClearing
                 | ControlRoleV1::ExchangeControl => AccountClass::Equity,
-                ControlRoleV1::IncomeFlow => AccountClass::Income,
+                ControlRoleV1::IncomeFlow | ControlRoleV1::RealizedGain => AccountClass::Income,
                 ControlRoleV1::ExpenseFlow => AccountClass::Expense,
                 ControlRoleV1::Clearing
                 | ControlRoleV1::TaxPrepayment
@@ -89,9 +89,9 @@ fn origin(
     }
 }
 /// Each control role accepts only the unit kind it is for: quantity control
-/// a security unit, carrying amount, disposal clearing and exchange control a
-/// currency, transfer clearing any unit, and every other role any unit but a
-/// security.
+/// a security unit, carrying amount, disposal clearing, exchange control and
+/// realized gain a currency, transfer clearing any unit, and every other role
+/// any unit but a security.
 fn role_unit(origin: &AccountOriginV1, unit: &UnitDefinition) -> Result<(), EngineError> {
     let AccountOriginV1::Internal(control) = origin else {
         return Ok(());
@@ -100,7 +100,8 @@ fn role_unit(origin: &AccountOriginV1, unit: &UnitDefinition) -> Result<(), Engi
         ControlRoleV1::QuantityControl => unit.kind == UnitKind::Security,
         ControlRoleV1::InvestmentCarrying
         | ControlRoleV1::DisposalClearing
-        | ControlRoleV1::ExchangeControl => unit.kind == UnitKind::Currency,
+        | ControlRoleV1::ExchangeControl
+        | ControlRoleV1::RealizedGain => unit.kind == UnitKind::Currency,
         ControlRoleV1::Clearing => true,
         _ => unit.kind != UnitKind::Security,
     };

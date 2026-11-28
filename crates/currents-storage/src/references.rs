@@ -73,6 +73,7 @@ const RECORDS: &[&str] = &[
     "FxExchange",
     "FxRates",
     "ManualObservation",
+    "DisposalBasis",
     "LoanPayment",
 ];
 const EVIDENCE: &[&str] = &[
@@ -779,6 +780,17 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.policy(&v["governing_policy"]);
             m.interpretation(&v["interpretation"]);
+        }
+        AuthoritativeRecordV1::DisposalBasis(basis) => {
+            if basis.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            m.reference(&["Trade"], &v["trade"], None);
+            m.reference(&["Recognition"], &v["recognition"], None);
+            m.reference(&["Account"], &v["gain_account"], None);
+            for share in v["shares"].as_array().ok_or_else(EngineError::invalid)? {
+                m.reference(&["Recognition"], &share["lot"], None);
+            }
         }
         AuthoritativeRecordV1::FxRates(rates) => {
             if rates.schema_version != 1 {
