@@ -2,8 +2,10 @@
 //! external account and another currency into a second one. Each currency
 //! balances on its own against an exchange-control account in that currency,
 //! so the two amounts never offset each other. An exchange's quote converts
-//! nothing else.
-use crate::catalog::{incomplete, known_time, version};
+//! nothing else. Dated FX rates are evidence apart from any exchange.
+use crate::catalog::{incomplete, known_time, unit, version};
+use crate::evidence::decimal;
+use crate::investments::holdings::{Rows, new_rows};
 use crate::investments::quantity::{account, known_leg, owner_interpretation, slotted_entry};
 use crate::investments::valuation::half_even;
 use crate::lookup::Lookup;
@@ -289,5 +291,138 @@ impl FxEngine {
             invalidations: vec![],
             accounting: AccountingIntent::Recognition(recognition),
         })
+    }
+}
+
+/// Why a rates plan has no accounting effect.
+pub(crate) const RATES_ONLY: &str = "FX rate evidence only; no conversion.";
+
+/// `id` is a declared currency whose native code is `code`.
+fn currency(state: &DomainState, id: UnitId, code: &str) -> Result<UnitDefinition, EngineError> {
+    let unit = unit(state, id)?;
+    if unit.kind != UnitKind::Currency || unit.native_code != code {
+        return Err(invalid());
+    }
+    Ok(unit)
+}
+
+/// The rates record `draft` publishes after `state`, with each rate's
+/// observation and facet in `rows`. Every field of a rate is the one its
+/// row reports, and its base and quote are declared currencies with the
+/// row's codes. A base equal to its quote, a rate that is not positive or
+/// has more places than its precision, and one pair observed twice on one
+/// day are refused.
+pub(crate) fn rates(
+    state: &DomainState,
+    rows: &Rows,
+    draft: &FxRatesV1,
+) -> Result<FxRatesV1, EngineError> {
+    version(draft.schema_version)?;
+    if draft.id.0.is_nil()
+        || state.records.contains_key(&draft.id)
+        || draft.rates.is_empty()
+        || rows.len() != draft.rates.len()
+    {
+        return Err(invalid());
+    }
+    let mut pairs = BTreeSet::new();
+    for rate in &draft.rates {
+        let (observation, facet) = rows.get(&rate.observation).ok_or_else(invalid)?;
+        let row: SyntheticRateRowV1 =
+            serde_json::from_str(&observation.sanitized_representation).map_err(|_| invalid())?;
+        let base = currency(state, rate.base, &row.base)?;
+        let quote = currency(state, rate.rate.unit_id, &row.quote)?;
+        if base.id == quote.id || row.precision > 18 || row.venue.trim().is_empty() {
+            return Err(invalid());
+        }
+        let quoted = UnitDefinition {
+            exponent: row.precision,
+            ..quote
+        };
+        // The row's day, as the parser states it.
+        let observed = observation.temporal.clone();
+        let TemporalValue::Date {
+            civil,
+            original_text,
+        } = &observed
+        else {
+            return Err(invalid());
+        };
+        let expected = FxRateV1 {
+            observation: observation.id,
+            base: base.id,
+            rate: decimal(&row.rate, &quoted)?,
+            observed: observed.clone(),
+            venue: row.venue.clone(),
+            precision: row.precision,
+        };
+        if *original_text != row.observed
+            || civil.to_string() != row.observed
+            || expected.rate.coefficient <= 0
+            || observation.semantic_kind != ObservationKind::Valuation
+            || observation.reported_fields != row.reported_fields()
+            || facet.kind != ObservationKind::Valuation
+            || facet.temporal != observed
+            || facet.amount != SourceValue::Known(expected.rate)
+            || *rate != expected
+            || !pairs.insert((base.id, quoted.id, *civil))
+        {
+            return Err(invalid());
+        }
+    }
+    Ok(draft.clone())
+}
+
+/// The plan replay derives again for `record`: its receipt and each rate's
+/// observation are new in `next`, and the record is the one `rates` gives
+/// from the prior prefix.
+pub(crate) fn readmit_rates(
+    prior: &DomainState,
+    next: &DomainState,
+    record: &FxRatesV1,
+) -> Result<DecisionPlan, EngineError> {
+    let wanted = record.rates.iter().map(|r| r.observation).collect();
+    let rows = new_rows(prior, next, record.receipt, &wanted)?;
+    Ok(DecisionPlan {
+        records: vec![AuthoritativeRecordV1::FxRates(rates(prior, &rows, record)?)],
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: RATES_ONLY.into(),
+        }),
+    })
+}
+
+impl FxEngine {
+    /// The latest rate for exactly `base` in `quote` observed on or before
+    /// `on`, ordered by observed day, then by the commit of its receipt. A
+    /// rate for the reverse pair is never inverted, and an exchange's quote
+    /// is never a rate.
+    pub fn rate(
+        state: &DomainState,
+        base: UnitId,
+        quote: UnitId,
+        on: Date,
+    ) -> Result<Option<FxRateV1>, EngineError> {
+        let mut latest: Option<((Date, Option<CommitSeq>), &FxRateV1)> = None;
+        for record in state.records.values() {
+            let AuthoritativeRecordV1::FxRates(published) = record else {
+                continue;
+            };
+            let commit = state.receipt_commits.get(&published.receipt).copied();
+            for rate in &published.rates {
+                let TemporalValue::Date { civil, .. } = &rate.observed else {
+                    return Err(invalid());
+                };
+                let key = (*civil, commit);
+                if rate.base == base
+                    && rate.rate.unit_id == quote
+                    && *civil <= on
+                    && latest.as_ref().is_none_or(|(old, _)| key > *old)
+                {
+                    latest = Some((key, rate));
+                }
+            }
+        }
+        Ok(latest.map(|(_, rate)| rate.clone()))
     }
 }

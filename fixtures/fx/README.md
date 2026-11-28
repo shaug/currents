@@ -1,7 +1,11 @@
 # Synthetic currency exchange inputs
 
 The CUR-023 tests in `crates/currents-domain/tests/cur_023.rs` import
-`exchange-usd-eur.csv`. Every account, quote and amount in it is invented.
+`exchange-usd-eur.csv` and `rates-2026-11.json`, and
+`crates/currents-acquisition/tests/cur_023_source.rs` parses the rates file.
+Every account, quote, rate and amount in them is invented.
+
+## Exchanges
 
 The file uses the `SyntheticCsv` import profile, which takes one unit per
 file, so the tests import its USD rows and its EUR rows separately. USD and
@@ -23,3 +27,16 @@ unless the table says otherwise.
 | `nickel`       | −100.00  | +91.25   | 2026-11-10 | 0.9123 gives 91.23; a 0.05 increment, 91.25   |
 | `refund`       | +100.00  | −90.00   | 2026-11-10 | a positive source and a negative destination  |
 | `early`        | −100.00  | +90.00   | 2026-11-01 | legs on A's supported opening cutoff, refused |
+
+## Rates
+
+`rates-2026-11.json` uses the `SyntheticRates` profile. Each rate prices one
+unit of its base currency in its quote currency. `synthetic-bank` quotes every
+rate to 4 decimal places.
+
+| Base | Quote | Rate | Observed   |
+| ---- | ----- | ---- | ---------- |
+| EUR  | USD   | 1.08 | 2026-11-05 |
+| EUR  | USD   | 1.10 | 2026-11-10 |
+| EUR  | USD   | 1.12 | 2026-11-20 |
+| USD  | EUR   | 0.9  | 2026-11-10 |

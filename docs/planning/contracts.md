@@ -103,6 +103,12 @@ prices, from that profile only, and `EvidenceEngine::publish` refuses a
 holdings batch; see [CUR-021 holdings snapshots](#cur-021-holdings-snapshots)
 and [CUR-021 prices and valuation](#cur-021-prices-and-valuation).
 
+CUR-023 adds the `SyntheticRates` profile,
+`FileParser::parse_rates(input,RatesProfileV1)`, and `CaptureBatchV1.rates`,
+set only by that profile. Evidence batch admission accepts `Valuation`
+observations from that profile, one per rate, and `EvidenceEngine::publish`
+refuses a rates batch; see [CUR-023 FX rates](#cur-023-fx-rates).
+
 `FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `IdentityEngine::associate(state:&DomainState,request:AssociationRequestV1)->Result<DecisionPlan,EngineError>`. `AssociationRequestV1` specifies relationship type, legs/facets, exact allocations, survivor/corrections and reasons. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:RecordId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
 ### CUR015 complete relationship route
@@ -1862,6 +1868,37 @@ exchange recognition, or a closure that includes one. An exchange's quote
 never converts a balance. Fees, unresolved exchanges and reporting conversion
 belong to later CUR-023 leaves, and FX gain or loss to none. There is no
 command route.
+
+### CUR-023 FX rates
+
+```text
+FxRateV1 { observation, base:UnitId, rate:Amount, observed:TemporalValue, venue, precision:u8 }
+FxRatesV1 { id, schema_version, receipt, rates:Vec<FxRateV1> }
+```
+
+A dated FX rate is evidence, apart from any exchange (ruling G2 on #32). The
+C07 `SyntheticRates` profile parses one rates file into a receipt and one
+`Valuation` observation and product per row.
+`EvidenceEngine::publish_rates(state,ValidatedEvidenceBatchV1)` publishes
+them with a version 1 `FxRatesV1` and `NoEffect` accounting.
+`AuthoritativeRecordV1` adds `FxRates(FxRatesV1)`, and C04 checks its
+receipt, observation and unit references.
+
+Each rate prices one unit of `base` as an amount in the quote currency, which
+is the rate's unit, and keeps the day observed, the venue and the decimal
+places the venue quotes. The planner refuses a base equal to its quote, a unit
+that is not a declared currency with the row's code, a rate that is not
+positive, a rate with more places than its precision, a precision beyond 18,
+and one pair observed twice on one day in one file. Replay derives the record
+again from the prior prefix and the commit's own observations, so a forged
+rate, day or venue is refused.
+
+`FxEngine::rate(state,base,quote,on:Date)->Result<Option<FxRateV1>,EngineError>`
+returns the latest rate for exactly that pair observed on or before `on`,
+ordered by observed day, then by the commit of its receipt. It never inverts a
+rate for the reverse pair and never reads an exchange's quote. Balances and
+valuations do not use rates yet; later CUR-023 leaves convert the household
+aggregate and account valuations.
 
 ### CUR-024 manual observations
 

@@ -1,9 +1,11 @@
 //! CUR-023 currency exchanges through exchange-control accounts, using
 //! synthetic identities and exact public interfaces.
 use currents_accounting::AccountingAdapter;
+use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{
     catalog::CatalogEngine,
     correction::CorrectionEngine,
+    evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
     fx::FxEngine,
     investments::InvestmentEngine,
     position::PositionEngine,
@@ -580,4 +582,258 @@ fn cur_023_corrections_refuse_exchanges() {
         }],
     };
     unsupported(SegmentEngine::replace(&state, &replacement).map(|_| ()));
+}
+
+/// The synthetic rates file: EUR to USD at 1.08, 1.10 and 1.12, and USD to
+/// EUR at 0.9.
+const RATES: &str = include_str!("../../../fixtures/fx/rates-2026-11.json");
+
+/// `day` as a civil date.
+fn civil(day: &str) -> Date {
+    let TemporalValue::Date { civil, .. } = date(day) else {
+        panic!("a date")
+    };
+    civil
+}
+
+/// `bytes` parsed by the rates profile, which names USD, EUR and `extra`,
+/// as receipt `n` with rows from `n + 1` and the rates record `n + 90`.
+fn rates_batch(
+    bytes: &[u8],
+    n: u32,
+    extra: &[UnitDefinition],
+) -> Result<CaptureBatchV1, EngineError> {
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_slice(bytes).map_err(|_| EngineError::invalid())?;
+    let context = ImportContextV1 {
+        receipt_id: id(n),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: id(102),
+            device_id: None,
+        },
+        captured_at: serde_json::from_str("\"2026-11-21T12:00:00Z\"").unwrap(),
+        received_at: serde_json::from_str("\"2026-11-21T13:00:00Z\"").unwrap(),
+        coverage: vec![],
+        row_ids: (0..u32::try_from(rows.len()).unwrap())
+            .map(|i| ImportRowIdsV1 {
+                observation: id(n + 1 + 3 * i),
+                product: id(n + 2 + 3 * i),
+                facet: id(n + 3 + 3 * i),
+            })
+            .collect(),
+    };
+    let mut currencies = vec![investments::usd(), eur()];
+    currencies.extend_from_slice(extra);
+    let profile = RatesProfileV1 {
+        schema_version: 1,
+        parser_version: "1".into(),
+        currencies,
+        rates: id(n + 90),
+    };
+    let input = BoundedEvidence::new("rates.json", bytes.to_vec(), context)?;
+    FileParser::parse_rates(input, profile)
+}
+
+/// The plan that publishes `bytes` after `state` as receipt `n`.
+fn rates_plan(
+    state: &DomainState,
+    bytes: &[u8],
+    n: u32,
+    extra: &[UnitDefinition],
+) -> Result<DecisionPlan, EngineError> {
+    let batch = ValidatedEvidenceBatchV1::new(rates_batch(bytes, n, extra)?)?;
+    EvidenceEngine::publish_rates(state, batch)
+}
+
+/// `bytes` published after `state` as receipt `n` and admitted by replay.
+fn rated(state: &DomainState, bytes: &[u8], n: u32) -> DomainState {
+    let plan = rates_plan(state, bytes, n, &[]).unwrap();
+    admit(state, &planned(state, &plan)).unwrap()
+}
+
+/// The one rates record `plan` holds.
+fn rates_of(plan: &DecisionPlan) -> &FxRatesV1 {
+    let found: Vec<_> = plan
+        .records
+        .iter()
+        .filter_map(|r| match r {
+            AuthoritativeRecordV1::FxRates(x) => Some(x),
+            _ => None,
+        })
+        .collect();
+    let [rates] = found.as_slice() else {
+        panic!("one rates record")
+    };
+    rates
+}
+
+#[test]
+fn cur_023_rates_publish_and_replay() {
+    let state = world();
+    let plan = rates_plan(&state, RATES.as_bytes(), 8000, &[]).unwrap();
+    assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
+    let record = rates_of(&plan);
+    assert_eq!(
+        (record.id, record.schema_version, record.receipt),
+        (id(8090), 1, id(8000))
+    );
+    let listed: Vec<_> = record
+        .rates
+        .iter()
+        .map(|r| {
+            (
+                r.base,
+                r.rate,
+                r.observed.clone(),
+                r.venue.as_str(),
+                r.precision,
+            )
+        })
+        .collect();
+    let rate =
+        |base: u32, rate: Amount, day: &str| (unit_id(base), rate, date(day), "synthetic-bank", 4);
+    assert_eq!(
+        listed,
+        vec![
+            rate(EUR, money(108, 2, 1), "2026-11-05"),
+            rate(EUR, money(110, 2, 1), "2026-11-10"),
+            rate(EUR, money(112, 2, 1), "2026-11-20"),
+            rate(1, money(9, 1, EUR), "2026-11-10"),
+        ]
+    );
+
+    // Replay readmits the commit.
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
+    assert_eq!(next.through.0, state.through.0 + 1);
+    assert_eq!(
+        next.records.get(&id(8090)),
+        Some(&AuthoritativeRecordV1::FxRates(record.clone()))
+    );
+
+    // Replay refuses a commit whose record changes a rate, a day or a venue.
+    let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
+    let changed = |change: &dyn Fn(&mut FxRateV1)| {
+        let mut records = plan.records.clone();
+        for r in &mut records {
+            if let AuthoritativeRecordV1::FxRates(x) = r {
+                change(&mut x.rates[1]);
+            }
+        }
+        candidate(&state, records, batch.clone())
+    };
+    rejected(&state, &changed(&|r| r.rate = money(111, 2, 1)));
+    rejected(&state, &changed(&|r| r.observed = date("2026-11-11")));
+    rejected(&state, &changed(&|r| r.venue = "other-bank".into()));
+    // The same receipt cannot publish again.
+    assert!(rates_plan(&next, RATES.as_bytes(), 8000, &[]).is_err());
+}
+
+#[test]
+fn cur_023_rate_rows_refused() {
+    let mut state = world();
+    let seca = investments::seca();
+    let plan = InvestmentEngine::declare_security(&state, &seca).unwrap();
+    commit_metadata(&mut state, &plan);
+    let original: serde_json::Value = serde_json::from_str(RATES).unwrap();
+    assert!(rates_plan(&state, RATES.as_bytes(), 8000, &[]).is_ok());
+    // The rates file with `change` made is refused, with `extra` units in
+    // the profile, and state is unchanged.
+    let refused = |change: &dyn Fn(&mut serde_json::Value), extra: &[UnitDefinition]| {
+        let mut rows = original.clone();
+        change(&mut rows);
+        let bytes = serde_json::to_vec(&rows).unwrap();
+        let before = (state.through, state.domain_digest, state.records.clone());
+        let error = rates_plan(&state, &bytes, 8000, extra).err().unwrap();
+        assert_eq!(
+            (state.through, state.domain_digest, state.records.clone()),
+            before
+        );
+        error.class
+    };
+    let invalid = ErrorClass::InvalidReference;
+
+    // A base equal to its quote.
+    assert_eq!(
+        refused(&|rows| rows[0]["quote"] = "EUR".into(), &[]),
+        invalid
+    );
+    // A code the profile does not name, and one it names that the dataset
+    // has not declared.
+    assert_eq!(
+        refused(&|rows| rows[0]["base"] = "GBP".into(), &[]),
+        invalid
+    );
+    let gbp = UnitDefinition {
+        id: unit_id(7060),
+        exponent: 2,
+        native_code: "GBP".into(),
+        kind: UnitKind::Currency,
+    };
+    refused(&|rows| rows[0]["base"] = "GBP".into(), &[gbp]);
+    // A security unit, whether the profile states its kind or calls it a
+    // currency.
+    let code = seca.unit.native_code.clone();
+    let to_security = |rows: &mut serde_json::Value| rows[3]["quote"] = code.clone().into();
+    assert_eq!(
+        refused(&to_security, std::slice::from_ref(&seca.unit)),
+        invalid
+    );
+    let mislabeled = UnitDefinition {
+        kind: UnitKind::Currency,
+        ..seca.unit.clone()
+    };
+    refused(&to_security, &[mislabeled]);
+    // A rate of zero.
+    assert_eq!(refused(&|rows| rows[0]["rate"] = "0".into(), &[]), invalid);
+    // A rate of 1.12345 at precision 4.
+    assert_eq!(
+        refused(&|rows| rows[2]["rate"] = "1.12345".into(), &[]),
+        ErrorClass::PrecisionOrOverflow
+    );
+    // A precision beyond 18.
+    assert_eq!(
+        refused(&|rows| rows[0]["precision"] = 19.into(), &[]),
+        invalid
+    );
+    // A second EUR to USD row for 2026-11-10.
+    let twice = |rows: &mut serde_json::Value| {
+        let mut row = rows[1].clone();
+        row["rate"] = "1.11".into();
+        rows.as_array_mut().unwrap().push(row);
+    };
+    assert_eq!(refused(&twice, &[]), invalid);
+}
+
+#[test]
+fn cur_023_rate_lookup_rules() {
+    let (state, rows) = exchanging();
+    let state = exchanged(&state, &usd_for_eur(&state, &rows));
+    let lookup = |state: &DomainState, base: u32, quote: u32, day: &str| {
+        FxEngine::rate(state, unit_id(base), unit_id(quote), civil(day))
+            .unwrap()
+            .map(|r| r.rate)
+    };
+    // The exchange quoted 0.9 EUR per USD, which is not a rate.
+    assert_eq!(lookup(&state, 1, EUR, "2026-11-30"), None);
+
+    let state = rated(&state, RATES.as_bytes(), 8000);
+    assert_eq!(lookup(&state, EUR, 1, "2026-11-12"), Some(money(110, 2, 1)));
+    assert_eq!(lookup(&state, EUR, 1, "2026-11-04"), None);
+    // USD to EUR is never 1.08 inverted, before or after its EUR to USD
+    // rate is observed.
+    assert_eq!(lookup(&state, 1, EUR, "2026-11-04"), None);
+    assert_eq!(lookup(&state, 1, EUR, "2026-11-07"), None);
+    assert_eq!(lookup(&state, 1, EUR, "2026-11-10"), Some(money(9, 1, EUR)));
+
+    // A later commit reports EUR to USD at 1.11 on 2026-11-10, under
+    // lower record IDs; on one day the later commit wins.
+    let later = serde_json::json!([{
+        "base": "EUR", "quote": "USD", "rate": "1.11", "observed": "2026-11-10",
+        "venue": "synthetic-bank", "precision": 4
+    }]);
+    let state = rated(&state, &serde_json::to_vec(&later).unwrap(), 7900);
+    assert_eq!(lookup(&state, EUR, 1, "2026-11-12"), Some(money(111, 2, 1)));
+    // A later day still wins over a later commit.
+    assert_eq!(lookup(&state, EUR, 1, "2026-11-20"), Some(money(112, 2, 1)));
 }

@@ -264,18 +264,39 @@ pub(crate) fn readmit(
     next: &DomainState,
     snapshot: &HoldingsSnapshotV1,
 ) -> Result<DecisionPlan, EngineError> {
-    if prior.records.contains_key(&snapshot.receipt)
+    let holdings = snapshot.holdings.iter().map(|h| h.observation);
+    let wanted: BTreeSet<RecordId> = holdings
+        .chain(snapshot.prices.iter().map(|p| p.observation))
+        .collect();
+    let rows = new_rows(prior, next, snapshot.receipt, &wanted)?;
+    Ok(DecisionPlan {
+        records: vec![AuthoritativeRecordV1::HoldingsSnapshot(derive(
+            prior, &rows, snapshot,
+        )?)],
+        invalidations: vec![],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "Holdings snapshot evidence only; no quantity change.".into(),
+        }),
+    })
+}
+
+/// Each observation in `wanted` and its one facet, as `next` holds them:
+/// the receipt `receipt` and every one of those observations are new since
+/// `prior`, and each observation has one addressed product.
+pub(crate) fn new_rows<'a>(
+    prior: &DomainState,
+    next: &'a DomainState,
+    receipt: RecordId,
+    wanted: &BTreeSet<RecordId>,
+) -> Result<Rows<'a>, EngineError> {
+    if prior.records.contains_key(&receipt)
         || !matches!(
-            next.records.get(&snapshot.receipt),
+            next.records.get(&receipt),
             Some(AuthoritativeRecordV1::ImportReceipt(_))
         )
     {
         return Err(invalid());
     }
-    let holdings = snapshot.holdings.iter().map(|h| h.observation);
-    let wanted: BTreeSet<RecordId> = holdings
-        .chain(snapshot.prices.iter().map(|p| p.observation))
-        .collect();
     let mut rows = Rows::new();
     for record in next.records.values() {
         let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {
@@ -299,15 +320,7 @@ pub(crate) fn readmit(
             return Err(invalid());
         }
     }
-    Ok(DecisionPlan {
-        records: vec![AuthoritativeRecordV1::HoldingsSnapshot(derive(
-            prior, &rows, snapshot,
-        )?)],
-        invalidations: vec![],
-        accounting: AccountingIntent::NoEffect(NoEffectV1 {
-            reason: "Holdings snapshot evidence only; no quantity change.".into(),
-        }),
-    })
+    Ok(rows)
 }
 
 /// The latest snapshot that lists a position's security: its quantity in

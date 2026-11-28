@@ -49,3 +49,21 @@ dto!(FxExchangeV1 {
     interpretation: InterpretationV1,
     governing_policy: PolicyReferenceV1
 });
+// One dated rate: the price of one unit of `base` as an amount in the quote
+// currency, which is `rate`'s unit. `venue` quoted it on `observed` to
+// `precision` decimal places, and `observation` is its evidence.
+dto!(FxRateV1 {
+    observation: RecordId,
+    base: UnitId,
+    rate: Amount,
+    observed: TemporalValue,
+    venue: String,
+    precision: u8
+});
+// The rates one receipt publishes, in file order.
+dto!(FxRatesV1 {
+    id: RecordId,
+    schema_version: u32,
+    receipt: RecordId,
+    rates: Vec<FxRateV1>
+});

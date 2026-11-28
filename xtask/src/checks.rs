@@ -666,21 +666,31 @@ const CUR_021_SUITES: &Suites = &[
     ),
 ];
 /// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
-const CUR_023_SUITES: &Suites = &[(
-    "currents-domain",
-    "cur_023",
-    &[
-        "cur_023_1_currencies_balance_separately",
-        "cur_023_1_exchange_control_excluded_from_wealth",
-        "cur_023_2_quote_direction",
-        "cur_023_2_reciprocal_quote_refused",
-        "cur_023_2_inconsistent_amount_refused",
-        "cur_023_2_quantization_within_increment",
-        "cur_023_exchange_role_rules",
-        "cur_023_replay_readmits_only_the_exact_exchange",
-        "cur_023_corrections_refuse_exchanges",
-    ],
-)];
+const CUR_023_SUITES: &Suites = &[
+    (
+        "currents-domain",
+        "cur_023",
+        &[
+            "cur_023_1_currencies_balance_separately",
+            "cur_023_1_exchange_control_excluded_from_wealth",
+            "cur_023_2_quote_direction",
+            "cur_023_2_reciprocal_quote_refused",
+            "cur_023_2_inconsistent_amount_refused",
+            "cur_023_2_quantization_within_increment",
+            "cur_023_exchange_role_rules",
+            "cur_023_replay_readmits_only_the_exact_exchange",
+            "cur_023_corrections_refuse_exchanges",
+            "cur_023_rates_publish_and_replay",
+            "cur_023_rate_rows_refused",
+            "cur_023_rate_lookup_rules",
+        ],
+    ),
+    (
+        "currents-acquisition",
+        "cur_023_source",
+        &["cur_023_rates_parse_rows"],
+    ),
+];
 /// Every CUR-019 test by package and target. Later CUR-019 leaves add theirs.
 const CUR_019_SUITES: &Suites = &[(
     "currents-domain",
@@ -818,7 +828,8 @@ fn ticket_cur_023() -> Result<Value> {
         "ticket":"CUR-023",
         "suites":ticket_suites("CUR023", CUR_023_SUITES)?,
         "exchange_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-usd-eur.csv")).map_err(|e| e.to_string())?),
-        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, the destination checked against the source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, replay of the exact exchange, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; no fees, unresolved exchanges, reporting conversion, gain or loss, or command route"
+        "rates_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/rates-2026-11.json")).map_err(|e| e.to_string())?),
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, the destination checked against the source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, replay of the exact exchange, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, and the latest rate for an exact currency pair on a day with no inversion; no fees, unresolved exchanges, reporting conversion, gain or loss, or command route"
     }))
 }
 fn ticket_cur_024() -> Result<Value> {

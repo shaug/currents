@@ -24,6 +24,8 @@ and their own reviewed profile.
   and Known are preserved. Unknown fields and excessive nesting are rejected.
 - `SyntheticHoldings`: one bounded JSON holdings snapshot, parsed by
   `FileParser::parse_holdings` (see [holdings snapshots](#holdings-snapshots)).
+- `SyntheticRates`: one bounded JSON array of dated FX rates, parsed by
+  `FileParser::parse_rates` (see [FX rates](#fx-rates)).
 - `InertText`: UTF-8 text retained as an attachment without observations or parsed
   money. It exposes bytes, not an executable viewer, URL loader or local path.
   Markup, remote resource URLs, archives, executable headers and binary payloads
@@ -67,6 +69,28 @@ price in a security unit is refused, and a missing `basis` is refused. A price
 with more decimal places than its own `precision` is refused, never rounded;
 the precision may exceed the currency's exponent. The price names the security
 its identifier names, or none.
+
+## FX rates
+
+A `SyntheticRates` file is one JSON array of rate rows, each with exactly
+these fields:
+
+- `base`: the code of the priced currency.
+- `quote`: the code of the currency that states the rate.
+- `rate`: the price of one `base` unit in `quote`.
+- `observed`: the day the venue observed the rate, strict YYYY-MM-DD.
+- `venue`: the source that quoted it.
+- `precision`: the decimal places the venue quotes, at most 18.
+
+`RatesProfileV1` supplies parser version `1`, the currency units a row may
+name, by native code, and the rates record's ID. Each row becomes one
+`Valuation` observation whose facet states the rate as an amount in the quote
+currency. The parser refuses an empty file, a profile unit that is not a
+currency, a code missing from the profile, a row whose base equals its quote,
+a rate that is not positive, a rate with more decimal places than its own
+precision (never rounded), a precision beyond 18, and one pair observed twice
+on one day. The capture metadata names the profile's first currency as its
+unit, since it holds one unit; each rate names its own.
 
 ## Limits and completion
 
@@ -119,7 +143,9 @@ checks bounds, content digests, source/receipt bindings and product references.
 The host stages its exposed contents through the existing encrypted store, then
 appends the `EvidenceEngine::publish` plan atomically through the existing command
 lifecycle. The plan has `AccountingIntent::NoEffect`; acquisition and domain have
-no storage or native accounting writer dependencies.
+no storage or native accounting writer dependencies. `EvidenceEngine::publish`
+refuses a holdings or rates batch, which `publish_holdings` and `publish_rates`
+publish instead.
 
 Unexpected secret markers fail before any capture batch is returned. No raw error
 or input body appears in errors. Rejected input is quarantined from authoritative
