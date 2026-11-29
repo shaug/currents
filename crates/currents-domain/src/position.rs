@@ -464,6 +464,26 @@ fn journal(
     }))
 }
 
+/// Whether a loan payment on `component` has an unresolved portion and its
+/// cash leg is dated after `cutoff` and on or before `day` (C11). A cash leg
+/// with no civil effective date may fall in that span, so it counts.
+fn unresolved_payment(state: &DomainState, component: RecordId, cutoff: Date, day: Date) -> bool {
+    state.records.values().any(|record| {
+        let AuthoritativeRecordV1::LoanPayment(payment) = record else {
+            return false;
+        };
+        let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
+            state.records.get(&RecordId(payment.cash.leg_id.0))
+        else {
+            return false;
+        };
+        payment.loan == component
+            && payment.unresolved.is_some()
+            && civil_date(DateBasis::Effective, &cash.effective, &cash.posting)
+                .is_none_or(|paid| paid > cutoff && paid <= day)
+    })
+}
+
 /// The freshness label of the selected balance or manual observation
 /// `selected`, as of `as_of`, at `evaluated`, in nanoseconds since the Unix
 /// epoch, under the governing `thresholds`. The threshold whose source is
@@ -718,11 +738,19 @@ impl PositionEngine {
                     SourceValue::Known(amount) => {
                         let (opening, _) = anchor(state, catalog.account_id, day)?
                             .ok_or_else(EngineError::invalid)?;
-                        Found::Known(
-                            journal_sign(catalog.normal_sign, amount)?,
-                            anchored.dependencies.clone(),
-                            Basis::Anchored(Box::new(opening)),
-                        )
+                        // An unresolved payment portion may hide principal
+                        // the anchored balance never subtracts (ruling G7 on
+                        // #33), so the balance is not counted.
+                        if unresolved_payment(state, *component, opening.cutoff, day) {
+                            codes.insert("unresolved_loan_payment");
+                            Found::Missing("unresolved_loan_payment")
+                        } else {
+                            Found::Known(
+                                journal_sign(catalog.normal_sign, amount)?,
+                                anchored.dependencies.clone(),
+                                Basis::Anchored(Box::new(opening)),
+                            )
+                        }
                     }
                     _ => Found::Missing("missing_date_mapping"),
                 },

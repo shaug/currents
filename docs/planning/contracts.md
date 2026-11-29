@@ -1050,6 +1050,10 @@ forward by later movements.
 - `missing_date_mapping`: a live leg on the component's account has no civil
   effective date. It leaves the movements and makes the anchored amount
   `Unknown`.
+- `unresolved_loan_payment`: the component's known anchored balance decides
+  its amount, and a loan payment on it whose cash is dated after the anchor's
+  cutoff and on or before the requested date, or has no civil date, has an
+  unresolved portion (C11).
 
 `aggregate` and `conversions` follow the household aggregate checkpoint
 below. `freshness`,
@@ -1179,6 +1183,8 @@ Each in-perimeter component is omitted with the first reason that applies:
   requested date.
 - `missing_date_mapping`: it has no selection, and its anchored amount is
   `Unknown`.
+- `unresolved_loan_payment`: it has no selection, and an unresolved loan
+  payment affects its known anchored balance, as `missing_inputs` describes.
 - `unknown_quantity`: it is a holding with no selection, and its recognized
   quantity is not known.
 - `missing_value`: it is a holding with no price of its security on or
@@ -2555,7 +2561,8 @@ LoanPortionClassV1 = Principal | Interest | Fee
 LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceValue<Amount> }
 RecordLoanPaymentV1 { schema_version, id, loan, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation, governing_policy }
 LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> }
-LoanPaymentRecordV1 { id, schema_version, loan, event_id, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions, recognition:RecognitionId, interpretation, governing_policy }
+LoanUnresolvedPortionV1 { account:AccountId, amount:Amount }
+LoanPaymentRecordV1 { id, schema_version, loan, event_id, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation, governing_policy }
 ```
 
 `LoanEngine::recognize(state,&RecordLoanPaymentV1)->Result<DecisionPlan,EngineError>`
@@ -2596,8 +2603,8 @@ The planner refuses:
 - a posting or leg on an account dated at or before the cutoff of that
   account's opening (C08);
 - an amount beyond its unit's exponent; and
-- any `Unknown` portion, as `UnsupportedVersion`. A later CUR-024 leaf accepts
-  unknown portions.
+- a fee that is not `Known`, and a principal or interest that is neither
+  `Known` nor `Unknown`.
 
 Replay admits a payment only as the plan `recognize` derives again from the
 prior prefix, from the request its record, event, legs and recognition
@@ -2608,6 +2615,37 @@ Until a later ticket defines loan payment corrections (ruling G8), every
 correction route refuses a payment's recognition, as it refuses a trade's
 quantity. A segment replacement issues each closure recognition again through
 that same correction check, so it refuses one that includes a payment.
+
+### CUR-024 unknown loan payment portions
+
+A payment's principal, its interest or both may be `Unknown` (technical design
+section 8). The loan then moves only by a principal the owner states, never by
+a guess. The unknown portion is the payment minus the known portions. It posts
+to the account `terms.unresolved_account` names, which must be an open
+`UnresolvedEquity` account (ruling G7 on #33), on the cash leg's dates. The
+record's `unresolved` names that account and the amount, and each unknown
+portion keeps its class, its account and `Unknown`. An unknown principal posts
+nothing to the loan and has no principal leg. A payment whose portions are all
+known has no `unresolved` entry. Replay restores `terms.unresolved_account`
+from `unresolved`.
+
+The planner also refuses:
+
+- an `Unknown` portion when the known portions already equal or exceed the
+  payment, such as a known principal of the whole payment with unknown
+  interest;
+- an `Unknown` portion with no unresolved account, or with an unresolved
+  account that is not `UnresolvedEquity`; and
+- an unresolved account named when every portion is known.
+
+The position query (C09) lists `unresolved_loan_payment` in `missing_inputs`
+for a component whose amount is its anchored balance when a payment on it has
+an `unresolved` entry and its cash leg's effective date is after the anchor's
+cutoff and on or before the requested date, or is not a civil date. The
+aggregate omits that component with the same reason. A selected source balance
+or manual observation is unaffected: it reports what its source asserted.
+Resolving an unknown portion later belongs to a later ticket (ruling G8); until
+then every correction route refuses the payment's recognition.
 
 <a id="c12"></a>
 
