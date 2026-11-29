@@ -150,5 +150,21 @@
     "first_gross_gain": "17.70",
     "second_carrying_cost": "9.60",
     "second_gross_gain": "3.40"
+  },
+  "split_correction": {
+    "adjustment": "3",
+    "lots": [
+      {"remaining": "2", "remaining_cost": "10.00"},
+      {"remaining": "4", "remaining_cost": "26.00"}
+    ],
+    "quantity_before": "4",
+    "quantity_after": "6",
+    "held_after_sale": "4",
+    "carrying_after": "36.00",
+    "disposal_after": "-30.00",
+    "carrying_cost": "10.00",
+    "gross_gain": "20.00",
+    "price": "12.50",
+    "value": "50.00"
   }
 }

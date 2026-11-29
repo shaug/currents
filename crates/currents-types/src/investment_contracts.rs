@@ -119,6 +119,19 @@ dto!(CashInLieuRequestV1 {
 // A corporate action to record. A split names each position's quantity
 // change and cash in lieu; an unsupported action names neither.
 dto!(CorporateActionRequestV1 { schema_version:u32, id:RecordId, security:RecordId, effective:TemporalValue, terms:CorporateActionTermsV1, adjustments:Vec<SplitAdjustmentRequestV1>, cash_in_lieu:Vec<CashInLieuRequestV1>, interpretation:InterpretationV1 });
+// A correction of a security's latest split: the action it retires, the
+// corrected split request for the same security and basis numbers, and why.
+dto!(SplitCorrectionRequestV1 {
+    schema_version: u32,
+    id: RecordId,
+    action: RecordId,
+    corrected: CorporateActionRequestV1,
+    reason: String
+});
+// One split correction: the action it retires and the action that replaces
+// it, the retired action's adjustment and cash in lieu recognitions, and the
+// disposal basis recognitions it reverses, each in plan order.
+dto!(SplitCorrectionV1 { id:RecordId, schema_version:u32, retired_action:RecordId, replacement_action:RecordId, retired_recognitions:Vec<RecognitionId>, retired_allocations:Vec<RecognitionId>, reason:String });
 // One lot an explicit selection takes from: the lot's recognition and the
 // quantity taken, in the security's unit.
 dto!(SelectedLotV1 {

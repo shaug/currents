@@ -35,6 +35,13 @@ pub(crate) fn validate_transition(
     }) {
         return crate::correction::readmit_replaced(prior, commit, revision);
     }
+    // So does a split correction.
+    if let Some(correction) = commit.records.iter().find_map(|record| match record {
+        AuthoritativeRecordV1::SplitCorrection(c) => Some(c),
+        _ => None,
+    }) {
+        return crate::investments::actions::readmit_correction(prior, next, commit, correction);
+    }
     // So does a reconciliation claim, confirmation or dispute.
     if commit.records.iter().any(|record| {
         matches!(
@@ -328,6 +335,7 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::HoldingsSnapshot(_)
             | AuthoritativeRecordV1::Reinvestment(_)
             | AuthoritativeRecordV1::CorporateAction(_)
+            | AuthoritativeRecordV1::SplitCorrection(_)
             | AuthoritativeRecordV1::DatasetPolicyRevision(_)
             | AuthoritativeRecordV1::ManualObservation(_)
             | AuthoritativeRecordV1::LoanPayment(_) => true,

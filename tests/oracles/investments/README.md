@@ -148,6 +148,24 @@ allocation in its own commit.
   left at 19.20, so 9.60, and gains 3.40. Moving the 2026-04-01 buy, which
   follows both sales, reverses neither.
 
+## Split correction (`split_correction`)
+
+The split scenario above, with the cash in lieu adopted, the sale of 2 SECA on
+2026-04-01 adopted and a holdings claim on Q through 2026-04-30. The owner
+corrects the split's ratio to 2-for-1, effective the same day.
+
+- Before the correction Q holds 3 + 1 − 2 = 2, K holds 36.00 − 3.33 − 15.34 =
+  17.33, D holds 0 and G −18.33.
+- One commit reverses the +1 adjustment, the cash in lieu and both
+  allocations, and posts a new adjustment of 3 × 2 − 3 = +3. Q holds 3 + 3 − 2
+  = 4 and K 36.00. G is 0, and D holds the sale's credited proceeds, −30.00.
+  The 7.00 cash row is no longer recognized.
+- On 2026-03-02 the lots are 1 × 2 = 2 at 10.00 and 2 × 2 = 4 at 26.00.
+- A fresh preview of the sale empties the first lot: cost 10.00 and gain
+  30.00 − 10.00 = 20.00.
+- SECA keeps quantity basis 2, so a price of 12.50 USD on basis 2 values the 4
+  shares at 50.00.
+
 ## Beancount input files
 
 Each `.beancount` file is a hand-written Beancount journal of the cases it
@@ -167,6 +185,7 @@ independent route. The Currents tests do not read these files; `cur_050_2`
 | `explicit-two-lots.beancount` | `explicit_two_lots`                                                            |
 | `split.beancount`             | `split`                                                                        |
 | `corrections.beancount`       | `cost_correction`, `date_correction`, `sale_correction`, `quantity_correction` |
+| `split-correction.beancount`  | `split_correction`                                                             |
 
 The journals follow these conventions:
 

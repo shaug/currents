@@ -11,7 +11,7 @@ use currents_domain::{
             BasisResultV1, KnownPartV1, LotSelectionV1, LotV1, RemainderV1, UnknownBasisV1,
             UnrealizedGapV1, UnrealizedV1,
         },
-        valuation::UnknownValueV1,
+        valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine},
     },
     recognition::RecognitionEngine,
 };
@@ -1824,6 +1824,12 @@ fn trade_revision(plan: &DecisionPlan) -> &RecognitionCorrectionRevisionV1 {
 /// derives a committed claim again from its request, so the claim is placed
 /// in the state.
 fn claimed(state: &DomainState) -> DomainState {
+    claimed_on(state, B, "2026-03-31")
+}
+
+/// `state` holding claim 8950 on `account` through `end`, as `claimed`
+/// places it.
+fn claimed_on(state: &DomainState, account: u32, end: &str) -> DomainState {
     let fixtures: Vec<AuthoritativeRecordV1> =
         serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json")).unwrap();
     let Some(AuthoritativeRecordV1::ReconciliationClaim(mut claim)) = fixtures
@@ -1833,10 +1839,10 @@ fn claimed(state: &DomainState) -> DomainState {
         panic!("a claim fixture")
     };
     claim.id = id(8950);
-    claim.scope = vec![account_id(B)];
+    claim.scope = vec![account_id(account)];
     claim.cutoffs = DateScope {
         start: None,
-        end: Some(civil("2026-03-31")),
+        end: Some(civil(end)),
         basis: DateBasis::Effective,
     };
     claim.status = ReconciliationStatus::Proposed;
@@ -2356,4 +2362,280 @@ fn cur_022_4_correction_keeps_earlier_cash_in_lieu() {
     assert!(reversed.contains(&RecognitionId(id(9021).0)));
     // The moved sale previews the same basis after the adopted cash in lieu.
     assert_eq!(fifo(&next, 8400), fifo(&sold, 8240));
+}
+
+/// The split world after the 3-for-2 split, with the cash in lieu adopted
+/// as 9000, the sale of 2 SECA on 2026-04-01 adopted as 9020 and holdings
+/// claim 8950 on Q through 2026-04-30.
+fn split_sold() -> DomainState {
+    let (state, rows) = split_once();
+    let s = &oracle("split")["sale"];
+    let with_cash = adopted(&state, &cash_in_lieu_adoption());
+    let sold = trades(&with_cash, &rows, &[(8240, Sell, "split-sale")]);
+    let request = adoption(
+        9020,
+        8240,
+        "2026-04-01",
+        &[
+            (DISPOSAL_CLEARING, usd(&"30.00".into())),
+            (K, usd(&s["carrying_cost"]).checked_neg().unwrap()),
+            (G, usd(&s["gross_gain"]).checked_neg().unwrap()),
+        ],
+    );
+    claimed_on(&adopted(&sold, &request), Q, "2026-04-30")
+}
+
+/// The 2-for-1 split of SECA effective `day` as action 8700, raising P
+/// from 3 to 6 in adjustment 8701.
+fn two_for_one(day: &str) -> CorporateActionRequestV1 {
+    let mut request = action_on(8700, SECA, split(2, 1), day);
+    request.adjustments.push(SplitAdjustmentRequestV1 {
+        position: id(P),
+        terms: action_terms_on(8701, (Q, QUANTITY_CONTROL), balance(3, SECA_UNIT), day),
+    });
+    request
+}
+
+/// The plan, under correction 8790, that corrects action `action` to
+/// `corrected`.
+fn correct_split(
+    state: &DomainState,
+    action: u32,
+    corrected: CorporateActionRequestV1,
+) -> Result<DecisionPlan, EngineError> {
+    InvestmentEngine::correct_split(
+        state,
+        &SplitCorrectionRequestV1 {
+            schema_version: 1,
+            id: id(8790),
+            action: id(action),
+            corrected,
+            reason: "Synthetic split correction".into(),
+        },
+    )
+}
+
+/// `split_sold()` after correcting the split to 2-for-1, with the commit
+/// before it and the plan.
+fn split_corrected() -> (DomainState, DomainState, DecisionPlan) {
+    let state = split_sold();
+    let plan = correct_split(&state, 8500, two_for_one("2026-03-02")).unwrap();
+    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    (state, next, plan)
+}
+
+#[test]
+fn cur_022_4_split_correction_reverses_gain() {
+    let (state, next, plan) = split_corrected();
+    let o = oracle("split_correction");
+    let retired = |n: u32| RecognitionId(id(n).0);
+    assert_eq!(
+        plan.records[0],
+        AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
+            id: id(8790),
+            schema_version: 1,
+            retired_action: id(8500),
+            replacement_action: id(8700),
+            retired_recognitions: vec![retired(8501), retired(8512)],
+            retired_allocations: vec![retired(9001), retired(9021)],
+            reason: "Synthetic split correction".into(),
+        })
+    );
+    assert!(plan.invalidations.contains(&id(8950)));
+    // One commit reverses the old adjustment, the cash in lieu and both
+    // allocations at their own dates, and posts the new adjustment.
+    let good = corrected(&state, &plan);
+    let entries: Vec<(RecognitionId, bool, String)> = good
+        .batch
+        .operations
+        .iter()
+        .map(|op| match op {
+            FrozenNativeOperationV1::Entry(e) => {
+                (e.recognition_id, e.reverses.is_some(), e.value_date.clone())
+            }
+            _ => panic!("entries only"),
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (retired(8501), true, "2026-03-02".into()),
+            (retired(8701), false, "2026-03-02".into()),
+            (retired(8512), true, "2026-03-02".into()),
+            (retired(9001), true, "2026-03-02".into()),
+            (retired(9021), true, "2026-04-01".into()),
+        ]
+    );
+    let Some(AuthoritativeRecordV1::Recognition(adjustment)) = next.records.get(&id(8701)) else {
+        panic!("the new adjustment")
+    };
+    assert_eq!(adjustment.postings[0].amount, shares(&o["adjustment"]));
+    assert_eq!(balance_of(&next, Q), Some(shares(&o["held_after_sale"])));
+    assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_after"])));
+    assert_eq!(
+        balance_of(&next, DISPOSAL_CLEARING),
+        Some(usd(&o["disposal_after"]))
+    );
+    assert_eq!(balance_of(&next, G), None);
+    assert!(next.claim_invalidated(id(8950)));
+    // The lots double on the split's day and keep their costs.
+    let lots = &o["lots"];
+    let lot_of = |k: usize, n: u32, day: &str, quantity: i128, cost: &str| {
+        lot(
+            n,
+            day,
+            (balance(quantity, SECA_UNIT), shares(&lots[k]["remaining"])),
+            (
+                known(usd(&cost.into())),
+                known(usd(&lots[k]["remaining_cost"])),
+            ),
+        )
+    };
+    assert_eq!(
+        lots_on(&next, "2026-03-02"),
+        [
+            lot_of(0, 8200, "2026-02-02", 1, "10.00"),
+            lot_of(1, 8220, "2026-02-09", 2, "26.00"),
+        ]
+    );
+    let held = |state: &DomainState| {
+        InvestmentEngine::holdings(state, id(P), civil("2026-03-02"))
+            .unwrap()
+            .quantity
+    };
+    assert_eq!(held(&next), shares(&o["quantity_after"]));
+    // Replay through the commit before still shows the 3-for-2 quantities.
+    assert_eq!(held(&state), shares(&o["quantity_before"]));
+    assert_eq!(
+        lots_on(&state, "2026-03-02"),
+        split_lots(&oracle("split")["adopted"])
+    );
+    // The sale previews FIFO again and may be adopted again.
+    assert_eq!(
+        fifo(&next, 8240),
+        known_basis(&o["carrying_cost"], &o["gross_gain"])
+    );
+    let again = adoption(
+        9050,
+        8240,
+        "2026-04-01",
+        &[
+            (DISPOSAL_CLEARING, usd(&"30.00".into())),
+            (K, usd(&o["carrying_cost"]).checked_neg().unwrap()),
+            (G, usd(&o["gross_gain"]).checked_neg().unwrap()),
+        ],
+    );
+    let readopted = adopted(&next, &again);
+    assert_eq!(
+        balance_of(&readopted, G),
+        Some(usd(&o["gross_gain"]).checked_neg().unwrap())
+    );
+
+    // Replay refuses the commit without the sale's reversal, and a
+    // correction record that does not list it.
+    let AccountingIntent::Corrections(all) = &plan.accounting else {
+        panic!("several corrections")
+    };
+    let short = AccountingAdapter::freeze(
+        &AccountingIntent::Corrections(all[..all.len() - 1].to_vec()),
+        &state,
+    )
+    .unwrap();
+    rejected(&state, &invalidating(&state, &plan, short));
+    let mut forged = plan.clone();
+    let AuthoritativeRecordV1::SplitCorrection(record) = &mut forged.records[0] else {
+        panic!("the correction first")
+    };
+    record.retired_allocations.pop();
+    rejected(&state, &corrected(&state, &forged));
+}
+
+#[test]
+fn cur_022_split_correction_refusals() {
+    let state = split_sold();
+    let refused = |state: &DomainState, action: u32, corrected: CorporateActionRequestV1| {
+        let before = (state.through, state.domain_digest, state.records.clone());
+        assert!(correct_split(state, action, corrected).is_err());
+        assert_eq!(
+            (state.through, state.domain_digest, state.records.clone()),
+            before
+        );
+    };
+    // A corrected day after the 2026-04-01 sale, or on it: the old split
+    // preceded the sale's quantity.
+    refused(&state, 8500, two_for_one("2026-04-15"));
+    refused(&state, 8500, two_for_one("2026-04-01"));
+    // A corrected day before the second buy, which the old split followed.
+    refused(&state, 8500, two_for_one("2026-02-05"));
+    // A split that a later split follows: P's 2 shares split 2-for-1 again
+    // on 2026-05-01 from basis 2 to basis 3.
+    let mut later = action_on(8600, SECA, split(2, 1), "2026-05-01");
+    later.terms = CorporateActionTermsV1::Split(SplitV1 {
+        numerator: 2,
+        denominator: 1,
+        prior_basis: 2,
+        resulting_basis: 3,
+    });
+    later.adjustments.push(SplitAdjustmentRequestV1 {
+        position: id(P),
+        terms: action_terms_on(
+            8601,
+            (Q, QUANTITY_CONTROL),
+            balance(2, SECA_UNIT),
+            "2026-05-01",
+        ),
+    });
+    let plan = InvestmentEngine::act(&state, &later).unwrap();
+    let twice = admit(&state, &planned(&state, &plan)).unwrap();
+    refused(&twice, 8500, two_for_one("2026-03-02"));
+    // An unsupported action.
+    let mut merger = merger_on("2026-03-15");
+    merger.id = id(8600);
+    let plan = InvestmentEngine::act(&state, &merger).unwrap();
+    let merged = admit(&state, &planned(&state, &plan)).unwrap();
+    refused(&merged, 8600, two_for_one("2026-03-20"));
+    // A second correction of the retired split; the replacement is the
+    // live tip and may be corrected in turn.
+    let (_, next, _) = split_corrected();
+    let mut again = two_for_one("2026-03-03");
+    again.id = id(8800);
+    again.adjustments[0].terms = action_terms_on(
+        8801,
+        (Q, QUANTITY_CONTROL),
+        balance(3, SECA_UNIT),
+        "2026-03-03",
+    );
+    refused(&next, 8500, again.clone());
+    let tip = InvestmentEngine::correct_split(
+        &next,
+        &SplitCorrectionRequestV1 {
+            schema_version: 1,
+            id: id(8890),
+            action: id(8700),
+            corrected: again,
+            reason: "Synthetic split correction".into(),
+        },
+    )
+    .unwrap();
+    admit(&next, &corrected(&next, &tip)).unwrap();
+}
+
+#[test]
+fn cur_022_split_correction_keeps_basis_number() {
+    let (_, next, _) = split_corrected();
+    let o = oracle("split_correction");
+    let holdings = InvestmentEngine::holdings(&next, id(P), civil("2026-04-30")).unwrap();
+    assert_eq!(holdings.basis, 2);
+    let (_, priced) = publish_snapshot(&next, "investments/basis/prices-2026-04-30.json", 7100);
+    let valued =
+        ValuationEngine::value(&priced, &[account_id(Q)], unit_id(1), civil("2026-04-30")).unwrap();
+    let [position] = valued.positions.as_slice() else {
+        panic!("one position")
+    };
+    assert_eq!(position.basis, 2);
+    let HoldingValueV1::Computed(computed) = &position.value else {
+        panic!("a basis-2 price values P")
+    };
+    assert_eq!(computed.value.normalized().unwrap(), usd(&o["value"]));
+    assert_eq!(computed.observed, civil("2026-04-30"));
 }
