@@ -313,8 +313,10 @@ original and a second reversal. Merges of separate adoptions use the CUR-015
 duplicate route, and associated families use CUR-015 remaps. Allocation remaps
 stay unsupported. Every path above refuses a recognition with a security-unit
 posting; a trade's cost, quantity or date changes only through
-`replace_trade` (see the CUR-022 trade correction checkpoint in C11). There is
-no command route.
+`replace_trade` (see the CUR-022 trade correction checkpoint in C11). A loan
+payment's recognition changes only through the C11 resolution of its
+unresolved portion, whose revision uses this disposition with the two payment
+records in place of the adoptions. There is no command route.
 
 A purchase that consumed a pending adoption keeps it consumed exactly once.
 The new adoption names the same pending adoption, and the same commit
@@ -1053,7 +1055,7 @@ forward by later movements.
 - `unresolved_loan_payment`: the component's known anchored balance decides
   its amount, and a loan payment on it whose cash is dated after the anchor's
   cutoff and on or before the requested date, or has no civil date, has an
-  unresolved portion (C11).
+  unresolved portion that the owner has not resolved (C11).
 
 `aggregate` and `conversions` follow the household aggregate checkpoint
 below. `freshness`,
@@ -2613,10 +2615,11 @@ prior prefix, from the request its record, event, legs and recognition
 restore. C05 checks the frozen entry against the recognition. Storage
 references the loan's component, the event, both legs, their rows, each
 portion's account and the recognition, and lets each leg be adopted once.
-Until a later ticket defines loan payment corrections (ruling G8), every
-correction route refuses a payment's recognition, as it refuses a trade's
-quantity. A segment replacement issues each closure recognition again through
-that same correction check, so it refuses one that includes a payment.
+Every correction route refuses a payment's recognition, as it refuses a
+trade's quantity, except the owner's resolution of an unresolved portion
+below (ruling G8). A segment replacement issues each closure recognition again
+through that same correction check, so it refuses one that includes a
+payment.
 
 ### CUR-024 unknown loan payment portions
 
@@ -2645,9 +2648,48 @@ for a component whose amount is its anchored balance when a payment on it has
 an `unresolved` entry and its cash leg's effective date is after the anchor's
 cutoff and on or before the requested date, or is not a civil date. The
 aggregate omits that component with the same reason. A selected source balance
-or manual observation is unaffected: it reports what its source asserted.
-Resolving an unknown portion later belongs to a later ticket (ruling G8); until
-then every correction route refuses the payment's recognition.
+or manual observation is unaffected: it reports what its source asserted. A
+payment whose recognition is reversed no longer counts.
+
+### CUR-024 resolving an unresolved loan payment portion
+
+`CorrectionEngine::resolve_loan_payment(state,revision_id,&CorrectionRequestV1,&RecordLoanPaymentV1)->Result<DecisionPlan,EngineError>`
+plans the owner's later decision about a payment's unresolved portion
+(ruling G8 on #33). It is the CUR-016 leg correction with a loan payment in
+place of the adoption. The correction names the live payment recognition and
+one replacement. The request is a fresh payment with a new event, new legs and
+new IDs, and the replacement is the recognition `recognize` derives from it
+once the retired recognition no longer binds its facts. The new payment:
+
+- pays the same loan, with a cash leg on the same account, of the same
+  movement and on the same dates, that binds the same cash row;
+- binds the lender's row the retired principal leg bound, if any;
+- keeps each retired portion in order with its class and account, keeps each
+  known amount, gives each `Unknown` portion a known amount, and may add fees.
+
+`recognize`'s own rules then require every portion to be known and the
+portions to sum exactly to the payment, so the new amounts sum exactly to the
+unresolved portion, and the new record has no `unresolved` entry.
+
+A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
+`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
+the retired and the new payment record, then the new payment's records. Its
+accounting intent is one `Correction`, so C05 reverses the original once at
+its own dates and adds the replacement at its dates: the unresolved amount
+leaves the `UnresolvedEquity` account, the principal reduces the loan, and
+interest and fees reach their expense accounts. The plan invalidates the
+original recognition, its legs and the claims the change reaches. The old
+payment, event, legs and recognition stay byte-identical.
+
+The planner refuses a payment with no `unresolved` entry (`UnsupportedVersion`),
+a resolved payment, a reversed recognition, any `remapping`, organization
+records or owner values on a retired leg, and every dependent family the leg
+correction refuses. Replay derives the whole commit again from the prior
+prefix, so it refuses a commit whose amounts do not sum exactly or whose
+revision names another record. The chain audit follows each resolution as one
+edge from the retired payment to the new one. Storage lets a `ReplacedLegs`
+revision name an `ActivityAdoption` or a `LoanPayment`. There is no command
+route.
 
 ### CUR-024 command routes
 

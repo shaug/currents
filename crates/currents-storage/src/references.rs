@@ -660,12 +660,10 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                     return Err(EngineError::invalid());
                 }
                 let replaced = &v["remap_disposition"]["ReplacedLegs"];
-                m.reference(&["ActivityAdoption"], &replaced["retired_adoption"], None);
-                m.reference(
-                    &["ActivityAdoption"],
-                    &replaced["replacement_adoption"],
-                    None,
-                );
+                // A loan payment resolution names the two payments.
+                let owners = ["ActivityAdoption", "LoanPayment"];
+                m.reference(&owners, &replaced["retired_adoption"], None);
+                m.reference(&owners, &replaced["replacement_adoption"], None);
                 m.define("ReplacedAdoption", &replaced["retired_adoption"], 0, false);
             }
             if let RecognitionCorrectionRemapV1::ReplacedTrade {
@@ -1461,5 +1459,39 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn leg_correction_references_adoptions_or_loan_payments() {
+        let retired = "00000000-0000-0000-0000-000000001300";
+        let replacement = "00000000-0000-0000-0000-000000001400";
+        let revision: RecognitionCorrectionRevisionV1 = serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000001450",
+            "schema_version": 3,
+            "prior_recognition": "00000000-0000-0000-0000-000000001304",
+            "replacement_recognition": "00000000-0000-0000-0000-000000001404",
+            "reason": "Synthetic resolution",
+            "remap_disposition": {"ReplacedLegs": {
+                "retired_adoption": retired,
+                "replacement_adoption": replacement
+            }}
+        }))
+        .unwrap();
+        let m = describe(&AuthoritativeRecordV1::RecognitionCorrectionRevision(
+            revision,
+        ))
+        .unwrap();
+        for id in [retired, replacement] {
+            assert!(
+                m.references
+                    .iter()
+                    .any(|r| r.kinds == ["ActivityAdoption", "LoanPayment"] && r.id == id)
+            );
+        }
+        assert!(
+            m.definitions
+                .iter()
+                .any(|d| d.kind == "ReplacedAdoption" && d.id == retired)
+        );
     }
 }
