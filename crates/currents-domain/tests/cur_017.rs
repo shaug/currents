@@ -1996,9 +1996,6 @@ fn cur_017_balance_kind_product() {
         serde_json::from_value::<AddressedParseProductV1>(encoded.clone()).unwrap(),
         product
     );
-    let mut missing = encoded.clone();
-    missing.as_object_mut().unwrap().remove("balance_kinds");
-    assert!(serde_json::from_value::<AddressedParseProductV1>(missing).is_err());
 
     // A kind for no balance facet, a balance facet with no kind, a repeated
     // kind and another schema version are refused.

@@ -15,7 +15,6 @@
           "state": "Missing"
         }
       },
-      "calendar_version": 1,
       "due_date": "2026-11-09",
       "end": null,
       "exceptions": [],
@@ -40,8 +39,6 @@
         "value": {}
       },
       "start": "2026-11-09",
-      "timezone": "synthetic",
-      "timezone_data_version": "synthetic",
       "version": 1,
       "series_generation": 1,
       "supersession": null,
@@ -457,7 +454,6 @@
           "state": "Missing"
         }
       },
-      "calendar_version": 1,
       "due_date": "2026-11-09",
       "end": null,
       "exceptions": [],
@@ -482,8 +478,6 @@
         "value": {}
       },
       "start": "2026-11-09",
-      "timezone": "synthetic",
-      "timezone_data_version": "synthetic",
       "version": 1,
       "series_generation": 1,
       "supersession": null,
