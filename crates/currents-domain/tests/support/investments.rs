@@ -431,8 +431,11 @@ pub fn holdings_batch_of(
     securities: &[(u32, &str, UnitDefinition)],
 ) -> CaptureBatchV1 {
     let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    let prices = source["prices"].as_array().map_or(0, Vec::len);
-    let rows = u32::try_from(source["positions"].as_array().unwrap().len() + prices).unwrap();
+    let rows = ["positions", "prices"]
+        .iter()
+        .map(|rows| source[rows].as_array().unwrap().len())
+        .sum::<usize>();
+    let rows = u32::try_from(rows).unwrap();
     let context = ImportContextV1 {
         receipt_id: id(receipt),
         source: SourceIdentityV1 {

@@ -41,13 +41,6 @@ dto!(QuantifiedFacetAllocationV1 {
     allocated: Amount,
     mode: FacetAllocationModeV1
 });
-/// Nonauthoritative arithmetic result, never a persisted ownership decision.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SourceAllocationResidualV1 {
-    pub source_root: RecordId,
-    pub facet: RecordId,
-    pub remaining: Amount,
-}
 
 // Immutable complete-binding snapshot. C04 family and financial admission are
 // integrated separately before publication; this DTO alone grants no authority.
@@ -176,26 +169,14 @@ pub struct RelationshipCaptureBatchV1 {
 pub const RELATIONSHIP_SOURCE_MEDIA: &str =
     "application/vnd.currents.synthetic-relationships.v1+json";
 
-/// The absent parse reference retains the exact original V1 wire encoding.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CapturedFacetBindingV1 {
-    pub capture: RecordId,
-    pub source_record: String,
-    pub source_revision: String,
-    pub facet: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub parse_revision: Option<RecordId>,
-}
-impl crate::schema::Schema for CapturedFacetBindingV1 {
-    fn schema() -> serde_json::Value {
-        serde_json::json!({"type":"object","additionalProperties":false,
-            "required":["capture","source_record","source_revision","facet"],
-            "properties":{"capture":RecordId::schema(),"source_record":String::schema(),
-                "source_revision":String::schema(),"facet":String::schema(),
-                "parse_revision":Option::<RecordId>::schema()}})
-    }
-}
+// A null parse reference names the original interpretation.
+dto!(CapturedFacetBindingV1 {
+    capture: RecordId,
+    source_record: String,
+    source_revision: String,
+    facet: String,
+    parse_revision: Option<RecordId>
+});
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedCapturedFacetV1 {
     pub fact_key: String,
