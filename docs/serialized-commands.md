@@ -128,6 +128,5 @@ The preview digest depends only on the canonical body, so two clients that send
 the same bytes get the same preview, and an approved submit commits once.
 Whether a second client may read a committed result is a HostGrants decision.
 The synthetic host lets every client that holds the owner's grant read it, so
-that client's identical retry returns the original result. The legacy
-`RecordManualPosition` and `RecordLoanPayment` tags still decode, and the
-planner refuses both with `UnsupportedVersion`.
+that client's identical retry returns the original result. The tags these two
+replaced no longer decode.

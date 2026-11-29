@@ -1,11 +1,11 @@
-//! CUR-024 wire vectors for manual observations and loan payments. The new
-//! `Complete` tags carry the domain requests; the legacy tags keep their
-//! recorded bytes (ruling G1 on #33).
+//! CUR-024 wire vectors for manual observations and loan payments. The
+//! `Complete` tags carry the domain requests. The five tags that later tags
+//! replaced no longer decode (#278).
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// Each vector's fixture file, operation kind and recorded command digest.
-const VECTORS: [(&str, &str, &str); 8] = [
+const VECTORS: [(&str, &str, &str); 4] = [
     (
         "specified-commands.json",
         "RecordManualPositionComplete",
@@ -25,27 +25,6 @@ const VECTORS: [(&str, &str, &str); 8] = [
         "operations.json",
         "RecordLoanPaymentComplete",
         "4dc2e4009bf6d8a42cda361e7e4942d19eeed4c3401ad9c6b50e762a41be9f5a",
-    ),
-    // The legacy vectors, with the digests they had before the new tags.
-    (
-        "specified-commands.json",
-        "RecordManualPosition",
-        "b2e9164da2359bfeacb176b1802a85048533209c8b25a6f648cc85fad922fb19",
-    ),
-    (
-        "specified-commands.json",
-        "RecordLoanPayment",
-        "ad96ce7018fe4dbac2c21b8e8090217efb32b3b7d4425dcd79c940d2cb935b46",
-    ),
-    (
-        "operations.json",
-        "RecordManualPosition",
-        "97be3d025465760c78cdafe277d9c5e278b69254c17f8de8284c09f79a7bf0d7",
-    ),
-    (
-        "operations.json",
-        "RecordLoanPayment",
-        "f654651748c3f46653b9f796ea1a2c4849ccc94d7b0276e329a2aad4c62ee25d",
     ),
 ];
 
@@ -85,13 +64,65 @@ fn cur_024_wire_vectors_round_trip() {
         );
         assert!(accepts(command, &case), "the schema accepts {file} {kind}");
     }
-    // A new tag never takes a legacy payload, and the schema refuses it too.
+    // A `Complete` tag never takes the old payload shape, and the schema
+    // refuses it too.
     for case in fixture("rejected-commands.json").as_array().unwrap() {
         let kind = case["operation"]["kind"].as_str().unwrap();
         if kind.starts_with("Record") && kind.ends_with("Complete") {
             assert!(decode::<CommandBodyV1>(&serde_json::to_vec(case).unwrap()).is_err());
             assert!(!accepts(command, case), "the schema refuses {kind}");
         }
+    }
+}
+
+/// The five superseded tags, each with a payload it took before #278. None
+/// decodes, and the schema refuses each.
+#[test]
+fn superseded_operation_tags_do_not_decode() {
+    let schema: Value =
+        serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
+    let command = &schema["$defs"]["CommandBodyV1"];
+    let id = "00000000-0000-0000-0000-000000000001";
+    let date = json!({"kind":"Date","civil":"2026-11-09","original_text":"synthetic"});
+    let amount = json!({"coefficient":"1","scale":1,"unit_id":id});
+    let superseded = [
+        (
+            "SetAccountCatalog",
+            json!({"account_class":"Asset","account_id":id,"aliases":[],"component_id":id,
+                "display_name":"synthetic","lifecycle":"Open","normal_sign":"Debit","unit_id":id}),
+        ),
+        (
+            "RecordManualPosition",
+            json!({"amount":amount,"as_of":date,"component":id,"evidence":[],"method":"synthetic",
+                "ownership_share":{"denominator":"1","numerator":"1"}}),
+        ),
+        (
+            "RecordLoanPayment",
+            json!({"cash":{"account_id":id,"amount":amount,"effective":date,"id":id,"posting":date},
+                "fees":[],"interest":{"state":"Missing"},"principal":{"state":"Missing"},
+                "source":{"connection_id":id,"device_id":null,"source":"synthetic"},
+                "unknown_allocation":{"state":"Missing"}}),
+        ),
+        (
+            "Recognize",
+            json!({"authority_basis":{"id":id,"version":1},"facet_allocations":[],
+                "interpretation":{"authority":"Owner","evidence":[],"kind":"Interpretation","reason":"synthetic"},
+                "leg_ids":[],"native_dates":[],"postings":[]}),
+        ),
+        (
+            "AssociateLegs",
+            json!({"allocations":[],"corrections":[],"facets":[],"kind":"Lifecycle","legs":[],
+                "reason":"synthetic","survivor":null}),
+        ),
+    ];
+    let mut body = fixture("command.json");
+    for (kind, value) in superseded {
+        body["operation"] = json!({"kind":kind,"value":value});
+        assert!(
+            decode::<CommandBodyV1>(&serde_json::to_vec(&body).unwrap()).is_err(),
+            "{kind} no longer decodes"
+        );
+        assert!(!accepts(command, &body), "the schema refuses {kind}");
     }
 }
 

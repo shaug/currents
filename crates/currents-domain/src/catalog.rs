@@ -186,11 +186,6 @@ fn overlaps(state: &DomainState, request: &CatalogRequestV1) -> Result<Vec<Recor
     Ok(parts.into_iter().collect())
 }
 impl CatalogEngine {
-    /// Legacy incomplete route cannot establish creation or revision provenance.
-    pub fn set(_: &DomainState, _: &SetAccountCatalogV1) -> Result<DecisionPlan, EngineError> {
-        Err(EngineError::version())
-    }
-
     pub fn current(
         state: &DomainState,
         component: RecordId,

@@ -232,10 +232,10 @@ async fn cur_010_3() {
         let mut a = f.approve(&b);
         match mismatch {
             0 => {
-                let OperationV1::SetAccountCatalog(v) = &mut b.operation else {
+                let OperationV1::SetDatasetPolicy(v) = &mut b.operation else {
                     panic!()
                 };
-                v.display_name = "changed-body".into();
+                v.prior_version = Some(1);
             }
             1 => {
                 f.host.corrupt_approval_effects(b.command_id);
