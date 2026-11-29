@@ -63,10 +63,11 @@ impl crate::HistoryReader {
         crate::schema::attest(&self.pool)
             .await
             .map_err(|error| crate::schema::checked(&self.rejection, error))?;
+        let failure = |error| crate::schema::pool_failure(&self.rejection, error);
         let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
             .fetch_one(&self.pool)
             .await
-            .map_err(|_| crate::schema::failure())?;
+            .map_err(failure)?;
         if integrity != "ok" {
             return Err(crate::schema::failure());
         }
@@ -75,7 +76,7 @@ impl crate::HistoryReader {
         let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
             .fetch_one(&self.pool)
             .await
-            .map_err(|_| crate::schema::failure())?;
+            .map_err(failure)?;
         let through = CommitSeq(u64::try_from(head).map_err(|_| crate::schema::failure())?);
         let mut domain = Sha256::new();
         domain.update(b"currents/domain/v1\0");

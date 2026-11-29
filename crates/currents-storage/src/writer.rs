@@ -18,7 +18,7 @@ pub enum CommitFailure {
 pub struct Writer {
     pub(crate) accounting: AtomicStore,
     pub(crate) pool: sqlx::SqlitePool,
-    rejection: Rejection,
+    pub(crate) rejection: Rejection,
 }
 
 /// Private service-to-storage input. Stable command identity is in `result`;
@@ -206,18 +206,18 @@ impl Writer {
         let mut tokens = Vec::new();
         for content in &prepared.evidence {
             if let Err(error) = prepared.control.check_cancelled() {
-                crate::staging::discard(&self.pool, &tokens)
+                crate::staging::discard(&self.pool, &self.rejection, &tokens)
                     .await
                     .map_err(CommitFailure::DefinitelyRolledBack)?;
                 return Err(CommitFailure::DefinitelyRolledBack(error));
             }
-            match crate::staging::stage(&self.pool, &content.bytes).await {
+            match crate::staging::stage(&self.pool, &self.rejection, &content.bytes).await {
                 Ok(handle) => {
                     tokens.push(handle.token);
                     staged.push(handle);
                 }
                 Err(error) => {
-                    crate::staging::discard(&self.pool, &tokens)
+                    crate::staging::discard(&self.pool, &self.rejection, &tokens)
                         .await
                         .map_err(CommitFailure::DefinitelyRolledBack)?;
                     return Err(CommitFailure::DefinitelyRolledBack(error));
@@ -241,7 +241,7 @@ impl Writer {
         // Published immutable blobs are distinct from temporary staging tokens.
         // Cleanup cannot change the commit's outcome, so a cleanup failure is
         // dropped here; the next open removes the leftover rows.
-        let _ = crate::staging::discard(&self.pool, &tokens).await;
+        let _ = crate::staging::discard(&self.pool, &self.rejection, &tokens).await;
         let commit = outcome?;
         Ok(CommitReceipt {
             commit: commit.seq,
@@ -258,7 +258,16 @@ impl Writer {
             .accounting
             .begin_authority(CommandId(uuid::Uuid::nil()), None)
             .await
-            .map_err(|_| crate::schema::failure())?;
+            .map_err(|error| match error {
+                // A busy file is retryable; anything else that stops the
+                // audit's transaction is damage.
+                currents_accounting::AtomicFailure::RolledBack(error)
+                    if error == EngineError::unavailable() =>
+                {
+                    crate::schema::checked(&self.rejection, error)
+                }
+                _ => crate::schema::failure(),
+            })?;
         let result = async {
             let tip = tx
                 .tip()
