@@ -49,7 +49,7 @@ A `SyntheticHoldings` file is one JSON object with exactly these fields:
 - `market_value`: optional total market value for the scope.
 - `positions`: objects with exactly `source`, `identifier`, optional `symbol`,
   `quantity` and optional `market_value`.
-- `prices`: optional objects with exactly `source`, `identifier`, `venue`,
+- `prices`: objects with exactly `source`, `identifier`, `venue`,
   `price`, `currency`, `observed` (strict YYYY-MM-DD), `precision` (decimal
   places, at most 18) and `basis` (the security's quantity basis, from 1).
 

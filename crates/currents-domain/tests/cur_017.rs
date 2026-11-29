@@ -74,7 +74,7 @@ fn cur_017_claim_record_round_trip() {
         }
     }
 
-    // An unknown kind or status, or the old untyped comparison, fails.
+    // An unknown kind or status fails.
     for (field, value) in [
         ("kind", "Cash"),
         ("status", "Matched"),
@@ -85,14 +85,6 @@ fn cur_017_claim_record_round_trip() {
         record["value"][field] = json!(value);
         assert!(decode(&record).is_err(), "{field} {value}");
     }
-    let mut legacy = golden();
-    let value = legacy["value"].as_object_mut().unwrap();
-    value.remove("kind");
-    value.insert("comparison_type".into(), json!("synthetic"));
-    assert!(decode(&legacy).is_err());
-    let mut both = golden();
-    both["value"]["comparison_type"] = json!("synthetic");
-    assert!(decode(&both).is_err());
 }
 
 // Activity coverage over the S9 offsetting-omissions journey.

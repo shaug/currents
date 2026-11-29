@@ -3664,7 +3664,8 @@
                   "capture",
                   "source_record",
                   "source_revision",
-                  "facet"
+                  "facet",
+                  "parse_revision"
                 ],
                 "type": "object"
               }
@@ -8879,11 +8880,6 @@
                   ],
                   "type": "object"
                 },
-                "calendar_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "due_date": {
                   "format": "date",
                   "type": "string"
@@ -10476,14 +10472,6 @@
                     }
                   ]
                 },
-                "timezone": {
-                  "maxLength": 1048576,
-                  "type": "string"
-                },
-                "timezone_data_version": {
-                  "maxLength": 1048576,
-                  "type": "string"
-                },
                 "version": {
                   "maximum": 4294967295,
                   "minimum": 0,
@@ -10503,9 +10491,6 @@
                 "settlement",
                 "recurrence",
                 "recurrence_version",
-                "timezone",
-                "timezone_data_version",
-                "calendar_version",
                 "start",
                 "end",
                 "exceptions",
@@ -11854,11 +11839,6 @@
                               "holidays"
                             ],
                             "type": "object"
-                          },
-                          "calendar_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
                           },
                           "due_date": {
                             "format": "date",
@@ -13452,14 +13432,6 @@
                               }
                             ]
                           },
-                          "timezone": {
-                            "maxLength": 1048576,
-                            "type": "string"
-                          },
-                          "timezone_data_version": {
-                            "maxLength": 1048576,
-                            "type": "string"
-                          },
                           "version": {
                             "maximum": 4294967295,
                             "minimum": 0,
@@ -13479,9 +13451,6 @@
                           "settlement",
                           "recurrence",
                           "recurrence_version",
-                          "timezone",
-                          "timezone_data_version",
-                          "calendar_version",
                           "start",
                           "end",
                           "exceptions",
@@ -16259,7 +16228,8 @@
                           "capture",
                           "source_record",
                           "source_revision",
-                          "facet"
+                          "facet",
+                          "parse_revision"
                         ],
                         "type": "object"
                       }
@@ -26188,11 +26158,6 @@
                       ],
                       "type": "object"
                     },
-                    "calendar_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "due_date": {
                       "format": "date",
                       "type": "string"
@@ -27785,14 +27750,6 @@
                         }
                       ]
                     },
-                    "timezone": {
-                      "maxLength": 1048576,
-                      "type": "string"
-                    },
-                    "timezone_data_version": {
-                      "maxLength": 1048576,
-                      "type": "string"
-                    },
                     "version": {
                       "maximum": 4294967295,
                       "minimum": 0,
@@ -27812,9 +27769,6 @@
                     "settlement",
                     "recurrence",
                     "recurrence_version",
-                    "timezone",
-                    "timezone_data_version",
-                    "calendar_version",
                     "start",
                     "end",
                     "exceptions",
@@ -29037,11 +28991,6 @@
                                   "holidays"
                                 ],
                                 "type": "object"
-                              },
-                              "calendar_version": {
-                                "maximum": 4294967295,
-                                "minimum": 0,
-                                "type": "integer"
                               },
                               "due_date": {
                                 "format": "date",
@@ -30635,14 +30584,6 @@
                                   }
                                 ]
                               },
-                              "timezone": {
-                                "maxLength": 1048576,
-                                "type": "string"
-                              },
-                              "timezone_data_version": {
-                                "maxLength": 1048576,
-                                "type": "string"
-                              },
                               "version": {
                                 "maximum": 4294967295,
                                 "minimum": 0,
@@ -30662,9 +30603,6 @@
                               "settlement",
                               "recurrence",
                               "recurrence_version",
-                              "timezone",
-                              "timezone_data_version",
-                              "calendar_version",
                               "start",
                               "end",
                               "exceptions",
@@ -36938,7 +36876,8 @@
                                   "capture",
                                   "source_record",
                                   "source_revision",
-                                  "facet"
+                                  "facet",
+                                  "parse_revision"
                                 ],
                                 "type": "object"
                               }
@@ -41486,7 +41425,8 @@
                       "capture",
                       "source_record",
                       "source_revision",
-                      "facet"
+                      "facet",
+                      "parse_revision"
                     ],
                     "type": "object"
                   }
@@ -50058,11 +49998,6 @@
                         ],
                         "type": "object"
                       },
-                      "calendar_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "due_date": {
                         "format": "date",
                         "type": "string"
@@ -51655,14 +51590,6 @@
                           }
                         ]
                       },
-                      "timezone": {
-                        "maxLength": 1048576,
-                        "type": "string"
-                      },
-                      "timezone_data_version": {
-                        "maxLength": 1048576,
-                        "type": "string"
-                      },
                       "version": {
                         "maximum": 4294967295,
                         "minimum": 0,
@@ -51682,9 +51609,6 @@
                       "settlement",
                       "recurrence",
                       "recurrence_version",
-                      "timezone",
-                      "timezone_data_version",
-                      "calendar_version",
                       "start",
                       "end",
                       "exceptions",
@@ -53033,11 +52957,6 @@
                                     "holidays"
                                   ],
                                   "type": "object"
-                                },
-                                "calendar_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 },
                                 "due_date": {
                                   "format": "date",
@@ -54631,14 +54550,6 @@
                                     }
                                   ]
                                 },
-                                "timezone": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                },
-                                "timezone_data_version": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                },
                                 "version": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
@@ -54658,9 +54569,6 @@
                                 "settlement",
                                 "recurrence",
                                 "recurrence_version",
-                                "timezone",
-                                "timezone_data_version",
-                                "calendar_version",
                                 "start",
                                 "end",
                                 "exceptions",
@@ -57438,7 +57346,8 @@
                                 "capture",
                                 "source_record",
                                 "source_revision",
-                                "facet"
+                                "facet",
+                                "parse_revision"
                               ],
                               "type": "object"
                             }
@@ -69590,11 +69499,6 @@
                         ],
                         "type": "object"
                       },
-                      "calendar_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "due_date": {
                         "format": "date",
                         "type": "string"
@@ -71187,14 +71091,6 @@
                           }
                         ]
                       },
-                      "timezone": {
-                        "maxLength": 1048576,
-                        "type": "string"
-                      },
-                      "timezone_data_version": {
-                        "maxLength": 1048576,
-                        "type": "string"
-                      },
                       "version": {
                         "maximum": 4294967295,
                         "minimum": 0,
@@ -71214,9 +71110,6 @@
                       "settlement",
                       "recurrence",
                       "recurrence_version",
-                      "timezone",
-                      "timezone_data_version",
-                      "calendar_version",
                       "start",
                       "end",
                       "exceptions",
@@ -72565,11 +72458,6 @@
                                     "holidays"
                                   ],
                                   "type": "object"
-                                },
-                                "calendar_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 },
                                 "due_date": {
                                   "format": "date",
@@ -74163,14 +74051,6 @@
                                     }
                                   ]
                                 },
-                                "timezone": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                },
-                                "timezone_data_version": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                },
                                 "version": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
@@ -74190,9 +74070,6 @@
                                 "settlement",
                                 "recurrence",
                                 "recurrence_version",
-                                "timezone",
-                                "timezone_data_version",
-                                "calendar_version",
                                 "start",
                                 "end",
                                 "exceptions",
@@ -76970,7 +76847,8 @@
                                 "capture",
                                 "source_record",
                                 "source_revision",
-                                "facet"
+                                "facet",
+                                "parse_revision"
                               ],
                               "type": "object"
                             }
@@ -90560,11 +90438,6 @@
                                 ],
                                 "type": "object"
                               },
-                              "calendar_version": {
-                                "maximum": 4294967295,
-                                "minimum": 0,
-                                "type": "integer"
-                              },
                               "due_date": {
                                 "format": "date",
                                 "type": "string"
@@ -92157,14 +92030,6 @@
                                   }
                                 ]
                               },
-                              "timezone": {
-                                "maxLength": 1048576,
-                                "type": "string"
-                              },
-                              "timezone_data_version": {
-                                "maxLength": 1048576,
-                                "type": "string"
-                              },
                               "version": {
                                 "maximum": 4294967295,
                                 "minimum": 0,
@@ -92184,9 +92049,6 @@
                               "settlement",
                               "recurrence",
                               "recurrence_version",
-                              "timezone",
-                              "timezone_data_version",
-                              "calendar_version",
                               "start",
                               "end",
                               "exceptions",
@@ -99462,11 +99324,6 @@
                               ],
                               "type": "object"
                             },
-                            "calendar_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
                             "due_date": {
                               "format": "date",
                               "type": "string"
@@ -101059,14 +100916,6 @@
                                 }
                               ]
                             },
-                            "timezone": {
-                              "maxLength": 1048576,
-                              "type": "string"
-                            },
-                            "timezone_data_version": {
-                              "maxLength": 1048576,
-                              "type": "string"
-                            },
                             "version": {
                               "maximum": 4294967295,
                               "minimum": 0,
@@ -101086,9 +100935,6 @@
                             "settlement",
                             "recurrence",
                             "recurrence_version",
-                            "timezone",
-                            "timezone_data_version",
-                            "calendar_version",
                             "start",
                             "end",
                             "exceptions",
@@ -102311,11 +102157,6 @@
                                           "holidays"
                                         ],
                                         "type": "object"
-                                      },
-                                      "calendar_version": {
-                                        "maximum": 4294967295,
-                                        "minimum": 0,
-                                        "type": "integer"
                                       },
                                       "due_date": {
                                         "format": "date",
@@ -103909,14 +103750,6 @@
                                           }
                                         ]
                                       },
-                                      "timezone": {
-                                        "maxLength": 1048576,
-                                        "type": "string"
-                                      },
-                                      "timezone_data_version": {
-                                        "maxLength": 1048576,
-                                        "type": "string"
-                                      },
                                       "version": {
                                         "maximum": 4294967295,
                                         "minimum": 0,
@@ -103936,9 +103769,6 @@
                                       "settlement",
                                       "recurrence",
                                       "recurrence_version",
-                                      "timezone",
-                                      "timezone_data_version",
-                                      "calendar_version",
                                       "start",
                                       "end",
                                       "exceptions",
@@ -110212,7 +110042,8 @@
                                           "capture",
                                           "source_record",
                                           "source_revision",
-                                          "facet"
+                                          "facet",
+                                          "parse_revision"
                                         ],
                                         "type": "object"
                                       }
@@ -115445,11 +115276,6 @@
                                   ],
                                   "type": "object"
                                 },
-                                "calendar_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "due_date": {
                                   "format": "date",
                                   "type": "string"
@@ -117042,14 +116868,6 @@
                                     }
                                   ]
                                 },
-                                "timezone": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                },
-                                "timezone_data_version": {
-                                  "maxLength": 1048576,
-                                  "type": "string"
-                                },
                                 "version": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
@@ -117069,9 +116887,6 @@
                                 "settlement",
                                 "recurrence",
                                 "recurrence_version",
-                                "timezone",
-                                "timezone_data_version",
-                                "calendar_version",
                                 "start",
                                 "end",
                                 "exceptions",
@@ -118294,11 +118109,6 @@
                                               "holidays"
                                             ],
                                             "type": "object"
-                                          },
-                                          "calendar_version": {
-                                            "maximum": 4294967295,
-                                            "minimum": 0,
-                                            "type": "integer"
                                           },
                                           "due_date": {
                                             "format": "date",
@@ -119892,14 +119702,6 @@
                                               }
                                             ]
                                           },
-                                          "timezone": {
-                                            "maxLength": 1048576,
-                                            "type": "string"
-                                          },
-                                          "timezone_data_version": {
-                                            "maxLength": 1048576,
-                                            "type": "string"
-                                          },
                                           "version": {
                                             "maximum": 4294967295,
                                             "minimum": 0,
@@ -119919,9 +119721,6 @@
                                           "settlement",
                                           "recurrence",
                                           "recurrence_version",
-                                          "timezone",
-                                          "timezone_data_version",
-                                          "calendar_version",
                                           "start",
                                           "end",
                                           "exceptions",
@@ -126195,7 +125994,8 @@
                                               "capture",
                                               "source_record",
                                               "source_revision",
-                                              "facet"
+                                              "facet",
+                                              "parse_revision"
                                             ],
                                             "type": "object"
                                           }

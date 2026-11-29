@@ -21,7 +21,7 @@ impl CommitmentEngine {
             _ => None,
         });
         let confirmed = datasets.next().is_some_and(|d| {
-            d.household_timezone == SourceValue::Known(commitment.timezone.clone())
+            d.household_timezone == SourceValue::Known(commitment.calendar_data.timezone.clone())
         });
         if !confirmed || datasets.next().is_some() {
             return Err(EngineError::invalid());

@@ -89,11 +89,7 @@ impl CalendarEngine {
         months: u8,
     ) -> Result<Vec<OccurrenceV1>, EngineError> {
         validate(c)?;
-        if *c.calendar_data != self.data
-            || c.timezone != self.data.timezone
-            || c.timezone_data_version != self.data.timezone_data_version
-            || c.calendar_version != self.data.calendar_version
-        {
+        if *c.calendar_data != self.data {
             return Err(EngineError::version());
         }
         if !matches!(months, 1 | 3 | 12) {
@@ -314,7 +310,7 @@ fn settlement(
     })
 }
 pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
-    if c.recurrence_version != 1 || c.calendar_version != 1 {
+    if c.recurrence_version != 1 || c.calendar_data.calendar_version != 1 {
         return Err(EngineError::version());
     }
     if c.version == 0
@@ -324,15 +320,12 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
         || c.legs.len() > 1000
         || c.exceptions.len() > 4000
         || c.end.is_some_and(|end| end.0 < c.start.0)
-        || c.timezone.is_empty()
-        || c.timezone_data_version.is_empty()
+        || c.calendar_data.timezone.is_empty()
+        || c.calendar_data.timezone_data_version.is_empty()
         || c.calendar_data.timezone_data.byte_count.0 == 0
         || c.calendar_data.timezone_data.byte_count.0 > MAX_TIMEZONE_BYTES as u64
         || c.provenance.authority != AuthorityKind::Owner
         || c.provenance.kind != DecisionKind::Planning
-        || c.calendar_data.timezone != c.timezone
-        || c.calendar_data.timezone_data_version != c.timezone_data_version
-        || c.calendar_data.calendar_version != c.calendar_version
         || c.calendar_data.timezone_data.media_type != "application/tzif"
         || !c.calendar_data.holidays.is_empty()
     {
