@@ -342,9 +342,10 @@ pub struct OpeningCohortV1 {
 }
 
 /// One transfer leg that moves a position's quantity account in or out: a
-/// recognition of a current transfer family. The carrying amount stays at
-/// the source until CUR-022 (#31) moves it with its lineage, so the cost of
-/// the shares moved is unknown. A read result, not a record.
+/// recognition of a current transfer family. Its cost is unknown here; the
+/// carrying amount moves only when the owner adopts a lot transfer, and
+/// `BasisEngine::lots` reads the moved lots' cost. A read result, not a
+/// record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PositionTransferV1 {
     /// The transfer family's root.

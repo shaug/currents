@@ -150,5 +150,33 @@
     "first_gross_gain": "17.70",
     "second_carrying_cost": "9.60",
     "second_gross_gain": "3.40"
+  },
+  "transfer": {
+    "moved_cost": "1080.00",
+    "lots": [
+      { "acquired": "2026-02-02", "quantity": "6", "cost": "600.00" },
+      { "acquired": "2026-03-02", "quantity": "4", "cost": "480.00" }
+    ]
+  },
+  "transfer_partial": {
+    "moved": "7",
+    "moved_cost": "720.00",
+    "lots": [
+      { "acquired": "2026-02-02", "quantity": "6", "cost": "600.00" },
+      { "acquired": "2026-03-02", "quantity": "1", "cost": "120.00" }
+    ],
+    "source_remaining": "3",
+    "source_remaining_cost": "360.00",
+    "opening_moved": "5"
+  },
+  "transfer_correction": {
+    "sale_proceeds": "250.00",
+    "sale_carrying_cost": "200.00",
+    "sale_gross_gain": "50.00",
+    "revised_cash": "-660.00",
+    "source_carrying_after": "1140.00",
+    "moved_cost_after": "1140.00",
+    "sale_carrying_cost_after": "220.00",
+    "sale_gross_gain_after": "30.00"
   }
 }
