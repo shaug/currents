@@ -2,23 +2,16 @@
 
 A personal, local-first financial system: a trustworthy present, a durable record, and explainable forecasts.
 
-The shared financial engine is independent of its clients. The primary client will be a native macOS application. Institutional access is read-only; local ledger changes are validated and auditable.
+The shared financial engine is independent of its clients. Institutional access is read-only, and local ledger changes are validated and auditable.
 
-## Project state
+## Principles
 
-The Rust engine is partly built, and clients and command routing are still to come. The workspace holds 14 crates and the `xtask` build tool; the Swift client under `native/` is not a finished app. Everything runs on synthetic data. The repository has no live provider access and no release.
+The [constitution](docs/constitution.md) governs every design. Four of its principles shape the code most:
 
-What the code does today:
-
-- Types, a bounded v1 JSON protocol and canonical command preimages.
-- Domain rules for investments, loans, FX, recognition, reconciliation, corrections and organization.
-- An accounting adapter over a `doubleentry` revision locked in `Cargo.toml`.
-- Encrypted SQLite storage with ordered history, audit and rebuild.
-- A service that admits, plans and replays commands.
-- Portable planning and synthetic evidence acquisition.
-- An offline verifier for synthetic fixtures.
-
-What does not exist yet: production command routing, the CLI (`currents-cli`), the MCP server (`currents-mcp`), the FFI layer (`currents-ffi`) and the transfer archive writer. SQLCipher and the unified Rust/Swift path are still qualification gates. The [live issue tracker](https://github.com/shaug/currents/issues) owns current work state.
+- Evidence is preserved, and corrections keep the decisions they replace.
+- The journal is double-entry and can be rebuilt from recorded decisions.
+- Forecasts stay separate from facts, and unknown values are never treated as zero.
+- Every client reaches the same financial rules through defined interfaces.
 
 ## Crates
 
@@ -27,7 +20,7 @@ What does not exist yet: production command routing, the CLI (`currents-cli`), t
 | `currents-types` | Versioned, platform-independent values; no I/O. |
 | `currents-protocol` | Bounded v1 JSON and canonical command preimages. |
 | `currents-cipher` | Shared SQLCipher initialization. |
-| `currents-transfer` | Encrypted transfer archives (stub). |
+| `currents-transfer` | Encrypted transfer archives. |
 | `currents-domain` | Financial rules and derived facts. |
 | `currents-accounting` | Private accounting boundary over `doubleentry`. |
 | `currents-storage` | Encrypted SQLite ledger, ordered history and audit. |
@@ -35,13 +28,13 @@ What does not exist yet: production command routing, the CLI (`currents-cli`), t
 | `currents-planning` | Portable calendar and commitment planning. |
 | `currents-acquisition` | Bounded synthetic evidence acquisition. |
 | `currents-verify` | Offline verifier for synthetic fixtures. |
-| `currents-ffi` | Swift bridge (stub). |
-| `currents-cli` | Command-line client (stub). |
-| `currents-mcp` | MCP server (stub). |
+| `currents-ffi` | Swift bridge. |
+| `currents-cli` | Command-line client. |
+| `currents-mcp` | MCP server. |
 
 ## Build and check
 
-Install the toolchain named in `rust-toolchain.toml` (Rust 1.99.0) and the candidate MSRV 1.94.0, then follow [CONTRIBUTING.md](CONTRIBUTING.md) to install the CI tools and set `CURRENTS_TOOLS_BIN` and `CURRENTS_MSRV_BIN`. Build and test with `cargo build --workspace` and `cargo test --workspace`. Run these gates:
+Install the toolchain that `rust-toolchain.toml` names, then follow [CONTRIBUTING.md](CONTRIBUTING.md) to install the CI tools and set `CURRENTS_TOOLS_BIN` and `CURRENTS_MSRV_BIN`. Build and test with `cargo build --workspace` and `cargo test --workspace`. Run these gates:
 
 - `cargo xtask check quality`
 - `cargo xtask check core`
@@ -57,11 +50,11 @@ Install the toolchain named in `rust-toolchain.toml` (Rust 1.99.0) and the candi
 - [Technical design](docs/technical-design.md): the authoritative architecture and the financial, storage, security and client contracts.
 - [Engineering guide](docs/engineering-guide.md): how work moves from ticket to merge.
 - [Source package](docs/planning/README.md): reviewed requirement definitions and acceptance content.
-- [Review record](docs/review-record.md): review findings and remaining qualification gates.
+- [Review record](docs/review-record.md): review findings and final artifact hashes.
 - [Historical preliminary design](docs/preliminary-technical-design.md): superseded proposal.
 - [Constitution provenance](docs/constitution-provenance.md): source identity and preservation check.
 
-The design is a client-independent Rust engine with a native SwiftUI/AppKit Mac client. Institutional access is read-only, and local ledger changes are validated and auditable.
+The design pairs a client-independent Rust engine with a native SwiftUI/AppKit Mac client.
 
 ## Public development, private state
 
