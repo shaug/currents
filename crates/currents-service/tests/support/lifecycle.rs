@@ -38,6 +38,9 @@ impl TrustedClock for Clock {
 pub struct Host {
     pub revoked: AtomicBool,
     pub unrelated: AtomicBool,
+    /// Every client that holds the grant reads its results, as two clients
+    /// of one owner do. Otherwise only the client that submitted does.
+    pub shared_grant: AtomicBool,
     session: AtomicU64,
     challenges: Mutex<BTreeMap<CommandId, ApprovalChallenge>>,
 }
@@ -46,6 +49,7 @@ impl Host {
         Self {
             revoked: AtomicBool::new(false),
             unrelated: AtomicBool::new(false),
+            shared_grant: AtomicBool::new(false),
             session: AtomicU64::new(1),
             challenges: Mutex::new(BTreeMap::new()),
         }
@@ -149,19 +153,20 @@ impl HostGrants for Host {
         if self.unrelated.load(Ordering::SeqCst) {
             return Err(unauthorized());
         }
+        let shared = self.shared_grant.load(Ordering::SeqCst);
+        let holder = |actor: RecordId| shared || actor == ctx.authenticated_client;
         match access {
             ResultAccess::Committed(c)
-                if !c.decisions.iter().any(|d| {
-                    d.actor == ctx.authenticated_client && d.grant_id == Some(ctx.grant_id)
-                }) =>
+                if !c
+                    .decisions
+                    .iter()
+                    .any(|d| holder(d.actor) && d.grant_id == Some(ctx.grant_id)) =>
             {
                 Err(unauthorized())
             }
             ResultAccess::Admitted {
                 actor, grant_id, ..
-            } if actor != ctx.authenticated_client || grant_id != ctx.grant_id => {
-                Err(unauthorized())
-            }
+            } if !holder(actor) || grant_id != ctx.grant_id => Err(unauthorized()),
             _ => Ok(()),
         }
     }
