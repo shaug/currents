@@ -4,13 +4,18 @@
 //! omitted with one named reason and never counts as zero. An amount in
 //! another currency converts at a fresh or unassessed dated rate (ruling G3
 //! on #32), and each rate the aggregate reads is listed. A brokerage total
-//! counts, or its cash and holdings parts do, never both. Funds a transfer
+//! counts, or its cash and holdings parts do, never both. A position's
+//! quantity counts at its value: the quantity times a compatible price,
+//! converted like any other amount (ruling G4 on #32). Funds a transfer
 //! moves between counted components count once: in flight, they are added,
 //! and counted by both balances, they are removed.
 use crate::associations::{IdentityEngine, current_heads};
 use crate::catalog::{incomplete, unit};
 use crate::dependencies::Anchor;
 use crate::fx::FxEngine;
+use crate::investments::InvestmentEngine;
+use crate::investments::quantity::PositionHoldingsV1;
+use crate::investments::valuation::{latest, priced, prices};
 use crate::policy::{PolicyEngine, dataset};
 use crate::position::{Boundary, freshness};
 use crate::reconciliation::facets;
@@ -37,6 +42,9 @@ pub(crate) enum Basis {
     /// The anchored balance, which adds the legs its evidence lists to its
     /// anchor's opening.
     Anchored(Box<Anchor>),
+    /// The quantity a position's recognitions post after its quantity
+    /// account's live opening. No transfer leg on it is decided.
+    Recognized,
 }
 
 /// The share that governs one component on a date (C09).
@@ -186,65 +194,196 @@ fn convert(
     }))
 }
 
+/// A component whose account is a position's quantity account: the
+/// position and what it holds on the requested date.
+struct Holding<'s> {
+    position: &'s PositionV1,
+    read: PositionHoldingsV1,
+}
+
+/// The holding `root`'s account is, if any, and `found` with the quantity
+/// the aggregate values (ruling G4 on #32). A selected balance is in the
+/// security's unit and stays. Without a selection or an anchor, the
+/// quantity is the recognized quantity when the account has a live opening
+/// by `day`. That quantity is not known when a trade by then has a missing
+/// quantity side or an unsupported corporate action on the security is in
+/// effect.
+fn holding<'s>(
+    state: &'s DomainState,
+    day: Date,
+    root: &AccountComponentV1,
+    found: Found,
+) -> Result<(Found, Option<Holding<'s>>), EngineError> {
+    let Some(position) = state.records.values().find_map(|record| match record {
+        AuthoritativeRecordV1::Position(p) if p.quantity_account == root.account_id => Some(p),
+        _ => None,
+    }) else {
+        return Ok((found, None));
+    };
+    let read = InvestmentEngine::holdings(state, position.id, day)?;
+    let found = match (found, &read.opening) {
+        (Found::Missing("unknown_opening"), Some(opening)) => {
+            if read.missing_quantity.is_empty() && read.unresolved.is_empty() {
+                let evidence = vec![RecordId(opening.recognition.0)];
+                Found::Known(read.quantity, evidence, Basis::Recognized)
+            } else {
+                Found::Missing("unknown_quantity")
+            }
+        }
+        (found, _) => found,
+    };
+    Ok((found, Some(Holding { position, read })))
+}
+
+/// The valuation of `quantity` of `holding`, the amount of `component`,
+/// on `day` (ruling G4 on #32), and its value in the price's currency or
+/// why it has none. The price is the latest of the security on its quantity
+/// basis on or before `day`, in any currency; on one day a price in
+/// `currency` wins. Without a price the value is missing, and with prices
+/// only on another basis the bases mismatch.
+fn valued(
+    state: &DomainState,
+    (day, currency): (Date, UnitId),
+    component: RecordId,
+    quantity: Amount,
+    basis: &Basis,
+    holding: &Holding<'_>,
+) -> Result<(HoldingValuationV1, Result<Amount, &'static str>), EngineError> {
+    let prices = prices(state, currency, day)?;
+    let (compatible, any) = latest(&prices, holding.position.security, holding.read.basis);
+    let mut valuation = HoldingValuationV1 {
+        component,
+        position: holding.position.id,
+        quantity,
+        source: match basis {
+            Basis::Recognized => HoldingQuantitySourceV1::Recognized,
+            _ => HoldingQuantitySourceV1::Selected,
+        },
+        price: any.map(|(_, price)| price.observation),
+        value: None,
+        remainder: None,
+        reported: holding.read.snapshot.as_ref().and_then(|s| s.market_value),
+    };
+    let Some((_, price)) = compatible else {
+        let reason = if any.is_some() {
+            "price_basis_mismatch"
+        } else {
+            "missing_value"
+        };
+        return Ok((valuation, Err(reason)));
+    };
+    let (value, remainder) = priced(state, quantity, price)?;
+    valuation.price = Some(price.observation);
+    valuation.value = Some(value);
+    valuation.remainder = Some(remainder);
+    Ok((valuation, Ok(value)))
+}
+
+/// What one component adds to the total, or why it is omitted, with the
+/// conversion and the holding valuation the aggregate reads for it.
+struct Contribution {
+    count: Result<Amount, &'static str>,
+    conversion: Option<ConversionV1>,
+    valuation: Option<HoldingValuationV1>,
+}
+
+impl Contribution {
+    fn omitted(reason: &'static str) -> Self {
+        Self {
+            count: Err(reason),
+            conversion: None,
+            valuation: None,
+        }
+    }
+}
+
 /// The signed amount one component adds to the total, or the reason it is
-/// omitted, with the conversion of an amount in another currency. A
+/// omitted, with the valuation of a holding and the conversion of an amount
+/// in another currency. A holding counts at its value, and an amount in a
+/// security or analytical unit that is no holding has no value. A
 /// liability's amount is the positive amount owed, so it subtracts.
 fn contribution(
     state: &DomainState,
     rates: &Rates<'_>,
     root: &AccountComponentV1,
-    found: &Found,
+    (found, holding): (&Found, Option<&Holding<'_>>),
     share: Option<(i128, i128)>,
     currency: Option<UnitId>,
-) -> Result<(Result<Amount, &'static str>, Option<ConversionV1>), EngineError> {
+) -> Result<Contribution, EngineError> {
     let Some(share) = share else {
-        return Ok((Err("unknown_ownership"), None));
+        return Ok(Contribution::omitted("unknown_ownership"));
     };
     let Some(currency) = currency else {
-        return Ok((Err("unknown_reporting_currency"), None));
+        return Ok(Contribution::omitted("unknown_reporting_currency"));
     };
     let negate = match root.account_class {
         AccountClass::Asset => false,
         AccountClass::Liability => true,
         AccountClass::Income | AccountClass::Expense | AccountClass::Equity => {
-            return Ok((Err("unsupported_class"), None));
+            return Ok(Contribution::omitted("unsupported_class"));
         }
     };
-    let amount = match found {
-        Found::Known(amount, ..) => *amount,
-        Found::Missing(reason) => return Ok((Err(reason), None)),
+    let (amount, basis) = match found {
+        Found::Known(amount, _, basis) => (*amount, basis),
+        Found::Missing(reason) => return Ok(Contribution::omitted(reason)),
     };
-    let (amount, conversion) = if amount.unit_id == currency {
-        (amount, None)
+    let mut valuation = None;
+    let amount = match (unit(state, amount.unit_id)?.kind, holding) {
+        (UnitKind::Currency, _) => amount,
+        (UnitKind::Security, Some(holding)) => {
+            let on = (rates.day, currency);
+            let (read, value) = valued(state, on, root.id, amount, basis, holding)?;
+            valuation = Some(read);
+            match value {
+                Ok(value) => value,
+                Err(reason) => {
+                    return Ok(Contribution {
+                        count: Err(reason),
+                        conversion: None,
+                        valuation,
+                    });
+                }
+            }
+        }
+        (UnitKind::Security | UnitKind::Analytical, _) => {
+            return Ok(Contribution::omitted("missing_value"));
+        }
+    };
+    let mut conversion = None;
+    let amount = if amount.unit_id == currency {
+        amount
     } else {
-        match unit(state, amount.unit_id)?.kind {
-            UnitKind::Currency => {
-                let Some(conversion) = convert(state, rates, root.id, amount, currency)? else {
-                    return Ok((Err("missing_rate"), None));
-                };
-                let Some(converted) = conversion.converted else {
-                    let reason = match conversion.status {
-                        FreshnessStatus::Stale | FreshnessStatus::Unknown => "stale_rate",
-                        FreshnessStatus::Fresh | FreshnessStatus::NotAssessed => {
-                            "inexact_conversion"
-                        }
-                    };
-                    return Ok((Err(reason), Some(conversion)));
-                };
-                (converted, Some(conversion))
-            }
-            UnitKind::Security | UnitKind::Analytical => {
-                return Ok((Err("missing_value"), None));
-            }
-        }
+        let Some(read) = convert(state, rates, root.id, amount, currency)? else {
+            return Ok(Contribution {
+                count: Err("missing_rate"),
+                conversion: None,
+                valuation,
+            });
+        };
+        let Some(converted) = read.converted else {
+            let reason = match read.status {
+                FreshnessStatus::Stale | FreshnessStatus::Unknown => "stale_rate",
+                FreshnessStatus::Fresh | FreshnessStatus::NotAssessed => "inexact_conversion",
+            };
+            return Ok(Contribution {
+                count: Err(reason),
+                conversion: Some(read),
+                valuation,
+            });
+        };
+        conversion = Some(read);
+        converted
     };
-    let Some(owned) = owned(amount, share) else {
-        return Ok((Err("inexact_share"), conversion));
+    let count = match owned(amount, share) {
+        Some(owned) if negate => Ok(owned.checked_neg()?),
+        Some(owned) => Ok(owned),
+        None => Err("inexact_share"),
     };
-    Ok((
-        Ok(if negate { owned.checked_neg()? } else { owned }),
+    Ok(Contribution {
+        count,
         conversion,
-    ))
+        valuation,
+    })
 }
 
 /// How one in-perimeter component takes part in the total.
@@ -418,8 +557,9 @@ fn covered(
 /// selected balances must agree. A leg's own dates are journal dates, not the
 /// source's, so they never decide a reported balance. The anchored balance
 /// decides as `opened` says. A component that another counts in place of,
-/// `None`, has no counted amount to decide from, and a selected manual
-/// observation never decides a leg. Anything else is unknown.
+/// `None`, has no counted amount to decide from, and neither a selected
+/// manual observation nor a recognized quantity decides a leg. Anything
+/// else is unknown.
 fn member(
     state: &DomainState,
     day: Date,
@@ -429,7 +569,7 @@ fn member(
     basis: Option<&Basis>,
 ) -> Result<Member, EngineError> {
     let reported = match basis {
-        None | Some(Basis::Manual { .. }) => return Ok(Member::Unknown),
+        None | Some(Basis::Manual { .. } | Basis::Recognized) => return Ok(Member::Unknown),
         Some(Basis::Reported(reported)) => reported,
         Some(Basis::Anchored(anchor)) => return opened(state, day, head, leg, evidence, anchor),
     };
@@ -752,16 +892,26 @@ fn ownership_effects(
     Ok(effects)
 }
 
+/// The household aggregate and what it reads besides the components'
+/// amounts.
+pub(crate) struct Household {
+    pub(crate) aggregate: AggregateV1,
+    pub(crate) conversions: Vec<ConversionV1>,
+    pub(crate) ownership_effects: Vec<OwnershipEffectV1>,
+    pub(crate) valuations: Vec<HoldingValuationV1>,
+}
+
 /// The household aggregate of `found` on `day`, evaluated at `evaluated`
 /// in nanoseconds since the Unix epoch, one entry per component in scope,
-/// in component order, with each conversion it reads in component order and
-/// the transfers between counted components at different shares.
+/// in component order, with each conversion and holding valuation it reads
+/// in component order and the transfers between counted components at
+/// different shares.
 pub(crate) fn aggregate(
     state: &DomainState,
     day: Date,
     evaluated: i128,
     found: Vec<(RecordId, Found)>,
-) -> Result<(AggregateV1, Vec<ConversionV1>, Vec<OwnershipEffectV1>), EngineError> {
+) -> Result<Household, EngineError> {
     let governing = PolicyEngine::governing(state, day)?;
     let perimeter = perimeter(&governing.ownership_perimeter);
     let currency = reporting_currency(state, &governing.reporting_currency)?;
@@ -771,6 +921,7 @@ pub(crate) fn aggregate(
         thresholds: &governing.freshness_thresholds,
     };
     let mut conversions = Vec::new();
+    let mut valuations = Vec::new();
     let mut roots = Vec::new();
     let mut counts = BTreeMap::new();
     let mut components = Vec::new();
@@ -780,6 +931,7 @@ pub(crate) fn aggregate(
         else {
             return Err(EngineError::invalid());
         };
+        let (found, holding) = holding(state, day, root, found)?;
         // An owner who states that the share is not known leaves the
         // component out, whatever share governs (ruling G4 on #33).
         let unstated = matches!(
@@ -797,9 +949,11 @@ pub(crate) fn aggregate(
             Governed::Share(_) | Governed::Unknown => None,
             Governed::Outside => continue,
         };
-        let (count, conversion) = contribution(state, &rates, root, &found, share, currency)?;
-        conversions.extend(conversion);
-        let count = match count {
+        let read = (&found, holding.as_ref());
+        let contribution = contribution(state, &rates, root, read, share, currency)?;
+        conversions.extend(contribution.conversion);
+        valuations.extend(contribution.valuation);
+        let count = match contribution.count {
             Ok(add) => Count::Adds(add),
             Err(reason) => Count::Omitted(reason),
         };
@@ -883,16 +1037,17 @@ pub(crate) fn aggregate(
         if components.is_empty() {
             obstructions = vec!["unknown_reporting_currency".into()];
         }
-        return Ok((
-            AggregateV1::Indeterminate {
+        return Ok(Household {
+            aggregate: AggregateV1::Indeterminate {
                 components,
                 obstructions,
             },
             conversions,
-            Vec::new(),
-        ));
+            ownership_effects: Vec::new(),
+            valuations,
+        });
     };
-    let effects = ownership_effects(state, day, currency, &counted)?;
+    let ownership_effects = ownership_effects(state, day, currency, &counted)?;
     let adjusted = transfers(state, day, currency, &counted)?;
     let aggregate = match adjusted {
         Some((low, high)) if omitted.is_empty() => {
@@ -927,5 +1082,10 @@ pub(crate) fn aggregate(
             }
         }
     };
-    Ok((aggregate, conversions, effects))
+    Ok(Household {
+        aggregate,
+        conversions,
+        ownership_effects,
+        valuations,
+    })
 }

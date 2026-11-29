@@ -58,7 +58,8 @@
         }
       },
       "conversions": [],
-      "ownership_effects": []
+      "ownership_effects": [],
+      "valuations": []
     }
   }
 }

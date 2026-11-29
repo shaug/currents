@@ -1223,6 +1223,7 @@ mod tests {
                 portion("Interest", "00000000-0000-0000-0000-000000000850", "25000"),
                 portion("Fee", "00000000-0000-0000-0000-000000000860", "5000")
             ],
+            "unresolved": null,
             "recognition": "00000000-0000-0000-0000-000000000924",
             "interpretation": {"kind": "Interpretation", "authority": "Owner", "evidence": ["00000000-0000-0000-0000-000000000930"], "reason": "synthetic"},
             "governing_policy": {"id": "00000000-0000-0000-0000-000000000700", "version": 1}

@@ -94,3 +94,21 @@ Q with one SECA price on basis 1 and no positions:
 | `prices-usd-2026-11-20.json` | 22.00 USD | 2026-11-20 |
 | `prices-usd-2026-11-28.json` | 21.00 USD | 2026-11-28 |
 | `prices-eur-2026-11-28.json` | 20.00 EUR | 2026-11-28 |
+
+## Holdings in the household
+
+The holdings tests add position P's quantity account Q to the household
+conversion tests' checking A and savings S, 1,250.00 USD together. Both
+files are `SyntheticHoldings` snapshots of Q in USD that list 10 SECA:
+
+| File                         | Market value | Price               | Use                       |
+| ---------------------------- | ------------ | ------------------- | ------------------------- |
+| `holdings-q-2026-10-31.json` | 240.00 USD   | none                | the evidence Q opens from |
+| `holdings-q-2026-11-29.json` | 260.00 USD   | 25.00 USD, basis 1  | the latest snapshot       |
+
+The tests edit the latest snapshot to drop its price or to report a market
+value of 300.00 USD. Valued at 25.00 USD, Q adds 250.00 USD, and the market
+value never counts. Without the USD price, `prices-eur-2026-11-28.json`
+values Q at 200.00 EUR, which converts to 220.00 USD at a fresh 1.10 rate.
+Brokerage total T lists cash part BC, which reports 100.00 USD, and Q as its
+parts.

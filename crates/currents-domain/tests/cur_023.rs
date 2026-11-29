@@ -30,9 +30,10 @@ use fixture::*;
 #[allow(dead_code)]
 mod investments;
 use investments::{
-    K, P, Q, QUANTITY_CONTROL, SECA, SECA_UNIT, account, account_id, admit, balances, candidate,
-    commit_metadata, control, holdings_batch_in, import, planned, rebound, rejected, trade, traded,
-    unit_id,
+    K, P, Q, QUANTITY_CONTROL, SECA, SECA_UNIT, account, account_id, action_on, admit, balances,
+    candidate, commit_metadata, control, holding_binding, holdings_batch_in, holdings_batch_of,
+    import, owner, planned, quantity_opening, rebound, rejected, seca_split_on, snapshot_of, trade,
+    traded, unit_id, units,
 };
 #[path = "support/fx.rs"]
 #[allow(dead_code)]
@@ -2281,4 +2282,317 @@ fn cur_023_explanation_names_the_rate() {
     // Without a rate, the explanation is as before.
     let before = explain(&state);
     assert!(before.edges.iter().all(|e| e.relationship != "converts"));
+}
+
+// Holdings in the household (#213). Position P's quantity account Q opens
+// at 10 SECA from the 2026-10-31 snapshot. The 2026-11-29 snapshot lists
+// SECA with a market value of 260.00 USD and prices it at 25.00 USD on
+// basis 1. Checking A and savings S hold 1,250.00 USD.
+
+/// The 2026-11-29 snapshot of Q.
+const LATEST: &str = include_str!("../../../fixtures/fx/holdings-q-2026-11-29.json");
+/// Its SECA price, published as receipt 7550.
+const SECA_PRICE: u32 = 7554;
+const HOLDINGS: &[u32] = &[A, S, Q];
+
+/// The `SyntheticHoldings` file `bytes` of Q in USD, published after
+/// `state` as receipt `n` and admitted, with its snapshot.
+fn snapshot(state: &DomainState, bytes: Vec<u8>, n: u32) -> (HoldingsSnapshotV1, DomainState) {
+    let securities = [(SECA, "SYN-0001", seca().unit)];
+    let batch = holdings_batch_of(bytes, n, n, investments::usd(), &securities);
+    let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
+    let plan = EvidenceEngine::publish_holdings(state, batch).unwrap();
+    let next = admit(state, &planned(state, &plan)).unwrap();
+    (snapshot_of(&plan).clone(), next)
+}
+
+/// The household with SECA, Q, K, quantity control and position P
+/// declared, and the 2026-10-31 snapshot of Q published as receipt 7400.
+/// When `open` asks, Q opens from it as opening 7500.
+fn holding_world(open: bool) -> DomainState {
+    let mut state = household(world(), eur_cents(10_000));
+    let plan = InvestmentEngine::declare_security(&state, &seca()).unwrap();
+    commit_metadata(&mut state, &plan);
+    let seca_unit = unit_id(SECA_UNIT);
+    for request in [
+        account(Q, seca_unit, AccountOriginV1::External),
+        account(K, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
+        account(
+            QUANTITY_CONTROL,
+            seca_unit,
+            control(ControlRoleV1::QuantityControl),
+        ),
+    ] {
+        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        commit_metadata(&mut state, &plan);
+    }
+    let plan =
+        InvestmentEngine::declare_position(&state, &investments::position(P, SECA, Q, K)).unwrap();
+    commit_metadata(&mut state, &plan);
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let opening = include_str!("../../../fixtures/fx/holdings-q-2026-10-31.json");
+    let (opened, state) = snapshot(&state, opening.into(), 7400);
+    if !open {
+        return state;
+    }
+    let evidence = holding_binding(&state, &opened);
+    let request = quantity_opening(&evidence, 7500, "2026-10-31", Q);
+    let plan = RecognitionEngine::adopt(&state, &request).unwrap();
+    admit(&state, &planned(&state, &plan)).unwrap()
+}
+
+/// `holding_world(open)` with `latest`, a 2026-11-29 snapshot of Q,
+/// published as receipt 7550.
+fn holding(open: bool, latest: &serde_json::Value) -> DomainState {
+    let bytes = serde_json::to_vec(latest).unwrap();
+    snapshot(&holding_world(open), bytes, 7550).1
+}
+
+/// The 2026-11-29 snapshot of Q.
+fn latest() -> serde_json::Value {
+    serde_json::from_str(LATEST).unwrap()
+}
+
+/// The 2026-11-29 snapshot of Q without its price.
+fn unpriced() -> serde_json::Value {
+    let mut snapshot = latest();
+    snapshot.as_object_mut().unwrap().remove("prices");
+    snapshot
+}
+
+/// Each valuation in `response`, with its amounts normalized.
+fn valuations(response: &PositionResponseV1) -> Vec<HoldingValuationV1> {
+    response
+        .valuations
+        .iter()
+        .map(|v| HoldingValuationV1 {
+            quantity: norm(v.quantity),
+            value: v.value.map(norm),
+            remainder: v.remainder.map(norm),
+            reported: v.reported.map(norm),
+            ..v.clone()
+        })
+        .collect()
+}
+
+/// Q's valuation of `quantity` SECA from its opening, priced by `price`
+/// at `value` with no remainder, beside `reported` USD cents.
+fn q_valued(
+    quantity: i128,
+    price: Option<u32>,
+    value: Option<Amount>,
+    reported: i128,
+) -> HoldingValuationV1 {
+    HoldingValuationV1 {
+        component: component(Q),
+        position: id(P),
+        quantity: whole(quantity),
+        source: HoldingQuantitySourceV1::Recognized,
+        price: price.map(id),
+        value: value.map(norm),
+        remainder: value.map(|v| Amount::new(0, 0, v.unit_id).unwrap()),
+        reported: Some(norm(usd_cents(reported))),
+    }
+}
+
+/// The aggregate in `response` is a known subtotal of 1,250.00 USD that
+/// omits only Q, for `reason`, with `amount`.
+fn q_omitted(response: &PositionResponseV1, reason: &str, amount: SourceValue<Amount>) {
+    assert_eq!(
+        omissions(&response.aggregate),
+        (
+            norm(usd_cents(125_000)),
+            vec![(component(Q), reason, amount)]
+        )
+    );
+}
+
+#[test]
+fn cur_023_holdings_valued_in_aggregate() {
+    let response = position(&holding(true, &latest()), HOLDINGS);
+    // 1,000.00 and 250.00 USD of cash, and 10 SECA at 25.00 USD.
+    assert_eq!(exact(&response.aggregate), norm(usd_cents(150_000)));
+    let priced = Some(usd_cents(25_000));
+    assert_eq!(
+        valuations(&response),
+        vec![q_valued(10, Some(SECA_PRICE), priced, 26_000)]
+    );
+    assert!(response.conversions.is_empty());
+    // The position query still has no anchored balance for Q.
+    assert!(response.anchored_balance.is_empty());
+    assert!(
+        response
+            .missing_inputs
+            .contains(&"unknown_opening".to_string())
+    );
+}
+
+#[test]
+fn cur_023_holdings_without_opening_stay_unknown() {
+    let response = position(&holding(false, &latest()), HOLDINGS);
+    q_omitted(&response, "unknown_opening", SourceValue::Unknown);
+    assert!(response.valuations.is_empty());
+}
+
+#[test]
+fn cur_023_holdings_without_price_missing_value() {
+    let response = position(&holding(true, &unpriced()), HOLDINGS);
+    q_omitted(&response, "missing_value", SourceValue::Known(whole(10)));
+    assert_eq!(
+        valuations(&response),
+        vec![q_valued(10, None, None, 26_000)]
+    );
+}
+
+#[test]
+fn cur_023_holdings_price_basis_mismatch() {
+    let state = holding(true, &latest());
+    let split = seca_split_on(units(10, SECA_UNIT), "2026-11-15");
+    let plan = InvestmentEngine::act(&state, &split).unwrap();
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    // Q holds 20 SECA on basis 2, and the only price is on basis 1.
+    let response = position(&state, HOLDINGS);
+    q_omitted(
+        &response,
+        "price_basis_mismatch",
+        SourceValue::Known(whole(20)),
+    );
+    assert_eq!(
+        valuations(&response),
+        vec![q_valued(20, Some(SECA_PRICE), None, 26_000)]
+    );
+}
+
+#[test]
+fn cur_023_holdings_unknown_quantity() {
+    let state = holding(true, &latest());
+    // A buy on 2026-11-05 whose quantity side is missing.
+    let mut bought = state.clone();
+    let csv = "original_id,amount,unit,effective,description\n\
+               buy,-250.00,USD,2026-11-05,synthetic buy of SECA on A\n";
+    let rows = import(&mut bought, csv, investments::usd(), 8800);
+    let buy = trade(&bought, 8900, TradeSideV1::Buy, Some(&rows["buy"]), None, 0);
+    let bought = traded(&bought, &buy);
+    // An unsupported corporate action on SECA effective 2026-11-25.
+    let mut merger = action_on(
+        8700,
+        SECA,
+        CorporateActionTermsV1::Unsupported("merger".into()),
+        "2026-11-25",
+    );
+    merger.interpretation = owner(vec![id(7551)]);
+    let plan = InvestmentEngine::act(&state, &merger).unwrap();
+    let merged = admit(&state, &planned(&state, &plan)).unwrap();
+    for state in [&bought, &merged] {
+        let response = position(state, HOLDINGS);
+        q_omitted(&response, "unknown_quantity", SourceValue::Unknown);
+        assert!(response.valuations.is_empty());
+    }
+}
+
+/// Each conversion in `response`, with its amounts normalized.
+fn norm_conversions(response: &PositionResponseV1) -> Vec<ConversionV1> {
+    response
+        .conversions
+        .iter()
+        .map(|c| ConversionV1 {
+            amount: norm(c.amount),
+            converted: c.converted.map(norm),
+            ..c.clone()
+        })
+        .collect()
+}
+
+#[test]
+fn cur_023_holdings_priced_in_other_currency() {
+    let state = holding(true, &unpriced());
+    let state = priced(&state, "prices-eur-2026-11-28.json", eur(), 9500);
+    let conversion = |day: &str, status, converted| ConversionV1 {
+        component: component(Q),
+        amount: norm(eur_cents(20_000)),
+        observation: id(8001),
+        rate: money(110, 2, 1),
+        observed: date(day),
+        status,
+        threshold_seconds: CommitSeq(WEEK),
+        converted,
+    };
+    // 10 SECA at 20.00 EUR is 200.00 EUR, and 220.00 USD at 1.10.
+    let mut fresh = eur_rate(&state, "1.10", "2026-11-29", 8000);
+    weekly(&mut fresh);
+    let response = position(&fresh, HOLDINGS);
+    assert_eq!(exact(&response.aggregate), norm(usd_cents(147_000)));
+    let priced = Some(eur_cents(20_000));
+    assert_eq!(
+        valuations(&response),
+        vec![q_valued(10, Some(EUR_PRICE), priced, 26_000)]
+    );
+    let converted = Some(norm(usd_cents(22_000)));
+    assert_eq!(
+        norm_conversions(&response),
+        vec![conversion("2026-11-29", FreshnessStatus::Fresh, converted)]
+    );
+
+    // A rate older than the 7-day threshold converts nothing.
+    let mut stale = eur_rate(&state, "1.10", "2026-11-01", 8000);
+    weekly(&mut stale);
+    let response = position(&stale, HOLDINGS);
+    q_omitted(&response, "stale_rate", SourceValue::Known(whole(10)));
+    assert_eq!(
+        norm_conversions(&response),
+        vec![conversion("2026-11-01", FreshnessStatus::Stale, None)]
+    );
+}
+
+#[test]
+fn cur_023_reported_market_value_not_counted() {
+    let mut changed = latest();
+    changed["positions"][0]["market_value"] = "300.00".into();
+    let response = position(&holding(true, &changed), HOLDINGS);
+    assert_eq!(exact(&response.aggregate), norm(usd_cents(150_000)));
+    let priced = Some(usd_cents(25_000));
+    assert_eq!(
+        valuations(&response),
+        vec![q_valued(10, Some(SECA_PRICE), priced, 30_000)]
+    );
+}
+
+/// Brokerage total T, a USD asset over cash part BC and holdings part Q.
+const T: u32 = 7420;
+/// Brokerage cash BC, a USD asset that reports 100.00 USD.
+const BC: u32 = 7430;
+
+/// The valued household with T declared over BC and Q. T reports `total`
+/// USD cents when given.
+fn brokerage(total: Option<i128>) -> DomainState {
+    let mut state = holding(true, &latest());
+    declared(&mut state, BC, 1, AccountClass::Asset, "BC-1");
+    let mut request = account(T, unit_id(1), AccountOriginV1::External);
+    request.schema_version = 2;
+    request.overlaps = vec![component(BC), component(Q)];
+    request.catalog.aliases = vec![SourceAliasV1 {
+        source: s1(),
+        original_id: "T-1".into(),
+    }];
+    let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+    commit_metadata(&mut state, &plan);
+    reported(&mut state, 7740, "BC-1", usd_cents(10_000));
+    if let Some(cents) = total {
+        reported(&mut state, 7750, "T-1", usd_cents(cents));
+    }
+    state
+}
+
+#[test]
+fn cur_023_brokerage_parts_count_once() {
+    let scope = [A, S, T, BC, Q];
+    // T has no balance, so BC's 100.00 and Q's 250.00 USD count in its
+    // place.
+    let response = position(&brokerage(None), &scope);
+    assert_eq!(exact(&response.aggregate), norm(usd_cents(160_000)));
+    // Selected at 355.00 USD, T counts and its parts add nothing.
+    let response = position(&brokerage(Some(35_500)), &scope);
+    assert_eq!(exact(&response.aggregate), norm(usd_cents(160_500)));
 }

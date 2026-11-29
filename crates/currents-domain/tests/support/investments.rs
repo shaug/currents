@@ -413,7 +413,23 @@ pub fn holdings_batch_in(
     securities: &[(u32, &str, UnitDefinition)],
 ) -> CaptureBatchV1 {
     let path = format!("{}/../../fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
-    let bytes = std::fs::read(path).unwrap();
+    holdings_batch_of(
+        std::fs::read(path).unwrap(),
+        n,
+        receipt,
+        currency,
+        securities,
+    )
+}
+
+/// `holdings_batch_in` for the `SyntheticHoldings` file `bytes`.
+pub fn holdings_batch_of(
+    bytes: Vec<u8>,
+    n: u32,
+    receipt: u32,
+    currency: UnitDefinition,
+    securities: &[(u32, &str, UnitDefinition)],
+) -> CaptureBatchV1 {
     let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let prices = source["prices"].as_array().map_or(0, Vec::len);
     let rows = u32::try_from(source["positions"].as_array().unwrap().len() + prices).unwrap();
