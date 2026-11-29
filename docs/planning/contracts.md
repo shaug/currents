@@ -1935,12 +1935,13 @@ with CUR-022.
 ```text
 SnapshotPriceV1 { observation, security:Option<RecordId>, venue, price:Amount, observed:TemporalValue, precision:u8, basis:u32 }
 ReportedValueV1 { snapshot, as_of, value }
-ComputedValueV1 { value, remainder, price, observed }
-UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis }
-HoldingValueV1 = Computed(ComputedValueV1) | Unknown(UnknownValueV1)
+ConvertedValueV1 { value, remainder, rate:RecordId, observed:Date }
+ComputedValueV1 { value, remainder, price, observed, converted:Option<ConvertedValueV1> }
+UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis } | MissingRate { price }
+HoldingValueV1 = Computed(Box<ComputedValueV1>) | Unknown(UnknownValueV1)
 PositionValueV1 { position, security, quantity, basis, value:HoldingValueV1, reported:Option<ReportedValueV1> }
-CashValueV1 { account, balance }
-AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<RecordId>, source_total:Option<ReportedValueV1> }
+CashValueV1 { account, balance, converted:Option<ConvertedValueV1> }
+AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<RecordId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> }
 ShareV1 { security, value, share }
 AllocationV1 { shares, unknown:Vec<RecordId> }
 ```
@@ -1954,24 +1955,37 @@ each price again from its observation, so a forged price is refused. A price
 records no quantity change and no recognition.
 
 `ValuationEngine::value(state,accounts,currency,on)` reads an account scope on
-one day and writes nothing. Each account is an external cash account in
-`currency` or a position's quantity account; any other account, including
-cash in another currency, is refused until CUR-023 adds conversion. A cash
-account shows the balance live recognitions post through `on`. A position
-takes the latest price on or before `on`, in `currency`, whose basis equals
-the security's quantity basis on `on`. Its value is quantity times price,
-rounded half to even to the currency's exponent, with the exact product minus
-that value as the remainder. A price on another basis gives no computed value:
-the position is `Unknown(BasisMismatch)`, naming the latest such price. With no
-price it is `Unknown(NoPrice)`. Either way, `reported` shows the market value
-of the latest snapshot that lists the position as an assertion. `known` is the
-cash plus the computed values, and `unknown` lists the positions with none.
-`source_total` is the latest snapshot total on or before `on` whose scope is
-exactly `accounts`. It is never added to `known`.
+one day and writes nothing. Each account is an external cash account in a
+currency or a position's quantity account; any other account, such as an
+internal one, is refused. A cash account shows the balance live recognitions
+post through `on`, in its own currency. A position takes the latest price on
+or before `on`, in any currency, whose basis equals the security's quantity
+basis on `on`; on one day a price in `currency` wins (ruling G4 on #32). Its
+value is quantity times price, rounded half to even to the price currency's
+exponent, with the exact product minus that value as the remainder. A price on
+another basis gives no computed value: the position is
+`Unknown(BasisMismatch)`, naming the latest such price. With no price it is
+`Unknown(NoPrice)`. Either way, `reported` shows the market value of the
+latest snapshot that lists the position as an assertion. `known` is the cash
+plus the computed values in `currency`, and `unknown` lists the positions with
+none. `source_total` is the latest snapshot total on or before `on` whose
+scope is exactly `accounts`. It is never added to `known`.
+
+CUR-023 converts cash and computed values in another currency with
+`FxEngine::rate(state,from,currency,on)`. The converted value is the amount
+times the rate, rounded half to even to `currency`'s exponent, with the exact
+product minus that value as the remainder. A computed value converts after its
+own rounding, so the price currency's value is what converts. `converted`
+names the rate's observation and its observed day. Without a rate, cash keeps
+no converted value and `unconverted` lists its account apart from `unknown`,
+and a position is `Unknown(MissingRate)`, naming the price. Neither counts in
+`known`. The valuation has no evaluation instant, so it labels no rate's age.
+Source totals and reported market values never convert.
 
 `ValuationEngine::allocation(&AccountValuationV1)` gives each security's
-computed value and its share of `known`, in hundredths of a percent rounded
-half to even, and lists apart each security with a position of unknown value.
+computed value in `currency` and its share of `known`, in hundredths of a
+percent rounded half to even, and lists apart each security with a position of
+unknown value.
 A known subtotal that is not positive is refused.
 `ValuationEngine::account_history(state,accounts)` lists the totals of the
 snapshots whose scope is exactly `accounts`, and
@@ -2285,8 +2299,8 @@ returns the latest rate for exactly that pair observed on or before `on`,
 ordered by observed day, then by the commit of its receipt. It never inverts a
 rate for the reverse pair and never reads an exchange's quote. The household
 aggregate converts another currency's amount with it (the CUR-018 household
-aggregate checkpoint in C09); a later CUR-023 leaf converts account
-valuations.
+aggregate checkpoint in C09), and account valuations convert cash and prices
+with it (see CUR-021 prices and valuation).
 
 ### CUR-024 manual observations
 

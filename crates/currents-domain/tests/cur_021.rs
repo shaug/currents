@@ -1732,6 +1732,7 @@ fn cur_021_4_source_total_never_double_counts() {
     let cash = vec![CashValueV1 {
         account: account_id(B),
         balance: balance(840, 1),
+        converted: None,
     }];
     let doubled = [balance(3012, 1), balance(2346, 1)];
     // SECA has no price: the known subtotal is the cash alone.
