@@ -106,20 +106,26 @@ fn a_rejected_later_connection_stays_damage() {
             .unwrap();
         // Move every page into the file, then damage page 1 there. Open
         // connections keep working; a new one fails its checks.
-        let mut held = vec![store.pool.pool().acquire().await.unwrap()];
-        held[0]
-            .execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        let pool = store.pool.pool().clone();
+        let mut first = pool.acquire().await.unwrap();
+        let (busy, _, _): (i64, i64, i64) = sqlx::query_as("PRAGMA wal_checkpoint(TRUNCATE)")
+            .fetch_one(&mut *first)
             .await
             .unwrap();
+        assert_eq!(busy, 0, "page 1 must be in the file, not in the WAL");
         let mut bytes = std::fs::read(&path).unwrap();
         for byte in &mut bytes[64..128] {
             *byte ^= 0xff;
         }
         std::fs::write(&path, bytes).unwrap();
-        // Hold every idle connection, so the next read needs a new one.
-        while store.pool.pool().num_idle() > 0 {
-            held.push(store.pool.pool().acquire().await.unwrap());
+        // Hold every connection, then close one. The pool then has room,
+        // so each later read must open a new connection, whatever size the
+        // pool reached while the store opened.
+        let mut held = vec![first];
+        while held.len() < pool.size() as usize {
+            held.push(pool.acquire().await.unwrap());
         }
+        held.pop().unwrap().close().await.unwrap();
         let error = store
             .history()
             .stream_prefix(CommitSeq(0))
@@ -128,9 +134,6 @@ fn a_rejected_later_connection_stays_damage() {
             .expect("a damaged file must not be read");
         assert_eq!(error.class, ErrorClass::IntegrityFailure);
         // The audit's schema read meets the same rejection.
-        while store.pool.pool().num_idle() > 0 {
-            held.push(store.pool.pool().acquire().await.unwrap());
-        }
         let error = store
             .history()
             .audit_report()
