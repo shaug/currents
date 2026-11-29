@@ -1390,6 +1390,101 @@ fn cur_021_reinvested_dividend_corrections_refused() {
     );
 }
 
+/// The duplicate merge 8950 of the legs `adoptions` adopt, which keeps the
+/// leg of `adoptions[survivor]`.
+fn merge(adoptions: &[&ActivityRequestV1], survivor: usize) -> CompleteAssociationRequestV1 {
+    let leg = |a: &ActivityRequestV1| a.event.legs[0];
+    let recognition = |a: &ActivityRequestV1| a.financial.as_ref().unwrap().recognition_id;
+    let kept = adoptions[survivor];
+    let redundant: Vec<_> = adoptions
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != survivor)
+        .map(|(_, a)| *a)
+        .collect();
+    let revision = AssociationRevisionV1 {
+        id: id(8950),
+        schema_version: 1,
+        root: id(8950),
+        prior_revision: None,
+        kind: RelationshipKind::Duplicate,
+        legs: adoptions.iter().map(|a| leg(a)).collect(),
+        allocations: adoptions
+            .iter()
+            .map(|a| QuantifiedFacetAllocationV1 {
+                source: a.legs[0].sources[0].clone(),
+                leg: leg(kept),
+                allocated: kept.legs[0].leg.movement,
+                mode: FacetAllocationModeV1::Corroborating,
+            })
+            .collect(),
+        captured_allocations: vec![],
+        recognitions: vec![recognition(kept)],
+        residuals: vec![],
+        superseded_adoptions: redundant.iter().map(|a| a.adoption_id).collect(),
+        survivor: Some(leg(kept)),
+        retired_recognitions: redundant.iter().map(|a| recognition(a)).collect(),
+        interpretation: interpretation(),
+        governing_policy: kept.governing_policy.clone(),
+    };
+    CompleteAssociationRequestV1 {
+        revision,
+        events: vec![],
+        legs: vec![],
+        recognitions: vec![],
+        remapping: vec![],
+    }
+}
+
+#[test]
+fn cur_021_duplicate_merge_refuses_reinvested_dividend() {
+    let (mut state, rows) = acting();
+    // A second statement reports the same 50 USD dividend on B.
+    let copy = import(
+        &mut state,
+        "original_id,amount,unit,effective,description\n\
+         dividend,50.00,USD,2026-11-15,synthetic SECA dividend\n",
+        usd(),
+        8900,
+    );
+    let mut copy = posted(copy["dividend"].clone(), 8910, INCOME);
+    on_day(&mut copy, "2026-11-15");
+    let request = reinvestment(&state, &rows);
+    let dividend = &request.dividend;
+    let adopted = |state: &DomainState, plan: DecisionPlan| {
+        let state = committed(state, &plan);
+        committed(&state, &RecognitionEngine::adopt(&state, &copy).unwrap())
+    };
+    // The same dividend on B, adopted alone and reinvested, then its copy.
+    let ordinary = adopted(&state, RecognitionEngine::adopt(&state, dividend).unwrap());
+    let reinvested = adopted(
+        &state,
+        InvestmentEngine::reinvest(&state, &request).unwrap(),
+    );
+
+    // A merge that retires the dividend into its copy plans for the
+    // ordinary dividend, and is refused with no plan for its income half.
+    let retiring = merge(&[dividend, &copy], 1);
+    let plan = IdentityEngine::associate(&ordinary, &retiring).unwrap();
+    let AccountingIntent::Corrections(retired) = &plan.accounting else {
+        panic!("corrections")
+    };
+    assert_eq!(
+        retired
+            .iter()
+            .map(|c| c.active_recognition)
+            .collect::<Vec<_>>(),
+        vec![dividend.financial.as_ref().unwrap().recognition_id]
+    );
+    assert_eq!(
+        IdentityEngine::associate(&reinvested, &retiring),
+        Err(EngineError::version())
+    );
+    // The copy may still merge into the reinvested dividend, which stays live.
+    let keeping = merge(&[dividend, &copy], 0);
+    assert!(IdentityEngine::associate(&reinvested, &keeping).is_ok());
+}
+
 #[test]
 fn cur_021_2_split_keeps_carrying_amount() {
     let (state, rows) = acting();

@@ -114,6 +114,16 @@ pub(crate) fn plan(
     {
         return Err(invalid());
     }
+    // A merge retires each redundant leg's recognition as a correction does,
+    // so it refuses either half of a reinvested dividend just as corrections
+    // do: retiring one half alone would leave the link naming a superseded
+    // adoption (C11).
+    if retired
+        .iter()
+        .any(|id| crate::investments::actions::reinvested(state, *id))
+    {
+        return Err(EngineError::version());
+    }
     // Current organization on a redundant leg must move or be released first.
     let redundant = r
         .legs
