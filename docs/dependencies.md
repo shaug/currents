@@ -72,6 +72,8 @@ Two manifest corrections were verified directly against published packages:
 sha2 0.11.1 has no `std` feature, and secrecy 0.10.3 has no `std`/`alloc` feature.
 Both therefore use their supported default-free configuration. Reqwest 0.13.5
 uses only `rustls,stream`; Jiff disables ambient system timezone discovery.
+No crate depends on reqwest yet. `currents-acquisition` adds it, with that
+configuration, in the ticket that implements fetching.
 
 Obtain every `artifacts` entry only from its exact `source`, save it as `path` in
 one local cache, and verify SHA-256 against `sha256`. Then run:
