@@ -43,6 +43,8 @@ impl EncryptedStore {
             if objects == 0 {
                 schema::initialize_authority(pool.pool()).await?;
             }
+            // The schema is complete, so a retry after a later timeout works.
+            creating = false;
             let attestation = schema::attest(pool.pool()).await?;
             accounting.audit_history().await?;
             crate::HistoryReader::new(&pool).audit().await?;
