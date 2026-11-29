@@ -1165,7 +1165,7 @@ async fn cur_016_segment_cancel_and_retry() {
         Err(CommitFailure::DefinitelyRolledBack(_))
     ));
     assert!(matches!(
-        writer.commit(reused()).await,
+        writer.commit(&old, reused()).await,
         Err(CommitFailure::DefinitelyRolledBack(_))
     ));
     let mut other_digest = identical();
