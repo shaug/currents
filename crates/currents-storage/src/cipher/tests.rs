@@ -127,6 +127,16 @@ fn a_rejected_later_connection_stays_damage() {
             .err()
             .expect("a damaged file must not be read");
         assert_eq!(error.class, ErrorClass::IntegrityFailure);
+        // The audit's schema read meets the same rejection.
+        while store.pool.pool().num_idle() > 0 {
+            held.push(store.pool.pool().acquire().await.unwrap());
+        }
+        let error = store
+            .history()
+            .audit_report()
+            .await
+            .expect_err("a damaged file must not be audited");
+        assert_eq!(error.class, ErrorClass::IntegrityFailure);
         drop(held);
         store.close().await.unwrap();
     });
