@@ -99,17 +99,29 @@ pub struct CipherPool {
     pool: SqlitePool,
     key: RetainedKey,
     read_only: bool,
-    rejected: Arc<AtomicBool>,
+    rejection: Rejection,
+}
+/// Records that a connection of one pool failed its checks. SQLx retries such
+/// a connection until the acquisition deadline and then reports only the
+/// timeout, so a reader checks this before it calls a timeout unavailable.
+#[derive(Clone, Default)]
+pub struct Rejection(Arc<AtomicBool>);
+impl Rejection {
+    pub fn happened(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+    fn record(&self) {
+        self.0.store(true, Ordering::Release);
+    }
 }
 impl CipherPool {
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
     }
-    /// Whether any connection of this pool failed its checks. A pool timeout
-    /// can hide such a failure, so a store opener must not report a timeout
-    /// as unavailable once this is true.
-    pub fn rejected(&self) -> bool {
-        self.rejected.load(Ordering::Acquire)
+    /// Whether any connection of this pool, at open or later, failed its
+    /// checks. Every reader of the pool shares it.
+    pub fn rejection(&self) -> &Rejection {
+        &self.rejection
     }
     /// A writable pool empties the WAL before it closes. Connections that close
     /// at the same time can each miss SQLite's last-connection checkpoint and
@@ -243,11 +255,11 @@ async fn open_pool_mode(
     }
     .await;
     match opened {
-        Ok((pool, rejected)) => Ok(CipherPool {
+        Ok((pool, rejection)) => Ok(CipherPool {
             pool,
             key,
             read_only,
-            rejected,
+            rejection,
         }),
         Err(error) => {
             if let Ok(mut retained) = key.lock() {
@@ -264,13 +276,10 @@ async fn connect(
     profile: CipherProfileV1,
     max_connections: u32,
     read_only: bool,
-) -> Result<(SqlitePool, Arc<AtomicBool>), CipherError> {
+) -> Result<(SqlitePool, Rejection), CipherError> {
     let retained = key.clone();
-    // SQLx retries a rejected initializer until the acquisition deadline and
-    // then reports only the timeout. This flag keeps the rejection visible,
-    // for this first acquisition and for every later connection.
-    let rejected = Arc::new(AtomicBool::new(false));
-    let seen = rejected.clone();
+    let rejection = Rejection::default();
+    let seen = rejection.clone();
     let pool = SqlitePoolOptions::new()
         .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(2))
@@ -282,7 +291,7 @@ async fn connect(
                     .await
                     .map_err(|error| {
                         if error == CipherError::Rejected {
-                            seen.store(true, Ordering::Release);
+                            seen.record();
                         }
                         sqlx::Error::Protocol("encrypted initialization rejected".into())
                     })
@@ -296,11 +305,11 @@ async fn connect(
     match pool.acquire().await {
         Ok(connection) => {
             drop(connection);
-            Ok((pool, rejected))
+            Ok((pool, rejection))
         }
         Err(error) => {
             pool.close().await;
-            if rejected.load(Ordering::Acquire) {
+            if rejection.happened() {
                 Err(CipherError::Rejected)
             } else {
                 Err(CipherError::of(&error))

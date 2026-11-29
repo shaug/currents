@@ -39,10 +39,11 @@ impl EncryptedStore {
             }
             let attestation = schema::attest(pool.pool()).await?;
             accounting.audit_history().await?;
-            crate::HistoryReader::new(pool.pool().clone())
-                .audit()
-                .await?;
-            Ok::<_, EngineError>((Writer::new(accounting, pool.pool().clone()), attestation))
+            crate::HistoryReader::new(&pool).audit().await?;
+            Ok::<_, EngineError>((
+                Writer::new(accounting, pool.pool().clone(), pool.rejection().clone()),
+                attestation,
+            ))
         }
         .await;
         match initialize {
@@ -52,7 +53,7 @@ impl EncryptedStore {
                 attestation,
             }),
             Err(error) => {
-                let error = schema::open_failure(&pool, error);
+                let error = schema::checked(pool.rejection(), error);
                 pool.close().await;
                 Err(error)
             }
@@ -67,7 +68,7 @@ impl EncryptedStore {
         Self::open(path, key?, profile).await
     }
     pub fn history(&self) -> crate::HistoryReader {
-        crate::HistoryReader::new(self.pool.pool().clone())
+        crate::HistoryReader::new(&self.pool)
     }
     pub async fn stage(&self, bytes: &[u8]) -> Result<crate::StagedBatchHandle, EngineError> {
         crate::staging::stage(self.pool.pool(), bytes).await

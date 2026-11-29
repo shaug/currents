@@ -1,6 +1,6 @@
 //! A store that cannot open in time reports a retryable failure, not damage.
 use super::*;
-use currents_types::{ErrorClass, SafeNextAction};
+use currents_types::{CommitSeq, ErrorClass, SafeNextAction};
 use sqlx::Executor;
 use std::time::Duration;
 
@@ -80,4 +80,40 @@ fn locked_open_is_retryable_and_wrong_key_is_damage() {
         .err()
         .expect("a wrong key must not open the store");
     assert_eq!(error.class, ErrorClass::IntegrityFailure);
+}
+
+#[test]
+fn a_rejected_later_connection_stays_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.db");
+    runtime().block_on(async {
+        let store = EncryptedStore::open(&path, key(), CipherProfileV1)
+            .await
+            .unwrap();
+        // Move every page into the file, then damage page 1 there. Open
+        // connections keep working; a new one fails its checks.
+        let mut held = vec![store.pool.pool().acquire().await.unwrap()];
+        held[0]
+            .execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            .await
+            .unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        for byte in &mut bytes[64..128] {
+            *byte ^= 0xff;
+        }
+        std::fs::write(&path, bytes).unwrap();
+        // Hold every idle connection, so the next read needs a new one.
+        while store.pool.pool().num_idle() > 0 {
+            held.push(store.pool.pool().acquire().await.unwrap());
+        }
+        let error = store
+            .history()
+            .stream_prefix(CommitSeq(0))
+            .await
+            .err()
+            .expect("a damaged file must not be read");
+        assert_eq!(error.class, ErrorClass::IntegrityFailure);
+        drop(held);
+        store.close().await.unwrap();
+    });
 }

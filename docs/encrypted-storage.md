@@ -32,10 +32,11 @@ A failed open reports whether anything failed a check. A pool timeout or a
 locked file is `CipherError::Unavailable`, and `EncryptedStore::open` reports
 it as `StorageFailure` with `RetrySameCommand`. Every other failure, including
 a wrong key, a corrupt page and a failed schema or history check, is
-`CipherError::Rejected` and `IntegrityFailure`. SQLx retries a connection that
-fails its checks until the 2 s deadline and then reports only the timeout, so
-the pool records each rejected connection, and a timeout after one stays
-`Rejected`.
+`CipherError::Rejected` and `IntegrityFailure`. History reads after open sort
+their errors the same way. SQLx retries a connection that fails its checks
+until the 2 s deadline and then reports only the timeout, so the pool records
+each rejected connection in its `Rejection`. Once that is set, the store and
+its history readers report a timeout as `IntegrityFailure`.
 
 A rejected open does not write to the file. SQLite opens an existing WAL before
 it can tell that the key is wrong, and a connection that closes last copies the
