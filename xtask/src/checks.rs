@@ -697,6 +697,12 @@ const CUR_022_SUITES: &Suites = &[(
         "cur_022_2_explicit_choice_needs_support_and_preview",
         "cur_022_2_explicit_choice_refusals",
         "cur_022_explicit_then_fifo",
+        "cur_022_4_cost_correction_reverses_gain",
+        "cur_022_4_date_correction_reorders_fifo",
+        "cur_022_4_quantity_correction_reverses_later_allocations",
+        "cur_022_4_sale_correction_reverses_own_allocation",
+        "cur_022_4_correction_keeps_earlier_cash_in_lieu",
+        "cur_022_trade_correction_refusals",
     ],
 )];
 /// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
@@ -912,7 +918,7 @@ fn ticket_cur_022() -> Result<Value> {
         "split_cash_fixture_sha256":fixture("fixtures/investments/basis/split-cash-b.csv")?,
         "split_quantity_fixture_sha256":fixture("fixtures/investments/basis/split-quantity-q.csv")?,
         "oracle_sha256":fixture("tests/oracles/investments/basis.json")?,
-        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, with each split's exact ratio applied to remaining lot quantities at the same cost, FIFO basis previews of one sale or cash in lieu as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action or a split quantity with no decimal form, with earlier unadopted sales and cash in lieu counted as FIFO consumption, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale or cash in lieu basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; explicit selection of a sale's lots with an owner's attributed choice, previewed and adopted, refused for a lot of another position, after the sale, of unknown acquisition date or beyond what it has left, or quantities that do not sum to the sale's, with later FIFO sales taking what remains; no tax-lot election, transfers, corrections, automatic allocation or command route"
+        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, with each split's exact ratio applied to remaining lot quantities at the same cost, FIFO basis previews of one sale or cash in lieu as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action or a split quantity with no decimal form, with earlier unadopted sales and cash in lieu counted as FIFO consumption, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale or cash in lieu basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; explicit selection of a sale's lots with an owner's attributed choice, previewed and adopted, refused for a lot of another position, after the sale, of unknown acquisition date or beyond what it has left, or quantities that do not sum to the sale's, with later FIFO sales taking what remains; corrections of a trade's cost, quantity or date that replace the trade and, in the same commit, reverse every live allocation of a sale or cash in lieu on or after the earlier trade date and invalidate the claims the change reaches, with replay of the whole commit and refusals of other facts, positions, retired trades, reinvested dividends, split adjustments and trades before a split; no tax-lot election, transfers, split corrections, automatic allocation or command route"
     }))
 }
 /// The CUR-023 valuation fixtures by file name, each with its SHA-256.
