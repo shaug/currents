@@ -1,0 +1,4 @@
+original_id,amount,unit,effective,description
+split-buy-1,1,SCA,2026-02-02,synthetic buy of 1 SECA
+split-buy-2,2,SCA,2026-02-09,synthetic buy of 2 SECA
+split-sale,-2,SCA,2026-04-01,synthetic sale of 2 SECA after the split

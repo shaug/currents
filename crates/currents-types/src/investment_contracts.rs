@@ -192,10 +192,11 @@ tagged!(DisposalResultV1 {
     Known(KnownDisposalV1),
     Partial(PartialDisposalV1)
 });
-// The adoption of one sale's previewed basis. `disposal` is the sale's
-// quantity leg and `gain_account` a realized-gain account in the carrying
-// currency. `terms` carries the recognition's identities, postings and dates,
-// and has no unresolved account or opening.
+// The adoption of one disposal's previewed basis. `disposal` is a sale's
+// quantity leg or a split's cash in lieu cash leg, and `gain_account` a
+// realized-gain account in the carrying currency. `terms` carries the
+// recognition's identities, postings and dates, and has no unresolved account
+// or opening.
 dto!(DisposalBasisRequestV1 {
     schema_version: u32,
     id: RecordId,
@@ -204,7 +205,8 @@ dto!(DisposalBasisRequestV1 {
     gain_account: AccountId,
     terms: RecognitionTermsV1
 });
-// One adopted disposal basis: the sale's trade, the selection, the result,
-// each lot share in the order the sale takes them, the gain account and the
-// recognition that moves the cost out of the carrying amount.
+// One adopted disposal basis: the sale's trade or the cash in lieu's event,
+// the selection, the result, each lot share in the order the disposal takes
+// them, the gain account and the recognition that moves the cost out of the
+// carrying amount.
 dto!(DisposalBasisV1 { id:RecordId, schema_version:u32, trade:RecordId, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId });

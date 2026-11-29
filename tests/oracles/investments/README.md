@@ -84,6 +84,26 @@ P buys 3 SECA for 100.00 on 2026-08-03 and sells 1 SECA for 40.00 on each of
 - 33.33 + 33.34 + 33.33 = 100.00, and the gains are 40.00 minus each cost:
   6.67, 6.66 and 6.67.
 
+## Split and cash in lieu (`split`)
+
+SECA has exponent 0. P buys 1 SECA for 10.00 on 2026-02-02 and 2 SECA for
+26.00 on 2026-02-09. A 3-for-2 split on 2026-03-02 turns the 3 shares into
+4.5: P keeps 4, and the 0.5 share is paid as 7.00 of cash in lieu.
+
+- On 2026-03-01 the lots are 1 at 10.00 and 2 at 26.00.
+- On 2026-03-02, before the cash in lieu's basis is adopted, they are
+  1 × 3/2 = 1.5 at 10.00 and 2 × 3/2 = 3 at 26.00. The aggregate cost stays
+  36.00.
+- The cash in lieu takes 0.5 of the first lot FIFO. Its share is 1,000 cents ×
+  0.5 ÷ 1.5 = 333⅓ cents, so 3.33 with a remainder of +1/3 cent. Its gain is
+  7.00 − 3.33 = 3.67. Adoption debits D with 7.00 and credits K with 3.33 and
+  G with 3.67. K keeps 36.00 − 3.33 = 32.67, in lots of 1 at 6.67 and 3 at
+  26.00.
+- A sale of 2 for 30.00 on 2026-04-01 empties the first lot at its exact 6.67
+  and takes 1 of the second's 3. That share is 2,600 cents ÷ 3 = 866⅔ cents,
+  so 8.67 with a remainder of −1/3 cent. Cost is 6.67 + 8.67 = 15.34 and the
+  gain 30.00 − 15.34 = 14.66.
+
 ## Explicit selection (`explicit_choice`, `explicit_two_lots`, `explicit_then_fifo`)
 
 The unknown cohort above sells 3 SECA for 390.00 on 2026-04-01, and the owner
@@ -116,6 +136,7 @@ independent route. The Currents tests do not read these files; `cur_050_2`
 | `triples.beancount`           | `triples`                                              |
 | `explicit.beancount`          | `explicit_choice`, `explicit_then_fifo`                |
 | `explicit-two-lots.beancount` | `explicit_two_lots`                                    |
+| `split.beancount`             | `split`                                                |
 
 The journals follow these conventions:
 
