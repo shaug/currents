@@ -43,9 +43,8 @@ async fn staging_rows(store: &EncryptedStore) -> (i64, i64) {
     )
 }
 
-/// An import receipt for `bytes`, committed with them as evidence on an empty
-/// dataset.
-/// The empty prior state and a commit that imports `bytes` on it.
+/// The empty prior state, and an import receipt for `bytes` to commit on it
+/// with them as evidence.
 async fn import(store: &EncryptedStore, bytes: &[u8]) -> (DomainState, PreparedCommit) {
     let tx = store
         .writer()
