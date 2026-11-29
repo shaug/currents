@@ -76,7 +76,8 @@ No receipt or cursor is exposed before commit. Previously published incomplete
 sub-batches retain their incomplete/truncated flags; a later complete receipt
 never rewrites them. Provider completeness claims and sanitization belong to the
 acquisition adapter; storage cannot infer them. Unpublished staging is not
-history; later retention owns its approved cleanup.
+history. Opening a store removes any staging an earlier session left behind,
+because every handle dies with the store that made it.
 
 ## Reference inventory and limits
 
