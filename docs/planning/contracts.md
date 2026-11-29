@@ -121,8 +121,7 @@ original capture time, typed facets, and explicit revision/predecessor links.
 C03's opaque `ImportEvidence::new_relationship` uses the same encrypted staged
 content closure as ordinary imports; no wire bytes or provider authority leak
 through this trusted in-process seam. C06 checks original bytes before projection
-activation. Existing ordinary capture identities and legacy wire records remain
-unchanged.
+activation.
 
 The additive `RelationshipParseRevisionV1` retains an exact original capture,
 explicit optional prior parse, content-addressed correction profile and derived
@@ -132,7 +131,7 @@ amount. It never invents provider revisions or alters source identity, units,
 roles or dates. `ImportEvidence::new_relationship_parse` binds this separate
 input; domain and authenticated replay verify its deterministic derivation.
 Publication has no financial effect. `CapturedFacetBindingV1.parse_revision` is
-optional and omitted for existing original bindings, preserving their bytes.
+null for a binding to the original interpretation.
 Provider and parser precedence remain separate explicit chains. New financial
 bindings require a unique current parse head across equivalent recaptures;
 historical bindings retain their exact interpretation. See the
@@ -180,8 +179,7 @@ with known creation boundaries, not inferred external openings. Payroll withhold
 requires the owner to choose expense versus prepayment. `PendingExpiryV1` names
 an existing pending adoption and explicit owner interpretation; absence, time and
 tombstones cannot invoke it implicitly or reverse money. Reconnect reuses explicit
-catalog aliases. Unsupported legacy multi-facet and general segment semantics
-continue to reject. See [qualification and limits](../qualification/associations.md).
+catalog aliases. See [qualification and limits](../qualification/associations.md).
 
 <a id="c08"></a>
 
@@ -2826,11 +2824,11 @@ G2).
 
 ## C12: Portable planning, owners CUR-025–028
 
-CUR025 implements the commitment/calendar subset in [portable commitments](../portable-commitments.md). `CommitmentV1` additionally retains `series_generation:u32`, `calendar_data:Box<ForecastCalendarDataV1>`, and `supersession:Option<CommitmentSupersessionV1 { prior_version:u32,prior_generation:u32,from_ordinal:CommitSeq,not_before:CivilDateV1,remaps:Vec<OccurrenceRemapV1 { old:OccurrenceKeyV1,new:Option<OccurrenceKeyV1> }> }>`. `not_before` is the immutable exact inclusive predecessor boundary: the maximum of the inherited boundary, the nominal prior cutoff date, and one civil day after each still-active pre-cutoff exception. An unrepresentable successor fails visibly. Every revision must start at or after this bound; later transitions inherit it. `recurrence_version` remains the algorithm version. Snapshot/scalar timezone fields must agree. `CalendarEngine::new(zone:&str,version:&str,retained_tzif:&[u8])` validates the bounded retained bytes; its `expand(&self,commitment,start,months)` uses only that exact evidence. `CommitmentEngine::new(calendar)` supplies the pure `set(&self,state,commitment)` and `expand_history`; `resolve_occurrence` resolves explicit retirement/remapping across immutable accepted revisions. This adds no matching allocations, forecasts or accounting authority.
+CUR025 implements the commitment/calendar subset in [portable commitments](../portable-commitments.md). `CommitmentV1` additionally retains `series_generation:u32`, `calendar_data:Box<ForecastCalendarDataV1>`, and `supersession:Option<CommitmentSupersessionV1 { prior_version:u32,prior_generation:u32,from_ordinal:CommitSeq,not_before:CivilDateV1,remaps:Vec<OccurrenceRemapV1 { old:OccurrenceKeyV1,new:Option<OccurrenceKeyV1> }> }>`. `not_before` is the immutable exact inclusive predecessor boundary: the maximum of the inherited boundary, the nominal prior cutoff date, and one civil day after each still-active pre-cutoff exception. An unrepresentable successor fails visibly. Every revision must start at or after this bound; later transitions inherit it. `recurrence_version` remains the algorithm version. `CalendarEngine::new(zone:&str,version:&str,retained_tzif:&[u8])` validates the bounded retained bytes; its `expand(&self,commitment,start,months)` uses only that exact evidence. `CommitmentEngine::new(calendar)` supplies the pure `set(&self,state,commitment)` and `expand_history`; `resolve_occurrence` resolves explicit retirement/remapping across immutable accepted revisions. This adds no matching allocations, forecasts or accounting authority.
 
 Files: `crates/currents-planning/src/{commitments,calendar,matches,forecast,recurrence,compare}.rs`.
 
-`CommitmentV1` records all design section 9 fields: ID/version, low/base/high/nominal amounts, typed account legs, due/settlement rules, recurrence/calendar/timezone versions, start/end/exceptions/provenance. `OccurrenceKeyV1 { commitment_id,series_generation,ordinal }`; `OccurrenceV1 { key,version,legs,due_date,settlement_range }`; `OccurrenceMatchV1 { occurrence,planned_leg,economic_leg,allocation_version,amount,inclusion,pending }`. `CommitmentEngine::set(state,&CommitmentV1)->Result<DecisionPlan,EngineError>`; `CalendarEngine::expand(commitment:&CommitmentV1,start:Date,months:u8)->Result<Vec<OccurrenceV1>,EngineError>`; months only1/3/12 for product forecasts. `MatchEngine::set(state,&OccurrenceMatchV1)->Result<DecisionPlan,EngineError>` conserves per-leg actual and expectation allocations.
+`CommitmentV1` records all design section 9 fields: ID/version, low/base/high/nominal amounts, typed account legs, due/settlement rules, recurrence version, calendar data, start/end/exceptions/provenance. `OccurrenceKeyV1 { commitment_id,series_generation,ordinal }`; `OccurrenceV1 { key,version,legs,due_date,settlement_range }`; `OccurrenceMatchV1 { occurrence,planned_leg,economic_leg,allocation_version,amount,inclusion,pending }`. `CommitmentEngine::set(state,&CommitmentV1)->Result<DecisionPlan,EngineError>`; `CalendarEngine::expand(commitment:&CommitmentV1,start:Date,months:u8)->Result<Vec<OccurrenceV1>,EngineError>`; months only1/3/12 for product forecasts. `MatchEngine::set(state,&OccurrenceMatchV1)->Result<DecisionPlan,EngineError>` conserves per-leg actual and expectation allocations.
 
 `ForecastRequestV1 { basis,start,months,commitment_versions,assumption_versions,scenario }`; `ForecastRunV1 { id,request,expanded_inputs,calendar_data,algorithm_version,outputs }`; `ForecastEngine::run(state:&DomainState,request:&ForecastRequestV1)->Result<ForecastRunV1,EngineError>`; `ForecastEngine::save(state,&ForecastRunV1)->Result<DecisionPlan,EngineError>`; `ForecastEngine::compare(state,saved:RecordId,basis:&ReadBasis)->Result<ForecastComparisonV1,EngineError>`. Outputs include daily per-account amounts/min/date, unknowns/omissions, inclusion maps, assumptions, variants and matching conflicts. Planning has no AccountingAdapter/native-storage dependency. `RecurrenceEngine::suggest(state,basis:&ReadBasis)->Result<Vec<RecurrenceProposalV1>,EngineError>`; `VariableRateEngine::suggest(state,basis,account,category)->Result<VariableAssumptionV1,EngineError>` follow exact deterministic design section 9 thresholds. Proposals cannot mutate commitments.
 
