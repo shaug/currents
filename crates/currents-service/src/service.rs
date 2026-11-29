@@ -102,6 +102,9 @@ impl Service {
         if meta.closing {
             return Err(error(ErrorClass::Locked));
         }
+        if meta.replay_health == Health::IntegrityFailed {
+            return Err(error(ErrorClass::IntegrityFailure));
+        }
         meta.prefix
             .clone()
             .ok_or_else(|| error(ErrorClass::ResultUnknown))
@@ -604,59 +607,55 @@ impl Service {
             supersedes: vec![],
         };
         let store = self.inner.store.read().await;
-        let outcome = store
+        let writer = store
             .as_ref()
             .ok_or_else(|| error(ErrorClass::Locked))?
-            .writer()
-            .commit(PreparedCommit {
-                evidence: plan
-                    .import
-                    .map_or_else(Vec::new, |e| e.contents(&plan.decision_plan.records)),
-                decision_plan: plan.decision_plan,
-                frozen_batch: plan.frozen_batch,
-                prior_head: prefix.through,
-                result,
-                decisions: vec![decision],
-                manifest_id: plan.manifest_id,
-                control: job.control,
-            })
+            .writer();
+        // The writer freezes the plan again at this projection of `prefix`.
+        let basis = self.verified_projection()?;
+        let outcome = writer
+            .commit(
+                &basis,
+                PreparedCommit {
+                    evidence: plan
+                        .import
+                        .map_or_else(Vec::new, |e| e.contents(&plan.decision_plan.records)),
+                    decision_plan: plan.decision_plan,
+                    frozen_batch: plan.frozen_batch,
+                    prior_head: prefix.through,
+                    result,
+                    decisions: vec![decision],
+                    manifest_id: plan.manifest_id,
+                    control: job.control,
+                },
+            )
             .await;
         match outcome {
-            Ok(receipt) => {
+            Ok(mut receipt) => {
                 let next = AccountingPrefixV1 {
                     through: receipt.commit,
                     domain_digest: receipt.domain_digest,
                     native_head: receipt.native_head,
                 };
                 // Move the verified projection past this commit so the next
-                // command or query needs no full replay. If that fails, the
-                // projection stays stale and the host recovers, as before.
-                let basis = self
-                    .inner
-                    .meta
-                    .lock()
-                    .map_err(|_| error(ErrorClass::IntegrityFailure))?
-                    .projection
-                    .clone()
-                    .filter(|p| {
-                        p.through == prefix.through && p.domain_digest == prefix.domain_digest
-                    });
-                let advanced = match (basis, store.as_ref()) {
-                    (Some(basis), Some(store)) => {
-                        crate::verified_prefix::advance(store.writer(), basis, &next)
-                            .await
-                            .ok()
-                    }
-                    _ => None,
-                };
+                // command or query needs no full replay. The step checks the
+                // commit against its frozen batch. If it fails, the commit
+                // stands but no further write is accepted until a complete
+                // replay succeeds.
+                let advanced = crate::verified_prefix::advance(writer, basis, &next).await;
                 let mut meta = self
                     .inner
                     .meta
                     .lock()
                     .map_err(|_| error(ErrorClass::IntegrityFailure))?;
-                meta.prefix = Some(next);
-                if advanced.is_some() {
-                    meta.projection = advanced;
+                if let Ok(projection) = advanced {
+                    meta.prefix = Some(next);
+                    meta.projection = Some(projection);
+                } else {
+                    meta.prefix = None;
+                    meta.projection = None;
+                    meta.replay_health = Health::IntegrityFailed;
+                    receipt.result.health = vec![Health::IntegrityFailed];
                 }
                 Ok(receipt.result)
             }

@@ -52,5 +52,5 @@ pub async fn synthetic_commit_verified_correction(
         &prepared.frozen_batch,
     )
     .map_err(DefinitelyRolledBack)?;
-    writer.commit(prepared).await
+    writer.commit(&prior, prepared).await
 }

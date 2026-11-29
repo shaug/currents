@@ -43,9 +43,9 @@ async fn staging_rows(store: &EncryptedStore) -> (i64, i64) {
     )
 }
 
-/// An import receipt for `bytes`, committed with them as evidence on an empty
-/// dataset.
-async fn import(store: &EncryptedStore, bytes: &[u8]) -> PreparedCommit {
+/// The empty prior state, and an import receipt for `bytes` to commit on it
+/// with them as evidence.
+async fn import(store: &EncryptedStore, bytes: &[u8]) -> (DomainState, PreparedCommit) {
     let tx = store
         .writer()
         .accounting
@@ -86,7 +86,7 @@ async fn import(store: &EncryptedStore, bytes: &[u8]) -> PreparedCommit {
             reason: "Synthetic import".into(),
         }),
     };
-    PreparedCommit {
+    let prepared = PreparedCommit {
         evidence: vec![EvidenceContentV1 {
             digest,
             bytes: bytes.to_vec(),
@@ -110,7 +110,8 @@ async fn import(store: &EncryptedStore, bytes: &[u8]) -> PreparedCommit {
         decisions: vec![],
         manifest_id: id(30),
         control: Arc::new(CommitControl::default()),
-    }
+    };
+    (state, prepared)
 }
 
 #[tokio::test]
@@ -119,11 +120,11 @@ async fn a_failed_cleanup_after_commit_returns_the_receipt() {
     let path = dir.path().join("cleanup.db");
     let store = open(&path).await;
     let bytes = b"synthetic evidence";
-    let prepared = import(&store, bytes).await;
+    let (prior, prepared) = import(&store, bytes).await;
     fail_cleanup();
     let receipt = store
         .writer()
-        .commit(prepared)
+        .commit(&prior, prepared)
         .await
         .unwrap_or_else(|_| panic!("a committed import must return its receipt"));
     assert_eq!(receipt.commit, CommitSeq(1));
