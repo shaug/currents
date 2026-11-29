@@ -2,12 +2,14 @@
 //! day, from a price on the position's quantity basis, beside what sources
 //! report. A pre-split price never values a post-split quantity, and a
 //! source total is never added to the cash and holdings it includes.
-//! Valuation reads; it writes nothing. FX conversion belongs to CUR-023
-//! (#32) and household valuation to CUR-018 (#27).
+//! Cash and prices in another currency convert with the latest dated rate on
+//! or before the day; without one they stay unknown. Valuation reads; it
+//! writes nothing. Household valuation belongs to CUR-018 (#27).
 use super::InvestmentEngine;
 use super::holdings::snapshots;
 use super::quantity::{account, day, posted};
 use crate::catalog::{incomplete, unit};
+use crate::fx::FxEngine;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -26,21 +28,41 @@ pub struct ReportedValueV1 {
     pub value: Amount,
 }
 
-/// Quantity times price, rounded half to even to the currency's exponent,
-/// and the exact product minus that value. `price` is the price's
-/// observation.
+/// An amount in another currency times a dated rate, rounded half to even
+/// to the valuation currency's exponent, and the exact product minus that
+/// value. `rate` is the rate's observation and `observed` its day.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ConvertedValueV1 {
+    pub value: Amount,
+    pub remainder: Amount,
+    pub rate: RecordId,
+    pub observed: Date,
+}
+
+/// Quantity times price, rounded half to even to the price currency's
+/// exponent, and the exact product minus that value. `price` is the
+/// price's observation. A price in another currency than the valuation's
+/// also has `converted`, that rounded value in the valuation currency.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComputedValueV1 {
     pub value: Amount,
     pub remainder: Amount,
     pub price: RecordId,
     pub observed: Date,
+    pub converted: Option<ConvertedValueV1>,
+}
+
+impl ComputedValueV1 {
+    /// The value in the valuation currency.
+    pub fn valued(&self) -> Amount {
+        self.converted.as_ref().map_or(self.value, |c| c.value)
+    }
 }
 
 /// Why a position has no computed value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UnknownValueV1 {
-    /// No price in the currency for the security on or before the day.
+    /// No price for the security on or before the day.
     NoPrice,
     /// Prices exist by then, but none on the position's quantity basis.
     /// `price` is the latest of them, on basis `price_basis`.
@@ -49,11 +71,14 @@ pub enum UnknownValueV1 {
         price_basis: u32,
         position_basis: u32,
     },
+    /// The chosen price is in another currency, with no rate from it to the
+    /// valuation currency on or before the day.
+    MissingRate { price: RecordId },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HoldingValueV1 {
-    Computed(ComputedValueV1),
+    Computed(Box<ComputedValueV1>),
     Unknown(UnknownValueV1),
 }
 
@@ -69,16 +94,21 @@ pub struct PositionValueV1 {
     pub reported: Option<ReportedValueV1>,
 }
 
+/// One cash account's balance in its own currency. A balance in another
+/// currency than the valuation's also has `converted`, or none when no rate
+/// converts it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CashValueV1 {
     pub account: AccountId,
     pub balance: Amount,
+    pub converted: Option<ConvertedValueV1>,
 }
 
 /// An account scope on a day: each cash balance and position, the known
-/// subtotal of the cash and computed values, the positions with no
-/// computed value, and the latest source total for exactly this scope as a
-/// separate assertion. A read result, not a record.
+/// subtotal of the cash and computed values in the valuation currency, the
+/// positions with no computed value, the cash accounts with no rate, and the
+/// latest source total for exactly this scope as a separate assertion. A
+/// read result, not a record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccountValuationV1 {
     pub on: Date,
@@ -87,11 +117,12 @@ pub struct AccountValuationV1 {
     pub positions: Vec<PositionValueV1>,
     pub known: Amount,
     pub unknown: Vec<RecordId>,
+    pub unconverted: Vec<AccountId>,
     pub source_total: Option<ReportedValueV1>,
 }
 
-/// One security's computed value and its share of the known subtotal, in
-/// hundredths of a percent rounded half to even.
+/// One security's computed value in the valuation currency and its share
+/// of the known subtotal, in hundredths of a percent rounded half to even.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShareV1 {
     pub security: RecordId,
@@ -127,21 +158,21 @@ pub(crate) fn half_even(numerator: i128, denominator: i128) -> Result<i128, Engi
     }
 }
 
-/// `quantity` times `price` in `currency`.
-fn computed(
-    quantity: Amount,
-    price: &SnapshotPriceV1,
+/// `amount` times `factor` in `currency`, rounded half to even to its
+/// exponent, and the exact product minus that value.
+fn rounded(
+    amount: Amount,
+    factor: Amount,
     currency: &UnitDefinition,
-    observed: Date,
-) -> Result<ComputedValueV1, EngineError> {
+) -> Result<(Amount, Amount), EngineError> {
     let precision = EngineError::precision;
-    let scale = quantity
+    let scale = amount
         .scale
-        .checked_add(price.price.scale)
+        .checked_add(factor.scale)
         .ok_or_else(precision)?;
-    let product = quantity
+    let product = amount
         .coefficient
-        .checked_mul(price.price.coefficient)
+        .checked_mul(factor.coefficient)
         .ok_or_else(precision)?;
     let exact = Amount::new(product, scale, currency.id)?;
     let value = match scale.checked_sub(currency.exponent) {
@@ -151,12 +182,117 @@ fn computed(
             Amount::new(half_even(product, divisor)?, currency.exponent, currency.id)?
         }
     };
-    Ok(ComputedValueV1 {
+    let remainder = exact.checked_add(&value.checked_neg()?)?.normalized()?;
+    Ok((value, remainder))
+}
+
+/// `quantity` times `price` in the price's currency, rounded half to even to
+/// its exponent, and the exact product minus that value.
+pub(crate) fn priced(
+    state: &DomainState,
+    quantity: Amount,
+    price: &SnapshotPriceV1,
+) -> Result<(Amount, Amount), EngineError> {
+    rounded(quantity, price.price, &unit(state, price.price.unit_id)?)
+}
+
+/// A price and the day it was observed.
+pub(crate) type Dated<'s> = (Date, &'s SnapshotPriceV1);
+
+/// Every price observed on or before `on`, oldest first. On one day a price
+/// in `currency` sorts after one in another currency, and then prices sort
+/// by the commit of their snapshot's receipt.
+pub(crate) fn prices(
+    state: &DomainState,
+    currency: UnitId,
+    on: Date,
+) -> Result<Vec<Dated<'_>>, EngineError> {
+    let mut prices = Vec::new();
+    for ((_, commit), snapshot) in ordered(state, None)? {
+        for price in &snapshot.prices {
+            let observed = day(&price.observed)?;
+            if observed <= on {
+                let local = price.price.unit_id == currency;
+                prices.push(((observed, local, commit), price));
+            }
+        }
+    }
+    prices.sort_by_key(|(key, _)| *key);
+    Ok(prices
+        .into_iter()
+        .map(|((observed, ..), price)| (observed, price))
+        .collect())
+}
+
+/// Among `prices`, the latest price of `security` on quantity basis `basis`,
+/// and the latest price of `security` on any basis.
+pub(crate) fn latest<'a, 's>(
+    prices: &'a [Dated<'s>],
+    security: RecordId,
+    basis: u32,
+) -> (Option<&'a Dated<'s>>, Option<&'a Dated<'s>>) {
+    let quoted = || {
+        prices
+            .iter()
+            .filter(move |(_, price)| price.security == Some(security))
+    };
+    (
+        quoted().rfind(|(_, price)| price.basis == basis),
+        quoted().next_back(),
+    )
+}
+
+/// `amount` converted to `currency` with the latest rate on or before `on`,
+/// or none without one.
+fn converted(
+    state: &DomainState,
+    amount: Amount,
+    currency: &UnitDefinition,
+    on: Date,
+) -> Result<Option<ConvertedValueV1>, EngineError> {
+    let Some(rate) = FxEngine::rate(state, amount.unit_id, currency.id, on)? else {
+        return Ok(None);
+    };
+    let TemporalValue::Date { civil, .. } = rate.observed else {
+        return Err(invalid());
+    };
+    let (value, remainder) = rounded(amount, rate.rate, currency)?;
+    Ok(Some(ConvertedValueV1 {
         value,
-        remainder: exact.checked_add(&value.checked_neg()?)?.normalized()?,
+        remainder,
+        rate: rate.observation,
+        observed: civil,
+    }))
+}
+
+/// `quantity` times `price` in the price's currency, converted to
+/// `currency` on `on` when that differs, or why it has no value. `observed`
+/// is the price's day.
+fn computed(
+    state: &DomainState,
+    quantity: Amount,
+    price: &SnapshotPriceV1,
+    currency: &UnitDefinition,
+    (on, observed): (Date, Date),
+) -> Result<HoldingValueV1, EngineError> {
+    let (value, remainder) = priced(state, quantity, price)?;
+    let converted = if value.unit_id == currency.id {
+        None
+    } else {
+        let Some(converted) = converted(state, value, currency, on)? else {
+            return Ok(HoldingValueV1::Unknown(UnknownValueV1::MissingRate {
+                price: price.observation,
+            }));
+        };
+        Some(converted)
+    };
+    Ok(HoldingValueV1::Computed(Box::new(ComputedValueV1 {
+        value,
+        remainder,
         price: price.observation,
         observed,
-    })
+        converted,
+    })))
 }
 
 /// Each snapshot on or before `on`, keyed by its as-of day and then the
@@ -208,12 +344,16 @@ fn scope_of(accounts: &[AccountId]) -> Result<BTreeSet<AccountId>, EngineError> 
 
 impl ValuationEngine {
     /// Value the account scope `accounts` on `on` in `currency`. Each
-    /// account is an external cash account in `currency` or a position's
-    /// quantity account; any other account is refused. A position takes
-    /// the latest price on or before `on` in `currency` whose quantity
-    /// basis is the position's basis on `on`; a price on another basis
-    /// gives no computed value. A source total is the latest snapshot total
-    /// on or before `on` whose scope is exactly `accounts`.
+    /// account is an external cash account in a currency or a position's
+    /// quantity account; any other account is refused. Cash in another
+    /// currency converts with the latest rate on or before `on`, or is
+    /// listed in `unconverted`. A position takes the latest price on or
+    /// before `on`, in any currency, whose quantity basis is the position's
+    /// basis on `on`; on one day a price in `currency` wins. A price in
+    /// another currency converts the rounded value, or leaves it unknown
+    /// without a rate. A price on another basis gives no computed value. A
+    /// source total is the latest snapshot total on or before `on` whose
+    /// scope is exactly `accounts`.
     pub fn value(
         state: &DomainState,
         accounts: &[AccountId],
@@ -239,49 +379,48 @@ impl ValuationEngine {
         }
         let mut known = Amount::new(0, 0, currency.id)?;
         let mut cash = Vec::new();
+        let mut unconverted = Vec::new();
         for &id in &scope {
             if positions.iter().any(|p| p.quantity_account == id) {
                 continue;
             }
             let (component, current) = account(state, id)?;
-            if component.unit_id != currency.id || current.origin != AccountOriginV1::External {
+            if unit(state, component.unit_id)?.kind != UnitKind::Currency
+                || current.origin != AccountOriginV1::External
+            {
                 return Err(invalid());
             }
-            let balance = posted(state, id, currency.id, on)?;
-            known = known.checked_add(&balance)?;
+            let balance = posted(state, id, component.unit_id, on)?;
+            let converted = if balance.unit_id == currency.id {
+                known = known.checked_add(&balance)?;
+                None
+            } else {
+                let converted = converted(state, balance, &currency, on)?;
+                match &converted {
+                    Some(c) => known = known.checked_add(&c.value)?,
+                    None => unconverted.push(id),
+                }
+                converted
+            };
             cash.push(CashValueV1 {
                 account: id,
                 balance,
+                converted,
             });
         }
-        // Every price in `currency` observed on or before `on`, oldest first.
-        let mut prices = Vec::new();
-        for (key, snapshot) in ordered(state, None)? {
-            for price in &snapshot.prices {
-                let observed = day(&price.observed)?;
-                if observed <= on && price.price.unit_id == currency.id {
-                    prices.push(((observed, key.1), price));
-                }
-            }
-        }
-        prices.sort_by_key(|(key, _)| *key);
+        let prices = prices(state, currency.id, on)?;
         let mut valued = Vec::new();
         let mut unknown = Vec::new();
         for p in positions {
             let holdings = InvestmentEngine::holdings(state, p.id, on)?;
-            let quoted: Vec<_> = prices
-                .iter()
-                .filter(|(_, price)| price.security == Some(p.security))
-                .collect();
-            let compatible = quoted
-                .iter()
-                .rev()
-                .find(|(_, price)| price.basis == holdings.basis);
-            let value = match (compatible, quoted.last()) {
-                (Some(((observed, _), price)), _) => {
-                    let value = computed(holdings.quantity, price, &currency, *observed)?;
-                    known = known.checked_add(&value.value)?;
-                    HoldingValueV1::Computed(value)
+            let value = match latest(&prices, p.security, holdings.basis) {
+                (Some((observed, price)), _) => {
+                    let days = (on, *observed);
+                    let value = computed(state, holdings.quantity, price, &currency, days)?;
+                    if let HoldingValueV1::Computed(computed) = &value {
+                        known = known.checked_add(&computed.valued())?;
+                    }
+                    value
                 }
                 (None, Some((_, price))) => {
                     HoldingValueV1::Unknown(UnknownValueV1::BasisMismatch {
@@ -322,12 +461,14 @@ impl ValuationEngine {
             positions: valued,
             known: known.normalized()?,
             unknown,
+            unconverted,
             source_total,
         })
     }
 
-    /// Allocation by known value: each security's computed value and its
-    /// share of `valuation`'s known subtotal, and apart from them each
+    /// Allocation by known value: each security's computed value in the
+    /// valuation currency and its share of `valuation`'s known subtotal,
+    /// and apart from them each
     /// security with a position of unknown value. A known subtotal that is
     /// not positive has no shares and is refused.
     pub fn allocation(valuation: &AccountValuationV1) -> Result<AllocationV1, EngineError> {
@@ -338,7 +479,7 @@ impl ValuationEngine {
                 HoldingValueV1::Computed(computed) => {
                     let zero = Amount::new(0, 0, valuation.currency)?;
                     let total = values.entry(position.security).or_insert(zero);
-                    *total = total.checked_add(&computed.value)?;
+                    *total = total.checked_add(&computed.valued())?;
                 }
                 HoldingValueV1::Unknown(_) => {
                     unknown.insert(position.security);

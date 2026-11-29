@@ -83,3 +83,103 @@ P buys 3 SECA for 100.00 on 2026-08-03 and sells 1 SECA for 40.00 on each of
 - The third sale empties the lot and takes the exact 33.33.
 - 33.33 + 33.34 + 33.33 = 100.00, and the gains are 40.00 minus each cost:
   6.67, 6.66 and 6.67.
+
+## Split and cash in lieu (`split`)
+
+SECA has exponent 0. P buys 1 SECA for 10.00 on 2026-02-02 and 2 SECA for
+26.00 on 2026-02-09. A 3-for-2 split on 2026-03-02 turns the 3 shares into
+4.5: P keeps 4, and the 0.5 share is paid as 7.00 of cash in lieu.
+
+- On 2026-03-01 the lots are 1 at 10.00 and 2 at 26.00.
+- On 2026-03-02, before the cash in lieu's basis is adopted, they are
+  1 × 3/2 = 1.5 at 10.00 and 2 × 3/2 = 3 at 26.00. The aggregate cost stays
+  36.00.
+- The cash in lieu takes 0.5 of the first lot FIFO. Its share is 1,000 cents ×
+  0.5 ÷ 1.5 = 333⅓ cents, so 3.33 with a remainder of +1/3 cent. Its gain is
+  7.00 − 3.33 = 3.67. Adoption debits D with 7.00 and credits K with 3.33 and
+  G with 3.67. K keeps 36.00 − 3.33 = 32.67, in lots of 1 at 6.67 and 3 at
+  26.00.
+- A sale of 2 for 30.00 on 2026-04-01 empties the first lot at its exact 6.67
+  and takes 1 of the second's 3. That share is 2,600 cents ÷ 3 = 866⅔ cents,
+  so 8.67 with a remainder of −1/3 cent. Cost is 6.67 + 8.67 = 15.34 and the
+  gain 30.00 − 15.34 = 14.66.
+
+## Explicit selection (`explicit_choice`, `explicit_two_lots`, `explicit_then_fifo`)
+
+The unknown cohort above sells 3 SECA for 390.00 on 2026-04-01, and the owner
+names 3 of the 2026-03-02 lot instead of FIFO.
+
+- Cost is 600.00 × 3 ÷ 5 = 360.00, and gross gain 390.00 − 360.00 = 30.00.
+  Adoption debits D with 390.00, credits K with 360.00 and G with 30.00.
+- The lot keeps 2 at 600.00 − 360.00 = 240.00, and the opening keeps all 10.
+- P then buys 3 SECA for 375.00 on 2026-04-15 and sells 4 for 520.00 on
+  2026-05-01. Naming the 2 the March lot has left and 2 of the April lot
+  costs 240.00 + 375.00 × 2 ÷ 3 = 490.00, a gross gain of 30.00.
+- Without the April buy, a FIFO sale of 4 on 2026-05-01 takes 4 of the
+  opening's unknown cost first, so it has no basis. The opening keeps 6 and
+  the March lot 2 at 240.00.
+
+## Trade corrections (`cost_correction`, `date_correction`, `sale_correction`, `quantity_correction`)
+
+Each scenario starts from the fractional FIFO trades with the 0.35 SECA sale
+adopted: D +52.50, K −36.00 and G −16.50. A correction reverses that
+allocation in its own commit.
+
+- Cost: a revised cash row reports the first buy at 33.00. The reversal takes
+  D back to −52.50, the sale's credited proceeds, and G to 0. K holds 33.00 +
+  24.00 = 57.00. A fresh preview takes 0.30 at 33.00 and 0.05 of the second buy
+  at 6.00, so the cost is 39.00 and the gain 52.50 − 39.00 = 13.50.
+- Date: the second buy moves to 2026-01-26, so FIFO takes it first. The sale
+  takes 0.20 at 24.00 and 0.15 of the first buy at 30.00 × 0.15 ÷ 0.30 =
+  15.00. The cost is 39.00 and the gain 13.50.
+- Sale: a revised cash row reports the sale's proceeds as 56.00. The sale's own
+  allocation is reversed, so G is 0 and D holds the new proceeds, −56.00. The
+  replacement sale previews the same lots, cost 36.00, and gains 56.00 − 36.00
+  = 20.00. Adopting it again returns D to 0.
+- Quantity: P also sells 0.10 SECA for 13.00 on 2026-03-20 and buys 0.20 SECA
+  for 25.00 on 2026-04-01. The second sale takes 0.10 of the 0.15 left in the
+  second buy, at 18.00 × 0.10 ÷ 0.15 = 12.00, and is adopted with D +13.00, K
+  −12.00 and G −1.00. Before the correction K holds 30.00 + 24.00 + 25.00 −
+  36.00 − 12.00 = 31.00 and G −17.50. A revised quantity row reports the
+  second buy as 0.25 SECA for the same 24.00. Both sales are on or after its
+  date, so both allocations are reversed: G is 0, K is 79.00 and D is −65.50.
+  The first sale then takes 0.30 at 30.00 and 0.05 of 0.25 at 24.00 × 0.05 ÷
+  0.25 = 4.80, cost 34.80 and gain 17.70. The second takes 0.10 of the 0.20
+  left at 19.20, so 9.60, and gains 3.40. Moving the 2026-04-01 buy, which
+  follows both sales, reverses neither.
+
+## Beancount input files
+
+Each `.beancount` file is a hand-written Beancount journal of the cases it
+names. Beancount books lots itself, so it states the same basis by an
+independent route. The Currents tests do not read these files; `cur_050_2`
+(#59) runs Beancount against them.
+
+| File                          | Cases                                                                          |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `fractional.beancount`        | `fractional_fifo`, `unrealized`, `fractional_adoption`                         |
+| `thirds.beancount`            | `thirds`                                                                       |
+| `cohort.beancount`            | `cohort_partial`, `cohort_adoption`                                            |
+| `future-purchase.beancount`   | `future_purchase`                                                              |
+| `fees.beancount`              | `fees`, `fees_adoption`                                                        |
+| `triples.beancount`           | `triples`                                                                      |
+| `explicit.beancount`          | `explicit_choice`, `explicit_then_fifo`                                        |
+| `explicit-two-lots.beancount` | `explicit_two_lots`                                                            |
+| `split.beancount`             | `split`                                                                        |
+| `corrections.beancount`       | `cost_correction`, `date_correction`, `sale_correction`, `quantity_correction` |
+
+The journals follow these conventions:
+
+- Position P is `Assets:Broker:P`, booked FIFO, with each lot at its cost.
+  Cash B, fee expense E and gain account G are `Assets:Cash:B`,
+  `Expenses:Fees:E` and `Income:RealizedGain:G`. A sale's gain posting states
+  the gross gain the case expects.
+- Beancount has no unknown cost. Shares of unknown cost, the opening cohort
+  and the shares a sale takes before any lot, are held without cost in their
+  own account against `Equity:QuantityControl`. Their proceeds stay in
+  `Equity:DisposalClearing:D`, as Currents keeps them in D.
+- An explicit selection names each lot by its cost and date.
+- Currents rounds a partly consumed lot's cost half to even to the cent;
+  Beancount keeps the exact per-unit cost. A gain therefore differs from
+  Beancount's exact gain by less than a cent, and `triples.beancount` allows
+  one cent.

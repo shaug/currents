@@ -688,6 +688,21 @@ const CUR_022_SUITES: &Suites = &[(
         "cur_022_adoption_order_and_refusals",
         "cur_022_corrections_refuse_allocations",
         "cur_022_unresolved_action_leaves_basis_unknown",
+        "cur_022_split_keeps_aggregate_cost",
+        "cur_022_cash_in_lieu_allocates_fraction",
+        "cur_022_sale_after_split_uses_new_quantities",
+        "cur_022_unsupported_action_keeps_basis_unknown",
+        "cur_022_inexact_split_leaves_basis_unknown",
+        "cur_022_unknown_cash_in_lieu_still_consumes",
+        "cur_022_2_explicit_choice_needs_support_and_preview",
+        "cur_022_2_explicit_choice_refusals",
+        "cur_022_explicit_then_fifo",
+        "cur_022_4_cost_correction_reverses_gain",
+        "cur_022_4_date_correction_reorders_fifo",
+        "cur_022_4_quantity_correction_reverses_later_allocations",
+        "cur_022_4_sale_correction_reverses_own_allocation",
+        "cur_022_4_correction_keeps_earlier_cash_in_lieu",
+        "cur_022_trade_correction_refusals",
     ],
 )];
 /// Every CUR-023 test by package and target. Later CUR-023 leaves add theirs.
@@ -714,6 +729,31 @@ const CUR_023_SUITES: &Suites = &[
             "cur_023_rates_publish_and_replay",
             "cur_023_rate_rows_refused",
             "cur_023_rate_lookup_rules",
+            "cur_023_4_fresh_rate_converts",
+            "cur_023_4_missing_rate_stays_unconverted",
+            "cur_023_4_stale_rate_labeled_unconverted",
+            "cur_023_4_future_rate_cannot_answer_old_basis",
+            "cur_023_exchange_quote_never_converts",
+            "cur_023_converted_share_is_exact",
+            "cur_023_liability_in_other_currency_subtracts",
+            "cur_023_transfer_in_other_currency_stays_unknown",
+            "cur_023_explanation_names_the_rate",
+            "cur_023_oracle_fixtures_match_engine",
+            "cur_023_oracle_journals_need_no_price",
+            "cur_023_valuation_converts_other_currency_cash",
+            "cur_023_valuation_missing_rate_leaves_cash_unknown",
+            "cur_023_valuation_converts_price_in_other_currency",
+            "cur_023_valuation_price_without_rate_is_unknown",
+            "cur_023_valuation_price_choice",
+            "cur_023_allocation_uses_converted_values",
+            "cur_023_holdings_valued_in_aggregate",
+            "cur_023_holdings_without_opening_stay_unknown",
+            "cur_023_holdings_without_price_missing_value",
+            "cur_023_holdings_price_basis_mismatch",
+            "cur_023_holdings_unknown_quantity",
+            "cur_023_holdings_priced_in_other_currency",
+            "cur_023_reported_market_value_not_counted",
+            "cur_023_brokerage_parts_count_once",
         ],
     ),
     (
@@ -776,6 +816,9 @@ const CUR_024_SUITES: &Suites = &[(
         "cur_024_manual_threshold_policy",
         "cur_024_loan_balance_kinds_kept_apart",
         "cur_024_loan_payoff_not_reconciled",
+        "cur_024_3_half_owned_asset_counts_half",
+        "cur_024_3_unknown_ownership_not_counted",
+        "cur_024_3_boundary_transfer_classified",
         "cur_024_1_known_payment_decomposed",
         "cur_024_loan_payment_refusals",
         "cur_024_4_loan_liability_sign",
@@ -884,18 +927,45 @@ fn ticket_cur_022() -> Result<Value> {
         "quantity_fixture_sha256":fixture("fixtures/investments/basis/quantity-q.csv")?,
         "opening_fixture_sha256":fixture("fixtures/investments/basis/holdings-q-2026-01-31.json")?,
         "price_fixture_sha256":fixture("fixtures/investments/basis/prices-2026-03-02.json")?,
+        "split_cash_fixture_sha256":fixture("fixtures/investments/basis/split-cash-b.csv")?,
+        "split_quantity_fixture_sha256":fixture("fixtures/investments/basis/split-quantity-q.csv")?,
         "oracle_sha256":fixture("tests/oracles/investments/basis.json")?,
-        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, FIFO basis previews of one sale as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; no explicit selection, splits, transfers, corrections, automatic allocation or command route"
+        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, with each split's exact ratio applied to remaining lot quantities at the same cost, FIFO basis previews of one sale or cash in lieu as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action or a split quantity with no decimal form, with earlier unadopted sales and cash in lieu counted as FIFO consumption, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale or cash in lieu basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; explicit selection of a sale's lots with an owner's attributed choice, previewed and adopted, refused for a lot of another position, after the sale, of unknown acquisition date or beyond what it has left, or quantities that do not sum to the sale's, with later FIFO sales taking what remains; corrections of a trade's cost, quantity or date that replace the trade and, in the same commit, reverse every live allocation of a sale or cash in lieu on or after the earlier trade date and invalidate the claims the change reaches, with replay of the whole commit and refusals of other facts, positions, retired trades, reinvested dividends, split adjustments and trades before a split; no tax-lot election, transfers, split corrections, automatic allocation or command route"
     }))
 }
+/// The CUR-023 valuation fixtures by file name, each with its SHA-256.
+fn valuation_fixtures() -> Result<Value> {
+    let mut hashes = serde_json::Map::new();
+    for name in [
+        "valuation-cash.csv",
+        "valuation-rate.json",
+        "prices-usd-2026-11-20.json",
+        "prices-usd-2026-11-28.json",
+        "prices-eur-2026-11-28.json",
+        "holdings-q-2026-10-31.json",
+        "holdings-q-2026-11-29.json",
+    ] {
+        let bytes = fs::read(root().join("fixtures/fx").join(name)).map_err(|e| e.to_string())?;
+        hashes.insert(name.into(), sha(&bytes).into());
+    }
+    Ok(Value::Object(hashes))
+}
 fn ticket_cur_023() -> Result<Value> {
+    let fixture = |path: &str| -> Result<String> {
+        Ok(sha(&fs::read(root().join(path)).map_err(|e| e.to_string())?))
+    };
     Ok(json!({
         "ticket":"CUR-023",
         "suites":ticket_suites("CUR023", CUR_023_SUITES)?,
-        "exchange_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-usd-eur.csv")).map_err(|e| e.to_string())?),
-        "fee_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/exchange-fees.csv")).map_err(|e| e.to_string())?),
-        "rates_fixture_sha256":sha(&fs::read(root().join("fixtures/fx/rates-2026-11.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, and the latest rate for an exact currency pair on a day with no inversion; no reporting conversion, gain or loss, or command route"
+        "exchange_fixture_sha256":fixture("fixtures/fx/exchange-usd-eur.csv")?,
+        "fee_fixture_sha256":fixture("fixtures/fx/exchange-fees.csv")?,
+        "rates_fixture_sha256":fixture("fixtures/fx/rates-2026-11.json")?,
+        "oracle_readme_sha256":fixture("tests/oracles/fx/README.md")?,
+        "oracle_ledger_sha256":fixture("tests/oracles/fx/exchange.ledger")?,
+        "oracle_beancount_sha256":fixture("tests/oracles/fx/exchange.beancount")?,
+        "oracle_expected_sha256":fixture("tests/oracles/fx/expected.json")?,
+        "valuation_fixture_sha256":valuation_fixtures()?,
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, the latest rate for an exact currency pair on a day with no inversion, the household aggregate converting another currency's amount at a fresh or unassessed dated rate exactly before its ownership share, with missing, stale and inexact conversions omitted and every rate read listed and explained; hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; account valuations that convert other-currency cash and the latest compatible price in any currency with the latest rate on or before the day, rounded half to even to the valuation currency with the remainder recorded, a valuation-currency price winning on one day, and cash or a position left unknown without a rate; the household aggregate valuing a position's quantity account from its selected balance or its recognized quantity after a live opening, at the latest compatible price converted like any other amount, with unknown quantities, missing prices and prices on another basis omitted, each holding's value listed beside the snapshot's reported market value, which never counts, and a valued holdings part representing its brokerage total; no rate age on valuations, gain or loss, transfer adjustment in a security unit, external oracle tool run or command route"
     }))
 }
 fn ticket_cur_024() -> Result<Value> {
@@ -904,7 +974,7 @@ fn ticket_cur_024() -> Result<Value> {
         "suites":ticket_suites("CUR024", CUR_024_SUITES)?,
         "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
         "loan_payments_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/loan-payments.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; and lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; known loan payments that post cash, principal, interest and fees in one recognition with each portion classified, replay re-admission and the correction and segment refusal of payments; unknown principal or interest portions whose rest posts to a named unresolved-equity account and never reduces the loan, with the anchored loan position flagged as unresolved_loan_payment and left out of the aggregate while a selected lender balance still counts; no owned-share counting, resolution of unresolved portions or command route"
+        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; known loan payments that post cash, principal, interest and fees in one recognition with each portion classified, replay re-admission and the correction and segment refusal of payments; and owned-share counting, where a selected observation whose owner does not know the share leaves its component out as unknown_ownership and each transfer between counted components at different shares is listed with the amount that left or joined the household; and unknown principal or interest portions whose rest posts to a named unresolved-equity account and never reduces the loan, with the anchored loan position flagged as unresolved_loan_payment and left out of the aggregate while a selected lender balance still counts; no resolution of unresolved portions or command route"
     }))
 }
 fn ticket(name: &str) -> Result<Value> {

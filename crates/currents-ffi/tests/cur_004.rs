@@ -1,19 +1,15 @@
 //! Partial CUR-004 public counterexample. Native launch qualification is separate.
-use std::{path::Path, process::Command};
+#[path = "../../currents-types/tests/support/xtask.rs"]
+mod xtask;
+use std::process::Command;
 
 #[test]
 fn cur_004_3() {
     // A CLT-only selection must not become a native app PASS, even when a full
     // Xcode is installed elsewhere. This fixture changes only the child process.
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap();
-    let out = Command::new("cargo")
-        .current_dir(root)
+    let out = xtask::command(Command::new("cargo"))
         .env("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
-        .args(["xtask", "qualify", "native-platform"])
+        .args(["qualify", "native-platform"])
         .output()
         .unwrap();
     assert!(!out.status.success());
@@ -32,15 +28,9 @@ fn cur_004_3() {
 
 #[test]
 fn cur_004_ticket_dispatches_native_qualification() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap();
-    let out = Command::new("cargo")
-        .current_dir(root)
+    let out = xtask::command(Command::new("cargo"))
         .env("DEVELOPER_DIR", "/Library/Developer/CommandLineTools")
-        .args(["xtask", "ticket", "CUR-004"])
+        .args(["ticket", "CUR-004"])
         .output()
         .unwrap();
     assert!(!out.status.success());

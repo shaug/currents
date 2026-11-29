@@ -1,0 +1,45 @@
+; CUR-022 basis oracle: split and cash in lieu. See README.md. Synthetic data
+; only.
+; Case: split.
+; Beancount has no split. The split closes each lot and opens it again at 3/2
+; the quantity for the same total cost and acquisition date. Currents rounds
+; each partly consumed share half to even to the cent: 3.33 for the cash in
+; lieu and 8.67 for the sale's second-lot share. Beancount keeps the exact
+; per-unit costs, so the stated gains differ from its exact gains by less than
+; a cent. The tolerance multiplier allows up to one cent.
+
+option "inferred_tolerance_multiplier" "1.0"
+
+2026-01-01 open Assets:Broker:P        SECA  "FIFO"
+2026-01-01 open Assets:Cash:B          USD
+2026-01-01 open Income:RealizedGain:G  USD
+
+2026-02-02 * "split-buy-1"
+  Assets:Broker:P                   1 SECA {{10.00 USD}}
+  Assets:Cash:B                -10.00 USD
+
+2026-02-09 * "split-buy-2"
+  Assets:Broker:P                   2 SECA {{26.00 USD}}
+  Assets:Cash:B                -26.00 USD
+
+; 1 x 3/2 = 1.5 at 10.00 and 2 x 3/2 = 3 at 26.00; the aggregate cost stays
+; 36.00.
+2026-03-02 * "3-for-2 split"
+  Assets:Broker:P                  -1 SECA {10.00 USD, 2026-02-02}
+  Assets:Broker:P                 1.5 SECA {{10.00 USD, 2026-02-02}}
+  Assets:Broker:P                  -2 SECA {13.00 USD, 2026-02-09}
+  Assets:Broker:P                   3 SECA {{26.00 USD, 2026-02-09}}
+
+; FIFO takes 0.5 of the first lot. Currents: cost 3.33, gain 7.00 - 3.33 =
+; 3.67, leaving 1 at 6.67.
+2026-03-02 * "cash-in-lieu"
+  Assets:Broker:P                -0.5 SECA {}
+  Assets:Cash:B                  7.00 USD
+  Income:RealizedGain:G         -3.67 USD
+
+; FIFO empties the first lot (6.67) and takes 1 of the second's 3 (8.67).
+; Currents: cost 15.34, gain 30.00 - 15.34 = 14.66.
+2026-04-01 * "split-sale"
+  Assets:Broker:P                  -2 SECA {}
+  Assets:Cash:B                 30.00 USD
+  Income:RealizedGain:G        -14.66 USD

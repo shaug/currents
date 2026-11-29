@@ -32,6 +32,28 @@ commits only the trades its scenario names.
 | `triples-sale-1` | +40.00    | −1            | 2026-08-04 | adopted partial cents               |
 | `triples-sale-2` | +40.00    | −1            | 2026-08-05 | adopted partial cents               |
 | `triples-sale-3` | +40.00    | −1            | 2026-08-06 | adopted partial cents               |
+| `late-buy`       | −375.00   | +3            | 2026-04-15 | explicit selection                  |
+| `cohort-sale-4`  | +520.00   | −4            | 2026-05-01 | explicit selection, then FIFO       |
+| `other-buy`      | −330.00   | +3            | 2026-03-02 | another position (P2)               |
+| `fifo-sale-2`    | +13.00    | −0.10         | 2026-03-20 | trade corrections: a later sale     |
+| `fifo-buy-3`     | −25.00    | +0.20         | 2026-04-01 | trade corrections: a buy after both |
+
+The explicit selection test buys `other-buy` on position P2, which holds SECA
+on its own quantity account Q2 (ID ending `6180`) and carrying account K2
+(`6190`), so its quantity row moves Q2 rather than Q.
+
+The trade correction tests also revise two rows in the test itself: the cash
+row of `fifo-buy-1` to −33.00 and the quantity row of `fifo-buy-2` to +0.25.
+Each revision is a new observation version of the row.
+The split tests declare SECA with exponent 0 instead and import
+`split-cash-b.csv` and `split-quantity-q.csv` with the same profile.
+
+| Row            | Cash on B | Quantity on Q | Date       | Scenario                             |
+| -------------- | --------- | ------------- | ---------- | ------------------------------------ |
+| `split-buy-1`  | −10.00    | +1            | 2026-02-02 | split                                |
+| `split-buy-2`  | −26.00    | +2            | 2026-02-09 | split                                |
+| `cash-in-lieu` | +7.00     | none          | 2026-03-02 | cash in lieu of 0.5 SECA after split |
+| `split-sale`   | +30.00    | −2            | 2026-04-01 | sale after the split                 |
 
 `holdings-q-2026-01-31.json` is a complete `SyntheticHoldings` snapshot of Q
 that lists SECA 10. The unknown cohort test opens Q from it with cutoff

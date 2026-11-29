@@ -160,8 +160,13 @@ pub fn commit_metadata(state: &mut DomainState, plan: &DecisionPlan) {
 
 /// The recognition fixture's monetary state with SECA declared.
 pub fn with_seca() -> DomainState {
+    with_security(&seca())
+}
+
+/// The recognition fixture's monetary state with `declaration` committed.
+fn with_security(declaration: &SecurityDeclarationV1) -> DomainState {
     let mut state = monetary_state();
-    let plan = InvestmentEngine::declare_security(&state, &seca()).unwrap();
+    let plan = InvestmentEngine::declare_security(&state, declaration).unwrap();
     commit_metadata(&mut state, &plan);
     state
 }
@@ -169,7 +174,12 @@ pub fn with_seca() -> DomainState {
 /// SECA, quantity account Q, carrying account K, quantity control and
 /// disposal clearing, each committed.
 pub fn world() -> DomainState {
-    let mut state = with_seca();
+    world_of(&seca())
+}
+
+/// `world()` with SECA as `declaration` declares it.
+fn world_of(declaration: &SecurityDeclarationV1) -> DomainState {
+    let mut state = with_security(declaration);
     for request in [
         account(Q, unit_id(SECA_UNIT), AccountOriginV1::External),
         account(K, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
@@ -313,10 +323,21 @@ pub fn trading() -> (DomainState, Rows) {
 /// `world()` with position P declared, the CUR-022 basis rows imported and
 /// realized-gain account G committed.
 pub fn basis_trading() -> (DomainState, Rows) {
-    let (mut state, rows) = trading_from(
+    basis_trading_of(
+        &seca(),
         include_str!("../../../../fixtures/investments/basis/cash-b.csv"),
         include_str!("../../../../fixtures/investments/basis/quantity-q.csv"),
-    );
+    )
+}
+
+/// `basis_trading()` with SECA as `declaration` declares it and the rows of
+/// `cash` and `quantity`.
+pub fn basis_trading_of(
+    declaration: &SecurityDeclarationV1,
+    cash: &str,
+    quantity: &str,
+) -> (DomainState, Rows) {
+    let (mut state, rows) = trading_of(declaration, cash, quantity);
     let gain = account(G, unit_id(1), control(ControlRoleV1::RealizedGain));
     let plan = CatalogEngine::set_complete(&state, &gain).unwrap();
     commit_metadata(&mut state, &plan);
@@ -334,7 +355,16 @@ pub fn basis_trading() -> (DomainState, Rows) {
 /// `world()` with position P declared, the USD rows of `cash` imported on B
 /// and the SECA rows of `quantity` on Q.
 pub fn trading_from(cash: &str, quantity: &str) -> (DomainState, Rows) {
-    let mut state = world();
+    trading_of(&seca(), cash, quantity)
+}
+
+/// `trading_from` with SECA as `declaration` declares it.
+fn trading_of(
+    declaration: &SecurityDeclarationV1,
+    cash: &str,
+    quantity: &str,
+) -> (DomainState, Rows) {
+    let mut state = world_of(declaration);
     let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
     // Frozen entries name each account by its native path.
@@ -342,7 +372,7 @@ pub fn trading_from(cash: &str, quantity: &str) -> (DomainState, Rows) {
         mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
     }
     let cash = import(&mut state, cash, usd(), 8000);
-    let quantity = import(&mut state, quantity, seca().unit, 8100);
+    let quantity = import(&mut state, quantity, declaration.unit.clone(), 8100);
     (state, Rows { cash, quantity })
 }
 
@@ -370,8 +400,36 @@ pub fn holdings_batch(
     receipt: u32,
     securities: &[(u32, &str, UnitDefinition)],
 ) -> CaptureBatchV1 {
+    holdings_batch_in(path, n, receipt, usd(), securities)
+}
+
+/// `holdings_batch(path, n, receipt, securities)` with the snapshot in
+/// `currency`.
+pub fn holdings_batch_in(
+    path: &str,
+    n: u32,
+    receipt: u32,
+    currency: UnitDefinition,
+    securities: &[(u32, &str, UnitDefinition)],
+) -> CaptureBatchV1 {
     let path = format!("{}/../../fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
-    let bytes = std::fs::read(path).unwrap();
+    holdings_batch_of(
+        std::fs::read(path).unwrap(),
+        n,
+        receipt,
+        currency,
+        securities,
+    )
+}
+
+/// `holdings_batch_in` for the `SyntheticHoldings` file `bytes`.
+pub fn holdings_batch_of(
+    bytes: Vec<u8>,
+    n: u32,
+    receipt: u32,
+    currency: UnitDefinition,
+    securities: &[(u32, &str, UnitDefinition)],
+) -> CaptureBatchV1 {
     let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     let prices = source["prices"].as_array().map_or(0, Vec::len);
     let rows = u32::try_from(source["positions"].as_array().unwrap().len() + prices).unwrap();
@@ -396,7 +454,7 @@ pub fn holdings_batch(
     let profile = HoldingsProfileV1 {
         schema_version: 1,
         parser_version: "1".into(),
-        currency: usd(),
+        currency,
         securities: securities
             .iter()
             .map(|(security, identifier, unit)| HoldingsSecurityV1 {
