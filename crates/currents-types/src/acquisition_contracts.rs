@@ -112,7 +112,6 @@ pub struct SyntheticHoldingsV1 {
     pub completeness: CoverageStatus,
     pub market_value: Option<String>,
     pub positions: Vec<SyntheticHoldingRowV1>,
-    #[serde(default)]
     pub prices: Vec<SyntheticPriceRowV1>,
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
