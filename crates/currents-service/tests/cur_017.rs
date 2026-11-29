@@ -153,7 +153,7 @@ async fn cur_017_storage_checks_dependency_kinds() {
         let before = store.writer().audited_prefix().await.unwrap();
         let outcome = store
             .writer()
-            .commit(prepared(&state, claims_plan(vec![refused]), n))
+            .commit(&state, prepared(&state, claims_plan(vec![refused]), n))
             .await;
         assert!(matches!(
             outcome,
@@ -169,7 +169,7 @@ async fn cur_017_storage_checks_dependency_kinds() {
     let store = open(&path).await;
     store
         .writer()
-        .commit(prepared(&state, claims_plan(vec![named]), 52_030))
+        .commit(&state, prepared(&state, claims_plan(vec![named]), 52_030))
         .await
         .expect("a claim that names R in its accounting dependencies commits");
     let after = store.writer().audited_prefix().await.unwrap();
@@ -221,7 +221,7 @@ async fn cur_017_identity_correction_keeps_claims_current() {
         let request = claims::request(&state, on, "2026-10-01", "2026-10-31");
         let (claim, prepared) = claims::recorded(&state, &request, n);
         let store = open(&path).await;
-        store.writer().commit(prepared).await.unwrap();
+        store.writer().commit(&state, prepared).await.unwrap();
         store.close().await.unwrap();
         f.service = f.reopen().await;
         state = refresh_financial(&mut f, None).await;

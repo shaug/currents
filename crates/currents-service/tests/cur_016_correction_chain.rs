@@ -278,28 +278,31 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let store = open(&path).await;
     let noted = store
         .writer()
-        .commit(PreparedCommit {
-            evidence: vec![],
-            result: CommandResultV1 {
-                command_id: CommandId(fixture::id(56_006).0),
-                digest: Digest([72; 32]),
-                state: CommandState::Committed,
-                commit: None,
-                effects: EffectsV1 {
-                    records: vec![note.id],
-                    accounts: vec![],
-                    amounts: vec![],
-                    invalidations: vec![],
+        .commit(
+            &adopted,
+            PreparedCommit {
+                evidence: vec![],
+                result: CommandResultV1 {
+                    command_id: CommandId(fixture::id(56_006).0),
+                    digest: Digest([72; 32]),
+                    state: CommandState::Committed,
+                    commit: None,
+                    effects: EffectsV1 {
+                        records: vec![note.id],
+                        accounts: vec![],
+                        amounts: vec![],
+                        invalidations: vec![],
+                    },
+                    health: vec![],
                 },
-                health: vec![],
+                decision_plan: plan,
+                frozen_batch,
+                prior_head: adopted.through,
+                decisions: vec![],
+                manifest_id: fixture::id(56_007),
+                control: Arc::new(CommitControl::default()),
             },
-            decision_plan: plan,
-            frozen_batch,
-            prior_head: adopted.through,
-            decisions: vec![],
-            manifest_id: fixture::id(56_007),
-            control: Arc::new(CommitControl::default()),
-        })
+        )
         .await
         .unwrap();
     // A witness replay reads the state after the note; the service stays
