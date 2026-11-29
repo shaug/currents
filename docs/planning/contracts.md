@@ -2282,9 +2282,9 @@ recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
 CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
-transfers, automatic allocation at sale time, gains in a reporting currency,
-tax-lot elections, and a command route belong to later CUR-022 leaves or other
-tickets. Security transfers follow in the CUR-022 lot transfer checkpoint.
+automatic allocation at sale time, gains in a reporting currency, tax-lot
+elections, and a command route belong to later CUR-022 leaves or other tickets.
+Security transfers follow in the CUR-022 lot transfer checkpoint.
 
 ### CUR-022 trade correction
 
