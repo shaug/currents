@@ -18,6 +18,7 @@ use currents_domain::{
 };
 use currents_types::*;
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
@@ -1957,9 +1958,31 @@ fn loan_opening(state: &mut DomainState, name: &str, n: u32) -> ActivityRequestV
     request
 }
 
-/// `plan` frozen, committed and replayed after `state`.
+/// `plan` frozen, committed with its invalidations and replayed after
+/// `state`.
 fn admitted(state: &DomainState, plan: &DecisionPlan) -> DomainState {
-    investments::admit(state, &investments::planned(state, plan)).unwrap()
+    let batch = investments::planned(state, plan).batch;
+    investments::admit(
+        state,
+        &invalidating(state, plan, plan.records.clone(), batch),
+    )
+    .unwrap()
+}
+
+/// `records` and `batch` proposed as the next commit after `state`, with
+/// `plan`'s invalidations.
+fn invalidating(
+    state: &DomainState,
+    plan: &DecisionPlan,
+    records: Vec<AuthoritativeRecordV1>,
+    batch: AccountingBatchV1,
+) -> investments::Candidate {
+    let mut c = investments::candidate(state, records, batch);
+    c.commit.command_result.effects.invalidations = plan.invalidations.clone();
+    c.commit.digest = Digest([0; 32]);
+    c.commit.digest =
+        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&c.commit).unwrap()).into());
+    c
 }
 
 /// Place the fixture payment's cash row on C.
@@ -3025,4 +3048,358 @@ fn cur_024_unresolved_account_refusals() {
         (euros.through, euros.domain_digest, euros.records.clone()),
         before
     );
+}
+
+/// The first ID of the payment that resolves another, and of its
+/// correction revision.
+const RESOLVED: u32 = 1400;
+const RESOLUTION: u32 = 1450;
+
+/// A known payment `request` whose portions are `portions` in order, each
+/// posting after the cash. The principal leg moves M by the first.
+fn split(
+    mut request: RecordLoanPaymentV1,
+    portions: &[(LoanPortionClassV1, u32, &str)],
+) -> RecordLoanPaymentV1 {
+    request.terms.postings.truncate(1 + portions.len());
+    request.portions.clear();
+    for (&(class, on, text), posting) in portions.iter().zip(&mut request.terms.postings[1..]) {
+        posting.account_id = account(on);
+        posting.amount = usd(text);
+        request.portions.push(LoanPortionV1 {
+            class,
+            account: account(on),
+            amount: SourceValue::Known(usd(text)),
+        });
+    }
+    request.principal_leg.as_mut().unwrap().leg.movement = usd(portions[0].2);
+    request
+}
+
+/// The correction that replaces the recognition of the committed payment
+/// `paid` with the one the fresh payment `payment` derives, once the paid
+/// recognition no longer binds its facts.
+fn resolution(
+    state: &DomainState,
+    paid: &RecordLoanPaymentV1,
+    payment: RecordLoanPaymentV1,
+) -> (CorrectionV1, RecordLoanPaymentV1) {
+    let original = paid.terms.recognition_id;
+    let mut released = state.clone();
+    let Some(AuthoritativeRecordV1::Recognition(r)) =
+        released.records.get_mut(&RecordId(original.0))
+    else {
+        panic!("the paid recognition")
+    };
+    r.evidence_allocations.clear();
+    let AccountingIntent::Recognition(replacement) = LoanEngine::recognize(&released, &payment)
+        .unwrap()
+        .accounting
+    else {
+        panic!("a recognition")
+    };
+    let correction = CorrectionV1 {
+        active_recognition: original,
+        replacement: vec![replacement],
+        remapping: vec![],
+        reason: "Synthetic resolution of the payment's split".into(),
+    };
+    (correction, payment)
+}
+
+/// Plan the resolution `(request, payment)` as revision `n`.
+fn resolve(
+    state: &DomainState,
+    n: u32,
+    (request, payment): &(CorrectionV1, RecordLoanPaymentV1),
+) -> Result<DecisionPlan, EngineError> {
+    CorrectionEngine::resolve_loan_payment(state, id(n), request, payment)
+}
+
+/// Each portion of `record` as its class, account number and amount.
+fn portions_of(
+    record: &LoanPaymentRecordV1,
+) -> Vec<(LoanPortionClassV1, u32, SourceValue<Amount>)> {
+    record
+        .portions
+        .iter()
+        .map(|p| (p.class, ledger_of(p.account), p.amount.clone()))
+        .collect()
+}
+
+#[test]
+fn cur_024_1_unresolved_portion_resolved() {
+    // Two payments from C leave their whole split unknown, so U holds
+    // 2,000.00 and M still owes 10,000.00.
+    let mut state = opened();
+    const SECOND_ROW: u32 = 1220;
+    const SECOND: u32 = 1500;
+    row(
+        &mut state,
+        SECOND_ROW,
+        ObservationKind::Movement,
+        usd("-1000.00"),
+        "2026-11-15",
+    );
+    let first = unresolved_payment(&state, None);
+    state = admitted(&state, &LoanEngine::recognize(&state, &first).unwrap());
+    let second = unknown_split(loan_payment(&state, SECOND, SECOND_ROW, C, None), None);
+    state = admitted(&state, &LoanEngine::recognize(&state, &second).unwrap());
+    assert_eq!(anchored(&state, "M"), normal("-10000.00"));
+
+    // The owner states the first payment's split: 700.00 principal, 250.00
+    // interest and a 50.00 fee. The plan retires the payment for a new one
+    // through a leg correction and reverses the old recognition.
+    let correction = resolution(
+        &state,
+        &first,
+        loan_payment(&state, RESOLVED, PAID, C, None),
+    );
+    let plan = resolve(&state, RESOLUTION, &correction).unwrap();
+    let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = &plan.records[0] else {
+        panic!("a correction revision first")
+    };
+    assert_eq!(revision.schema_version, 3);
+    assert_eq!(
+        revision.remap_disposition,
+        RecognitionCorrectionRemapV1::ReplacedLegs {
+            retired_adoption: id(PAYMENT),
+            replacement_adoption: id(RESOLVED),
+        }
+    );
+    assert_eq!(
+        plan.accounting,
+        AccountingIntent::Correction(correction.0.clone())
+    );
+    let record = payment_record(&plan);
+    assert_eq!(record.unresolved, None);
+    assert_eq!(
+        portions_of(&record),
+        vec![
+            (
+                LoanPortionClassV1::Principal,
+                MORTGAGE,
+                SourceValue::Known(usd("700.00"))
+            ),
+            (
+                LoanPortionClassV1::Interest,
+                I,
+                SourceValue::Known(usd("250.00"))
+            ),
+            (LoanPortionClassV1::Fee, F, SourceValue::Known(usd("50.00"))),
+        ]
+    );
+
+    // After replay M owes 9,300.00, U holds the second payment alone, and I
+    // and F hold the first payment's interest and fee. The retired payment
+    // record stays as it was.
+    let retired = state.records.get(&id(PAYMENT)).cloned();
+    state = admitted(&state, &plan);
+    assert_eq!(state.records.get(&id(PAYMENT)).cloned(), retired);
+    assert_eq!(anchored(&state, "M"), normal("-9300.00"));
+    assert_eq!(anchored(&state, "C"), normal("10000.00"));
+    assert_eq!(
+        expenses(&state),
+        vec![(I, normal("250.00")), (F, normal("50.00"))]
+    );
+    assert_eq!(
+        investments::balances(&state).get(&account(U)),
+        Some(&normal("1000.00"))
+    );
+
+    // The second payment is still unresolved, so M's position still says so.
+    let response = payment_position(&state, &["C", "M"]);
+    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        obstructions(&response.aggregate),
+        vec!["unresolved_loan_payment"]
+    );
+
+    // Once the owner resolves the second payment too, the position lists no
+    // unresolved payment and the aggregate counts M again.
+    let correction = resolution(
+        &state,
+        &second,
+        loan_payment(&state, SECOND + 50, SECOND_ROW, C, None),
+    );
+    state = admitted(&state, &resolve(&state, SECOND + 90, &correction).unwrap());
+    assert_eq!(anchored(&state, "M"), normal("-8600.00"));
+    assert!(
+        investments::balances(&state)
+            .get(&account(U))
+            .is_none_or(|amount| amount.coefficient == 0)
+    );
+    let response = payment_position(&state, &["M"]);
+    assert!(codes(&response).is_empty());
+    assert_eq!(response.aggregate, exact("-8600.00"));
+    let response = payment_position(&state, &["C", "M"]);
+    assert!(codes(&response).is_empty());
+    assert_eq!(response.aggregate, exact("1400.00"));
+}
+
+#[test]
+fn cur_024_loan_payment_resolution_refusals() {
+    use LoanPortionClassV1::{Fee, Interest, Principal};
+    // The owner stated a principal of 700.00, so 300.00 of interest is
+    // unresolved.
+    let state = opened();
+    let stated = stated_payment(&state);
+    let state = admitted(&state, &LoanEngine::recognize(&state, &stated).unwrap());
+    let fresh = || loan_payment(&state, RESOLVED, PAID, C, None);
+    let valid = resolution(&state, &stated, fresh());
+    resolve(&state, RESOLUTION, &valid).unwrap();
+
+    let refused = |correction: &(CorrectionV1, RecordLoanPaymentV1)| {
+        let before = (state.through, state.domain_digest, state.records.clone());
+        assert!(
+            resolve(&state, RESOLUTION, correction).is_err(),
+            "accepted {:?}",
+            correction.1
+        );
+        assert_eq!(
+            (state.through, state.domain_digest, state.records.clone()),
+            before
+        );
+    };
+    // New amounts that sum to 290.00 rather than the unresolved 300.00.
+    let short = split(
+        fresh(),
+        &[
+            (Principal, MORTGAGE, "700.00"),
+            (Interest, I, "240.00"),
+            (Fee, F, "50.00"),
+        ],
+    );
+    refused(&(valid.0.clone(), short));
+    let later = {
+        let mut later = fresh();
+        let day = date("2026-11-16");
+        let principal = later.principal_leg.as_mut().unwrap();
+        for leg in [&mut later.cash.leg, &mut principal.leg] {
+            leg.effective = day.clone();
+            leg.posting = day.clone();
+        }
+        for posting in &mut later.terms.postings {
+            posting.effective = day.clone();
+            posting.posting = day.clone();
+        }
+        later
+    };
+    for bad in [
+        // The stated principal changes.
+        split(
+            fresh(),
+            &[
+                (Principal, MORTGAGE, "650.00"),
+                (Interest, I, "300.00"),
+                (Fee, F, "50.00"),
+            ],
+        ),
+        // The interest moves to another expense account.
+        split(
+            fresh(),
+            &[
+                (Principal, MORTGAGE, "700.00"),
+                (Interest, OTHER_EXPENSE, "300.00"),
+            ],
+        ),
+        // The interest stays unknown.
+        unknown_split(fresh(), Some("700.00")),
+        // The cash leg moves to another day.
+        later,
+    ] {
+        refused(&resolution(&state, &stated, bad));
+    }
+    // An answer for an organization record, when no leg carries one.
+    let mut remapped = valid.clone();
+    remapped.0.remapping = vec![OrganizationRemapV1::Assignment(AssignmentRemapV1 {
+        supersedes: id(1490),
+        values: vec![],
+    })];
+    refused(&remapped);
+
+    // Every other correction route still refuses the payment.
+    let unsupported = |error: EngineError| assert_eq!(error.class, ErrorClass::UnsupportedVersion);
+    unsupported(CorrectionEngine::correct_durable(&state, id(RESOLUTION), &valid.0).unwrap_err());
+
+    // A known payment has nothing to resolve.
+    let paid = opened();
+    let known = fixture_payment(&paid);
+    let paid = admitted(&paid, &LoanEngine::recognize(&paid, &known).unwrap());
+    let correction = resolution(&paid, &known, loan_payment(&paid, RESOLVED, PAID, C, None));
+    unsupported(resolve(&paid, RESOLUTION, &correction).unwrap_err());
+
+    // Once resolved, the new payment has nothing to resolve, and the
+    // retired one is no longer live.
+    let resolved = admitted(&state, &resolve(&state, RESOLUTION, &valid).unwrap());
+    let mut again = valid.clone();
+    again.0.active_recognition = valid.1.terms.recognition_id;
+    let replacement = &mut again.0.replacement[0];
+    replacement.id = RecognitionId(id(1460).0);
+    for (posting, n) in replacement.postings.iter_mut().zip(1461..) {
+        posting.id = id(n);
+    }
+    unsupported(resolve(&resolved, 1470, &again).unwrap_err());
+    again.0.active_recognition = stated.terms.recognition_id;
+    assert!(resolve(&resolved, 1470, &again).is_err());
+}
+
+#[test]
+fn cur_024_loan_payment_resolution_replay() {
+    let state = opened();
+    let unknown = unresolved_payment(&state, None);
+    let state = admitted(&state, &LoanEngine::recognize(&state, &unknown).unwrap());
+    let correction = resolution(
+        &state,
+        &unknown,
+        loan_payment(&state, RESOLVED, PAID, C, None),
+    );
+    let plan = resolve(&state, RESOLUTION, &correction).unwrap();
+    let batch = investments::planned(&state, &plan).batch;
+
+    // Replay derives the resolution again from the prior prefix, so it
+    // refuses a record whose amounts no longer sum to the payment, one that
+    // keeps a portion unresolved, and a revision that retires another
+    // record.
+    let changed = |edit: &dyn Fn(&mut AuthoritativeRecordV1)| {
+        let mut records = plan.records.clone();
+        for record in &mut records {
+            edit(record);
+        }
+        invalidating(&state, &plan, records, batch.clone())
+    };
+    let edits: [&dyn Fn(&mut AuthoritativeRecordV1); 3] = [
+        &|r| {
+            if let AuthoritativeRecordV1::LoanPayment(p) = r {
+                p.portions[1].amount = SourceValue::Known(usd("240.00"));
+            }
+        },
+        &|r| {
+            if let AuthoritativeRecordV1::LoanPayment(p) = r {
+                p.unresolved = Some(LoanUnresolvedPortionV1 {
+                    account: account(U),
+                    amount: usd("250.00"),
+                });
+            }
+        },
+        &|r| {
+            if let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = r {
+                revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedLegs {
+                    retired_adoption: id(1010),
+                    replacement_adoption: id(RESOLVED),
+                };
+            }
+        },
+    ];
+    for edit in edits {
+        investments::rejected(&state, &changed(edit));
+    }
+
+    // The commit as planned replays, and the audit of every correction
+    // chain accepts the new payment as the live one.
+    let records = plan.records.clone();
+    let resolved =
+        investments::admit(&state, &invalidating(&state, &plan, records, batch)).unwrap();
+    RecognitionEngine::audit(&resolved).unwrap();
+    assert_eq!(anchored(&resolved, "M"), normal("-9300.00"));
 }
