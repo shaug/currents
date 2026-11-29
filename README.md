@@ -41,7 +41,7 @@ What does not exist yet: production command routing, the CLI (`currents-cli`), t
 
 ## Build and check
 
-Install the toolchain named in `rust-toolchain.toml` (Rust 1.99.0) and the candidate MSRV 1.94.0, then follow [CONTRIBUTING.md](CONTRIBUTING.md) to install the CI tools. Build and test with `cargo build --workspace` and `cargo test --workspace`. Run these gates:
+Install the toolchain named in `rust-toolchain.toml` (Rust 1.99.0) and the candidate MSRV 1.94.0, then follow [CONTRIBUTING.md](CONTRIBUTING.md) to install the CI tools and set `CURRENTS_TOOLS_BIN` and `CURRENTS_MSRV_BIN`. Build and test with `cargo build --workspace` and `cargo test --workspace`. Run these gates:
 
 - `cargo xtask check quality`
 - `cargo xtask check core`
