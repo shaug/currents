@@ -5,6 +5,8 @@ use currents_protocol::{CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, 
 use currents_service as service_api;
 use currents_types::*;
 
+#[path = "support/counting.rs"]
+mod counting;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
@@ -14,6 +16,7 @@ mod support;
 #[path = "support/financial_service.rs"]
 #[allow(dead_code)]
 mod support_financial;
+use counting::Counting;
 use support_financial::*;
 
 #[tokio::test]
@@ -387,31 +390,6 @@ fn perimeter(head: CommitSeq, numerator: u64) -> SetDatasetPolicyV1 {
         ]),
     );
     request
-}
-
-/// Counts plan preparations, so a test can show a refusal came before any.
-struct Counting {
-    inner: RelationshipPlanner,
-    prepared: std::sync::atomic::AtomicUsize,
-}
-
-impl service_api::CommandPlanner for Counting {
-    fn prepare(
-        &self,
-        body: &CommandBodyV1,
-        prefix: &AccountingPrefixV1,
-    ) -> Result<service_api::CommandPlan, EngineError> {
-        self.prepared
-            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.inner.prepare(body, prefix)
-    }
-    fn query(
-        &self,
-        query: &QueryV1,
-        prefix: &AccountingPrefixV1,
-    ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
-        self.inner.query(query, prefix)
-    }
 }
 
 #[tokio::test]

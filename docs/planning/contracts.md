@@ -39,7 +39,7 @@ accounting, SQLx or native dependency. Public wire DTOs are unchanged. Actual
 financial planners, signed-host authority and production activation remain with
 their named owners.
 
-`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus explicit setup/intake variants `SetAccountCatalog(SetAccountCatalogV1)`, `SetDatasetPolicy(SetDatasetPolicyV1)`, `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)`; their payloads use the typed contract below. `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
+`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus explicit setup/intake variants `SetAccountCatalog(SetAccountCatalogV1)`, `SetDatasetPolicy(SetDatasetPolicyV1)`, `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)`; their payloads use the typed contract below. CUR-024 adds `RecordManualPositionComplete(RecordManualPositionV1)` and `RecordLoanPaymentComplete(RecordLoanPaymentV1)`, and the two legacy tags stay unsupported (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
 `Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
@@ -2603,8 +2603,9 @@ aggregate counts a selected observation with a known share at the share that
 governs the requested date; admission checked that share only against the
 as-of date. A selected observation whose share is not `Known`
 leaves its component out of the aggregate with `unknown_ownership`, even
-under a known perimeter entry or catalog share (ruling G4 on #33). Any
-command route belongs to a later CUR-024 leaf.
+under a known perimeter entry or catalog share (ruling G4 on #33). The
+CUR-024 command routes checkpoint below sends an observation through the
+service.
 
 ### CUR-024 known loan payments
 
@@ -2626,7 +2627,8 @@ event, the cash leg, the principal leg when the principal is not zero, one
 version-1 `LoanPaymentRecordV1` and one `Activity` recognition, with no
 invalidations. `AuthoritativeRecordV1` adds `LoanPayment(LoanPaymentRecordV1)`.
 The legacy `LoanPaymentV1` and its `RecordLoanPayment` tag keep their bytes and
-stay unsupported, and this leaf adds no command route.
+stay unsupported. The CUR-024 command routes checkpoint below sends a payment
+through the service.
 
 The recognition credits the cash account by the payment, debits the loan by
 the principal and debits each interest or fee account by its amount. Two
@@ -2698,6 +2700,34 @@ aggregate omits that component with the same reason. A selected source balance
 or manual observation is unaffected: it reports what its source asserted.
 Resolving an unknown portion later belongs to a later ticket (ruling G8); until
 then every correction route refuses the payment's recognition.
+
+### CUR-024 command routes
+
+```text
+OperationV1::RecordManualPositionComplete(RecordManualPositionV1)
+OperationV1::RecordLoanPaymentComplete(RecordLoanPaymentV1)
+```
+
+An owner records a manual observation or a loan payment through the C03
+service with one of these two tags (ruling G1 on #33). Each tag holds the
+domain request unchanged, so the caller supplies every identity, and the
+command keeps the service's authorization, preview, approval, retry and
+stale-head rules. The synthetic test planner prepares an observation with
+`ManualEngine::observe` and a payment with `LoanEngine::recognize` at the
+verified prefix; there is no production planner yet. An observation posts
+nothing, so its approval scope names its component's account as an
+`Interpretation` decision. A payment's approval scope names every account its
+recognition posts to as a `Recognition` decision. An engine refusal returns no
+preview.
+
+The legacy `RecordManualPosition` and `RecordLoanPayment` tags keep their bytes
+and their decoding, and the planner refuses both with `UnsupportedVersion`. A
+new tag never decodes a legacy payload. Golden vectors for both new tags are in
+`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
+their command digests recorded in the CUR-024 contract test. Two clients that
+send the same bytes get the same preview and the same result. The native and
+CLI clients (#47, #48) send these bytes; this route adds no transport (ruling
+G2).
 
 <a id="c12"></a>
 
