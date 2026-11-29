@@ -164,6 +164,31 @@ async fn cleanup_with_no_tokens_starts_no_transaction() {
     let store = open(&dir.path().join("empty.db")).await;
     // The control fails any cleanup that would begin a transaction.
     fail_cleanup();
-    super::discard(&store.writer().pool, &[]).await.unwrap();
+    let writer = store.writer();
+    super::discard(&writer.pool, &writer.rejection, &[])
+        .await
+        .unwrap();
+    store.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_changed_staged_chunk_is_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = open(&dir.path().join("changed.db")).await;
+    let writer = store.writer();
+    let staged = store.stage(b"synthetic evidence").await.unwrap();
+    super::verify(&writer.pool, &writer.rejection, &staged)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE currents_staging_chunks SET bytes=? WHERE token=?")
+        .bind(b"synthetic evidencf".as_slice())
+        .bind(staged.token.as_bytes().as_slice())
+        .execute(&writer.pool)
+        .await
+        .unwrap();
+    let error = super::verify(&writer.pool, &writer.rejection, &staged)
+        .await
+        .expect_err("a changed chunk must fail verification");
+    assert_eq!(error.class, ErrorClass::IntegrityFailure);
     store.close().await.unwrap();
 }

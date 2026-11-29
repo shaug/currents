@@ -86,7 +86,7 @@ impl EncryptedStore {
         crate::HistoryReader::new(&self.pool)
     }
     pub async fn stage(&self, bytes: &[u8]) -> Result<crate::StagedBatchHandle, EngineError> {
-        crate::staging::stage(self.pool.pool(), bytes).await
+        crate::staging::stage(self.pool.pool(), self.pool.rejection(), bytes).await
     }
     pub fn writer(&self) -> &Writer {
         &self.writer
