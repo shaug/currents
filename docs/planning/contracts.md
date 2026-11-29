@@ -121,8 +121,7 @@ original capture time, typed facets, and explicit revision/predecessor links.
 C03's opaque `ImportEvidence::new_relationship` uses the same encrypted staged
 content closure as ordinary imports; no wire bytes or provider authority leak
 through this trusted in-process seam. C06 checks original bytes before projection
-activation. Existing ordinary capture identities and legacy wire records remain
-unchanged.
+activation.
 
 The additive `RelationshipParseRevisionV1` retains an exact original capture,
 explicit optional prior parse, content-addressed correction profile and derived
@@ -180,8 +179,7 @@ with known creation boundaries, not inferred external openings. Payroll withhold
 requires the owner to choose expense versus prepayment. `PendingExpiryV1` names
 an existing pending adoption and explicit owner interpretation; absence, time and
 tombstones cannot invoke it implicitly or reverse money. Reconnect reuses explicit
-catalog aliases. Unsupported legacy multi-facet and general segment semantics
-continue to reject. See [qualification and limits](../qualification/associations.md).
+catalog aliases. See [qualification and limits](../qualification/associations.md).
 
 <a id="c08"></a>
 
@@ -2826,7 +2824,7 @@ G2).
 
 ## C12: Portable planning, owners CUR-025–028
 
-CUR025 implements the commitment/calendar subset in [portable commitments](../portable-commitments.md). `CommitmentV1` additionally retains `series_generation:u32`, `calendar_data:Box<ForecastCalendarDataV1>`, and `supersession:Option<CommitmentSupersessionV1 { prior_version:u32,prior_generation:u32,from_ordinal:CommitSeq,not_before:CivilDateV1,remaps:Vec<OccurrenceRemapV1 { old:OccurrenceKeyV1,new:Option<OccurrenceKeyV1> }> }>`. `not_before` is the immutable exact inclusive predecessor boundary: the maximum of the inherited boundary, the nominal prior cutoff date, and one civil day after each still-active pre-cutoff exception. An unrepresentable successor fails visibly. Every revision must start at or after this bound; later transitions inherit it. `recurrence_version` remains the algorithm version. Snapshot/scalar timezone fields must agree. `CalendarEngine::new(zone:&str,version:&str,retained_tzif:&[u8])` validates the bounded retained bytes; its `expand(&self,commitment,start,months)` uses only that exact evidence. `CommitmentEngine::new(calendar)` supplies the pure `set(&self,state,commitment)` and `expand_history`; `resolve_occurrence` resolves explicit retirement/remapping across immutable accepted revisions. This adds no matching allocations, forecasts or accounting authority.
+CUR025 implements the commitment/calendar subset in [portable commitments](../portable-commitments.md). `CommitmentV1` additionally retains `series_generation:u32`, `calendar_data:Box<ForecastCalendarDataV1>`, and `supersession:Option<CommitmentSupersessionV1 { prior_version:u32,prior_generation:u32,from_ordinal:CommitSeq,not_before:CivilDateV1,remaps:Vec<OccurrenceRemapV1 { old:OccurrenceKeyV1,new:Option<OccurrenceKeyV1> }> }>`. `not_before` is the immutable exact inclusive predecessor boundary: the maximum of the inherited boundary, the nominal prior cutoff date, and one civil day after each still-active pre-cutoff exception. An unrepresentable successor fails visibly. Every revision must start at or after this bound; later transitions inherit it. `recurrence_version` remains the algorithm version. `CalendarEngine::new(zone:&str,version:&str,retained_tzif:&[u8])` validates the bounded retained bytes; its `expand(&self,commitment,start,months)` uses only that exact evidence. `CommitmentEngine::new(calendar)` supplies the pure `set(&self,state,commitment)` and `expand_history`; `resolve_occurrence` resolves explicit retirement/remapping across immutable accepted revisions. This adds no matching allocations, forecasts or accounting authority.
 
 Files: `crates/currents-planning/src/{commitments,calendar,matches,forecast,recurrence,compare}.rs`.
 
