@@ -37,10 +37,18 @@ commits only the trades its scenario names.
 | `other-buy`      | −330.00   | +3            | 2026-03-02 | another position (P2)               |
 | `fifo-sale-2`    | +13.00    | −0.10         | 2026-03-20 | trade corrections: a later sale     |
 | `fifo-buy-3`     | −25.00    | +0.20         | 2026-04-01 | trade corrections: a buy after both |
+| `transfer-buy-1` | −600.00   | +6            | 2026-02-02 | lot transfers                       |
+| `transfer-buy-2` | −480.00   | +4            | 2026-03-02 | lot transfers                       |
+| `y-early-sale`   | +220.00   | −2            | 2026-11-04 | lot transfers: P2 before arrival    |
+| `y-sale`         | +250.00   | −2            | 2026-11-20 | lot transfers: P2 after arrival     |
 
 The explicit selection test buys `other-buy` on position P2, which holds SECA
 on its own quantity account Q2 (ID ending `6180`) and carrying account K2
-(`6190`), so its quantity row moves Q2 rather than Q.
+(`6190`), so its quantity row moves Q2 rather than Q. The lot transfer tests
+use P2 as account Y's position: the two `y-` sales move Q2, and a transfer
+family moves SECA from Q to Q2 through clearing account T (`6280`). The
+lot transfer correction test revises the cash row of `transfer-buy-1` to
+−660.00.
 
 The trade correction tests also revise two rows in the test itself: the cash
 row of `fifo-buy-1` to −33.00 and the quantity row of `fifo-buy-2` to +0.25.

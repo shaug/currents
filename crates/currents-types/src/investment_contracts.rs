@@ -130,7 +130,8 @@ dto!(SplitCorrectionRequestV1 {
 });
 // One split correction: the action it retires and the action that replaces
 // it, the retired action's adjustment and cash in lieu recognitions, and the
-// disposal basis recognitions it reverses, each in plan order.
+// allocation recognitions it reverses (disposal bases, then lot transfers),
+// each in plan order.
 dto!(SplitCorrectionV1 { id:RecordId, schema_version:u32, retired_action:RecordId, replacement_action:RecordId, retired_recognitions:Vec<RecognitionId>, retired_allocations:Vec<RecognitionId>, reason:String });
 // One lot an explicit selection takes from: the lot's recognition and the
 // quantity taken, in the security's unit.
@@ -223,3 +224,21 @@ dto!(DisposalBasisRequestV1 {
 // them, the gain account and the recognition that moves the cost out of the
 // carrying amount.
 dto!(DisposalBasisV1 { id:RecordId, schema_version:u32, trade:RecordId, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId });
+// The adoption of the lots one committed security transfer family moves
+// between two positions: the family's root, the selection dated by its
+// departure, the destination position, and the terms of the recognition
+// that moves the known cost from the source's carrying account to the
+// destination's. `terms` is absent when no moved lot has a known cost.
+dto!(LotTransferRequestV1 {
+    schema_version: u32,
+    id: RecordId,
+    family: RecordId,
+    selection: LotSelectionV1,
+    destination: RecordId,
+    terms: Option<RecognitionTermsV1>
+});
+// One adopted lot transfer: the family, the source and destination
+// positions, the departure and arrival recognitions, the selection, each lot
+// share in the order the departure takes them, and the recognition that
+// moves their known cost, absent when every moved lot has an unknown cost.
+dto!(LotTransferV1 { id:RecordId, schema_version:u32, family:RecordId, source:RecordId, destination:RecordId, departure:RecognitionId, arrival:RecognitionId, selection:LotSelectionV1, shares:Vec<LotShareV1>, recognition:Option<RecognitionId> });

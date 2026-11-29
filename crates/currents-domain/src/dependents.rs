@@ -230,9 +230,10 @@ pub(crate) struct Dependents {
 /// forecast runs, occurrence matches, allocations and associations that name
 /// an affected account or a retired identity refuse the change, until their
 /// owners define correction rules. So does an organization record on a
-/// retired identity other than a leg, and a live disposal basis on any
-/// retired identity. A disposal basis whose recognition is reversed, or that
-/// the change reverses, is no longer current.
+/// retired identity other than a leg, and a live disposal basis or lot
+/// transfer on any retired identity. A disposal basis whose recognition is
+/// reversed, or a lot transfer that is invalidated, is no longer current,
+/// nor is one the change reverses.
 pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents, EngineError> {
     let reversed = state.accounting.as_ref().map(|index| &index.reversed);
     let names: BTreeSet<String> = change
@@ -269,6 +270,13 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
             AuthoritativeRecordV1::DisposalBasis(basis) => {
                 let current = reversed.is_none_or(|r| !r.contains(&basis.recognition))
                     && !change.retired.contains(&RecordId(basis.recognition.0));
+                if current && names_any(&serialized(record)?, &retired) {
+                    return Err(EngineError::version());
+                }
+            }
+            AuthoritativeRecordV1::LotTransfer(moved) => {
+                let current =
+                    !state.invalidated.contains(&moved.id) && !change.retired.contains(&moved.id);
                 if current && names_any(&serialized(record)?, &retired) {
                     return Err(EngineError::version());
                 }

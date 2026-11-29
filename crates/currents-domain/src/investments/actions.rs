@@ -514,9 +514,9 @@ impl InvestmentEngine {
     /// corrected day on or after one is refused. The plan holds a version-1
     /// `SplitCorrectionV1`, then the corrected action's records. In the same
     /// commit it reverses the retired action's recognitions and every live
-    /// disposal basis of the security's positions dated on or after the
-    /// earlier of the two days (ruling G4 on #31); the owner may adopt each
-    /// disposal again. The planner refuses a split that a later live split
+    /// disposal basis and lot transfer of the security's positions dated on
+    /// or after the earlier of the two days (ruling G4 on #31); the owner may
+    /// adopt each again. The planner refuses a split that a later live split
     /// follows, an unsupported action and a retired one (ruling G5 on #31).
     pub fn correct_split(
         state: &DomainState,
@@ -625,17 +625,36 @@ impl InvestmentEngine {
             AccountingIntent::NoEffect(_) => vec![],
             _ => return Err(invalid()),
         };
-        // A change to the split can change every allocation of a disposal on
-        // or after the earlier of the two days.
+        // A change to the split can change every allocation of a disposal or
+        // lot transfer of the security's positions on or after the earlier of
+        // the two days. Each is reversed once.
         let from = old_day.min(day(&corrected.effective)?);
-        let mut allocations = Vec::new();
+        let mut bases: Vec<&DisposalBasisV1> = Vec::new();
+        let mut moved: Vec<&LotTransferV1> = Vec::new();
         for record in state.records.values() {
             if let AuthoritativeRecordV1::Position(p) = record
                 && p.security == old.security
             {
-                allocations.extend(super::basis::dependent(state, p.id, from)?);
+                let reached = super::basis::dependent(state, p.id, from)?;
+                for basis in reached.bases {
+                    if !bases.iter().any(|b| b.id == basis.id) {
+                        bases.push(basis);
+                    }
+                }
+                for transfer in reached.transfers {
+                    if !moved.iter().any(|t| t.id == transfer.id) {
+                        moved.push(transfer);
+                    }
+                }
             }
         }
+        // Each reversed basis, then each reversed lot transfer that moved a
+        // known cost.
+        let allocations: Vec<RecognitionId> = bases
+            .iter()
+            .map(|b| b.recognition)
+            .chain(moved.iter().filter_map(|t| t.recognition))
+            .collect();
         // The first reversal lists every new recognition. A position holds
         // the same quantity before either day, so the corrected split adds
         // recognitions only when the retired one had some.
@@ -654,7 +673,7 @@ impl InvestmentEngine {
         if added.is_some_and(|rest| !rest.is_empty()) {
             return Err(invalid());
         }
-        corrections.extend(allocations.iter().map(|b| reverse(b.recognition, vec![])));
+        corrections.extend(allocations.iter().map(|id| reverse(*id, vec![])));
         // The retired action, its cash in lieu events and legs, and each
         // reversed allocation retire with the reversed recognitions.
         let change = Change::new(
@@ -663,7 +682,8 @@ impl InvestmentEngine {
             old.cash_in_lieu.iter().map(|c| c.cash.leg_id),
             std::iter::once(old.id)
                 .chain(old.cash_in_lieu.iter().map(|c| c.event_id))
-                .chain(allocations.iter().map(|b| b.id)),
+                .chain(bases.iter().map(|b| b.id))
+                .chain(moved.iter().map(|t| t.id)),
         )?;
         let Dependents { claims, questions } = dependents::assess(state, &change)?;
         if !questions.is_empty() {
@@ -678,7 +698,10 @@ impl InvestmentEngine {
             invalidations.push(RecordId(id.0));
             invalidations.extend(r.leg_ids.iter().map(|leg| RecordId(leg.0)));
         }
-        invalidations.extend(allocations.iter().map(|b| RecordId(b.recognition.0)));
+        // A reversed lot transfer is invalidated, so it no longer moves lots
+        // even when it posted nothing.
+        invalidations.extend(allocations.iter().map(|id| RecordId(id.0)));
+        invalidations.extend(moved.iter().map(|t| t.id));
         invalidations.extend(claims);
         let record = SplitCorrectionV1 {
             id: request.id,
@@ -686,7 +709,7 @@ impl InvestmentEngine {
             retired_action: old.id,
             replacement_action: corrected.id,
             retired_recognitions: retired,
-            retired_allocations: allocations.iter().map(|b| b.recognition).collect(),
+            retired_allocations: allocations,
             reason: reason.clone(),
         };
         Ok(DecisionPlan {

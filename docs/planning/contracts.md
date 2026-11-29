@@ -551,11 +551,12 @@ every income-class account. Existing roles, records and command tags keep their
 bytes.
 
 For basis results, every correction path and segment replacement refuses a
-recognition that a `DisposalBasisV1` names, and the dependent check refuses a
-change that retires an identity a live `DisposalBasisV1` names. A basis whose
-recognition is reversed, or that the change reverses, no longer counts. Only a
-trade correction reverses a basis (see the CUR-022 trade correction checkpoint
-in C11).
+recognition that a `DisposalBasisV1` or `LotTransferV1` names, and the
+dependent check refuses a change that retires an identity a live
+`DisposalBasisV1` or `LotTransferV1` names. A basis whose recognition is
+reversed, a lot transfer that a committed result invalidated, or either one
+that the change reverses, no longer counts. Only a trade correction reverses
+them (see the CUR-022 trade correction and lot transfer checkpoints in C11).
 
 ### CUR-018 overlap declarations
 
@@ -2113,8 +2114,9 @@ to a leg (C07 bank movement lines) is the family's; a trade that binds it is
 refused. Admission likewise refuses a row that a trade, adoption or opening
 already binds, so the same shares never post twice.
 
-The carrying amount stays at the source position until CUR-022 (#31) moves
-carrying amounts with their lineage. `InvestmentEngine::holdings` adds
+The carrying amount stays at the source position until the owner adopts a
+lot transfer (see the CUR-022 lot transfer checkpoint below), which moves
+the lots' known cost with their lineage. `InvestmentEngine::holdings` adds
 `transfers`, in date order: each recognition of a current transfer family that
 posts the position's quantity account on or before the read's day, with the
 family's root, the leg's date, the signed quantity (positive in, negative out)
@@ -2154,8 +2156,9 @@ gives a lot with an `Unknown` date and cost. A buy whose quantity side is
 missing gives no lot. `quantity` and `cost` stay what the lot acquired. Each
 live disposal dated by `on` then consumes lots FIFO, in disposal order, taking
 only lots available by its own date. A disposal is a sale, ordered by its
-quantity leg's day, or a split's cash in lieu, a disposal of its `fraction` on
-the split's day before that day's sales; ties go by trade or event ID. FIFO
+quantity leg's day, a split's cash in lieu, a disposal of its `fraction` on
+the split's day before that day's sales, or a live lot transfer's departure,
+after that day's sales; ties go by trade, event or lot transfer ID. FIFO
 takes the opening cohort first, since it precedes every trade, and then buys
 by date and then recognition ID. A disposal with a live adopted basis takes
 exactly the lot shares its `DisposalBasisV1` records, FIFO or explicit, before
@@ -2211,9 +2214,10 @@ side (`MissingQuantity`), a split by its date leaves a remaining lot quantity
 with no decimal form within 18 places (`Split`), an unsupported corporate
 action on the security is effective on or before it (`UnresolvedAction`,
 naming the first such action by record ID), or a recognition other than the
-position's trades, opening and split adjustments posts to the quantity account
-by its date (`Transfer`). A disposal with a live adopted basis previews the
-result its record holds. A later CUR-022 leaf lifts `Transfer`.
+position's trades, opening, split adjustments and live lot transfers' legs
+posts to the quantity account by its date (`Transfer`), as a security
+transfer does until its lot transfer is adopted. A disposal with a live
+adopted basis previews the result its record holds.
 
 `BasisEngine::unrealized(state,position,currency:UnitId,on)->Result<UnrealizedV1,EngineError>`
 subtracts the remaining known cost of the lots on `on` from the position's
@@ -2280,7 +2284,7 @@ segment replacement refuses a recognition a `DisposalBasisV1` names (see the
 CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
 transfers, automatic allocation at sale time, gains in a reporting currency,
 tax-lot elections, and a command route belong to later CUR-022 leaves or other
-tickets.
+tickets. Security transfers follow in the CUR-022 lot transfer checkpoint.
 
 ### CUR-022 trade correction
 
@@ -2325,6 +2329,72 @@ own records. The chain audit follows each trade correction as one edge from
 the retired trade to its replacement, which starts the next edge, so a later
 trade correction starts from the live tip.
 
+### CUR-022 lot transfers
+
+```text
+LotTransferRequestV1 { schema_version, id, family:RecordId, selection:LotSelectionV1, destination:RecordId, terms:Option<RecognitionTermsV1> }
+LotTransferV1 { id, schema_version, family:RecordId, source:RecordId, destination:RecordId, departure:RecognitionId, arrival:RecognitionId, selection:LotSelectionV1, shares:Vec<LotShareV1>, recognition:Option<RecognitionId> }
+```
+
+When shares move between two household positions in one security (the
+CUR-021 security transfers checkpoint above), the owner adopts which lots
+moved. `BasisEngine::transfer(state,&LotTransferRequestV1)->Result<DecisionPlan,EngineError>`
+plans it for the current transfer family whose root is `family`. The family
+must have exactly one departure leg, out of the source position's quantity
+account, and one arrival leg, into the quantity account of `destination`;
+a family with partial arrivals has no plan. The two carrying accounts are in
+one currency. The departure takes lots of the source that are available by
+its day, after every earlier disposal of the source, adopted or not, FIFO or
+as an explicit selection names them, with the same checks and rounding as a
+sale (CUR-022 lots and FIFO basis). The planner refuses the departure when
+those lots do not cover it, when an unresolved corporate action, a missing
+quantity side or another untraced quantity posting precedes it, or when a
+split leaves a quantity with no decimal form.
+
+When a moved lot has a known cost, `terms` holds one recognition on the
+departure leg's dates that debits the destination's carrying account and
+credits the source's with the moved known cost. When none does, `terms` is
+absent and the plan has `NoEffect` accounting. The plan records no trade and
+posts nothing to a gain, disposal-clearing or clearing account, so the
+carrying amount never passes through a clearing account between the two
+dates. The plan holds a version 1
+`LotTransferV1` that names the family, both positions, the departure and
+arrival recognitions, the selection, each lot share in the order the
+departure takes them, and the recognition when there is one.
+`AuthoritativeRecordV1` adds `LotTransfer(LotTransferV1)`, and C04 checks its
+family, position, recognition and lot references, and an explicit selection's
+lot and evidence references.
+
+The planner also refuses a family that a live lot transfer already moves, a
+lot the destination already holds, and a transfer while a disposal of the
+source on or after the departure, or a disposal of the destination on or
+after the arrival, has a live adopted basis or lot transfer. A disposal basis
+of the source is likewise refused while a lot transfer departs the source on
+or after its disposal.
+
+`BasisEngine::lots` lists the moved lots at the destination from the arrival
+day, with each lot's recognition, acquisition date and the quantity and cost
+that moved; a lot of unknown cost stays unknown, and the opening cohort's lot
+keeps its unknown date. A disposal of the destination dated before the
+arrival cannot take them. At the source, the departure takes the recorded
+shares like an adopted disposal. A live lot transfer's legs count as traced,
+so previews at either position no longer report `Transfer` for them.
+
+A lot transfer is live until a committed result invalidates it. A trade
+correction (CUR-022 trade correction) also reverses every live lot transfer
+out of the position that departs on or after the earlier trade date, and
+then, at each destination it reaches, every live disposal basis and lot
+transfer from the arrival on, in the same commit. `retired_allocations` lists
+the reversed bases in disposal order and then the reversed lot transfers'
+recognitions by departure; the accounting intent reverses them in that order.
+The plan invalidates each reversed lot transfer, including one that posted
+nothing. Association admission refuses a revision of a family that a live lot
+transfer names (ruling G5 on #31). Replay restores each lot transfer's
+request from its records and derives the plan again from the prior prefix.
+Transfers across the household perimeter, between carrying accounts in
+different currencies, corrections of a security transfer family and a
+command route are out of scope.
+
 ### CUR-022 split correction
 
 ```text
@@ -2351,18 +2421,20 @@ The plan holds a version-1 `SplitCorrectionV1` that names both actions, then
 the corrected action's records as `act` gives them. `retired_recognitions`
 lists the retired action's adjustments and then its cash in lieu, in record
 order. In the same commit the plan reverses, at their own dates, those
-recognitions and the recognition of every live `DisposalBasisV1` of the
-security's positions whose sale or cash in lieu is dated on or after the
-earlier of the two split days (ruling G4 on #31), listed in
-`retired_allocations` by position and then in disposal order. The accounting
-intent is `Corrections`: one reversal per retired recognition, the first of
-which lists every new recognition as its replacement, then one reversal per
-listed basis. It is `NoEffect` when no position held the security before
-either day and no basis depends on the split. C05 checks that the commit's
+recognitions and every live allocation that the trade correction rule
+(CUR-022 lot transfers) reaches from each of the security's positions from the
+earlier of the two split days (ruling G4 on #31): each `DisposalBasisV1` and
+each `LotTransferV1`, once. `retired_allocations` lists the bases' recognitions,
+by position and then in disposal order, and then the recognitions of the lot
+transfers that moved a known cost, by departure. The accounting intent is
+`Corrections`: one reversal per retired recognition, the first of which lists
+every new recognition as its replacement, then one reversal per listed
+allocation. It is `NoEffect` when no position held the security before either
+day and no allocation depends on the split. C05 checks that the commit's
 reversals are exactly the listed recognitions, in that order. The plan
-invalidates each retired recognition and its legs, each reversed basis
-recognition and the claims the net posting change reaches, which include
-holdings claims over the quantity accounts.
+invalidates each retired recognition and its legs, each reversed allocation
+recognition, each reversed lot transfer and the claims the net posting change
+reaches, which include holdings claims over the quantity accounts.
 
 A retired action no longer counts: lots, previews, holdings, the quantity
 basis and later splits read the replacement instead, so the security keeps its

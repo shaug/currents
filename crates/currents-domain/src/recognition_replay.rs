@@ -186,6 +186,12 @@ pub(crate) fn validate_transition(
                     &crate::investments::basis::request(next, basis)?,
                 )?)
             }
+            AuthoritativeRecordV1::LotTransfer(moved) => {
+                Some(crate::investments::BasisEngine::transfer(
+                    prior,
+                    &crate::investments::basis::transfer_request(next, moved)?,
+                )?)
+            }
             AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(
                 crate::investments::holdings::readmit(prior, next, snapshot)?,
             ),
@@ -331,6 +337,7 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::Trade(_)
             | AuthoritativeRecordV1::FxExchange(_)
             | AuthoritativeRecordV1::DisposalBasis(_)
+            | AuthoritativeRecordV1::LotTransfer(_)
             | AuthoritativeRecordV1::FxRates(_)
             | AuthoritativeRecordV1::HoldingsSnapshot(_)
             | AuthoritativeRecordV1::Reinvestment(_)

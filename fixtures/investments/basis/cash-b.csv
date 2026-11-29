@@ -22,3 +22,7 @@ cohort-sale-4,520.00,USD,2026-05-01,synthetic sale of 4 SECA
 other-buy,-330.00,USD,2026-03-02,synthetic buy of 3 SECA on another position
 fifo-sale-2,13.00,USD,2026-03-20,synthetic sale of 0.10 SECA
 fifo-buy-3,-25.00,USD,2026-04-01,synthetic buy of 0.20 SECA
+transfer-buy-1,-600.00,USD,2026-02-02,synthetic buy of 6 SECA before a transfer
+transfer-buy-2,-480.00,USD,2026-03-02,synthetic buy of 4 SECA before a transfer
+y-early-sale,220.00,USD,2026-11-04,synthetic sale of 2 SECA on P2 before the arrival
+y-sale,250.00,USD,2026-11-20,synthetic sale of 2 SECA on P2 after the arrival
