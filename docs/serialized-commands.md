@@ -40,8 +40,15 @@ amounts and other fields before revealing a digest conflict. Missing-result
 lookups also require authorized scope. The host's approval verifier checks the
 helper proof against the complete supplied challenge. These are explicit host
 obligations, not properties granted by possession of an arbitrary UUID. No
-production HostGrants or financial CommandPlanner implementation is shipped.
-Synthetic implementations live in integration-test support only.
+production HostGrants implementation is shipped. Synthetic HostGrants, clocks
+and fixture planners live in integration-test support only.
+
+`DomainPlanner` (`crates/currents-service/src/planner.rs`) is the service's
+CommandPlanner. It plans from one verified DomainState, routes each supported
+operation to its domain engine and refuses every other operation with
+`UnsupportedVersion`. It answers `QueryPosition` and `Explain` from the same
+state. Holding it grants no host authority: `Service::new` still rejects the
+Production profile.
 
 ## Preview and admission
 

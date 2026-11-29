@@ -94,10 +94,7 @@ async fn relationship_capture_uses_real_service_staging_and_reopens_exactly() {
         InstanceId(support::id(999).0),
         ServiceProfile::Synthetic,
         f.host.clone(),
-        std::sync::Arc::new(RelationshipPlanner {
-            state,
-            evidence: Some(evidence),
-        }),
+        std::sync::Arc::new(currents_service::DomainPlanner::new(state, Some(evidence))),
         f.clock.clone(),
     )
     .await
