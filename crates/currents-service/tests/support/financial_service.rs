@@ -42,6 +42,23 @@ impl currents_service::CommandPlanner for RelationshipPlanner {
             currents_protocol::OperationV1::ExpirePending(request) => {
                 currents_domain::expiry::PendingExpiryEngine::expire(&self.state, request)?
             }
+            // An observation posts nothing, so the preview names the observed
+            // component's account.
+            currents_protocol::OperationV1::RecordManualPositionComplete(request) => {
+                let plan = currents_domain::manual::ManualEngine::observe(&self.state, request)?;
+                accounts.push(
+                    currents_domain::catalog::CatalogEngine::current(
+                        &self.state,
+                        request.component,
+                    )?
+                    .catalog
+                    .account_id,
+                );
+                plan
+            }
+            currents_protocol::OperationV1::RecordLoanPaymentComplete(request) => {
+                currents_domain::loans::LoanEngine::recognize(&self.state, request)?
+            }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
             // the request's changes adopt (ruling G8 on #27).
@@ -135,7 +152,10 @@ impl currents_service::CommandPlanner for RelationshipPlanner {
                     currents_protocol::OperationV1::SetAccountCatalogComplete(_) => {
                         DecisionKind::Catalog
                     }
-                    currents_protocol::OperationV1::AdoptActivity(_) => DecisionKind::Recognition,
+                    currents_protocol::OperationV1::AdoptActivity(_)
+                    | currents_protocol::OperationV1::RecordLoanPaymentComplete(_) => {
+                        DecisionKind::Recognition
+                    }
                     currents_protocol::OperationV1::SetDatasetPolicy(_) => DecisionKind::Policy,
                     _ => DecisionKind::Interpretation,
                 },
