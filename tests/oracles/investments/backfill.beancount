@@ -1,0 +1,59 @@
+; CUR-022 basis oracle: quantity backfill. See README.md. Synthetic data only.
+; Case: backfill. Beancount has no unknown cost. The opening cohort, of
+; unknown cost and acquisition date, is held without cost in
+; Assets:Broker:P:Cohort, and Currents FIFO takes it before every buy. The
+; replacement opening of 4 SECA at 2025-12-31 and the backfilled buy of 6 on
+; 2026-01-15 add up to the old opening of 10 SECA at 2026-01-31.
+
+2025-01-01 open Assets:Broker:P            SECA  "FIFO"
+2025-01-01 open Assets:Broker:P:Cohort     SECA
+2025-01-01 open Assets:Broker:X            SECA  "FIFO"
+2025-01-01 open Assets:Broker:Y            SECA  "FIFO"
+2025-01-01 open Assets:Cash:B              USD
+2025-01-01 open Equity:QuantityControl     SECA
+2025-01-01 open Equity:DisposalClearing:D  USD
+2025-01-01 open Income:RealizedGain:G      USD
+
+2025-12-31 * "opening cohort"
+  Assets:Broker:P:Cohort            4 SECA
+  Equity:QuantityControl           -4 SECA
+
+2026-01-15 * "backfill-buy"
+  Assets:Broker:P                   6 SECA {90.00 USD, 2026-01-15}
+  Assets:Cash:B               -540.00 USD
+
+2026-03-02 * "known-buy"
+  Assets:Broker:P                   5 SECA {120.00 USD, 2026-03-02}
+  Assets:Cash:B               -600.00 USD
+
+; P holds 4 + 6 + 5 = 15 SECA, the cohort included; the 11 with a known cost
+; cost 1,140.00.
+2026-04-01 balance Assets:Broker:P:Cohort    4 SECA
+2026-04-01 balance Assets:Broker:P          15 SECA
+
+; The sale of 12 takes the cohort's 4, the 6 at 540.00 and 2 of the March
+; lot at 240.00: 8 known at 780.00 and 4 unknown. A partial basis posts no
+; gain: Currents adopts it as D +780.00 and K -780.00, and the rest of the
+; proceeds stays in D.
+2026-04-01 * "cohort-sale-12"
+  Assets:Broker:P:Cohort           -4 SECA
+  Equity:QuantityControl            4 SECA
+  Assets:Broker:P                  -8 SECA {}
+  Assets:Cash:B               1560.00 USD
+  Equity:DisposalClearing:D   -780.00 USD
+
+; Before the backfill, X's 5 March shares move to Y at 600.00, and Y sells 2
+; of them for 250.00 on 2026-11-20: a basis of 2 x 120.00 = 240.00 and a
+; gross gain of 10.00. The backfill reverses that basis and the lot transfer.
+2026-03-02 * "known-buy on X"
+  Assets:Broker:X                   5 SECA {120.00 USD, 2026-03-02}
+  Assets:Cash:B               -600.00 USD
+
+2026-11-03 * "send-x to receipt-y"
+  Assets:Broker:X                  -5 SECA {120.00 USD, 2026-03-02}
+  Assets:Broker:Y                   5 SECA {120.00 USD, 2026-03-02}
+
+2026-11-20 * "y-sale"
+  Assets:Broker:Y                  -2 SECA {}
+  Assets:Cash:B                250.00 USD
+  Income:RealizedGain:G        -10.00 USD

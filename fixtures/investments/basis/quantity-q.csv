@@ -27,3 +27,4 @@ transfer-buy-1,6,SCA,2026-02-02,synthetic buy of 6 SECA before a transfer
 transfer-buy-2,4,SCA,2026-03-02,synthetic buy of 4 SECA before a transfer
 y-early-sale,-2,SCA,2026-11-04,synthetic sale of 2 SECA on P2 before the arrival
 y-sale,-2,SCA,2026-11-20,synthetic sale of 2 SECA on P2 after the arrival
+backfill-buy,6,SCA,2026-01-15,synthetic buy of 6 SECA backfilled before the opening

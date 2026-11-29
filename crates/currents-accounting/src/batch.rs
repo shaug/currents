@@ -610,6 +610,7 @@ impl AccountingAdapter {
         // A successor segment reverses its prior opening first, then emits its
         // new opening and each backfill in plan order. Each transfer
         // recognition in its closure is then reversed once and issued again.
+        // The allocations that end its closure are then reversed only.
         let mut successors = commit.records.iter().filter_map(|r| match r {
             AuthoritativeRecordV1::AccountingSegment(s) if s.prior_segment.is_some() => Some(s),
             _ => None,
@@ -629,7 +630,10 @@ impl AccountingAdapter {
                     _ => None,
                 })
                 .collect();
-            if !reemitted.iter().map(|(original, _)| original).eq(closure) {
+            let Some((reissued, reversed)) = closure.split_at_checked(reemitted.len()) else {
+                return Err(EngineError::invalid());
+            };
+            if !reemitted.iter().map(|(original, _)| original).eq(reissued) {
                 return Err(EngineError::invalid());
             }
             let expected = std::iter::once((*retired, true))
@@ -640,6 +644,7 @@ impl AccountingAdapter {
                         .iter()
                         .flat_map(|(original, again)| [(*original, true), (*again, false)]),
                 )
+                .chain(reversed.iter().map(|id| (*id, true)))
                 .map(Some);
             let actual = batch
                 .into_iter()

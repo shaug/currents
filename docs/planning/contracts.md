@@ -360,7 +360,10 @@ any history with two active segments for one component. Ordinary adoption
 still refuses activity at or before every opening cutoff.
 
 The preview refuses a backfill leg on another external account unless it
-joins a transfer family (see the cross-account closure checkpoint).
+joins a transfer family (see the cross-account closure checkpoint). A quantity
+account's replacement takes its backfill from `trades` instead and reverses
+the allocations that read its lots (see the CUR-021 quantity openings
+checkpoint in C11). A cash replacement with `trades` is refused.
 Dependent records follow the CUR-016 dependent invalidation checkpoint. There
 is no command route, `OperationV1` variant or owner residual decision; the
 legacy `ReplaceAccountingSegment` stays unsupported.
@@ -402,7 +405,9 @@ with fresh identities. The successor's `replacement_closure` lists the old
 opening, then each original in request order. Its accounting intent is one
 `Corrections` list: the old opening's correction, then one correction per
 re-emission. C05 requires the old opening's reversal, the new opening and the
-backfills, then each original's reversal followed by its re-emission.
+backfills, then each original's reversal followed by its re-emission. Any
+closure entries after the re-emitted originals are reversed only, in closure
+order, with no replacement; only a quantity account's replacement lists them.
 
 The old opening's inclusion map may hold activity. Each fact in it must
 appear exactly once in the new history: in a backfill's sources or in the new
@@ -465,6 +470,8 @@ ready plan again from `request`, and `Writer::verify_segment_freeze` passes.
 That writer check requires one successor segment whose only closure is the
 retired opening and whose opening and backfill are the replacement entries in
 order, then compares the batch with a fresh C05 freeze of the plan's intent.
+It therefore refuses a quantity replacement that reverses allocations; the
+ticket that adds a segment route extends it.
 It is read-only; C04 still checks the exact tip inside the write transaction.
 
 The feature-gated `synthetic_commit_verified_segment` rebuilds the prior from
@@ -557,8 +564,10 @@ recognition that a `DisposalBasisV1` or `LotTransferV1` names, and the
 dependent check refuses a change that retires an identity a live
 `DisposalBasisV1` or `LotTransferV1` names. A basis whose recognition is
 reversed, a lot transfer that a committed result invalidated, or either one
-that the change reverses, no longer counts. Only a trade correction reverses
-them (see the CUR-022 trade correction and lot transfer checkpoints in C11).
+that the change reverses, no longer counts. Only a trade or split correction
+or a quantity account's segment replacement reverses them (see the CUR-022
+trade correction, split correction and lot transfer checkpoints and the
+CUR-021 quantity openings checkpoint in C11).
 
 ### CUR-018 overlap declarations
 
@@ -1858,8 +1867,10 @@ missing. Replay restores each trade's request from its records and derives
 the plan again from the prior prefix; C05 then checks the frozen entry against
 the recognition, so a batch that holds only one side's postings is refused.
 Segment replacement and every correction path except `replace_trade` refuse a
-recognition that holds a security-unit posting, or a closure that includes
-one. A trade correction replaces the whole trade (see the CUR-022 trade
+recognition that holds a security-unit posting, or a closure that re-emits
+one; a quantity account's segment replacement retires only its opening and
+backfills trades (see the CUR-021 quantity openings checkpoint). A trade
+correction replaces the whole trade (see the CUR-022 trade
 correction checkpoint).
 
 ### CUR-021 holdings snapshots
@@ -2077,8 +2088,50 @@ second opening of the account. A split after a committed opening adjusts its
 quantity as usual. After the opening, a trade on the account dated at or before
 the cutoff is refused, as cash activity is.
 
-Segment replacement refuses a quantity account. Its backfill would reorder the
-unknown-cost cohorts that CUR-022 reads, so #147 adds it after CUR-022.
+`SegmentReplacementV1` adds `trades:Vec<TradeRequestV1>`. A quantity
+account's segment replacement swaps its holdings-based opening for an earlier
+or same-date one and backfills the buys and sells between the two cutoffs as
+trades, in plan order. Its `backfill`, `transfers` and `reemissions` must be
+empty, and a cash replacement's `trades` must be empty. Each trade is a buy or
+sale of the account's position with a known quantity side whose leg and
+source fall after the new cutoff and on or before the old one; its cash side
+may be known or missing. The planner plans each trade as
+`InvestmentEngine::recognize` does against the prior prefix, except that the
+old opening's cutoff no longer refuses it and its inclusion map no longer owns
+a fact. Every other opening boundary, the cash account's included, still
+applies. Each fact the old opening included moves exactly once, to a trade's
+sources or to the new opening's inclusion map, and no fact moves twice. The
+residual is the new opening plus the backfilled quantity on the account,
+minus the old opening, in the security's unit; a nonzero residual returns
+`UnresolvedResidual` and no plan. The planner refuses a new cutoff before the
+security's latest live split, a trade of another position, a trade whose
+quantity side is missing or falls outside the window, reinvested dividends,
+security transfers and corporate actions as backfill.
+
+A ready plan holds the new opening's records, each trade's event, legs,
+`TradeV1` and recognition, then the successor segment, whose
+`included_activity` lists the trades' recognitions. In the same commit it
+reverses, at their own dates, every live allocation that read the position's
+lots on or after the new cutoff (ruling G4 on #31): each `DisposalBasisV1` in
+disposal order, then each `LotTransferV1` out of the position by departure,
+with the receiving position's own allocations from the arrival. The
+successor's `replacement_closure` lists the old opening, then the reversed
+basis recognitions, then the reversed lot transfer recognitions. The
+accounting intent is one `Correction` when nothing depends on the lots, and
+otherwise `Corrections`: the old opening's reversal with the new opening and
+each trade as its replacements, then one reversal with no replacement per
+allocation. The approved accounts must equal every account those entries
+touch. The plan invalidates the prior segment, the old opening and its legs,
+each reversed allocation recognition, each reversed lot transfer and the
+claims the change reaches. Each reversed record stays byte-identical; the
+owner adopts fresh previews, and the engine never adopts on the owner's
+behalf. The operation limit counts the old opening's entries, the new
+opening, each trade and each reversed allocation's entries; the record limit
+counts every record. Replay restores each trade's request with its records
+and derives the whole commit again. The new opening cohort keeps an `Unknown`
+cost and acquisition date, and the backfilled buys become known-cost lots in
+FIFO order. A new cutoff before a live split stays refused; a follow-up
+handles it if a journey needs it.
 
 The opening's segment anchors no CUR-018 position balance or balance claim for
 the quantity account. Those reads add live legs to the opening, and a split
@@ -2127,8 +2180,8 @@ posts the position's quantity account on or before the read's day, with the
 family's root, the leg's date, the signed quantity (positive in, negative out)
 and an `Unknown` cost. Transfers across the household perimeter, changes in
 beneficial ownership and a command route are out of scope. Corrections and
-segment replacements keep refusing a recognition that posts a security
-quantity, and admission refuses a revision of a family whose retired
+segment replacements keep refusing a closure that re-emits a recognition that
+posts a security quantity, and admission refuses a revision of a family whose retired
 recognitions post one: a later split may already have restated it.
 
 ### CUR-022 lots and FIFO basis
@@ -2308,8 +2361,9 @@ reinvested dividend (ruling G7 on #31), a retired trade, a trade whose
 quantity is dated before the security's latest split (see the CUR-022 split
 correction checkpoint),
 and organization records or owner values on a retired leg. The other
-correction paths and segment replacement keep refusing trades; #147 owns
-segment replacement of quantity accounts.
+correction paths and segment replacement keep refusing trades. A quantity
+account's segment replacement backfills new trades and reverses the same
+dependent allocations (see the CUR-021 quantity openings checkpoint).
 
 The plan holds a version-4 `RecognitionCorrectionRevisionV1` whose
 `ReplacedTrade` disposition names both trades, then the new trade's event,

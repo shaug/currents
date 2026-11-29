@@ -425,6 +425,21 @@ pub(crate) fn holds_quantity(
     Ok(false)
 }
 
+/// The prefix a segment replacement plans its backfilled trades against.
+/// `retired`, the opening adoption it replaces, no longer has an opening: its
+/// cutoff stops bounding trades and its inclusion map stops owning facts.
+/// Every other opening still bounds them, and each trade is otherwise
+/// planned as `InvestmentEngine::recognize` plans a new one.
+pub(crate) fn released(state: &DomainState, retired: RecordId) -> DomainState {
+    let mut released = state.clone();
+    if let Some(AuthoritativeRecordV1::ActivityAdoption(adoption)) =
+        released.records.get_mut(&retired)
+    {
+        adoption.opening = None;
+    }
+    released
+}
+
 /// Where an investment posting goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Slot {

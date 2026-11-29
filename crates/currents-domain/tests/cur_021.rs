@@ -688,6 +688,7 @@ fn cur_021_corrections_refuse_trades() {
         prior_segment: id(707),
         opening,
         backfill: vec![],
+        trades: vec![],
         approved_accounts: vec![account_id(B)],
         transfers: vec![],
         reemissions: vec![ReemissionV1 {
@@ -1376,6 +1377,7 @@ fn cur_021_reinvested_dividend_corrections_refused() {
         prior_segment: id(707),
         opening,
         backfill: vec![],
+        trades: vec![],
         approved_accounts: vec![account_id(B)],
         transfers: vec![],
         reemissions: vec![ReemissionV1 {
@@ -2235,18 +2237,16 @@ fn cur_021_quantity_segment_replacement_refused() {
     let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY));
     let mut backfill = quantity_opening(&rows["backfill"], 7540, "2026-10-20", QY);
     backfill.financial.as_mut().unwrap().opening = None;
-    let mut replacement = SegmentReplacementV1 {
+    let replacement = SegmentReplacementV1 {
         prior_segment: id(7507),
         opening: quantity_opening(&earlier, 7520, "2026-10-15", QY),
         backfill: vec![backfill],
+        trades: vec![],
         approved_accounts: vec![account_id(QY), account_id(QUANTITY_CONTROL)],
         transfers: vec![],
         reemissions: vec![],
     };
-    assert!(SegmentEngine::replace(&state, &replacement).is_err());
-    // An earlier opening alone is refused too, rather than reported as a
-    // residual.
-    replacement.backfill.clear();
+    // An activity draft cannot backfill a quantity account; only trades do.
     assert!(SegmentEngine::replace(&state, &replacement).is_err());
     assert_eq!(
         holdings_of(&state, PY, "2026-10-31").quantity,

@@ -12,9 +12,14 @@ use currents_domain::{
             BasisResultV1, KnownPartV1, LotSelectionV1, LotV1, RemainderV1, UnknownBasisV1,
             UnrealizedGapV1, UnrealizedV1,
         },
+        quantity::OpeningCohortV1,
         valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine},
     },
+    position::PositionEngine,
     recognition::RecognitionEngine,
+    segments::{
+        ReemissionV1, SegmentEngine, SegmentPreviewV1, SegmentReplacementV1, TransferJoinV1,
+    },
 };
 use currents_types::*;
 use serde_json::Value;
@@ -1407,7 +1412,7 @@ fn with_p2(state: &DomainState, others: &[CatalogRequestV1]) -> DomainState {
 
 /// Trade `n` of `side` on P2 with both sides of `row` and no fee.
 fn p2_trade(state: &DomainState, rows: &Rows, n: u32, side: TradeSideV1, row: &str) -> DomainState {
-    let mut request = trade(
+    let request = trade(
         state,
         n,
         side,
@@ -1415,6 +1420,12 @@ fn p2_trade(state: &DomainState, rows: &Rows, n: u32, side: TradeSideV1, row: &s
         Some(&rows.quantity[row]),
         0,
     );
+    traded(state, &on_p2(request))
+}
+
+/// `request`, a trade on P, made a trade on P2: its quantity moves Q2 and
+/// its cost K2.
+fn on_p2(mut request: TradeRequestV1) -> TradeRequestV1 {
     request.position = id(P2);
     if let SourceValue::Known(quantity) = &mut request.quantity {
         quantity.leg.account_id = account_id(Q2);
@@ -1426,7 +1437,7 @@ fn p2_trade(state: &DomainState, rows: &Rows, n: u32, side: TradeSideV1, row: &s
             posting.account_id = account_id(K2);
         }
     }
-    traded(state, &request)
+    request
 }
 
 /// `state` with position P2 declared and trade `n`, a buy of `row` on it.
@@ -3178,4 +3189,425 @@ fn cur_022_split_correction_reaches_transfer() {
     assert_eq!(carrying(&next, P2), balance(0, 1));
     assert_eq!(carrying(&next, P), usd(&oracle("transfer")["moved_cost"]));
     assert_eq!(balance_of(&next, Q), Some(balance(5, SECA_UNIT)));
+}
+
+/// `state` after the complete snapshot of Q as of 2025-12-31, which lists
+/// SECA 4, publishes as 7200, and opening 7520 of Q bound to it with
+/// cutoff 2025-12-31.
+fn earlier(state: &DomainState) -> (DomainState, ActivityRequestV1) {
+    let (snapshot, state) =
+        publish_snapshot(state, "investments/basis/holdings-q-2025-12-31.json", 7200);
+    let evidence = holding_binding(&state, &snapshot);
+    let opening = quantity_opening(&evidence, 7520, "2025-12-31", Q);
+    (state, opening)
+}
+
+/// Trade 8640, the buy of 6 SECA for 540.00 on 2026-01-15.
+fn backfill_buy(state: &DomainState, rows: &Rows) -> TradeRequestV1 {
+    let (cash, quantity) = (&rows.cash["backfill-buy"], &rows.quantity["backfill-buy"]);
+    trade(state, 8640, Buy, Some(cash), Some(quantity), 0)
+}
+
+/// The replacement of Q's segment 7507 by `opening` and `trades`, touching
+/// exactly the `approved` accounts.
+fn backfill(
+    opening: &ActivityRequestV1,
+    trades: Vec<TradeRequestV1>,
+    approved: &[u32],
+) -> SegmentReplacementV1 {
+    SegmentReplacementV1 {
+        prior_segment: id(7507),
+        opening: opening.clone(),
+        backfill: vec![],
+        trades,
+        approved_accounts: approved.iter().map(|n| account_id(*n)).collect(),
+        transfers: vec![],
+        reemissions: vec![],
+    }
+}
+
+/// The ready plan of `request`.
+fn replaced(state: &DomainState, request: &SegmentReplacementV1) -> DecisionPlan {
+    match SegmentEngine::replace(state, request).unwrap() {
+        SegmentPreviewV1::Ready(plan) => *plan,
+        other => panic!("a ready plan, not {other:?}"),
+    }
+}
+
+/// Each frozen entry of `c`, as its recognition and whether it reverses.
+fn frozen_entries(c: &Candidate) -> Vec<(RecognitionId, bool)> {
+    c.batch
+        .operations
+        .iter()
+        .map(|op| match op {
+            FrozenNativeOperationV1::Entry(e) => (e.recognition_id, e.reverses.is_some()),
+            _ => panic!("entries only"),
+        })
+        .collect()
+}
+
+/// The successor segment `plan` holds last.
+fn successor(plan: &DecisionPlan) -> &AccountingSegmentV1 {
+    let Some(AuthoritativeRecordV1::AccountingSegment(segment)) = plan.records.last() else {
+        panic!("the successor segment last")
+    };
+    segment
+}
+
+/// The opening recognitions of `cohort()` and of opening 7520.
+const OLD_OPENING: u32 = 7503;
+const NEW_OPENING: u32 = 7523;
+
+fn recognition_id(n: u32) -> RecognitionId {
+    RecognitionId(id(n).0)
+}
+
+/// `cohort()` with the 2025-12-31 snapshot published, and the ready plan
+/// that replaces Q's opening by 4 SECA at 2025-12-31 and the backfilled
+/// buy.
+fn rebuilt() -> (DomainState, DecisionPlan) {
+    let (state, rows) = cohort();
+    let (state, opening) = earlier(&state);
+    let buy = backfill_buy(&state, &rows);
+    let request = backfill(&opening, vec![buy], &[Q, QUANTITY_CONTROL, B, K]);
+    let plan = replaced(&state, &request);
+    (state, plan)
+}
+
+#[test]
+fn cur_022_backfill_rebuilds_cohorts() {
+    let (state, plan) = rebuilt();
+    let o = oracle("backfill");
+    let good = corrected(&state, &plan);
+    assert_eq!(
+        frozen_entries(&good),
+        [
+            (recognition_id(OLD_OPENING), true),
+            (recognition_id(NEW_OPENING), false),
+            (recognition(8640), false),
+        ]
+    );
+    let next = admit(&state, &good).unwrap();
+    let holdings = InvestmentEngine::holdings(&next, id(P), civil("2026-04-01")).unwrap();
+    assert_eq!(holdings.quantity, shares(&o["quantity"]));
+    assert_eq!(
+        holdings.opening,
+        Some(OpeningCohortV1 {
+            recognition: recognition_id(NEW_OPENING),
+            cutoff: civil("2025-12-31"),
+            quantity: shares(&o["opening"]),
+            cost: SourceValue::Unknown,
+            acquired: SourceValue::Unknown,
+        })
+    );
+    let opening = LotV1 {
+        recognition: recognition_id(NEW_OPENING),
+        acquired: SourceValue::Unknown,
+        quantity: shares(&o["opening"]),
+        remaining: shares(&o["opening"]),
+        cost: SourceValue::Unknown,
+        remaining_cost: SourceValue::Unknown,
+    };
+    let mut expected = vec![opening];
+    expected.extend(received(&o["lots"], &[8640, 8200]));
+    assert_eq!(lots_on(&next, "2026-04-01"), expected);
+    assert_eq!(balance_of(&next, K), Some(usd(&o["carrying"])));
+    // Q's segment still anchors no journal balance.
+    let basis: ReadBasis = serde_json::from_value(serde_json::json!({
+        "dataset_id": id(100),
+        "through_commit": next.through,
+        "effective_scope": {"start":null,"end":"2026-04-01","basis":"Effective"},
+        "evaluation_instant": "2026-12-01T00:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "unit_catalog_version": 1
+    }))
+    .unwrap();
+    let scope = AccountScope {
+        accounts: vec![account_id(Q)],
+        components: vec![],
+    };
+    let position = PositionEngine::query(&next, &basis, &scope).unwrap();
+    assert!(position.anchored_balance.is_empty());
+    assert!(
+        position
+            .missing_inputs
+            .contains(&"unknown_opening".to_string())
+    );
+}
+
+#[test]
+fn cur_022_backfill_residual() {
+    let (state, _) = cohort();
+    let (state, opening) = earlier(&state);
+    let o = oracle("backfill");
+    let request = backfill(&opening, vec![], &[Q, QUANTITY_CONTROL]);
+    assert_eq!(
+        SegmentEngine::replace(&state, &request).unwrap(),
+        SegmentPreviewV1::UnresolvedResidual(shares(&o["residual"]))
+    );
+    let holdings = InvestmentEngine::holdings(&state, id(P), civil("2026-04-01")).unwrap();
+    assert_eq!(holdings.quantity, shares(&o["quantity"]));
+}
+
+/// `cohort()` after the sale of 12 SECA on 2026-04-01 (trade 8240) and the
+/// adoption of its partial basis as 9000, with the 2025-12-31 snapshot
+/// published, and the ready plan of the backfill that reaches that basis.
+fn rebased() -> (DomainState, DecisionPlan) {
+    let (state, rows) = cohort();
+    let state = trades(&state, &rows, &[(8240, Sell, "cohort-sale-12")]);
+    let o = oracle("cohort_adoption");
+    let request = adoption(
+        9000,
+        8240,
+        "2026-04-01",
+        &[
+            (DISPOSAL_CLEARING, usd(&o["disposal"])),
+            (K, usd(&o["carrying"])),
+        ],
+    );
+    let state = adopted(&state, &request);
+    let (state, opening) = earlier(&state);
+    let buy = backfill_buy(&state, &rows);
+    let approved = [Q, QUANTITY_CONTROL, B, K, DISPOSAL_CLEARING];
+    let plan = replaced(&state, &backfill(&opening, vec![buy], &approved));
+    (state, plan)
+}
+
+#[test]
+fn cur_022_backfill_reverses_dependent_basis() {
+    let (state, plan) = rebased();
+    let o = oracle("backfill");
+    let reversed = recognition_id(9001);
+    assert_eq!(
+        successor(&plan).replacement_closure,
+        [recognition_id(OLD_OPENING), reversed]
+    );
+    assert!(plan.invalidations.contains(&id(9001)));
+    let good = corrected(&state, &plan);
+    assert_eq!(
+        frozen_entries(&good),
+        [
+            (recognition_id(OLD_OPENING), true),
+            (recognition_id(NEW_OPENING), false),
+            (recognition(8640), false),
+            (reversed, true),
+        ]
+    );
+    let before = basis_record(&state, 9000);
+    let next = admit(&state, &good).unwrap();
+    assert_eq!(basis_record(&next, 9000), before);
+    let (known, cost) = (&o["sale_known_quantity"], usd(&o["sale_known_cost"]));
+    assert_eq!(
+        fifo(&next, 8240),
+        BasisResultV1::Partial {
+            known: KnownPartV1 {
+                quantity: shares(known),
+                carrying_cost: cost,
+                remainder: RemainderV1::ZERO,
+            },
+            unknown_quantity: shares(&o["sale_unknown_quantity"]),
+        }
+    );
+    // The owner adopts the fresh preview, which moves the known cost out of
+    // K.
+    let fresh = adoption(
+        9060,
+        8240,
+        "2026-04-01",
+        &[(DISPOSAL_CLEARING, cost), (K, cost.checked_neg().unwrap())],
+    );
+    let readopted = adopted(&next, &fresh);
+    let left = usd(&o["carrying"])
+        .checked_add(&cost.checked_neg().unwrap())
+        .unwrap();
+    assert_eq!(balance_of(&readopted, K), Some(left.normalized().unwrap()));
+}
+
+#[test]
+fn cur_022_backfill_reaches_transfer() {
+    let (state, rows) = cohort();
+    let o = oracle("backfill");
+    // P moves the 5 SECA of the March buy to P2, which sells 2 of them on
+    // 2026-11-20 and adopts that sale's basis.
+    let state = moved(&with_destination(&state), o["moved"].as_str().unwrap());
+    let selection = explicit(&[(lot_of(8200), 5)]);
+    let moved_cost = usd(&o["moved_cost"]);
+    let state = transferred(&state, &lot_transfer(9100, selection, Some(moved_cost)));
+    let state = p2_trade(&state, &rows, 8300, Sell, "y-sale");
+    let (proceeds, cost) = (usd(&o["y_sale_proceeds"]), usd(&o["y_sale_carrying_cost"]));
+    let gain = usd(&o["y_sale_gross_gain"]);
+    let basis = adoption(
+        9200,
+        8300,
+        "2026-11-20",
+        &[
+            (DISPOSAL_CLEARING, proceeds),
+            (K2, cost.checked_neg().unwrap()),
+            (G, gain.checked_neg().unwrap()),
+        ],
+    );
+    let state = adopted(&state, &basis);
+    let (state, opening) = earlier(&state);
+    let buy = backfill_buy(&state, &rows);
+    let approved = [Q, QUANTITY_CONTROL, B, K, DISPOSAL_CLEARING, K2, G];
+    let plan = replaced(&state, &backfill(&opening, vec![buy], &approved));
+    let (reversed_basis, reversed_move) = (recognition_id(9201), recognition_id(9101));
+    assert_eq!(
+        successor(&plan).replacement_closure,
+        [recognition_id(OLD_OPENING), reversed_basis, reversed_move]
+    );
+    assert!(plan.invalidations.contains(&id(9100)));
+    assert!(plan.invalidations.contains(&id(9101)));
+    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    assert_eq!(carrying(&next, P2), balance(0, 1));
+    assert_eq!(balance_of(&next, G), None);
+    assert_eq!(
+        fifo(&next, 8300),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::Transfer
+        }
+    );
+}
+
+#[test]
+fn cur_022_backfill_refusals() {
+    let (state, rows) = cohort();
+    let (state, opening) = earlier(&state);
+    let approved = [Q, QUANTITY_CONTROL, B, K];
+    let request = backfill(&opening, vec![backfill_buy(&state, &rows)], &approved);
+    assert!(matches!(
+        SegmentEngine::replace(&state, &request),
+        Ok(SegmentPreviewV1::Ready(_))
+    ));
+    let refused = |request: &SegmentReplacementV1| {
+        assert!(SegmentEngine::replace(&state, request).is_err());
+    };
+    // A quantity leg after the old cutoff.
+    let (cash, quantity) = (&rows.cash["late-buy"], &rows.quantity["late-buy"]);
+    let late = trade(&state, 8640, Buy, Some(cash), Some(quantity), 0);
+    refused(&backfill(&opening, vec![late], &approved));
+    // A trade of another position.
+    let elsewhere = with_p2(&state, &[]);
+    let other = on_p2(backfill_buy(&elsewhere, &rows));
+    let other = backfill(&opening, vec![other], &[Q, QUANTITY_CONTROL, B, Q2, K2]);
+    assert!(SegmentEngine::replace(&elsewhere, &other).is_err());
+    // A trade with a missing quantity side.
+    let cash_only = trade(&state, 8640, Buy, Some(&rows.cash["backfill-buy"]), None, 0);
+    refused(&backfill(&opening, vec![cash_only], &approved));
+    // A quantity replacement that names an activity draft, a transfer join
+    // or a re-emission.
+    let mut drafts = request.clone();
+    drafts.backfill = vec![opening.clone()];
+    refused(&drafts);
+    let mut joins = request.clone();
+    joins.transfers = vec![TransferJoinV1 {
+        revision: id(9300),
+        prior_revision: id(7850),
+        leg: LegId(id(8643).0),
+        source: CapturedFacetBindingV1 {
+            capture: id(7701),
+            source_record: "backfill-buy".into(),
+            source_revision: "1".into(),
+            facet: "amount".into(),
+            parse_revision: None,
+        },
+    }];
+    refused(&joins);
+    let mut reemitted = request.clone();
+    let Some(AuthoritativeRecordV1::Recognition(again)) =
+        state.records.get(&RecordId(recognition(8200).0))
+    else {
+        panic!("the March buy's recognition")
+    };
+    reemitted.reemissions = vec![ReemissionV1 {
+        id: id(9310),
+        original: recognition(8200),
+        replacement: again.clone(),
+    }];
+    refused(&reemitted);
+
+    // A cash replacement that names trades. Without them, a same-date
+    // opening of B from a second balance observation is ready.
+    let (mut cash_world, cash_rows) = basis_trading();
+    let first = supported_opening(&mut cash_world);
+    let balance = evidence(&mut cash_world, 270, 3300, None);
+    if let Some(AuthoritativeRecordV1::ObservationVersion(o)) = cash_world.records.get_mut(&id(270))
+    {
+        o.semantic_kind = ObservationKind::Balance;
+    }
+    if let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) =
+        cash_world.records.get_mut(&id(271))
+    {
+        p.product.facets[0].kind = ObservationKind::Balance;
+    }
+    let plan = RecognitionEngine::adopt(&cash_world, &first).unwrap();
+    let cash_world = admit(&cash_world, &planned(&cash_world, &plan)).unwrap();
+    let basis = first.financial.as_ref().unwrap().opening.clone().unwrap();
+    let mut again = posted(balance.clone(), 720, 50);
+    again.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {
+        segment_id: id(727),
+        evidence: balance,
+        ..basis
+    });
+    let mut cash_request = backfill(&again, vec![], &[B, 50]);
+    cash_request.prior_segment = id(707);
+    let preview = SegmentEngine::replace(&cash_world, &cash_request);
+    assert!(
+        matches!(preview, Ok(SegmentPreviewV1::Ready(_))),
+        "{preview:?}"
+    );
+    cash_request.trades = vec![backfill_buy(&cash_world, &cash_rows)];
+    assert!(SegmentEngine::replace(&cash_world, &cash_request).is_err());
+
+    // A new cutoff before a live split of SECA. Before the split, the same
+    // opening alone reports its residual.
+    let (opened, _) = opened();
+    let (unsplit, alone) = earlier(&opened);
+    let lone = backfill(&alone, vec![], &[Q, QUANTITY_CONTROL]);
+    assert!(matches!(
+        SegmentEngine::replace(&unsplit, &lone),
+        Ok(SegmentPreviewV1::UnresolvedResidual(_))
+    ));
+    let split = seca_split_on(units(10, SECA_UNIT), "2026-02-01");
+    let plan = InvestmentEngine::act(&unsplit, &split).unwrap();
+    let split = admit(&unsplit, &planned(&unsplit, &plan)).unwrap();
+    assert!(SegmentEngine::replace(&split, &lone).is_err());
+}
+
+#[test]
+fn cur_022_backfill_replay() {
+    // Replay and the accounting adapter accept both committed replacements.
+    let (state, plan) = rebuilt();
+    admit(&state, &corrected(&state, &plan)).unwrap();
+    let (based, rebase) = rebased();
+    admit(&based, &corrected(&based, &rebase)).unwrap();
+
+    // A batch that drops the basis reversal is refused.
+    let AccountingIntent::Corrections(corrections) = &rebase.accounting else {
+        panic!("two corrections")
+    };
+    let [retire, _] = corrections.as_slice() else {
+        panic!("the retirement and the basis reversal")
+    };
+    let dropped = AccountingIntent::Correction(retire.clone());
+    let batch = AccountingAdapter::freeze(&dropped, &based).unwrap();
+    rejected(&based, &invalidating(&based, &rebase, batch.clone()));
+    // So is a commit whose closure and invalidations drop it too.
+    let mut forged = rebase.clone();
+    let Some(AuthoritativeRecordV1::AccountingSegment(segment)) = forged.records.last_mut() else {
+        panic!("the successor last")
+    };
+    segment.replacement_closure.pop();
+    forged.invalidations.retain(|n| *n != id(9001));
+    rejected(&based, &invalidating(&based, &forged, batch));
+
+    // A batch that emits the buy before the new opening is refused.
+    let AccountingIntent::Correction(retire) = &plan.accounting else {
+        panic!("one correction")
+    };
+    let mut swapped = retire.clone();
+    swapped.replacement.reverse();
+    let batch = AccountingAdapter::freeze(&AccountingIntent::Correction(swapped), &state).unwrap();
+    rejected(&state, &invalidating(&state, &plan, batch));
 }
