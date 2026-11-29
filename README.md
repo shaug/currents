@@ -6,13 +6,13 @@ The shared financial engine is independent of its clients. The primary client wi
 
 ## Project state
 
-The Rust engine is partly built, and no client or command surface exists yet. The workspace holds 14 crates and the `xtask` build tool; the Swift client under `native/` is not a finished app. Everything runs on synthetic data. No live provider access, production command routing or shipping release exists.
+The Rust engine is partly built, and clients and command routing are still to come. The workspace holds 14 crates and the `xtask` build tool; the Swift client under `native/` is not a finished app. Everything runs on synthetic data. The repository has no live provider access and no release.
 
 What the code does today:
 
 - Types, a bounded v1 JSON protocol and canonical command preimages.
 - Domain rules for investments, loans, FX, recognition, reconciliation, corrections and organization.
-- An accounting adapter over a pinned `doubleentry` revision.
+- An accounting adapter over a `doubleentry` revision locked in `Cargo.toml`.
 - Encrypted SQLite storage with ordered history, audit and rebuild.
 - A service that admits, plans and replays commands.
 - Portable planning and synthetic evidence acquisition.
@@ -41,7 +41,7 @@ What does not exist yet: production command routing, the CLI (`currents-cli`), t
 
 ## Build and check
 
-Install the pinned toolchain from `rust-toolchain.toml` (Rust 1.99.0) and the candidate MSRV 1.94.0, then follow [CONTRIBUTING.md](CONTRIBUTING.md) to install the CI tools. Build and test with `cargo build --workspace` and `cargo test --workspace`. The gates are:
+Install the toolchain named in `rust-toolchain.toml` (Rust 1.99.0) and the candidate MSRV 1.94.0, then follow [CONTRIBUTING.md](CONTRIBUTING.md) to install the CI tools. Build and test with `cargo build --workspace` and `cargo test --workspace`. Run these gates:
 
 - `cargo xtask check quality`
 - `cargo xtask check core`
