@@ -2314,3 +2314,46 @@ fn cur_022_4_sale_correction_reverses_own_allocation() {
         Some(usd(&"0".into()))
     );
 }
+
+#[test]
+fn cur_022_4_correction_keeps_earlier_cash_in_lieu() {
+    let (state, rows) = split_once();
+    let s = &oracle("split")["sale"];
+    let with_cash = adopted(&state, &cash_in_lieu_adoption());
+    let sold = trades(&with_cash, &rows, &[(8240, Sell, "split-sale")]);
+    let request = adoption(
+        9020,
+        8240,
+        "2026-04-01",
+        &[
+            (DISPOSAL_CLEARING, usd(&"30.00".into())),
+            (K, usd(&s["carrying_cost"]).checked_neg().unwrap()),
+            (G, usd(&s["gross_gain"]).checked_neg().unwrap()),
+        ],
+    );
+    let both = adopted(&sold, &request);
+    // Moving the sale a day later reverses its own allocation only: the cash
+    // in lieu on the split's day precedes both dates.
+    let moved = retrade(
+        &both,
+        8400,
+        Sell,
+        (&rows.cash["split-sale"], &rows.quantity["split-sale"]),
+        Some("2026-04-02"),
+    );
+    let plan = replace_trade(&both, recognition(8240), &moved).unwrap();
+    let RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_allocations,
+        ..
+    } = &trade_revision(&plan).remap_disposition
+    else {
+        panic!("a trade correction")
+    };
+    assert_eq!(retired_allocations, &[RecognitionId(id(9021).0)]);
+    let next = admit(&both, &corrected(&both, &plan)).unwrap();
+    let reversed = &next.accounting.as_ref().unwrap().reversed;
+    assert!(!reversed.contains(&RecognitionId(id(9001).0)));
+    assert!(reversed.contains(&RecognitionId(id(9021).0)));
+    // The moved sale previews the same basis after the adopted cash in lieu.
+    assert_eq!(fifo(&next, 8400), fifo(&sold, 8240));
+}

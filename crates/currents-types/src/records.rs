@@ -437,7 +437,7 @@ dto!(RecognitionCorrectionRevisionV1 {
 /// legs and names the fresh adoption that replaces them for the same source
 /// facets. A version-4 revision retires a trade, names the fresh trade of
 /// the same position and side that replaces it, and lists the recognition
-/// of each disposal basis the correction reverses, in sale order.
+/// of each disposal basis the correction reverses, in disposal order.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum RecognitionCorrectionRemapV1 {

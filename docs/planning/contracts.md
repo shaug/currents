@@ -2252,12 +2252,13 @@ The plan holds a version-4 `RecognitionCorrectionRevisionV1` whose
 `ReplacedTrade` disposition names both trades, then the new trade's event,
 legs, `TradeV1` and recognition. In the same commit it reverses, at its own
 dates, the recognition of every live `DisposalBasisV1` of the position whose
-sale is dated on or after the earlier of the two trades' first posting dates
-(ruling G4 on #31), and lists each in `retired_allocations` in sale order. The
-accounting intent is one `Correction` when no basis depends on the trade, and
-otherwise `Corrections`: the trade's reversal and replacement, then one
+sale or cash in lieu is dated on or after the earlier of the two trades' first
+posting dates (ruling G4 on #31), and lists each in `retired_allocations` in
+disposal order: by day, cash in lieu before that day's sales, then record ID.
+The accounting intent is one `Correction` when no basis depends on the trade,
+and otherwise `Corrections`: the trade's reversal and replacement, then one
 reversal with no replacement per listed basis. C05 checks those entries in
-that order. A reversed basis is no longer current: its sale previews FIFO
+that order. A reversed basis is no longer current: its disposal previews FIFO
 again and may be adopted again; the engine never adopts it on its own. The
 plan invalidates the old recognition, its legs, each reversed basis
 recognition and the claims the net posting change reaches, which includes the

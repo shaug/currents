@@ -152,9 +152,9 @@ impl CorrectionEngine {
     /// and the recognition it derives is the request's one replacement. The
     /// plan holds a version-4 revision, then the new trade's records. In the
     /// same commit it reverses, at its own dates, every live disposal basis
-    /// of the position whose sale is dated on or after the earlier of the
-    /// two trades' first dates, and lists each as retired; that sale may be
-    /// adopted again (ruling G4 on #31). The planner refuses organization
+    /// of the position whose sale or cash in lieu is dated on or after the
+    /// earlier of the two trades' first dates, and lists each as retired, in
+    /// disposal order; that disposal may be adopted again (ruling G4 on #31). The planner refuses organization
     /// records or owner values on a retired leg, a reinvested dividend's
     /// buy, a trade whose quantity is dated before the security's latest
     /// split and any recognition no trade owns. Dispatch remains disabled.
