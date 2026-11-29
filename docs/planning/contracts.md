@@ -2901,6 +2901,13 @@ its nonauthoritative latest-ID index. Full comparison hashes ordered authority,
 not that lossy index. `Service::recover_into(destination)` requires a fresh
 host-supplied encrypted shadow, holds serial exclusion, verifies complete
 correspondence and unchanged source, and only then publishes the verified prefix.
+It holds admission exclusion only while it confirms no admitted work and clears
+the prefix, so command status and command cancel answer during replay with
+`ResultUnknown` and health `RecoveryInProgress`. `Service::cancel_recovery()`
+stops a running recovery at its next checkpoint, at most one replayed commit
+away; that recovery returns `Canceled`, publishes no prefix, leaves health
+`RecoveryInProgress` and leaves the source unchanged. `close` cancels a running
+recovery the same way instead of waiting for it.
 The old `recover()` returns `IncompleteBasis/Recover`; it cannot certify replay.
 A separately rebuilt destination does not repair or grant write authority to a
 damaged source. Active file/key generation switching remains C13/CUR-032.
