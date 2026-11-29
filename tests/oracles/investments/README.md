@@ -189,6 +189,24 @@ corrects the split's ratio to 2-for-1, effective the same day.
 - SECA keeps quantity basis 2, so a price of 12.50 USD on basis 2 values the 4
   shares at 50.00.
 
+## Quantity backfill (`backfill`)
+
+Q opens with 10 SECA at 2026-01-31, and P buys 5 SECA for 600.00 on
+2026-03-02. A complete snapshot as of 2025-12-31 lists SECA 4, and P bought 6
+SECA for 540.00 on 2026-01-15.
+
+- The new opening alone leaves a residual of 4 − 10 = −6 SECA.
+- With the backfilled buy, 4 + 6 = 10 matches the old opening. P holds 4 + 6 +
+  5 = 15 SECA, and K holds 540.00 + 600.00 = 1,140.00.
+- The lots are the cohort of 4 of unknown cost and date, then 6 at 540.00 from
+  2026-01-15, then 5 at 600.00 from 2026-03-02.
+- The sale of 12 on 2026-04-01 had a partial basis of 2 known at 240.00. After
+  the backfill, FIFO takes the cohort's 4, the 6 at 540.00 and 2 of the March
+  lot at 240.00: 8 known at 780.00 and 4 unknown.
+- When P has moved the 5 March shares to P2 at 600.00 and P2 sells 2 of them
+  for 250.00 on 2026-11-20, that sale's basis is 2 × 120.00 = 240.00 and its
+  gross gain 10.00. The backfill reverses it and the lot transfer.
+
 ## Beancount input files
 
 Each `.beancount` file is a hand-written Beancount journal of the cases it
@@ -210,6 +228,7 @@ independent route. The Currents tests do not read these files; `cur_050_2`
 | `corrections.beancount`       | `cost_correction`, `date_correction`, `sale_correction`, `quantity_correction` |
 | `transfer.beancount`          | `transfer`, `transfer_partial`, `transfer_correction`                          |
 | `split-correction.beancount`  | `split_correction`                                                             |
+| `backfill.beancount`          | `backfill`                                                                     |
 
 The journals follow these conventions:
 

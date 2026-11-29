@@ -643,6 +643,7 @@ fn replacement_request(
             backfill.1,
             backfill.2,
         )],
+        trades: vec![],
         approved_accounts: vec![account(on), account(EQUITY), account(EXPENSE)],
         transfers: vec![],
         reemissions: vec![],

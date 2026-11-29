@@ -2664,6 +2664,7 @@ fn cur_024_loan_payment_replay() {
         prior_segment: id(1020),
         opening,
         backfill: vec![],
+        trades: vec![],
         approved_accounts: vec![account(MORTGAGE)],
         transfers: vec![],
         reemissions: vec![ReemissionV1 {

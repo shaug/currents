@@ -634,6 +634,7 @@ fn cur_023_corrections_refuse_exchanges() {
         prior_segment: id(707),
         opening,
         backfill: vec![],
+        trades: vec![],
         approved_accounts: vec![account_id(A)],
         transfers: vec![],
         reemissions: vec![ReemissionV1 {

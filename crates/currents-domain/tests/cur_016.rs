@@ -337,6 +337,7 @@ fn replacement_from(
         prior_segment: id(OLD_SEGMENT),
         opening: draft,
         backfill,
+        trades: vec![],
         approved_accounts,
         transfers: vec![],
         reemissions: vec![],

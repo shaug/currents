@@ -194,5 +194,23 @@
     "gross_gain": "20.00",
     "price": "12.50",
     "value": "50.00"
+  },
+  "backfill": {
+    "residual": "-6",
+    "opening": "4",
+    "lots": [
+      { "acquired": "2026-01-15", "quantity": "6", "cost": "540.00" },
+      { "acquired": "2026-03-02", "quantity": "5", "cost": "600.00" }
+    ],
+    "quantity": "15",
+    "carrying": "1140.00",
+    "sale_known_quantity": "8",
+    "sale_known_cost": "780.00",
+    "sale_unknown_quantity": "4",
+    "moved": "5",
+    "moved_cost": "600.00",
+    "y_sale_proceeds": "250.00",
+    "y_sale_carrying_cost": "240.00",
+    "y_sale_gross_gain": "10.00"
   }
 }
