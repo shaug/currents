@@ -8,4 +8,3 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-currents-service.workspace = true

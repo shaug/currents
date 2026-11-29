@@ -8,7 +8,6 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-currents-service.workspace = true
 
 [lib]
 crate-type = ["rlib", "staticlib"]
