@@ -118,3 +118,16 @@ stages and atomically promotes exact referenced content with the result/records,
 then discards only that operation's staging tokens. A completed or uncertain commit
 is never reported rolled back because later staging cleanup failed. Existing
 commands without import descriptors retain their canonical plan shape.
+
+## CUR-024 manual and loan commands
+
+`RecordManualPositionComplete` and `RecordLoanPaymentComplete` send an owner's
+manual observation and loan payment through the same preview, approval,
+admission and retry path as every other command (C11, CUR-024 command routes).
+The preview digest depends only on the canonical body, so two clients that send
+the same bytes get the same preview, and an approved submit commits once.
+Whether a second client may read a committed result is a HostGrants decision.
+The synthetic host lets every client that holds the owner's grant read it, so
+that client's identical retry returns the original result. The legacy
+`RecordManualPosition` and `RecordLoanPayment` tags still decode, and the
+planner refuses both with `UnsupportedVersion`.
