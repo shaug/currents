@@ -1,4 +1,6 @@
 //! Public command-contract tests. Fixtures contain no user data or credentials.
+#[path = "support/xtask.rs"]
+mod xtask;
 use std::{env, fs, path::PathBuf, process::Command};
 
 fn root() -> PathBuf {
@@ -18,12 +20,10 @@ fn root() -> PathBuf {
         })
 }
 fn xtask(args: &[&str]) -> std::process::Output {
-    Command::new("cargo")
-        .current_dir(root())
-        .args(["xtask"])
+    xtask::command(Command::new("cargo"))
         .args(args)
         .output()
-        .expect("Cargo must be installed")
+        .unwrap()
 }
 #[test]
 fn cur_001_1() {
@@ -173,9 +173,8 @@ fn cur_001_4() {
     let output = check();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("missing artifact"));
-    let missing_tool = Command::new("cargo")
-        .current_dir(root())
-        .args(["xtask", "qualify", "msrv", "--probe"])
+    let missing_tool = xtask::command(Command::new("cargo"))
+        .args(["qualify", "msrv", "--probe"])
         .env("CURRENTS_MSRV_BIN", &dir)
         .output()
         .unwrap();
@@ -185,9 +184,8 @@ fn cur_001_4() {
         "OPENSSL_NO_VENDOR",
         "X86_64_UNKNOWN_LINUX_GNU_OPENSSL_NO_VENDOR",
     ] {
-        let output = Command::new("cargo")
-            .current_dir(root())
-            .args(["xtask", "check", "core"])
+        let output = xtask::command(Command::new("cargo"))
+            .args(["check", "core"])
             .env(key, "1")
             .output()
             .unwrap();
