@@ -204,6 +204,9 @@ impl Service {
             .lock()
             .map_err(|_| error(ErrorClass::IntegrityFailure))?;
         meta.recovering = false;
+        // Every cancel that reached this recovery set the flag under this lock,
+        // so a cancel after the last checkpoint still wins.
+        let result = result.and_then(|value| self.inner.recovery.check().map(|()| value));
         match result {
             Ok((report, prefix, projection)) => {
                 meta.prefix = Some(prefix);
@@ -226,7 +229,9 @@ impl Service {
         }
     }
     /// Asks a running `recover_into` to stop at its next checkpoint, at most
-    /// one replayed commit away. Returns false when no recovery is running.
+    /// one replayed commit or full-history check away. A recovery this reaches
+    /// returns `Canceled` even if replay had finished. Returns false when no
+    /// recovery is running.
     pub fn cancel_recovery(&self) -> Result<bool, EngineError> {
         let meta = self
             .inner
@@ -864,8 +869,8 @@ impl Service {
         }
         Ok(())
     }
-    /// Synthetic tests only: while held, a running recovery waits at its next
-    /// checkpoint until released or canceled.
+    /// Synthetic tests only: while held, a running recovery waits at each
+    /// checkpoint until stepped, released or canceled.
     #[cfg(feature = "synthetic-test-fixtures")]
     #[doc(hidden)]
     pub fn hold_recovery(&self, hold: bool) {
@@ -873,7 +878,13 @@ impl Service {
     }
     #[cfg(feature = "synthetic-test-fixtures")]
     #[doc(hidden)]
-    pub fn recovery_held(&self) -> bool {
+    pub fn step_recovery(&self) {
+        self.inner.recovery.step();
+    }
+    /// Checkpoints the held recovery has waited at since the hold began.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub fn recovery_held(&self) -> usize {
         self.inner.recovery.held()
     }
     #[cfg(feature = "synthetic-test-fixtures")]

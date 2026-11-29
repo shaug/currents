@@ -2904,9 +2904,10 @@ correspondence and unchanged source, and only then publishes the verified prefix
 It holds admission exclusion only while it confirms no admitted work and clears
 the prefix, so command status and command cancel answer during replay with
 `ResultUnknown` and health `RecoveryInProgress`. `Service::cancel_recovery()`
-stops a running recovery at its next checkpoint, at most one replayed commit
-away; that recovery returns `Canceled`, publishes no prefix, leaves health
-`RecoveryInProgress` and leaves the source unchanged. `close` cancels a running
+stops a running recovery at its next checkpoint, at most one replayed commit or
+one full-history check away. A recovery it reaches returns `Canceled` even if
+replay had finished, publishes no prefix, leaves health `RecoveryInProgress`
+and leaves the source unchanged. `close` cancels a running
 recovery the same way instead of waiting for it.
 The old `recover()` returns `IncompleteBasis/Recover`; it cannot certify replay.
 A separately rebuilt destination does not repair or grant write authority to a

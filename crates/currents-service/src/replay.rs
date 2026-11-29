@@ -1,11 +1,14 @@
 //! Full frozen reconstruction into an explicit trusted-host destination.
 use currents_storage::{EncryptedStore, HistoryReader, ReplayReport};
 use currents_types::*;
+#[cfg(feature = "synthetic-test-fixtures")]
+use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Notify;
 
-/// Asks a running replay to stop. Replay checks it before each commit and
-/// once before the final audit, so a cancel takes effect within one commit.
+/// Asks a running replay to stop. Replay checks it after its first source
+/// check, before each commit and between its final audits, so a cancel waits
+/// for at most one commit or one full-history check.
 #[derive(Default)]
 pub(crate) struct RecoveryControl {
     cancelled: AtomicBool,
@@ -13,7 +16,7 @@ pub(crate) struct RecoveryControl {
     #[cfg(feature = "synthetic-test-fixtures")]
     hold: AtomicBool,
     #[cfg(feature = "synthetic-test-fixtures")]
-    held: AtomicBool,
+    held: AtomicUsize,
 }
 impl RecoveryControl {
     pub(crate) fn reset(&self) {
@@ -30,10 +33,13 @@ impl RecoveryControl {
             let mut notified = std::pin::pin!(notified);
             notified.as_mut().enable();
             if self.hold.load(Ordering::SeqCst) && !self.cancelled.load(Ordering::SeqCst) {
-                self.held.store(true, Ordering::SeqCst);
+                self.held.fetch_add(1, Ordering::SeqCst);
                 notified.await;
             }
         }
+        self.check()
+    }
+    pub(crate) fn check(&self) -> Result<(), EngineError> {
         if self.cancelled.load(Ordering::SeqCst) {
             return Err(EngineError {
                 class: ErrorClass::Canceled,
@@ -43,18 +49,24 @@ impl RecoveryControl {
         }
         Ok(())
     }
-    /// Synthetic tests only: while held, replay waits at its next checkpoint
-    /// until released or canceled.
+    /// Synthetic tests only: while held, replay waits at each checkpoint
+    /// until stepped, released or canceled.
     #[cfg(feature = "synthetic-test-fixtures")]
     pub(crate) fn set_hold(&self, hold: bool) {
         self.hold.store(hold, Ordering::SeqCst);
         if !hold {
-            self.held.store(false, Ordering::SeqCst);
+            self.held.store(0, Ordering::SeqCst);
             self.wake.notify_waiters();
         }
     }
+    /// Lets a held replay continue to its next checkpoint.
     #[cfg(feature = "synthetic-test-fixtures")]
-    pub(crate) fn held(&self) -> bool {
+    pub(crate) fn step(&self) {
+        self.wake.notify_waiters();
+    }
+    /// How many checkpoints the replay has waited at since the hold began.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) fn held(&self) -> usize {
         self.held.load(Ordering::SeqCst)
     }
 }
@@ -88,6 +100,7 @@ impl ReplayCoordinator {
         control: &RecoveryControl,
     ) -> Result<(ReplayReport, DomainState), EngineError> {
         let before = source.replay_evidence().await?;
+        control.checkpoint().await?;
         let empty = destination.writer().audited_prefix().await?;
         if empty.through != CommitSeq(0) {
             return Err(EngineError::invalid());
@@ -111,6 +124,7 @@ impl ReplayCoordinator {
         control.checkpoint().await?;
         let mut after = destination.history().audit_report().await?;
         after.problems = before.problems.clone();
+        control.checkpoint().await?;
         if !before.matches(&after) || source.replay_evidence().await? != before {
             return Err(EngineError {
                 class: ErrorClass::IntegrityFailure,

@@ -5,7 +5,8 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use std::{future::Future, pin::pin, task::Context, task::Poll};
 
 /// Commits one command, then starts a recovery that waits at its first
-/// checkpoint. The returned directory holds the recovery destination.
+/// checkpoint, after its first full source check. The returned directory
+/// holds the recovery destination.
 async fn held_recovery(
     f: &Fixture,
 ) -> (
@@ -31,7 +32,7 @@ async fn held_recovery(
     f.service.hold_recovery(true);
     let service = f.service.clone();
     let recovery = tokio::spawn(async move { service.recover_into(destination).await });
-    wait_for(|| f.service.recovery_held()).await;
+    wait_for(|| f.service.recovery_held() == 1).await;
     (body, dir, recovery)
 }
 
@@ -108,6 +109,31 @@ async fn cancel_stops_recovery_and_leaves_source_unchanged() {
         .await
         .unwrap();
     assert_eq!(status.state, CommandState::Committed);
+    f.service.close().await.unwrap();
+    assert_eq!(f.prefix().await.through, CommitSeq(1));
+}
+
+#[tokio::test]
+async fn cancel_after_the_last_replayed_commit_still_cancels() {
+    let f = Fixture::new().await;
+    let (_body, _dir, recovery) = held_recovery(&f).await;
+    // With one commit, the checkpoints are: after the first source check,
+    // before the commit, after the replay loop, and between the final audits.
+    for reached in 2..=4 {
+        f.service.step_recovery();
+        wait_for(|| f.service.recovery_held() == reached).await;
+    }
+
+    assert!(f.service.cancel_recovery().unwrap());
+    assert_eq!(
+        recovery.await.unwrap().unwrap_err().class,
+        ErrorClass::Canceled
+    );
+    assert_eq!(
+        f.service.replay_health().unwrap(),
+        Health::RecoveryInProgress
+    );
+    f.service.hold_recovery(false);
     f.service.close().await.unwrap();
     assert_eq!(f.prefix().await.through, CommitSeq(1));
 }
