@@ -1,4 +1,4 @@
-//! Complete C08 commands. Existing legacy command and record encodings are unchanged.
+//! Complete C08 commands.
 use crate::*;
 choices!(ControlRoleV1 {
     UnresolvedEquity,

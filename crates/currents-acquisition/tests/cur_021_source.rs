@@ -50,7 +50,7 @@ fn context(rows: u32) -> ImportContextV1 {
 fn parse(source: &serde_json::Value) -> Result<CaptureBatchV1, EngineError> {
     let rows = ["positions", "prices"]
         .iter()
-        .map(|list| source[list].as_array().map_or(0, Vec::len))
+        .map(|list| source[list].as_array().unwrap().len())
         .sum::<usize>();
     let security = |n: u32, identifier: &str, unit: UnitDefinition| HoldingsSecurityV1 {
         identifier: SecuritySourceIdV1 {

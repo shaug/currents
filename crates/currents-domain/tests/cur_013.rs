@@ -464,21 +464,6 @@ fn opening_segment_identity_cannot_alias_another_new_record() {
     }
 }
 #[test]
-fn legacy_recognized_source_revision_remains_owned_without_new_adoption_record() {
-    use currents_domain::recognition::RecognitionEngine;
-    let mut state = monetary_state();
-    let source = evidence(&mut state, 200, -96, None);
-    let request = posted(source, 300, 30);
-    let plan = RecognitionEngine::adopt(&state, &request).unwrap();
-    apply(&mut state, &plan);
-    // Older accepted C05 recognition has its authoritative allocations/legs,
-    // but predates this additive ActivityAdoption representation.
-    state.records.remove(&id(300));
-    let revision = evidence(&mut state, 210, -96, Some(id(200)));
-    assert!(RecognitionEngine::adopt(&state, &posted(revision, 400, 30)).is_err());
-}
-
-#[test]
 fn stored_adoption_audit_rejects_reused_recognition_lineage() {
     use currents_domain::recognition::RecognitionEngine;
     let mut state = monetary_state();

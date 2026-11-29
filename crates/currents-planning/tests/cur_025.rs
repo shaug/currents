@@ -31,8 +31,6 @@ fn commitment() -> CommitmentV1 {
         })
         .unwrap();
     c.id = CommitmentId(id(25).0);
-    c.timezone = "America/New_York".into();
-    c.timezone_data_version = jiff_tzdb::VERSION.into();
     *c.calendar_data = calendar().calendar_data();
     c.provenance.kind = DecisionKind::Planning;
     c.amounts.nominal = SourceValue::Known(Amount {
@@ -61,7 +59,7 @@ fn state(c: &CommitmentV1) -> DomainState {
     for r in fixtures() {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
-                d.household_timezone = SourceValue::Known(c.timezone.clone());
+                d.household_timezone = SourceValue::Known(c.calendar_data.timezone.clone());
                 s.records.insert(id(10), AuthoritativeRecordV1::Dataset(d));
             }
             AuthoritativeRecordV1::AccountComponent(a) => {
@@ -238,13 +236,12 @@ fn cur_025_2() {
     let saved = engine.expand(&c, c.start.0, 12).unwrap();
     let wire = serde_json::to_string(&saved).unwrap();
     assert!(!wire.contains("T00:00"));
-    let (_, bytes) = jiff_tzdb::get(&c.timezone).unwrap();
-    assert!(CalendarEngine::new(&c.timezone, "future-tzdb", bytes).is_err());
+    let (_, bytes) = jiff_tzdb::get(&c.calendar_data.timezone).unwrap();
+    assert!(CalendarEngine::new(&c.calendar_data.timezone, "future-tzdb", bytes).is_err());
     let mut historical = c.calendar_data.clone();
     historical.timezone_data_version = "previous-accepted-release".into();
     let older = CalendarEngine::from_saved(&historical, bytes).unwrap();
     let mut historical_commitment = c.clone();
-    historical_commitment.timezone_data_version = historical.timezone_data_version.clone();
     historical_commitment.calendar_data = historical;
     assert_eq!(
         older.expand(&historical_commitment, c.start.0, 12).unwrap(),
@@ -261,7 +258,7 @@ fn cur_025_2() {
     wrong.calendar_data.timezone_data.digest = Digest([42; 32]);
     assert!(engine.expand(&wrong, c.start.0, 1).is_err());
     wrong = c.clone();
-    wrong.timezone = "UTC".into();
+    wrong.calendar_data.timezone = "UTC".into();
     assert!(engine.expand(&wrong, c.start.0, 1).is_err());
     assert!(CalendarEngine::new("America/New_York", "synthetic", b"not tzif").is_err());
     assert!(
