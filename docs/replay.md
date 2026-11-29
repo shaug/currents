@@ -20,7 +20,7 @@ including its intermediate native head, before the next commit proceeds.
 `Service::recover_into(destination)` holds the existing serial writer boundary,
 withholds the trusted prefix during reconstruction, verifies that the original
 source is still valid and unchanged, and publishes the verified prefix only on
-success. `recover()` without a destination returns `IncompleteBasis/Recover`.
+success.
 Unknown COMMIT outcomes still require close/reopen before this recovery step;
 replay does not reopen a poisoned live writer. Local replay health is distinct
 from source staleness, coverage and freshness. Current queries reject a different

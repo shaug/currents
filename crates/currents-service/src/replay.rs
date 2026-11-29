@@ -214,20 +214,6 @@ pub(crate) async fn verify_retained_relationships(
 }
 
 #[cfg(test)]
-mod tests {
-    use crate::test_support::Fixture;
-    use currents_types::ErrorClass;
-    #[tokio::test]
-    async fn startup_requires_full_destination() {
-        let dir = tempfile::tempdir().unwrap();
-        let fixture = Fixture::unrecovered(dir.path().join("source.db")).await;
-        let error = fixture.service.recover().await.unwrap_err();
-        assert_eq!(error.class, ErrorClass::IncompleteBasis);
-        fixture.service.close().await.unwrap();
-    }
-}
-
-#[cfg(test)]
 mod independence {
     use super::*;
     use crate::{

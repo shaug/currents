@@ -132,15 +132,6 @@ impl Service {
             .authenticate(ctx, self.inner.dataset, capability, now)?;
         Ok(now)
     }
-    /// Full correspondence requires a fresh encrypted destination supplied by the
-    /// trusted host. This legacy entry point cannot re-enable financial commands.
-    pub async fn recover(&self) -> Result<(), EngineError> {
-        Err(EngineError {
-            class: ErrorClass::IncompleteBasis,
-            affected_scope: vec![],
-            next_action: SafeNextAction::Recover,
-        })
-    }
     pub fn replay_health(&self) -> Result<Health, EngineError> {
         self.inner
             .meta

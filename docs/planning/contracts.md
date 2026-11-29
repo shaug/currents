@@ -2909,7 +2909,6 @@ one full-history check away. A recovery it reaches returns `Canceled` even if
 replay had finished, publishes no prefix, leaves health `RecoveryInProgress`
 and leaves the source unchanged. `close` cancels a running
 recovery the same way instead of waiting for it.
-The old `recover()` returns `IncompleteBasis/Recover`; it cannot certify replay.
 A separately rebuilt destination does not repair or grant write authority to a
 damaged source. Active file/key generation switching remains C13/CUR-032.
 
