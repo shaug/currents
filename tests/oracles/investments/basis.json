@@ -178,5 +178,21 @@
     "moved_cost_after": "1140.00",
     "sale_carrying_cost_after": "220.00",
     "sale_gross_gain_after": "30.00"
+  },
+  "split_correction": {
+    "adjustment": "3",
+    "lots": [
+      {"remaining": "2", "remaining_cost": "10.00"},
+      {"remaining": "4", "remaining_cost": "26.00"}
+    ],
+    "quantity_before": "4",
+    "quantity_after": "6",
+    "held_after_sale": "4",
+    "carrying_after": "36.00",
+    "disposal_after": "-30.00",
+    "carrying_cost": "10.00",
+    "gross_gain": "20.00",
+    "price": "12.50",
+    "value": "50.00"
   }
 }

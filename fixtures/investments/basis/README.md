@@ -66,4 +66,6 @@ The split tests declare SECA with exponent 0 instead and import
 `holdings-q-2026-01-31.json` is a complete `SyntheticHoldings` snapshot of Q
 that lists SECA 10. The unknown cohort test opens Q from it with cutoff
 2026-01-31. `prices-2026-03-02.json` holds no positions and one price, SECA at
-150 USD on quantity basis 1, observed 2026-03-02.
+150 USD on quantity basis 1, observed 2026-03-02. `prices-2026-04-30.json`
+holds no positions and one price, SECA at 12.50 USD on quantity basis 2,
+observed 2026-04-30; the split correction test values P with it.

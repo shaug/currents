@@ -2284,10 +2284,9 @@ recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
 CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
-corrections of a split, automatic allocation at sale time, gains in a
-reporting currency, tax-lot elections, and a command route belong to later
-CUR-022 leaves or other tickets. Security transfers follow in the CUR-022 lot
-transfer checkpoint.
+automatic allocation at sale time, gains in a reporting currency, tax-lot
+elections, and a command route belong to later CUR-022 leaves or other tickets.
+Security transfers follow in the CUR-022 lot transfer checkpoint.
 
 ### CUR-022 trade correction
 
@@ -2303,7 +2302,8 @@ its facet, and the recognition it derives is the request's one replacement.
 The request has no organization remap. The planner refuses a recognition that
 no trade owns, such as a split adjustment or cash in lieu, either half of a
 reinvested dividend (ruling G7 on #31), a retired trade, a trade whose
-quantity is dated before the security's latest split (#220 corrects splits),
+quantity is dated before the security's latest split (see the CUR-022 split
+correction checkpoint),
 and organization records or owner values on a retired leg. The other
 correction paths and segment replacement keep refusing trades; #147 owns
 segment replacement of quantity accounts.
@@ -2396,6 +2396,58 @@ request from its records and derives the plan again from the prior prefix.
 Transfers across the household perimeter, between carrying accounts in
 different currencies, corrections of a security transfer family and a
 command route are out of scope.
+
+### CUR-022 split correction
+
+```text
+SplitCorrectionRequestV1 { schema_version, id, action:RecordId, corrected:CorporateActionRequestV1, reason }
+SplitCorrectionV1 { id, schema_version, retired_action:RecordId, replacement_action:RecordId, retired_recognitions:Vec<RecognitionId>, retired_allocations:Vec<RecognitionId>, reason }
+```
+
+`InvestmentEngine::correct_split(state,&SplitCorrectionRequestV1)->Result<DecisionPlan,EngineError>`
+corrects the ratio or day of a security's latest live split (ruling G5 on #31).
+`corrected` is a fresh split request for the same security, with the same
+`prior_basis` and `resulting_basis`. The planner derives it as `act` would if
+the retired split had never been recorded: its adjustments and cash in lieu
+are reversed, its cash rows are released, and each position's quantity is what
+live recognitions post before the corrected day. A quantity posted on or after
+the retired split's day stays on the later basis: the planner refuses a
+corrected day on or after such a posting, and a quantity posted on or after the
+corrected day but before the retired split's day. It also refuses a split that
+a later live split follows, an `Unsupported` action, a retired action, a
+non-split correction, a reason that is blank, and organization records or owner
+values on a retired cash in lieu leg. Correcting an earlier split, or replacing
+an `Unsupported` action with split terms, is out of scope.
+
+The plan holds a version-1 `SplitCorrectionV1` that names both actions, then
+the corrected action's records as `act` gives them. `retired_recognitions`
+lists the retired action's adjustments and then its cash in lieu, in record
+order. In the same commit the plan reverses, at their own dates, those
+recognitions and every live allocation that the trade correction rule
+(CUR-022 lot transfers) reaches from each of the security's positions from the
+earlier of the two split days (ruling G4 on #31): each `DisposalBasisV1` and
+each `LotTransferV1`, once. `retired_allocations` lists the bases' recognitions,
+by position and then in disposal order, and then the recognitions of the lot
+transfers that moved a known cost, by departure. The accounting intent is
+`Corrections`: one reversal per retired recognition, the first of which lists
+every new recognition as its replacement, then one reversal per listed
+allocation. It is `NoEffect` when no position held the security before either
+day and no allocation depends on the split. C05 checks that the commit's
+reversals are exactly the listed recognitions, in that order. The plan
+invalidates each retired recognition and its legs, each reversed allocation
+recognition, each reversed lot transfer and the claims the net posting change
+reaches, which include holdings claims over the quantity accounts.
+
+A retired action no longer counts: lots, previews, holdings, the quantity
+basis and later splits read the replacement instead, so the security keeps its
+quantity basis number and prices on that basis still apply. A reversed basis
+previews FIFO again and may be adopted again; the engine never adopts it on its
+own. The retired action and every reversed record stay byte-identical, so
+replay through an earlier commit still shows the retired split's quantities.
+Replay derives the whole commit again from the prior prefix and the commit's
+own records. `AuthoritativeRecordV1` adds `SplitCorrection(SplitCorrectionV1)`,
+and C04 checks its action and recognition references and allows one
+correction per retired action.
 
 Manual observations and loan payments follow below. These create no institution operations.
 

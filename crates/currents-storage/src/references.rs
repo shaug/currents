@@ -76,6 +76,7 @@ const RECORDS: &[&str] = &[
     "DisposalBasis",
     "LoanPayment",
     "LotTransfer",
+    "SplitCorrection",
 ];
 const EVIDENCE: &[&str] = &[
     "ObservationVersion",
@@ -944,6 +945,22 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.policy(&v["governing_policy"]);
             m.interpretation(&v["interpretation"]);
+        }
+        AuthoritativeRecordV1::SplitCorrection(correction) => {
+            if correction.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            if correction.retired_action == correction.replacement_action
+                || correction.reason.trim().is_empty()
+            {
+                return Err(EngineError::invalid());
+            }
+            m.reference(&["CorporateAction"], &v["retired_action"], None);
+            m.reference(&["CorporateAction"], &v["replacement_action"], None);
+            m.many(&["Recognition"], &v["retired_recognitions"]);
+            m.many(&["Recognition"], &v["retired_allocations"]);
+            // One correction retires each action, so a chain never forks.
+            m.define("SplitCorrectionSuccessor", &v["retired_action"], 0, false);
         }
         AuthoritativeRecordV1::ReconciliationDisposition(_) => {
             m.reference(&["ReconciliationClaim"], &v["claim"], None);

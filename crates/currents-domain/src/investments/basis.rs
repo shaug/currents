@@ -263,7 +263,7 @@ fn cash_in_lieu(
 
 /// Whether a disposal basis or a lot transfer names `recognition`.
 /// Corrections and segment replacements refuse such a recognition; only a
-/// trade correction reverses it, as a dependent allocation.
+/// trade or split correction reverses it, as a dependent allocation.
 pub(crate) fn allocates(state: &DomainState, recognition: &RecognitionV1) -> bool {
     state.records.values().any(|record| match record {
         AuthoritativeRecordV1::DisposalBasis(b) => b.recognition == recognition.id,
@@ -634,10 +634,8 @@ fn inventory(
     let mut disposals = Vec::new();
     let mut splits = Vec::new();
     let mut adjustments = Vec::new();
-    for record in state.records.values() {
-        let AuthoritativeRecordV1::CorporateAction(action) = record else {
-            continue;
-        };
+    // A split that a correction retired no longer counts.
+    for action in super::actions::actions(state) {
         let CorporateActionTermsV1::Split(split) = &action.terms else {
             continue;
         };
@@ -1097,8 +1095,8 @@ fn disposal_leg(state: &DomainState, record: RecordId) -> Result<LegId, EngineEr
     }
 }
 
-/// The allocations a correction of one of a position's trades reverses
-/// (ruling G4 on #31): disposal bases in disposal order, then lot transfers
+/// The allocations a correction of one of a position's trades or of its
+/// security's latest split reverses (ruling G4 on #31): disposal bases in disposal order, then lot transfers
 /// by departure.
 pub(crate) struct Dependent<'a> {
     pub(crate) bases: Vec<&'a DisposalBasisV1>,
