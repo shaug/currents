@@ -172,13 +172,17 @@ impl Service {
             }
             let store = self.inner.store.read().await;
             let source = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
+            // Check for cancel between full-history passes, so a cancel waits
+            // for at most one of them.
             let before = source.writer().audited_prefix().await?;
+            self.inner.recovery.check()?;
             let (report, projection) = crate::ReplayCoordinator::rebuild_inner(
                 &source.history(),
                 &destination,
                 &self.inner.recovery,
             )
             .await?;
+            self.inner.recovery.check()?;
             let after = source.writer().audited_prefix().await?;
             if before != after
                 || report.through != after.through
