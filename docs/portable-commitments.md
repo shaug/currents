@@ -20,10 +20,9 @@ accepted content history before accepting a commitment that references them.
 The planning crate does not retrieve or stage content. A missing content object
 fails the storage reference audit. A caller must supply retained bytes and their
 recorded name/version, never substitute whatever tzdb happens to be installed.
-Expansion compares the entire snapshot; legacy timezone, timezone_data_version
-and calendar_version scalar fields must match it exactly. A changed digest,
-length, zone or release label fails visibly. A newer library/database does not
-rewrite an existing snapshot or expanded result.
+Expansion compares the entire snapshot. A changed digest, length, zone or
+release label fails visibly. A newer library/database does not rewrite an
+existing snapshot or expanded result.
 
 The current calendar and recurrence algorithm versions are 1. Unsupported
 versions fail rather than falling back. Civil dates remain dates. Only an

@@ -4,5 +4,6 @@
   "completeness": "Partial",
   "positions": [
     {"source": "synthetic-broker", "identifier": "SYN-0001", "symbol": "SYNA", "quantity": "6", "market_value": "600.00"}
-  ]
+  ],
+  "prices": []
 }

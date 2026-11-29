@@ -562,9 +562,6 @@
           }
         },
         "recurrence_version": 1,
-        "timezone": "Etc/UTC",
-        "timezone_data_version": "synthetic-2026",
-        "calendar_version": 1,
         "start": "2026-11-09",
         "end": null,
         "exceptions": [],
@@ -721,9 +718,6 @@
                 }
               },
               "recurrence_version": 1,
-              "timezone": "Etc/UTC",
-              "timezone_data_version": "synthetic-2026",
-              "calendar_version": 1,
               "start": "2026-11-09",
               "end": null,
               "exceptions": [],

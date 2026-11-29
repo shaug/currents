@@ -2359,7 +2359,7 @@ fn latest() -> serde_json::Value {
 /// The 2026-11-29 snapshot of Q without its price.
 fn unpriced() -> serde_json::Value {
     let mut snapshot = latest();
-    snapshot.as_object_mut().unwrap().remove("prices");
+    snapshot["prices"] = serde_json::json!([]);
     snapshot
 }
 

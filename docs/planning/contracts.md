@@ -132,7 +132,7 @@ amount. It never invents provider revisions or alters source identity, units,
 roles or dates. `ImportEvidence::new_relationship_parse` binds this separate
 input; domain and authenticated replay verify its deterministic derivation.
 Publication has no financial effect. `CapturedFacetBindingV1.parse_revision` is
-optional and omitted for existing original bindings, preserving their bytes.
+null for a binding to the original interpretation.
 Provider and parser precedence remain separate explicit chains. New financial
 bindings require a unique current parse head across equivalent recaptures;
 historical bindings retain their exact interpretation. See the
@@ -2830,7 +2830,7 @@ CUR025 implements the commitment/calendar subset in [portable commitments](../po
 
 Files: `crates/currents-planning/src/{commitments,calendar,matches,forecast,recurrence,compare}.rs`.
 
-`CommitmentV1` records all design section 9 fields: ID/version, low/base/high/nominal amounts, typed account legs, due/settlement rules, recurrence/calendar/timezone versions, start/end/exceptions/provenance. `OccurrenceKeyV1 { commitment_id,series_generation,ordinal }`; `OccurrenceV1 { key,version,legs,due_date,settlement_range }`; `OccurrenceMatchV1 { occurrence,planned_leg,economic_leg,allocation_version,amount,inclusion,pending }`. `CommitmentEngine::set(state,&CommitmentV1)->Result<DecisionPlan,EngineError>`; `CalendarEngine::expand(commitment:&CommitmentV1,start:Date,months:u8)->Result<Vec<OccurrenceV1>,EngineError>`; months only1/3/12 for product forecasts. `MatchEngine::set(state,&OccurrenceMatchV1)->Result<DecisionPlan,EngineError>` conserves per-leg actual and expectation allocations.
+`CommitmentV1` records all design section 9 fields: ID/version, low/base/high/nominal amounts, typed account legs, due/settlement rules, recurrence version, calendar data, start/end/exceptions/provenance. `OccurrenceKeyV1 { commitment_id,series_generation,ordinal }`; `OccurrenceV1 { key,version,legs,due_date,settlement_range }`; `OccurrenceMatchV1 { occurrence,planned_leg,economic_leg,allocation_version,amount,inclusion,pending }`. `CommitmentEngine::set(state,&CommitmentV1)->Result<DecisionPlan,EngineError>`; `CalendarEngine::expand(commitment:&CommitmentV1,start:Date,months:u8)->Result<Vec<OccurrenceV1>,EngineError>`; months only1/3/12 for product forecasts. `MatchEngine::set(state,&OccurrenceMatchV1)->Result<DecisionPlan,EngineError>` conserves per-leg actual and expectation allocations.
 
 `ForecastRequestV1 { basis,start,months,commitment_versions,assumption_versions,scenario }`; `ForecastRunV1 { id,request,expanded_inputs,calendar_data,algorithm_version,outputs }`; `ForecastEngine::run(state:&DomainState,request:&ForecastRequestV1)->Result<ForecastRunV1,EngineError>`; `ForecastEngine::save(state,&ForecastRunV1)->Result<DecisionPlan,EngineError>`; `ForecastEngine::compare(state,saved:RecordId,basis:&ReadBasis)->Result<ForecastComparisonV1,EngineError>`. Outputs include daily per-account amounts/min/date, unknowns/omissions, inclusion maps, assumptions, variants and matching conflicts. Planning has no AccountingAdapter/native-storage dependency. `RecurrenceEngine::suggest(state,basis:&ReadBasis)->Result<Vec<RecurrenceProposalV1>,EngineError>`; `VariableRateEngine::suggest(state,basis,account,category)->Result<VariableAssumptionV1,EngineError>` follow exact deterministic design section 9 thresholds. Proposals cannot mutate commitments.
 

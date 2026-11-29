@@ -63,9 +63,8 @@ original recognitions and creates fresh replacements atomically.
 Provider revisions and parse revisions have independent explicit chains. Neither
 parser labels nor arrival time chooses precedence. New bindings must name the
 unique current parse head; ambiguity is retained and blocks new decisions. A
-binding with no `parse_revision` retains its exact legacy wire encoding and names
-the original interpretation. Historical bindings remain reproducible after later
-corrections. Equivalent source recapture cannot restore stale eligibility or add
+binding with a null `parse_revision` names the original interpretation.
+Historical bindings remain reproducible after later corrections. Equivalent source recapture cannot restore stale eligibility or add
 capacity: economic identity remains source, source record and facet lineage.
 
 The bounded profile changes amounts only, within one exact provider row, with at
