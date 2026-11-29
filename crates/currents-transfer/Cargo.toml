@@ -8,10 +8,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-currents-types.workspace = true
-currents-protocol.workspace = true
 currents-cipher.workspace = true
-serde_json.workspace = true
 
 [lib]
 crate-type = ["rlib", "staticlib"]
