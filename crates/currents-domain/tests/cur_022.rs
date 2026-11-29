@@ -451,7 +451,8 @@ fn cur_022_3_fee_and_unknown_cost_read() {
         }
     );
 
-    // A split on or before the sale leaves its basis unknown.
+    // A 2-for-1 split before the sale doubles the lot's 1 share at the same
+    // 100.00, so the sale of 1 for 115.00 with no fee takes half its cost.
     let state = trades(&base, &rows, &[(8200, Buy, "plain-buy")]);
     let plan =
         InvestmentEngine::act(&state, &seca_split_on(balance(1, SECA_UNIT), "2026-05-10")).unwrap();
@@ -459,8 +460,12 @@ fn cur_022_3_fee_and_unknown_cost_read() {
     let state = trades(&state, &rows, &[(8240, Sell, "fee-sale")]);
     assert_eq!(
         fifo(&state, 8240),
-        BasisResultV1::Unknown {
-            reason: UnknownBasisV1::Split
+        BasisResultV1::Known {
+            carrying_cost: usd(&"50.00".into()),
+            gross_gain: usd(&"65.00".into()),
+            fees: usd(&"0".into()),
+            net_result: usd(&"65.00".into()),
+            remainder: RemainderV1::ZERO,
         }
     );
 
@@ -1048,4 +1053,600 @@ fn cur_022_unresolved_action_leaves_basis_unknown() {
     let state = sold_after("2026-03-03");
     assert!(matches!(fifo(&state, 8240), BasisResultV1::Known { .. }));
     assert!(BasisEngine::adopt(&state, &request).is_ok());
+}
+
+/// P with SECA at exponent 0 after the buys of 1 SECA for 10.00 on
+/// 2026-02-02 and 2 SECA for 26.00 on 2026-02-09, with the split rows.
+fn split_world() -> (DomainState, Rows) {
+    let (state, rows) = basis_trading_of(
+        &declaration(SECA, "SCA", "SYN-0001", 0),
+        include_str!("../../../fixtures/investments/basis/split-cash-b.csv"),
+        include_str!("../../../fixtures/investments/basis/split-quantity-q.csv"),
+    );
+    let state = trades(
+        &state,
+        &rows,
+        &[(8200, Buy, "split-buy-1"), (8220, Buy, "split-buy-2")],
+    );
+    (state, rows)
+}
+
+/// The cash in lieu's cash leg, which names it as a disposal.
+const CASH_IN_LIEU_LEG: u32 = 8511;
+
+/// The 3-for-2 split of SECA on 2026-03-02 as action 8500: P rises from 3
+/// to 4 in adjustment 8501, and its 0.5 share is paid as 7.00 of cash in
+/// lieu from event 8510, leg 8511 and recognition 8512.
+fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
+    let day = "2026-03-02";
+    let mut request = seca_split_on(units(1, SECA_UNIT), day);
+    request.terms = split(3, 2);
+    let binding = &rows.cash["cash-in-lieu"];
+    let interpretation = owner(vec![binding.observation]);
+    request.interpretation = interpretation.clone();
+    let on = row_date(state, binding);
+    let leg = FinancialLegV1 {
+        id: LegId(id(CASH_IN_LIEU_LEG).0),
+        event_id: id(8510),
+        account_id: account_id(B),
+        movement: binding.amount,
+        allocations: vec![EvidenceAllocationV1 {
+            observation: binding.observation,
+            facet: binding.facet,
+            amount: binding.amount,
+        }],
+        effective: on.clone(),
+        posting: on,
+        relationships: vec![],
+        unresolved_residual: SourceValue::Absent,
+        interpretation: SourceValue::Known(interpretation.clone()),
+    };
+    request.cash_in_lieu.push(CashInLieuRequestV1 {
+        position: id(P),
+        event: FinancialEventV1 {
+            id: id(8510),
+            legs: vec![leg.id],
+            relationships: vec![],
+            interpretation: SourceValue::Known(interpretation),
+        },
+        cash: AdoptedLegV1 {
+            leg,
+            sources: vec![binding.clone()],
+        },
+        fraction: Amount::new(5, 1, unit_id(SECA_UNIT)).unwrap(),
+        terms: action_terms_on(8512, (B, DISPOSAL_CLEARING), binding.amount, day),
+    });
+    request
+}
+
+/// `split_world()` after the 3-for-2 split.
+fn split_once() -> (DomainState, Rows) {
+    let (state, rows) = split_world();
+    let plan = InvestmentEngine::act(&state, &three_for_two(&state, &rows)).unwrap();
+    (admit(&state, &planned(&state, &plan)).unwrap(), rows)
+}
+
+/// The adoption of the cash in lieu's FIFO basis as record 9000.
+fn cash_in_lieu_adoption() -> DisposalBasisRequestV1 {
+    let o = &oracle("split")["cash_in_lieu"];
+    let mut request = adoption(
+        9000,
+        0,
+        "2026-03-02",
+        &[
+            (DISPOSAL_CLEARING, usd(&o["disposal"])),
+            (K, usd(&o["carrying"])),
+            (G, usd(&o["gain"])),
+        ],
+    );
+    request.disposal = LegId(id(CASH_IN_LIEU_LEG).0);
+    request
+}
+
+/// The two lots of the split world with the oracle's remaining quantities
+/// and costs; each keeps what its buy acquired.
+fn split_lots(remaining: &Value) -> [LotV1; 2] {
+    let lot_of = |k: usize, n: u32, day: &str, quantity: i128, cost: &str| {
+        lot(
+            n,
+            day,
+            (
+                balance(quantity, SECA_UNIT),
+                shares(&remaining[k]["remaining"]),
+            ),
+            (
+                known(usd(&cost.into())),
+                known(usd(&remaining[k]["remaining_cost"])),
+            ),
+        )
+    };
+    [
+        lot_of(0, 8200, "2026-02-02", 1, "10.00"),
+        lot_of(1, 8220, "2026-02-09", 2, "26.00"),
+    ]
+}
+
+#[test]
+fn cur_022_split_keeps_aggregate_cost() {
+    let (state, _) = split_once();
+    let o = oracle("split");
+    assert_eq!(lots_on(&state, "2026-03-01"), split_lots(&o["before"]));
+    // The split multiplies each remaining quantity by 3/2 and keeps each
+    // cost and acquisition date; the cash in lieu takes nothing until its
+    // basis is adopted.
+    let after = lots_on(&state, "2026-03-02");
+    assert_eq!(after, split_lots(&o["after"]));
+    let mut cost = usd(&"0".into());
+    for lot in &after {
+        let SourceValue::Known(remaining) = lot.remaining_cost else {
+            panic!("a known cost")
+        };
+        cost = cost.checked_add(&remaining).unwrap().normalized().unwrap();
+    }
+    assert_eq!(Some(cost), balance_of(&state, K));
+    assert_eq!(balance_of(&state, Q), Some(balance(4, SECA_UNIT)));
+}
+
+#[test]
+fn cur_022_cash_in_lieu_allocates_fraction() {
+    let (state, _) = split_once();
+    let o = oracle("split");
+    let c = &o["cash_in_lieu"];
+    let leg = LegId(id(CASH_IN_LIEU_LEG).0);
+    assert_eq!(
+        BasisEngine::allocate(&state, leg, LotSelectionV1::Fifo).unwrap(),
+        BasisResultV1::Known {
+            carrying_cost: usd(&c["carrying_cost"]),
+            gross_gain: usd(&c["gross_gain"]),
+            fees: usd(&"0".into()),
+            net_result: usd(&c["gross_gain"]),
+            remainder: remainder(&c["remainder"]),
+        }
+    );
+    // A cash in lieu is always FIFO.
+    let first_lot = RecognitionId(id(8204).0);
+    assert!(BasisEngine::allocate(&state, leg, explicit(&[(first_lot, 1)])).is_err());
+    let request = cash_in_lieu_adoption();
+    let plan = BasisEngine::adopt(&state, &request).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
+    // D gives back the 7.00 the cash in lieu credited, K gives up the
+    // fraction's cost and G takes the gain.
+    assert_eq!(balance_of(&next, DISPOSAL_CLEARING), Some(usd(&"0".into())));
+    assert_eq!(balance_of(&next, K), Some(usd(&"32.67".into())));
+    assert_eq!(balance_of(&next, G), Some(usd(&c["gain"])));
+    let basis = basis_record(&next, 9000);
+    assert_eq!(basis.trade, id(8510));
+    assert_eq!(
+        basis.shares,
+        [known_share(
+            8200,
+            shares(&c["fraction"]),
+            usd(&c["carrying_cost"]),
+            remainder(&c["remainder"]),
+        )]
+    );
+    assert_eq!(lots_on(&next, "2026-03-02"), split_lots(&o["adopted"]));
+    // The preview reads the adopted record, and the cash in lieu is
+    // adopted once.
+    assert_eq!(
+        BasisEngine::allocate(&next, leg, LotSelectionV1::Fifo).unwrap(),
+        BasisEngine::allocate(&state, leg, LotSelectionV1::Fifo).unwrap()
+    );
+    let mut again = request.clone();
+    again.id = id(9100);
+    assert!(BasisEngine::adopt(&next, &again).is_err());
+    // Replay refuses the recognition without its disposal basis.
+    let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
+    rejected(
+        &state,
+        &candidate(&state, vec![plan.records[1].clone()], batch),
+    );
+}
+
+#[test]
+fn cur_022_sale_after_split_uses_new_quantities() {
+    let (state, rows) = split_once();
+    let s = &oracle("split")["sale"];
+    let known = BasisResultV1::Known {
+        carrying_cost: usd(&s["carrying_cost"]),
+        gross_gain: usd(&s["gross_gain"]),
+        fees: usd(&s["fees"]),
+        net_result: usd(&s["net_result"]),
+        remainder: remainder(&s["remainder"]),
+    };
+    // Before the cash in lieu's basis is adopted it still counts as FIFO
+    // consumption, so the sale previews the same basis.
+    let early = trades(&state, &rows, &[(8240, Sell, "split-sale")]);
+    assert_eq!(fifo(&early, 8240), known);
+    let adopted_first = adopted(&state, &cash_in_lieu_adoption());
+    let sold = trades(&adopted_first, &rows, &[(8240, Sell, "split-sale")]);
+    assert_eq!(fifo(&sold, 8240), known);
+    let request = adoption(
+        9020,
+        8240,
+        "2026-04-01",
+        &[
+            (DISPOSAL_CLEARING, usd(&"30.00".into())),
+            (K, usd(&s["carrying_cost"]).checked_neg().unwrap()),
+            (G, usd(&s["gross_gain"]).checked_neg().unwrap()),
+        ],
+    );
+    let next = adopted(&sold, &request);
+    assert_eq!(balance_of(&next, K), Some(usd(&"17.33".into())));
+    // Once the later sale is adopted first, the cash in lieu is refused.
+    let sale_first = adopted(&early, &request);
+    assert!(BasisEngine::adopt(&sale_first, &cash_in_lieu_adoption()).is_err());
+}
+
+#[test]
+fn cur_022_unknown_cash_in_lieu_still_consumes() {
+    // The first buy's cash side is missing, so its lot has an unknown cost
+    // and the cash in lieu that FIFO takes from it can never be adopted.
+    let (state, rows) = basis_trading_of(
+        &declaration(SECA, "SCA", "SYN-0001", 0),
+        include_str!("../../../fixtures/investments/basis/split-cash-b.csv"),
+        include_str!("../../../fixtures/investments/basis/split-quantity-q.csv"),
+    );
+    let uncosted = trade(
+        &state,
+        8200,
+        Buy,
+        None,
+        Some(&rows.quantity["split-buy-1"]),
+        0,
+    );
+    let state = traded(&state, &uncosted);
+    let state = trades(&state, &rows, &[(8220, Buy, "split-buy-2")]);
+    let plan = InvestmentEngine::act(&state, &three_for_two(&state, &rows)).unwrap();
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    let leg = LegId(id(CASH_IN_LIEU_LEG).0);
+    assert_eq!(
+        BasisEngine::allocate(&state, leg, LotSelectionV1::Fifo).unwrap(),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::UnknownCost
+        }
+    );
+    assert!(BasisEngine::adopt(&state, &cash_in_lieu_adoption()).is_err());
+    // The later sale counts the cash in lieu's 0.5 as consumed, takes the
+    // unknown lot's remaining 1 and one known share at 26.00 ÷ 3.
+    let sold = trades(&state, &rows, &[(8240, Sell, "split-sale")]);
+    let s = &oracle("split")["sale"];
+    assert_eq!(
+        fifo(&sold, 8240),
+        BasisResultV1::Partial {
+            known: KnownPartV1 {
+                quantity: balance(1, SECA_UNIT),
+                carrying_cost: usd(&"8.67".into()),
+                remainder: remainder(&s["remainder"]),
+            },
+            unknown_quantity: balance(1, SECA_UNIT),
+        }
+    );
+}
+
+#[test]
+fn cur_022_unsupported_action_keeps_basis_unknown() {
+    let (state, rows) = split_once();
+    let state = adopted(&state, &cash_in_lieu_adoption());
+    let mut merger = merger_on("2026-03-15");
+    merger.id = id(8600);
+    let plan = InvestmentEngine::act(&state, &merger).unwrap();
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    let state = trades(&state, &rows, &[(8240, Sell, "split-sale")]);
+    assert_eq!(
+        fifo(&state, 8240),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::UnresolvedAction(id(8600))
+        }
+    );
+}
+
+#[test]
+fn cur_022_inexact_split_leaves_basis_unknown() {
+    // A 2-for-3 split leaves P's 3 shares as 2, but the first lot's 1 share
+    // as 2/3, which has no decimal form.
+    let (state, rows) = split_world();
+    let mut request = seca_split_on(units(-1, SECA_UNIT), "2026-03-02");
+    request.terms = split(2, 3);
+    let plan = InvestmentEngine::act(&state, &request).unwrap();
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    let state = trades(&state, &rows, &[(8240, Sell, "split-sale")]);
+    assert_eq!(
+        fifo(&state, 8240),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::Split
+        }
+    );
+    let refused = BasisEngine::lots(&state, id(P), civil("2026-04-01")).unwrap_err();
+    assert_eq!(refused.class, ErrorClass::PrecisionOrOverflow);
+    assert_eq!(lots_on(&state, "2026-03-01").len(), 2);
+}
+
+/// Position P2 holds SECA on quantity account 6180 with carrying account
+/// 6190.
+const P2: u32 = 6210;
+const Q2: u32 = 6180;
+const K2: u32 = 6190;
+
+/// `state` with position P2 declared and trade `n`, a buy of `row` on it.
+fn other_position_buy(state: &DomainState, rows: &Rows, n: u32, row: &str) -> DomainState {
+    let mut state = state.clone();
+    for request in [
+        account(Q2, unit_id(SECA_UNIT), AccountOriginV1::External),
+        account(K2, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
+    ] {
+        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        commit_metadata(&mut state, &plan);
+    }
+    let plan = InvestmentEngine::declare_position(&state, &position(P2, SECA, Q2, K2)).unwrap();
+    commit_metadata(&mut state, &plan);
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let mut request = trade(
+        &state,
+        n,
+        Buy,
+        Some(&rows.cash[row]),
+        Some(&rows.quantity[row]),
+        0,
+    );
+    request.position = id(P2);
+    if let SourceValue::Known(quantity) = &mut request.quantity {
+        quantity.leg.account_id = account_id(Q2);
+    }
+    for posting in &mut request.terms.postings {
+        if posting.account_id == account_id(Q) {
+            posting.account_id = account_id(Q2);
+        } else if posting.account_id == account_id(K) {
+            posting.account_id = account_id(K2);
+        }
+    }
+    traded(&state, &request)
+}
+
+/// The lot of trade `n`'s buy.
+fn lot_of(n: u32) -> RecognitionId {
+    RecognitionId(id(n + 4).0)
+}
+
+/// The opening cohort's lot in `cohort()`.
+fn opening_lot() -> RecognitionId {
+    RecognitionId(id(7503).0)
+}
+
+/// An explicit selection of each `(lot, quantity in whole SECA)`, with the
+/// owner's attributed choice.
+fn explicit(lots: &[(RecognitionId, i128)]) -> LotSelectionV1 {
+    LotSelectionV1::Explicit {
+        acquisitions: lots
+            .iter()
+            .map(|(lot, quantity)| SelectedLotV1 {
+                lot: *lot,
+                quantity: balance(*quantity, SECA_UNIT),
+            })
+            .collect(),
+        attributed_choice: InterpretationV1 {
+            evidence: vec![id(8000)],
+            reason: "Owner attributes the sale to the March purchase".into(),
+            ..interpretation()
+        },
+    }
+}
+
+/// Adoption 9000 of the cohort sale 8240 under `selection`, posting D
+/// +390.00, K −360.00 and G −30.00 on 2026-04-01.
+fn explicit_adoption(selection: LotSelectionV1) -> DisposalBasisRequestV1 {
+    let o = oracle("explicit_choice");
+    let mut request = adoption(
+        9000,
+        8240,
+        "2026-04-01",
+        &[
+            (DISPOSAL_CLEARING, usd(&o["disposal"])),
+            (K, usd(&o["carrying"])),
+            (G, usd(&o["gain"])),
+        ],
+    );
+    request.selection = selection;
+    request
+}
+
+/// The opening lot in `cohort()` with `remaining` SECA left.
+fn opening_with(remaining: &Value) -> LotV1 {
+    LotV1 {
+        recognition: opening_lot(),
+        acquired: SourceValue::Unknown,
+        quantity: balance(10, SECA_UNIT),
+        remaining: shares(remaining),
+        cost: SourceValue::Unknown,
+        remaining_cost: SourceValue::Unknown,
+    }
+}
+
+/// The March lot in `cohort()` with what `o` says it has left.
+fn march_lot(o: &Value) -> LotV1 {
+    lot(
+        8200,
+        "2026-03-02",
+        (balance(5, SECA_UNIT), shares(&o["lot_remaining"])),
+        (known(balance(600, 1)), known(usd(&o["lot_remaining_cost"]))),
+    )
+}
+
+#[test]
+fn cur_022_2_explicit_choice_needs_support_and_preview() {
+    let (opened, rows) = cohort();
+    let state = trades(&opened, &rows, &[(8240, Sell, "cohort-sale-3")]);
+    let o = oracle("explicit_choice");
+    let selection = explicit(&[(lot_of(8200), 3)]);
+    let disposal = LegId(id(8243).0);
+    let known_basis = BasisResultV1::Known {
+        carrying_cost: usd(&o["carrying_cost"]),
+        gross_gain: usd(&o["gross_gain"]),
+        fees: usd(&o["fees"]),
+        net_result: usd(&o["net_result"]),
+        remainder: RemainderV1::ZERO,
+    };
+    // The preview takes the March lot's cost, where FIFO takes the opening's
+    // unknown cost first.
+    assert_eq!(
+        BasisEngine::allocate(&state, disposal, selection.clone()).unwrap(),
+        known_basis
+    );
+    assert_eq!(
+        fifo(&state, 8240),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::UnknownCost
+        }
+    );
+
+    let request = explicit_adoption(selection.clone());
+    let plan = BasisEngine::adopt(&state, &request).unwrap();
+    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
+        panic!("one recognition")
+    };
+    let posted: Vec<(AccountId, Amount)> = recognition
+        .postings
+        .iter()
+        .map(|p| (p.account_id, p.amount.normalized().unwrap()))
+        .collect();
+    assert_eq!(
+        posted,
+        [
+            (account_id(DISPOSAL_CLEARING), usd(&o["disposal"])),
+            (account_id(K), usd(&o["carrying"])),
+            (account_id(G), usd(&o["gain"])),
+        ]
+    );
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
+    // The record keeps who chose and why, and the March lot's share.
+    let basis = basis_record(&next, 9000);
+    assert_eq!(basis.selection, selection);
+    let encoded = serde_json::to_value(&basis.selection).unwrap();
+    assert_eq!(encoded["kind"], "Explicit");
+    assert_eq!(
+        encoded["value"]["attributed_choice"]["reason"],
+        "Owner attributes the sale to the March purchase"
+    );
+    let mut unknown_field = encoded;
+    unknown_field["value"]["note"] = "synthetic".into();
+    assert!(serde_json::from_value::<LotSelectionV1>(unknown_field).is_err());
+    assert_eq!(
+        basis.shares,
+        [known_share(
+            8200,
+            balance(3, SECA_UNIT),
+            usd(&o["carrying_cost"]),
+            RemainderV1::ZERO
+        )]
+    );
+    assert_eq!(
+        BasisEngine::allocate(&next, disposal, selection).unwrap(),
+        known_basis
+    );
+    assert_eq!(
+        lots_on(&next, "2026-04-01"),
+        [opening_with(&o["opening_remaining"]), march_lot(&o)]
+    );
+
+    // Replay derives the explicit allocation again, so the same records
+    // with a FIFO selection are refused.
+    let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
+    let mut records = plan.records.clone();
+    if let AuthoritativeRecordV1::DisposalBasis(b) = &mut records[0] {
+        b.selection = LotSelectionV1::Fifo;
+    }
+    rejected(&state, &candidate(&state, records, batch));
+}
+
+#[test]
+fn cur_022_2_explicit_choice_refusals() {
+    let (opened, rows) = cohort();
+    let state = trades(
+        &opened,
+        &rows,
+        &[(8240, Sell, "cohort-sale-3"), (8260, Buy, "late-buy")],
+    );
+    let state = other_position_buy(&state, &rows, 8280, "other-buy");
+    let disposal = LegId(id(8243).0);
+    let refused = |selection: LotSelectionV1| {
+        assert!(BasisEngine::allocate(&state, disposal, selection.clone()).is_err());
+        assert!(BasisEngine::adopt(&state, &explicit_adoption(selection)).is_err());
+    };
+    let supported = explicit(&[(lot_of(8200), 3)]);
+    assert!(BasisEngine::adopt(&state, &explicit_adoption(supported.clone())).is_ok());
+
+    // A choice with no attribution: no reason, or not the owner's.
+    let LotSelectionV1::Explicit { acquisitions, .. } = supported.clone() else {
+        panic!("an explicit selection")
+    };
+    for attributed_choice in [
+        InterpretationV1 {
+            reason: " ".into(),
+            ..interpretation()
+        },
+        InterpretationV1 {
+            authority: AuthorityKind::Source,
+            ..interpretation()
+        },
+    ] {
+        refused(LotSelectionV1::Explicit {
+            acquisitions: acquisitions.clone(),
+            attributed_choice,
+        });
+    }
+    // A lot bought on 2026-04-15, after the sale.
+    refused(explicit(&[(lot_of(8260), 3)]));
+    // The opening, whose acquisition date is unknown.
+    refused(explicit(&[(opening_lot(), 3)]));
+    // 6 from the 5-SECA lot.
+    refused(explicit(&[(lot_of(8200), 6)]));
+    // A lot of another position.
+    refused(explicit(&[(lot_of(8280), 3)]));
+    // A total other than the sale's, and a lot named twice.
+    refused(explicit(&[(lot_of(8200), 2)]));
+    refused(explicit(&[(lot_of(8200), 1), (lot_of(8200), 2)]));
+
+    // Once the cohort sale takes 3 from the March lot, it has 2 left: a sale
+    // of 4 on 2026-05-01 may take 2 from it and 2 from the April lot, but
+    // not 3 from it.
+    let adopted_state = adopted(&state, &explicit_adoption(supported));
+    let later = trades(&adopted_state, &rows, &[(8300, Sell, "cohort-sale-4")]);
+    let disposal = LegId(id(8303).0);
+    let beyond = explicit(&[(lot_of(8200), 3), (lot_of(8260), 1)]);
+    assert!(BasisEngine::allocate(&later, disposal, beyond).is_err());
+    let o = oracle("explicit_two_lots");
+    let within = explicit(&[(lot_of(8200), 2), (lot_of(8260), 2)]);
+    assert_eq!(
+        BasisEngine::allocate(&later, disposal, within).unwrap(),
+        BasisResultV1::Known {
+            carrying_cost: usd(&o["carrying_cost"]),
+            gross_gain: usd(&o["gross_gain"]),
+            fees: usd(&"0".into()),
+            net_result: usd(&o["gross_gain"]),
+            remainder: RemainderV1::ZERO,
+        }
+    );
+}
+
+#[test]
+fn cur_022_explicit_then_fifo() {
+    let (opened, rows) = cohort();
+    let state = trades(&opened, &rows, &[(8240, Sell, "cohort-sale-3")]);
+    let selection = explicit(&[(lot_of(8200), 3)]);
+    let state = adopted(&state, &explicit_adoption(selection));
+    let state = trades(&state, &rows, &[(8300, Sell, "cohort-sale-4")]);
+    // FIFO takes the 10 unknown opening shares first.
+    assert_eq!(
+        fifo(&state, 8300),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::UnknownCost
+        }
+    );
+    let o = oracle("explicit_then_fifo");
+    assert_eq!(
+        lots_on(&state, "2026-05-01"),
+        [opening_with(&o["opening_remaining"]), march_lot(&o)]
+    );
 }

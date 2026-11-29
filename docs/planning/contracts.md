@@ -587,7 +587,7 @@ lists no overlaps behaves like a version-1 request.
 
 Files: `crates/currents-domain/src/{reconciliation,position,aggregation,history,review}.rs`.
 
-`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:RecordId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:RecordId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
+`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:RecordId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:RecordId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
 
 `ReconciliationClaimV1 { id, kind:ReconciliationKindV1, comparison_version, basis:ReadBasis, scope, unit, cutoffs, evidence_dependencies, decision_dependencies, accounting_dependencies, dependency_digest, matched_allocations, differences, exclusions, status, reasons:Vec<ClaimReasonV1>, reason }`.
 `status` is `Proposed`, `PartiallySupported`, `ConfirmedForScope`, `Disputed`
@@ -1048,7 +1048,8 @@ forward by later movements.
   effective date. It leaves the movements and makes the anchored amount
   `Unknown`.
 
-`aggregate` follows the household aggregate checkpoint below. `freshness`,
+`aggregate` and `conversions` follow the household aggregate checkpoint
+below. `freshness`,
 `pending`, `coverage` and `discrepancies` follow the position labels
 checkpoint below. Each assertion's `coverage` is an unbounded `Unknown`
 entry. There is no route or query dispatch.
@@ -1116,6 +1117,7 @@ AggregateV1 = Exact(Amount)
   | Indeterminate { components:Vec<AggregateComponentV1>, obstructions:Vec<String> }
 AggregateComponentV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId> }
 AggregateOmissionV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String }
+ConversionV1 { component, amount:Amount, observation:RecordId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds, converted:Option<Amount> }
 ```
 
 The aggregate counts each in-perimeter component in scope once, at its exact
@@ -1162,7 +1164,12 @@ Each in-perimeter component is omitted with the first reason that applies:
 - `missing_date_mapping`: it has no selection, and its anchored amount is
   `Unknown`.
 - `missing_rate`: its amount is in a currency other than the reporting
-  currency. There is no FX conversion.
+  currency, and no rate converts that currency to the reporting currency on
+  the requested date.
+- `stale_rate`: its amount is in another currency, and the rate's freshness
+  is `Stale` or `Unknown`.
+- `inexact_conversion`: its amount times a fresh or unassessed rate has no
+  exact decimal at a scale of 18 or less.
 - `missing_value`: its amount is in a security or analytical unit. There is
   no valuation.
 - `inexact_share`: its amount times its share has no exact decimal at a scale
@@ -1170,6 +1177,29 @@ Each in-perimeter component is omitted with the first reason that applies:
 
 Every other component adds its amount times its share, and a liability
 subtracts it. The total is normalized and in the reporting currency.
+
+A component whose amount is in another currency is converted with a dated
+rate (ruling G3 on #32). The aggregate takes
+`FxEngine::rate(state, amount's currency, reporting currency, requested date)`
+from the CUR-023 FX rates checkpoint, so a rate observed after the requested
+date, a rate for the reverse pair and an exchange's quote never convert. The
+rate's freshness follows the position labels checkpoint: its as-of is its
+observed day, and its threshold is the governing entry for the connection of
+the rate's observation version, measured to `basis.evaluation_instant`. A
+`Fresh` or `NotAssessed` rate converts: the amount times the rate is exact,
+at the smallest scale no less than the amount's, and that product then takes
+the component's share. A `Stale` or `Unknown` rate converts nothing. An
+omitted component keeps its amount in its own unit. Overlap rules apply to a
+converted amount as to any amount, so a converted part counts and a total
+over it can be represented.
+
+`conversions` lists, in component order, each in-perimeter component whose
+amount in another currency has a rate, as the reasons above reach it:
+the component, its amount in its own unit, the rate's observation version
+and rate, the day observed, the rate's freshness status and threshold in
+seconds, and `converted`, the product before the share. `converted` is
+absent when the rate is stale or unknown or the product is inexact. A
+component with no rate is not listed.
 
 A total component that lists overlapping parts (the CUR-018 overlap
 declarations checkpoint in C08), such as a brokerage total over its cash and
@@ -1262,8 +1292,9 @@ partial receipts each count once. Neither assertion nor any anchored
 balance is rewritten. When either side is unknown, the aggregate takes the
 least and the most total over the memberships the known sides allow. An
 amount that matters is not known when the receiving leg has an unresolved
-residual or is in a unit other than the reporting currency, or when its
-movement times the share has no exact decimal.
+residual, when the receiving leg or a sending leg is in a unit other than the
+reporting currency, even when that component's balance converts (ruling G8
+on #32), or when its movement times the share has no exact decimal.
 
 - `Exact(total)`: no in-perimeter component is omitted, and every transfer
   adjustment is known. A scope the known perimeter leaves wholly outside the
@@ -1311,9 +1342,10 @@ counted amount holds the transfer yet. An entry holds:
   need owned-share allocations;
 - `sending_share` and `receiving_share`: the governing shares; and
 - `household_change`: the receiving share times the amount less the sending
-  share times the amount, normalized. It is `Unknown` when the amount is not
-  in the reporting currency or either product has no exact decimal at a
-  scale of 18 or less.
+  share times the amount, normalized. It is `Unknown` when the amount or
+  either leg is not in the reporting currency, even when a converted
+  component holds the leg (ruling G8 on #32), or either product has no exact
+  decimal at a scale of 18 or less.
 
 A transfer between components at equal shares adds no entry, and without a
 reporting currency or a known perimeter nothing counts, so the list is
@@ -1348,6 +1380,8 @@ in ID order:
 - `Decision`: the anchor's segment and opening recognition, when the
   component's account has an active anchor whose cutoff is on or before the
   requested date.
+- `Evidence`: the observation version of each rate the position query's
+  `conversions` lists for the component.
 - `Policy`: the governing dataset policy revision that sets the source
   priority, ownership perimeter or reporting currency for the requested
   date, and the one that sets the freshness thresholds when a balance or a
@@ -1365,10 +1399,12 @@ in ID order:
   revision to the component.
 - `labels`: the freshness thresholds revision to each selected observation
   version or manual observation.
+- `converts`: a rate's observation version to the component, when the rate
+  converts its amount.
 
 A node summary names the node's role and a date: a balance's as-of date (an
-instant's UTC date), the anchor's cutoff, or a revision's first effective
-date. A manual observation's summary names its as-of date. It never repeats
+instant's UTC date), the anchor's cutoff, a rate's observed day, or a
+revision's first effective date. A manual observation's summary names its as-of date. It never repeats
 an observation's sanitized representation, a source's original text or a
 manual observation's method.
 
@@ -1891,20 +1927,23 @@ read's day, and `unresolved`, each unsupported action on the security effective
 by then. Replay restores each action's request from its records and derives
 the plan again from the prior prefix, and C05 checks each frozen entry against
 its recognition. A recognition that posts a security quantity needs an owner
-even when it binds no evidence. Lots and basis per share across splits stay
-with CUR-022.
+even when it binds no evidence. A split multiplies each lot's remaining
+quantity by its ratio and keeps the lot's cost and acquisition date, and a
+cash in lieu is a disposal of its fraction whose basis the owner adopts like a
+sale's (see the CUR-022 lots and FIFO basis checkpoint below).
 
 ### CUR-021 prices and valuation
 
 ```text
 SnapshotPriceV1 { observation, security:Option<RecordId>, venue, price:Amount, observed:TemporalValue, precision:u8, basis:u32 }
 ReportedValueV1 { snapshot, as_of, value }
-ComputedValueV1 { value, remainder, price, observed }
-UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis }
-HoldingValueV1 = Computed(ComputedValueV1) | Unknown(UnknownValueV1)
+ConvertedValueV1 { value, remainder, rate:RecordId, observed:Date }
+ComputedValueV1 { value, remainder, price, observed, converted:Option<ConvertedValueV1> }
+UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis } | MissingRate { price }
+HoldingValueV1 = Computed(Box<ComputedValueV1>) | Unknown(UnknownValueV1)
 PositionValueV1 { position, security, quantity, basis, value:HoldingValueV1, reported:Option<ReportedValueV1> }
-CashValueV1 { account, balance }
-AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<RecordId>, source_total:Option<ReportedValueV1> }
+CashValueV1 { account, balance, converted:Option<ConvertedValueV1> }
+AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<RecordId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> }
 ShareV1 { security, value, share }
 AllocationV1 { shares, unknown:Vec<RecordId> }
 ```
@@ -1918,24 +1957,37 @@ each price again from its observation, so a forged price is refused. A price
 records no quantity change and no recognition.
 
 `ValuationEngine::value(state,accounts,currency,on)` reads an account scope on
-one day and writes nothing. Each account is an external cash account in
-`currency` or a position's quantity account; any other account, including
-cash in another currency, is refused until CUR-023 adds conversion. A cash
-account shows the balance live recognitions post through `on`. A position
-takes the latest price on or before `on`, in `currency`, whose basis equals
-the security's quantity basis on `on`. Its value is quantity times price,
-rounded half to even to the currency's exponent, with the exact product minus
-that value as the remainder. A price on another basis gives no computed value:
-the position is `Unknown(BasisMismatch)`, naming the latest such price. With no
-price it is `Unknown(NoPrice)`. Either way, `reported` shows the market value
-of the latest snapshot that lists the position as an assertion. `known` is the
-cash plus the computed values, and `unknown` lists the positions with none.
-`source_total` is the latest snapshot total on or before `on` whose scope is
-exactly `accounts`. It is never added to `known`.
+one day and writes nothing. Each account is an external cash account in a
+currency or a position's quantity account; any other account, such as an
+internal one, is refused. A cash account shows the balance live recognitions
+post through `on`, in its own currency. A position takes the latest price on
+or before `on`, in any currency, whose basis equals the security's quantity
+basis on `on`; on one day a price in `currency` wins (ruling G4 on #32). Its
+value is quantity times price, rounded half to even to the price currency's
+exponent, with the exact product minus that value as the remainder. A price on
+another basis gives no computed value: the position is
+`Unknown(BasisMismatch)`, naming the latest such price. With no price it is
+`Unknown(NoPrice)`. Either way, `reported` shows the market value of the
+latest snapshot that lists the position as an assertion. `known` is the cash
+plus the computed values in `currency`, and `unknown` lists the positions with
+none. `source_total` is the latest snapshot total on or before `on` whose
+scope is exactly `accounts`. It is never added to `known`.
+
+CUR-023 converts cash and computed values in another currency with
+`FxEngine::rate(state,from,currency,on)`. The converted value is the amount
+times the rate, rounded half to even to `currency`'s exponent, with the exact
+product minus that value as the remainder. A computed value converts after its
+own rounding, so the price currency's value is what converts. `converted`
+names the rate's observation and its observed day. Without a rate, cash keeps
+no converted value and `unconverted` lists its account apart from `unknown`,
+and a position is `Unknown(MissingRate)`, naming the price. Neither counts in
+`known`. The valuation has no evaluation instant, so it labels no rate's age.
+Source totals and reported market values never convert.
 
 `ValuationEngine::allocation(&AccountValuationV1)` gives each security's
-computed value and its share of `known`, in hundredths of a percent rounded
-half to even, and lists apart each security with a position of unknown value.
+computed value in `currency` and its share of `known`, in hundredths of a
+percent rounded half to even, and lists apart each security with a position of
+unknown value.
 A known subtotal that is not positive is refused.
 `ValuationEngine::account_history(state,accounts)` lists the totals of the
 snapshots whose scope is exactly `accounts`, and
@@ -2019,7 +2071,8 @@ recognitions post one: a later split may already have restated it.
 ### CUR-022 lots and FIFO basis
 
 ```text
-LotSelectionV1 = Fifo
+SelectedLotV1 { lot:RecognitionId, quantity:Amount }
+LotSelectionV1 = Fifo | Explicit { acquisitions:Vec<SelectedLotV1>, attributed_choice:InterpretationV1 }
 LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
 RemainderV1 { numerator:i64, denominator:i64 }
 KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
@@ -2030,11 +2083,11 @@ UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reaso
 ```
 
 `BasisEngine::lots`, `allocate` and `unrealized` in `investments/basis.rs`
-read; they write no record, recognition or posting. `LotSelectionV1` and
-`RemainderV1` are C02 types, since the disposal basis record holds them; the
-other types are domain read results, not records, so
-`schemas/v1/contracts.json` does not list them. `Explicit` selection is a later
-CUR-022 leaf.
+read; they write no record, recognition or posting. `LotSelectionV1`,
+`SelectedLotV1` and `RemainderV1` are C02 types, since the disposal basis
+record holds them; the other types are domain read results, not records, so
+`schemas/v1/contracts.json` does not list them. `LotSelectionV1` encodes as
+`{"kind":"Fifo"}` or `{"kind":"Explicit","value":{...}}`.
 
 `BasisEngine::lots(state,position,on)->Result<Vec<LotV1>,EngineError>` lists
 the lots a position holds on `on`. A live buy whose quantity side is known and
@@ -2042,41 +2095,77 @@ dated by then gives a lot named by the buy's recognition, with a `Known`
 acquisition date. Its cost is the cash it paid, fee included, or `Unknown` when
 its cash side is missing. The opening cohort of `InvestmentEngine::holdings`
 gives a lot with an `Unknown` date and cost. A buy whose quantity side is
-missing gives no lot. Each live sale dated by `on` then consumes lots FIFO, in
-sale-date and then trade-ID order, taking only lots available by its own date.
-FIFO takes the opening cohort first, since it precedes every trade, and then
-buys by date and then recognition ID. A sale with a live adopted basis takes
-exactly the lot shares its `DisposalBasisV1` records, before any other sale
-consumes lots, so a lot's remaining cost is what the carrying amount still
-holds for it. A lot a sale empties stays listed with nothing remaining.
+missing gives no lot. `quantity` and `cost` stay what the lot acquired. Each
+live disposal dated by `on` then consumes lots FIFO, in disposal order, taking
+only lots available by its own date. A disposal is a sale, ordered by its
+quantity leg's day, or a split's cash in lieu, a disposal of its `fraction` on
+the split's day before that day's sales; ties go by trade or event ID. FIFO
+takes the opening cohort first, since it precedes every trade, and then buys
+by date and then recognition ID. A disposal with a live adopted basis takes
+exactly the lot shares its `DisposalBasisV1` records, FIFO or explicit, before
+any other sale consumes lots, so a lot's remaining cost is what the carrying
+amount still holds for it and later FIFO sales take what remains. In `lots`,
+a cash in lieu takes its fraction only once its basis is adopted, so until
+then the lots and the carrying amount both still hold that fraction's cost,
+while a later disposal's preview, FIFO or explicit, already treats it as
+consumed. A lot a disposal empties stays listed with nothing remaining.
+
+Each split of the security effective by `on` multiplies the remaining quantity
+of each lot acquired before its day by the split's ratio, after the disposals
+before that day and in split order, and keeps the lot's remaining cost, so the
+aggregate cost does not change. A lot's remaining quantity is analytical and
+may hold more places than the security's exponent. When a split leaves a
+remaining quantity with no decimal form within 18 places, `lots` and
+`unrealized` refuse with a precision error and every later disposal previews
+`Unknown` (`Split`); the read never rounds.
 
 `BasisEngine::allocate(state,disposal:LegId,selection:LotSelectionV1)->Result<BasisResultV1,EngineError>`
-previews the live sale whose quantity leg is `disposal`; any other leg is
-refused. Earlier sales consume their lots first. Cost is in the carrying
-currency's minor unit. A lot the sale empties gives its exact remaining cost. A
-lot it partly consumes gives remaining cost × sold ÷ remaining quantity,
-rounded half to even to the currency exponent, and `remainder` holds the exact
-difference as a fraction of the minor unit, so a lot's costs always sum to its
-original cost. The result is `Known` when every lot taken has a known cost:
-`gross_gain` is gross proceeds (cash received plus fee) minus cost, `fees` is
+previews the live disposal whose leg is `disposal`: a sale's quantity leg, or
+a cash in lieu's cash leg, whose cash is the gross proceeds with no fee. Any
+other leg is refused. Earlier disposals consume their lots first, whether or
+not their basis is adopted (ruling G8 on #31), a cash in lieu included. Under
+`Fifo` the disposal then takes lots FIFO. Under `Explicit` a sale takes each
+`SelectedLotV1` quantity from the lot it names, in the order named (technical
+design section 16): the choice is analytical cost attribution, not a tax-lot
+election. A cash in lieu is always FIFO, and an explicit selection for one is
+refused. `attributed_choice` is an owner `Interpretation` with a non-empty
+reason, whose evidence is retained source evidence. The engine refuses an
+explicit selection that names a lot other than a lot of the sale's position
+available by the sale's date, a lot of unknown acquisition date such as the
+opening cohort, a lot twice, a quantity that is not positive or exceeds what
+the lot has left after earlier disposals, or quantities that do not sum to the
+sale's. An explicit selection may name unknown-cost lots, and the result is
+then `Partial` or `Unknown` as under FIFO. A sale with a missing cash side, an
+unresolved corporate action, a missing quantity side or a transfer by its
+date previews `Unknown` under any attributed selection, and the engine does
+not check that selection's lots. Cost is in the carrying currency's minor
+unit. A lot the disposal empties gives its exact remaining cost. A lot it
+partly consumes gives remaining cost × sold ÷ remaining quantity, rounded half
+to even to the currency exponent, and `remainder` holds the exact difference
+as a fraction of the minor unit, so a lot's costs always sum to its original
+cost; a disposal that partly consumes several lots sums their remainders. The
+result is `Known` when every lot taken has a known cost: `gross_gain` is gross
+proceeds (cash received plus fee) minus cost, `fees` is
 the trade's fee and `net_result` is gross gain minus fees. It is `Partial`, with
-no gain, when the sale takes lots of both kinds, and `Unknown` when it takes
-only unknown-cost lots (`UnknownCost`), the lots by its date do not cover it
-or an earlier sale (`NoLot`), its cash side is missing (`MissingCash`), a trade
-of the position by its date has a missing quantity side (`MissingQuantity`),
-the security splits on or before it (`Split`), an unsupported corporate action
-on the security is effective on or before it (`UnresolvedAction`, naming the
-first such action by record ID), or a recognition other than the position's
-trades and opening posts to the quantity account by its date (`Transfer`). A
-sale with a live adopted basis previews the result its record holds. Later
-CUR-022 leaves lift `Split` and `Transfer`.
+no gain, when the disposal takes lots of both kinds, and `Unknown` when it
+takes only unknown-cost lots (`UnknownCost`), the lots by its date do not
+cover it or an earlier disposal (`NoLot`), its cash side is missing
+(`MissingCash`), a trade of the position by its date has a missing quantity
+side (`MissingQuantity`), a split by its date leaves a remaining lot quantity
+with no decimal form within 18 places (`Split`), an unsupported corporate
+action on the security is effective on or before it (`UnresolvedAction`,
+naming the first such action by record ID), or a recognition other than the
+position's trades, opening and split adjustments posts to the quantity account
+by its date (`Transfer`). A disposal with a live adopted basis previews the
+result its record holds. A later CUR-022 leaf lifts `Transfer`.
 
 `BasisEngine::unrealized(state,position,currency:UnitId,on)->Result<UnrealizedV1,EngineError>`
 subtracts the remaining known cost of the lots on `on` from the position's
 computed value, from `ValuationEngine::value` over its quantity account.
 `currency` must be the carrying account's. The result is `Unavailable` when the
 value is unknown (`NoValue`), when the lots' remaining quantity differs from
-the quantity held or a trade has a missing quantity side (`UntracedQuantity`),
+the quantity held, as it does while a cash in lieu has no adopted basis, or a
+trade has a missing quantity side (`UntracedQuantity`),
 or when a remaining lot has an unknown cost (`UnknownCost`). The difference is
 analytical; it is not a realized gain, tax figure or investment return.
 
@@ -2093,11 +2182,13 @@ DisposalBasisV1 { id, schema_version, trade:RecordId, selection:LotSelectionV1, 
 
 Basis is a separate decision after the sale (ruling G1 on #31).
 `BasisEngine::adopt(state,&DisposalBasisRequestV1)->Result<DecisionPlan,EngineError>`
-adopts the `allocate` preview of the live sale whose quantity leg is
-`disposal`. `gain_account` is a C08 `RealizedGain` account in the carrying
-currency. `terms` holds the recognition's identities, postings and dates, with
-no unresolved account or opening. Every posting is on the sale's cash leg
-dates:
+adopts the `allocate` preview of the live disposal whose leg is `disposal`: a
+sale's quantity leg or a cash in lieu's cash leg. `gain_account` is a C08
+`RealizedGain` account in the carrying currency. `terms` holds the
+recognition's identities, postings and dates, with no unresolved account or
+opening. Every posting is on the disposal's cash leg dates. A cash in lieu's
+recognition credited disposal clearing with the cash it received, so its
+adoption clears that account like a sale's:
 
 - A `Known` result debits the disposal-clearing account the sale credited with
   its gross proceeds, credits the carrying account with the cost, and credits
@@ -2107,28 +2198,33 @@ dates:
   with the known cost only, and posts no gain (ruling G3 on #31).
 
 The sale's own postings stay as they are, so its fee stays the one expense the
-trade posted. The planner refuses an `Unknown` result, a sale with a live
-adopted basis, a sale while a later sale of the same position (by sale date and
-then trade ID) has a live adopted basis (ruling G8 on #31), a gain account with
-another role or currency, and a posting to any other account. A sale whose cash
-side is missing previews `Unknown`, so it is refused too. The plan holds a
-version 1 `DisposalBasisV1` and the recognition. The record keeps the sale's
-trade, the selection, the result, each lot share in FIFO order (the lot's
-recognition, the quantity taken, the cost taken or `Unknown`, and the rounding
-remainder of a partly consumed lot) and the recognition. A lot's shares and
-its remaining cost always sum to its original cost. `AuthoritativeRecordV1`
-adds `DisposalBasis(DisposalBasisV1)`, and C04 checks its trade, recognition,
-gain account and lot references.
+trade posted. The planner refuses an `Unknown` result, a disposal with a live
+adopted basis, a disposal while a later disposal of the same position (in
+disposal order) has a live adopted basis (ruling G8 on #31), a gain account
+with another role or currency, and a posting to any other account. A sale
+whose cash side is missing previews `Unknown`, so it is refused too. A cash in
+lieu that takes only unknown-cost lots previews `Unknown` and is never
+adopted; later disposals still count its FIFO consumption. The plan holds a
+version 1 `DisposalBasisV1` and the recognition. The record's `trade` names
+the sale's trade or the cash in lieu's event. It also keeps the selection (an
+explicit one with its attributed choice), the result, each lot share in the
+order the disposal takes them (the lot's recognition, the quantity taken, the
+cost taken or `Unknown`, and the rounding remainder of a partly consumed lot)
+and the recognition. A lot's shares and its remaining cost always sum to its
+original cost. `AuthoritativeRecordV1` adds `DisposalBasis(DisposalBasisV1)`,
+and C04 checks its trade or event, recognition, gain account and lot
+references, and an explicit selection's lot and evidence
+references.
 
 Replay restores each disposal basis's request from its records and derives the
 plan again from the prior prefix; C05 then checks the frozen entry against the
 recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
-CUR-022 realized gain role checkpoint in C08). Explicit selection, splits, cash
-in lieu, transfers, corrections, automatic allocation at sale time, gains in a
-reporting currency, and a command route belong to later CUR-022 leaves or other
-tickets.
+CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
+transfers, corrections (including a split's), automatic allocation at sale
+time, gains in a reporting currency, tax-lot elections, and a command route
+belong to later CUR-022 leaves or other tickets.
 
 Manual observations and loan payments follow below. These create no institution operations.
 
@@ -2198,8 +2294,9 @@ derives the plan again from the prior prefix, so it refuses a record whose
 version, fees, status or derived amounts differ; C05 then checks the frozen
 entry against the recognition. Every correction path and segment replacement refuses an
 exchange recognition, or a closure that includes one. An exchange's quote
-never converts a balance. Reporting conversion belongs to a later CUR-023
-leaf, and FX gain or loss to none. There is no command route.
+never converts a balance; reporting conversion reads only dated rates (the
+CUR-018 household aggregate checkpoint in C09), and FX gain or loss belongs
+to no leaf. There is no command route.
 
 ### CUR-023 FX rates
 
@@ -2228,9 +2325,10 @@ rate, day or venue is refused.
 `FxEngine::rate(state,base,quote,on:Date)->Result<Option<FxRateV1>,EngineError>`
 returns the latest rate for exactly that pair observed on or before `on`,
 ordered by observed day, then by the commit of its receipt. It never inverts a
-rate for the reverse pair and never reads an exchange's quote. Balances and
-valuations do not use rates yet; later CUR-023 leaves convert the household
-aggregate and account valuations.
+rate for the reverse pair and never reads an exchange's quote. The household
+aggregate converts another currency's amount with it (the CUR-018 household
+aggregate checkpoint in C09), and account valuations convert cash and prices
+with it (see CUR-021 prices and valuation).
 
 ### CUR-024 manual observations
 

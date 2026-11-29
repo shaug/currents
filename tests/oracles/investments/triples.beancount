@@ -1,0 +1,32 @@
+; CUR-022 basis oracle: adopted partial cents. See README.md. Synthetic data
+; only.
+; Case: triples.
+; Currents rounds each partly consumed share half to even to the cent and
+; keeps the exact remainder: costs 33.33, 33.34 and 33.33. Beancount keeps the
+; exact per-unit cost of 33.333..., so the second stated gain differs from its
+; cost by 2/3 cent. The tolerance multiplier allows up to one cent.
+
+option "inferred_tolerance_multiplier" "1.0"
+
+2026-01-01 open Assets:Broker:P        SECA  "FIFO"
+2026-01-01 open Assets:Cash:B          USD
+2026-01-01 open Income:RealizedGain:G  USD
+
+2026-08-03 * "triples-buy"
+  Assets:Broker:P                   3 SECA {{100.00 USD}}
+  Assets:Cash:B               -100.00 USD
+
+2026-08-04 * "triples-sale-1"
+  Assets:Broker:P                  -1 SECA {}
+  Assets:Cash:B                 40.00 USD
+  Income:RealizedGain:G         -6.67 USD
+
+2026-08-05 * "triples-sale-2"
+  Assets:Broker:P                  -1 SECA {}
+  Assets:Cash:B                 40.00 USD
+  Income:RealizedGain:G         -6.66 USD
+
+2026-08-06 * "triples-sale-3"
+  Assets:Broker:P                  -1 SECA {}
+  Assets:Cash:B                 40.00 USD
+  Income:RealizedGain:G         -6.67 USD
