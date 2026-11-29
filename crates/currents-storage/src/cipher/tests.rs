@@ -1,6 +1,10 @@
-//! A store that cannot open in time reports a retryable failure, not damage.
+//! A store that is busy reports a retryable failure, not damage, whether it is
+//! opening or already open.
 use super::*;
-use currents_types::{CommitSeq, ErrorClass, SafeNextAction};
+use currents_types::{
+    CommandId, CommandResultV1, CommandState, CommitSeq, Digest, EffectsV1, ErrorClass,
+    SafeNextAction,
+};
 use sqlx::Executor;
 use std::time::Duration;
 
@@ -140,6 +144,19 @@ fn a_rejected_later_connection_stays_damage() {
             .await
             .expect_err("a damaged file must not be audited");
         assert_eq!(error.class, ErrorClass::IntegrityFailure);
+        // So do a command lookup and staging: their timeout is damage too.
+        let error = store
+            .writer()
+            .command_record(CommandId(uuid::Uuid::from_u128(1)))
+            .await
+            .expect_err("a damaged file must not be read");
+        assert_eq!(error.class, ErrorClass::IntegrityFailure);
+        let error = store
+            .stage(b"synthetic")
+            .await
+            .err()
+            .expect("a damaged file must not stage");
+        assert_eq!(error.class, ErrorClass::IntegrityFailure);
         drop(held);
         store.close().await.unwrap();
     });
@@ -162,4 +179,106 @@ fn a_timeout_while_creating_asks_for_recovery_not_retry() {
             next_action: SafeNextAction::Recover,
         }
     );
+}
+
+/// Hold every connection of the store's pool past the 2 s acquisition
+/// deadline. A command lookup and staging then time out on the pool, which is
+/// retryable, and both work once the connections are back.
+#[test]
+fn a_full_pool_is_retryable_not_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("full.db");
+    runtime().block_on(async {
+        let store = EncryptedStore::open(&path, key(), CipherProfileV1)
+            .await
+            .unwrap();
+        let pool = store.pool.pool().clone();
+        let mut held = vec![];
+        while held.len() < pool.options().get_max_connections() as usize {
+            held.push(pool.acquire().await.unwrap());
+        }
+        let command = CommandId(uuid::Uuid::from_u128(1));
+        assert_eq!(
+            store.writer().command_record(command).await.err(),
+            Some(EngineError::unavailable())
+        );
+        assert_eq!(
+            store.stage(b"synthetic").await.err(),
+            Some(EngineError::unavailable())
+        );
+        drop(held);
+        assert_eq!(store.writer().command_record(command).await.unwrap(), None);
+        store.stage(b"synthetic").await.unwrap();
+        store.close().await.unwrap();
+    });
+}
+
+/// One connection holds the write lock while the others wait for it only
+/// 50 ms, so a write meets `SQLITE_BUSY`. Staging, an append and the audited
+/// prefix report that as retryable, and all three work once the lock is gone.
+#[test]
+fn a_held_write_lock_is_retryable_not_damage() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("locked.db");
+    runtime().block_on(async {
+        let store = EncryptedStore::open(&path, key(), CipherProfileV1)
+            .await
+            .unwrap();
+        let pool = store.pool.pool().clone();
+        let mut held = vec![];
+        while held.len() < pool.options().get_max_connections() as usize {
+            let mut connection = pool.acquire().await.unwrap();
+            connection.execute("PRAGMA busy_timeout=50").await.unwrap();
+            held.push(connection);
+        }
+        let mut writer = held.pop().unwrap();
+        drop(held);
+        writer.execute("BEGIN IMMEDIATE").await.unwrap();
+
+        let busy = EngineError::unavailable();
+        assert_eq!(store.stage(b"synthetic").await.err(), Some(busy.clone()));
+        assert_eq!(
+            store.writer().audited_prefix().await.err(),
+            Some(busy.clone())
+        );
+        match store.writer().append(empty_append()).await {
+            Err(crate::CommitFailure::DefinitelyRolledBack(error)) => assert_eq!(error, busy),
+            Err(crate::CommitFailure::OutcomeUnknown(_)) => panic!("a busy begin never applies"),
+            Ok(_) => panic!("the write lock is held"),
+        }
+
+        writer.execute("ROLLBACK").await.unwrap();
+        drop(writer);
+        store.stage(b"synthetic").await.unwrap();
+        assert_eq!(
+            store.writer().audited_prefix().await.unwrap().through,
+            CommitSeq(0)
+        );
+        store.close().await.unwrap();
+    });
+}
+
+/// A history append with nothing in it, so only storage can fail it before
+/// its transaction begins.
+fn empty_append() -> crate::HistoryAppend {
+    crate::HistoryAppend {
+        prior_head: CommitSeq(0),
+        records: vec![],
+        decisions: vec![],
+        result: CommandResultV1 {
+            command_id: CommandId(uuid::Uuid::from_u128(2)),
+            digest: Digest([2; 32]),
+            state: CommandState::Committed,
+            commit: None,
+            effects: EffectsV1 {
+                records: vec![],
+                accounts: vec![],
+                amounts: vec![],
+                invalidations: vec![],
+            },
+            health: vec![],
+        },
+        staged: vec![],
+        native: None,
+    }
 }
