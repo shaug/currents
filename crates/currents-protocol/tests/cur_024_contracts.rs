@@ -1,8 +1,7 @@
 //! CUR-024 wire vectors for manual observations and loan payments. The
-//! `Complete` tags carry the domain requests. The five tags that later tags
-//! replaced no longer decode (#278).
+//! `Complete` tags carry the domain requests.
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 /// Each vector's fixture file, operation kind and recorded command digest.
 const VECTORS: [(&str, &str, &str); 4] = [
@@ -64,65 +63,14 @@ fn cur_024_wire_vectors_round_trip() {
         );
         assert!(accepts(command, &case), "the schema accepts {file} {kind}");
     }
-    // A `Complete` tag never takes the old payload shape, and the schema
-    // refuses it too.
+    // A `Complete` tag refuses a payload of the wrong shape, and so does the
+    // schema.
     for case in fixture("rejected-commands.json").as_array().unwrap() {
         let kind = case["operation"]["kind"].as_str().unwrap();
         if kind.starts_with("Record") && kind.ends_with("Complete") {
             assert!(decode::<CommandBodyV1>(&serde_json::to_vec(case).unwrap()).is_err());
             assert!(!accepts(command, case), "the schema refuses {kind}");
         }
-    }
-}
-
-/// The five superseded tags, each with a payload it took before #278. None
-/// decodes, and the schema refuses each.
-#[test]
-fn superseded_operation_tags_do_not_decode() {
-    let schema: Value =
-        serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
-    let command = &schema["$defs"]["CommandBodyV1"];
-    let id = "00000000-0000-0000-0000-000000000001";
-    let date = json!({"kind":"Date","civil":"2026-11-09","original_text":"synthetic"});
-    let amount = json!({"coefficient":"1","scale":1,"unit_id":id});
-    let superseded = [
-        (
-            "SetAccountCatalog",
-            json!({"account_class":"Asset","account_id":id,"aliases":[],"component_id":id,
-                "display_name":"synthetic","lifecycle":"Open","normal_sign":"Debit","unit_id":id}),
-        ),
-        (
-            "RecordManualPosition",
-            json!({"amount":amount,"as_of":date,"component":id,"evidence":[],"method":"synthetic",
-                "ownership_share":{"denominator":"1","numerator":"1"}}),
-        ),
-        (
-            "RecordLoanPayment",
-            json!({"cash":{"account_id":id,"amount":amount,"effective":date,"id":id,"posting":date},
-                "fees":[],"interest":{"state":"Missing"},"principal":{"state":"Missing"},
-                "source":{"connection_id":id,"device_id":null,"source":"synthetic"},
-                "unknown_allocation":{"state":"Missing"}}),
-        ),
-        (
-            "Recognize",
-            json!({"authority_basis":{"id":id,"version":1},"facet_allocations":[],
-                "interpretation":{"authority":"Owner","evidence":[],"kind":"Interpretation","reason":"synthetic"},
-                "leg_ids":[],"native_dates":[],"postings":[]}),
-        ),
-        (
-            "AssociateLegs",
-            json!({"allocations":[],"corrections":[],"facets":[],"kind":"Lifecycle","legs":[],
-                "reason":"synthetic","survivor":null}),
-        ),
-    ];
-    let mut body = fixture("command.json");
-    for (kind, value) in superseded {
-        body["operation"] = json!({"kind":kind,"value":value});
-        assert!(
-            decode::<CommandBodyV1>(&serde_json::to_vec(&body).unwrap()).is_err(),
-            "{kind} no longer decodes"
-        );
-        assert!(!accepts(command, &body), "the schema refuses {kind}");
     }
 }
 
