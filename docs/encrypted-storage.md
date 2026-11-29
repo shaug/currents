@@ -34,8 +34,10 @@ it as `StorageFailure` with `RetrySameCommand`. Every other failure, including
 a wrong key, a corrupt page and a failed schema or history check, is
 `CipherError::Rejected` and `IntegrityFailure`. After open, a history read
 that starts a snapshot or reads the latest commit sorts its errors the same
-way. A timeout while `EncryptedStore::open` creates a new dataset empties the
-file again, so the retry creates it in full. SQLx retries a connection that fails its checks
+way. A timeout after `EncryptedStore::open` has begun to create a new dataset
+can leave part of its schema, so it reports `StorageFailure` with `Recover`:
+the file must be recreated, and a retry would report the partial schema as
+`IntegrityFailure`. SQLx retries a connection that fails its checks
 until the 2 s deadline and then reports only the timeout, so the pool records
 each rejected connection in its `Rejection`. Once that is set, the store and
 its history readers report a timeout as `IntegrityFailure`.

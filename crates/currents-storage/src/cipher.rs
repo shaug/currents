@@ -5,7 +5,7 @@ use crate::{
 };
 use currents_accounting::AtomicStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey, open_pool};
-use currents_types::{EngineError, ErrorClass, SafeNextAction};
+use currents_types::{EngineError, SafeNextAction};
 use std::path::Path;
 
 pub struct EncryptedStore {
@@ -28,12 +28,12 @@ impl EncryptedStore {
                 .fetch_one(pool.pool())
                 .await
                 .map_err(schema::sql_failure)?;
-            creating = objects == 0;
             // Do not repair or add schema objects to an existing dataset before
             // checking it. The native foreign-schema guard still owns creation.
             if objects > 0 {
                 schema::attest(pool.pool()).await?;
             }
+            creating = objects == 0;
             let accounting =
                 AtomicStore::from_initialized_pool(pool.pool().clone(), objects == 0).await?;
             #[cfg(test)]
@@ -59,18 +59,14 @@ impl EncryptedStore {
                 attestation,
             }),
             Err(error) => {
-                let error = schema::checked(pool.rejection(), error);
-                pool.close().await;
-                // A timeout while creating a new dataset leaves part of its
-                // schema, and a retry would read that as damage. The file
-                // held no schema when this open began, so empty it again.
-                if creating && error == EngineError::unavailable() && empty(path).is_err() {
-                    return Err(EngineError {
-                        class: ErrorClass::StorageFailure,
-                        affected_scope: vec![],
-                        next_action: SafeNextAction::Recover,
-                    });
+                let mut error = schema::checked(pool.rejection(), error);
+                // A timeout once creation of a new dataset has begun can
+                // leave part of its schema, which a retry would read as
+                // damage. It is not damage, but the file must be recreated.
+                if creating && error == EngineError::unavailable() {
+                    error.next_action = SafeNextAction::Recover;
                 }
+                pool.close().await;
                 Err(error)
             }
         }
@@ -99,23 +95,6 @@ impl EncryptedStore {
         self.pool.close().await;
         Ok(())
     }
-}
-
-/// Returns a closed dataset file to the empty state a new dataset starts from.
-fn empty(path: &Path) -> std::io::Result<()> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(path)?
-        .set_len(0)?;
-    for suffix in ["-wal", "-shm"] {
-        let mut side = path.as_os_str().to_owned();
-        side.push(suffix);
-        match std::fs::remove_file(&side) {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

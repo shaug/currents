@@ -133,20 +133,20 @@ fn a_rejected_later_connection_stays_damage() {
 }
 
 #[test]
-fn a_timeout_while_creating_leaves_a_file_a_retry_can_create() {
+fn a_timeout_while_creating_asks_for_recovery_not_retry() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("created.db");
     *TIME_OUT_CREATING.lock().unwrap() = Some(path.clone());
-    runtime().block_on(async {
-        let error = EncryptedStore::open(&path, key(), CipherProfileV1)
-            .await
-            .err()
-            .expect("the injected timeout must fail the open");
-        assert_eq!(error, EngineError::unavailable());
-        // The retry creates the dataset in full.
-        let store = EncryptedStore::open(&path, key(), CipherProfileV1)
-            .await
-            .unwrap();
-        store.close().await.unwrap();
-    });
+    let error = runtime()
+        .block_on(EncryptedStore::open(&path, key(), CipherProfileV1))
+        .err()
+        .expect("the injected timeout must fail the open");
+    assert_eq!(
+        error,
+        EngineError {
+            class: ErrorClass::StorageFailure,
+            affected_scope: vec![],
+            next_action: SafeNextAction::Recover,
+        }
+    );
 }
