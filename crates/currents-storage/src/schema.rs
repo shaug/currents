@@ -30,6 +30,8 @@ pub(crate) fn cipher_failure(error: CipherError) -> EngineError {
         CipherError::Rejected => failure(),
     }
 }
+/// A statement on a connection the caller already holds cannot time out on
+/// the pool, so it needs no rejection check.
 pub(crate) fn sql_failure(error: sqlx::Error) -> EngineError {
     cipher_failure(CipherError::of(&error))
 }
@@ -41,6 +43,12 @@ pub(crate) fn checked(rejection: &Rejection, error: EngineError) -> EngineError 
     } else {
         error
     }
+}
+/// An error from a query or transaction that takes a connection from the
+/// pool. A pool timeout or a lock is retryable unless a connection of this
+/// pool has failed its checks.
+pub(crate) fn pool_failure(rejection: &Rejection, error: sqlx::Error) -> EngineError {
+    checked(rejection, sql_failure(error))
 }
 pub(crate) async fn attest(pool: &SqlitePool) -> Result<SchemaAttestation, EngineError> {
     let rows = sqlx::query("SELECT type, name, tbl_name, coalesce(sql,'') AS definition FROM sqlite_schema ORDER BY type, name")

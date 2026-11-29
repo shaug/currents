@@ -165,7 +165,7 @@ impl Writer {
                 .bind(command.0.as_bytes().as_slice())
                 .fetch_optional(&self.pool)
                 .await
-                .map_err(|_| schema::failure())?;
+                .map_err(|error| schema::pool_failure(&self.rejection, error))?;
         bytes
             .map(|bytes| checked_record(&bytes, command))
             .transpose()
@@ -203,7 +203,7 @@ impl Writer {
                 return Ok(previous);
             }
             control.check_cancelled().map_err(failed)?;
-            let staged = staging::stage(&self.pool, batch.instruction_bytes())
+            let staged = staging::stage(&self.pool, &self.rejection, batch.instruction_bytes())
                 .await
                 .map_err(failed)?;
             input.staged.push(staged);
@@ -225,13 +225,18 @@ impl Writer {
             return Err(failed(EngineError::invalid()));
         }
         for staged in &input.staged {
-            staging::verify(&self.pool, staged).await.map_err(failed)?;
+            staging::verify(&self.pool, &self.rejection, staged)
+                .await
+                .map_err(failed)?;
         }
         let mut tx = self
             .accounting
             .begin_authority(input.result.command_id, None)
             .await
-            .map_err(atomic)?;
+            .map_err(|error| match error {
+                AtomicFailure::RolledBack(error) => failed(schema::checked(&self.rejection, error)),
+                unknown => atomic(unknown),
+            })?;
         // Retry resolution precedes stale-head validation and every native effect.
         let retry = tx.command(input.result.command_id).await;
         match retry {
@@ -463,11 +468,6 @@ impl HistoryReader {
             rejection: pool.rejection().clone(),
         }
     }
-    /// A pool timeout or a lock is retryable unless a connection of this
-    /// pool has failed its checks.
-    fn read_failure(&self, error: sqlx::Error) -> EngineError {
-        schema::checked(&self.rejection, schema::sql_failure(error))
-    }
     pub(crate) async fn audit(&self) -> Result<(), EngineError> {
         self.audited_tip().await.map(|_| ())
     }
@@ -475,7 +475,7 @@ impl HistoryReader {
         let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
             .fetch_one(&self.pool)
             .await
-            .map_err(|error| self.read_failure(error))?;
+            .map_err(|error| schema::pool_failure(&self.rejection, error))?;
         let mut stream = self
             .stream_prefix(CommitSeq(
                 u64::try_from(head).map_err(|_| schema::failure())?,
@@ -493,11 +493,11 @@ impl HistoryReader {
             .pool
             .begin()
             .await
-            .map_err(|error| self.read_failure(error))?;
+            .map_err(|error| schema::pool_failure(&self.rejection, error))?;
         let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
             .fetch_one(&mut *tx)
             .await
-            .map_err(|_| schema::failure())?;
+            .map_err(|error| schema::pool_failure(&self.rejection, error))?;
         if seq(through)? > head {
             return Err(schema::failure());
         }
@@ -578,7 +578,7 @@ impl HistoryReader {
             .bind(seq(through)?)
             .fetch_one(&self.pool)
             .await
-            .map_err(|_| schema::failure())?;
+            .map_err(|error| schema::pool_failure(&self.rejection, error))?;
         u64::try_from(n).map_err(|_| schema::failure())
     }
 }
@@ -593,7 +593,7 @@ impl HistoryStream {
         if self.next > self.through {
             return Ok(None);
         }
-        let row=sqlx::query("SELECT canonical,checkpoint,digest,previous_digest,command_id FROM currents_commits WHERE seq=?").bind(self.next).fetch_optional(&mut *self.tx).await.map_err(|_|schema::failure())?.ok_or_else(schema::failure)?;
+        let row=sqlx::query("SELECT canonical,checkpoint,digest,previous_digest,command_id FROM currents_commits WHERE seq=?").bind(self.next).fetch_optional(&mut *self.tx).await.map_err(schema::sql_failure)?.ok_or_else(schema::failure)?;
         let bytes: Vec<u8> = row.try_get("canonical").map_err(|_| schema::failure())?;
         if bytes.len() > MAX_COMMIT {
             return Err(schema::failure());
@@ -640,7 +640,7 @@ impl HistoryStream {
             .bind(self.next)
             .fetch_one(&mut *self.tx)
             .await
-            .map_err(|_| schema::failure())?;
+            .map_err(schema::sql_failure)?;
         if count != items.len() as i64 {
             return Err(schema::failure());
         }
@@ -657,7 +657,7 @@ impl HistoryStream {
             .collect();
         // A failed lookup surfaces where the first answer is needed, as before.
         let looked_up = definition_versions(&mut self.tx, &probes, self.next).await;
-        let answers = || looked_up.as_deref().map_err(|_| schema::failure());
+        let answers = || looked_up.as_deref().map_err(Clone::clone);
         for (position, item) in items.iter().enumerate() {
             let bytes = canonical(item)?;
             if bytes.len() > staging::CHUNK {
@@ -670,7 +670,7 @@ impl HistoryStream {
             .bind(position as i64)
             .fetch_optional(&mut *self.tx)
             .await
-            .map_err(|_| schema::failure())?
+            .map_err(schema::sql_failure)?
             .ok_or_else(schema::failure)?;
             let actual: Vec<u8> = row.try_get("canonical").map_err(|_| schema::failure())?;
             let digest: Vec<u8> = row.try_get("digest").map_err(|_| schema::failure())?;
@@ -692,7 +692,7 @@ impl HistoryStream {
                 .bind(position as i64)
                 .fetch_one(&mut *self.tx)
                 .await
-                .map_err(|_| schema::failure())?;
+                .map_err(schema::sql_failure)?;
             if reference_count != meta.references.len() as i64 {
                 return Err(schema::failure());
             }
@@ -707,7 +707,7 @@ impl HistoryStream {
                 .bind(position as i64)
                 .fetch_all(&mut *self.tx)
                 .await
-                .map_err(|_| schema::failure())?;
+                .map_err(schema::sql_failure)?;
             let mut actual_references = rows
                 .iter()
                 .map(|r| {
@@ -726,7 +726,7 @@ impl HistoryStream {
             }
             let mut expected_definitions = Vec::new();
             for definition in &meta.definitions {
-                let row=sqlx::query("SELECT seq,position FROM currents_definitions WHERE kind=? AND id=? AND version=?").bind(&definition.kind).bind(&definition.id).bind(definition.version).fetch_optional(&mut *self.tx).await.map_err(|_|schema::failure())?.ok_or_else(schema::failure)?;
+                let row=sqlx::query("SELECT seq,position FROM currents_definitions WHERE kind=? AND id=? AND version=?").bind(&definition.kind).bind(&definition.id).bind(definition.version).fetch_optional(&mut *self.tx).await.map_err(schema::sql_failure)?.ok_or_else(schema::failure)?;
                 let at: i64 = row.try_get("seq").map_err(|_| schema::failure())?;
                 let pos: i64 = row.try_get("position").map_err(|_| schema::failure())?;
                 if at == self.next && pos == position as i64 {
@@ -747,7 +747,7 @@ impl HistoryStream {
                 .bind(position as i64)
                 .fetch_all(&mut *self.tx)
                 .await
-                .map_err(|_| schema::failure())?;
+                .map_err(schema::sql_failure)?;
             let mut actual_definitions = rows
                 .iter()
                 .map(|r| {
@@ -770,7 +770,7 @@ impl HistoryStream {
                 .bind(position as i64)
                 .fetch_one(&mut *self.tx)
                 .await
-                .map_err(|_| schema::failure())?;
+                .map_err(schema::sql_failure)?;
             if content_count != meta.contents.len() as i64 {
                 return Err(schema::failure());
             }
@@ -781,7 +781,7 @@ impl HistoryStream {
                 .bind(position as i64)
                 .fetch_all(&mut *self.tx)
                 .await
-                .map_err(|_| schema::failure())?;
+                .map_err(schema::sql_failure)?;
             expected_content.sort();
             actual_content.sort();
             if expected_content != actual_content {
@@ -843,7 +843,7 @@ async fn describe(
         let mut failed = false;
         for reference in &meta.references {
             let reference = if reference.kinds == ["DatasetCatalog"] {
-                let bytes = sqlx::query_scalar("SELECT i.canonical FROM currents_definitions d JOIN currents_items i ON i.seq=d.seq AND i.position=d.position WHERE d.kind='Dataset' AND d.id=? AND d.version=0 AND d.seq<=?").bind(&reference.id).bind(through).fetch_optional(&mut **tx).await.map_err(|_| schema::failure());
+                let bytes = sqlx::query_scalar("SELECT i.canonical FROM currents_definitions d JOIN currents_items i ON i.seq=d.seq AND i.position=d.position WHERE d.kind='Dataset' AND d.id=? AND d.version=0 AND d.seq<=?").bind(&reference.id).bind(through).fetch_optional(&mut **tx).await.map_err(schema::sql_failure);
                 bytes.and_then(|bytes| catalog_reference(reference, bytes))
             } else {
                 Ok(reference.clone())
@@ -875,7 +875,7 @@ async fn definition_versions(
             .bind(through)
             .fetch_all(&mut **tx)
             .await
-            .map_err(|_| schema::failure())?;
+            .map_err(schema::sql_failure)?;
         if found.len() != chunk.len() {
             return Err(schema::failure());
         }
@@ -897,7 +897,7 @@ async fn verify_blob(
             .bind(through)
             .fetch_optional(&mut **tx)
             .await
-            .map_err(|_| schema::failure())?;
+            .map_err(schema::sql_failure)?;
     let size = size.ok_or_else(schema::failure)?;
     if expected.is_some_and(|v| v != size) {
         return Err(schema::failure());
@@ -922,7 +922,7 @@ async fn verify_blob(
         .bind(index)
         .fetch_optional(&mut **tx)
         .await
-        .map_err(|_| schema::failure())?;
+        .map_err(schema::sql_failure)?;
         let Some(row) = row else { break };
         let bytes: Vec<u8> = row.try_get("bytes").map_err(|_| schema::failure())?;
         let chunk: Vec<u8> = row.try_get("chunk_digest").map_err(|_| schema::failure())?;
@@ -942,7 +942,7 @@ async fn verify_blob(
         .bind(digest.0.as_slice())
         .fetch_one(&mut **tx)
         .await
-        .map_err(|_| schema::failure())?;
+        .map_err(schema::sql_failure)?;
     if count != index || total as i64 != size || <[u8; 32]>::from(hash.finalize()) != digest.0 {
         return Err(schema::failure());
     }
@@ -963,7 +963,7 @@ impl ContentStream {
                 .bind(self.next)
                 .fetch_optional(&mut *self.tx)
                 .await
-                .map_err(|_| schema::failure())?;
+                .map_err(schema::sql_failure)?;
         self.next = self.next.checked_add(1).ok_or_else(schema::failure)?;
         Ok(bytes)
     }
