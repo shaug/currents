@@ -635,7 +635,7 @@ impl InvestmentEngine {
                 allocations.extend(super::basis::dependent(state, p.id, from)?);
             }
         }
-        // The first reversal carries every new recognition. A position holds
+        // The first reversal lists every new recognition. A position holds
         // the same quantity before either day, so the corrected split adds
         // recognitions only when the retired one had some.
         let reason = &request.reason;

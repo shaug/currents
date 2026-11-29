@@ -2303,7 +2303,7 @@ security's positions whose sale or cash in lieu is dated on or after the
 earlier of the two split days (ruling G4 on #31), listed in
 `retired_allocations` by position and then in disposal order. The accounting
 intent is `Corrections`: one reversal per retired recognition, the first of
-which carries every new recognition as its replacement, then one reversal per
+which lists every new recognition as its replacement, then one reversal per
 listed basis. It is `NoEffect` when no position held the security before
 either day and no basis depends on the split. C05 checks that the commit's
 reversals are exactly the listed recognitions, in that order. The plan
