@@ -1,0 +1,91 @@
+; CUR-022 basis oracle: lot transfers. See README.md. Synthetic data only.
+; Cases: transfer, transfer_partial and transfer_correction. Position P of
+; account X is Assets:Broker:X* and position P2 of account Y is
+; Assets:Broker:Y*. Beancount has no shares in transit, so each journal moves
+; the lots on the departure date, 2026-11-03, the date Currents moves their
+; cost; the shares reach Y's quantity account on 2026-11-05.
+
+2026-01-01 open Assets:Broker:X           SECA  "FIFO"
+2026-01-01 open Assets:Broker:Y           SECA  "FIFO"
+2026-01-01 open Assets:Broker:XPartial    SECA  "FIFO"
+2026-01-01 open Assets:Broker:YPartial    SECA  "FIFO"
+2026-01-01 open Assets:Broker:XOpening    SECA
+2026-01-01 open Assets:Broker:YOpening    SECA
+2026-01-01 open Assets:Broker:XCorrected  SECA  "FIFO"
+2026-01-01 open Assets:Broker:YCorrected  SECA  "FIFO"
+2026-01-01 open Assets:Cash:B             USD
+2026-01-01 open Equity:QuantityControl    SECA
+2026-01-01 open Income:RealizedGain:G     USD
+
+; transfer: X buys 6 SECA for 600.00 and 4 for 480.00, then moves all 10 to
+; Y. Each lot keeps its cost and acquisition date: 600.00 + 480.00 = 1,080.00.
+2026-02-02 * "transfer-buy-1"
+  Assets:Broker:X                6 SECA {100.00 USD, 2026-02-02}
+  Assets:Cash:B               -600.00 USD
+
+2026-03-02 * "transfer-buy-2"
+  Assets:Broker:X                4 SECA {120.00 USD, 2026-03-02}
+  Assets:Cash:B               -480.00 USD
+
+2026-11-03 * "send-x to receipt-y"
+  Assets:Broker:X               -6 SECA {100.00 USD, 2026-02-02}
+  Assets:Broker:Y                6 SECA {100.00 USD, 2026-02-02}
+  Assets:Broker:X               -4 SECA {120.00 USD, 2026-03-02}
+  Assets:Broker:Y                4 SECA {120.00 USD, 2026-03-02}
+
+; Y then sells 2 SECA for 250.00 on 2026-11-20. FIFO takes 2 of the
+; 2026-02-02 lot at 200.00, a gross gain of 50.00.
+2026-11-20 * "y-sale"
+  Assets:Broker:Y               -2 SECA {}
+  Assets:Cash:B                250.00 USD
+  Income:RealizedGain:G        -50.00 USD
+
+; transfer_partial: the same buys, but X moves 7 FIFO: 6 at 600.00 and 1 of
+; the second lot at 480.00 x 1 / 4 = 120.00, 720.00 in all. X keeps 3 at
+; 360.00.
+2026-02-02 * "transfer-buy-1"
+  Assets:Broker:XPartial         6 SECA {100.00 USD, 2026-02-02}
+  Assets:Cash:B               -600.00 USD
+
+2026-03-02 * "transfer-buy-2"
+  Assets:Broker:XPartial         4 SECA {120.00 USD, 2026-03-02}
+  Assets:Cash:B               -480.00 USD
+
+2026-11-03 * "send-x to receipt-y, 7 SECA"
+  Assets:Broker:XPartial        -6 SECA {100.00 USD, 2026-02-02}
+  Assets:Broker:YPartial         6 SECA {100.00 USD, 2026-02-02}
+  Assets:Broker:XPartial        -1 SECA {120.00 USD, 2026-03-02}
+  Assets:Broker:YPartial         1 SECA {120.00 USD, 2026-03-02}
+
+; transfer_partial, opening: X instead holds a 10-SECA opening of unknown
+; cost and date and moves 5. The shares move without cost, so no amount
+; moves.
+2026-01-31 * "opening of Q"
+  Assets:Broker:XOpening        10 SECA
+  Equity:QuantityControl       -10 SECA
+
+2026-11-03 * "send-x to receipt-y, 5 SECA of the opening"
+  Assets:Broker:XOpening        -5 SECA
+  Assets:Broker:YOpening         5 SECA
+
+; transfer_correction: the first buy's cost is corrected to 660.00. The
+; owner adopts the lot transfer again, which moves 660.00 + 480.00 =
+; 1,140.00, and Y's sale of 2 then takes 2 at 220.00, a gross gain of 30.00.
+2026-02-02 * "transfer-buy-1, revised cost"
+  Assets:Broker:XCorrected       6 SECA {110.00 USD, 2026-02-02}
+  Assets:Cash:B               -660.00 USD
+
+2026-03-02 * "transfer-buy-2"
+  Assets:Broker:XCorrected       4 SECA {120.00 USD, 2026-03-02}
+  Assets:Cash:B               -480.00 USD
+
+2026-11-03 * "send-x to receipt-y"
+  Assets:Broker:XCorrected      -6 SECA {110.00 USD, 2026-02-02}
+  Assets:Broker:YCorrected       6 SECA {110.00 USD, 2026-02-02}
+  Assets:Broker:XCorrected      -4 SECA {120.00 USD, 2026-03-02}
+  Assets:Broker:YCorrected       4 SECA {120.00 USD, 2026-03-02}
+
+2026-11-20 * "y-sale"
+  Assets:Broker:YCorrected      -2 SECA {}
+  Assets:Cash:B                250.00 USD
+  Income:RealizedGain:G        -30.00 USD
