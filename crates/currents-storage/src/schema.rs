@@ -1,5 +1,5 @@
 //! Exact schema-object attestation, including native indexes and triggers.
-use currents_cipher::CipherError;
+use currents_cipher::{CipherError, CipherPool};
 use currents_types::{EngineError, ErrorClass, SafeNextAction};
 use sha2::{Digest, Sha256};
 use sqlx::{Row, SqlitePool};
@@ -32,6 +32,15 @@ pub(crate) fn cipher_failure(error: CipherError) -> EngineError {
 }
 pub(crate) fn sql_failure(error: sqlx::Error) -> EngineError {
     cipher_failure(CipherError::of(&error))
+}
+/// The error a store opener reports. A later connection that failed its
+/// checks also ends in a pool timeout, so that timeout stays damage.
+pub(crate) fn open_failure(pool: &CipherPool, error: EngineError) -> EngineError {
+    if pool.rejected() && error == EngineError::unavailable() {
+        failure()
+    } else {
+        error
+    }
 }
 pub(crate) async fn attest(pool: &SqlitePool) -> Result<SchemaAttestation, EngineError> {
     let rows = sqlx::query("SELECT type, name, tbl_name, coalesce(sql,'') AS definition FROM sqlite_schema ORDER BY type, name")

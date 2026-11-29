@@ -106,8 +106,8 @@ impl CipherPool {
         &self.pool
     }
     /// Whether any connection of this pool failed its checks. A pool timeout
-    /// can hide such a failure, so a caller must not call a timeout
-    /// `Unavailable` once this is true.
+    /// can hide such a failure, so a store opener must not report a timeout
+    /// as unavailable once this is true.
     pub fn rejected(&self) -> bool {
         self.rejected.load(Ordering::Acquire)
     }

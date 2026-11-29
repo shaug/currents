@@ -19,7 +19,10 @@ impl ForensicStore {
             .audit_report()
             .await;
         match result {
-            Err(failure) => Ok(Self { pool, failure }),
+            Err(failure) => Ok(Self {
+                failure: crate::schema::open_failure(&pool, failure),
+                pool,
+            }),
             Ok(_) => {
                 pool.close().await;
                 Err(EngineError::invalid())

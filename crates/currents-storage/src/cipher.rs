@@ -52,13 +52,7 @@ impl EncryptedStore {
                 attestation,
             }),
             Err(error) => {
-                // A later connection that failed its checks also ends in a
-                // pool timeout. Do not report that as unavailable.
-                let error = if pool.rejected() && error == EngineError::unavailable() {
-                    schema::failure()
-                } else {
-                    error
-                };
+                let error = schema::open_failure(&pool, error);
                 pool.close().await;
                 Err(error)
             }
