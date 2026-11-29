@@ -45,6 +45,15 @@ on its own quantity account Q2 (ID ending `6180`) and carrying account K2
 The trade correction tests also revise two rows in the test itself: the cash
 row of `fifo-buy-1` to −33.00 and the quantity row of `fifo-buy-2` to +0.25.
 Each revision is a new observation version of the row.
+The split tests declare SECA with exponent 0 instead and import
+`split-cash-b.csv` and `split-quantity-q.csv` with the same profile.
+
+| Row            | Cash on B | Quantity on Q | Date       | Scenario                             |
+| -------------- | --------- | ------------- | ---------- | ------------------------------------ |
+| `split-buy-1`  | −10.00    | +1            | 2026-02-02 | split                                |
+| `split-buy-2`  | −26.00    | +2            | 2026-02-09 | split                                |
+| `cash-in-lieu` | +7.00     | none          | 2026-03-02 | cash in lieu of 0.5 SECA after split |
+| `split-sale`   | +30.00    | −2            | 2026-04-01 | sale after the split                 |
 
 `holdings-q-2026-01-31.json` is a complete `SyntheticHoldings` snapshot of Q
 that lists SECA 10. The unknown cohort test opens Q from it with cutoff

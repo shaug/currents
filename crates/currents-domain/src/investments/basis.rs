@@ -1,11 +1,12 @@
 //! C11 basis: the acquisition lots a position holds on a day, the FIFO or
-//! explicitly selected basis of one sale, the unrealized difference between a
-//! position's computed value and its remaining known cost, and the adoption
-//! of a sale's basis.
-//! A lot comes from a buy or from the position's opening cohort. The reads
-//! write nothing. Adoption records the previewed basis and moves its cost
-//! out of the carrying amount. Basis is analytical cost attribution, never a
-//! tax-lot election or an investment return.
+//! explicitly selected basis of one disposal, the unrealized difference
+//! between a position's computed value and its remaining known cost, and the
+//! adoption of a disposal's basis. A lot comes from a buy or from the
+//! position's opening cohort, and a split scales its remaining quantity. A
+//! disposal is a sale or the fraction a split pays as cash in lieu. The
+//! reads write nothing. Adoption records the previewed basis and moves its
+//! cost out of the carrying amount. Basis is analytical cost attribution,
+//! never a tax-lot election or an investment return.
 use super::InvestmentEngine;
 use super::quantity::{PositionHoldingsV1, account, day, owner_interpretation, slotted_entry};
 use super::valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine, half_even};
@@ -23,10 +24,11 @@ fn invalid() -> EngineError {
 }
 
 /// One acquisition lot on a day. `recognition` is the buy's or the
-/// opening's recognition. A known buy's cost is the cash it paid, fee
-/// included. A buy whose cash side is missing has an unknown cost, and the
-/// opening cohort an unknown cost and acquisition date. A read result, not
-/// a record.
+/// opening's recognition. `quantity` and `cost` are what it acquired;
+/// `remaining` is in the security's quantity basis on the read's day. A
+/// known buy's cost is the cash it paid, fee included. A buy whose cash side
+/// is missing has an unknown cost, and the opening cohort an unknown cost
+/// and acquisition date. A read result, not a record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LotV1 {
     pub recognition: RecognitionId,
@@ -59,7 +61,8 @@ pub enum UnknownBasisV1 {
     /// A trade of the position by the sale's date has a missing quantity
     /// side.
     MissingQuantity,
-    /// The security splits on or before the sale's date.
+    /// A split by the disposal's date leaves a lot's remaining quantity
+    /// with no decimal form within 18 places.
     Split,
     /// An unsupported corporate action on the security, such as a merger,
     /// is effective on or before the sale's date.
@@ -123,23 +126,45 @@ struct Held {
     order: (Option<Date>, RecognitionId),
 }
 
-/// One live sale: its trade, its quantity leg's day, the quantity sold and
-/// its live adopted basis, if any.
-struct Sale<'a> {
-    trade: &'a TradeV1,
+/// The order of a disposal among its position's: its day, then a split's
+/// cash in lieu before the day's sales, then its record ID.
+type Order = (Date, bool, RecordId);
+
+/// One live disposal: whether it is a sale, its record (the sale's trade or
+/// the cash in lieu's event), its day, the quantity it takes and its live
+/// adopted basis, if any.
+struct Disposal<'a> {
+    sale: bool,
+    id: RecordId,
     day: Date,
     sold: Amount,
     adopted: Option<&'a DisposalBasisV1>,
 }
 
-/// A position's lots and live sales by a day, before any sale consumes a
-/// lot, with what it holds then.
+impl Disposal<'_> {
+    fn order(&self) -> Order {
+        (self.day, self.sale, self.id)
+    }
+}
+
+/// A split's day and ratio.
+struct Ratio {
+    day: Date,
+    numerator: i64,
+    denominator: i64,
+}
+
+/// A position's lots, splits and live disposals by a day, before any
+/// disposal consumes a lot, with what it holds then and the recognitions of
+/// its split adjustments.
 struct Inventory<'a> {
     position: &'a PositionV1,
     currency: UnitDefinition,
     holdings: PositionHoldingsV1,
     lots: Vec<Held>,
-    sales: Vec<Sale<'a>>,
+    splits: Vec<Ratio>,
+    adjustments: Vec<RecognitionId>,
+    disposals: Vec<Disposal<'a>>,
 }
 
 /// What one sale takes: the quantity known lots cover, their cost and its
@@ -202,6 +227,21 @@ fn adoptions<'a>(
             _ => None,
         })
         .collect()
+}
+
+/// The corporate action and cash in lieu that `found` picks, if any.
+fn cash_in_lieu(
+    state: &DomainState,
+    found: impl Fn(&CashInLieuV1) -> bool,
+) -> Option<(&CorporateActionV1, &CashInLieuV1)> {
+    state.records.values().find_map(|record| match record {
+        AuthoritativeRecordV1::CorporateAction(action) => action
+            .cash_in_lieu
+            .iter()
+            .find(|paid| found(paid))
+            .map(|paid| (action, paid)),
+        _ => None,
+    })
 }
 
 /// Whether a disposal basis names `recognition`. Corrections and segment
@@ -468,8 +508,24 @@ fn apply(lots: &mut [Held], shares: &[LotShareV1]) -> Result<(), EngineError> {
     Ok(())
 }
 
-/// The lots and live sales of `position` by `through`. Lots are in FIFO
-/// order and sales by day and then trade ID.
+/// Multiply the remaining quantity of each lot acquired before `split`'s
+/// day by its ratio, exactly. Whether every product has a decimal form
+/// within 18 places; the read never rounds.
+fn scale(lots: &mut [Held], split: &Ratio) -> Result<bool, EngineError> {
+    let (n, d) = (i128::from(split.numerator), i128::from(split.denominator));
+    for held in lots.iter_mut().filter(|h| h.available < split.day) {
+        let remaining = held.lot.remaining;
+        let Some(exact) = (0..=18).find_map(|places| remaining.checked_ratio(n, d, places).ok())
+        else {
+            return Ok(false);
+        };
+        held.lot.remaining = exact.normalized()?;
+    }
+    Ok(true)
+}
+
+/// The lots, splits and live disposals of `position` by `through`. Lots
+/// are in FIFO order, splits by day and disposals in their order.
 fn inventory(
     state: &DomainState,
     position: RecordId,
@@ -499,7 +555,41 @@ fn inventory(
             order: (None, opening.recognition),
         });
     }
-    let mut sales = Vec::new();
+    let mut disposals = Vec::new();
+    let mut splits = Vec::new();
+    let mut adjustments = Vec::new();
+    for record in state.records.values() {
+        let AuthoritativeRecordV1::CorporateAction(action) = record else {
+            continue;
+        };
+        let CorporateActionTermsV1::Split(split) = &action.terms else {
+            continue;
+        };
+        let on = day(&action.effective)?;
+        if action.security != p.security || on > through {
+            continue;
+        }
+        splits.push(Ratio {
+            day: on,
+            numerator: split.numerator,
+            denominator: split.denominator,
+        });
+        let own = action.adjustments.iter().filter(|a| a.position == position);
+        adjustments.extend(own.map(|a| a.recognition));
+        for paid in action
+            .cash_in_lieu
+            .iter()
+            .filter(|c| c.position == position)
+        {
+            disposals.push(Disposal {
+                sale: false,
+                id: paid.event_id,
+                day: on,
+                sold: paid.fraction.normalized()?,
+                adopted: adopted.get(&paid.event_id).copied(),
+            });
+        }
+    }
     for trade in trades(state, index, position) {
         let Some(quantity) = leg(state, &trade.quantity)? else {
             continue;
@@ -528,8 +618,9 @@ fn inventory(
                     order: (Some(on), trade.recognition),
                 });
             }
-            TradeSideV1::Sell => sales.push(Sale {
-                trade,
+            TradeSideV1::Sell => disposals.push(Disposal {
+                sale: true,
+                id: trade.id,
                 day: on,
                 sold: movement.checked_neg()?,
                 adopted: adopted.get(&trade.id).copied(),
@@ -537,18 +628,21 @@ fn inventory(
         }
     }
     lots.sort_by_key(|held| held.order);
-    sales.sort_by_key(|sale| (sale.day, sale.trade.id));
+    splits.sort_by_key(|split| split.day);
+    disposals.sort_by_key(Disposal::order);
     Ok(Inventory {
         position: p,
         currency,
         holdings,
         lots,
-        sales,
+        splits,
+        adjustments,
+        disposals,
     })
 }
 
-/// Whether a live recognition other than the position's trades and opening
-/// posts to its quantity account by `through`.
+/// Whether a live recognition other than the position's trades, opening and
+/// split adjustments posts to its quantity account by `through`.
 fn untraced(
     state: &DomainState,
     inventory: &Inventory,
@@ -559,6 +653,7 @@ fn untraced(
     let mut traced: BTreeSet<RecognitionId> =
         trades(state, index, p.id).map(|t| t.recognition).collect();
     traced.extend(inventory.holdings.opening.iter().map(|o| o.recognition));
+    traced.extend(inventory.adjustments.iter().copied());
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) || traced.contains(id) {
             continue;
@@ -573,30 +668,50 @@ fn untraced(
     Ok(false)
 }
 
-/// The lots of `inventory` after its sales: each adopted sale takes the
-/// shares its record holds, then each other sale consumes in order, FIFO
-/// unless `chosen` names its trade and the lots it selects. Calls `each`
-/// with every other sale and what it takes.
+/// The lots of `inventory` after its disposals, or `None` when a split
+/// leaves a remaining quantity with no decimal form within 18 places. Each
+/// split scales the lots after the disposals before its day. Between
+/// splits, each adopted disposal takes the shares its record holds, then
+/// each other sale consumes in order, FIFO unless `chosen` names its trade
+/// and the lots it selects. A cash in lieu with no adopted basis consumes
+/// FIFO too when `unadopted_cash` is set, as it does for a preview, and
+/// otherwise takes nothing. Calls `each` with every disposal with no
+/// adopted basis that consumes, and what it takes.
 fn consume<'a>(
     inventory: &Inventory<'a>,
     chosen: Option<(RecordId, &[SelectedLotV1])>,
-    mut each: impl FnMut(&Sale<'a>, Taken) -> Result<(), EngineError>,
-) -> Result<Vec<Held>, EngineError> {
+    unadopted_cash: bool,
+    mut each: impl FnMut(&Disposal<'a>, Taken) -> Result<(), EngineError>,
+) -> Result<Option<Vec<Held>>, EngineError> {
     let mut lots = inventory.lots.clone();
-    for basis in inventory.sales.iter().filter_map(|sale| sale.adopted) {
-        apply(&mut lots, &basis.shares)?;
+    let mut rest = inventory.disposals.as_slice();
+    for split in inventory.splits.iter().map(Some).chain([None]) {
+        let before = split.map_or(rest.len(), |s| {
+            rest.iter().take_while(|d| d.day < s.day).count()
+        });
+        let (now, later) = rest.split_at(before);
+        rest = later;
+        for basis in now.iter().filter_map(|disposal| disposal.adopted) {
+            apply(&mut lots, &basis.shares)?;
+        }
+        let consumes = |d: &&Disposal| d.adopted.is_none() && (d.sale || unadopted_cash);
+        for disposal in now.iter().filter(consumes) {
+            let (day, sold, currency) = (disposal.day, disposal.sold, &inventory.currency);
+            let taken = match chosen {
+                Some((trade, selected)) if trade == disposal.id => {
+                    pick(&mut lots, day, sold, selected, currency)?
+                }
+                _ => take(&mut lots, day, sold, currency)?,
+            };
+            each(disposal, taken)?;
+        }
+        if let Some(split) = split
+            && !scale(&mut lots, split)?
+        {
+            return Ok(None);
+        }
     }
-    for sale in inventory.sales.iter().filter(|sale| sale.adopted.is_none()) {
-        let currency = &inventory.currency;
-        let taken = match chosen {
-            Some((trade, selected)) if trade == sale.trade.id => {
-                pick(&mut lots, sale.day, sale.sold, selected, currency)?
-            }
-            _ => take(&mut lots, sale.day, sale.sold, currency)?,
-        };
-        each(sale, taken)?;
-    }
-    Ok(lots)
+    Ok(Some(lots))
 }
 
 /// The read result an adopted basis records. Its remainder is the sum of
@@ -627,36 +742,113 @@ fn adopted_result(basis: &DisposalBasisV1) -> Result<BasisResultV1, EngineError>
     })
 }
 
-/// A sale's preview and the share each lot gives it.
+/// A disposal's preview and the share each lot gives it.
 struct Preview {
     result: BasisResultV1,
     shares: Vec<LotShareV1>,
 }
 
-/// The live sale whose quantity leg is `disposal`, and that leg's day.
-fn sale(state: &DomainState, disposal: LegId) -> Result<(&TradeV1, Date), EngineError> {
+/// One live disposal a leg names: its record (the sale's trade or the cash
+/// in lieu's event), position, order, cash leg if known, fee and the
+/// recognition that posted its proceeds to disposal clearing.
+struct Target<'a> {
+    id: RecordId,
+    position: RecordId,
+    order: Order,
+    cash: Option<&'a FinancialLegV1>,
+    fee: Amount,
+    recognition: RecognitionId,
+}
+
+/// The live disposal whose leg is `disposal`: a sale's quantity leg, or the
+/// cash leg of a split's cash in lieu.
+fn target(state: &DomainState, disposal: LegId) -> Result<Target<'_>, EngineError> {
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-    let trade = state
-        .records
-        .values()
-        .find_map(|record| match record {
-            AuthoritativeRecordV1::Trade(t)
-                if matches!(&t.quantity, SourceValue::Known(f) if f.leg_id == disposal) =>
-            {
-                Some(t)
-            }
-            _ => None,
-        })
-        .ok_or_else(incomplete)?;
-    if trade.side != TradeSideV1::Sell || index.reversed.contains(&trade.recognition) {
+    let trade = state.records.values().find_map(|record| match record {
+        AuthoritativeRecordV1::Trade(t)
+            if matches!(&t.quantity, SourceValue::Known(f) if f.leg_id == disposal) =>
+        {
+            Some(t)
+        }
+        _ => None,
+    });
+    let found = if let Some(trade) = trade {
+        sale_target(state, trade)?
+    } else {
+        let (action, paid) =
+            cash_in_lieu(state, |paid| paid.cash.leg_id == disposal).ok_or_else(incomplete)?;
+        cash_target(state, action, paid)?
+    };
+    live(index, found)
+}
+
+/// The live disposal a disposal basis names by `record`: a sale's trade or
+/// a cash in lieu's event.
+fn adopted_target<'a>(
+    state: &'a DomainState,
+    index: &AccountingIndexV1,
+    record: RecordId,
+) -> Result<Target<'a>, EngineError> {
+    let found = match state.records.get(&record) {
+        Some(AuthoritativeRecordV1::Trade(trade)) => sale_target(state, trade)?,
+        Some(AuthoritativeRecordV1::FinancialEvent(_)) => {
+            let (action, paid) =
+                cash_in_lieu(state, |paid| paid.event_id == record).ok_or_else(invalid)?;
+            cash_target(state, action, paid)?
+        }
+        _ => return Err(incomplete()),
+    };
+    live(index, found)
+}
+
+/// The disposal a sale is, ordered on its quantity leg's day after that
+/// day's cash in lieu.
+fn sale_target<'a>(state: &'a DomainState, trade: &TradeV1) -> Result<Target<'a>, EngineError> {
+    if trade.side != TradeSideV1::Sell {
         return Err(invalid());
     }
     let quantity = leg(state, &trade.quantity)?.ok_or_else(invalid)?;
-    Ok((trade, day(&quantity.effective)?))
+    Ok(Target {
+        id: trade.id,
+        position: trade.position,
+        order: (day(&quantity.effective)?, true, trade.id),
+        cash: leg(state, &trade.cash)?,
+        fee: trade.fee,
+        recognition: trade.recognition,
+    })
 }
 
-/// Preview the basis of the live sale whose quantity leg is `disposal`
-/// under `selection`.
+/// The disposal a split's cash in lieu is, on the split's day before that
+/// day's sales, with no fee.
+fn cash_target<'a>(
+    state: &'a DomainState,
+    action: &CorporateActionV1,
+    paid: &CashInLieuV1,
+) -> Result<Target<'a>, EngineError> {
+    let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
+        state.records.get(&RecordId(paid.cash.leg_id.0))
+    else {
+        return Err(incomplete());
+    };
+    Ok(Target {
+        id: paid.event_id,
+        position: paid.position,
+        order: (day(&action.effective)?, false, paid.event_id),
+        cash: Some(cash),
+        fee: Amount::new(0, 0, cash.movement.unit_id)?,
+        recognition: paid.recognition,
+    })
+}
+
+/// `found`, unless its recognition is reversed.
+fn live<'a>(index: &AccountingIndexV1, found: Target<'a>) -> Result<Target<'a>, EngineError> {
+    if index.reversed.contains(&found.recognition) {
+        return Err(invalid());
+    }
+    Ok(found)
+}
+
+/// Preview the basis of the live disposal whose leg is `disposal`.
 fn preview(
     state: &DomainState,
     disposal: LegId,
@@ -672,9 +864,14 @@ fn preview(
             Some(acquisitions.as_slice())
         }
     };
-    let (trade, on) = sale(state, disposal)?;
+    let target = target(state, disposal)?;
+    let (on, sale, _) = target.order;
+    // A cash in lieu's fraction is consumed FIFO.
+    if chosen.is_some() && !sale {
+        return Err(invalid());
+    }
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-    if let Some(basis) = adoptions(state, index).get(&trade.id) {
+    if let Some(basis) = adoptions(state, index).get(&target.id) {
         return Ok(Preview {
             result: adopted_result(basis)?,
             shares: basis.shares.clone(),
@@ -686,41 +883,43 @@ fn preview(
             shares: vec![],
         })
     };
-    let Some(cash) = leg(state, &trade.cash)? else {
+    let Some(cash) = target.cash else {
         return unknown(UnknownBasisV1::MissingCash);
     };
-    let Some(AuthoritativeRecordV1::Position(p)) = state.records.get(&trade.position) else {
+    let Some(AuthoritativeRecordV1::Position(p)) = state.records.get(&target.position) else {
         return Err(incomplete());
     };
-    if super::actions::basis(state, p.security, on)? > 1 {
-        return unknown(UnknownBasisV1::Split);
-    }
     if let Some(action) = super::actions::unresolved(state, p.security, on)?.first() {
         return unknown(UnknownBasisV1::UnresolvedAction(*action));
     }
-    let inventory = inventory(state, trade.position, on)?;
+    let inventory = inventory(state, target.position, on)?;
     if !inventory.holdings.missing_quantity.is_empty() {
         return unknown(UnknownBasisV1::MissingQuantity);
     }
     if untraced(state, &inventory, on)? {
         return unknown(UnknownBasisV1::Transfer);
     }
-    // An earlier sale that its lots do not cover leaves the position
-    // short, so no later sale has a traceable basis.
+    // An earlier disposal that its lots do not cover leaves the position
+    // short, so no later disposal has a traceable basis. An earlier
+    // disposal with no adopted basis, a cash in lieu included, still counts
+    // as FIFO consumption (ruling G8 on #31).
     let mut short = false;
     let mut found = None;
-    let chosen = chosen.map(|selected| (trade.id, selected));
-    consume(&inventory, chosen, |sale, taken| {
+    let chosen = chosen.map(|selected| (target.id, selected));
+    let exact = consume(&inventory, chosen, true, |disposal, taken| {
         if found.is_some() {
             return Ok(());
         }
-        if sale.trade.id == trade.id {
+        if disposal.id == target.id {
             found = Some((short, taken));
         } else {
             short |= taken.short;
         }
         Ok(())
     })?;
+    if exact.is_none() {
+        return unknown(UnknownBasisV1::Split);
+    }
     let (short, taken) = found.ok_or_else(invalid)?;
     if short || taken.short {
         return unknown(UnknownBasisV1::NoLot);
@@ -738,13 +937,13 @@ fn preview(
             unknown_quantity: taken.unknown,
         }
     } else {
-        let gross = cash.movement.checked_add(&trade.fee)?;
+        let gross = cash.movement.checked_add(&target.fee)?;
         let gross_gain = minus(&gross, &taken.cost)?;
         BasisResultV1::Known {
             carrying_cost: taken.cost,
             gross_gain,
-            fees: trade.fee.normalized()?,
-            net_result: minus(&gross_gain, &trade.fee)?,
+            fees: target.fee.normalized()?,
+            net_result: minus(&gross_gain, &target.fee)?,
             remainder: taken.remainder,
         }
     };
@@ -754,16 +953,26 @@ fn preview(
     })
 }
 
-/// The order of a sale among its position's sales: its quantity leg's day,
-/// then its trade ID.
-fn sale_order(state: &DomainState, trade: &TradeV1) -> Result<(Date, RecordId), EngineError> {
-    let quantity = leg(state, &trade.quantity)?.ok_or_else(invalid)?;
-    Ok((day(&quantity.effective)?, trade.id))
+/// The disposal leg of the record a disposal basis names: a sale's quantity
+/// leg, or a cash in lieu event's cash leg.
+fn disposal_leg(state: &DomainState, record: RecordId) -> Result<LegId, EngineError> {
+    match state.records.get(&record) {
+        Some(AuthoritativeRecordV1::Trade(trade)) => match &trade.quantity {
+            SourceValue::Known(quantity) => Ok(quantity.leg_id),
+            _ => Err(invalid()),
+        },
+        Some(AuthoritativeRecordV1::FinancialEvent(_)) => {
+            cash_in_lieu(state, |paid| paid.event_id == record)
+                .map(|(_, paid)| paid.cash.leg_id)
+                .ok_or_else(invalid)
+        }
+        _ => Err(incomplete()),
+    }
 }
 
-/// The live disposal bases of `position` whose sale is dated on or after
-/// `from`, in sale order. A correction of one of the position's trades
-/// reverses them (ruling G4 on #31).
+/// The live disposal bases of `position` whose sale or cash in lieu is dated
+/// on or after `from`, in disposal order. A correction of one of the
+/// position's trades reverses them (ruling G4 on #31).
 pub(crate) fn dependent(
     state: &DomainState,
     position: RecordId,
@@ -772,12 +981,9 @@ pub(crate) fn dependent(
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     let mut found = Vec::new();
     for basis in adoptions(state, index).into_values() {
-        let Some(AuthoritativeRecordV1::Trade(sale)) = state.records.get(&basis.trade) else {
-            return Err(incomplete());
-        };
-        let order = sale_order(state, sale)?;
-        if sale.position == position && order.0 >= from {
-            found.push((order, basis));
+        let disposal = adopted_target(state, index, basis.trade)?;
+        if disposal.position == position && disposal.order.0 >= from {
+            found.push((disposal.order, basis));
         }
     }
     found.sort_by_key(|(order, _)| *order);
@@ -796,17 +1002,12 @@ enum Slot {
 }
 
 /// The request whose plan holds `basis`, from the records `next` holds for
-/// it: its trade's quantity leg and its recognition.
+/// it: its disposal leg and its recognition.
 pub(crate) fn request(
     next: &DomainState,
     basis: &DisposalBasisV1,
 ) -> Result<DisposalBasisRequestV1, EngineError> {
-    let Some(AuthoritativeRecordV1::Trade(trade)) = next.records.get(&basis.trade) else {
-        return Err(incomplete());
-    };
-    let SourceValue::Known(quantity) = &trade.quantity else {
-        return Err(invalid());
-    };
+    let disposal = disposal_leg(next, basis.trade)?;
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
         next.records.get(&RecordId(basis.recognition.0))
     else {
@@ -815,7 +1016,7 @@ pub(crate) fn request(
     Ok(DisposalBasisRequestV1 {
         schema_version: basis.schema_version,
         id: basis.id,
-        disposal: quantity.leg_id,
+        disposal,
         selection: basis.selection.clone(),
         gain_account: basis.gain_account,
         terms: RecognitionTermsV1 {
@@ -833,34 +1034,44 @@ pub(crate) fn request(
 impl BasisEngine {
     /// The lots `position` holds on `on`: its opening cohort when the
     /// cutoff is by then, and each live buy whose quantity side is known and
-    /// dated by then, after every live sale dated by then consumes them. A
-    /// sale with a live adopted basis takes the shares its record holds;
-    /// every other sale then consumes FIFO in sale-date and then trade-ID
-    /// order. A buy with a missing quantity side gives no lot. A lot a sale
-    /// empties stays listed with nothing remaining.
+    /// dated by then, after every live disposal dated by then consumes them.
+    /// Each split effective by then multiplies the remaining quantity of
+    /// each lot acquired before its day by its ratio, after the disposals
+    /// before that day, and keeps its cost. A disposal with a live adopted
+    /// basis takes the shares its record holds; every other sale then
+    /// consumes FIFO in disposal order. A cash in lieu takes its fraction
+    /// only once its basis is adopted. A buy with a missing quantity side
+    /// gives no lot. A lot a disposal empties stays listed with nothing
+    /// remaining. A remaining quantity with no decimal form within 18 places
+    /// after a split is refused as a precision error; the read never rounds.
     pub fn lots(
         state: &DomainState,
         position: RecordId,
         on: Date,
     ) -> Result<Vec<LotV1>, EngineError> {
         let inventory = inventory(state, position, on)?;
-        let lots = consume(&inventory, None, |_, _| Ok(()))?;
+        let lots =
+            consume(&inventory, None, false, |_, _| Ok(()))?.ok_or_else(EngineError::precision)?;
         Ok(lots.into_iter().map(|held| held.lot).collect())
     }
 
-    /// Preview the basis of the live sale whose quantity leg is `disposal`.
-    /// Adopted sales take their recorded shares and earlier sales consume
-    /// their lots first; this sale then takes lots acquired by its date,
-    /// FIFO or as an explicit selection names them. The result is `Known`
-    /// when every lot it takes has a known cost, `Partial` when it takes lots
-    /// of both kinds, and `Unknown` otherwise, including when the security
-    /// splits by then or an unsupported corporate action on it is effective
-    /// by then. An explicit selection needs an owner's attributed choice with
-    /// a reason. It may name only lots of the sale's position with a known
-    /// acquisition date by the sale's date, each once and for at most what
-    /// it has left, in quantities that sum to the sale's; the engine refuses
-    /// any other. A sale with a live adopted basis previews the result its
-    /// record holds.
+    /// Preview the basis of the live disposal whose leg is `disposal`: a
+    /// sale's quantity leg, or the cash leg of a split's cash in lieu, which
+    /// disposes of its fraction on the split's day with the cash as gross
+    /// proceeds and no fee. Adopted disposals take their recorded shares and
+    /// earlier disposals, adopted or not, consume their lots first; this
+    /// disposal then takes lots acquired by its date, FIFO or, for a sale,
+    /// as an explicit selection names them. The result is `Known` when every
+    /// lot it takes has a known cost, `Partial` when it takes lots of both
+    /// kinds, and `Unknown` otherwise, including when an unsupported
+    /// corporate action on the security is effective by then or a split
+    /// leaves a remaining quantity with no decimal form within 18 places. An
+    /// explicit selection needs an owner's attributed choice with a reason.
+    /// It may name only lots of the sale's position with a known acquisition
+    /// date by the sale's date, each once and for at most what it has left,
+    /// in quantities that sum to the sale's; the engine refuses any other,
+    /// and refuses one for a cash in lieu. A disposal with a live adopted
+    /// basis previews the result its record holds.
     pub fn allocate(
         state: &DomainState,
         disposal: LegId,
@@ -869,18 +1080,18 @@ impl BasisEngine {
         Ok(preview(state, disposal, &selection)?.result)
     }
 
-    /// Plan the adoption of a sale's previewed basis: a version 1
-    /// `DisposalBasisV1` and one recognition on the sale's cash-leg dates.
-    /// A known result debits the disposal-clearing account the sale credited
-    /// with its gross proceeds, credits the carrying amount with the cost,
-    /// and credits the gain account with the gross gain or debits it with a
-    /// loss. A partial result moves only the known cost from the carrying
-    /// amount to disposal clearing and posts no gain. The planner refuses an
-    /// unknown result, a sale that already has a live adopted basis, a sale
-    /// while a later sale of its position has one, and a gain account that
-    /// is not a realized-gain account in the carrying currency. The record
-    /// keeps the request's selection, so an explicit one keeps the owner's
-    /// attributed choice.
+    /// Plan the adoption of a disposal's previewed basis: a version 1
+    /// `DisposalBasisV1` and one recognition on the disposal's cash-leg
+    /// dates. A known result debits the disposal-clearing account the
+    /// disposal credited with its gross proceeds, credits the carrying amount
+    /// with the cost, and credits the gain account with the gross gain or
+    /// debits it with a loss. A partial result moves only the known cost from
+    /// the carrying amount to disposal clearing and posts no gain. The
+    /// planner refuses an unknown result, a disposal that already has a live
+    /// adopted basis, a disposal while a later disposal of its position has
+    /// one, and a gain account that is not a realized-gain account in the
+    /// carrying currency. The record keeps the request's selection, so an
+    /// explicit one keeps the owner's attributed choice.
     pub fn adopt(
         state: &DomainState,
         request: &DisposalBasisRequestV1,
@@ -888,21 +1099,18 @@ impl BasisEngine {
         version(request.schema_version)?;
         let lookup = Lookup::new(state);
         let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-        let (trade, on) = sale(state, request.disposal)?;
-        // One adoption per sale, and none for a sale after a later sale of
-        // its position is adopted.
-        let order = (on, trade.id);
+        let disposed = target(state, request.disposal)?;
+        // One adoption per disposal, and none for a disposal after a later
+        // disposal of its position is adopted.
         for basis in adoptions(state, index).values() {
-            let Some(AuthoritativeRecordV1::Trade(other)) = state.records.get(&basis.trade) else {
-                return Err(incomplete());
-            };
-            if other.position == trade.position && sale_order(state, other)? >= order {
+            let other = adopted_target(state, index, basis.trade)?;
+            if other.position == disposed.position && other.order >= disposed.order {
                 return Err(invalid());
             }
         }
         let preview = preview(state, request.disposal, &request.selection)?;
-        let cash = leg(state, &trade.cash)?.ok_or_else(invalid)?;
-        let Some(AuthoritativeRecordV1::Position(position)) = state.records.get(&trade.position)
+        let cash = disposed.cash.ok_or_else(invalid)?;
+        let Some(AuthoritativeRecordV1::Position(position)) = state.records.get(&disposed.position)
         else {
             return Err(incomplete());
         };
@@ -913,9 +1121,9 @@ impl BasisEngine {
         if !gain_role || gain.unit_id != carrying.unit_id {
             return Err(invalid());
         }
-        // The disposal-clearing account the sale posted its proceeds to.
+        // The disposal-clearing account the disposal posted its proceeds to.
         let Some(AuthoritativeRecordV1::Recognition(sold)) =
-            state.records.get(&RecordId(trade.recognition.0))
+            state.records.get(&RecordId(disposed.recognition.0))
         else {
             return Err(incomplete());
         };
@@ -945,7 +1153,7 @@ impl BasisEngine {
                 net_result,
                 ..
             } => {
-                post(Slot::Disposal, cash.movement.checked_add(&trade.fee)?)?;
+                post(Slot::Disposal, cash.movement.checked_add(&disposed.fee)?)?;
                 post(Slot::Carrying, carrying_cost.checked_neg()?)?;
                 post(Slot::Gain, gross_gain.checked_neg()?)?;
                 DisposalResultV1::Known(KnownDisposalV1 {
@@ -989,7 +1197,7 @@ impl BasisEngine {
         let basis = DisposalBasisV1 {
             id: request.id,
             schema_version: 1,
-            trade: trade.id,
+            trade: disposed.id,
             selection: request.selection.clone(),
             result,
             shares: preview.shares,
@@ -1010,7 +1218,9 @@ impl BasisEngine {
     /// `ValuationEngine::value`, less the remaining known cost of its lots.
     /// `currency` must be the carrying account's currency. The difference is
     /// unavailable when the value is unknown, when the lots do not account
-    /// for the quantity held, or when a remaining lot has an unknown cost.
+    /// for the quantity held, as before a cash in lieu's basis is adopted, or
+    /// when a remaining lot has an unknown cost. Lots that `lots` refuses
+    /// are refused here too.
     pub fn unrealized(
         state: &DomainState,
         position: RecordId,
@@ -1038,7 +1248,9 @@ impl BasisEngine {
         let mut held = Amount::new(0, 0, quantity.unit_id)?;
         let mut cost = Amount::new(0, 0, currency)?;
         let mut unknown_cost = false;
-        for held_lot in consume(&inventory, None, |_, _| Ok(()))? {
+        let lots =
+            consume(&inventory, None, false, |_, _| Ok(()))?.ok_or_else(EngineError::precision)?;
+        for held_lot in lots {
             let lot = held_lot.lot;
             if lot.remaining.coefficient == 0 {
                 continue;
