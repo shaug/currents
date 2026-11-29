@@ -186,6 +186,62 @@ fn rounded(
     Ok((value, remainder))
 }
 
+/// `quantity` times `price` in the price's currency, rounded half to even to
+/// its exponent, and the exact product minus that value.
+pub(crate) fn priced(
+    state: &DomainState,
+    quantity: Amount,
+    price: &SnapshotPriceV1,
+) -> Result<(Amount, Amount), EngineError> {
+    rounded(quantity, price.price, &unit(state, price.price.unit_id)?)
+}
+
+/// A price and the day it was observed.
+pub(crate) type Dated<'s> = (Date, &'s SnapshotPriceV1);
+
+/// Every price observed on or before `on`, oldest first. On one day a price
+/// in `currency` sorts after one in another currency, and then prices sort
+/// by the commit of their snapshot's receipt.
+pub(crate) fn prices(
+    state: &DomainState,
+    currency: UnitId,
+    on: Date,
+) -> Result<Vec<Dated<'_>>, EngineError> {
+    let mut prices = Vec::new();
+    for ((_, commit), snapshot) in ordered(state, None)? {
+        for price in &snapshot.prices {
+            let observed = day(&price.observed)?;
+            if observed <= on {
+                let local = price.price.unit_id == currency;
+                prices.push(((observed, local, commit), price));
+            }
+        }
+    }
+    prices.sort_by_key(|(key, _)| *key);
+    Ok(prices
+        .into_iter()
+        .map(|((observed, ..), price)| (observed, price))
+        .collect())
+}
+
+/// Among `prices`, the latest price of `security` on quantity basis `basis`,
+/// and the latest price of `security` on any basis.
+pub(crate) fn latest<'a, 's>(
+    prices: &'a [Dated<'s>],
+    security: RecordId,
+    basis: u32,
+) -> (Option<&'a Dated<'s>>, Option<&'a Dated<'s>>) {
+    let quoted = || {
+        prices
+            .iter()
+            .filter(move |(_, price)| price.security == Some(security))
+    };
+    (
+        quoted().rfind(|(_, price)| price.basis == basis),
+        quoted().next_back(),
+    )
+}
+
 /// `amount` converted to `currency` with the latest rate on or before `on`,
 /// or none without one.
 fn converted(
@@ -219,9 +275,8 @@ fn computed(
     currency: &UnitDefinition,
     (on, observed): (Date, Date),
 ) -> Result<HoldingValueV1, EngineError> {
-    let quoted = unit(state, price.price.unit_id)?;
-    let (value, remainder) = rounded(quantity, price.price, &quoted)?;
-    let converted = if quoted.id == currency.id {
+    let (value, remainder) = priced(state, quantity, price)?;
+    let converted = if value.unit_id == currency.id {
         None
     } else {
         let Some(converted) = converted(state, value, currency, on)? else {
@@ -353,33 +408,13 @@ impl ValuationEngine {
                 converted,
             });
         }
-        // Every price observed on or before `on`, oldest first; on one day a
-        // price in `currency` sorts after one in another currency.
-        let mut prices = Vec::new();
-        for (key, snapshot) in ordered(state, None)? {
-            for price in &snapshot.prices {
-                let observed = day(&price.observed)?;
-                if observed <= on {
-                    let local = price.price.unit_id == currency.id;
-                    prices.push(((observed, local, key.1), price));
-                }
-            }
-        }
-        prices.sort_by_key(|(key, _)| *key);
+        let prices = prices(state, currency.id, on)?;
         let mut valued = Vec::new();
         let mut unknown = Vec::new();
         for p in positions {
             let holdings = InvestmentEngine::holdings(state, p.id, on)?;
-            let quoted: Vec<_> = prices
-                .iter()
-                .filter(|(_, price)| price.security == Some(p.security))
-                .collect();
-            let compatible = quoted
-                .iter()
-                .rev()
-                .find(|(_, price)| price.basis == holdings.basis);
-            let value = match (compatible, quoted.last()) {
-                (Some(((observed, ..), price)), _) => {
+            let value = match latest(&prices, p.security, holdings.basis) {
+                (Some((observed, price)), _) => {
                     let days = (on, *observed);
                     let value = computed(state, holdings.quantity, price, &currency, days)?;
                     if let HoldingValueV1::Computed(computed) = &value {

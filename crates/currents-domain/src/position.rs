@@ -732,8 +732,7 @@ impl PositionEngine {
             manual_assertions.extend(listed.iter().map(manual_assertion));
             anchored_balance.extend(anchored);
         }
-        let (aggregate, conversions, ownership_effects) =
-            aggregation::aggregate(state, day, evaluated, found)?;
+        let household = aggregation::aggregate(state, day, evaluated, found)?;
         Ok(PositionResponseV1 {
             basis: basis.clone(),
             scope: scope.clone(),
@@ -747,9 +746,10 @@ impl PositionEngine {
             coverage: coverage(state, &sources),
             discrepancies,
             missing_inputs: codes.into_iter().map(String::from).collect(),
-            aggregate,
-            conversions,
-            ownership_effects,
+            aggregate: household.aggregate,
+            conversions: household.conversions,
+            ownership_effects: household.ownership_effects,
+            valuations: household.valuations,
         })
     }
 

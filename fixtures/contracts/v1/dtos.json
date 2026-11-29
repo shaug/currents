@@ -138,7 +138,8 @@
           "accounts": [],
           "components": []
         },
-        "selected_basis": []
+        "selected_basis": [],
+        "valuations": []
       }
     },
     "processed_head": "1"
