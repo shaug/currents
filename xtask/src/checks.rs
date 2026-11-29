@@ -688,6 +688,9 @@ const CUR_022_SUITES: &Suites = &[(
         "cur_022_adoption_order_and_refusals",
         "cur_022_corrections_refuse_allocations",
         "cur_022_unresolved_action_leaves_basis_unknown",
+        "cur_022_2_explicit_choice_needs_support_and_preview",
+        "cur_022_2_explicit_choice_refusals",
+        "cur_022_explicit_then_fifo",
         "cur_022_4_cost_correction_reverses_gain",
         "cur_022_4_date_correction_reorders_fifo",
         "cur_022_4_quantity_correction_reverses_later_allocations",
@@ -719,8 +722,23 @@ const CUR_023_SUITES: &Suites = &[
             "cur_023_rates_publish_and_replay",
             "cur_023_rate_rows_refused",
             "cur_023_rate_lookup_rules",
+            "cur_023_4_fresh_rate_converts",
+            "cur_023_4_missing_rate_stays_unconverted",
+            "cur_023_4_stale_rate_labeled_unconverted",
+            "cur_023_4_future_rate_cannot_answer_old_basis",
+            "cur_023_exchange_quote_never_converts",
+            "cur_023_converted_share_is_exact",
+            "cur_023_liability_in_other_currency_subtracts",
+            "cur_023_transfer_in_other_currency_stays_unknown",
+            "cur_023_explanation_names_the_rate",
             "cur_023_oracle_fixtures_match_engine",
             "cur_023_oracle_journals_need_no_price",
+            "cur_023_valuation_converts_other_currency_cash",
+            "cur_023_valuation_missing_rate_leaves_cash_unknown",
+            "cur_023_valuation_converts_price_in_other_currency",
+            "cur_023_valuation_price_without_rate_is_unknown",
+            "cur_023_valuation_price_choice",
+            "cur_023_allocation_uses_converted_values",
         ],
     ),
     (
@@ -891,8 +909,23 @@ fn ticket_cur_022() -> Result<Value> {
         "opening_fixture_sha256":fixture("fixtures/investments/basis/holdings-q-2026-01-31.json")?,
         "price_fixture_sha256":fixture("fixtures/investments/basis/prices-2026-03-02.json")?,
         "oracle_sha256":fixture("tests/oracles/investments/basis.json")?,
-        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, FIFO basis previews of one sale as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; corrections of a trade's cost, quantity or date that replace the trade and, in the same commit, reverse every live allocation of a sale on or after the earlier trade date and invalidate the claims the change reaches, with replay of the whole commit and refusals of other facts, positions, retired trades, reinvested dividends and split adjustments; no explicit selection, splits, transfers, automatic allocation or command route"
+        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, FIFO basis previews of one sale as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; explicit selection of a sale's lots with an owner's attributed choice, previewed and adopted, refused for a lot of another position, after the sale, of unknown acquisition date or beyond what it has left, or quantities that do not sum to the sale's, with later FIFO sales taking what remains; corrections of a trade's cost, quantity or date that replace the trade and, in the same commit, reverse every live allocation of a sale on or after the earlier trade date and invalidate the claims the change reaches, with replay of the whole commit and refusals of other facts, positions, retired trades, reinvested dividends, split adjustments and trades before a split; no tax-lot election, splits, transfers, automatic allocation or command route"
     }))
+}
+/// The CUR-023 valuation fixtures by file name, each with its SHA-256.
+fn valuation_fixtures() -> Result<Value> {
+    let mut hashes = serde_json::Map::new();
+    for name in [
+        "valuation-cash.csv",
+        "valuation-rate.json",
+        "prices-usd-2026-11-20.json",
+        "prices-usd-2026-11-28.json",
+        "prices-eur-2026-11-28.json",
+    ] {
+        let bytes = fs::read(root().join("fixtures/fx").join(name)).map_err(|e| e.to_string())?;
+        hashes.insert(name.into(), sha(&bytes).into());
+    }
+    Ok(Value::Object(hashes))
 }
 fn ticket_cur_023() -> Result<Value> {
     let fixture = |path: &str| -> Result<String> {
@@ -908,7 +941,8 @@ fn ticket_cur_023() -> Result<Value> {
         "oracle_ledger_sha256":fixture("tests/oracles/fx/exchange.ledger")?,
         "oracle_beancount_sha256":fixture("tests/oracles/fx/exchange.beancount")?,
         "oracle_expected_sha256":fixture("tests/oracles/fx/expected.json")?,
-        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, and the latest rate for an exact currency pair on a day with no inversion; hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; no reporting conversion, gain or loss, external oracle tool run or command route"
+        "valuation_fixture_sha256":valuation_fixtures()?,
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, the latest rate for an exact currency pair on a day with no inversion, the household aggregate converting another currency's amount at a fresh or unassessed dated rate exactly before its ownership share, with missing, stale and inexact conversions omitted and every rate read listed and explained; hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; account valuations that convert other-currency cash and the latest compatible price in any currency with the latest rate on or before the day, rounded half to even to the valuation currency with the remainder recorded, a valuation-currency price winning on one day, and cash or a position left unknown without a rate; no rate age on valuations, gain or loss, external oracle tool run or command route"
     }))
 }
 fn ticket_cur_024() -> Result<Value> {

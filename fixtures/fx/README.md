@@ -1,9 +1,10 @@
 # Synthetic currency exchange inputs
 
 The CUR-023 tests in `crates/currents-domain/tests/cur_023.rs` import
-`exchange-usd-eur.csv`, `exchange-fees.csv` and `rates-2026-11.json`, and
-`crates/currents-acquisition/tests/cur_023_source.rs` parses the rates file.
-Every account, quote, rate and amount in them is invented.
+`exchange-usd-eur.csv`, `exchange-fees.csv`, `rates-2026-11.json` and the
+valuation files, and `crates/currents-acquisition/tests/cur_023_source.rs`
+parses the rates file. Every account, quote, rate, price and amount in them is
+invented.
 
 ## Exchanges
 
@@ -51,3 +52,45 @@ rate to 4 decimal places.
 | EUR  | USD   | 1.10 | 2026-11-10 |
 | EUR  | USD   | 1.12 | 2026-11-20 |
 | USD  | EUR   | 0.9  | 2026-11-10 |
+
+## Household conversion
+
+The household conversion tests in `cur_023.rs` write their rates files
+inline, one row each, from the same `synthetic-bank` venue and connection.
+Checking A reports 1,000.00 USD, savings S 250.00 USD and EU, cash account
+E, 100.00 EUR, each as of 2026-11-10. The household reports in USD on
+2026-11-30, evaluated at 2026-11-30T12:00Z, and the rates connection's
+freshness threshold is 7 days unless a test says otherwise.
+
+| Base | Quote | Rate                 | Observed   | Use                                    |
+| ---- | ----- | -------------------- | ---------- | -------------------------------------- |
+| EUR  | USD   | 1.10                 | 2026-11-29 | a fresh rate: EU converts to 110.00    |
+| USD  | EUR   | 0.9                  | 2026-11-29 | the reverse pair, never inverted       |
+| EUR  | USD   | 1.10                 | 2026-11-01 | a stale rate under the 7-day threshold |
+| EUR  | USD   | 1.12                 | 2026-12-05 | observed after the requested date      |
+| EUR  | USD   | 1.100000000000000001 | 2026-11-29 | 100.01 EUR times it needs scale 20     |
+
+## Valuation
+
+The valuation tests value cash accounts U (account A, USD) and V (account E,
+EUR) and position P, which holds 10 SECA (exponent 0) on quantity basis 1, on
+2026-11-30 in USD. `valuation-cash.csv` funds U and V on 2026-11-01:
+
+| Row          | Amount   | Unit | Use                                  |
+| ------------ | -------- | ---- | ------------------------------------ |
+| `cash-u`     | 1,000.00 | USD  | U's balance                          |
+| `cash-v`     | 100.00   | EUR  | V's balance                          |
+| `cash-v-odd` | 100.01   | EUR  | V's balance for the rounding example |
+
+`valuation-rate.json` prices EUR at 1.10 USD, observed 2026-11-29. A test
+changes it to 1.1234, which converts 100.01 EUR to 112.351234 USD, rounded to
+112.35 with remainder 0.001234.
+
+Each price file is a `SyntheticHoldings` snapshot of SECA's quantity account
+Q with one SECA price on basis 1 and no positions:
+
+| File                         | Price     | Observed   |
+| ---------------------------- | --------- | ---------- |
+| `prices-usd-2026-11-20.json` | 22.00 USD | 2026-11-20 |
+| `prices-usd-2026-11-28.json` | 21.00 USD | 2026-11-28 |
+| `prices-eur-2026-11-28.json` | 20.00 EUR | 2026-11-28 |

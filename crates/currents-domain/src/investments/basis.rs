@@ -1,17 +1,18 @@
-//! C11 basis: the acquisition lots a position holds on a day, the FIFO basis
-//! of one sale, the unrealized difference between a position's computed
-//! value and its remaining known cost, and the adoption of a sale's basis.
+//! C11 basis: the acquisition lots a position holds on a day, the FIFO or
+//! explicitly selected basis of one sale, the unrealized difference between a
+//! position's computed value and its remaining known cost, and the adoption
+//! of a sale's basis.
 //! A lot comes from a buy or from the position's opening cohort. The reads
 //! write nothing. Adoption records the previewed basis and moves its cost
 //! out of the carrying amount. Basis is analytical cost attribution, never a
 //! tax-lot election or an investment return.
 use super::InvestmentEngine;
-use super::quantity::{PositionHoldingsV1, account, day, slotted_entry};
+use super::quantity::{PositionHoldingsV1, account, day, owner_interpretation, slotted_entry};
 use super::valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine, half_even};
 use crate::catalog::{incomplete, unit, version};
 use crate::lookup::Lookup;
 use currents_types::*;
-pub use currents_types::{LotSelectionV1, RemainderV1};
+pub use currents_types::{LotSelectionV1, RemainderV1, SelectedLotV1};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -298,24 +299,90 @@ fn share(
     ))
 }
 
-/// Consume `sold` from `lots` in FIFO order, taking only lots available by
-/// `on`. A lot the sale empties gives its exact remaining cost; a lot it
-/// partly consumes gives its share, rounded, and the rounding remainder.
-fn take(
-    lots: &mut [Held],
-    on: Date,
-    sold: Amount,
-    currency: &UnitDefinition,
-) -> Result<Taken, EngineError> {
+/// `a + b`, in lowest terms.
+fn plus(a: &RemainderV1, b: &RemainderV1) -> Result<RemainderV1, EngineError> {
+    let precision = EngineError::precision;
+    let (an, ad) = (i128::from(a.numerator), i128::from(a.denominator));
+    let (bn, bd) = (i128::from(b.numerator), i128::from(b.denominator));
+    let numerator = an
+        .checked_mul(bd)
+        .zip(bn.checked_mul(ad))
+        .and_then(|(x, y)| x.checked_add(y))
+        .ok_or_else(precision)?;
+    let denominator = ad.checked_mul(bd).ok_or_else(precision)?;
+    let common = gcd(numerator, denominator)?;
+    let lowest = |value: i128| {
+        value
+            .checked_div(common)
+            .and_then(|v| i64::try_from(v).ok())
+            .ok_or_else(precision)
+    };
+    Ok(RemainderV1 {
+        numerator: lowest(numerator)?,
+        denominator: lowest(denominator)?,
+    })
+}
+
+/// Nothing taken yet, in `sold`'s unit and the carrying currency.
+fn nothing(sold: &Amount, currency: &UnitDefinition) -> Result<Taken, EngineError> {
     let none = Amount::new(0, 0, sold.unit_id)?;
-    let mut taken = Taken {
+    Ok(Taken {
         known: none,
         cost: Amount::new(0, 0, currency.id)?,
         remainder: RemainderV1::ZERO,
         unknown: none,
         shares: Vec::new(),
         short: false,
+    })
+}
+
+/// Take `part` of `lot`, which is positive and at most what remains. A take
+/// that empties the lot gives its exact remaining cost; a partial take gives
+/// its share, rounded, and adds the rounding remainder to `taken`.
+fn take_part(
+    lot: &mut LotV1,
+    part: Amount,
+    taken: &mut Taken,
+    currency: &UnitDefinition,
+) -> Result<(), EngineError> {
+    let empties = compare(&part, &lot.remaining)? == Ordering::Equal;
+    let mut remainder = RemainderV1::ZERO;
+    let cost = if let SourceValue::Known(remaining_cost) = lot.remaining_cost {
+        let cost = if empties {
+            remaining_cost
+        } else {
+            let (cost, rest) = share(&remaining_cost, &part, &lot.remaining, currency.exponent)?;
+            taken.remainder = plus(&taken.remainder, &rest)?;
+            remainder = rest;
+            cost
+        };
+        lot.remaining_cost = SourceValue::Known(minus(&remaining_cost, &cost)?);
+        taken.cost = taken.cost.checked_add(&cost)?.normalized()?;
+        taken.known = taken.known.checked_add(&part)?.normalized()?;
+        SourceValue::Known(cost)
+    } else {
+        taken.unknown = taken.unknown.checked_add(&part)?.normalized()?;
+        SourceValue::Unknown
     };
+    taken.shares.push(LotShareV1 {
+        lot: lot.recognition,
+        quantity: part,
+        cost,
+        remainder,
+    });
+    lot.remaining = minus(&lot.remaining, &part)?;
+    Ok(())
+}
+
+/// Consume `sold` from `lots` in FIFO order, taking only lots available by
+/// `on`.
+fn take(
+    lots: &mut [Held],
+    on: Date,
+    sold: Amount,
+    currency: &UnitDefinition,
+) -> Result<Taken, EngineError> {
+    let mut taken = nothing(&sold, currency)?;
     let mut need = sold.normalized()?;
     for held in lots.iter_mut().filter(|h| h.available <= on) {
         if need.coefficient == 0 {
@@ -325,37 +392,54 @@ fn take(
         if lot.remaining.coefficient == 0 {
             continue;
         }
-        let empties = compare(&need, &lot.remaining)? != Ordering::Less;
-        let part = if empties { lot.remaining } else { need };
-        let mut remainder = RemainderV1::ZERO;
-        let cost = if let SourceValue::Known(remaining_cost) = lot.remaining_cost {
-            let cost = if empties {
-                remaining_cost
-            } else {
-                let (cost, rest) =
-                    share(&remaining_cost, &part, &lot.remaining, currency.exponent)?;
-                remainder = rest.clone();
-                taken.remainder = rest;
-                cost
-            };
-            lot.remaining_cost = SourceValue::Known(minus(&remaining_cost, &cost)?);
-            taken.cost = taken.cost.checked_add(&cost)?.normalized()?;
-            taken.known = taken.known.checked_add(&part)?.normalized()?;
-            SourceValue::Known(cost)
+        let part = if compare(&need, &lot.remaining)? == Ordering::Less {
+            need
         } else {
-            taken.unknown = taken.unknown.checked_add(&part)?.normalized()?;
-            SourceValue::Unknown
+            lot.remaining
         };
-        taken.shares.push(LotShareV1 {
-            lot: lot.recognition,
-            quantity: part,
-            cost,
-            remainder,
-        });
-        lot.remaining = minus(&lot.remaining, &part)?;
+        take_part(lot, part, &mut taken, currency)?;
         need = minus(&need, &part)?;
     }
     taken.short = need.coefficient != 0;
+    Ok(taken)
+}
+
+/// Take from each lot an explicit selection names the quantity it names, in
+/// its order. Refuses a lot that is not one of `lots` available by `on`, a
+/// lot of unknown acquisition date, a lot named twice, a quantity that is
+/// not positive or exceeds what the lot has left, and a total other than
+/// `sold`.
+fn pick(
+    lots: &mut [Held],
+    on: Date,
+    sold: Amount,
+    chosen: &[SelectedLotV1],
+    currency: &UnitDefinition,
+) -> Result<Taken, EngineError> {
+    let mut taken = nothing(&sold, currency)?;
+    let mut total = Amount::new(0, 0, sold.unit_id)?;
+    let mut named = BTreeSet::new();
+    for choice in chosen {
+        let held = lots
+            .iter_mut()
+            .find(|h| h.lot.recognition == choice.lot && h.available <= on)
+            .ok_or_else(invalid)?;
+        let lot = &mut held.lot;
+        if !named.insert(choice.lot)
+            || matches!(lot.acquired, SourceValue::Unknown)
+            || choice.quantity.unit_id != sold.unit_id
+            || choice.quantity.coefficient <= 0
+            || compare(&choice.quantity, &lot.remaining)? == Ordering::Greater
+        {
+            return Err(invalid());
+        }
+        let part = choice.quantity.normalized()?;
+        take_part(lot, part, &mut taken, currency)?;
+        total = total.checked_add(&part)?;
+    }
+    if compare(&total, &sold)? != Ordering::Equal {
+        return Err(invalid());
+    }
     Ok(taken)
 }
 
@@ -490,10 +574,12 @@ fn untraced(
 }
 
 /// The lots of `inventory` after its sales: each adopted sale takes the
-/// shares its record holds, then each other sale consumes FIFO in order.
-/// Calls `each` with every other sale and what it takes.
+/// shares its record holds, then each other sale consumes in order, FIFO
+/// unless `chosen` names its trade and the lots it selects. Calls `each`
+/// with every other sale and what it takes.
 fn consume<'a>(
     inventory: &Inventory<'a>,
+    chosen: Option<(RecordId, &[SelectedLotV1])>,
     mut each: impl FnMut(&Sale<'a>, Taken) -> Result<(), EngineError>,
 ) -> Result<Vec<Held>, EngineError> {
     let mut lots = inventory.lots.clone();
@@ -501,20 +587,28 @@ fn consume<'a>(
         apply(&mut lots, &basis.shares)?;
     }
     for sale in inventory.sales.iter().filter(|sale| sale.adopted.is_none()) {
-        let taken = take(&mut lots, sale.day, sale.sold, &inventory.currency)?;
+        let currency = &inventory.currency;
+        let taken = match chosen {
+            Some((trade, selected)) if trade == sale.trade.id => {
+                pick(&mut lots, sale.day, sale.sold, selected, currency)?
+            }
+            _ => take(&mut lots, sale.day, sale.sold, currency)?,
+        };
         each(sale, taken)?;
     }
     Ok(lots)
 }
 
-/// The read result an adopted basis records.
-fn adopted_result(basis: &DisposalBasisV1) -> BasisResultV1 {
-    let remainder = basis
-        .shares
-        .iter()
-        .rfind(|share| matches!(share.cost, SourceValue::Known(_)))
-        .map_or(RemainderV1::ZERO, |share| share.remainder.clone());
-    match &basis.result {
+/// The read result an adopted basis records. Its remainder is the sum of
+/// its known shares' remainders.
+fn adopted_result(basis: &DisposalBasisV1) -> Result<BasisResultV1, EngineError> {
+    let mut remainder = RemainderV1::ZERO;
+    for share in &basis.shares {
+        if let SourceValue::Known(_) = share.cost {
+            remainder = plus(&remainder, &share.remainder)?;
+        }
+    }
+    Ok(match &basis.result {
         DisposalResultV1::Known(k) => BasisResultV1::Known {
             carrying_cost: k.carrying_cost,
             gross_gain: k.gross_gain,
@@ -530,7 +624,7 @@ fn adopted_result(basis: &DisposalBasisV1) -> BasisResultV1 {
             },
             unknown_quantity: p.unknown_quantity,
         },
-    }
+    })
 }
 
 /// A sale's preview and the share each lot gives it.
@@ -561,13 +655,28 @@ fn sale(state: &DomainState, disposal: LegId) -> Result<(&TradeV1, Date), Engine
     Ok((trade, day(&quantity.effective)?))
 }
 
-/// Preview the basis of the live sale whose quantity leg is `disposal`.
-fn preview(state: &DomainState, disposal: LegId) -> Result<Preview, EngineError> {
+/// Preview the basis of the live sale whose quantity leg is `disposal`
+/// under `selection`.
+fn preview(
+    state: &DomainState,
+    disposal: LegId,
+    selection: &LotSelectionV1,
+) -> Result<Preview, EngineError> {
+    let chosen = match selection {
+        LotSelectionV1::Fifo => None,
+        LotSelectionV1::Explicit {
+            acquisitions,
+            attributed_choice,
+        } => {
+            owner_interpretation(state, attributed_choice)?;
+            Some(acquisitions.as_slice())
+        }
+    };
     let (trade, on) = sale(state, disposal)?;
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     if let Some(basis) = adoptions(state, index).get(&trade.id) {
         return Ok(Preview {
-            result: adopted_result(basis),
+            result: adopted_result(basis)?,
             shares: basis.shares.clone(),
         });
     }
@@ -600,7 +709,8 @@ fn preview(state: &DomainState, disposal: LegId) -> Result<Preview, EngineError>
     // short, so no later sale has a traceable basis.
     let mut short = false;
     let mut found = None;
-    consume(&inventory, |sale, taken| {
+    let chosen = chosen.map(|selected| (trade.id, selected));
+    consume(&inventory, chosen, |sale, taken| {
         if found.is_some() {
             return Ok(());
         }
@@ -706,7 +816,7 @@ pub(crate) fn request(
         schema_version: basis.schema_version,
         id: basis.id,
         disposal: quantity.leg_id,
-        selection: basis.selection,
+        selection: basis.selection.clone(),
         gain_account: basis.gain_account,
         terms: RecognitionTermsV1 {
             recognition_id: basis.recognition,
@@ -734,25 +844,29 @@ impl BasisEngine {
         on: Date,
     ) -> Result<Vec<LotV1>, EngineError> {
         let inventory = inventory(state, position, on)?;
-        let lots = consume(&inventory, |_, _| Ok(()))?;
+        let lots = consume(&inventory, None, |_, _| Ok(()))?;
         Ok(lots.into_iter().map(|held| held.lot).collect())
     }
 
     /// Preview the basis of the live sale whose quantity leg is `disposal`.
     /// Adopted sales take their recorded shares and earlier sales consume
-    /// their lots first; this sale then takes lots acquired by its date.
-    /// The result is `Known` when every lot it takes has a known cost,
-    /// `Partial` when it takes lots of both kinds, and `Unknown` otherwise,
-    /// including when the security splits by then or an unsupported
-    /// corporate action on it is effective by then. A sale with a live
-    /// adopted basis previews the result its record holds.
+    /// their lots first; this sale then takes lots acquired by its date,
+    /// FIFO or as an explicit selection names them. The result is `Known`
+    /// when every lot it takes has a known cost, `Partial` when it takes lots
+    /// of both kinds, and `Unknown` otherwise, including when the security
+    /// splits by then or an unsupported corporate action on it is effective
+    /// by then. An explicit selection needs an owner's attributed choice with
+    /// a reason. It may name only lots of the sale's position with a known
+    /// acquisition date by the sale's date, each once and for at most what
+    /// it has left, in quantities that sum to the sale's; the engine refuses
+    /// any other. A sale with a live adopted basis previews the result its
+    /// record holds.
     pub fn allocate(
         state: &DomainState,
         disposal: LegId,
         selection: LotSelectionV1,
     ) -> Result<BasisResultV1, EngineError> {
-        let LotSelectionV1::Fifo = selection;
-        Ok(preview(state, disposal)?.result)
+        Ok(preview(state, disposal, &selection)?.result)
     }
 
     /// Plan the adoption of a sale's previewed basis: a version 1
@@ -764,13 +878,14 @@ impl BasisEngine {
     /// amount to disposal clearing and posts no gain. The planner refuses an
     /// unknown result, a sale that already has a live adopted basis, a sale
     /// while a later sale of its position has one, and a gain account that
-    /// is not a realized-gain account in the carrying currency.
+    /// is not a realized-gain account in the carrying currency. The record
+    /// keeps the request's selection, so an explicit one keeps the owner's
+    /// attributed choice.
     pub fn adopt(
         state: &DomainState,
         request: &DisposalBasisRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let LotSelectionV1::Fifo = request.selection;
         let lookup = Lookup::new(state);
         let index = state.accounting.as_ref().ok_or_else(incomplete)?;
         let (trade, on) = sale(state, request.disposal)?;
@@ -785,7 +900,7 @@ impl BasisEngine {
                 return Err(invalid());
             }
         }
-        let preview = preview(state, request.disposal)?;
+        let preview = preview(state, request.disposal, &request.selection)?;
         let cash = leg(state, &trade.cash)?.ok_or_else(invalid)?;
         let Some(AuthoritativeRecordV1::Position(position)) = state.records.get(&trade.position)
         else {
@@ -875,7 +990,7 @@ impl BasisEngine {
             id: request.id,
             schema_version: 1,
             trade: trade.id,
-            selection: request.selection,
+            selection: request.selection.clone(),
             result,
             shares: preview.shares,
             gain_account: request.gain_account,
@@ -913,7 +1028,7 @@ impl BasisEngine {
         };
         let unavailable = |reason| Ok(UnrealizedV1::Unavailable { reason });
         let value = match &valued.value {
-            HoldingValueV1::Computed(computed) => computed.value.normalized()?,
+            HoldingValueV1::Computed(computed) => computed.valued().normalized()?,
             HoldingValueV1::Unknown(why) => {
                 return unavailable(UnrealizedGapV1::NoValue(why.clone()));
             }
@@ -923,7 +1038,7 @@ impl BasisEngine {
         let mut held = Amount::new(0, 0, quantity.unit_id)?;
         let mut cost = Amount::new(0, 0, currency)?;
         let mut unknown_cost = false;
-        for held_lot in consume(&inventory, |_, _| Ok(()))? {
+        for held_lot in consume(&inventory, None, |_, _| Ok(()))? {
             let lot = held_lot.lot;
             if lot.remaining.coefficient == 0 {
                 continue;
