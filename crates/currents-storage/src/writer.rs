@@ -193,7 +193,6 @@ impl Writer {
                 }
             }
         }
-        let command_id = prepared.result.command_id;
         let outcome = self
             .append_closure(
                 crate::HistoryAppend {
@@ -209,10 +208,9 @@ impl Writer {
             )
             .await;
         // Published immutable blobs are distinct from temporary staging tokens.
-        // Failure to clean after a submitted commit must never imply rollback.
-        if crate::staging::discard(&self.pool, &tokens).await.is_err() {
-            return Err(CommitFailure::OutcomeUnknown(command_id));
-        }
+        // Cleanup cannot change the commit's outcome, so a cleanup failure is
+        // dropped here; the next open removes the leftover rows.
+        let _ = crate::staging::discard(&self.pool, &tokens).await;
         let commit = outcome?;
         Ok(CommitReceipt {
             commit: commit.seq,

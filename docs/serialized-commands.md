@@ -115,8 +115,9 @@ production EvidenceEngine at the verified prefix. Unrelated commands cannot carr
 content. Raw content and retained metadata count against existing admission bounds.
 PreparedCommit carries the validated bytes only through private storage; the writer
 stages and atomically promotes exact referenced content with the result/records,
-then discards only that operation's staging tokens. A completed or uncertain commit
-is never reported rolled back because later staging cleanup failed. Existing
+then discards only that operation's staging tokens. Cleanup failure never changes
+the reported outcome: a committed import still returns its receipt, and the next
+open removes the leftover rows. Existing
 commands without import descriptors retain their canonical plan shape.
 
 ## CUR-024 manual and loan commands

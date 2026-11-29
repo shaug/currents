@@ -93,6 +93,13 @@ pub(crate) async fn verify(
 
 /// Discard only tokens created by this writer operation, never another intake.
 pub(crate) async fn discard(pool: &SqlitePool, tokens: &[uuid::Uuid]) -> Result<(), EngineError> {
+    if tokens.is_empty() {
+        return Ok(());
+    }
+    #[cfg(test)]
+    if tests::cleanup_fails() {
+        return Err(crate::schema::failure());
+    }
     let mut tx = pool.begin().await.map_err(|_| crate::schema::failure())?;
     for token in tokens {
         sqlx::query("DELETE FROM currents_staging_chunks WHERE token=?")
@@ -108,3 +115,28 @@ pub(crate) async fn discard(pool: &SqlitePool, tokens: &[uuid::Uuid]) -> Result<
     }
     tx.commit().await.map_err(|_| crate::schema::failure())
 }
+
+/// Remove staging rows an earlier session left behind. Every handle dies with
+/// the store that made it, so nothing can still publish these rows.
+pub(crate) async fn sweep(pool: &SqlitePool) -> Result<(), EngineError> {
+    let leftover: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM currents_staging)")
+        .fetch_one(pool)
+        .await
+        .map_err(crate::schema::sql_failure)?;
+    if !leftover {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await.map_err(crate::schema::sql_failure)?;
+    sqlx::query("DELETE FROM currents_staging_chunks")
+        .execute(&mut *tx)
+        .await
+        .map_err(crate::schema::sql_failure)?;
+    sqlx::query("DELETE FROM currents_staging")
+        .execute(&mut *tx)
+        .await
+        .map_err(crate::schema::sql_failure)?;
+    tx.commit().await.map_err(crate::schema::sql_failure)
+}
+
+#[cfg(test)]
+mod tests;
