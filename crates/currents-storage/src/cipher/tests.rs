@@ -14,6 +14,20 @@ fn key() -> DatasetKey {
     DatasetKey::new([0x24; 32])
 }
 
+/// The one dataset path whose creation reports a timeout after the native
+/// schema is written. Other tests in this process open other paths.
+static TIME_OUT_CREATING: std::sync::Mutex<Option<std::path::PathBuf>> =
+    std::sync::Mutex::new(None);
+pub(super) fn creation_times_out(path: &Path) -> bool {
+    let mut armed = TIME_OUT_CREATING.lock().unwrap();
+    if armed.as_deref() == Some(path) {
+        *armed = None;
+        true
+    } else {
+        false
+    }
+}
+
 #[test]
 fn locked_open_is_retryable_and_wrong_key_is_damage() {
     let dir = tempfile::tempdir().unwrap();
@@ -114,6 +128,25 @@ fn a_rejected_later_connection_stays_damage() {
             .expect("a damaged file must not be read");
         assert_eq!(error.class, ErrorClass::IntegrityFailure);
         drop(held);
+        store.close().await.unwrap();
+    });
+}
+
+#[test]
+fn a_timeout_while_creating_leaves_a_file_a_retry_can_create() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("created.db");
+    *TIME_OUT_CREATING.lock().unwrap() = Some(path.clone());
+    runtime().block_on(async {
+        let error = EncryptedStore::open(&path, key(), CipherProfileV1)
+            .await
+            .err()
+            .expect("the injected timeout must fail the open");
+        assert_eq!(error, EngineError::unavailable());
+        // The retry creates the dataset in full.
+        let store = EncryptedStore::open(&path, key(), CipherProfileV1)
+            .await
+            .unwrap();
         store.close().await.unwrap();
     });
 }
