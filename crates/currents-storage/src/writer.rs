@@ -71,7 +71,7 @@ impl Writer {
         supplied: &AccountingBatchV1,
     ) -> Result<(), EngineError> {
         if !matches!(&plan.accounting, AccountingIntent::Correction(_))
-            || &currents_accounting::AccountingAdapter::freeze(&plan.accounting, prior)? != supplied
+            || !Self::is_fresh_freeze(prior, plan, supplied)?
         {
             return Err(EngineError::invalid());
         }
@@ -115,14 +115,30 @@ impl Writer {
             || corrections.iter().any(|c| !c.remapping.is_empty())
             || !retire.replacement.iter().map(|r| r.id).eq(entries)
             || reemissions.iter().any(|c| c.replacement.len() != 1)
-            || &currents_accounting::AccountingAdapter::freeze(&plan.accounting, prior)? != supplied
+            || !Self::is_fresh_freeze(prior, plan, supplied)?
         {
             return Err(EngineError::invalid());
         }
         Ok(())
     }
 
-    pub async fn commit(&self, prepared: PreparedCommit) -> Result<CommitReceipt, CommitFailure> {
+    /// Whether `supplied` is the batch the plan's accounting freezes to at `prior`.
+    fn is_fresh_freeze(
+        prior: &DomainState,
+        plan: &DecisionPlan,
+        supplied: &AccountingBatchV1,
+    ) -> Result<bool, EngineError> {
+        Ok(&currents_accounting::AccountingAdapter::freeze(&plan.accounting, prior)? == supplied)
+    }
+
+    /// `prior` is the verified state at `prepared.prior_head`. The frozen batch
+    /// must be the plan's accounting frozen at that state; any other batch is
+    /// refused with `IntegrityFailure` before anything is staged or written.
+    pub async fn commit(
+        &self,
+        prior: &DomainState,
+        prepared: PreparedCommit,
+    ) -> Result<CommitReceipt, CommitFailure> {
         if prepared.decision_plan.invalidations != prepared.result.effects.invalidations
             || prepared.frozen_batch.preconditions.through != prepared.prior_head
             || prepared
@@ -132,6 +148,11 @@ impl Writer {
                 .any(|r| matches!(r, AuthoritativeRecordV1::FrozenAccountingManifest(_)))
         {
             return Err(CommitFailure::DefinitelyRolledBack(EngineError::invalid()));
+        }
+        if !Self::is_fresh_freeze(prior, &prepared.decision_plan, &prepared.frozen_batch)
+            .unwrap_or(false)
+        {
+            return Err(CommitFailure::DefinitelyRolledBack(crate::schema::failure()));
         }
         // This private path accepts only exactly referenced, bounded content.
         let mut required = std::collections::BTreeMap::new();
@@ -193,7 +214,6 @@ impl Writer {
                 }
             }
         }
-        let command_id = prepared.result.command_id;
         let outcome = self
             .append_closure(
                 crate::HistoryAppend {
@@ -209,10 +229,9 @@ impl Writer {
             )
             .await;
         // Published immutable blobs are distinct from temporary staging tokens.
-        // Failure to clean after a submitted commit must never imply rollback.
-        if crate::staging::discard(&self.pool, &tokens).await.is_err() {
-            return Err(CommitFailure::OutcomeUnknown(command_id));
-        }
+        // Cleanup cannot change the commit's outcome, so a cleanup failure is
+        // dropped here; the next open removes the leftover rows.
+        let _ = crate::staging::discard(&self.pool, &tokens).await;
         let commit = outcome?;
         Ok(CommitReceipt {
             commit: commit.seq,

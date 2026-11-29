@@ -78,9 +78,11 @@ prefix. After each of its own commits, the service moves that projection forward
 over the new commit with the same per-commit checks as replay: retained content,
 domain records and the accounting index, which must match the committed prefix.
 It does not rebuild a second native ledger for that commit. If the step fails,
-the projection stays stale and current queries return `IncompleteBasis` until a
-complete replay installs the next verified projection. A newly opened service
-still needs a complete replay first. The trusted planner cannot bypass that check
+the commit stays in history but the service stops: the command result reports
+`IntegrityFailed` health, replay health becomes `IntegrityFailed`, and later
+previews, submissions and queries return `IntegrityFailure` until a complete
+replay installs the next verified projection. A newly opened service still
+needs a complete replay first. The trusted planner cannot bypass that check
 by returning only a matching head label. No new query/economic policy is
 introduced here.
 

@@ -3,7 +3,7 @@
 mod support;
 use currents_accounting::test_fixtures::{self, ClosureFault};
 use currents_protocol::*;
-use currents_service as service_api;
+use currents_service::{self as service_api, CommandPlan, CommandPlanner};
 use currents_types::*;
 use std::sync::Arc;
 use support::*;
@@ -521,5 +521,141 @@ async fn cur_010_4() {
         CommandState::DefinitelyNotCommitted
     );
     assert_eq!(f.prefix().await.through, CommitSeq(0));
+    f.service.close().await.unwrap();
+}
+
+/// The default planner's review plan with one part changed.
+struct Altered(Box<dyn Fn(&mut CommandPlan) + Send + Sync>);
+impl CommandPlanner for Altered {
+    fn prepare(
+        &self,
+        body: &CommandBodyV1,
+        prefix: &AccountingPrefixV1,
+    ) -> Result<CommandPlan, EngineError> {
+        let mut plan = Planner.prepare(body, prefix)?;
+        (self.0)(&mut plan);
+        Ok(plan)
+    }
+    fn query(
+        &self,
+        query: &QueryV1,
+        prefix: &AccountingPrefixV1,
+    ) -> Result<QueryResponseV1, EngineError> {
+        Planner.query(query, prefix)
+    }
+}
+
+fn review(f: &Fixture, n: u128, head: u64) -> CommandBodyV1 {
+    let mut body = f.body(n);
+    body.expected_head = CommitSeq(head);
+    body.operation = OperationV1::SetReviewDisposition(ReviewDispositionV1 {
+        targets: vec![id(700)],
+        disposition: ReviewDisposition::Accepted,
+        reason: "synthetic".into(),
+    });
+    body
+}
+
+/// A unit the catalog command does not declare.
+fn euro() -> UnitDefinition {
+    UnitDefinition {
+        id: UnitId(id(7005).0),
+        exponent: 2,
+        native_code: "EUR".into(),
+        kind: UnitKind::Currency,
+    }
+}
+
+async fn declare_catalog(f: &Fixture) {
+    let body = f.body(80);
+    let result = f
+        .service
+        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .await
+        .unwrap();
+    assert_eq!(result.commit, Some(CommitSeq(1)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn refuses_a_frozen_batch_that_differs_from_its_plan() {
+    use currents_accounting::AccountingAdapter;
+    let f = Fixture::new().await;
+    declare_catalog(&f).await;
+    // A well-formed batch for another intent: it declares a unit natively
+    // while the plan's accounting has no effect.
+    let other = AccountingAdapter::freeze(
+        &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
+            accounts: vec![],
+            units: vec![euro()],
+        }),
+        &f.service.verified_projection().unwrap(),
+    )
+    .unwrap();
+    f.planner.set(Arc::new(Altered(Box::new(move |plan| {
+        plan.frozen_batch = other.clone();
+    }))));
+    let before = f.prefix().await;
+    let body = review(&f, 81, 1);
+    let error = f
+        .service
+        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .await
+        .unwrap_err();
+    assert_eq!(error.class, ErrorClass::IntegrityFailure);
+    // Neither the domain history nor the native ledger moved.
+    assert_eq!(f.prefix().await, before);
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
+    // A plan whose batch matches still goes through.
+    f.planner.set(Arc::new(Planner));
+    let body = review(&f, 82, 1);
+    let result = f
+        .service
+        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .await
+        .unwrap();
+    assert_eq!(result.commit, Some(CommitSeq(2)));
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_failed_correspondence_check_stops_writes() {
+    let f = Fixture::new().await;
+    declare_catalog(&f).await;
+    // The plan's batch is its own freeze, but its records name a unit that the
+    // native ledger never declares, so the stored records and batch disagree.
+    f.planner.set(Arc::new(Altered(Box::new(|plan| {
+        let catalog = id(7006);
+        plan.decision_plan
+            .records
+            .push(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+                id: catalog,
+                version: 1,
+                units: vec![euro()],
+            }));
+        plan.effects.records.push(catalog);
+    }))));
+    let body = review(&f, 81, 1);
+    let result = f
+        .service
+        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .await
+        .unwrap();
+    assert_eq!(result.state, CommandState::Committed);
+    assert_eq!(result.commit, Some(CommitSeq(2)));
+    assert_eq!(result.health, vec![Health::IntegrityFailed]);
+    assert_eq!(f.service.replay_health().unwrap(), Health::IntegrityFailed);
+    // The next command is refused before any write.
+    f.planner.set(Arc::new(Planner));
+    let next = review(&f, 82, 2);
+    for error in [
+        f.service.preview(f.ctx(), next.clone()).unwrap_err(),
+        f.service
+            .submit(f.ctx(), next, f.auth(None))
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(error.class, ErrorClass::IntegrityFailure);
+    }
+    assert_eq!(f.prefix().await.through, CommitSeq(2));
     f.service.close().await.unwrap();
 }

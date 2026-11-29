@@ -23,8 +23,10 @@ manifest/decision identifiers and exact policy reference. It owns domain meaning
 and must reject unsupported operations. Service rejects caller-supplied decision
 or manifest records, stamps decision actor/grant/time/command metadata itself and
 binds the entire plan in closure_digest. Every frozen native account/posting must
-be covered by both the effects and approval account scope. Storage validates the frozen manifest,
-its prefix and limits, then publishes effects, result, invalidation declarations,
+be covered by both the effects and approval account scope. Storage freezes the
+plan's accounting again at the service's verified projection and refuses any
+other batch with `IntegrityFailure` before it stages or writes anything. It then
+validates the frozen manifest, its prefix and limits, and publishes effects, result, invalidation declarations,
 domain records and native state through the one accepted transaction. There are
 no separate result or invalidation authorities. Future projections must consume
 the committed invalidation declarations rather than claim they already ran.
@@ -115,8 +117,9 @@ production EvidenceEngine at the verified prefix. Unrelated commands cannot carr
 content. Raw content and retained metadata count against existing admission bounds.
 PreparedCommit carries the validated bytes only through private storage; the writer
 stages and atomically promotes exact referenced content with the result/records,
-then discards only that operation's staging tokens. A completed or uncertain commit
-is never reported rolled back because later staging cleanup failed. Existing
+then discards only that operation's staging tokens. Cleanup failure never changes
+the reported outcome: a committed import still returns its receipt, and the next
+open removes the leftover rows. Existing
 commands without import descriptors retain their canonical plan shape.
 
 ## CUR-024 manual and loan commands
