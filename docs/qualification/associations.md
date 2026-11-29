@@ -40,8 +40,7 @@ An explicit pending expiry is nonmonetary. Incomplete feeds and source tombstone
 never expire pending evidence or refund recognized money. Source reconnect is an
 explicit alias on the same account, not a new account or opening. The test-only
 trusted planner is not a production host or a new general query implementation.
-Legacy import/command encodings remain unchanged; complete new DTOs are versioned
-and reject missing or unknown fields.
+Complete DTOs are versioned and reject missing or unknown fields.
 
 ## Explicit synthetic parser corrections
 
@@ -64,8 +63,9 @@ Provider revisions and parse revisions have independent explicit chains. Neither
 parser labels nor arrival time chooses precedence. New bindings must name the
 unique current parse head; ambiguity is retained and blocks new decisions. A
 binding with a null `parse_revision` names the original interpretation.
-Historical bindings remain reproducible after later corrections. Equivalent source recapture cannot restore stale eligibility or add
-capacity: economic identity remains source, source record and facet lineage.
+Historical bindings remain reproducible after later corrections. Equivalent
+source recapture cannot restore stale eligibility or add capacity: economic
+identity remains source, source record and facet lineage.
 
 The bounded profile changes amounts only, within one exact provider row, with at
 most 256 distinct corrections. Parsing/retained content remains bounded to 1 MiB;
