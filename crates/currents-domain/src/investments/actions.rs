@@ -3,10 +3,12 @@
 //! ratio to each position's quantity on its effective day, posts no currency
 //! and starts the security's next quantity basis; cash paid for a fraction
 //! it leaves is a separate recognition. Any other corporate action stays
-//! evidence and an unresolved record, and changes no quantity.
+//! evidence and an unresolved record, and changes no quantity. A correction
+//! of a security's latest split retires it for a corrected split.
 use super::InvestmentEngine;
 use super::quantity::{Expected, Slot, account, day, entry, known_leg, owner_interpretation};
 use crate::catalog::{incomplete, version};
+use crate::dependents::{self, Change, Dependents};
 use crate::lookup::Lookup;
 use crate::recognition::{RecognitionEngine, fact_in, restore};
 use currents_types::*;
@@ -16,11 +18,25 @@ fn invalid() -> EngineError {
     EngineError::invalid()
 }
 
-fn actions(state: &DomainState) -> impl Iterator<Item = &CorporateActionV1> {
-    state.records.values().filter_map(|record| match record {
-        AuthoritativeRecordV1::CorporateAction(action) => Some(action),
-        _ => None,
-    })
+/// Each corporate action no split correction retires.
+pub(crate) fn actions(state: &DomainState) -> impl Iterator<Item = &CorporateActionV1> {
+    let retired: BTreeSet<RecordId> = state
+        .records
+        .values()
+        .filter_map(|record| match record {
+            AuthoritativeRecordV1::SplitCorrection(c) => Some(c.retired_action),
+            _ => None,
+        })
+        .collect();
+    state
+        .records
+        .values()
+        .filter_map(move |record| match record {
+            AuthoritativeRecordV1::CorporateAction(action) if !retired.contains(&action.id) => {
+                Some(action)
+            }
+            _ => None,
+        })
 }
 
 /// The effective day of each committed split of `security`.
@@ -82,12 +98,16 @@ pub(crate) fn after_splits(
 }
 
 /// The quantity live recognitions post to `position` before `effective`.
-/// A posting on or after it is refused: its basis would be unclear.
+/// A posting on or after it is refused: its basis would be unclear. For a
+/// split correction, `retired` is the day of the split it retires: a
+/// posting on or after that day stays on the later basis, so it is skipped
+/// when it follows `effective` and refused otherwise.
 fn held_before(
     state: &DomainState,
     position: &PositionV1,
     unit: UnitId,
     effective: Date,
+    retired: Option<Date>,
 ) -> Result<Amount, EngineError> {
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     let mut held = Amount::new(0, 0, unit)?;
@@ -100,7 +120,16 @@ fn held_before(
             if posting.account_id != position.quantity_account {
                 continue;
             }
-            if day(&posting.effective)? >= effective {
+            let on = day(&posting.effective)?;
+            if let Some(retired) = retired
+                && on >= retired
+            {
+                if on <= effective {
+                    return Err(invalid());
+                }
+                continue;
+            }
+            if on >= effective {
                 return Err(invalid());
             }
             held = held.checked_add(&posting.amount)?;
@@ -284,6 +313,16 @@ impl InvestmentEngine {
         state: &DomainState,
         request: &CorporateActionRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
+        Self::split_plan(state, request, None)
+    }
+
+    /// The plan of `request`, as `act` gives it. For a split correction,
+    /// `retired` is the day of the split it retires (see `held_before`).
+    fn split_plan(
+        state: &DomainState,
+        request: &CorporateActionRequestV1,
+        retired: Option<Date>,
+    ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
         let lookup = Lookup::new(state);
         let security = Self::current(state, request.security)?;
@@ -349,7 +388,7 @@ impl InvestmentEngine {
             if position.security != request.security {
                 continue;
             }
-            let held = held_before(state, position, security.unit_id, civil)?;
+            let held = held_before(state, position, security.unit_id, civil, retired)?;
             if held.coefficient < 0 {
                 return Err(invalid());
             }
@@ -463,6 +502,230 @@ impl InvestmentEngine {
             },
         })
     }
+
+    /// Plan a correction of the ratio or day of a security's latest split.
+    ///
+    /// `corrected` is a fresh split request for the same security and basis
+    /// numbers. The planner derives it as `act` would if the retired split
+    /// had never been recorded: its adjustments and cash in lieu reversed,
+    /// their cash rows released, and each position's quantity what live
+    /// recognitions post before the corrected day. A quantity posted on or
+    /// after the retired split's day stays on the later basis, so a
+    /// corrected day on or after one is refused. The plan holds a version-1
+    /// `SplitCorrectionV1`, then the corrected action's records. In the same
+    /// commit it reverses the retired action's recognitions and every live
+    /// disposal basis and lot transfer of the security's positions dated on
+    /// or after the earlier of the two days (ruling G4 on #31); the owner may
+    /// adopt each again. The planner refuses a split that a later live split
+    /// follows, an unsupported action and a retired one (ruling G5 on #31).
+    pub fn correct_split(
+        state: &DomainState,
+        request: &SplitCorrectionRequestV1,
+    ) -> Result<DecisionPlan, EngineError> {
+        version(request.schema_version)?;
+        let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+        let corrected = &request.corrected;
+        let Some(AuthoritativeRecordV1::CorporateAction(old)) = state.records.get(&request.action)
+        else {
+            return Err(invalid());
+        };
+        // Only the latest live split of the security is corrected here.
+        let CorporateActionTermsV1::Split(_) = old.terms else {
+            return Err(EngineError::version());
+        };
+        let old_day = day(&old.effective)?;
+        let mut live = false;
+        for action in actions(state) {
+            if action.security != old.security
+                || !matches!(action.terms, CorporateActionTermsV1::Split(_))
+            {
+                continue;
+            }
+            live |= action.id == old.id;
+            if day(&action.effective)? > old_day {
+                return Err(EngineError::version());
+            }
+        }
+        let fresh = |id: RecordId| !id.0.is_nil() && !state.records.contains_key(&id);
+        if !live
+            || !fresh(request.id)
+            || !fresh(corrected.id)
+            || request.id == corrected.id
+            || request.reason.trim().is_empty()
+            || corrected.security != old.security
+            || !matches!(corrected.terms, CorporateActionTermsV1::Split(_))
+        {
+            return Err(invalid());
+        }
+        let retired: Vec<RecognitionId> = old
+            .adjustments
+            .iter()
+            .map(|a| a.recognition)
+            .chain(old.cash_in_lieu.iter().map(|c| c.recognition))
+            .collect();
+        // Plan the corrected split as though the retired one had never been
+        // recorded: its recognitions reversed and its cash rows released. An
+        // earlier split correction already released the cash rows of the
+        // action it retired.
+        if retired.iter().any(|id| index.reversed.contains(id)) {
+            return Err(invalid());
+        }
+        let mut earlier: BTreeSet<RecordId> = state
+            .records
+            .values()
+            .filter_map(|record| match record {
+                AuthoritativeRecordV1::SplitCorrection(c) => Some(c.retired_action),
+                _ => None,
+            })
+            .collect();
+        earlier.insert(old.id);
+        let paid: Vec<RecognitionId> = state
+            .records
+            .values()
+            .filter_map(|record| match record {
+                AuthoritativeRecordV1::CorporateAction(a) if earlier.contains(&a.id) => {
+                    Some(a.cash_in_lieu.iter().map(|c| c.recognition))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        // A marker under the correction's ID retires the old action, so the
+        // split days and basis numbers ignore it, while the freshness checks
+        // still refuse a new record that reuses either ID.
+        let mut released = state.clone();
+        released.records.insert(
+            request.id,
+            AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
+                id: request.id,
+                schema_version: 1,
+                retired_action: old.id,
+                replacement_action: corrected.id,
+                retired_recognitions: vec![],
+                retired_allocations: vec![],
+                reason: request.reason.clone(),
+            }),
+        );
+        for id in paid {
+            if let Some(AuthoritativeRecordV1::Recognition(r)) =
+                released.records.get_mut(&RecordId(id.0))
+            {
+                r.evidence_allocations.clear();
+            }
+        }
+        released
+            .accounting
+            .as_mut()
+            .ok_or_else(incomplete)?
+            .reversed
+            .extend(retired.iter().copied());
+        let planned = Self::split_plan(&released, corrected, Some(old_day))?;
+        let added = match planned.accounting {
+            AccountingIntent::Recognitions(added) => added,
+            AccountingIntent::NoEffect(_) => vec![],
+            _ => return Err(invalid()),
+        };
+        // A change to the split can change every allocation of a disposal or
+        // lot transfer of the security's positions on or after the earlier of
+        // the two days. Each is reversed once.
+        let from = old_day.min(day(&corrected.effective)?);
+        let mut bases: Vec<&DisposalBasisV1> = Vec::new();
+        let mut moved: Vec<&LotTransferV1> = Vec::new();
+        for record in state.records.values() {
+            if let AuthoritativeRecordV1::Position(p) = record
+                && p.security == old.security
+            {
+                let reached = super::basis::dependent(state, p.id, from)?;
+                for basis in reached.bases {
+                    if !bases.iter().any(|b| b.id == basis.id) {
+                        bases.push(basis);
+                    }
+                }
+                for transfer in reached.transfers {
+                    if !moved.iter().any(|t| t.id == transfer.id) {
+                        moved.push(transfer);
+                    }
+                }
+            }
+        }
+        // Each reversed basis, then each reversed lot transfer that moved a
+        // known cost.
+        let allocations: Vec<RecognitionId> = bases
+            .iter()
+            .map(|b| b.recognition)
+            .chain(moved.iter().filter_map(|t| t.recognition))
+            .collect();
+        // The first reversal lists every new recognition. A position holds
+        // the same quantity before either day, so the corrected split adds
+        // recognitions only when the retired one had some.
+        let reason = &request.reason;
+        let reverse = |active: RecognitionId, replacement: Vec<RecognitionV1>| CorrectionV1 {
+            active_recognition: active,
+            replacement,
+            remapping: vec![],
+            reason: reason.clone(),
+        };
+        let mut added = Some(added);
+        let mut corrections: Vec<CorrectionV1> = retired
+            .iter()
+            .map(|id| reverse(*id, added.take().unwrap_or_default()))
+            .collect();
+        if added.is_some_and(|rest| !rest.is_empty()) {
+            return Err(invalid());
+        }
+        corrections.extend(allocations.iter().map(|id| reverse(*id, vec![])));
+        // The retired action, its cash in lieu events and legs, and each
+        // reversed allocation retire with the reversed recognitions.
+        let change = Change::new(
+            state,
+            &corrections,
+            old.cash_in_lieu.iter().map(|c| c.cash.leg_id),
+            std::iter::once(old.id)
+                .chain(old.cash_in_lieu.iter().map(|c| c.event_id))
+                .chain(bases.iter().map(|b| b.id))
+                .chain(moved.iter().map(|t| t.id)),
+        )?;
+        let Dependents { claims, questions } = dependents::assess(state, &change)?;
+        if !questions.is_empty() {
+            return Err(dependents::organized(&questions));
+        }
+        let mut invalidations = Vec::new();
+        for id in &retired {
+            let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&RecordId(id.0))
+            else {
+                return Err(incomplete());
+            };
+            invalidations.push(RecordId(id.0));
+            invalidations.extend(r.leg_ids.iter().map(|leg| RecordId(leg.0)));
+        }
+        // A reversed lot transfer is invalidated, so it no longer moves lots
+        // even when it posted nothing.
+        invalidations.extend(allocations.iter().map(|id| RecordId(id.0)));
+        invalidations.extend(moved.iter().map(|t| t.id));
+        invalidations.extend(claims);
+        let record = SplitCorrectionV1 {
+            id: request.id,
+            schema_version: 1,
+            retired_action: old.id,
+            replacement_action: corrected.id,
+            retired_recognitions: retired,
+            retired_allocations: allocations,
+            reason: reason.clone(),
+        };
+        Ok(DecisionPlan {
+            records: std::iter::once(AuthoritativeRecordV1::SplitCorrection(record))
+                .chain(planned.records)
+                .collect(),
+            invalidations,
+            accounting: if corrections.is_empty() {
+                AccountingIntent::NoEffect(NoEffectV1 {
+                    reason: "No position held the security before either split".into(),
+                })
+            } else {
+                AccountingIntent::Corrections(corrections)
+            },
+        })
+    }
 }
 
 /// The plan replay derives again for `link`: the adoption and trade it
@@ -568,4 +831,37 @@ pub(crate) fn action_request(
         cash_in_lieu,
         interpretation: action.interpretation.clone(),
     })
+}
+
+/// Replay admits a split correction only by deriving its whole commit again
+/// from the prior prefix: the correction, then the corrected action's
+/// records, restored from `next`, then the frozen manifest.
+pub(crate) fn readmit_correction(
+    prior: &DomainState,
+    next: &DomainState,
+    commit: &DomainCommitV1,
+    correction: &SplitCorrectionV1,
+) -> Result<(), EngineError> {
+    let Some((AuthoritativeRecordV1::FrozenAccountingManifest(_), held)) =
+        commit.records.split_last()
+    else {
+        return Err(invalid());
+    };
+    let Some(AuthoritativeRecordV1::CorporateAction(action)) =
+        next.records.get(&correction.replacement_action)
+    else {
+        return Err(invalid());
+    };
+    let request = SplitCorrectionRequestV1 {
+        schema_version: correction.schema_version,
+        id: correction.id,
+        action: correction.retired_action,
+        corrected: action_request(next, action)?,
+        reason: correction.reason.clone(),
+    };
+    let plan = InvestmentEngine::correct_split(prior, &request)?;
+    if plan.records != held || commit.command_result.effects.invalidations != plan.invalidations {
+        return Err(invalid());
+    }
+    Ok(())
 }

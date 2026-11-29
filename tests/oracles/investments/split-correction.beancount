@@ -1,0 +1,34 @@
+; CUR-022 basis oracle: split correction. See README.md. Synthetic data only.
+; Case: split_correction. The journal states the corrected history: the split
+; was 2-for-1, so no fraction is left and no cash in lieu is paid. The 7.00
+; cash row stays unrecognized evidence, so it is not booked here.
+
+2026-01-01 open Assets:Broker:P        SECA  "FIFO"
+2026-01-01 open Assets:Cash:B          USD
+2026-01-01 open Income:RealizedGain:G  USD
+
+2026-02-02 * "split-buy-1"
+  Assets:Broker:P                   1 SECA {{10.00 USD}}
+  Assets:Cash:B                -10.00 USD
+
+2026-02-09 * "split-buy-2"
+  Assets:Broker:P                   2 SECA {{26.00 USD}}
+  Assets:Cash:B                -26.00 USD
+
+; Beancount has no split. The split closes each lot and opens it again at
+; twice the quantity for the same total cost and acquisition date: 2 at 10.00
+; and 4 at 26.00. P holds 6 and the aggregate cost stays 36.00.
+2026-03-02 * "2-for-1 split"
+  Assets:Broker:P                  -1 SECA {10.00 USD, 2026-02-02}
+  Assets:Broker:P                   2 SECA {{10.00 USD, 2026-02-02}}
+  Assets:Broker:P                  -2 SECA {13.00 USD, 2026-02-09}
+  Assets:Broker:P                   4 SECA {{26.00 USD, 2026-02-09}}
+
+; FIFO empties the first lot: cost 10.00, gross gain 30.00 - 10.00 = 20.00.
+2026-04-01 * "split-sale"
+  Assets:Broker:P                  -2 SECA {}
+  Assets:Cash:B                 30.00 USD
+  Income:RealizedGain:G        -20.00 USD
+
+; P keeps 4 at 26.00. At 12.50 USD on basis 2 they are worth 50.00.
+2026-04-30 price SECA                12.50 USD

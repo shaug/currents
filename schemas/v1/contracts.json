@@ -24443,6 +24443,71 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "SplitCorrection"
+            },
+            "value": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "reason": {
+                  "maxLength": 1048576,
+                  "type": "string"
+                },
+                "replacement_action": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "retired_action": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "retired_allocations": {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "retired_recognitions": {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "schema_version": {
+                  "maximum": 4294967295,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "schema_version",
+                "retired_action",
+                "replacement_action",
+                "retired_recognitions",
+                "retired_allocations",
+                "reason"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -69872,6 +69937,71 @@
                   "value"
                 ],
                 "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "SplitCorrection"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "reason": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "replacement_action": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "retired_action": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "retired_allocations": {
+                        "items": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "retired_recognitions": {
+                        "items": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "schema_version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "schema_version",
+                      "retired_action",
+                      "replacement_action",
+                      "retired_recognitions",
+                      "retired_allocations",
+                      "reason"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
               }
             ]
           },
@@ -90734,6 +90864,71 @@
                       "selection",
                       "shares",
                       "recognition"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "value"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "const": "SplitCorrection"
+                  },
+                  "value": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "reason": {
+                        "maxLength": 1048576,
+                        "type": "string"
+                      },
+                      "replacement_action": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "retired_action": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "retired_allocations": {
+                        "items": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "retired_recognitions": {
+                        "items": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "schema_version": {
+                        "maximum": 4294967295,
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "schema_version",
+                      "retired_action",
+                      "replacement_action",
+                      "retired_recognitions",
+                      "retired_allocations",
+                      "reason"
                     ],
                     "type": "object"
                   }
