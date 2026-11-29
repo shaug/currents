@@ -7,7 +7,13 @@ use currents_domain::{
     correction::CorrectionEngine,
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
     fx::FxEngine,
-    investments::InvestmentEngine,
+    investments::{
+        InvestmentEngine, ValuationEngine,
+        valuation::{
+            AccountValuationV1, CashValueV1, ComputedValueV1, ConvertedValueV1, HoldingValueV1,
+            ShareV1, UnknownValueV1,
+        },
+    },
     policy::PolicyEngine,
     position::PositionEngine,
     recognition::RecognitionEngine,
@@ -24,8 +30,9 @@ use fixture::*;
 #[allow(dead_code)]
 mod investments;
 use investments::{
-    account, account_id, admit, balances, candidate, commit_metadata, control, planned, rebound,
-    rejected, unit_id,
+    K, P, Q, QUANTITY_CONTROL, SECA, SECA_UNIT, account, account_id, admit, balances, candidate,
+    commit_metadata, control, holdings_batch_in, import, planned, rebound, rejected, trade, traded,
+    unit_id,
 };
 #[path = "support/fx.rs"]
 #[allow(dead_code)]
@@ -1190,6 +1197,321 @@ fn cur_023_unresolved_needs_owner_choice() {
     for change in [&dropped as &dyn Fn(&mut FxExchangeV1), &smaller, &moved] {
         rejected(&state, &changed(&state, &plan, change));
     }
+}
+
+/// Income accounts that fund U in USD and V in EUR.
+const IU: u32 = 7080;
+const IE: u32 = 7090;
+/// Cash account U is A, in USD, and V is E, in EUR.
+const U: u32 = A;
+const V: u32 = E;
+
+/// SECA as the valuation tests declare it, with exponent 0.
+fn seca() -> SecurityDeclarationV1 {
+    investments::declaration(SECA, "SCA", "SYN-0001", 0)
+}
+
+/// The header and the `code` rows of `csv`.
+fn in_unit(csv: &str, code: &str) -> String {
+    let mut lines = csv.lines();
+    let mut kept = vec![lines.next().unwrap()];
+    kept.extend(lines.filter(|line| line.split(',').nth(2) == Some(code)));
+    kept.join("\n") + "\n"
+}
+
+/// `world()` with U at 1,000.00 USD, V at the EUR row `v` of
+/// `fixtures/fx/valuation-cash.csv`, and position P holding 10 SECA on Q
+/// on quantity basis 1, from a buy on 2026-11-03.
+fn valuing(v: &str) -> DomainState {
+    let mut state = world();
+    let plan = InvestmentEngine::declare_security(&state, &seca()).unwrap();
+    commit_metadata(&mut state, &plan);
+    let seca_unit = unit_id(SECA_UNIT);
+    for request in [
+        account(Q, seca_unit, AccountOriginV1::External),
+        account(K, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
+        account(
+            QUANTITY_CONTROL,
+            seca_unit,
+            control(ControlRoleV1::QuantityControl),
+        ),
+        account(IU, unit_id(1), control(ControlRoleV1::IncomeFlow)),
+        account(IE, unit_id(EUR), control(ControlRoleV1::IncomeFlow)),
+    ] {
+        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        commit_metadata(&mut state, &plan);
+    }
+    let plan =
+        InvestmentEngine::declare_position(&state, &investments::position(P, SECA, Q, K)).unwrap();
+    commit_metadata(&mut state, &plan);
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let cash = include_str!("../../../fixtures/fx/valuation-cash.csv");
+    let usd_rows = import(&mut state, &in_unit(cash, "USD"), investments::usd(), 9000);
+    let eur_rows = import(&mut state, &in_unit(cash, "EUR"), eur(), 9050);
+    let quantity = include_str!("../../../fixtures/investments/quantity/quantity-q.csv");
+    let quantity = import(&mut state, quantity, seca().unit, 9100);
+
+    let deposit = posted(usd_rows["cash-u"].clone(), 9200, IU);
+    let plan = RecognitionEngine::adopt(&state, &deposit).unwrap();
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    let mut deposit = posted(eur_rows[v].clone(), 9300, IE);
+    deposit.legs[0].leg.account_id = account_id(V);
+    deposit.financial.as_mut().unwrap().postings[0].account_id = account_id(V);
+    let plan = RecognitionEngine::adopt(&state, &deposit).unwrap();
+    let state = admit(&state, &planned(&state, &plan)).unwrap();
+    let buy = trade(
+        &state,
+        9400,
+        TradeSideV1::Buy,
+        None,
+        Some(&quantity["buy"]),
+        0,
+    );
+    traded(&state, &buy)
+}
+
+/// The synthetic price file `name` under `fixtures/fx`, a snapshot of Q in
+/// `currency` captured as receipt `n`, published after `state` and
+/// admitted. Its price is observation `n + 1`.
+fn priced(state: &DomainState, name: &str, currency: UnitDefinition, n: u32) -> DomainState {
+    let securities = [(SECA, "SYN-0001", seca().unit)];
+    let batch = holdings_batch_in(&format!("fx/{name}"), n, n, currency, &securities);
+    let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
+    let plan = EvidenceEngine::publish_holdings(state, batch).unwrap();
+    admit(state, &planned(state, &plan)).unwrap()
+}
+
+/// EUR to USD at 1.10, observed 2026-11-29.
+const VALUATION_RATE: &str = include_str!("../../../fixtures/fx/valuation-rate.json");
+/// The EUR price of SECA, 20.00 EUR observed 2026-11-28, published as
+/// receipt 9500.
+const EUR_PRICE: u32 = 9501;
+/// The rate's observation when published as receipt 9800.
+const RATE: u32 = 9801;
+
+/// `accounts` valued in USD on 2026-11-30.
+fn valued(state: &DomainState, accounts: &[u32]) -> AccountValuationV1 {
+    let accounts: Vec<AccountId> = accounts.iter().map(|n| account_id(*n)).collect();
+    ValuationEngine::value(state, &accounts, unit_id(1), civil("2026-11-30")).unwrap()
+}
+
+/// The converted value `value` with remainder `remainder`, both in USD,
+/// at the rate observed as `rate` on 2026-11-29.
+fn converted(value: Amount, remainder: Amount, rate: u32) -> Option<ConvertedValueV1> {
+    Some(ConvertedValueV1 {
+        value,
+        remainder,
+        rate: id(rate),
+        observed: civil("2026-11-29"),
+    })
+}
+
+/// `converted` with its amounts normalized.
+fn norm_converted(converted: Option<&ConvertedValueV1>) -> Option<ConvertedValueV1> {
+    converted.map(|x| ConvertedValueV1 {
+        value: norm(x.value),
+        remainder: norm(x.remainder),
+        ..x.clone()
+    })
+}
+
+/// Each cash account's balance and conversion, normalized.
+fn cash_of(valuation: &AccountValuationV1) -> Vec<CashValueV1> {
+    valuation
+        .cash
+        .iter()
+        .map(|c| CashValueV1 {
+            balance: norm(c.balance),
+            converted: norm_converted(c.converted.as_ref()),
+            ..c.clone()
+        })
+        .collect()
+}
+
+/// Cash account `account` holding `balance` with `converted`.
+fn cash(account: u32, balance: Amount, converted: Option<ConvertedValueV1>) -> CashValueV1 {
+    CashValueV1 {
+        account: account_id(account),
+        balance: norm(balance),
+        converted,
+    }
+}
+
+#[test]
+fn cur_023_valuation_converts_other_currency_cash() {
+    let state = rated(&valuing("cash-v"), VALUATION_RATE.as_bytes(), 9800);
+    let valuation = valued(&state, &[U, V]);
+    let ten = norm(usd_cents(11_000));
+    assert_eq!(
+        cash_of(&valuation),
+        vec![
+            cash(U, usd_cents(100_000), None),
+            cash(
+                V,
+                eur_cents(10_000),
+                converted(ten, norm(usd_cents(0)), RATE)
+            ),
+        ]
+    );
+    assert_eq!(valuation.known, norm(usd_cents(111_000)));
+    assert!(valuation.unconverted.is_empty());
+
+    // 100.01 EUR at 1.1234 is 112.351234 USD, rounded half to even to
+    // 112.35 with remainder 0.001234.
+    let mut rows: serde_json::Value = serde_json::from_str(VALUATION_RATE).unwrap();
+    rows[0]["rate"] = "1.1234".into();
+    let bytes = serde_json::to_vec(&rows).unwrap();
+    let state = rated(&valuing("cash-v-odd"), &bytes, 9800);
+    let valuation = valued(&state, &[U, V]);
+    let rounded = converted(norm(usd_cents(11_235)), money(1234, 6, 1), RATE);
+    assert_eq!(cash_of(&valuation)[1], cash(V, eur_cents(10_001), rounded));
+    assert_eq!(valuation.known, norm(usd_cents(111_235)));
+
+    // An internal account is still refused.
+    for internal in [XU, K] {
+        let accounts = [account_id(U), account_id(internal)];
+        let on = civil("2026-11-30");
+        assert!(ValuationEngine::value(&state, &accounts, unit_id(1), on).is_err());
+    }
+}
+
+#[test]
+fn cur_023_valuation_missing_rate_leaves_cash_unknown() {
+    // With no EUR to USD rate on or before the day, V has no converted
+    // value and is listed apart; `known` is U alone.
+    let unrated = valuing("cash-v");
+    // A USD to EUR rate is never inverted, and a later EUR to USD rate is
+    // not yet observed.
+    let other = json!([
+        {"base": "USD", "quote": "EUR", "rate": "0.9", "observed": "2026-11-29",
+         "venue": "synthetic-bank", "precision": 4},
+        {"base": "EUR", "quote": "USD", "rate": "1.10", "observed": "2026-12-01",
+         "venue": "synthetic-bank", "precision": 4}
+    ]);
+    let reversed = rated(&unrated, &serde_json::to_vec(&other).unwrap(), 9800);
+    for state in [&unrated, &reversed] {
+        let valuation = valued(state, &[U, V]);
+        assert_eq!(
+            cash_of(&valuation),
+            vec![
+                cash(U, usd_cents(100_000), None),
+                cash(V, eur_cents(10_000), None),
+            ]
+        );
+        assert_eq!(valuation.unconverted, vec![account_id(V)]);
+        assert!(valuation.unknown.is_empty());
+        assert_eq!(valuation.known, norm(usd_cents(100_000)));
+    }
+}
+
+/// `n` whole SECA.
+fn whole(n: i128) -> Amount {
+    Amount::new(n, 0, unit_id(SECA_UNIT)).unwrap()
+}
+
+/// P's value in `valuation`, with its amounts normalized.
+fn seca_value(valuation: &AccountValuationV1) -> HoldingValueV1 {
+    let [p] = valuation.positions.as_slice() else {
+        panic!("one position")
+    };
+    assert_eq!(
+        (p.position, norm(p.quantity), p.basis),
+        (id(P), whole(10), 1)
+    );
+    match &p.value {
+        HoldingValueV1::Computed(c) => HoldingValueV1::Computed(Box::new(ComputedValueV1 {
+            value: norm(c.value),
+            remainder: norm(c.remainder),
+            converted: norm_converted(c.converted.as_ref()),
+            ..(**c).clone()
+        })),
+        unknown @ HoldingValueV1::Unknown(_) => unknown.clone(),
+    }
+}
+
+/// SECA valued at 200.00 EUR from the EUR price, converted to 220.00 USD.
+fn from_eur_price() -> HoldingValueV1 {
+    HoldingValueV1::Computed(Box::new(ComputedValueV1 {
+        value: norm(eur_cents(20_000)),
+        remainder: norm(eur_cents(0)),
+        price: id(EUR_PRICE),
+        observed: civil("2026-11-28"),
+        converted: converted(norm(usd_cents(22_000)), norm(usd_cents(0)), RATE),
+    }))
+}
+
+#[test]
+fn cur_023_valuation_converts_price_in_other_currency() {
+    let state = rated(&valuing("cash-v"), VALUATION_RATE.as_bytes(), 9800);
+    let state = priced(&state, "prices-eur-2026-11-28.json", eur(), 9500);
+    let valuation = valued(&state, &[Q]);
+    // 10 SECA at 20.00 EUR is 200.00 EUR, which converts to 220.00 USD.
+    assert_eq!(seca_value(&valuation), from_eur_price());
+    assert_eq!(valuation.known, norm(usd_cents(22_000)));
+    assert!(valuation.unknown.is_empty());
+}
+
+#[test]
+fn cur_023_valuation_price_without_rate_is_unknown() {
+    let state = priced(
+        &valuing("cash-v"),
+        "prices-eur-2026-11-28.json",
+        eur(),
+        9500,
+    );
+    let valuation = valued(&state, &[Q]);
+    let missing = UnknownValueV1::MissingRate {
+        price: id(EUR_PRICE),
+    };
+    assert_eq!(seca_value(&valuation), HoldingValueV1::Unknown(missing));
+    assert_eq!(valuation.unknown, vec![id(P)]);
+    assert_eq!(valuation.known, norm(usd_cents(0)));
+}
+
+#[test]
+fn cur_023_valuation_price_choice() {
+    let state = rated(&valuing("cash-v"), VALUATION_RATE.as_bytes(), 9800);
+    let usd = investments::usd();
+    // 22.00 USD on 2026-11-20, then 20.00 EUR on 2026-11-28: the later EUR
+    // price values SECA.
+    let earlier = priced(&state, "prices-usd-2026-11-20.json", usd.clone(), 9600);
+    let later = priced(&earlier, "prices-eur-2026-11-28.json", eur(), 9500);
+    assert_eq!(seca_value(&valued(&later, &[Q])), from_eur_price());
+
+    // 21.00 USD and 20.00 EUR both on 2026-11-28: the USD price values
+    // SECA, though the EUR price's receipt commits later.
+    let usd_day = priced(&state, "prices-usd-2026-11-28.json", usd, 9700);
+    let both = priced(&usd_day, "prices-eur-2026-11-28.json", eur(), 9500);
+    let usd_price = HoldingValueV1::Computed(Box::new(ComputedValueV1 {
+        value: norm(usd_cents(21_000)),
+        remainder: norm(usd_cents(0)),
+        price: id(9701),
+        observed: civil("2026-11-28"),
+        converted: None,
+    }));
+    let valuation = valued(&both, &[Q]);
+    assert_eq!(seca_value(&valuation), usd_price);
+    assert_eq!(valuation.known, norm(usd_cents(21_000)));
+}
+
+#[test]
+fn cur_023_allocation_uses_converted_values() {
+    let state = rated(&valuing("cash-v"), VALUATION_RATE.as_bytes(), 9800);
+    let state = priced(&state, "prices-eur-2026-11-28.json", eur(), 9500);
+    let valuation = valued(&state, &[U, V, Q]);
+    // 1,000.00 USD on U, 110.00 USD from V and 220.00 USD from SECA.
+    assert_eq!(valuation.known, norm(usd_cents(133_000)));
+    let allocation = ValuationEngine::allocation(&valuation).unwrap();
+    // 220 of 1,330 is 16.54 percent, in hundredths of a percent.
+    let share = ShareV1 {
+        security: id(SECA),
+        value: usd_cents(22_000),
+        share: 1654,
+    };
+    assert_eq!(allocation.shares, vec![share]);
+    assert!(allocation.unknown.is_empty());
 }
 
 /// Balances in hundredths by journal account and unit code.

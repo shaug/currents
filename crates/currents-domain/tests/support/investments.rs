@@ -400,6 +400,18 @@ pub fn holdings_batch(
     receipt: u32,
     securities: &[(u32, &str, UnitDefinition)],
 ) -> CaptureBatchV1 {
+    holdings_batch_in(path, n, receipt, usd(), securities)
+}
+
+/// `holdings_batch(path, n, receipt, securities)` with the snapshot in
+/// `currency`.
+pub fn holdings_batch_in(
+    path: &str,
+    n: u32,
+    receipt: u32,
+    currency: UnitDefinition,
+    securities: &[(u32, &str, UnitDefinition)],
+) -> CaptureBatchV1 {
     let path = format!("{}/../../fixtures/{path}", env!("CARGO_MANIFEST_DIR"));
     let bytes = std::fs::read(path).unwrap();
     let source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -426,7 +438,7 @@ pub fn holdings_batch(
     let profile = HoldingsProfileV1 {
         schema_version: 1,
         parser_version: "1".into(),
-        currency: usd(),
+        currency,
         securities: securities
             .iter()
             .map(|(security, identifier, unit)| HoldingsSecurityV1 {
