@@ -2350,9 +2350,14 @@ fn cur_024_loan_payment_replay() {
 /// interest is unknown, and so is its principal unless `principal` states
 /// it. The unknown rest of the payment posts to U on the cash leg's dates.
 fn unresolved_payment(state: &DomainState, principal: Option<&str>) -> RecordLoanPaymentV1 {
+    unknown_split(fixture_payment(state), principal)
+}
+
+/// The known payment `request` with the fixture's unknown split, as
+/// `unresolved_payment` describes.
+fn unknown_split(mut request: RecordLoanPaymentV1, principal: Option<&str>) -> RecordLoanPaymentV1 {
     let fixture = payments();
     let spec = &fixture["unknown_payment"];
-    let mut request = fixture_payment(state);
     request.portions = spec["portions"]
         .as_array()
         .unwrap()
@@ -2451,7 +2456,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     let AggregateV1::KnownSubtotal {
         known,
         omitted,
-        obstructions,
+        obstructions: reasons,
     } = &response.aggregate
     else {
         panic!("a known subtotal, not {:?}", response.aggregate)
@@ -2462,12 +2467,54 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     };
     assert_eq!(omission.component, component(MORTGAGE));
     assert_eq!(omission.reason, "unresolved_loan_payment");
-    assert_eq!(obstructions, &vec!["unresolved_loan_payment".to_owned()]);
+    assert_eq!(reasons, &vec!["unresolved_loan_payment".to_owned()]);
 
     // Before the payment's date, M's anchored balance decides it as usual.
     let response = position_on(&state, &["M"], "2026-11-14");
     assert!(codes(&response).is_empty());
     assert_eq!(response.aggregate, exact("-10000.00"));
+
+    // Paid from savings, which has no opening, with the cash dated by an
+    // instant rather than a civil date, the payment may fall on any day, so
+    // it still affects M. The date policy converts instants at UTC, so the
+    // payment commits.
+    let mut state = opened();
+    let utc = DateConversionV1::Instants(InstantConversionV1::FixedOffset(FixedOffsetV1 {
+        offset: "+00:00".into(),
+    }));
+    let index = state.accounting.as_mut().unwrap();
+    index
+        .date_policies
+        .get_mut(&(id(103), 1))
+        .unwrap()
+        .conversion = utc.clone();
+    let Some(AuthoritativeRecordV1::DateConversionPolicy(policy)) = state.records.get_mut(&id(103))
+    else {
+        panic!("the date policy")
+    };
+    policy.conversion = utc;
+    row(
+        &mut state,
+        1260,
+        ObservationKind::Movement,
+        usd("-1000.00"),
+        "2026-11-15",
+    );
+    let mut request = unknown_split(loan_payment(&state, PAYMENT, 1260, SAVINGS, None), None);
+    let at = instant("2026-11-15T12:00:00Z");
+    request.cash.leg.effective = at.clone();
+    request.cash.leg.posting = at.clone();
+    for posting in &mut request.terms.postings {
+        posting.effective = at.clone();
+        posting.posting = at.clone();
+    }
+    let state = admitted(&state, &LoanEngine::recognize(&state, &request).unwrap());
+    let response = payment_position(&state, &["M"]);
+    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        obstructions(&response.aggregate),
+        vec!["unresolved_loan_payment"]
+    );
 
     // A known principal of the whole payment leaves nothing unknown, so an
     // unknown interest is refused.

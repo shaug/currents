@@ -1049,7 +1049,8 @@ forward by later movements.
   `Unknown`.
 - `unresolved_loan_payment`: the component's known anchored balance decides
   its amount, and a loan payment on it whose cash is dated after the anchor's
-  cutoff and on or before the requested date has an unresolved portion (C11).
+  cutoff and on or before the requested date, or has no civil date, has an
+  unresolved portion (C11).
 
 `aggregate` follows the household aggregate checkpoint below. `freshness`,
 `pending`, `coverage` and `discrepancies` follow the position labels
@@ -2338,11 +2339,11 @@ The planner also refuses:
 The position query (C09) lists `unresolved_loan_payment` in `missing_inputs`
 for a component whose amount is its anchored balance when a payment on it has
 an `unresolved` entry and its cash leg's effective date is after the anchor's
-cutoff and on or before the requested date. The aggregate omits that component
-with the same reason. A selected source balance or manual observation is
-unaffected: it reports what its source asserted. Resolving an unknown portion
-later belongs to a later ticket (ruling G8); until then every correction route
-refuses the payment's recognition.
+cutoff and on or before the requested date, or is not a civil date. The
+aggregate omits that component with the same reason. A selected source balance
+or manual observation is unaffected: it reports what its source asserted.
+Resolving an unknown portion later belongs to a later ticket (ruling G8); until
+then every correction route refuses the payment's recognition.
 
 <a id="c12"></a>
 

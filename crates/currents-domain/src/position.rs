@@ -465,7 +465,8 @@ fn journal(
 }
 
 /// Whether a loan payment on `component` has an unresolved portion and its
-/// cash leg is dated after `cutoff` and on or before `day` (C11).
+/// cash leg is dated after `cutoff` and on or before `day` (C11). A cash leg
+/// with no civil effective date may fall in that span, so it counts.
 fn unresolved_payment(state: &DomainState, component: RecordId, cutoff: Date, day: Date) -> bool {
     state.records.values().any(|record| {
         let AuthoritativeRecordV1::LoanPayment(payment) = record else {
@@ -479,7 +480,7 @@ fn unresolved_payment(state: &DomainState, component: RecordId, cutoff: Date, da
         payment.loan == component
             && payment.unresolved.is_some()
             && civil_date(DateBasis::Effective, &cash.effective, &cash.posting)
-                .is_some_and(|paid| paid > cutoff && paid <= day)
+                .is_none_or(|paid| paid > cutoff && paid <= day)
     })
 }
 
