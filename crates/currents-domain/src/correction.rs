@@ -154,8 +154,12 @@ impl CorrectionEngine {
     /// plan holds a version-4 revision, then the new trade's records. In the
     /// same commit it reverses, at its own dates, every live disposal basis
     /// of the position whose sale or cash in lieu is dated on or after the
-    /// earlier of the two trades' first dates, and lists each as retired, in
-    /// disposal order; that disposal may be adopted again (ruling G4 on #31). The planner refuses organization
+    /// earlier of the two trades' first dates, and every live lot transfer
+    /// out of the position that departs on or after it, with the
+    /// destination's own dependent allocations from the arrival on. It lists
+    /// each reversed recognition as retired, bases in disposal order and
+    /// then lot transfers by departure, and invalidates each lot transfer;
+    /// each may be adopted again (ruling G4 on #31). The planner refuses organization
     /// records or owner values on a retired leg, a reinvested dividend's
     /// buy, a trade whose quantity is dated before the security's latest
     /// split and any recognition no trade owns. Dispatch remains disabled.
@@ -239,10 +243,18 @@ impl CorrectionEngine {
             let on = day(&posting.effective)?;
             from = Some(from.map_or(on, |earlier| earlier.min(on)));
         }
-        let allocations = basis::dependent(state, retired.position, from.ok_or_else(invalid)?)?;
+        let reached = basis::dependent(state, retired.position, from.ok_or_else(invalid)?)?;
+        // Each reversed basis, then each reversed lot transfer that moved a
+        // known cost.
+        let allocations: Vec<RecognitionId> = reached
+            .bases
+            .iter()
+            .map(|b| b.recognition)
+            .chain(reached.transfers.iter().filter_map(|t| t.recognition))
+            .collect();
         let corrections: Vec<CorrectionV1> = std::iter::once(request.clone())
-            .chain(allocations.iter().map(|b| CorrectionV1 {
-                active_recognition: b.recognition,
+            .chain(allocations.iter().map(|&active_recognition| CorrectionV1 {
+                active_recognition,
                 replacement: vec![],
                 remapping: vec![],
                 reason: request.reason.clone(),
@@ -256,7 +268,8 @@ impl CorrectionEngine {
             original.leg_ids.iter().copied(),
             [retired.id, retired.event_id]
                 .into_iter()
-                .chain(allocations.iter().map(|b| b.id)),
+                .chain(reached.bases.iter().map(|b| b.id))
+                .chain(reached.transfers.iter().map(|t| t.id)),
         )?;
         let Dependents { claims, questions } = dependents::assess(state, &change)?;
         if !questions.is_empty() {
@@ -271,7 +284,7 @@ impl CorrectionEngine {
             remap_disposition: RecognitionCorrectionRemapV1::ReplacedTrade {
                 retired_trade: retired.id,
                 replacement_trade: replacing.id,
-                retired_allocations: allocations.iter().map(|b| b.recognition).collect(),
+                retired_allocations: allocations.clone(),
             },
         };
         let mut plan = plan(original, request);
@@ -287,8 +300,12 @@ impl CorrectionEngine {
                 return Err(invalid());
             }
         }
+        // A reversed lot transfer is invalidated, so it no longer moves lots
+        // even when it posted nothing.
         plan.invalidations
-            .extend(allocations.iter().map(|b| RecordId(b.recognition.0)));
+            .extend(allocations.iter().map(|r| RecordId(r.0)));
+        plan.invalidations
+            .extend(reached.transfers.iter().map(|t| t.id));
         plan.invalidations.extend(claims);
         if !allocations.is_empty() {
             plan.accounting = AccountingIntent::Corrections(corrections);

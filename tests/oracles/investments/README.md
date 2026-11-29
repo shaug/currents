@@ -148,6 +148,29 @@ allocation in its own commit.
   left at 19.20, so 9.60, and gains 3.40. Moving the 2026-04-01 buy, which
   follows both sales, reverses neither.
 
+## Lot transfers (`transfer`, `transfer_partial`, `transfer_correction`)
+
+Account X's position P buys 6 SECA for 600.00 on 2026-02-02 and 4 SECA for
+480.00 on 2026-03-02. A transfer family moves 10 SECA out of P's quantity
+account on 2026-11-03 and into account Y's empty position P2 on 2026-11-05.
+
+- The lot transfer moves both lots whole: 600.00 + 480.00 = 1,080.00. It
+  debits P2's carrying account K2 and credits P's K with 1,080.00 on
+  2026-11-03, so K holds 0. From 2026-11-05, P2 holds 6 acquired 2026-02-02
+  at 600.00 and 4 acquired 2026-03-02 at 480.00.
+- Moving 7 FIFO instead takes the 6 at 600.00 and 1 of the second lot at
+  48,000 cents × 1 ÷ 4 = 12,000 cents, 120.00 with no remainder: 720.00 in
+  all. P keeps 3 at 480.00 − 120.00 = 360.00.
+- When P instead holds a 10-SECA opening of unknown cost and moves 5, the lot
+  transfer moves no cost, and P2's lot of 5 has unknown cost and date.
+- P2 sells 2 SECA for 250.00 on 2026-11-20. FIFO takes 2 of the 6 at
+  600.00 × 2 ÷ 6 = 200.00, so the gross gain is 50.00. Adoption debits D
+  with 250.00, credits K2 with 200.00 and G with 50.00.
+- Correcting the first buy's cost to 660.00 reverses the lot transfer and
+  that allocation: K holds 660.00 + 480.00 = 1,140.00, K2 and G hold 0. The
+  lot transfer adopted again moves 1,140.00, and the sale then takes 2 at
+  660.00 × 2 ÷ 6 = 220.00 and gains 30.00.
+
 ## Beancount input files
 
 Each `.beancount` file is a hand-written Beancount journal of the cases it
@@ -167,6 +190,7 @@ independent route. The Currents tests do not read these files; `cur_050_2`
 | `explicit-two-lots.beancount` | `explicit_two_lots`                                                            |
 | `split.beancount`             | `split`                                                                        |
 | `corrections.beancount`       | `cost_correction`, `date_correction`, `sale_correction`, `quantity_correction` |
+| `transfer.beancount`          | `transfer`, `transfer_partial`, `transfer_correction`                          |
 
 The journals follow these conventions:
 

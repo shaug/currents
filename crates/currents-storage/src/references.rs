@@ -75,6 +75,7 @@ const RECORDS: &[&str] = &[
     "ManualObservation",
     "DisposalBasis",
     "LoanPayment",
+    "LotTransfer",
 ];
 const EVIDENCE: &[&str] = &[
     "ObservationVersion",
@@ -804,6 +805,30 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.reference(&["Recognition"], &share["lot"], None);
             }
             if let LotSelectionV1::Explicit { .. } = basis.selection {
+                let explicit = &v["selection"]["value"];
+                for chosen in explicit["acquisitions"]
+                    .as_array()
+                    .ok_or_else(EngineError::invalid)?
+                {
+                    m.reference(&["Recognition"], &chosen["lot"], None);
+                }
+                m.interpretation(&explicit["attributed_choice"]);
+            }
+        }
+        AuthoritativeRecordV1::LotTransfer(moved) => {
+            if moved.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            m.reference(&["AssociationRevision"], &v["family"], None);
+            m.reference(&["Position"], &v["source"], None);
+            m.reference(&["Position"], &v["destination"], None);
+            m.reference(&["Recognition"], &v["departure"], None);
+            m.reference(&["Recognition"], &v["arrival"], None);
+            m.reference(&["Recognition"], &v["recognition"], None);
+            for share in v["shares"].as_array().ok_or_else(EngineError::invalid)? {
+                m.reference(&["Recognition"], &share["lot"], None);
+            }
+            if let LotSelectionV1::Explicit { .. } = moved.selection {
                 let explicit = &v["selection"]["value"];
                 for chosen in explicit["acquisitions"]
                     .as_array()

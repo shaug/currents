@@ -3,6 +3,7 @@
 //! hand-computed oracle in `tests/oracles/investments/basis.json`.
 use currents_accounting::AccountingAdapter;
 use currents_domain::{
+    associations::IdentityEngine,
     catalog::CatalogEngine,
     correction::CorrectionEngine,
     investments::{
@@ -21,9 +22,17 @@ use serde_json::Value;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/associations.rs"]
+#[allow(dead_code)]
+mod association_fixtures;
 #[path = "support/investments.rs"]
 #[allow(dead_code)]
 mod investments;
+#[path = "support/security_transfers.rs"]
+mod security_transfers;
+#[path = "support/transfers.rs"]
+#[allow(dead_code)]
+mod transfer_fixtures;
 use TradeSideV1::{Buy, Sell};
 use investments::*;
 use sha2::{Digest as _, Sha256};
@@ -251,15 +260,21 @@ fn cur_022_1_unrealized_needs_compatible_price() {
 /// P after the quantity opening of 10 SECA at 2026-01-31 and the buy of 5
 /// SECA for 600.00 on 2026-03-02, with the rows still to trade.
 fn cohort() -> (DomainState, Rows) {
+    let (state, rows) = opened();
+    let state = trades(&state, &rows, &[(8200, Buy, "known-buy")]);
+    (state, rows)
+}
+
+/// P opened with 10 SECA of unknown cost and date, cutoff 2026-01-31, and
+/// no trades.
+fn opened() -> (DomainState, Rows) {
     let (state, rows) = basis_trading();
     let (snapshot, state) =
         publish_snapshot(&state, "investments/basis/holdings-q-2026-01-31.json", 7000);
     let evidence = holding_binding(&state, &snapshot);
     let opening = quantity_opening(&evidence, 7500, "2026-01-31", Q);
     let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
-    let state = admit(&state, &planned(&state, &plan)).unwrap();
-    let state = trades(&state, &rows, &[(8200, Buy, "known-buy")]);
-    (state, rows)
+    (admit(&state, &planned(&state, &plan)).unwrap(), rows)
 }
 
 #[test]
@@ -1369,14 +1384,17 @@ const P2: u32 = 6210;
 const Q2: u32 = 6180;
 const K2: u32 = 6190;
 
-/// `state` with position P2 declared and trade `n`, a buy of `row` on it.
-fn other_position_buy(state: &DomainState, rows: &Rows, n: u32, row: &str) -> DomainState {
+/// `state` with position P2 declared, and the accounts of `others` too.
+fn with_p2(state: &DomainState, others: &[CatalogRequestV1]) -> DomainState {
     let mut state = state.clone();
     for request in [
         account(Q2, unit_id(SECA_UNIT), AccountOriginV1::External),
         account(K2, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
-    ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+    ]
+    .iter()
+    .chain(others)
+    {
+        let plan = CatalogEngine::set_complete(&state, request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     let plan = InvestmentEngine::declare_position(&state, &position(P2, SECA, Q2, K2)).unwrap();
@@ -1384,10 +1402,15 @@ fn other_position_buy(state: &DomainState, rows: &Rows, n: u32, row: &str) -> Do
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
     }
+    state
+}
+
+/// Trade `n` of `side` on P2 with both sides of `row` and no fee.
+fn p2_trade(state: &DomainState, rows: &Rows, n: u32, side: TradeSideV1, row: &str) -> DomainState {
     let mut request = trade(
-        &state,
+        state,
         n,
-        Buy,
+        side,
         Some(&rows.cash[row]),
         Some(&rows.quantity[row]),
         0,
@@ -1403,7 +1426,12 @@ fn other_position_buy(state: &DomainState, rows: &Rows, n: u32, row: &str) -> Do
             posting.account_id = account_id(K2);
         }
     }
-    traded(&state, &request)
+    traded(state, &request)
+}
+
+/// `state` with position P2 declared and trade `n`, a buy of `row` on it.
+fn other_position_buy(state: &DomainState, rows: &Rows, n: u32, row: &str) -> DomainState {
+    p2_trade(&with_p2(state, &[]), rows, n, Buy, row)
 }
 
 /// The lot of trade `n`'s buy.
@@ -2356,4 +2384,409 @@ fn cur_022_4_correction_keeps_earlier_cash_in_lieu() {
     assert!(reversed.contains(&RecognitionId(id(9021).0)));
     // The moved sale previews the same basis after the adopted cash in lieu.
     assert_eq!(fifo(&next, 8400), fifo(&sold, 8240));
+}
+
+/// Clearing account T holds SECA in transit between Q and Q2.
+const T: u32 = 6280;
+
+/// `state` with position P2 declared for account Y and T committed.
+fn with_destination(state: &DomainState) -> DomainState {
+    let clearing = account(T, unit_id(SECA_UNIT), control(ControlRoleV1::Clearing));
+    with_p2(state, &[clearing])
+}
+
+/// Account X's P bought 6 SECA for 600.00 on 2026-02-02 (trade 8200) and 4
+/// for 480.00 on 2026-03-02 (trade 8220); account Y's P2 is empty.
+fn transferring() -> (DomainState, Rows) {
+    let (state, rows) = basis_trading();
+    let state = with_destination(&state);
+    let bought = trades(
+        &state,
+        &rows,
+        &[(8200, Buy, "transfer-buy-1"), (8220, Buy, "transfer-buy-2")],
+    );
+    (bought, rows)
+}
+
+/// The transfer family from `base`, root `base + 50`, that moves `quantity`
+/// SECA out of Q on 2026-11-03 and into Q2 on 2026-11-05 through T, with
+/// its capture 7701.
+fn family(state: &mut DomainState, quantity: &str, base: u32) -> CompleteAssociationRequestV1 {
+    let sent = format!("-{quantity}");
+    let rows = security_transfers::movement_rows(&[
+        ("send-x", "2026-11-03", &sent, "SCA"),
+        ("receipt-y", "2026-11-05", quantity, "SCA"),
+    ]);
+    let capture = association_fixtures::retained_relationships(state, 7700, rows.clone());
+    let legs = [(Q, 0, SECA_UNIT, T), (Q2, 1, SECA_UNIT, T)];
+    security_transfers::security_family(capture, &rows, base, &legs)
+}
+
+/// `state` after family 7850, which moves `quantity` SECA, commits.
+fn moved(state: &DomainState, quantity: &str) -> DomainState {
+    let mut state = state.clone();
+    let family = family(&mut state, quantity, 7800);
+    let plan = IdentityEngine::associate(&state, &family).unwrap();
+    admit(&state, &planned(&state, &plan)).unwrap()
+}
+
+/// Lot transfer request `n` for family 7850 into P2 under `selection`,
+/// moving `cost` from K to K2 on 2026-11-03 when one is given.
+fn lot_transfer(n: u32, selection: LotSelectionV1, cost: Option<Amount>) -> LotTransferRequestV1 {
+    let on = date("2026-11-03");
+    let posting = |k: u32, account: u32, amount: Amount| PostingV1 {
+        id: id(n + k),
+        account_id: account_id(account),
+        amount,
+        effective: on.clone(),
+        posting: on.clone(),
+    };
+    LotTransferRequestV1 {
+        schema_version: 1,
+        id: id(n),
+        family: id(7850),
+        selection,
+        destination: id(P2),
+        terms: cost.map(|cost| RecognitionTermsV1 {
+            recognition_id: RecognitionId(id(n + 1).0),
+            lineage: id(n + 2),
+            postings: vec![
+                posting(3, K2, cost),
+                posting(4, K, cost.checked_neg().unwrap()),
+            ],
+            bookkeeping_date: on.clone(),
+            date_policy: PolicyReferenceV1 {
+                id: id(103),
+                version: 1,
+            },
+            unresolved_account: None,
+            opening: None,
+        }),
+    }
+}
+
+/// `state` after lot transfer `request` commits.
+fn transferred(state: &DomainState, request: &LotTransferRequestV1) -> DomainState {
+    let plan = BasisEngine::transfer(state, request).unwrap();
+    admit(state, &planned(state, &plan)).unwrap()
+}
+
+/// The lots P2 holds on `day`.
+fn p2_lots(state: &DomainState, day: &str) -> Vec<LotV1> {
+    BasisEngine::lots(state, id(P2), civil(day)).unwrap()
+}
+
+/// The lots each `(trade, acquired, quantity, cost)` of `o` names, as P2
+/// receives them whole.
+fn received(o: &Value, trades: &[u32]) -> Vec<LotV1> {
+    trades
+        .iter()
+        .zip(o.as_array().unwrap())
+        .map(|(n, lot)| {
+            let (quantity, cost) = (shares(&lot["quantity"]), known(usd(&lot["cost"])));
+            let acquired = lot["acquired"].as_str().unwrap();
+            self::lot(*n, acquired, (quantity, quantity), (cost.clone(), cost))
+        })
+        .collect()
+}
+
+/// What the carrying account of `position` holds on 2026-11-30.
+fn carrying(state: &DomainState, position: u32) -> Amount {
+    InvestmentEngine::holdings(state, id(position), civil("2026-11-30"))
+        .unwrap()
+        .carrying
+}
+
+#[test]
+fn cur_022_transfer_keeps_acquisition_dates() {
+    let (bought, _) = transferring();
+    let state = moved(&bought, "10");
+    let o = oracle("transfer");
+    let cost = usd(&o["moved_cost"]);
+    let request = lot_transfer(9100, LotSelectionV1::Fifo, Some(cost));
+    let plan = BasisEngine::transfer(&state, &request).unwrap();
+    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
+        panic!("one recognition")
+    };
+    let posted: Vec<(AccountId, Amount, &TemporalValue)> = recognition
+        .postings
+        .iter()
+        .map(|p| (p.account_id, p.amount.normalized().unwrap(), &p.effective))
+        .collect();
+    let departure = date("2026-11-03");
+    assert_eq!(
+        posted,
+        [
+            (account_id(K2), cost, &departure),
+            (account_id(K), cost.checked_neg().unwrap(), &departure),
+        ]
+    );
+    // The plan records the lot transfer and its recognition: no trade, gain
+    // or disposal clearing.
+    let [
+        AuthoritativeRecordV1::LotTransfer(record),
+        AuthoritativeRecordV1::Recognition(_),
+    ] = plan.records.as_slice()
+    else {
+        panic!("the lot transfer and its recognition")
+    };
+    assert_eq!(
+        record.shares,
+        [
+            known_share(
+                8200,
+                balance(6, SECA_UNIT),
+                usd(&o["lots"][0]["cost"]),
+                RemainderV1::ZERO
+            ),
+            known_share(
+                8220,
+                balance(4, SECA_UNIT),
+                usd(&o["lots"][1]["cost"]),
+                RemainderV1::ZERO
+            ),
+        ]
+    );
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
+    let before = balances(&state);
+    let changed: std::collections::BTreeSet<AccountId> = balances(&next)
+        .into_iter()
+        .filter(|(account, amount)| before.get(account) != Some(amount))
+        .map(|(account, _)| account)
+        .collect();
+    assert_eq!(changed, [account_id(K), account_id(K2)].into());
+    assert_eq!(carrying(&next, P), balance(0, 1));
+    assert_eq!(carrying(&next, P2), cost);
+
+    // Y holds the moved lots from the arrival, with their original
+    // acquisition dates and costs; X's are empty from the departure.
+    assert!(p2_lots(&next, "2026-11-04").is_empty());
+    assert_eq!(
+        p2_lots(&next, "2026-11-05"),
+        received(&o["lots"], &[8200, 8220])
+    );
+    let emptied: Vec<Amount> = lots_on(&next, "2026-11-03")
+        .iter()
+        .map(|lot| lot.remaining)
+        .collect();
+    assert_eq!(emptied, [balance(0, SECA_UNIT), balance(0, SECA_UNIT)]);
+
+    // The family's lots move once, and replay derives the record again.
+    let again = lot_transfer(9150, LotSelectionV1::Fifo, Some(cost));
+    assert!(BasisEngine::transfer(&next, &again).is_err());
+    let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
+    let mut records = plan.records.clone();
+    if let AuthoritativeRecordV1::LotTransfer(t) = &mut records[0] {
+        t.shares.reverse();
+    }
+    rejected(&state, &candidate(&state, records, batch));
+}
+
+#[test]
+fn cur_022_transfer_partial_and_unknown_lots() {
+    // X holds a 10-SECA opening of unknown cost and moves 5: the lot
+    // transfer posts nothing, and Y's lot has unknown cost and date.
+    let (opened, _) = opened();
+    let state = moved(&with_destination(&opened), "5");
+    let o = oracle("transfer_partial");
+    let request = lot_transfer(9100, LotSelectionV1::Fifo, None);
+    let plan = BasisEngine::transfer(&state, &request).unwrap();
+    assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
+    assert!(matches!(
+        plan.records.as_slice(),
+        [AuthoritativeRecordV1::LotTransfer(t)] if t.recognition.is_none()
+    ));
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
+    assert_eq!(balances(&next), balances(&state));
+    let half = shares(&o["opening_moved"]);
+    assert_eq!(
+        p2_lots(&next, "2026-11-05"),
+        [LotV1 {
+            quantity: half,
+            remaining: half,
+            ..opening_with(&o["opening_moved"])
+        }]
+    );
+    assert_eq!(
+        lots_on(&next, "2026-11-05"),
+        [opening_with(&o["opening_moved"])]
+    );
+    // Terms that post a cost for lots of unknown cost have no plan.
+    let posting = lot_transfer(9100, LotSelectionV1::Fifo, Some(usd(&"1.00".into())));
+    assert!(BasisEngine::transfer(&state, &posting).is_err());
+
+    // X holds both lots and moves 7 FIFO: Y receives 6 at 600.00 and 1 at
+    // 120.00, and X keeps 3 of the March lot at 360.00.
+    let (bought, _) = transferring();
+    let state = moved(&bought, o["moved"].as_str().unwrap());
+    let cost = usd(&o["moved_cost"]);
+    // A request without the known cost's terms has no plan.
+    assert!(
+        BasisEngine::transfer(&state, &lot_transfer(9100, LotSelectionV1::Fifo, None)).is_err()
+    );
+    let next = transferred(
+        &state,
+        &lot_transfer(9100, LotSelectionV1::Fifo, Some(cost)),
+    );
+    assert_eq!(
+        p2_lots(&next, "2026-11-05"),
+        received(&o["lots"], &[8200, 8220])
+    );
+    let left = &lots_on(&next, "2026-11-05")[1];
+    assert_eq!(
+        (left.remaining, &left.remaining_cost),
+        (
+            shares(&o["source_remaining"]),
+            &known(usd(&o["source_remaining_cost"]))
+        )
+    );
+    assert_eq!(carrying(&next, P2), cost);
+}
+
+#[test]
+fn cur_022_transfer_lots_not_before_arrival() {
+    let (bought, rows) = transferring();
+    let state = moved(&bought, "10");
+    let o = oracle("transfer");
+    let state = transferred(
+        &state,
+        &lot_transfer(9100, LotSelectionV1::Fifo, Some(usd(&o["moved_cost"]))),
+    );
+    // A sale on Y dated 2026-11-04, the day before the arrival.
+    let state = p2_trade(&state, &rows, 8300, Sell, "y-early-sale");
+    assert_eq!(
+        fifo(&state, 8300),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::NoLot
+        }
+    );
+    // Nor may an explicit selection name a moved lot before it arrives.
+    let early = explicit(&[(lot_of(8200), 2)]);
+    assert!(BasisEngine::allocate(&state, LegId(id(8303).0), early).is_err());
+}
+
+#[test]
+fn cur_022_trade_correction_reaches_transfer() {
+    let (bought, rows) = transferring();
+    let mut state = moved(&bought, "10");
+    let o = oracle("transfer_correction");
+    // Y sells 2 SECA on 2026-11-20. Until the lot transfer is adopted, the
+    // shares that arrived have no lots, so the sale has no basis.
+    state = p2_trade(&state, &rows, 8300, Sell, "y-sale");
+    assert_eq!(
+        fifo(&state, 8300),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::Transfer
+        }
+    );
+    let moved_cost = usd(&oracle("transfer")["moved_cost"]);
+    state = transferred(
+        &state,
+        &lot_transfer(9100, LotSelectionV1::Fifo, Some(moved_cost)),
+    );
+    let sale = known_basis(&o["sale_carrying_cost"], &o["sale_gross_gain"]);
+    assert_eq!(fifo(&state, 8300), sale);
+    let (proceeds, cost) = (usd(&o["sale_proceeds"]), usd(&o["sale_carrying_cost"]));
+    let gain = usd(&o["sale_gross_gain"]);
+    let basis = adoption(
+        9200,
+        8300,
+        "2026-11-20",
+        &[
+            (DISPOSAL_CLEARING, proceeds),
+            (K2, cost.checked_neg().unwrap()),
+            (G, gain.checked_neg().unwrap()),
+        ],
+    );
+    state = adopted(&state, &basis);
+
+    // While the lot transfer is live, a remap of its family has no plan
+    // (ruling G5 on #31).
+    let mut remap = family(&mut state, "10", 7900);
+    remap.revision.root = id(7850);
+    remap.revision.prior_revision = Some(id(7850));
+    remap.revision.retired_recognitions = [7810, 7811].map(|n| RecognitionId(id(n).0)).to_vec();
+    assert!(IdentityEngine::associate(&state, &remap).is_err());
+
+    // Correcting the 2026-02-02 buy's cost reverses the lot transfer and
+    // Y's allocation in the same commit.
+    let cash = revised(
+        &mut state,
+        &rows.cash["transfer-buy-1"],
+        8700,
+        usd(&o["revised_cash"]),
+    );
+    let request = retrade(
+        &state,
+        8400,
+        Buy,
+        (&cash, &rows.quantity["transfer-buy-1"]),
+        None,
+    );
+    let plan = replace_trade(&state, recognition(8200), &request).unwrap();
+    let reversed_basis = RecognitionId(id(9201).0);
+    let reversed_move = RecognitionId(id(9101).0);
+    assert_eq!(
+        trade_revision(&plan).remap_disposition,
+        RecognitionCorrectionRemapV1::ReplacedTrade {
+            retired_trade: id(8200),
+            replacement_trade: id(8400),
+            retired_allocations: vec![reversed_basis, reversed_move],
+        }
+    );
+    assert!(plan.invalidations.contains(&id(9100)));
+    let good = corrected(&state, &plan);
+    let entries: Vec<(RecognitionId, bool)> = good
+        .batch
+        .operations
+        .iter()
+        .map(|op| match op {
+            FrozenNativeOperationV1::Entry(e) => (e.recognition_id, e.reverses.is_some()),
+            _ => panic!("entries only"),
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (recognition(8200), true),
+            (recognition(8400), false),
+            (reversed_basis, true),
+            (reversed_move, true),
+        ]
+    );
+    let next = admit(&state, &good).unwrap();
+    assert_eq!(carrying(&next, P), usd(&o["source_carrying_after"]));
+    assert_eq!(carrying(&next, P2), balance(0, 1));
+    assert_eq!(balance_of(&next, G), None);
+    // The arrival has no lots again until the owner adopts a fresh lot
+    // transfer, which moves the corrected cost.
+    assert_eq!(
+        fifo(&next, 8300),
+        BasisResultV1::Unknown {
+            reason: UnknownBasisV1::Transfer
+        }
+    );
+    let after = usd(&o["moved_cost_after"]);
+    let readopted = transferred(
+        &next,
+        &lot_transfer(9150, LotSelectionV1::Fifo, Some(after)),
+    );
+    assert_eq!(carrying(&readopted, P2), after);
+    assert_eq!(
+        fifo(&readopted, 8300),
+        known_basis(&o["sale_carrying_cost_after"], &o["sale_gross_gain_after"])
+    );
+
+    // Replay refuses a revision that does not list the lot transfer.
+    let mut forged = plan.clone();
+    let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = &mut forged.records[0]
+    else {
+        panic!("the revision first")
+    };
+    revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_trade: id(8200),
+        replacement_trade: id(8400),
+        retired_allocations: vec![reversed_basis],
+    };
+    rejected(&state, &corrected(&state, &forged));
 }
