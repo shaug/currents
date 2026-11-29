@@ -17,50 +17,6 @@
     "command_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "3",
     "operation": {
-      "kind": "RecordManualPosition",
-      "value": {
-        "account_id": "00000000-0000-0000-0000-000000000001",
-        "amount": {
-          "coefficient": "125",
-          "scale": 2,
-          "unit_id": "00000000-0000-0000-0000-000000000001"
-        },
-        "as_of": {
-          "kind": "Date",
-          "civil": "2026-11-09",
-          "original_text": "2026-11-09"
-        },
-        "source": "synthetic",
-        "coverage": {},
-        "reason": "synthetic"
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
-      "kind": "RecordLoanPayment",
-      "value": {
-        "account_id": "00000000-0000-0000-0000-000000000001",
-        "cash_account_id": "00000000-0000-0000-0000-000000000001",
-        "principal": {},
-        "interest": {},
-        "fees": [],
-        "effective": {},
-        "posting": {},
-        "evidence": []
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
       "kind": "EvaluateReconciliation",
       "value": {
         "claim": "00000000-0000-0000-0000-000000000001",

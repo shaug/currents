@@ -231,7 +231,7 @@ impl CommandPlanner for Planner {
                 },
             });
         }
-        if !matches!(body.operation, OperationV1::SetAccountCatalog(_))
+        if !matches!(body.operation, OperationV1::SetDatasetPolicy(_))
             || prefix.through != CommitSeq(0)
         {
             return Err(EngineError::version());
@@ -470,15 +470,19 @@ impl Fixture {
             dataset_id: DatasetId(id(1000).0),
             command_id: CommandId(id(n).0),
             expected_head: CommitSeq(0),
-            operation: OperationV1::SetAccountCatalog(SetAccountCatalogV1 {
-                account_id: AccountId(closure::id(2).0),
-                component_id: closure::id(102),
-                account_class: AccountClass::Expense,
-                unit_id: UnitId(closure::id(1).0),
-                normal_sign: NormalSign::Debit,
-                aliases: vec![],
-                lifecycle: Lifecycle::Open,
-                display_name: "synthetic".into(),
+            operation: OperationV1::SetDatasetPolicy(SetDatasetPolicyV1 {
+                policy_id: id(700),
+                prior_version: None,
+                effective_scope: DateScope {
+                    start: None,
+                    end: None,
+                    basis: DateBasis::Effective,
+                },
+                ownership_perimeter: None,
+                source_priority: None,
+                freshness_thresholds: None,
+                timezone: None,
+                reporting_currency: None,
             }),
         }
     }
