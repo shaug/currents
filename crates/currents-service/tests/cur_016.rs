@@ -1584,7 +1584,7 @@ async fn invalidated_a(dir: &std::path::Path) -> Invalidated {
     ] {
         let request = claims::request(&claimed, account(ACCOUNT_A), start, end);
         let (claim, prepared) = claims::recorded(&claimed, &request, n);
-        let receipt = store.writer().commit(prepared).await.unwrap();
+        let receipt = store.writer().commit(&claimed, prepared).await.unwrap();
         let commit = store
             .history()
             .read_prefix(receipt.commit)
