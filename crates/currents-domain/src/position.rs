@@ -466,8 +466,11 @@ fn journal(
 
 /// Whether a loan payment on `component` has an unresolved portion and its
 /// cash leg is dated after `cutoff` and on or before `day` (C11). A cash leg
-/// with no civil effective date may fall in that span, so it counts.
+/// with no civil effective date may fall in that span, so it counts. A
+/// payment whose recognition the owner's resolution reversed no longer
+/// counts; its replacement has no unresolved portion.
 fn unresolved_payment(state: &DomainState, component: RecordId, cutoff: Date, day: Date) -> bool {
+    let reversed = state.accounting.as_ref().map(|index| &index.reversed);
     state.records.values().any(|record| {
         let AuthoritativeRecordV1::LoanPayment(payment) = record else {
             return false;
@@ -479,6 +482,7 @@ fn unresolved_payment(state: &DomainState, component: RecordId, cutoff: Date, da
         };
         payment.loan == component
             && payment.unresolved.is_some()
+            && !reversed.is_some_and(|r| r.contains(&payment.recognition))
             && civil_date(DateBasis::Effective, &cash.effective, &cash.posting)
                 .is_none_or(|paid| paid > cutoff && paid <= day)
     })
