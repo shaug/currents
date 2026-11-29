@@ -2,6 +2,7 @@
 //! Full PreparedCommit/frozen_batch construction remains with C05/C03.
 use currents_accounting::AtomicStore;
 pub use currents_accounting::ClosureControl as CommitControl;
+use currents_cipher::Rejection;
 use currents_types::*;
 use std::sync::Arc;
 
@@ -17,6 +18,7 @@ pub enum CommitFailure {
 pub struct Writer {
     pub(crate) accounting: AtomicStore,
     pub(crate) pool: sqlx::SqlitePool,
+    rejection: Rejection,
 }
 
 /// Private service-to-storage input. Stable command identity is in `result`;
@@ -38,12 +40,26 @@ pub struct CommitReceipt {
     pub result: CommandResultV1,
 }
 impl Writer {
-    pub(crate) fn new(accounting: AtomicStore, pool: sqlx::SqlitePool) -> Self {
-        Self { accounting, pool }
+    pub(crate) fn new(
+        accounting: AtomicStore,
+        pool: sqlx::SqlitePool,
+        rejection: Rejection,
+    ) -> Self {
+        Self {
+            accounting,
+            pool,
+            rejection,
+        }
+    }
+    fn history(&self) -> crate::HistoryReader {
+        crate::HistoryReader {
+            pool: self.pool.clone(),
+            rejection: self.rejection.clone(),
+        }
     }
     /// Read-only retained history from this exact authority writer.
     pub fn retained_history(&self) -> crate::HistoryReader {
-        crate::HistoryReader::new(self.pool.clone())
+        self.history()
     }
 
     /// C05 pre-write binding for a C08 plan re-admitted by the service.
@@ -208,9 +224,7 @@ impl Writer {
     /// Complete structural authority audit followed by a locked exact-tip/native
     /// comparison. This is not C06 financial replay or a production-ready claim.
     pub async fn audited_prefix(&self) -> Result<AccountingPrefixV1, EngineError> {
-        let audited = crate::HistoryReader::new(self.pool.clone())
-            .audited_tip()
-            .await?;
+        let audited = self.history().audited_tip().await?;
         let mut tx = self
             .accounting
             .begin_authority(CommandId(uuid::Uuid::nil()), None)

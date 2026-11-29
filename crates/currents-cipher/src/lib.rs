@@ -6,7 +6,10 @@ use sqlx::{
 use std::{
     fmt,
     path::Path,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use zeroize::Zeroizing;
@@ -34,14 +37,43 @@ impl CipherProfileV1 {
         } else if cfg!(target_os = "linux") {
             Ok("openssl")
         } else {
-            Err(CipherError)
+            Err(CipherError::Rejected)
         }
     }
 }
 
 /// Sanitized boundary error: no path, SQL, key or database error string escapes.
-#[derive(Debug)]
-pub struct CipherError;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CipherError {
+    /// The key, the profile or the file failed a check. Retrying cannot help.
+    Rejected,
+    /// The open did not finish: it ran out of time or the file was locked.
+    /// Nothing failed a check, so a later retry can succeed.
+    Unavailable,
+}
+impl CipherError {
+    /// Sorts a driver error without exposing it. Only a pool timeout or a
+    /// lock is `Unavailable`, as in doubleentry's own classification; every
+    /// other error, including a corrupt page or a wrong key, stays `Rejected`.
+    pub fn of(error: &sqlx::Error) -> Self {
+        // SQLITE_BUSY and SQLITE_LOCKED, as primary result codes.
+        const BUSY: i32 = 5;
+        const LOCKED: i32 = 6;
+        let locked = match error {
+            sqlx::Error::PoolTimedOut => true,
+            sqlx::Error::Database(error) => error
+                .code()
+                .and_then(|code| code.parse::<i32>().ok())
+                .is_some_and(|code| matches!(code & 0xff, BUSY | LOCKED)),
+            _ => false,
+        };
+        if locked {
+            Self::Unavailable
+        } else {
+            Self::Rejected
+        }
+    }
+}
 impl fmt::Display for CipherError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("encrypted storage unavailable")
@@ -67,10 +99,29 @@ pub struct CipherPool {
     pool: SqlitePool,
     key: RetainedKey,
     read_only: bool,
+    rejection: Rejection,
+}
+/// Records that a connection of one pool failed its checks. SQLx retries such
+/// a connection until the acquisition deadline and then reports only the
+/// timeout, so a reader checks this before it calls a timeout unavailable.
+#[derive(Clone, Default)]
+pub struct Rejection(Arc<AtomicBool>);
+impl Rejection {
+    pub fn happened(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+    fn record(&self) {
+        self.0.store(true, Ordering::Release);
+    }
 }
 impl CipherPool {
     pub fn pool(&self) -> &SqlitePool {
         &self.pool
+    }
+    /// Whether any connection of this pool, at open or later, failed its
+    /// checks. Every reader of the pool shares it.
+    pub fn rejection(&self) -> &Rejection {
+        &self.rejection
     }
     /// A writable pool empties the WAL before it closes. Connections that close
     /// at the same time can each miss SQLite's last-connection checkpoint and
@@ -100,17 +151,17 @@ async fn initialize(
     let version: String = sqlx::query_scalar("PRAGMA cipher_version")
         .fetch_one(&mut *connection)
         .await
-        .map_err(|_| CipherError)?;
+        .map_err(|error| CipherError::of(&error))?;
     if version.split_whitespace().next() != Some("4.20.0") {
-        return Err(CipherError);
+        return Err(CipherError::Rejected);
     }
     let mut sql = Zeroizing::new(String::from("PRAGMA key = \"x'"));
     {
         use std::fmt::Write;
-        let retained = key.lock().map_err(|_| CipherError)?;
-        let secret = retained.as_ref().ok_or(CipherError)?;
+        let retained = key.lock().map_err(|_| CipherError::Rejected)?;
+        let secret = retained.as_ref().ok_or(CipherError::Rejected)?;
         for byte in secret.0.iter() {
-            write!(&mut *sql, "{byte:02x}").map_err(|_| CipherError)?;
+            write!(&mut *sql, "{byte:02x}").map_err(|_| CipherError::Rejected)?;
         }
     }
     sql.push_str("'\"");
@@ -119,38 +170,38 @@ async fn initialize(
         .persistent(false)
         .execute(&mut *connection)
         .await
-        .map_err(|_| CipherError)?;
+        .map_err(|error| CipherError::of(&error))?;
     drop(sql);
     let provider: String = sqlx::query_scalar("PRAGMA cipher_provider")
         .fetch_one(&mut *connection)
         .await
-        .map_err(|_| CipherError)?;
+        .map_err(|error| CipherError::of(&error))?;
     if provider.to_ascii_lowercase() != profile.crypto_provider()? {
-        return Err(CipherError);
+        return Err(CipherError::Rejected);
     }
 
     sqlx::raw_sql("PRAGMA cipher_compatibility=4; PRAGMA cipher_page_size=4096; PRAGMA cipher_use_hmac=ON; PRAGMA cipher_hmac_algorithm=HMAC_SHA512; PRAGMA cipher_plaintext_header_size=0; PRAGMA cipher_memory_security=ON; PRAGMA temp_store=MEMORY;")
-        .execute(&mut *connection).await.map_err(|_| CipherError)?;
+        .execute(&mut *connection).await.map_err(|error| CipherError::of(&error))?;
     // First schema access authenticates an existing file before mutable pragmas.
     let _: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema")
         .fetch_one(&mut *connection)
         .await
-        .map_err(|_| CipherError)?;
+        .map_err(|error| CipherError::of(&error))?;
     if read_only {
         sqlx::raw_sql("PRAGMA query_only=ON; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")
-            .execute(&mut *connection).await.map_err(|_| CipherError)?;
+            .execute(&mut *connection).await.map_err(|error| CipherError::of(&error))?;
     } else {
         sqlx::raw_sql("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON; PRAGMA recursive_triggers=ON;")
-            .execute(&mut *connection).await.map_err(|_| CipherError)?;
+            .execute(&mut *connection).await.map_err(|error| CipherError::of(&error))?;
     }
     let flags: (i64, i64, i64, i64) = sqlx::query_as("SELECT foreign_keys, recursive_triggers, synchronous, temp_store FROM pragma_foreign_keys, pragma_recursive_triggers, pragma_synchronous, pragma_temp_store")
-        .fetch_one(&mut *connection).await.map_err(|_| CipherError)?;
+        .fetch_one(&mut *connection).await.map_err(|error| CipherError::of(&error))?;
     let journal: String = sqlx::query_scalar("PRAGMA journal_mode")
         .fetch_one(&mut *connection)
         .await
-        .map_err(|_| CipherError)?;
+        .map_err(|error| CipherError::of(&error))?;
     if flags != (1, 1, 2, 2) || journal != "wal" {
-        return Err(CipherError);
+        return Err(CipherError::Rejected);
     }
     Ok(())
 }
@@ -184,7 +235,7 @@ async fn open_pool_mode(
 ) -> Result<CipherPool, CipherError> {
     profile.crypto_provider()?;
     if !(1..=16).contains(&max_connections) {
-        return Err(CipherError);
+        return Err(CipherError::Rejected);
     }
     let key = Arc::new(Mutex::new(Some(key)));
     let opened = async {
@@ -193,17 +244,22 @@ async fn open_pool_mode(
         // Check the key on a read-only connection first, which cannot write.
         let mut wal = path.as_os_str().to_owned();
         wal.push("-wal");
-        if !read_only && Path::new(&wal).try_exists().map_err(|_| CipherError)? {
-            connect(path, &key, profile, 1, true).await?.close().await;
+        if !read_only
+            && Path::new(&wal)
+                .try_exists()
+                .map_err(|_| CipherError::Rejected)?
+        {
+            connect(path, &key, profile, 1, true).await?.0.close().await;
         }
         connect(path, &key, profile, max_connections, read_only).await
     }
     .await;
     match opened {
-        Ok(pool) => Ok(CipherPool {
+        Ok((pool, rejection)) => Ok(CipherPool {
             pool,
             key,
             read_only,
+            rejection,
         }),
         Err(error) => {
             if let Ok(mut retained) = key.lock() {
@@ -220,17 +276,25 @@ async fn connect(
     profile: CipherProfileV1,
     max_connections: u32,
     read_only: bool,
-) -> Result<SqlitePool, CipherError> {
+) -> Result<(SqlitePool, Rejection), CipherError> {
     let retained = key.clone();
+    let rejection = Rejection::default();
+    let seen = rejection.clone();
     let pool = SqlitePoolOptions::new()
         .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(2))
         .after_connect(move |connection, _| {
             let key = retained.clone();
+            let seen = seen.clone();
             Box::pin(async move {
                 initialize(connection, &key, profile, read_only)
                     .await
-                    .map_err(|_| sqlx::Error::Protocol("encrypted initialization rejected".into()))
+                    .map_err(|error| {
+                        if error == CipherError::Rejected {
+                            seen.record();
+                        }
+                        sqlx::Error::Protocol("encrypted initialization rejected".into())
+                    })
             })
         })
         .connect_lazy_with(
@@ -241,11 +305,15 @@ async fn connect(
     match pool.acquire().await {
         Ok(connection) => {
             drop(connection);
-            Ok(pool)
+            Ok((pool, rejection))
         }
-        Err(_) => {
+        Err(error) => {
             pool.close().await;
-            Err(CipherError)
+            if rejection.happened() {
+                Err(CipherError::Rejected)
+            } else {
+                Err(CipherError::of(&error))
+            }
         }
     }
 }

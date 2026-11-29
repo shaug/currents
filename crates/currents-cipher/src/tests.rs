@@ -78,8 +78,9 @@ fn failed_open_waits_for_locked_initializer() {
     let rt = runtime();
     rt.block_on(async {
         let result = open_pool(&path, DatasetKey::new([19; 32]), CipherProfileV1, 1).await;
-        assert!(
-            result.is_err(),
+        assert_eq!(
+            result.err(),
+            Some(CipherError::Unavailable),
             "fixture must exceed the real acquisition deadline"
         );
         assert!(
@@ -191,10 +192,11 @@ fn rejected_key_does_not_apply_a_crash_wal() {
     let frames = std::fs::read(&wal).unwrap();
     assert!(!frames.is_empty(), "crash WAL not retained");
     runtime().block_on(async {
-        assert!(
+        assert_eq!(
             open_pool(&path, wrong_key(), CipherProfileV1, 1)
                 .await
-                .is_err()
+                .err(),
+            Some(CipherError::Rejected)
         );
     });
     assert!(

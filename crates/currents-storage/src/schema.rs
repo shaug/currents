@@ -1,4 +1,5 @@
 //! Exact schema-object attestation, including native indexes and triggers.
+use currents_cipher::{CipherError, Rejection};
 use currents_types::{EngineError, ErrorClass, SafeNextAction};
 use sha2::{Digest, Sha256};
 use sqlx::{Row, SqlitePool};
@@ -21,9 +22,29 @@ pub(crate) fn failure() -> EngineError {
         next_action: SafeNextAction::Recover,
     }
 }
+/// A pool timeout or a locked file never reached the data, so it is not
+/// evidence of damage. Every other failure is.
+pub(crate) fn cipher_failure(error: CipherError) -> EngineError {
+    match error {
+        CipherError::Unavailable => EngineError::unavailable(),
+        CipherError::Rejected => failure(),
+    }
+}
+pub(crate) fn sql_failure(error: sqlx::Error) -> EngineError {
+    cipher_failure(CipherError::of(&error))
+}
+/// A connection that failed its checks also ends in a pool timeout, so once a
+/// pool has one, a timeout from it stays damage.
+pub(crate) fn checked(rejection: &Rejection, error: EngineError) -> EngineError {
+    if rejection.happened() && error == EngineError::unavailable() {
+        failure()
+    } else {
+        error
+    }
+}
 pub(crate) async fn attest(pool: &SqlitePool) -> Result<SchemaAttestation, EngineError> {
     let rows = sqlx::query("SELECT type, name, tbl_name, coalesce(sql,'') AS definition FROM sqlite_schema ORDER BY type, name")
-        .fetch_all(pool).await.map_err(|_| failure())?;
+        .fetch_all(pool).await.map_err(sql_failure)?;
     let mut schema = Sha256::new();
     for row in rows {
         for field in ["type", "name", "tbl_name", "definition"] {
@@ -61,7 +82,7 @@ pub(crate) async fn initialize_authority(pool: &SqlitePool) -> Result<(), Engine
     sqlx::raw_sql(include_str!("../migrations/0001_authority.sql"))
         .execute(pool)
         .await
-        .map_err(|_| failure())?;
+        .map_err(sql_failure)?;
     Ok(())
 }
 
