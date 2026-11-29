@@ -1,5 +1,5 @@
 //! Read-only native correspondence evidence; no native handle escapes this boundary.
-use crate::AtomicStore;
+use crate::{AtomicStore, atomic::unavailable_or};
 use currents_types::{Digest, EngineError, ErrorClass, NativeHead, SafeNextAction};
 use doubleentry::store::Store;
 use doubleentry::{
@@ -71,12 +71,18 @@ impl AtomicStore {
     /// The pinned native audit checks every stored projection against canonical
     /// leaves. The separate digest includes every ordered leaf's exact bytes.
     pub async fn audit_history(&self) -> Result<(NativeHead, Digest), EngineError> {
-        self.store.open().await.map_err(|_| failure())?;
+        self.store
+            .open()
+            .await
+            .map_err(|error| unavailable_or(error.is_transient(), failure()))?;
         let id = LedgerId::new("currents/dataset-v1").map_err(|_| failure())?;
         let ledger = Ledger::<_, 18>::with_precision(self.store.clone(), id.clone())
             .await
-            .map_err(|_| failure())?;
-        let journal = ledger.to_journal().await.map_err(|_| failure())?;
+            .map_err(|error| unavailable_or(error.is_transient(), failure()))?;
+        let journal = ledger
+            .to_journal()
+            .await
+            .map_err(|error| unavailable_or(error.is_transient(), failure()))?;
         let mut leaves = Sha256::new();
         leaves.update(b"currents/native-leaves/v1\0");
         for leaf in journal.leaves() {

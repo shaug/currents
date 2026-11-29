@@ -14,12 +14,13 @@ impl ForensicStore {
     ) -> Result<Self, EngineError> {
         let pool = currents_cipher::open_pool_read_only(path, key, profile, 4)
             .await
-            .map_err(|_| crate::schema::failure())?;
-        let result = crate::HistoryReader::new(pool.pool().clone())
-            .audit_report()
-            .await;
+            .map_err(crate::schema::cipher_failure)?;
+        let result = crate::HistoryReader::new(&pool).audit_report().await;
         match result {
-            Err(failure) => Ok(Self { pool, failure }),
+            Err(failure) => Ok(Self {
+                failure: crate::schema::checked(pool.rejection(), failure),
+                pool,
+            }),
             Ok(_) => {
                 pool.close().await;
                 Err(EngineError::invalid())
@@ -30,7 +31,7 @@ impl ForensicStore {
         &self.failure
     }
     pub fn history(&self) -> crate::HistoryReader {
-        crate::HistoryReader::new(self.pool.pool().clone())
+        crate::HistoryReader::new(&self.pool)
     }
     pub async fn close(self) {
         self.pool.close().await;
@@ -50,11 +51,11 @@ impl ReadOnlyStore {
     ) -> Result<Self, EngineError> {
         let pool = currents_cipher::open_pool_read_only(path, key, profile, 4)
             .await
-            .map_err(|_| crate::schema::failure())?;
+            .map_err(crate::schema::cipher_failure)?;
         Ok(Self { pool })
     }
     pub fn history(&self) -> crate::HistoryReader {
-        crate::HistoryReader::new(self.pool.pool().clone())
+        crate::HistoryReader::new(&self.pool)
     }
     /// Preserve a failed full-replay result on the same read-only source handle.
     /// This is a trust-failure label, never a grant of native mutation authority.

@@ -5,7 +5,7 @@ use crate::{
 };
 use currents_accounting::AtomicStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey, open_pool};
-use currents_types::EngineError;
+use currents_types::{EngineError, SafeNextAction};
 use std::path::Path;
 
 pub struct EncryptedStore {
@@ -21,28 +21,37 @@ impl EncryptedStore {
     ) -> Result<Self, EngineError> {
         let pool = open_pool(path, key, profile, 4)
             .await
-            .map_err(|_| schema::failure())?;
+            .map_err(schema::cipher_failure)?;
+        let mut creating = false;
         let initialize = async {
             let objects: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema")
                 .fetch_one(pool.pool())
                 .await
-                .map_err(|_| schema::failure())?;
+                .map_err(schema::sql_failure)?;
             // Do not repair or add schema objects to an existing dataset before
             // checking it. The native foreign-schema guard still owns creation.
             if objects > 0 {
                 schema::attest(pool.pool()).await?;
             }
+            creating = objects == 0;
             let accounting =
                 AtomicStore::from_initialized_pool(pool.pool().clone(), objects == 0).await?;
+            #[cfg(test)]
+            if tests::creation_times_out(path) {
+                return Err(EngineError::unavailable());
+            }
             if objects == 0 {
                 schema::initialize_authority(pool.pool()).await?;
             }
+            // The schema is complete, so a retry after a later timeout works.
+            creating = false;
             let attestation = schema::attest(pool.pool()).await?;
             accounting.audit_history().await?;
-            crate::HistoryReader::new(pool.pool().clone())
-                .audit()
-                .await?;
-            Ok::<_, EngineError>((Writer::new(accounting, pool.pool().clone()), attestation))
+            crate::HistoryReader::new(&pool).audit().await?;
+            Ok::<_, EngineError>((
+                Writer::new(accounting, pool.pool().clone(), pool.rejection().clone()),
+                attestation,
+            ))
         }
         .await;
         match initialize {
@@ -52,6 +61,13 @@ impl EncryptedStore {
                 attestation,
             }),
             Err(error) => {
+                let mut error = schema::checked(pool.rejection(), error);
+                // A timeout once creation of a new dataset has begun can
+                // leave part of its schema, which a retry would read as
+                // damage. It is not damage, but the file must be recreated.
+                if creating && error == EngineError::unavailable() {
+                    error.next_action = SafeNextAction::Recover;
+                }
                 pool.close().await;
                 Err(error)
             }
@@ -66,7 +82,7 @@ impl EncryptedStore {
         Self::open(path, key?, profile).await
     }
     pub fn history(&self) -> crate::HistoryReader {
-        crate::HistoryReader::new(self.pool.pool().clone())
+        crate::HistoryReader::new(&self.pool)
     }
     pub async fn stage(&self, bytes: &[u8]) -> Result<crate::StagedBatchHandle, EngineError> {
         crate::staging::stage(self.pool.pool(), bytes).await
@@ -82,3 +98,6 @@ impl EncryptedStore {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -47,6 +47,15 @@ impl EngineError {
             next_action: SafeNextAction::CorrectInput,
         }
     }
+    /// The store did not finish in time, for example because another
+    /// connection held the file. Nothing failed a check, so a retry can work.
+    pub fn unavailable() -> Self {
+        Self {
+            class: ErrorClass::StorageFailure,
+            affected_scope: vec![],
+            next_action: SafeNextAction::RetrySameCommand,
+        }
+    }
     pub fn precision() -> Self {
         Self {
             class: ErrorClass::PrecisionOrOverflow,

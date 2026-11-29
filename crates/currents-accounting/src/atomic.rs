@@ -25,6 +25,15 @@ pub enum AtomicFailure {
     RolledBack(EngineError),
     Unknown(CommandId),
 }
+/// doubleentry marks a timeout or a locked file transient: nothing was
+/// judged, so a retry can work. Any other failure keeps its own class.
+pub(crate) fn unavailable_or(transient: bool, other: EngineError) -> EngineError {
+    if transient {
+        EngineError::unavailable()
+    } else {
+        other
+    }
+}
 impl AtomicStore {
     /// Existing-ledger reader construction never creates schema/genesis or closes
     /// the caller's shared pool when damaged native state cannot be opened.
@@ -51,12 +60,11 @@ impl AtomicStore {
                 .map_err(|_| EngineError::invalid())?;
             let _ledger = doubleentry::Ledger::<_, 18>::with_precision(store.clone(), id)
                 .await
-                .map_err(|_| EngineError::invalid())?;
+                .map_err(|error| unavailable_or(error.is_transient(), EngineError::invalid()))?;
             if new_dataset {
-                store
-                    .currents_initialize()
-                    .await
-                    .map_err(|_| EngineError::invalid())?;
+                store.currents_initialize().await.map_err(|error| {
+                    unavailable_or(error.is_transient(), EngineError::invalid())
+                })?;
             }
             Ok::<(), EngineError>(())
         }
