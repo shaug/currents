@@ -1486,6 +1486,89 @@ fn cur_021_duplicate_merge_refuses_reinvested_dividend() {
 }
 
 #[test]
+fn cur_021_family_remap_refuses_reinvested_dividend() {
+    let (mut state, rows) = acting();
+    // TU clears USD, and B sends 50 USD out on 2026-11-16.
+    let plan = CatalogEngine::set_complete(
+        &state,
+        &account(TU, unit_id(1), control(ControlRoleV1::Clearing)),
+    )
+    .unwrap();
+    commit_metadata(&mut state, &plan);
+    let mapping = state
+        .accounting
+        .as_mut()
+        .unwrap()
+        .accounts
+        .get_mut(&account_id(TU))
+        .unwrap();
+    mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    let (capture, moved) = moves(&mut state, 9000, &[("send-b", "2026-11-16", "-50", "USD")]);
+    // A second statement reports the same 50 USD dividend on B.
+    let copy = import(
+        &mut state,
+        "original_id,amount,unit,effective,description\n\
+         dividend,50.00,USD,2026-11-15,synthetic SECA dividend\n",
+        usd(),
+        8900,
+    );
+    let mut copy = posted(copy["dividend"].clone(), 8910, INCOME);
+    on_day(&mut copy, "2026-11-15");
+    let request = reinvestment(&state, &rows);
+    let dividend = &request.dividend;
+    let recognition = dividend.financial.as_ref().unwrap().recognition_id;
+    // The dividend, adopted alone or reinvested, then its copy merged into
+    // it as duplicate family 8950, which holds the dividend's recognition.
+    let merged = |state: &DomainState, plan: DecisionPlan| {
+        let state = committed(state, &plan);
+        let state = committed(&state, &RecognitionEngine::adopt(&state, &copy).unwrap());
+        let keeping = merge(&[dividend, &copy], 0);
+        committed(
+            &state,
+            &IdentityEngine::associate(&state, &keeping).unwrap(),
+        )
+    };
+    let ordinary = merged(&state, RecognitionEngine::adopt(&state, dividend).unwrap());
+    let reinvested = merged(
+        &state,
+        InvestmentEngine::reinvest(&state, &request).unwrap(),
+    );
+
+    // The send as a new transfer family has a plan.
+    let family = security_family(capture, &moved, 9100, &[(B, 0, 1, TU)]);
+    assert!(IdentityEngine::associate(&reinvested, &family).is_ok());
+    // The same send as a remap of family 8950 would retire the dividend's
+    // recognition. A family keeps its relationship kind, so a transfer or
+    // payroll revision of a duplicate family is refused with no plan,
+    // whether or not the dividend is reinvested.
+    let mut remap = family.clone();
+    remap.revision.root = id(8950);
+    remap.revision.prior_revision = Some(id(8950));
+    remap.revision.retired_recognitions = vec![recognition];
+    let mut payroll = remap.clone();
+    payroll.revision.kind = RelationshipKind::Payroll;
+    let kept = EngineError {
+        class: ErrorClass::AllocationConflict,
+        ..EngineError::invalid()
+    };
+    for state in [&ordinary, &reinvested] {
+        assert_eq!(IdentityEngine::associate(state, &remap), Err(kept.clone()));
+        assert_eq!(
+            IdentityEngine::associate(state, &payroll),
+            Err(kept.clone())
+        );
+    }
+    // A transfer family's own remap still plans beside the reinvested
+    // dividend: its revision retires the send's recognition and sends again.
+    let after = associated(&reinvested, &family);
+    let mut again = security_family(capture, &moved, 9200, &[(B, 0, 1, TU)]);
+    again.revision.root = family.revision.id;
+    again.revision.prior_revision = Some(family.revision.id);
+    again.revision.retired_recognitions = family.revision.recognitions.clone();
+    assert!(IdentityEngine::associate(&after, &again).is_ok());
+}
+
+#[test]
 fn cur_021_2_split_keeps_carrying_amount() {
     let (state, rows) = acting();
     let request = seca_split(units(6, SECA_UNIT));

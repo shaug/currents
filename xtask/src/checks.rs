@@ -642,6 +642,7 @@ const CUR_021_SUITES: &Suites = &[
             "cur_021_2_reinvested_dividend_is_one_pair",
             "cur_021_reinvested_dividend_corrections_refused",
             "cur_021_duplicate_merge_refuses_reinvested_dividend",
+            "cur_021_family_remap_refuses_reinvested_dividend",
             "cur_021_2_split_keeps_carrying_amount",
             "cur_021_2_fractional_cash_in_lieu_is_distinct",
             "cur_021_unsupported_corporate_action_stays_unresolved",
