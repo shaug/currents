@@ -1,0 +1,559 @@
+{
+  "records": {
+    "Commitment": {
+      "amounts": {
+        "base": {
+          "state": "Missing"
+        },
+        "high": {
+          "state": "Missing"
+        },
+        "low": {
+          "state": "Missing"
+        },
+        "nominal": {
+          "state": "Missing"
+        }
+      },
+      "calendar_version": 1,
+      "due_date": "2026-11-09",
+      "end": null,
+      "exceptions": [],
+      "id": "00000000-0000-0000-0000-000000000001",
+      "kind": "Expense",
+      "legs": [],
+      "provenance": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "recurrence": {
+        "cadence": "Once",
+        "day": null,
+        "interval": 1,
+        "month": null
+      },
+      "recurrence_version": 1,
+      "settlement": {
+        "kind": "SameDay",
+        "value": {}
+      },
+      "start": "2026-11-09",
+      "timezone": "synthetic",
+      "timezone_data_version": "synthetic",
+      "version": 1,
+      "series_generation": 1,
+      "supersession": null,
+      "calendar_data": {
+        "timezone": "synthetic",
+        "timezone_data_version": "synthetic",
+        "calendar_version": 1,
+        "holidays": [],
+        "timezone_data": {
+          "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+          "byte_count": "6",
+          "media_type": "application/tzif"
+        }
+      }
+    },
+    "OrganizationProposal": {
+      "confidence": 9900,
+      "context": [
+        "00000000-0000-0000-0000-000000000002"
+      ],
+      "id": "00000000-0000-0000-0000-000000000001",
+      "inputs": [
+        {
+          "leg": "00000000-0000-0000-0000-000000000003",
+          "name": "description",
+          "observation": "00000000-0000-0000-0000-000000000004",
+          "text": "synthetic"
+        }
+      ],
+      "legs": [
+        "00000000-0000-0000-0000-000000000003"
+      ],
+      "model": "synthetic",
+      "model_version": "1",
+      "note": "synthetic",
+      "outputs": [
+        {
+          "field": "Category",
+          "leg": "00000000-0000-0000-0000-000000000003",
+          "value": "00000000-0000-0000-0000-000000000002"
+        }
+      ],
+      "schema_version": 1
+    },
+    "RuleDefinition": {
+      "adopted_value": "00000000-0000-0000-0000-000000000002",
+      "field": "Category",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "predicate": [
+        {
+          "name": "description",
+          "value": {
+            "state": "Known",
+            "value": "SYNTHETIC MERCHANT"
+          }
+        }
+      ],
+      "priority": 1,
+      "scope": {
+        "kind": "Dataset"
+      },
+      "supersedes": null,
+      "version": 1
+    },
+    "RuleGrant": {
+      "accounts": [
+        "00000000-0000-0000-0000-000000000001"
+      ],
+      "conditions": [
+        {
+          "name": "description",
+          "value": {
+            "state": "Known",
+            "value": "SYNTHETIC MERCHANT"
+          }
+        }
+      ],
+      "grant_id": "00000000-0000-0000-0000-000000000003",
+      "id": "00000000-0000-0000-0000-000000000003",
+      "operation_kinds": [
+        "Category"
+      ],
+      "revoked": false,
+      "rule_id": "00000000-0000-0000-0000-000000000001",
+      "rule_version": 1,
+      "supersedes": null,
+      "version": 1
+    }
+  },
+  "operations": {
+    "EvaluateReconciliation": {
+      "basis": {
+        "dataset_id": "00000000-0000-0000-0000-000000000001",
+        "effective_scope": {
+          "basis": "Effective",
+          "end": "2026-11-09",
+          "start": "2026-11-09"
+        },
+        "evaluation_instant": "2026-11-09T12:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "through_commit": "1",
+        "unit_catalog_version": 1
+      },
+      "cutoffs": {
+        "basis": "Posting",
+        "end": "2026-11-09",
+        "start": "2026-11-01"
+      },
+      "evidence": [],
+      "exclusions": [],
+      "kind": "Balance",
+      "scope": {
+        "accounts": [],
+        "components": []
+      }
+    },
+    "RecordLoanPaymentComplete": {
+      "schema_version": 1,
+      "id": "00000000-0000-0000-0000-000000005300",
+      "loan": "00000000-0000-0000-0000-000000005111",
+      "event": {
+        "id": "00000000-0000-0000-0000-000000005301",
+        "legs": [
+          "00000000-0000-0000-0000-000000005302",
+          "00000000-0000-0000-0000-000000005303"
+        ],
+        "interpretation": {
+          "state": "Known",
+          "value": {
+            "kind": "Interpretation",
+            "authority": "Owner",
+            "evidence": [
+              "00000000-0000-0000-0000-000000005000"
+            ],
+            "reason": "synthetic owner adoption of a loan payment"
+          }
+        }
+      },
+      "cash": {
+        "leg": {
+          "id": "00000000-0000-0000-0000-000000005302",
+          "event_id": "00000000-0000-0000-0000-000000005301",
+          "account_id": "00000000-0000-0000-0000-000000000010",
+          "movement": {
+            "coefficient": "-1000",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "allocations": [
+            {
+              "observation": "00000000-0000-0000-0000-000000005000",
+              "facet": "00000000-0000-0000-0000-000000000900",
+              "amount": {
+                "coefficient": "-1000",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            }
+          ],
+          "effective": {
+            "kind": "Date",
+            "civil": "2026-11-15",
+            "original_text": "2026-11-15"
+          },
+          "posting": {
+            "kind": "Date",
+            "civil": "2026-11-15",
+            "original_text": "2026-11-15"
+          },
+          "unresolved_residual": {
+            "state": "Absent"
+          },
+          "interpretation": {
+            "state": "Known",
+            "value": {
+              "kind": "Interpretation",
+              "authority": "Owner",
+              "evidence": [
+                "00000000-0000-0000-0000-000000005000"
+              ],
+              "reason": "synthetic owner adoption of a loan payment"
+            }
+          }
+        },
+        "sources": [
+          {
+            "observation": "00000000-0000-0000-0000-000000005000",
+            "parse_product": "00000000-0000-0000-0000-000000005001",
+            "facet": "00000000-0000-0000-0000-000000000900",
+            "amount": {
+              "coefficient": "-1000",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        ]
+      },
+      "principal_leg": {
+        "leg": {
+          "id": "00000000-0000-0000-0000-000000005303",
+          "event_id": "00000000-0000-0000-0000-000000005301",
+          "account_id": "00000000-0000-0000-0000-000000005110",
+          "movement": {
+            "coefficient": "700",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "allocations": [],
+          "effective": {
+            "kind": "Date",
+            "civil": "2026-11-15",
+            "original_text": "2026-11-15"
+          },
+          "posting": {
+            "kind": "Date",
+            "civil": "2026-11-15",
+            "original_text": "2026-11-15"
+          },
+          "unresolved_residual": {
+            "state": "Absent"
+          },
+          "interpretation": {
+            "state": "Known",
+            "value": {
+              "kind": "Interpretation",
+              "authority": "Owner",
+              "evidence": [
+                "00000000-0000-0000-0000-000000005000"
+              ],
+              "reason": "synthetic owner adoption of a loan payment"
+            }
+          }
+        },
+        "sources": []
+      },
+      "portions": [
+        {
+          "class": "Principal",
+          "account": "00000000-0000-0000-0000-000000005110",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "700",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        {
+          "class": "Interest",
+          "account": "00000000-0000-0000-0000-000000005120",
+          "amount": {
+            "state": "Unknown"
+          }
+        },
+        {
+          "class": "Fee",
+          "account": "00000000-0000-0000-0000-000000005130",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "50",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        }
+      ],
+      "terms": {
+        "recognition_id": "00000000-0000-0000-0000-000000005304",
+        "lineage": "00000000-0000-0000-0000-000000005305",
+        "postings": [
+          {
+            "id": "00000000-0000-0000-0000-000000005306",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amount": {
+              "coefficient": "-1000",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-15",
+              "original_text": "2026-11-15"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-15",
+              "original_text": "2026-11-15"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000005307",
+            "account_id": "00000000-0000-0000-0000-000000005110",
+            "amount": {
+              "coefficient": "700",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-15",
+              "original_text": "2026-11-15"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-15",
+              "original_text": "2026-11-15"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000005308",
+            "account_id": "00000000-0000-0000-0000-000000005130",
+            "amount": {
+              "coefficient": "50",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-15",
+              "original_text": "2026-11-15"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-15",
+              "original_text": "2026-11-15"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000005309",
+            "account_id": "00000000-0000-0000-0000-000000005140",
+            "amount": {
+              "coefficient": "250",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-15",
+              "original_text": "2026-11-15"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-15",
+              "original_text": "2026-11-15"
+            }
+          }
+        ],
+        "bookkeeping_date": {
+          "kind": "Date",
+          "civil": "2026-11-15",
+          "original_text": "2026-11-15"
+        },
+        "date_policy": {
+          "id": "00000000-0000-0000-0000-000000000103",
+          "version": 1
+        },
+        "unresolved_account": "00000000-0000-0000-0000-000000005140",
+        "opening": null
+      },
+      "interpretation": {
+        "kind": "Interpretation",
+        "authority": "Owner",
+        "evidence": [
+          "00000000-0000-0000-0000-000000005000"
+        ],
+        "reason": "synthetic owner adoption of a loan payment"
+      },
+      "governing_policy": {
+        "id": "00000000-0000-0000-0000-000000000104",
+        "version": 1
+      }
+    },
+    "RecordManualPositionComplete": {
+      "schema_version": 1,
+      "id": "00000000-0000-0000-0000-000000005200",
+      "prior_observation": null,
+      "component": "00000000-0000-0000-0000-000000005101",
+      "amount": {
+        "coefficient": "400000",
+        "scale": 0,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "as_of": {
+        "kind": "Date",
+        "civil": "2026-11-15",
+        "original_text": "2026-11-15"
+      },
+      "method": "synthetic appraisal",
+      "evidence": [],
+      "ownership_share": {
+        "state": "Known",
+        "value": {
+          "numerator": "1",
+          "denominator": "2"
+        }
+      }
+    },
+    "SetCommitment": {
+      "amounts": {
+        "base": {
+          "state": "Missing"
+        },
+        "high": {
+          "state": "Missing"
+        },
+        "low": {
+          "state": "Missing"
+        },
+        "nominal": {
+          "state": "Missing"
+        }
+      },
+      "calendar_version": 1,
+      "due_date": "2026-11-09",
+      "end": null,
+      "exceptions": [],
+      "id": "00000000-0000-0000-0000-000000000001",
+      "kind": "Expense",
+      "legs": [],
+      "provenance": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "recurrence": {
+        "cadence": "Once",
+        "day": null,
+        "interval": 1,
+        "month": null
+      },
+      "recurrence_version": 1,
+      "settlement": {
+        "kind": "SameDay",
+        "value": {}
+      },
+      "start": "2026-11-09",
+      "timezone": "synthetic",
+      "timezone_data_version": "synthetic",
+      "version": 1,
+      "series_generation": 1,
+      "supersession": null,
+      "calendar_data": {
+        "timezone": "synthetic",
+        "timezone_data_version": "synthetic",
+        "calendar_version": 1,
+        "holidays": [],
+        "timezone_data": {
+          "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
+          "byte_count": "6",
+          "media_type": "application/tzif"
+        }
+      }
+    }
+  },
+  "query_outputs": {
+    "position_assertion": {
+      "amount": {
+        "coefficient": "94125",
+        "scale": 1,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "as_of": {
+        "civil": "2026-11-30",
+        "kind": "Date",
+        "original_text": "2026-11-30"
+      },
+      "component": "00000000-0000-0000-0000-000000000002",
+      "coverage": {
+        "scope": {
+          "basis": "Effective",
+          "end": null,
+          "start": null
+        },
+        "status": "Unknown"
+      },
+      "id": "00000000-0000-0000-0000-000000000003",
+      "kind": "Payoff",
+      "source": {
+        "connection_id": "00000000-0000-0000-0000-000000000004",
+        "device_id": null,
+        "source": "synthetic"
+      }
+    },
+    "ownership_effect": {
+      "amount": {
+        "coefficient": "1000",
+        "scale": 0,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "association": "00000000-0000-0000-0000-000000000005",
+      "household_change": {
+        "state": "Known",
+        "value": {
+          "coefficient": "-500",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        }
+      },
+      "receiving": "00000000-0000-0000-0000-000000000007",
+      "receiving_share": {
+        "denominator": "2",
+        "numerator": "1"
+      },
+      "sending": "00000000-0000-0000-0000-000000000006",
+      "sending_share": {
+        "denominator": "1",
+        "numerator": "1"
+      }
+    }
+  }
+}

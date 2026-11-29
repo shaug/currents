@@ -63,7 +63,6 @@ dto!(LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceV
 dto!(RecordLoanPaymentV1 { schema_version:u32, id:RecordId, loan:RecordId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:RecordId, checkpoint:SourceValue<String> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
-dto!(CorrectionRequestV1 { active_recognition:RecognitionId, replacement:Vec<RecognitionV1>, remapping:Vec<AssociationV1>, reason:String });
 dto!(SegmentRequestV1 { component:RecordId, prior_segment:Option<RecordId>, opening:RecognitionId, included_activity:Vec<RecognitionId>, replacement_closure:Vec<RecognitionId>, approved_accounts:Vec<AccountId>, residual_disposition:SourceValue<String> });
 choices!(OverrideActionV1 {
     Preserve,

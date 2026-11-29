@@ -262,6 +262,10 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
                 panic!()
             };
             p.product.facets[0].kind = ObservationKind::Balance;
+            p.balance_kinds = vec![BalanceFacetKindV1 {
+                facet: p.product.facets[0].lineage_key,
+                kind: BalanceKindV1::Unknown,
+            }];
         }
         staged.push(content);
         records.push(fixture.records[&data::id(n)].clone());

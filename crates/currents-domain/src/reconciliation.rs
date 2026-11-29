@@ -1030,8 +1030,7 @@ fn sorted(ids: &[RecordId]) -> Vec<RecordId> {
 }
 
 /// The facets that parse products report for `observation`, one per lineage
-/// key, each with the balance kind the products report. A version-1 or
-/// unaddressed product reports every kind as `Unknown`. Products that
+/// key, each with the balance kind the products report. Products that
 /// disagree about one facet or its kind are refused, so a facet's kind never
 /// changes once a product reports it.
 pub(crate) fn facets(
@@ -1040,22 +1039,15 @@ pub(crate) fn facets(
 ) -> Result<Vec<(&MovementFacetV1, BalanceKindV1)>, EngineError> {
     let mut facets = BTreeMap::<RecordId, (&MovementFacetV1, BalanceKindV1)>::new();
     for record in state.records.values() {
-        let (product, addressed) = match record {
-            AuthoritativeRecordV1::AddressedParseProduct(p)
-                if p.product.source_version_id == observation =>
-            {
-                p.validate()?;
-                (&p.product, Some(p))
-            }
-            AuthoritativeRecordV1::ParseProduct(p) if p.source_version_id == observation => {
-                (p, None)
-            }
-            _ => continue,
+        let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {
+            continue;
         };
-        for facet in &product.facets {
-            let kind = addressed.map_or(BalanceKindV1::Unknown, |p| {
-                p.balance_kind(facet.lineage_key)
-            });
+        if product.product.source_version_id != observation {
+            continue;
+        }
+        product.validate()?;
+        for facet in &product.product.facets {
+            let kind = product.balance_kind(facet.lineage_key);
             if facets
                 .insert(facet.lineage_key, (facet, kind))
                 .is_some_and(|old| old != (facet, kind))

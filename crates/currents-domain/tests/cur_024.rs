@@ -389,7 +389,6 @@ fn wider_world() -> DomainState {
             allocations: vec![],
             effective: date("2026-06-30"),
             posting: date("2026-06-30"),
-            relationships: vec![],
             unresolved_residual: SourceValue::Unknown,
             interpretation: SourceValue::Unknown,
         }),
@@ -733,7 +732,7 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 2,
+            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -742,7 +741,6 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
                     lineage_key: facet,
                     kind: ObservationKind::Balance,
                     amount: SourceValue::Known(usd(value)),
-                    relationships: vec![],
                     temporal: date(day),
                 }],
             },
@@ -799,6 +797,10 @@ fn open(state: &mut DomainState, n: u32, opening: Amount, cutoff: &str, ids: (u3
     facet.kind = ObservationKind::Balance;
     facet.amount = SourceValue::Known(opening);
     facet.temporal = date(cutoff);
+    product.balance_kinds = vec![BalanceFacetKindV1 {
+        facet: product.product.facets[0].lineage_key,
+        kind: BalanceKindV1::Unknown,
+    }];
     let mut request = posted(balance.clone(), adopted, 50);
     for item in &mut request.legs {
         item.leg.account_id = account(n);
@@ -1184,7 +1186,7 @@ fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeR
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 2,
+            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -1193,7 +1195,6 @@ fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeR
                     lineage_key: facet,
                     kind: ObservationKind::Balance,
                     amount: SourceValue::Known(usd(value)),
-                    relationships: vec![],
                     temporal: as_of,
                 }],
             },
@@ -1265,6 +1266,10 @@ fn loan_world(reports: &[(u32, &str, BalanceKindV1)]) -> DomainState {
         panic!("opening product")
     };
     product.product.facets[0].kind = ObservationKind::Balance;
+    product.balance_kinds = vec![BalanceFacetKindV1 {
+        facet: product.product.facets[0].lineage_key,
+        kind: BalanceKindV1::Unknown,
+    }];
     // The amount owed credits M, balanced against opening equity.
     let mut opening = posted(balance.clone(), 5100, 50);
     for item in &mut opening.legs {
@@ -1504,7 +1509,6 @@ fn recognize(state: &mut DomainState, base: u32, n: u32, movement: Amount, day: 
                         lineage_key: binding.facet,
                         kind: ObservationKind::Movement,
                         amount: SourceValue::Known(movement),
-                        relationships: vec![],
                         temporal: date(day),
                     }],
                 },
@@ -1808,11 +1812,17 @@ fn row(
                     lineage_key: binding.facet,
                     kind,
                     amount: SourceValue::Known(amount),
-                    relationships: vec![],
                     temporal: date(day),
                 }],
             },
-            balance_kinds: vec![],
+            balance_kinds: if kind == ObservationKind::Balance {
+                vec![BalanceFacetKindV1 {
+                    facet: binding.facet,
+                    kind: BalanceKindV1::Unknown,
+                }]
+            } else {
+                vec![]
+            },
         }),
     );
     binding
@@ -2059,7 +2069,6 @@ fn loan_payment(
                     .collect(),
                 effective: day.clone(),
                 posting: day.clone(),
-                relationships: vec![],
                 unresolved_residual: SourceValue::Absent,
                 interpretation: SourceValue::Known(adopted.clone()),
             },
@@ -2102,7 +2111,6 @@ fn loan_payment(
         event: FinancialEventV1 {
             id: id(n + 1),
             legs: vec![cash_leg.leg.id, principal_leg.leg.id],
-            relationships: vec![],
             interpretation: SourceValue::Known(adopted.clone()),
         },
         cash: cash_leg,

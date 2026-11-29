@@ -512,6 +512,10 @@ fn stored_initial_opening_audit_rejects_two_independent_anchors_on_one_component
         panic!()
     };
     p.product.facets[0].kind = ObservationKind::Balance;
+    p.balance_kinds = vec![BalanceFacetKindV1 {
+        facet: p.product.facets[0].lineage_key,
+        kind: BalanceKindV1::Unknown,
+    }];
     let mut second = posted(second_source.clone(), 800, 50);
     second.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {
         segment_id: id(807),

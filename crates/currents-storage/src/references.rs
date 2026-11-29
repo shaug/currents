@@ -43,7 +43,6 @@ const RECORDS: &[&str] = &[
     "AddressedParseProduct",
     "FinancialEvent",
     "FinancialLeg",
-    "Association",
     "AssociationRevision",
     "RelationshipCapture",
     "RelationshipParseRevision",
@@ -59,7 +58,6 @@ const RECORDS: &[&str] = &[
     "OrganizationProposal",
     "RuleDefinition",
     "RuleGrant",
-    "Rule",
     "Review",
     "Commitment",
     "Scenario",
@@ -590,39 +588,17 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                     0,
                     true,
                 );
-                m.many(&["Association"], &facet["relationships"]);
-            }
-        }
-        AuthoritativeRecordV1::ParseProduct(_) => {
-            m.reference(&["ObservationVersion"], &v["source_version_id"], None);
-            for facet in v["facets"].as_array().ok_or_else(EngineError::invalid)? {
-                m.define(
-                    "Facet",
-                    &scoped(&v["source_version_id"], &facet["lineage_key"]),
-                    0,
-                    true,
-                );
-                m.many(&["Association"], &facet["relationships"]);
             }
         }
         AuthoritativeRecordV1::FinancialEvent(_) => {
             m.many(&["FinancialLeg"], &v["legs"]);
-            m.many(&["Association"], &v["relationships"]);
             m.interpretation(&v["interpretation"]);
         }
         AuthoritativeRecordV1::FinancialLeg(_) => {
             m.reference(&["FinancialEvent"], &v["event_id"], None);
-            m.many(&["Association"], &v["relationships"]);
             m.allocations(&v["allocations"]);
             m.interpretation(&v["interpretation"]);
         }
-        AuthoritativeRecordV1::Association(_) => {
-            m.many(&["FinancialLeg"], &v["legs"]);
-            m.reference(&["FinancialLeg"], &v["survivor"], None);
-            m.many(&["Recognition"], &v["corrections"]);
-            m.allocations(&v["allocations"]);
-        }
-        AuthoritativeRecordV1::Allocation(_) => m.allocation(v),
         AuthoritativeRecordV1::Decision(_) => {
             m.many(RECORDS, &v["references"]);
             m.many(RECORDS, &v["adopted_result"]);
@@ -772,16 +748,14 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.interpretation(&v["interpretation"]);
         }
         AuthoritativeRecordV1::FxExchange(exchange) => {
-            if !matches!(exchange.schema_version, 1 | 2) {
+            if exchange.schema_version != 1 {
                 return Err(EngineError::version());
             }
             m.reference(&["FinancialEvent"], &v["event_id"], None);
             m.reference(&["Recognition"], &v["recognition"], None);
-            // A version-1 record keeps its quote at the top level; a
-            // version-2 record keeps it in its status, and an unresolved
-            // exchange may state none.
+            // An unresolved exchange may state no quote.
             let status = &v["status"]["value"];
-            for quote in [&v["quote"], &status["quote"], &status["stated"]["quote"]] {
+            for quote in [&status["quote"], &status["stated"]["quote"]] {
                 m.reference(&["Unit"], &quote["per"], None);
             }
             for fee in v["fees"].as_array().into_iter().flatten() {
@@ -1040,7 +1014,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.reference(&["Organization"], &output["value"], None);
             }
         }
-        AuthoritativeRecordV1::Rule(_) => m.many(&["Account"], &v["accounts"]),
         AuthoritativeRecordV1::Review(_) => m.many(RECORDS, &v["targets"]),
         AuthoritativeRecordV1::Commitment(_) => m.commitment(v)?,
         AuthoritativeRecordV1::OccurrenceMatch(_) => m.occurrence_match(v),
@@ -1325,49 +1298,8 @@ mod tests {
                 }
             })
         };
-        let exchange: FxExchangeV1 = serde_json::from_value(serde_json::json!({
-            "id": id(7300),
-            "schema_version": 1,
-            "event_id": id(7301),
-            "source": side(7302, 7100),
-            "destination": side(7303, 7200),
-            "quote": {"price": eur("9", 1), "per": id(1), "quoted_at": day, "source": "synthetic-bank"},
-            "increment": eur("1", 2),
-            "exact": eur("90", 0),
-            "posted": eur("90", 0),
-            "remainder": eur("0", 0),
-            "recognition": id(7304),
-            "interpretation": {"kind": "Interpretation", "authority": "Owner", "evidence": [id(7100)], "reason": "synthetic"},
-            "governing_policy": {"id": id(104), "version": 1}
-        }))
-        .unwrap();
-        let m = describe(&AuthoritativeRecordV1::FxExchange(exchange)).unwrap();
-        for (kind, n) in [
-            ("FinancialEvent", 7301),
-            ("FinancialLeg", 7302),
-            ("FinancialLeg", 7303),
-            ("ObservationVersion", 7100),
-            ("AddressedParseProduct", 7201),
-            ("Recognition", 7304),
-            ("Unit", 1),
-            ("Unit", 7000),
-            ("DatasetPolicy", 104),
-        ] {
-            assert!(
-                m.references
-                    .iter()
-                    .any(|r| r.kinds == [kind] && r.id == id(n)),
-                "{kind} {n}"
-            );
-        }
-        assert!(
-            m.definitions
-                .iter()
-                .any(|d| d.kind == "AdoptedFinancialLeg" && d.id == id(7303))
-        );
-
-        // A version-2 record names each fee's account and the quote in its
-        // status, validated or stated.
+        // Each fee names its account, and the status names its quote,
+        // validated or stated.
         let quote = serde_json::json!({"price": eur("9", 1), "per": id(1), "quoted_at": day, "source": "synthetic-bank"});
         let statuses = [
             serde_json::json!({"kind": "Validated", "value": {"quote": quote, "increment": eur("1", 2), "exact": eur("90", 0), "remainder": eur("0", 0)}}),
@@ -1376,7 +1308,7 @@ mod tests {
         for status in statuses {
             let mut exchange: FxExchangeV1 = serde_json::from_value(serde_json::json!({
                 "id": id(7300),
-                "schema_version": 2,
+                "schema_version": 1,
                 "event_id": id(7301),
                 "source": side(7302, 7100),
                 "destination": side(7303, 7200),
@@ -1389,7 +1321,18 @@ mod tests {
             }))
             .unwrap();
             let m = describe(&AuthoritativeRecordV1::FxExchange(exchange.clone())).unwrap();
-            for (kind, n) in [("Account", 7070), ("Unit", 1), ("Recognition", 7304)] {
+            for (kind, n) in [
+                ("FinancialEvent", 7301),
+                ("FinancialLeg", 7302),
+                ("FinancialLeg", 7303),
+                ("ObservationVersion", 7100),
+                ("AddressedParseProduct", 7201),
+                ("Recognition", 7304),
+                ("Account", 7070),
+                ("Unit", 1),
+                ("Unit", 7000),
+                ("DatasetPolicy", 104),
+            ] {
                 assert!(
                     m.references
                         .iter()
@@ -1397,7 +1340,12 @@ mod tests {
                     "{kind} {n}"
                 );
             }
-            exchange.schema_version = 3;
+            assert!(
+                m.definitions
+                    .iter()
+                    .any(|d| d.kind == "AdoptedFinancialLeg" && d.id == id(7303))
+            );
+            exchange.schema_version = 2;
             assert!(describe(&AuthoritativeRecordV1::FxExchange(exchange)).is_err());
         }
     }

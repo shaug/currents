@@ -635,7 +635,6 @@ async fn append_import_history(
             tombstone_of: None,
             content_digest: raw.digest(),
         }),
-        AuthoritativeRecordV1::ParseProduct(product),
         AuthoritativeRecordV1::AddressedParseProduct(first.clone()),
     ];
     let mut result = source.history().read_prefix(CommitSeq(2)).await.unwrap()[1]

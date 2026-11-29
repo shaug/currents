@@ -681,8 +681,8 @@ fn fresh_revision(
 }
 
 /// Refuse a correction of `original` that association, review or segment
-/// records depend on, and any correction while an association, allocation,
-/// occurrence match or forecast run exists. `owner`, an adoption or a
+/// records depend on, and any correction while an occurrence match or
+/// forecast run exists. `owner`, an adoption or a
 /// trade, holds the `legs`.
 fn refuse_dependents(
     state: &DomainState,
@@ -695,10 +695,7 @@ fn refuse_dependents(
     let in_family = |candidate: &RecognitionId| chains.root_of(*candidate) == root;
     let target_in_family = |candidate: &RecordId| in_family(&RecognitionId(candidate.0));
     if state.records.values().any(|record| match record {
-        AuthoritativeRecordV1::Association(_)
-        | AuthoritativeRecordV1::Allocation(_)
-        | AuthoritativeRecordV1::OccurrenceMatch(_)
-        | AuthoritativeRecordV1::ForecastRun(_) => true,
+        AuthoritativeRecordV1::OccurrenceMatch(_) | AuthoritativeRecordV1::ForecastRun(_) => true,
         AuthoritativeRecordV1::AssociationRevision(a) => {
             a.recognitions.iter().any(in_family)
                 || a.retired_recognitions.iter().any(in_family)

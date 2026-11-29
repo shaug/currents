@@ -680,7 +680,7 @@ impl Report {
             }),
             AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
                 id: id(self.n + 1),
-                schema_version: 2,
+                schema_version: 1,
                 product: ParseProductV1 {
                     source_version_id: id(self.n),
                     parser_id: "synthetic".into(),
@@ -691,7 +691,6 @@ impl Report {
                         amount: SourceValue::Known(
                             Amount::new(self.value, 0, UnitId(id(self.unit).0)).unwrap(),
                         ),
-                        relationships: vec![],
                         temporal: self.as_of.clone(),
                     }],
                 },
@@ -981,7 +980,6 @@ fn movement_on(
                         lineage_key: binding.facet,
                         kind: ObservationKind::Movement,
                         amount: SourceValue::Known(amount(value)),
-                        relationships: vec![],
                         temporal: date(day),
                     }],
                 },
@@ -1516,6 +1514,10 @@ fn card_opening(state: &mut DomainState, owed: i128, posted_to_card: i128) -> Ac
         panic!()
     };
     product.product.facets[0].kind = ObservationKind::Balance;
+    product.balance_kinds = vec![BalanceFacetKindV1 {
+        facet: product.product.facets[0].lineage_key,
+        kind: BalanceKindV1::Unknown,
+    }];
     let mut opening = posted(balance.clone(), 5100, 50);
     on_account(&mut opening, account(CARD));
     opening.legs[0].leg.movement = amount(posted_to_card);
@@ -2235,7 +2237,6 @@ fn line(
                     lineage_key: binding.facet,
                     kind: ObservationKind::Movement,
                     amount: SourceValue::Known(amount(value)),
-                    relationships: vec![],
                     temporal: date(day),
                 }],
             },
@@ -2274,7 +2275,6 @@ fn transfer_leg(
         allocations,
         effective: date(day),
         posting: date(day),
-        relationships: vec![],
         unresolved_residual: SourceValue::Absent,
         interpretation: SourceValue::Known(interpretation()),
     }

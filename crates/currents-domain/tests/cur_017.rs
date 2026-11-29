@@ -258,11 +258,17 @@ impl World {
                         lineage_key: line.facet,
                         kind,
                         amount: SourceValue::Known(amount(value)),
-                        relationships: vec![],
                         temporal,
                     }],
                 },
-                balance_kinds: vec![],
+                balance_kinds: if kind == ObservationKind::Balance {
+                    vec![BalanceFacetKindV1 {
+                        facet: line.facet,
+                        kind: BalanceKindV1::Unknown,
+                    }]
+                } else {
+                    vec![]
+                },
             }),
         );
         line
@@ -294,7 +300,6 @@ impl World {
             allocations: vec![allocation.clone()],
             effective: date(effective),
             posting: date(posting),
-            relationships: vec![],
             unresolved_residual: SourceValue::Absent,
             interpretation: SourceValue::Known(fixture::interpretation()),
         };
@@ -1671,7 +1676,7 @@ const SEGMENT: u32 = 1450;
 const OPENING_ADOPTION: u32 = 1460;
 const DEBIT: u32 = 1470;
 const OPENING_EQUITY: u32 = 50;
-const POSTED: Option<BalanceKindV1> = Some(BalanceKindV1::Posted);
+const POSTED: BalanceKindV1 = BalanceKindV1::Posted;
 
 fn circular() -> Value {
     serde_json::from_str(include_str!(
@@ -1694,34 +1699,24 @@ fn outcome(claim: &ReconciliationClaimV1) -> (ReconciliationStatus, Vec<ClaimRea
 }
 
 impl World {
-    /// Observation `n` reporting one `value` balance at the end of `day`,
-    /// parsed by product `n + 1`. A schema version 2 product reports
-    /// `kind`; `None` keeps schema version 1.
-    fn balance(
-        &mut self,
-        n: u32,
-        value: i128,
-        day: &str,
-        kind: Option<BalanceKindV1>,
-    ) -> EvidenceLineV1 {
+    /// Observation `n` reporting one `kind` balance of `value` at the end of
+    /// `day`, parsed by product `n + 1`.
+    fn balance(&mut self, n: u32, value: i128, day: &str, kind: BalanceKindV1) -> EvidenceLineV1 {
         let line = self.observe(n, ObservationKind::Balance, value, date(day));
-        if let Some(kind) = kind {
-            let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-                self.state.records.get_mut(&id(n + 1))
-            else {
-                unreachable!()
-            };
-            product.schema_version = 2;
-            product.balance_kinds = vec![BalanceFacetKindV1 {
-                facet: line.facet,
-                kind,
-            }];
-        }
+        let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
+            self.state.records.get_mut(&id(n + 1))
+        else {
+            unreachable!()
+        };
+        product.balance_kinds = vec![BalanceFacetKindV1 {
+            facet: line.facet,
+            kind,
+        }];
         line
     }
 
     /// The fixture balance `name`, reported as `kind`.
-    fn fixture_balance(&mut self, n: u32, name: &str, kind: Option<BalanceKindV1>) {
+    fn fixture_balance(&mut self, n: u32, name: &str, kind: BalanceKindV1) {
         let balance = &circular()["balances"][name];
         self.balance(
             n,
@@ -1910,19 +1905,14 @@ fn cur_017_balance_difference_is_partial() {
 fn cur_017_4_available_posted_never_compared() {
     for (kind, reason) in [
         (
-            Some(BalanceKindV1::Available),
+            BalanceKindV1::Available,
             ClaimReasonV1::IncompatibleBalanceKinds,
         ),
         (
-            Some(BalanceKindV1::Statement),
+            BalanceKindV1::Statement,
             ClaimReasonV1::IncompatibleBalanceKinds,
         ),
-        (
-            Some(BalanceKindV1::Unknown),
-            ClaimReasonV1::UnknownBalanceKind,
-        ),
-        // A version-1 product reports no kind.
-        (None, ClaimReasonV1::UnknownBalanceKind),
+        (BalanceKindV1::Unknown, ClaimReasonV1::UnknownBalanceKind),
     ] {
         let mut world = World::anchored();
         world.fixture_balance(S2, "S2", kind);
@@ -1995,52 +1985,35 @@ fn cur_017_balance_needs_anchor() {
 }
 
 #[test]
-fn cur_017_balance_kind_product_versions() {
-    // A version-1 product keeps its bytes and reads every balance as Unknown.
-    let text = include_str!("../../../fixtures/imports/addressed-product-v1.json");
-    let record: AuthoritativeRecordV1 = serde_json::from_str(text).unwrap();
-    let AuthoritativeRecordV1::AddressedParseProduct(v1) = &record else {
-        panic!("addressed product")
-    };
-    assert!(v1.balance_kinds.is_empty());
-    let original: Value = serde_json::from_str(text).unwrap();
-    assert_eq!(
-        canonical(&serde_json::to_value(&record).unwrap()),
-        canonical(&original)
-    );
-    let mut wire = original.clone();
-    wire["value"]["balance_kinds"] = json!([]);
-    assert!(decode(&wire).is_err());
-
-    // A version-2 product names one kind for each balance facet.
+fn cur_017_balance_kind_product() {
+    // A product names one kind for each balance facet.
     let mut world = World::base();
-    let line = world.balance(S2, 960, "2026-11-30", Some(BalanceKindV1::Available));
-    let AuthoritativeRecordV1::AddressedParseProduct(v2) = world.state.records[&id(S2 + 1)].clone()
+    let line = world.balance(S2, 960, "2026-11-30", BalanceKindV1::Available);
+    let AuthoritativeRecordV1::AddressedParseProduct(product) =
+        world.state.records[&id(S2 + 1)].clone()
     else {
         unreachable!()
     };
-    assert_eq!(v2.balance_kind(line.facet), BalanceKindV1::Available);
-    let encoded = serde_json::to_value(&v2).unwrap();
-    assert_eq!(encoded["schema_version"], json!(2));
+    assert_eq!(product.balance_kind(line.facet), BalanceKindV1::Available);
+    let encoded = serde_json::to_value(&product).unwrap();
     assert_eq!(
         encoded["balance_kinds"],
         json!([{"facet": line.facet, "kind": "Available"}])
     );
     assert_eq!(
         serde_json::from_value::<AddressedParseProductV1>(encoded.clone()).unwrap(),
-        v2
+        product
     );
     let mut missing = encoded.clone();
     missing.as_object_mut().unwrap().remove("balance_kinds");
     assert!(serde_json::from_value::<AddressedParseProductV1>(missing).is_err());
 
     // A kind for no balance facet, a balance facet with no kind, a repeated
-    // kind, a kind at version 1 and version 3 are refused.
+    // kind and another schema version are refused.
     let invalid = |change: &dyn Fn(&mut AddressedParseProductV1), class: ErrorClass| {
-        let mut product = v2.clone();
-        change(&mut product);
-        assert_eq!(product.validate().unwrap_err().class, class);
-        assert!(serde_json::to_vec(&product).is_err());
+        let mut changed = product.clone();
+        change(&mut changed);
+        assert_eq!(changed.validate().unwrap_err().class, class);
     };
     invalid(
         &|p| p.product.facets[0].kind = ObservationKind::Movement,
@@ -2051,11 +2024,10 @@ fn cur_017_balance_kind_product_versions() {
         &|p| p.balance_kinds.push(p.balance_kinds[0].clone()),
         ErrorClass::InvalidReference,
     );
-    invalid(&|p| p.schema_version = 1, ErrorClass::InvalidReference);
-    invalid(&|p| p.schema_version = 3, ErrorClass::UnsupportedVersion);
+    invalid(&|p| p.schema_version = 2, ErrorClass::UnsupportedVersion);
 
     // Products that disagree about a balance's kind are refused.
-    let mut reparsed = v2.clone();
+    let mut reparsed = product.clone();
     reparsed.id = id(S2 + 5);
     reparsed.balance_kinds[0].kind = BalanceKindV1::Posted;
     world.state.records.insert(

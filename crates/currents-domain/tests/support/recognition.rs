@@ -140,7 +140,6 @@ pub fn evidence(
                     lineage_key: binding.facet,
                     kind: ObservationKind::Movement,
                     amount: SourceValue::Known(binding.amount),
-                    relationships: vec![],
                     temporal: date("2026-11-01"),
                 }],
             },
@@ -190,7 +189,6 @@ pub fn pending(binding: SourceFacetBindingV1, n: u32) -> ActivityRequestV1 {
         }],
         effective: date("2026-11-01"),
         posting: date("2026-11-01"),
-        relationships: vec![],
         unresolved_residual: SourceValue::Absent,
         interpretation: SourceValue::Known(adopted_interpretation.clone()),
     };
@@ -200,7 +198,6 @@ pub fn pending(binding: SourceFacetBindingV1, n: u32) -> ActivityRequestV1 {
         event: FinancialEventV1 {
             id: id(n + 2),
             legs: vec![leg.id],
-            relationships: vec![],
             interpretation: SourceValue::Known(adopted_interpretation.clone()),
         },
         legs: vec![AdoptedLegV1 {
@@ -376,6 +373,10 @@ pub fn supported_opening(state: &mut DomainState) -> ActivityRequestV1 {
         panic!()
     };
     product.product.facets[0].kind = ObservationKind::Balance;
+    product.balance_kinds = vec![BalanceFacetKindV1 {
+        facet: product.product.facets[0].lineage_key,
+        kind: BalanceKindV1::Unknown,
+    }];
     let included = evidence(state, 260, -96, None);
     let mut request = posted(balance.clone(), 700, 50);
     request.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {

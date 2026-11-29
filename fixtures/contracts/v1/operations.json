@@ -99,21 +99,6 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
-      "kind": "CorrectRecognition",
-      "value": {
-        "active_recognition": "00000000-0000-0000-0000-000000000001",
-        "reason": "synthetic",
-        "remapping": [],
-        "replacement": []
-      }
-    },
-    "protocol_version": 1
-  },
-  {
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "1",
-    "operation": {
       "kind": "ReplaceAccountingSegment",
       "value": {
         "approved_accounts": [],
@@ -457,6 +442,136 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
+      "kind": "SetAccountCatalogComplete",
+      "value": {
+        "catalog": {
+          "account_class": "Asset",
+          "account_id": "00000000-0000-0000-0000-000000000001",
+          "aliases": [],
+          "component_id": "00000000-0000-0000-0000-000000000001",
+          "display_name": "synthetic",
+          "lifecycle": "Open",
+          "normal_sign": "Debit",
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "origin": {
+          "kind": "External"
+        },
+        "ownership": {
+          "account_id": "00000000-0000-0000-0000-000000000001",
+          "denominator": "1",
+          "numerator": "1"
+        },
+        "prior_revision": null,
+        "revision_id": "00000000-0000-0000-0000-000000000001",
+        "schema_version": 1
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "AdoptActivity",
+      "value": {
+        "adoption_id": "00000000-0000-0000-0000-000000000001",
+        "event": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "interpretation": {
+            "state": "Missing"
+          },
+          "legs": []
+        },
+        "financial": null,
+        "governing_policy": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "version": 1
+        },
+        "interpretation": {
+          "authority": "Owner",
+          "evidence": [],
+          "kind": "Interpretation",
+          "reason": "synthetic"
+        },
+        "legs": [],
+        "prior_pending": null,
+        "schema_version": 1,
+        "status": "Pending"
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "ExpirePending",
+      "value": {
+        "governing_policy": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "version": 1
+        },
+        "id": "00000000-0000-0000-0000-000000000001",
+        "interpretation": {
+          "authority": "Owner",
+          "evidence": [],
+          "kind": "Interpretation",
+          "reason": "synthetic"
+        },
+        "pending_adoption": "00000000-0000-0000-0000-000000000001",
+        "schema_version": 1
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "AssociateLegsComplete",
+      "value": {
+        "events": [],
+        "legs": [],
+        "recognitions": [],
+        "remapping": [],
+        "revision": {
+          "allocations": [],
+          "captured_allocations": [],
+          "governing_policy": {
+            "id": "00000000-0000-0000-0000-000000000001",
+            "version": 1
+          },
+          "id": "00000000-0000-0000-0000-000000000001",
+          "interpretation": {
+            "authority": "Owner",
+            "evidence": [],
+            "kind": "Interpretation",
+            "reason": "synthetic"
+          },
+          "kind": "Lifecycle",
+          "legs": [],
+          "prior_revision": null,
+          "recognitions": [],
+          "residuals": [],
+          "retired_recognitions": [],
+          "root": "00000000-0000-0000-0000-000000000001",
+          "schema_version": 1,
+          "superseded_adoptions": [],
+          "survivor": null
+        }
+      }
+    },
+    "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
       "kind": "RecordManualPositionComplete",
       "value": {
         "schema_version": 1,
@@ -502,7 +617,6 @@
             "00000000-0000-0000-0000-000000005302",
             "00000000-0000-0000-0000-000000005303"
           ],
-          "relationships": [],
           "interpretation": {
             "state": "Known",
             "value": {
@@ -546,7 +660,6 @@
               "civil": "2026-11-15",
               "original_text": "2026-11-15"
             },
-            "relationships": [],
             "unresolved_residual": {
               "state": "Absent"
             },
@@ -596,7 +709,6 @@
               "civil": "2026-11-15",
               "original_text": "2026-11-15"
             },
-            "relationships": [],
             "unresolved_residual": {
               "state": "Absent"
             },

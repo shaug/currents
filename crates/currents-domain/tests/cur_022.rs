@@ -1118,7 +1118,6 @@ fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
         }],
         effective: on.clone(),
         posting: on,
-        relationships: vec![],
         unresolved_residual: SourceValue::Absent,
         interpretation: SourceValue::Known(interpretation.clone()),
     };
@@ -1127,7 +1126,6 @@ fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
         event: FinancialEventV1 {
             id: id(8510),
             legs: vec![leg.id],
-            relationships: vec![],
             interpretation: SourceValue::Known(interpretation),
         },
         cash: AdoptedLegV1 {
@@ -3540,6 +3538,10 @@ fn cur_022_backfill_refusals() {
         cash_world.records.get_mut(&id(271))
     {
         p.product.facets[0].kind = ObservationKind::Balance;
+        p.balance_kinds = vec![BalanceFacetKindV1 {
+            facet: p.product.facets[0].lineage_key,
+            kind: BalanceKindV1::Unknown,
+        }];
     }
     let plan = RecognitionEngine::adopt(&cash_world, &first).unwrap();
     let cash_world = admit(&cash_world, &planned(&cash_world, &plan)).unwrap();

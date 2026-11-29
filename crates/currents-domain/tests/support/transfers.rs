@@ -72,7 +72,6 @@ pub(crate) fn clearing_family(
             allocations: vec![],
             effective: day.clone(),
             posting: day.clone(),
-            relationships: vec![],
             unresolved_residual: SourceValue::Absent,
             interpretation: SourceValue::Known(interpretation.clone()),
         };
@@ -130,7 +129,6 @@ pub(crate) fn clearing_family(
     request.events = vec![FinancialEventV1 {
         id: id(base),
         legs: request.revision.legs.clone(),
-        relationships: vec![],
         interpretation: SourceValue::Known(interpretation),
     }];
     request

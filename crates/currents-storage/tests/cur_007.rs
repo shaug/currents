@@ -684,14 +684,12 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
         posting: TemporalValue::Unknown {
             original_text: String::new(),
         },
-        relationships: vec![],
         unresolved_residual: SourceValue::Absent,
         interpretation: SourceValue::Absent,
     };
     let event = FinancialEventV1 {
         id: id(7001),
         legs: vec![leg.id],
-        relationships: vec![],
         interpretation: SourceValue::Absent,
     };
     let root = AssociationRevisionV1 {

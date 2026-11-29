@@ -1206,7 +1206,6 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
         }],
         effective: day.clone(),
         posting: day.clone(),
-        relationships: vec![],
         unresolved_residual: SourceValue::Absent,
         interpretation: SourceValue::Known(interpretation.clone()),
     };
@@ -1220,7 +1219,6 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
         event: FinancialEventV1 {
             id: id(8610),
             legs: vec![leg.id],
-            relationships: vec![],
             interpretation: SourceValue::Known(interpretation),
         },
         cash: AdoptedLegV1 {

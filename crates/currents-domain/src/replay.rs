@@ -118,7 +118,7 @@ impl ReplayEngine {
                     Some(v.id)
                 }
                 AuthoritativeRecordV1::FxExchange(v) => {
-                    if !matches!(v.schema_version, 1 | 2) {
+                    if v.schema_version != 1 {
                         return Err(EngineError::version());
                     }
                     Some(v.id)
@@ -167,9 +167,7 @@ impl ReplayEngine {
                 }
                 // These owners have not delivered semantic validation yet. Full
                 // structural closure alone must never certify financial trust.
-                AuthoritativeRecordV1::Association(_)
-                | AuthoritativeRecordV1::Allocation(_)
-                | AuthoritativeRecordV1::OccurrenceMatch(_) => return Err(EngineError::version()),
+                AuthoritativeRecordV1::OccurrenceMatch(_) => return Err(EngineError::version()),
                 AuthoritativeRecordV1::ReconciliationClaim(v) => Some(v.id),
                 AuthoritativeRecordV1::ReconciliationDisposition(v) => Some(v.id),
                 // `organization::validate` checks these below.
@@ -180,14 +178,10 @@ impl ReplayEngine {
                 // `rules::validate` checks these below.
                 AuthoritativeRecordV1::RuleDefinition(v) => Some(v.id),
                 AuthoritativeRecordV1::RuleGrant(v) => Some(v.id),
-                // `RuleGrant` replaces the legacy grant record, which keeps
-                // only its golden vector.
-                AuthoritativeRecordV1::Rule(_) => return Err(EngineError::version()),
                 AuthoritativeRecordV1::Review(v) => Some(v.id),
                 AuthoritativeRecordV1::Commitment(v) => Some(RecordId(v.id.0)),
                 AuthoritativeRecordV1::Scenario(v) => Some(v.id),
                 AuthoritativeRecordV1::ForecastRun(v) => Some(v.id),
-                AuthoritativeRecordV1::ParseProduct(_) => None,
                 AuthoritativeRecordV1::AddressedParseProduct(v) => {
                     v.validate()?;
                     Some(v.id)

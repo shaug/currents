@@ -76,33 +76,21 @@ pub(crate) fn facet_of(
     // same fact; ambiguous decomposition belongs to a future owner contract.
     let mut current = source.observation;
     loop {
-        let mut found = false;
-        for record in lookup.parsed(current) {
-            let parsed = match record {
-                AuthoritativeRecordV1::AddressedParseProduct(p)
-                    if p.product.source_version_id == current =>
-                {
-                    p.validate()?;
-                    Some(&p.product)
-                }
-                AuthoritativeRecordV1::ParseProduct(p) if p.source_version_id == current => Some(p),
-                _ => None,
-            };
-            if let Some(parsed) = parsed {
-                found = true;
-                if parsed.facets.len() != 1 {
-                    return Err(EngineError::version());
-                }
-                if parsed
-                    .facets
-                    .first()
-                    .is_none_or(|f| f.lineage_key != source.facet || f.kind != kind)
-                {
-                    return Err(EngineError::invalid());
-                }
+        let products = lookup.parsed(current);
+        for product in products {
+            product.validate()?;
+            let facets = &product.product.facets;
+            if facets.len() != 1 {
+                return Err(EngineError::version());
+            }
+            if facets
+                .first()
+                .is_none_or(|f| f.lineage_key != source.facet || f.kind != kind)
+            {
+                return Err(EngineError::invalid());
             }
         }
-        if !found {
+        if products.is_empty() {
             return Err(incomplete());
         }
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
@@ -230,7 +218,6 @@ fn validate(
     }
     if request.legs.is_empty()
         || request.legs.len() > 1024
-        || !request.event.relationships.is_empty()
         || request.interpretation.authority != AuthorityKind::Owner
         || request.interpretation.kind != DecisionKind::Interpretation
         || request.interpretation.reason.is_empty()
@@ -267,7 +254,6 @@ fn validate(
         if leg.id.0.is_nil()
             || !ids.insert(RecordId(leg.id.0))
             || leg.event_id != request.event.id
-            || !leg.relationships.is_empty()
             || !matches!(leg.unresolved_residual, SourceValue::Absent)
             || leg.interpretation != SourceValue::Known(request.interpretation.clone())
             || item.sources.is_empty()
