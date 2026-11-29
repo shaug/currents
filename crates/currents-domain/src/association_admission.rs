@@ -166,6 +166,11 @@ pub(crate) fn initial(
     let previous = heads.get(&revision.root);
     match (previous, revision.prior_revision) {
         (None, None) if revision.retired_recognitions.is_empty() => {}
+        // A live lot transfer moves the lots of the family's current legs,
+        // so a remap of the family is refused (ruling G5 on #31).
+        (Some(_), Some(_)) if crate::investments::basis::moves_lots_of(state, revision.root) => {
+            return Err(EngineError::version());
+        }
         (Some(old), Some(prior)) if old.id == prior => {
             let retired: BTreeSet<_> = revision.retired_recognitions.iter().copied().collect();
             if retired.len() != revision.retired_recognitions.len()
