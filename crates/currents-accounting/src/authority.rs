@@ -44,7 +44,10 @@ impl AtomicStore {
                 if e.may_have_applied() {
                     AtomicFailure::Unknown(command)
                 } else {
-                    AtomicFailure::RolledBack(EngineError::invalid())
+                    AtomicFailure::RolledBack(crate::atomic::unavailable_or(
+                        e.is_transient(),
+                        EngineError::invalid(),
+                    ))
                 }
             })
     }

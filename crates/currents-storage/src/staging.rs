@@ -1,4 +1,5 @@
 //! Encrypted staging uses the same initialized database, never a plaintext file.
+use currents_cipher::Rejection;
 use currents_types::{Digest, EngineError};
 use sha2::{Digest as _, Sha256};
 use sqlx::{Row, SqlitePool};
@@ -18,26 +19,28 @@ impl StagedBatchHandle {
 }
 pub(crate) async fn stage(
     pool: &SqlitePool,
+    rejection: &Rejection,
     bytes: &[u8],
 ) -> Result<StagedBatchHandle, EngineError> {
     if bytes.len() > MAX_FILE {
         return Err(EngineError::invalid());
     }
+    let failure = |error| crate::schema::pool_failure(rejection, error);
     let token = uuid::Uuid::new_v4();
     let digest = Digest(Sha256::digest(bytes).into());
-    let mut tx = pool.begin().await.map_err(|_| crate::schema::failure())?;
+    let mut tx = pool.begin().await.map_err(failure)?;
     sqlx::query("INSERT INTO currents_staging(token,digest,byte_count) VALUES(?,?,?)")
         .bind(token.as_bytes().as_slice())
         .bind(digest.0.as_slice())
         .bind(bytes.len() as i64)
         .execute(&mut *tx)
         .await
-        .map_err(|_| crate::schema::failure())?;
+        .map_err(failure)?;
     for (position, chunk) in bytes.chunks(CHUNK).enumerate() {
         let hash: [u8; 32] = Sha256::digest(chunk).into();
-        sqlx::query("INSERT INTO currents_staging_chunks(token,position,bytes,chunk_digest) VALUES(?,?,?,?)").bind(token.as_bytes().as_slice()).bind(position as i64).bind(chunk).bind(hash.as_slice()).execute(&mut *tx).await.map_err(|_|crate::schema::failure())?;
+        sqlx::query("INSERT INTO currents_staging_chunks(token,position,bytes,chunk_digest) VALUES(?,?,?,?)").bind(token.as_bytes().as_slice()).bind(position as i64).bind(chunk).bind(hash.as_slice()).execute(&mut *tx).await.map_err(failure)?;
     }
-    tx.commit().await.map_err(|_| crate::schema::failure())?;
+    tx.commit().await.map_err(failure)?;
     Ok(StagedBatchHandle {
         token,
         digest,
@@ -47,8 +50,10 @@ pub(crate) async fn stage(
 /// Check bounded chunks before they can become authoritative, including resumed files.
 pub(crate) async fn verify(
     pool: &SqlitePool,
+    rejection: &Rejection,
     staged: &StagedBatchHandle,
 ) -> Result<(), EngineError> {
+    let failure = |error| crate::schema::pool_failure(rejection, error);
     let mut hash = Sha256::new();
     let mut length = 0usize;
     let mut index = 0i64;
@@ -60,7 +65,7 @@ pub(crate) async fn verify(
         .bind(index)
         .fetch_optional(pool)
         .await
-        .map_err(|_| crate::schema::failure())?;
+        .map_err(failure)?;
         let Some(row) = row else { break };
         let bytes: Vec<u8> = row.try_get("bytes").map_err(|_| crate::schema::failure())?;
         let digest: Vec<u8> = row
@@ -81,7 +86,7 @@ pub(crate) async fn verify(
             .bind(staged.token.as_bytes().as_slice())
             .fetch_one(pool)
             .await
-            .map_err(|_| crate::schema::failure())?;
+            .map_err(failure)?;
     if count != index
         || length != staged.size
         || <[u8; 32]>::from(hash.finalize()) != staged.digest.0
@@ -92,7 +97,11 @@ pub(crate) async fn verify(
 }
 
 /// Discard only tokens created by this writer operation, never another intake.
-pub(crate) async fn discard(pool: &SqlitePool, tokens: &[uuid::Uuid]) -> Result<(), EngineError> {
+pub(crate) async fn discard(
+    pool: &SqlitePool,
+    rejection: &Rejection,
+    tokens: &[uuid::Uuid],
+) -> Result<(), EngineError> {
     if tokens.is_empty() {
         return Ok(());
     }
@@ -100,20 +109,21 @@ pub(crate) async fn discard(pool: &SqlitePool, tokens: &[uuid::Uuid]) -> Result<
     if tests::cleanup_fails() {
         return Err(crate::schema::failure());
     }
-    let mut tx = pool.begin().await.map_err(|_| crate::schema::failure())?;
+    let failure = |error| crate::schema::pool_failure(rejection, error);
+    let mut tx = pool.begin().await.map_err(failure)?;
     for token in tokens {
         sqlx::query("DELETE FROM currents_staging_chunks WHERE token=?")
             .bind(token.as_bytes().as_slice())
             .execute(&mut *tx)
             .await
-            .map_err(|_| crate::schema::failure())?;
+            .map_err(failure)?;
         sqlx::query("DELETE FROM currents_staging WHERE token=?")
             .bind(token.as_bytes().as_slice())
             .execute(&mut *tx)
             .await
-            .map_err(|_| crate::schema::failure())?;
+            .map_err(failure)?;
     }
-    tx.commit().await.map_err(|_| crate::schema::failure())
+    tx.commit().await.map_err(failure)
 }
 
 /// Remove staging rows an earlier session left behind. Every handle dies with
