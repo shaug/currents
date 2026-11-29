@@ -1,6 +1,7 @@
 //! Ordered immutable history, with bounded prefix iteration and independent checkpoints.
 use crate::{CommitFailure, StagedBatchHandle, Writer, schema, staging};
 use currents_accounting::{AtomicFailure, PreparedNativeOperation, verify_native_checkpoint};
+use currents_cipher::{CipherPool, Rejection};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
@@ -453,10 +454,19 @@ impl Writer {
 #[derive(Clone)]
 pub struct HistoryReader {
     pub(crate) pool: SqlitePool,
+    pub(crate) rejection: Rejection,
 }
 impl HistoryReader {
-    pub(crate) fn new(pool: SqlitePool) -> Self {
-        Self { pool }
+    pub(crate) fn new(pool: &CipherPool) -> Self {
+        Self {
+            pool: pool.pool().clone(),
+            rejection: pool.rejection().clone(),
+        }
+    }
+    /// A pool timeout or a lock is retryable unless a connection of this
+    /// pool has failed its checks.
+    fn read_failure(&self, error: sqlx::Error) -> EngineError {
+        schema::checked(&self.rejection, schema::sql_failure(error))
     }
     pub(crate) async fn audit(&self) -> Result<(), EngineError> {
         self.audited_tip().await.map(|_| ())
@@ -465,7 +475,7 @@ impl HistoryReader {
         let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
             .fetch_one(&self.pool)
             .await
-            .map_err(|_| schema::failure())?;
+            .map_err(|error| self.read_failure(error))?;
         let mut stream = self
             .stream_prefix(CommitSeq(
                 u64::try_from(head).map_err(|_| schema::failure())?,
@@ -479,7 +489,11 @@ impl HistoryReader {
     }
     /// A fixed database snapshot. Each next() holds at most one bounded commit.
     pub async fn stream_prefix(&self, through: CommitSeq) -> Result<HistoryStream, EngineError> {
-        let mut tx = self.pool.begin().await.map_err(|_| schema::failure())?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|error| self.read_failure(error))?;
         let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
             .fetch_one(&mut *tx)
             .await

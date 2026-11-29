@@ -60,7 +60,9 @@ impl crate::HistoryReader {
     }
     /// Authority remains mandatory; disposable native projection errors are labeled.
     pub async fn replay_evidence(&self) -> Result<ReplayEvidence, EngineError> {
-        crate::schema::attest(&self.pool).await?;
+        crate::schema::attest(&self.pool)
+            .await
+            .map_err(|error| crate::schema::checked(&self.rejection, error))?;
         let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
             .fetch_one(&self.pool)
             .await
