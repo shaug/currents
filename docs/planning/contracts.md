@@ -956,8 +956,8 @@ whose response changes (ruling G8 on #27). It refuses what `set` refuses,
 and what the query refuses, such as a basis that names another commit. A
 revision whose effective dates exclude the requested date changes nothing.
 
-The service's `DomainPlanner` dispatches
-`SetDatasetPolicy` to `PolicyEngine::set`. Its preview's effects list the
+The service's `DomainPlanner` dispatches `SetDatasetPolicy` to
+`PolicyEngine::set`. Its preview's effects list the
 revision ID and the accounts of the components `affected` gives at each
 distinct basis the request's changes adopt. The approval scope covers those
 accounts as a `Policy` decision. The plan lists no invalidations: positions
@@ -1470,8 +1470,8 @@ revision's first effective date. A manual observation's summary names its as-of 
 an observation's sanitized representation, a source's original text or a
 manual observation's method.
 
-The service's `DomainPlanner` answers
-`QueryPosition` and `Explain` through `PositionEngine`. `QueryPosition`
+The service's `DomainPlanner` answers `QueryPosition` and `Explain` through
+`PositionEngine`. `QueryPosition`
 reads the accounts and components the query names; `Explain` reads the one
 component it names. The response's `processed_head` is the state's commit,
 and `Service::query` refuses a basis other than its head.
@@ -2808,8 +2808,7 @@ domain request unchanged, so the caller supplies every identity, and the
 command keeps the service's authorization, preview, approval, retry and
 stale-head rules. The service's `DomainPlanner` prepares an observation with
 `ManualEngine::observe` and a payment with `LoanEngine::recognize` at the
-verified prefix. An observation posts
-nothing, so its approval scope names its component's account as an
+verified prefix. An observation posts nothing, so its approval scope names its component's account as an
 `Interpretation` decision. A payment's approval scope names every account its
 recognition posts to as a `Recognition` decision. An engine refusal returns no
 preview.
