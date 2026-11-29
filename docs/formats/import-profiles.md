@@ -132,8 +132,9 @@ the balance facets' kinds around `ParseProductV1`. Its authoritative record kind
 explicit reference role in decisions and interpretation evidence. Storage validates
 same/prior-prefix closure, including source observation and facet relationships.
 Reparse appends a new addressed product, retaining the original source,
-facet lineage and all previous adoption references. Unsupported wrapper versions
-fail serialization/deserialization and publication validation.
+facet lineage and all previous adoption references. Publication, storage and
+replay refuse an unsupported wrapper version through
+`AddressedParseProductV1::validate`.
 
 ## Publication and privacy
 

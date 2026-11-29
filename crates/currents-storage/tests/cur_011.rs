@@ -254,13 +254,6 @@ async fn cur_011_4() {
             "replay must index both immutable parse versions by their own identity"
         );
     }
-    assert!(
-        matches!(
-            projection.records.get(&fixture::id(71001)),
-            Some(AuthoritativeRecordV1::ObservationVersion(_))
-        ),
-        "legacy anonymous product must not overwrite source observation identity"
-    );
     let mut prefix = DomainState::default();
     for commit in &history[..2] {
         currents_domain::ReplayEngine::apply(&mut prefix, commit).unwrap();

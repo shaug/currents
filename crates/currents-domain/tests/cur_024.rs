@@ -1150,8 +1150,8 @@ fn lender() -> SourceIdentityV1 {
     }
 }
 
-/// S1's report `n` of M's balance of `kind`: observation `n`, its version-2
-/// product `n + 1`, its balance facet `n + 2` and its receipt `n + 3`.
+/// S1's report `n` of M's balance of `kind`: observation `n`, its product
+/// `n + 1`, its balance facet `n + 2` and its receipt `n + 3`.
 fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeRecordV1> {
     let facet = id(n + 2);
     let as_of = date(LOAN_DAY);
