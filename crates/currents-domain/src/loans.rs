@@ -142,6 +142,11 @@ impl LoanEngine {
         if cash.leg.account_id == loan.account_id {
             return Err(invalid());
         }
+        // An all-unknown split adds no portion to the cash, so the unit
+        // needs its own check.
+        if cash.leg.movement.unit_id != loan.unit_id {
+            return Err(invalid());
+        }
 
         // The principal, then the interest, then each fee. They are never
         // negative and are in the loan's unit. The known ones sum to the

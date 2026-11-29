@@ -2678,4 +2678,41 @@ fn cur_024_unresolved_account_refusals() {
             before
         );
     }
+
+    // An all-unknown payment from the EUR account, whose whole payment
+    // posts to a EUR `UnresolvedEquity` account. No known portion ties the
+    // cash to the loan's unit.
+    const EURO_UNRESOLVED: u32 = 1190;
+    let mut euros = state.clone();
+    let request = investments::account(
+        EURO_UNRESOLVED,
+        UnitId(id(EUR).0),
+        investments::control(ControlRoleV1::UnresolvedEquity),
+    );
+    let plan = CatalogEngine::set_complete(&euros, &request).unwrap();
+    investments::commit_metadata(&mut euros, &plan);
+    for mapping in euros.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let n = 1240;
+    row(
+        &mut euros,
+        n,
+        ObservationKind::Movement,
+        decimal("-1000.00", EUR),
+        "2026-11-15",
+    );
+    let mut bad = unknown_split(loan_payment(&euros, PAYMENT, n, EURO, None), None);
+    bad.terms.unresolved_account = Some(account(EURO_UNRESOLVED));
+    bad.terms.postings[1].account_id = account(EURO_UNRESOLVED);
+    bad.terms.postings[1].amount = decimal("1000.00", EUR);
+    let before = (euros.through, euros.domain_digest, euros.records.clone());
+    assert!(
+        LoanEngine::recognize(&euros, &bad).is_err(),
+        "accepted {bad:?}"
+    );
+    assert_eq!(
+        (euros.through, euros.domain_digest, euros.records.clone()),
+        before
+    );
 }
