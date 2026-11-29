@@ -431,16 +431,19 @@ impl Generator {
         let manifest_id = self.id();
         self.store
             .writer()
-            .commit(PreparedCommit {
-                evidence,
-                decision_plan: plan,
-                frozen_batch: frozen,
-                prior_head: self.state.through,
-                result,
-                decisions: vec![decision],
-                manifest_id,
-                control: Arc::new(CommitControl::default()),
-            })
+            .commit(
+                &self.state,
+                PreparedCommit {
+                    evidence,
+                    decision_plan: plan,
+                    frozen_batch: frozen,
+                    prior_head: self.state.through,
+                    result,
+                    decisions: vec![decision],
+                    manifest_id,
+                    control: Arc::new(CommitControl::default()),
+                },
+            )
             .await
             .map_err(fail("commit"))?;
         self.advance(command, &instructions).await
