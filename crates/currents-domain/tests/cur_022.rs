@@ -2627,6 +2627,57 @@ fn cur_022_split_correction_refusals() {
     )
     .unwrap();
     admit(&next, &corrected(&next, &tip)).unwrap();
+
+    // A split that pays cash in lieu may be corrected twice: each
+    // correction binds the same cash row again.
+    let (state, rows) = split_once();
+    let correct = |state: &DomainState, n: u32, action: u32, numerator: i64, change: i128| {
+        let request = SplitCorrectionRequestV1 {
+            schema_version: 1,
+            id: id(n + 90),
+            action: id(action),
+            corrected: paying(state, &rows, n, numerator, change),
+            reason: "Synthetic split correction".into(),
+        };
+        let plan = InvestmentEngine::correct_split(state, &request).unwrap();
+        admit(state, &corrected(state, &plan)).unwrap()
+    };
+    // 3 × 5/2 = 7.5 and 3 × 7/2 = 10.5 each leave 0.5 for the cash row.
+    let once = correct(&state, 8700, 8500, 5, 4);
+    let twice = correct(&once, 8800, 8700, 7, 7);
+    assert_eq!(balance_of(&twice, Q), Some(balance(10, SECA_UNIT)));
+}
+
+/// The split of SECA on 2026-03-02 by `numerator` for 2 as action `n`: P
+/// rises by `change` in adjustment `n + 1`, and its 0.5 share is paid from
+/// the cash row of `three_for_two` by event `n + 10`, leg `n + 11` and
+/// recognition `n + 12`.
+fn paying(
+    state: &DomainState,
+    rows: &Rows,
+    n: u32,
+    numerator: i64,
+    change: i128,
+) -> CorporateActionRequestV1 {
+    let day = "2026-03-02";
+    let mut request = three_for_two(state, rows);
+    request.id = id(n);
+    request.terms = split(numerator, 2);
+    request.adjustments[0].terms = action_terms_on(
+        n + 1,
+        (Q, QUANTITY_CONTROL),
+        balance(change, SECA_UNIT),
+        day,
+    );
+    let paid = &mut request.cash_in_lieu[0];
+    let leg = LegId(id(n + 11).0);
+    paid.event.id = id(n + 10);
+    paid.event.legs = vec![leg];
+    paid.cash.leg.id = leg;
+    paid.cash.leg.event_id = id(n + 10);
+    let amount = paid.cash.leg.movement;
+    paid.terms = action_terms_on(n + 12, (B, DISPOSAL_CLEARING), amount, day);
+    request
 }
 
 #[test]

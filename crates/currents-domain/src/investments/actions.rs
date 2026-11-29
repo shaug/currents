@@ -564,13 +564,35 @@ impl InvestmentEngine {
             .chain(old.cash_in_lieu.iter().map(|c| c.recognition))
             .collect();
         // Plan the corrected split as though the retired one had never been
-        // recorded: its recognitions reversed and its cash rows released.
+        // recorded: its recognitions reversed and its cash rows released. An
+        // earlier split correction already released the cash rows of the
+        // action it retired.
+        if retired.iter().any(|id| index.reversed.contains(id)) {
+            return Err(invalid());
+        }
+        let mut earlier: BTreeSet<RecordId> = state
+            .records
+            .values()
+            .filter_map(|record| match record {
+                AuthoritativeRecordV1::SplitCorrection(c) => Some(c.retired_action),
+                _ => None,
+            })
+            .collect();
+        earlier.insert(old.id);
+        let paid: Vec<RecognitionId> = state
+            .records
+            .values()
+            .filter_map(|record| match record {
+                AuthoritativeRecordV1::CorporateAction(a) if earlier.contains(&a.id) => {
+                    Some(a.cash_in_lieu.iter().map(|c| c.recognition))
+                }
+                _ => None,
+            })
+            .flatten()
+            .collect();
         let mut released = state.clone();
         released.records.remove(&old.id);
-        for id in &retired {
-            if index.reversed.contains(id) {
-                return Err(invalid());
-            }
+        for id in paid {
             if let Some(AuthoritativeRecordV1::Recognition(r)) =
                 released.records.get_mut(&RecordId(id.0))
             {
