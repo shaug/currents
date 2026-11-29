@@ -214,7 +214,7 @@ impl Writer {
                 }
             }
         }
-        let outcome = self
+        let commit = self
             .append_closure(
                 crate::HistoryAppend {
                     prior_head: prepared.prior_head,
@@ -227,12 +227,7 @@ impl Writer {
                 batch,
                 &prepared.control,
             )
-            .await;
-        // Published immutable blobs are distinct from temporary staging tokens.
-        // Cleanup cannot change the commit's outcome, so a cleanup failure is
-        // dropped here; the next open removes the leftover rows.
-        let _ = crate::staging::discard(&self.pool, &self.rejection, &tokens).await;
-        let commit = outcome?;
+            .await?;
         Ok(CommitReceipt {
             commit: commit.seq,
             native_head: commit.native_head_after,
