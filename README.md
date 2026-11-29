@@ -6,17 +6,62 @@ The shared financial engine is independent of its clients. The primary client wi
 
 ## Project state
 
-This repository contains the architectural constitution, the reviewed Rust-based technical design, and the reviewed implementation source baseline. It is documentation-only: application behavior, dependencies, encryption and release controls described here are requirements to implement and qualify, not working product claims.
+The Rust engine is partly built, and no client or command surface exists yet. The workspace holds 14 crates and the `xtask` build tool; the Swift client under `native/` is not a finished app. Everything runs on synthetic data. No live provider access, production command routing or shipping release exists.
 
-- [Architectural constitution](docs/constitution.md): the governing principles, with the confirmed institutional access clarification.
-- [Technical design](docs/technical-design.md): authoritative production architecture and financial, storage, security and client contracts.
-- [Engineering guide](docs/engineering-guide.md): coordination, contract ownership and whole-project qualification guidance.
-- [Historical preliminary design](docs/preliminary-technical-design.md): retained superseded proposal.
-- [Review record](docs/review-record.md): corrected adversarial findings, final artifact hashes, checks and remaining qualification gates.
-- [Live GitHub implementation tracker](https://github.com/shaug/currents/issues): 58 tickets and 9 epic parents, with milestones, labels and native dependencies. GitHub owns current work state; the [reviewed source package](docs/planning/README.md) retains requirement definitions, coverage and complete acceptance content.
+What the code does today:
+
+- Types, a bounded v1 JSON protocol and canonical command preimages.
+- Domain rules for investments, loans, FX, recognition, reconciliation, corrections and organization.
+- An accounting adapter over a pinned `doubleentry` revision.
+- Encrypted SQLite storage with ordered history, audit and rebuild.
+- A service that admits, plans and replays commands.
+- Portable planning and synthetic evidence acquisition.
+- An offline verifier for synthetic fixtures.
+
+What does not exist yet: production command routing, the CLI (`currents-cli`), the MCP server (`currents-mcp`), the FFI layer (`currents-ffi`) and the transfer archive writer. SQLCipher and the unified Rust/Swift path are still qualification gates. The [live issue tracker](https://github.com/shaug/currents/issues) owns current work state.
+
+## Crates
+
+| Crate | Role |
+| --- | --- |
+| `currents-types` | Versioned, platform-independent values; no I/O. |
+| `currents-protocol` | Bounded v1 JSON and canonical command preimages. |
+| `currents-cipher` | Shared SQLCipher initialization. |
+| `currents-transfer` | Encrypted transfer archives (stub). |
+| `currents-domain` | Financial rules and derived facts. |
+| `currents-accounting` | Private accounting boundary over `doubleentry`. |
+| `currents-storage` | Encrypted SQLite ledger, ordered history and audit. |
+| `currents-service` | Command admission, planning, commit and replay. |
+| `currents-planning` | Portable calendar and commitment planning. |
+| `currents-acquisition` | Bounded synthetic evidence acquisition. |
+| `currents-verify` | Offline verifier for synthetic fixtures. |
+| `currents-ffi` | Swift bridge (stub). |
+| `currents-cli` | Command-line client (stub). |
+| `currents-mcp` | MCP server (stub). |
+
+## Build and check
+
+Install the pinned toolchain from `rust-toolchain.toml` (Rust 1.99.0) and the candidate MSRV 1.94.0, then follow [CONTRIBUTING.md](CONTRIBUTING.md) to install the CI tools. Build and test with `cargo build --workspace` and `cargo test --workspace`. The gates are:
+
+- `cargo xtask check quality`
+- `cargo xtask check core`
+- `cargo xtask check msrv`
+- `cargo xtask check docs`
+- `cargo xtask check privacy`
+
+[AGENTS.md](AGENTS.md) says which gates cover which changes.
+
+## Documents
+
+- [Architectural constitution](docs/constitution.md): the governing principles.
+- [Technical design](docs/technical-design.md): the authoritative architecture and the financial, storage, security and client contracts.
+- [Engineering guide](docs/engineering-guide.md): how work moves from ticket to merge.
+- [Source package](docs/planning/README.md): reviewed requirement definitions and acceptance content.
+- [Review record](docs/review-record.md): review findings and remaining qualification gates.
+- [Historical preliminary design](docs/preliminary-technical-design.md): superseded proposal.
 - [Constitution provenance](docs/constitution-provenance.md): source identity and preservation check.
 
-The selected direction is a client-independent Rust engine with a pinned doubleentry accounting adapter and private SQLite transaction seam, plus a native SwiftUI/AppKit Mac client. SQLCipher and the unified persistent Rust/Swift path remain explicit qualification gates. The initial usable product covers the household financial picture, organization and one-, three- and twelve-month account forecasts; a synthetic proving slice does not reduce that scope. No live provider access or shipping release is implied by the documentation.
+The design is a client-independent Rust engine with a native SwiftUI/AppKit Mac client. Institutional access is read-only, and local ledger changes are validated and auditable.
 
 ## Public development, private state
 
@@ -24,6 +69,4 @@ The intended code and design can be public. Actual financial data, credentials, 
 
 ## Documentation checks
 
-Before changing the constitution, identify the deliberate amendment. Preserve its source history. Review every design against the invariants and scenario acceptance checks. At this documentation-only stage there is no application build or test suite.
-
-Run the [source package checks](docs/planning/README.md#contents-and-regeneration) for deterministic generation, documentation validation and tooling regression tests. These checks do not establish application readiness.
+Before changing the constitution, identify the deliberate amendment and preserve its source history. Review every design against the invariants and scenario acceptance checks. The [source package checks](docs/planning/README.md#contents-and-regeneration) cover generation, validation and tooling tests.
