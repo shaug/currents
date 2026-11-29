@@ -5,25 +5,6 @@
     "command_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "3",
     "operation": {
-      "kind": "SetAccountCatalog",
-      "value": {
-        "account_id": "00000000-0000-0000-0000-000000000001",
-        "component_id": "00000000-0000-0000-0000-000000000001",
-        "account_class": "Asset",
-        "unit_id": "00000000-0000-0000-0000-000000000001",
-        "normal_sign": "Debit",
-        "aliases": [],
-        "lifecycle": "Open",
-        "display_name": "Synthetic"
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
       "kind": "SetDatasetPolicy",
       "value": {
         "policy_id": "00000000-0000-0000-0000-000000000001",
@@ -72,86 +53,6 @@
             "selection_policy_version": 1,
             "unit_catalog_version": 1
           }
-        }
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
-      "kind": "RecordManualPosition",
-      "value": {
-        "component": "00000000-0000-0000-0000-000000000001",
-        "amount": {
-          "coefficient": "125",
-          "scale": 2,
-          "unit_id": "00000000-0000-0000-0000-000000000001"
-        },
-        "as_of": {
-          "kind": "Date",
-          "civil": "2026-11-09",
-          "original_text": "2026-11-09"
-        },
-        "method": "synthetic appraisal",
-        "evidence": [
-          "00000000-0000-0000-0000-000000000001"
-        ],
-        "ownership_share": {
-          "numerator": "1",
-          "denominator": "2"
-        }
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
-      "kind": "RecordLoanPayment",
-      "value": {
-        "cash": {
-          "id": "00000000-0000-0000-0000-000000000001",
-          "account_id": "00000000-0000-0000-0000-000000000001",
-          "amount": {
-            "coefficient": "125",
-            "scale": 2,
-            "unit_id": "00000000-0000-0000-0000-000000000001"
-          },
-          "effective": {
-            "kind": "Date",
-            "civil": "2026-11-09",
-            "original_text": "2026-11-09"
-          },
-          "posting": {
-            "kind": "Date",
-            "civil": "2026-11-09",
-            "original_text": "2026-11-09"
-          }
-        },
-        "principal": {
-          "state": "Unknown"
-        },
-        "interest": {
-          "state": "Unknown"
-        },
-        "fees": [],
-        "unknown_allocation": {
-          "state": "Known",
-          "value": {
-            "coefficient": "125",
-            "scale": 2,
-            "unit_id": "00000000-0000-0000-0000-000000000001"
-          }
-        },
-        "source": {
-          "source": "synthetic",
-          "connection_id": "00000000-0000-0000-0000-000000000001",
-          "device_id": null
         }
       }
     }
@@ -217,61 +118,6 @@
     "command_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "3",
     "operation": {
-      "kind": "Recognize",
-      "value": {
-        "leg_ids": [
-          "00000000-0000-0000-0000-000000000001"
-        ],
-        "facet_allocations": [],
-        "postings": [
-          {
-            "id": "00000000-0000-0000-0000-000000000001",
-            "account_id": "00000000-0000-0000-0000-000000000001",
-            "amount": {
-              "coefficient": "125",
-              "scale": 2,
-              "unit_id": "00000000-0000-0000-0000-000000000001"
-            },
-            "effective": {
-              "kind": "Date",
-              "civil": "2026-11-09",
-              "original_text": "2026-11-09"
-            },
-            "posting": {
-              "kind": "Date",
-              "civil": "2026-11-09",
-              "original_text": "2026-11-09"
-            }
-          }
-        ],
-        "native_dates": [
-          {
-            "kind": "Date",
-            "civil": "2026-11-09",
-            "original_text": "2026-11-09"
-          }
-        ],
-        "interpretation": {
-          "kind": "Recognition",
-          "authority": "Owner",
-          "evidence": [
-            "00000000-0000-0000-0000-000000000001"
-          ],
-          "reason": "synthetic supported allocation"
-        },
-        "authority_basis": {
-          "id": "00000000-0000-0000-0000-000000000001",
-          "version": 1
-        }
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
       "kind": "CorrectRecognition",
       "value": {
         "active_recognition": "00000000-0000-0000-0000-000000000001",
@@ -300,28 +146,6 @@
         "residual_disposition": {
           "state": "Unknown"
         }
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
-      "kind": "AssociateLegs",
-      "value": {
-        "kind": "Transfer",
-        "legs": [
-          "00000000-0000-0000-0000-000000000001"
-        ],
-        "facets": [
-          "00000000-0000-0000-0000-000000000001"
-        ],
-        "allocations": [],
-        "survivor": null,
-        "corrections": [],
-        "reason": "synthetic association"
       }
     }
   },

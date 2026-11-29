@@ -27,10 +27,10 @@ fn complete_association_is_additive_and_rejects_incomplete_bindings() {
     let mut unknown = value;
     unknown["operation"]["value"]["implicit_survivor"] = json!(true);
     assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&unknown).unwrap()).is_err());
-    let legacy = include_bytes!("../../../fixtures/contracts/v1/command.json");
-    let old: CommandBodyV1 = decode(legacy).unwrap();
+    let shared = include_bytes!("../../../fixtures/contracts/v1/command.json");
+    let other: CommandBodyV1 = decode(shared).unwrap();
     assert_eq!(
-        serde_json::to_value(old).unwrap(),
-        serde_json::from_slice::<Value>(legacy).unwrap()
+        serde_json::to_value(other).unwrap(),
+        serde_json::from_slice::<Value>(shared).unwrap()
     );
 }
