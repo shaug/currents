@@ -1,0 +1,5 @@
+original_id,amount,unit,effective,description
+split-buy-1,-10.00,USD,2026-02-02,synthetic buy of 1 SECA
+split-buy-2,-26.00,USD,2026-02-09,synthetic buy of 2 SECA
+cash-in-lieu,7.00,USD,2026-03-02,synthetic cash in lieu of 0.5 SECA after a 3-for-2 split
+split-sale,30.00,USD,2026-04-01,synthetic sale of 2 SECA after the split
