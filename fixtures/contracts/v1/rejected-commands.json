@@ -203,5 +203,85 @@
       }
     },
     "protocol_version": 1
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "3",
+    "operation": {
+      "kind": "RecordManualPositionComplete",
+      "value": {
+        "component": "00000000-0000-0000-0000-000000000001",
+        "amount": {
+          "coefficient": "125",
+          "scale": 2,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "as_of": {
+          "kind": "Date",
+          "civil": "2026-11-09",
+          "original_text": "2026-11-09"
+        },
+        "method": "synthetic appraisal",
+        "evidence": [
+          "00000000-0000-0000-0000-000000000001"
+        ],
+        "ownership_share": {
+          "numerator": "1",
+          "denominator": "2"
+        }
+      }
+    }
+  },
+  {
+    "protocol_version": 1,
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "3",
+    "operation": {
+      "kind": "RecordLoanPaymentComplete",
+      "value": {
+        "cash": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "account_id": "00000000-0000-0000-0000-000000000001",
+          "amount": {
+            "coefficient": "125",
+            "scale": 2,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "effective": {
+            "kind": "Date",
+            "civil": "2026-11-09",
+            "original_text": "2026-11-09"
+          },
+          "posting": {
+            "kind": "Date",
+            "civil": "2026-11-09",
+            "original_text": "2026-11-09"
+          }
+        },
+        "principal": {
+          "state": "Unknown"
+        },
+        "interest": {
+          "state": "Unknown"
+        },
+        "fees": [],
+        "unknown_allocation": {
+          "state": "Known",
+          "value": {
+            "coefficient": "125",
+            "scale": 2,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        },
+        "source": {
+          "source": "synthetic",
+          "connection_id": "00000000-0000-0000-0000-000000000001",
+          "device_id": null
+        }
+      }
+    }
   }
 ]

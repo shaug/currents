@@ -807,32 +807,44 @@ const CUR_019_SUITES: &Suites = &[(
     ],
 )];
 /// Every CUR-024 test by package and target. Later CUR-024 leaves add theirs.
-const CUR_024_SUITES: &Suites = &[(
-    "currents-domain",
-    "cur_024",
-    &[
-        "cur_024_manual_observation_recorded",
-        "cur_024_manual_observation_refusals",
-        "cur_024_manual_revision_replaces_prior",
-        "cur_024_2_manual_age_stays_at_as_of",
-        "cur_024_manual_selection_order",
-        "cur_024_4_manual_liability_sign",
-        "cur_024_manual_threshold_policy",
-        "cur_024_loan_balance_kinds_kept_apart",
-        "cur_024_loan_payoff_not_reconciled",
-        "cur_024_3_half_owned_asset_counts_half",
-        "cur_024_3_unknown_ownership_not_counted",
-        "cur_024_3_boundary_transfer_classified",
-        "cur_024_1_known_payment_decomposed",
-        "cur_024_loan_payment_refusals",
-        "cur_024_4_loan_liability_sign",
-        "cur_024_loan_payment_replay",
-        "cur_024_1_unknown_payment_never_reduces_principal",
-        "cur_024_1_known_principal_unknown_interest",
-        "cur_024_unresolved_payment_with_lender_balance",
-        "cur_024_unresolved_account_refusals",
-    ],
-)];
+const CUR_024_SUITES: &Suites = &[
+    (
+        "currents-domain",
+        "cur_024",
+        &[
+            "cur_024_manual_observation_recorded",
+            "cur_024_manual_observation_refusals",
+            "cur_024_manual_revision_replaces_prior",
+            "cur_024_2_manual_age_stays_at_as_of",
+            "cur_024_manual_selection_order",
+            "cur_024_4_manual_liability_sign",
+            "cur_024_manual_threshold_policy",
+            "cur_024_loan_balance_kinds_kept_apart",
+            "cur_024_loan_payoff_not_reconciled",
+            "cur_024_3_half_owned_asset_counts_half",
+            "cur_024_3_unknown_ownership_not_counted",
+            "cur_024_3_boundary_transfer_classified",
+            "cur_024_1_known_payment_decomposed",
+            "cur_024_loan_payment_refusals",
+            "cur_024_4_loan_liability_sign",
+            "cur_024_loan_payment_replay",
+            "cur_024_1_unknown_payment_never_reduces_principal",
+            "cur_024_1_known_principal_unknown_interest",
+            "cur_024_unresolved_payment_with_lender_balance",
+            "cur_024_unresolved_account_refusals",
+        ],
+    ),
+    (
+        "currents-service",
+        "cur_024",
+        &["cur_024_wire_commands", "cur_024_wire_commands_refused"],
+    ),
+    (
+        "currents-protocol",
+        "cur_024_contracts",
+        &["cur_024_wire_vectors_round_trip"],
+    ),
+];
 /// A suite qualifies only when its listed tests are exactly the required ones
 /// and every one of them ran and passed. An ignored test fails the suite.
 fn ticket_suite(
@@ -978,7 +990,7 @@ fn ticket_cur_024() -> Result<Value> {
         "suites":ticket_suites("CUR024", CUR_024_SUITES)?,
         "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
         "loan_payments_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/loan-payments.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; known loan payments that post cash, principal, interest and fees in one recognition with each portion classified, replay re-admission and the correction and segment refusal of payments; and owned-share counting, where a selected observation whose owner does not know the share leaves its component out as unknown_ownership and each transfer between counted components at different shares is listed with the amount that left or joined the household; and unknown principal or interest portions whose rest posts to a named unresolved-equity account and never reduces the loan, with the anchored loan position flagged as unresolved_loan_payment and left out of the aggregate while a selected lender balance still counts; no resolution of unresolved portions or command route"
+        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; known loan payments that post cash, principal, interest and fees in one recognition with each portion classified, replay re-admission and the correction and segment refusal of payments; and owned-share counting, where a selected observation whose owner does not know the share leaves its component out as unknown_ownership and each transfer between counted components at different shares is listed with the amount that left or joined the household; and unknown principal or interest portions whose rest posts to a named unresolved-equity account and never reduces the loan, with the anchored loan position flagged as unresolved_loan_payment and left out of the aggregate while a selected lender balance still counts; and wire commands for manual observations and loan payments under new Complete tags, previewed identically for two clients, committed once after approval, retried identically and replayed from encrypted history, with the legacy manual and loan tags refused as unsupported; no resolution of unresolved portions"
     }))
 }
 fn ticket(name: &str) -> Result<Value> {
