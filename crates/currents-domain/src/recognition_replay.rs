@@ -20,19 +20,20 @@ pub(crate) fn validate_transition(
     }) {
         return crate::segments::readmit(prior, next, commit, successor);
     }
-    // So does a correction that replaces a recognition's legs.
+    // So does a correction that replaces a recognition's legs or a trade.
     if let Some(revision) = commit.records.iter().find_map(|record| match record {
         AuthoritativeRecordV1::RecognitionCorrectionRevision(r)
             if matches!(
                 r.remap_disposition,
                 RecognitionCorrectionRemapV1::ReplacedLegs { .. }
+                    | RecognitionCorrectionRemapV1::ReplacedTrade { .. }
             ) =>
         {
             Some(r)
         }
         _ => None,
     }) {
-        return crate::correction::readmit_replaced_legs(prior, commit, revision);
+        return crate::correction::readmit_replaced(prior, commit, revision);
     }
     // So does a reconciliation claim, confirmation or dispute.
     if commit.records.iter().any(|record| {

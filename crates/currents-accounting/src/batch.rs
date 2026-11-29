@@ -511,7 +511,7 @@ impl AccountingAdapter {
         // A correction commit starts with its one revision and ends with its
         // manifest. A stable-leg correction holds only its replacement between
         // them; a leg correction also holds the new adoption's records and
-        // organization successors.
+        // organization successors, and a trade correction the new trade's.
         let corrected = match commit.records.as_slice() {
             [
                 AuthoritativeRecordV1::RecognitionCorrectionRevision(revision),
@@ -520,6 +520,7 @@ impl AccountingAdapter {
             ] if (matches!(
                 revision.remap_disposition,
                 RecognitionCorrectionRemapV1::ReplacedLegs { .. }
+                    | RecognitionCorrectionRemapV1::ReplacedTrade { .. }
             ) || body.len() == 1)
                 && !body.iter().any(|r| {
                     matches!(r, AuthoritativeRecordV1::RecognitionCorrectionRevision(_))
@@ -538,15 +539,33 @@ impl AccountingAdapter {
             _ => None,
         };
         if let Some((revision, replacement)) = corrected {
+            // A trade correction then reverses each allocation it lists, in
+            // order.
+            let allocations = match &revision.remap_disposition {
+                RecognitionCorrectionRemapV1::ReplacedTrade {
+                    retired_allocations,
+                    ..
+                } => retired_allocations.as_slice(),
+                _ => &[],
+            };
             let Some(
                 [
                     FrozenNativeOperationV1::Entry(reversal),
                     FrozenNativeOperationV1::Entry(emitted),
+                    rest @ ..,
                 ],
             ) = batch.map(|batch| batch.operations.as_slice())
             else {
                 return Err(EngineError::invalid());
             };
+            if rest.len() != allocations.len()
+                || rest.iter().zip(allocations).any(|(op, id)| {
+                    !matches!(op, FrozenNativeOperationV1::Entry(e)
+                        if e.recognition_id == *id && e.reverses.is_some())
+                })
+            {
+                return Err(EngineError::invalid());
+            }
             // advance_index has independently checked the exact original
             // entry key, full inverse postings, and both frozen dates.
             if reversal.recognition_id != revision.prior_recognition

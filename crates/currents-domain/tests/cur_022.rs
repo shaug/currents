@@ -26,6 +26,7 @@ use fixture::*;
 mod investments;
 use TradeSideV1::{Buy, Sell};
 use investments::*;
+use sha2::{Digest as _, Sha256};
 
 /// The hand-computed expected values for `scenario`.
 fn oracle(scenario: &str) -> Value {
@@ -1649,4 +1650,710 @@ fn cur_022_explicit_then_fifo() {
         lots_on(&state, "2026-05-01"),
         [opening_with(&o["opening_remaining"]), march_lot(&o)]
     );
+}
+
+/// The adoption of the 0.35 SECA sale's basis on 2026-03-02 as basis 9000.
+fn fractional_adoption() -> DisposalBasisRequestV1 {
+    let o = oracle("fractional_adoption");
+    adoption(
+        9000,
+        8240,
+        "2026-03-02",
+        &[
+            (DISPOSAL_CLEARING, usd(&o["disposal"])),
+            (K, usd(&o["carrying"])),
+            (G, usd(&o["gain"])),
+        ],
+    )
+}
+
+/// A source revision of the imported row `binding`, as observation `n` and
+/// parse product `n + 1`, that reports `amount`.
+fn revised(
+    state: &mut DomainState,
+    binding: &SourceFacetBindingV1,
+    n: u32,
+    amount: Amount,
+) -> SourceFacetBindingV1 {
+    let Some(AuthoritativeRecordV1::ObservationVersion(prior)) =
+        state.records.get(&binding.observation)
+    else {
+        panic!("an imported row")
+    };
+    let mut observation = prior.clone();
+    observation.id = id(n);
+    observation.prior_version = Some(prior.id);
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
+        state.records.get(&binding.parse_product)
+    else {
+        panic!("its parse product")
+    };
+    let mut product = product.clone();
+    product.id = id(n + 1);
+    product.product.source_version_id = id(n);
+    product.product.facets[0].amount = SourceValue::Known(amount);
+    state.records.insert(
+        observation.id,
+        AuthoritativeRecordV1::ObservationVersion(observation),
+    );
+    state.records.insert(
+        product.id,
+        AuthoritativeRecordV1::AddressedParseProduct(product),
+    );
+    SourceFacetBindingV1 {
+        observation: id(n),
+        parse_product: id(n + 1),
+        facet: binding.facet,
+        amount,
+    }
+}
+
+/// Trade request `n` with both sides and no fee, its legs and postings
+/// moved to `day` when one is given.
+fn retrade(
+    state: &DomainState,
+    n: u32,
+    side: TradeSideV1,
+    (cash, quantity): (&SourceFacetBindingV1, &SourceFacetBindingV1),
+    day: Option<&str>,
+) -> TradeRequestV1 {
+    let mut request = trade(state, n, side, Some(cash), Some(quantity), 0);
+    if let Some(day) = day {
+        let on = date(day);
+        for side in [&mut request.cash, &mut request.quantity] {
+            if let SourceValue::Known(adopted) = side {
+                adopted.leg.effective = on.clone();
+                adopted.leg.posting = on.clone();
+            }
+        }
+        for posting in &mut request.terms.postings {
+            posting.effective = on.clone();
+            posting.posting = on.clone();
+        }
+        request.terms.bookkeeping_date = on;
+    }
+    request
+}
+
+/// The recognition `request` derives.
+fn recognition_of(request: &TradeRequestV1) -> RecognitionV1 {
+    let legs: Vec<&AdoptedLegV1> = [&request.cash, &request.quantity]
+        .into_iter()
+        .filter_map(|side| match side {
+            SourceValue::Known(adopted) => Some(adopted),
+            _ => None,
+        })
+        .collect();
+    let days: Vec<Date> = request
+        .terms
+        .postings
+        .iter()
+        .map(|p| match &p.effective {
+            TemporalValue::Date { civil, .. } => *civil,
+            _ => panic!("a civil date"),
+        })
+        .collect();
+    RecognitionV1 {
+        id: request.terms.recognition_id,
+        lineage: request.terms.lineage,
+        postings: request.terms.postings.clone(),
+        kind: RecognitionKind::Activity,
+        evidence_allocations: legs
+            .iter()
+            .flat_map(|l| l.leg.allocations.clone())
+            .collect(),
+        leg_ids: legs.iter().map(|l| l.leg.id).collect(),
+        scope: DateScope {
+            start: days.iter().min().copied(),
+            end: days.iter().max().copied(),
+            basis: DateBasis::Effective,
+        },
+        bookkeeping_date: request.terms.bookkeeping_date.clone(),
+        date_policy: request.terms.date_policy.clone(),
+    }
+}
+
+/// The plan, under revision 8390, that replaces the trade whose recognition
+/// is `retired` with `request`.
+fn replace_trade(
+    state: &DomainState,
+    retired: RecognitionId,
+    request: &TradeRequestV1,
+) -> Result<DecisionPlan, EngineError> {
+    let correction = CorrectionV1 {
+        active_recognition: retired,
+        replacement: vec![recognition_of(request)],
+        remapping: vec![],
+        reason: "Synthetic trade correction".into(),
+    };
+    CorrectionEngine::replace_trade(state, id(8390), &correction, request)
+}
+
+/// The recognition of trade `n`.
+fn recognition(n: u32) -> RecognitionId {
+    RecognitionId(id(n + 4).0)
+}
+
+/// `plan` proposed as the next commit, with its invalidations.
+fn corrected(state: &DomainState, plan: &DecisionPlan) -> Candidate {
+    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
+    invalidating(state, plan, batch)
+}
+
+/// The records and invalidations of `plan` proposed as the next commit with
+/// the manifest of `batch`.
+fn invalidating(state: &DomainState, plan: &DecisionPlan, batch: AccountingBatchV1) -> Candidate {
+    let mut c = candidate(state, plan.records.clone(), batch);
+    c.commit.command_result.effects.invalidations = plan.invalidations.clone();
+    c.commit.digest = Digest([0; 32]);
+    c.commit.digest =
+        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&c.commit).unwrap()).into());
+    c
+}
+
+/// The trade correction revision `plan` holds first.
+fn trade_revision(plan: &DecisionPlan) -> &RecognitionCorrectionRevisionV1 {
+    let Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(revision)) = plan.records.first()
+    else {
+        panic!("the revision first")
+    };
+    revision
+}
+
+/// `state` holding balance claim 8950 on B through 2026-03-31. Replay
+/// derives a committed claim again from its request, so the claim is placed
+/// in the state.
+fn claimed(state: &DomainState) -> DomainState {
+    let fixtures: Vec<AuthoritativeRecordV1> =
+        serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json")).unwrap();
+    let Some(AuthoritativeRecordV1::ReconciliationClaim(mut claim)) = fixtures
+        .into_iter()
+        .find(|r| matches!(r, AuthoritativeRecordV1::ReconciliationClaim(_)))
+    else {
+        panic!("a claim fixture")
+    };
+    claim.id = id(8950);
+    claim.scope = vec![account_id(B)];
+    claim.cutoffs = DateScope {
+        start: None,
+        end: Some(civil("2026-03-31")),
+        basis: DateBasis::Effective,
+    };
+    claim.status = ReconciliationStatus::Proposed;
+    let mut state = state.clone();
+    state
+        .records
+        .insert(claim.id, AuthoritativeRecordV1::ReconciliationClaim(claim));
+    state
+}
+
+fn known_basis(carrying_cost: &Value, gross_gain: &Value) -> BasisResultV1 {
+    BasisResultV1::Known {
+        carrying_cost: usd(carrying_cost),
+        gross_gain: usd(gross_gain),
+        fees: usd(&"0".into()),
+        net_result: usd(gross_gain),
+        remainder: RemainderV1::ZERO,
+    }
+}
+
+#[test]
+fn cur_022_4_cost_correction_reverses_gain() {
+    let (_, rows) = basis_trading();
+    let sold = adopted(&fractional(), &fractional_adoption());
+    let mut state = claimed(&sold);
+    let o = oracle("cost_correction");
+    // A revised cash row reports the first buy at 33.00.
+    let cash = revised(
+        &mut state,
+        &rows.cash["fifo-buy-1"],
+        8700,
+        usd(&o["revised_cash"]),
+    );
+    let request = retrade(
+        &state,
+        8400,
+        Buy,
+        (&cash, &rows.quantity["fifo-buy-1"]),
+        None,
+    );
+    let plan = replace_trade(&state, recognition(8200), &request).unwrap();
+    assert_eq!(
+        trade_revision(&plan),
+        &RecognitionCorrectionRevisionV1 {
+            id: id(8390),
+            schema_version: 4,
+            prior_recognition: recognition(8200),
+            replacement_recognition: recognition(8400),
+            reason: "Synthetic trade correction".into(),
+            remap_disposition: RecognitionCorrectionRemapV1::ReplacedTrade {
+                retired_trade: id(8200),
+                replacement_trade: id(8400),
+                retired_allocations: vec![RecognitionId(id(9001).0)],
+            },
+        }
+    );
+    assert!(plan.invalidations.contains(&id(8950)));
+    // One commit reverses the buy, adds its replacement and reverses the
+    // allocation at its own date.
+    let good = corrected(&state, &plan);
+    let entries: Vec<(RecognitionId, bool, String)> = good
+        .batch
+        .operations
+        .iter()
+        .map(|op| match op {
+            FrozenNativeOperationV1::Entry(e) => {
+                (e.recognition_id, e.reverses.is_some(), e.value_date.clone())
+            }
+            _ => panic!("entries only"),
+        })
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            (recognition(8200), true, "2026-02-02".into()),
+            (recognition(8400), false, "2026-02-02".into()),
+            (RecognitionId(id(9001).0), true, "2026-03-02".into()),
+        ]
+    );
+    let next = admit(&state, &good).unwrap();
+    assert_eq!(
+        balance_of(&next, DISPOSAL_CLEARING),
+        Some(usd(&o["disposal_after"]))
+    );
+    assert_eq!(balance_of(&next, G), None);
+    assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_after"])));
+    assert!(next.claim_invalidated(id(8950)));
+    assert_eq!(
+        fifo(&next, 8240),
+        known_basis(&o["carrying_cost"], &o["gross_gain"])
+    );
+    // Replay through the commit before still shows the adopted basis.
+    assert_eq!(
+        fifo(&state, 8240),
+        known_basis(&o["prior_carrying_cost"], &o["prior_gross_gain"])
+    );
+    // The sale may be adopted again from the fresh preview.
+    let again = adoption(
+        9050,
+        8240,
+        "2026-03-02",
+        &[
+            (DISPOSAL_CLEARING, usd(&"52.50".into())),
+            (K, usd(&o["carrying_cost"]).checked_neg().unwrap()),
+            (G, usd(&o["gross_gain"]).checked_neg().unwrap()),
+        ],
+    );
+    let readopted = adopted(&next, &again);
+    assert_eq!(
+        balance_of(&readopted, G),
+        Some(usd(&o["gross_gain"]).checked_neg().unwrap())
+    );
+
+    // Replay refuses the commit without the allocation's reversal, and a
+    // revision that does not list it.
+    let alone = AccountingAdapter::freeze(
+        &AccountingIntent::Correction(match &plan.accounting {
+            AccountingIntent::Corrections(all) => all[0].clone(),
+            other => panic!("several corrections, not {other:?}"),
+        }),
+        &state,
+    )
+    .unwrap();
+    rejected(&state, &invalidating(&state, &plan, alone));
+    let mut records = plan.records.clone();
+    let AuthoritativeRecordV1::RecognitionCorrectionRevision(forged) = &mut records[0] else {
+        panic!("the revision first")
+    };
+    forged.remap_disposition = RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_trade: id(8200),
+        replacement_trade: id(8400),
+        retired_allocations: vec![],
+    };
+    let mut forged = plan.clone();
+    forged.records = records;
+    rejected(&state, &corrected(&state, &forged));
+}
+
+#[test]
+fn cur_022_4_date_correction_reorders_fifo() {
+    let (_, rows) = basis_trading();
+    let state = adopted(&fractional(), &fractional_adoption());
+    let o = oracle("date_correction");
+    let moved = o["moved_to"].as_str().unwrap();
+    let request = retrade(
+        &state,
+        8400,
+        Buy,
+        (&rows.cash["fifo-buy-2"], &rows.quantity["fifo-buy-2"]),
+        Some(moved),
+    );
+    let plan = replace_trade(&state, recognition(8220), &request).unwrap();
+    let RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_allocations,
+        ..
+    } = &trade_revision(&plan).remap_disposition
+    else {
+        panic!("a trade correction")
+    };
+    assert_eq!(retired_allocations, &[RecognitionId(id(9001).0)]);
+    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    assert_eq!(
+        fifo(&next, 8240),
+        known_basis(&o["carrying_cost"], &o["gross_gain"])
+    );
+    // The fresh preview takes the moved buy first: 0.20 at 24.00, then 0.15
+    // of the first buy at 15.00.
+    let again = adoption(
+        9050,
+        8240,
+        "2026-03-02",
+        &[
+            (DISPOSAL_CLEARING, usd(&"52.50".into())),
+            (K, usd(&o["carrying_cost"]).checked_neg().unwrap()),
+            (G, usd(&o["gross_gain"]).checked_neg().unwrap()),
+        ],
+    );
+    let readopted = adopted(&next, &again);
+    let share = |k: usize, n: u32| {
+        let [quantity, cost] = [0, 1].map(|i| o["shares"][k][i].clone());
+        known_share(n, shares(&quantity), usd(&cost), RemainderV1::ZERO)
+    };
+    assert_eq!(
+        basis_record(&readopted, 9050).shares,
+        [share(0, 8400), share(1, 8200)]
+    );
+}
+
+/// P after both fractional buys, the 0.35 SECA sale, the 0.10 SECA sale on
+/// 2026-03-20 and the 0.20 SECA buy on 2026-04-01, with both sales adopted.
+fn both_adopted(rows: &Rows) -> DomainState {
+    let (base, _) = basis_trading();
+    let state = trades(
+        &base,
+        rows,
+        &[
+            (8200, Buy, "fifo-buy-1"),
+            (8220, Buy, "fifo-buy-2"),
+            (8240, Sell, "fifo-sale"),
+            (8260, Sell, "fifo-sale-2"),
+            (8280, Buy, "fifo-buy-3"),
+        ],
+    );
+    let o = oracle("quantity_correction");
+    let second = adoption(
+        9020,
+        8260,
+        "2026-03-20",
+        &[
+            (DISPOSAL_CLEARING, usd(&o["second_disposal"])),
+            (K, usd(&o["second_carrying"])),
+            (G, usd(&o["second_gain"])),
+        ],
+    );
+    adopted(&adopted(&state, &fractional_adoption()), &second)
+}
+
+#[test]
+fn cur_022_4_quantity_correction_reverses_later_allocations() {
+    let (_, rows) = basis_trading();
+    let both = both_adopted(&rows);
+    let o = oracle("quantity_correction");
+    assert_eq!(balance_of(&both, K), Some(usd(&o["carrying_before"])));
+    assert_eq!(balance_of(&both, G), Some(usd(&o["gain_before"])));
+
+    // A revised quantity row reports the 2026-02-09 buy as 0.25 SECA.
+    let mut state = both.clone();
+    let quantity = revised(
+        &mut state,
+        &rows.quantity["fifo-buy-2"],
+        8700,
+        shares(&o["revised_quantity"]),
+    );
+    let request = retrade(
+        &state,
+        8400,
+        Buy,
+        (&rows.cash["fifo-buy-2"], &quantity),
+        None,
+    );
+    let plan = replace_trade(&state, recognition(8220), &request).unwrap();
+    let RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_allocations,
+        ..
+    } = &trade_revision(&plan).remap_disposition
+    else {
+        panic!("a trade correction")
+    };
+    assert_eq!(
+        retired_allocations,
+        &[RecognitionId(id(9001).0), RecognitionId(id(9021).0)]
+    );
+    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    assert_eq!(balance_of(&next, G), None);
+    assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_after"])));
+    assert_eq!(
+        balance_of(&next, DISPOSAL_CLEARING),
+        Some(usd(&o["disposal_after"]))
+    );
+    assert_eq!(
+        fifo(&next, 8240),
+        known_basis(&o["first_carrying_cost"], &o["first_gross_gain"])
+    );
+    assert_eq!(
+        fifo(&next, 8260),
+        known_basis(&o["second_carrying_cost"], &o["second_gross_gain"])
+    );
+
+    // Correcting the buy on 2026-04-01, after both sales, reverses neither.
+    let request = retrade(
+        &both,
+        8400,
+        Buy,
+        (&rows.cash["fifo-buy-3"], &rows.quantity["fifo-buy-3"]),
+        Some("2026-04-03"),
+    );
+    let plan = replace_trade(&both, recognition(8280), &request).unwrap();
+    let RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_allocations,
+        ..
+    } = &trade_revision(&plan).remap_disposition
+    else {
+        panic!("a trade correction")
+    };
+    assert!(retired_allocations.is_empty());
+    assert!(matches!(plan.accounting, AccountingIntent::Correction(_)));
+    let next = admit(&both, &corrected(&both, &plan)).unwrap();
+    assert_eq!(balance_of(&next, G), Some(usd(&o["gain_before"])));
+    assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_before"])));
+    assert_eq!(fifo(&next, 8240), fifo(&both, 8240));
+    assert_eq!(fifo(&next, 8260), fifo(&both, 8260));
+}
+
+/// Income account I for the reinvested dividend.
+const INCOME: u32 = 6260;
+
+/// P with the CUR-021 action rows imported and the 50 USD dividend
+/// reinvested in 0.4 SECA as reinvestment 8400, whose buy is trade 8420.
+fn reinvested() -> (DomainState, Rows) {
+    let mut state = world();
+    let income = account(INCOME, unit_id(1), control(ControlRoleV1::IncomeFlow));
+    let plan = CatalogEngine::set_complete(&state, &income).unwrap();
+    commit_metadata(&mut state, &plan);
+    let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
+    commit_metadata(&mut state, &plan);
+    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let rows = Rows {
+        cash: import(
+            &mut state,
+            include_str!("../../../fixtures/investments/quantity/actions-cash-b.csv"),
+            investments::usd(),
+            8000,
+        ),
+        quantity: import(
+            &mut state,
+            include_str!("../../../fixtures/investments/quantity/actions-quantity-q.csv"),
+            seca().unit,
+            8100,
+        ),
+    };
+    let received = &rows.cash["dividend"];
+    let mut dividend = posted(received.clone(), 8410, INCOME);
+    let day = row_date(&state, received);
+    let leg = &mut dividend.legs[0].leg;
+    leg.effective = day.clone();
+    leg.posting = day.clone();
+    let terms = dividend.financial.as_mut().unwrap();
+    terms.bookkeeping_date = day.clone();
+    for posting in &mut terms.postings {
+        posting.effective = day.clone();
+        posting.posting = day.clone();
+    }
+    let purchase = trade(
+        &state,
+        8420,
+        Buy,
+        Some(&rows.cash["reinvest"]),
+        Some(&rows.quantity["reinvest"]),
+        0,
+    );
+    let request = ReinvestmentRequestV1 {
+        schema_version: 1,
+        id: id(8400),
+        dividend,
+        purchase,
+    };
+    let plan = InvestmentEngine::reinvest(&state, &request).unwrap();
+    (admit(&state, &planned(&state, &plan)).unwrap(), rows)
+}
+
+#[test]
+fn cur_022_trade_correction_refusals() {
+    let (_, rows) = basis_trading();
+    let state = adopted(&fractional(), &fractional_adoption());
+    let buy = (&rows.cash["fifo-buy-1"], &rows.quantity["fifo-buy-1"]);
+    let refused = |state: &DomainState, retired: RecognitionId, request: &TradeRequestV1| {
+        let before = (state.through, state.domain_digest, state.records.clone());
+        assert!(replace_trade(state, retired, request).is_err());
+        assert_eq!(
+            (state.through, state.domain_digest, state.records.clone()),
+            before
+        );
+    };
+    // A replacement that binds another fact: the cash row of another buy.
+    let other = retrade(
+        &state,
+        8400,
+        Buy,
+        (&rows.cash["known-buy"], &rows.quantity["fifo-buy-1"]),
+        None,
+    );
+    refused(&state, recognition(8200), &other);
+    // A replacement for another position.
+    let mut elsewhere = retrade(&state, 8400, Buy, buy, Some("2026-02-03"));
+    elsewhere.position = id(6210);
+    refused(&state, recognition(8200), &elsewhere);
+    // A second correction of the retired trade.
+    let first = retrade(&state, 8400, Buy, buy, Some("2026-02-03"));
+    let plan = replace_trade(&state, recognition(8200), &first).unwrap();
+    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let second = retrade(&next, 8600, Buy, buy, Some("2026-02-04"));
+    refused(&next, recognition(8200), &second);
+    // The replacement is the live tip and may be corrected in turn.
+    let tip = CorrectionV1 {
+        active_recognition: recognition(8400),
+        replacement: vec![recognition_of(&second)],
+        remapping: vec![],
+        reason: "Synthetic trade correction".into(),
+    };
+    let plan = CorrectionEngine::replace_trade(&next, id(8590), &tip, &second).unwrap();
+    admit(&next, &corrected(&next, &plan)).unwrap();
+
+    // The buy of a reinvested dividend.
+    let (state, rows) = reinvested();
+    let again = retrade(
+        &state,
+        8440,
+        Buy,
+        (&rows.cash["reinvest"], &rows.quantity["reinvest"]),
+        Some("2026-11-16"),
+    );
+    refused(&state, recognition(8420), &again);
+
+    // A split adjustment.
+    let state = fractional();
+    let split = seca_split_on(shares(&"0.15".into()), "2026-04-01");
+    let plan = InvestmentEngine::act(&state, &split).unwrap();
+    let split = admit(&state, &planned(&state, &plan)).unwrap();
+    let request = retrade(&split, 8400, Buy, buy, Some("2026-02-03"));
+    refused(&split, RecognitionId(id(8501).0), &request);
+    // A buy before the split, moved after it: the split already posted the
+    // quantity it held.
+    let later = retrade(&split, 8400, Buy, buy, Some("2026-04-02"));
+    refused(&split, recognition(8200), &later);
+}
+
+#[test]
+fn cur_022_4_sale_correction_reverses_own_allocation() {
+    let (_, rows) = basis_trading();
+    let mut state = adopted(&fractional(), &fractional_adoption());
+    let o = oracle("sale_correction");
+    // A revised cash row reports the sale's proceeds as 56.00.
+    let cash = revised(
+        &mut state,
+        &rows.cash["fifo-sale"],
+        8700,
+        usd(&o["revised_proceeds"]),
+    );
+    let request = retrade(
+        &state,
+        8400,
+        Sell,
+        (&cash, &rows.quantity["fifo-sale"]),
+        None,
+    );
+    let plan = replace_trade(&state, recognition(8240), &request).unwrap();
+    let RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_allocations,
+        ..
+    } = &trade_revision(&plan).remap_disposition
+    else {
+        panic!("a trade correction")
+    };
+    assert_eq!(retired_allocations, &[RecognitionId(id(9001).0)]);
+    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    assert_eq!(balance_of(&next, G), None);
+    assert_eq!(
+        balance_of(&next, DISPOSAL_CLEARING),
+        Some(usd(&o["revised_proceeds"]).checked_neg().unwrap())
+    );
+    // The replacement sale previews FIFO and is adopted again.
+    assert_eq!(
+        fifo(&next, 8400),
+        known_basis(&o["carrying_cost"], &o["gross_gain"])
+    );
+    let again = adoption(
+        9050,
+        8400,
+        "2026-03-02",
+        &[
+            (DISPOSAL_CLEARING, usd(&o["revised_proceeds"])),
+            (K, usd(&o["carrying_cost"]).checked_neg().unwrap()),
+            (G, usd(&o["gross_gain"]).checked_neg().unwrap()),
+        ],
+    );
+    let readopted = adopted(&next, &again);
+    assert_eq!(
+        balance_of(&readopted, G),
+        Some(usd(&o["gross_gain"]).checked_neg().unwrap())
+    );
+    assert_eq!(
+        balance_of(&readopted, DISPOSAL_CLEARING),
+        Some(usd(&"0".into()))
+    );
+}
+
+#[test]
+fn cur_022_4_correction_keeps_earlier_cash_in_lieu() {
+    let (state, rows) = split_once();
+    let s = &oracle("split")["sale"];
+    let with_cash = adopted(&state, &cash_in_lieu_adoption());
+    let sold = trades(&with_cash, &rows, &[(8240, Sell, "split-sale")]);
+    let request = adoption(
+        9020,
+        8240,
+        "2026-04-01",
+        &[
+            (DISPOSAL_CLEARING, usd(&"30.00".into())),
+            (K, usd(&s["carrying_cost"]).checked_neg().unwrap()),
+            (G, usd(&s["gross_gain"]).checked_neg().unwrap()),
+        ],
+    );
+    let both = adopted(&sold, &request);
+    // Moving the sale a day later reverses its own allocation only: the cash
+    // in lieu on the split's day precedes both dates.
+    let moved = retrade(
+        &both,
+        8400,
+        Sell,
+        (&rows.cash["split-sale"], &rows.quantity["split-sale"]),
+        Some("2026-04-02"),
+    );
+    let plan = replace_trade(&both, recognition(8240), &moved).unwrap();
+    let RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_allocations,
+        ..
+    } = &trade_revision(&plan).remap_disposition
+    else {
+        panic!("a trade correction")
+    };
+    assert_eq!(retired_allocations, &[RecognitionId(id(9021).0)]);
+    let next = admit(&both, &corrected(&both, &plan)).unwrap();
+    let reversed = &next.accounting.as_ref().unwrap().reversed;
+    assert!(!reversed.contains(&RecognitionId(id(9001).0)));
+    assert!(reversed.contains(&RecognitionId(id(9021).0)));
+    // The moved sale previews the same basis after the adopted cash in lieu.
+    assert_eq!(fifo(&next, 8400), fifo(&sold, 8240));
 }
