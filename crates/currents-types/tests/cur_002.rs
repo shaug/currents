@@ -202,7 +202,7 @@ fn strict_bounds() {
     let records: Vec<AuthoritativeRecordV1> = decode(fixture("records.json").as_bytes()).unwrap();
     assert_eq!(records.len(), 29);
     let operations: Vec<CommandBodyV1> = decode(fixture("operations.json").as_bytes()).unwrap();
-    assert_eq!(operations.len(), 24);
+    assert_eq!(operations.len(), 19);
     for record in records {
         let bytes = canonical_bytes(&record).unwrap();
         assert_eq!(decode::<AuthoritativeRecordV1>(&bytes).unwrap(), record);
@@ -309,12 +309,14 @@ fn digest_auth() {
         .find(|b| {
             matches!(
                 b.operation,
-                currents_protocol::OperationV1::RecordManualPosition(_)
+                currents_protocol::OperationV1::RecordManualPositionComplete(_)
             )
         })
         .unwrap();
     let original = command_digest(&monetary).unwrap();
-    if let currents_protocol::OperationV1::RecordManualPosition(ref mut p) = monetary.operation {
+    if let currents_protocol::OperationV1::RecordManualPositionComplete(ref mut p) =
+        monetary.operation
+    {
         p.amount = amount(2, 0);
     }
     assert_ne!(command_digest(&monetary).unwrap(), original);
@@ -428,11 +430,18 @@ fn history_preimage_budget() {
         )
         .is_err()
     );
-    let mut body: CommandBodyV1 = decode(fixture("command.json").as_bytes()).unwrap();
-    if let currents_protocol::OperationV1::SetAccountCatalog(ref mut catalog) = body.operation {
-        catalog.display_name = "x".repeat(MAX_MESSAGE_BYTES);
-    } else {
-        panic!("expected catalog fixture");
+    let operations: Vec<CommandBodyV1> = decode(fixture("operations.json").as_bytes()).unwrap();
+    let mut body = operations
+        .into_iter()
+        .find(|b| {
+            matches!(
+                b.operation,
+                currents_protocol::OperationV1::AdoptInterpretation(_)
+            )
+        })
+        .unwrap();
+    if let currents_protocol::OperationV1::AdoptInterpretation(ref mut adoption) = body.operation {
+        adoption.interpretation.reason = "x".repeat(MAX_MESSAGE_BYTES);
     }
     assert!(currents_protocol::command_digest(&body).is_err());
 }

@@ -1,11 +1,10 @@
-//! CUR-024 wire vectors for manual observations and loan payments. The new
-//! `Complete` tags carry the domain requests; the legacy tags keep their
-//! recorded bytes (ruling G1 on #33).
+//! CUR-024 wire vectors for manual observations and loan payments. The
+//! `Complete` tags carry the domain requests.
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
 use serde_json::Value;
 
 /// Each vector's fixture file, operation kind and recorded command digest.
-const VECTORS: [(&str, &str, &str); 8] = [
+const VECTORS: [(&str, &str, &str); 4] = [
     (
         "specified-commands.json",
         "RecordManualPositionComplete",
@@ -25,27 +24,6 @@ const VECTORS: [(&str, &str, &str); 8] = [
         "operations.json",
         "RecordLoanPaymentComplete",
         "4dc2e4009bf6d8a42cda361e7e4942d19eeed4c3401ad9c6b50e762a41be9f5a",
-    ),
-    // The legacy vectors, with the digests they had before the new tags.
-    (
-        "specified-commands.json",
-        "RecordManualPosition",
-        "b2e9164da2359bfeacb176b1802a85048533209c8b25a6f648cc85fad922fb19",
-    ),
-    (
-        "specified-commands.json",
-        "RecordLoanPayment",
-        "ad96ce7018fe4dbac2c21b8e8090217efb32b3b7d4425dcd79c940d2cb935b46",
-    ),
-    (
-        "operations.json",
-        "RecordManualPosition",
-        "97be3d025465760c78cdafe277d9c5e278b69254c17f8de8284c09f79a7bf0d7",
-    ),
-    (
-        "operations.json",
-        "RecordLoanPayment",
-        "f654651748c3f46653b9f796ea1a2c4849ccc94d7b0276e329a2aad4c62ee25d",
     ),
 ];
 
@@ -85,7 +63,8 @@ fn cur_024_wire_vectors_round_trip() {
         );
         assert!(accepts(command, &case), "the schema accepts {file} {kind}");
     }
-    // A new tag never takes a legacy payload, and the schema refuses it too.
+    // A `Complete` tag refuses a payload of the wrong shape, and so does the
+    // schema.
     for case in fixture("rejected-commands.json").as_array().unwrap() {
         let kind = case["operation"]["kind"].as_str().unwrap();
         if kind.starts_with("Record") && kind.ends_with("Complete") {

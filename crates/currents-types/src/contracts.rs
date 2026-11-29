@@ -41,12 +41,10 @@ dto!(OwnershipShareV1 {
     numerator: CommitSeq,
     denominator: CommitSeq
 });
-dto!(ManualPositionV1 { component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:OwnershipShareV1 });
 // An owner's dated observation of one external asset or liability (C11).
 // `amount` is in the source's convention, so a liability's is the positive
 // amount owed. `prior_observation` names the observation this one replaces.
 dto!(RecordManualPositionV1 { schema_version:u32, id:RecordId, prior_observation:Option<RecordId>, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
-dto!(LoanPaymentV1 { cash:PostingV1, principal:SourceValue<PostingV1>, interest:SourceValue<PostingV1>, fees:Vec<PostingV1>, unknown_allocation:SourceValue<Amount>, source:SourceIdentityV1 });
 // What one portion of a loan payment pays.
 choices!(LoanPortionClassV1 {
     Principal,
@@ -65,10 +63,8 @@ dto!(LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceV
 dto!(RecordLoanPaymentV1 { schema_version:u32, id:RecordId, loan:RecordId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:RecordId, checkpoint:SourceValue<String> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
-dto!(RecognitionRequestV1 { leg_ids:Vec<LegId>, facet_allocations:Vec<EvidenceAllocationV1>, postings:Vec<PostingV1>, native_dates:Vec<TemporalValue>, interpretation:InterpretationV1, authority_basis:PolicyReferenceV1 });
 dto!(CorrectionRequestV1 { active_recognition:RecognitionId, replacement:Vec<RecognitionV1>, remapping:Vec<AssociationV1>, reason:String });
 dto!(SegmentRequestV1 { component:RecordId, prior_segment:Option<RecordId>, opening:RecognitionId, included_activity:Vec<RecognitionId>, replacement_closure:Vec<RecognitionId>, approved_accounts:Vec<AccountId>, residual_disposition:SourceValue<String> });
-dto!(AssociationRequestV1 { kind:RelationshipKind, legs:Vec<LegId>, facets:Vec<RecordId>, allocations:Vec<EvidenceAllocationV1>, survivor:Option<LegId>, corrections:Vec<RecognitionId>, reason:String });
 choices!(OverrideActionV1 {
     Preserve,
     Replace,
