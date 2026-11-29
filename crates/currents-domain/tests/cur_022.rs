@@ -2567,6 +2567,15 @@ fn cur_022_split_correction_refusals() {
     refused(&state, 8500, two_for_one("2026-04-01"));
     // A corrected day before the second buy, which the old split followed.
     refused(&state, 8500, two_for_one("2026-02-05"));
+    // A new adjustment that reuses the correction's ID 8790.
+    let mut reused = two_for_one("2026-03-02");
+    reused.adjustments[0].terms = action_terms_on(
+        8790,
+        (Q, QUANTITY_CONTROL),
+        balance(3, SECA_UNIT),
+        "2026-03-02",
+    );
+    refused(&state, 8500, reused);
     // A split that a later split follows: P's 2 shares split 2-for-1 again
     // on 2026-05-01 from basis 2 to basis 3.
     let mut later = action_on(8600, SECA, split(2, 1), "2026-05-01");

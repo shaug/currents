@@ -584,6 +584,19 @@ impl InvestmentEngine {
             .reversed
             .extend(retired.iter().copied());
         let planned = Self::split_plan(&released, corrected, Some(old_day))?;
+        // The correction's ID is new to the corrected action's records too.
+        for record in &planned.records {
+            let key = match record {
+                AuthoritativeRecordV1::CorporateAction(a) => a.id,
+                AuthoritativeRecordV1::FinancialEvent(e) => e.id,
+                AuthoritativeRecordV1::FinancialLeg(l) => RecordId(l.id.0),
+                AuthoritativeRecordV1::Recognition(r) => RecordId(r.id.0),
+                _ => return Err(invalid()),
+            };
+            if key == request.id {
+                return Err(invalid());
+            }
+        }
         let added = match planned.accounting {
             AccountingIntent::Recognitions(added) => added,
             AccountingIntent::NoEffect(_) => vec![],
