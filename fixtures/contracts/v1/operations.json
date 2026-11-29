@@ -4,25 +4,6 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
-      "kind": "SetAccountCatalog",
-      "value": {
-        "account_class": "Asset",
-        "account_id": "00000000-0000-0000-0000-000000000001",
-        "aliases": [],
-        "component_id": "00000000-0000-0000-0000-000000000001",
-        "display_name": "synthetic",
-        "lifecycle": "Open",
-        "normal_sign": "Debit",
-        "unit_id": "00000000-0000-0000-0000-000000000001"
-      }
-    },
-    "protocol_version": 1
-  },
-  {
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "1",
-    "operation": {
       "kind": "SetDatasetPolicy",
       "value": {
         "effective_scope": {
@@ -37,79 +18,6 @@
         "reporting_currency": null,
         "source_priority": null,
         "timezone": null
-      }
-    },
-    "protocol_version": 1
-  },
-  {
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "1",
-    "operation": {
-      "kind": "RecordManualPosition",
-      "value": {
-        "amount": {
-          "coefficient": "1",
-          "scale": 1,
-          "unit_id": "00000000-0000-0000-0000-000000000001"
-        },
-        "as_of": {
-          "civil": "2026-11-09",
-          "kind": "Date",
-          "original_text": "synthetic"
-        },
-        "component": "00000000-0000-0000-0000-000000000001",
-        "evidence": [],
-        "method": "synthetic",
-        "ownership_share": {
-          "denominator": "1",
-          "numerator": "1"
-        }
-      }
-    },
-    "protocol_version": 1
-  },
-  {
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "1",
-    "operation": {
-      "kind": "RecordLoanPayment",
-      "value": {
-        "cash": {
-          "account_id": "00000000-0000-0000-0000-000000000001",
-          "amount": {
-            "coefficient": "1",
-            "scale": 1,
-            "unit_id": "00000000-0000-0000-0000-000000000001"
-          },
-          "effective": {
-            "civil": "2026-11-09",
-            "kind": "Date",
-            "original_text": "synthetic"
-          },
-          "id": "00000000-0000-0000-0000-000000000001",
-          "posting": {
-            "civil": "2026-11-09",
-            "kind": "Date",
-            "original_text": "synthetic"
-          }
-        },
-        "fees": [],
-        "interest": {
-          "state": "Missing"
-        },
-        "principal": {
-          "state": "Missing"
-        },
-        "source": {
-          "connection_id": "00000000-0000-0000-0000-000000000001",
-          "device_id": null,
-          "source": "synthetic"
-        },
-        "unknown_allocation": {
-          "state": "Missing"
-        }
       }
     },
     "protocol_version": 1
@@ -191,31 +99,6 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
-      "kind": "Recognize",
-      "value": {
-        "authority_basis": {
-          "id": "00000000-0000-0000-0000-000000000001",
-          "version": 1
-        },
-        "facet_allocations": [],
-        "interpretation": {
-          "authority": "Owner",
-          "evidence": [],
-          "kind": "Interpretation",
-          "reason": "synthetic"
-        },
-        "leg_ids": [],
-        "native_dates": [],
-        "postings": []
-      }
-    },
-    "protocol_version": 1
-  },
-  {
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "1",
-    "operation": {
       "kind": "CorrectRecognition",
       "value": {
         "active_recognition": "00000000-0000-0000-0000-000000000001",
@@ -242,24 +125,6 @@
         "residual_disposition": {
           "state": "Missing"
         }
-      }
-    },
-    "protocol_version": 1
-  },
-  {
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "1",
-    "operation": {
-      "kind": "AssociateLegs",
-      "value": {
-        "allocations": [],
-        "corrections": [],
-        "facets": [],
-        "kind": "Lifecycle",
-        "legs": [],
-        "reason": "synthetic",
-        "survivor": null
       }
     },
     "protocol_version": 1

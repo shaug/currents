@@ -831,12 +831,6 @@ fn consumed(
     Ok(consumed)
 }
 impl RecognitionEngine {
-    pub fn recognize(
-        _state: &DomainState,
-        _request: RecognitionRequestV1,
-    ) -> Result<DecisionPlan, EngineError> {
-        Err(EngineError::version())
-    }
     pub fn adopt(
         state: &DomainState,
         request: &ActivityRequestV1,

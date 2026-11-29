@@ -288,8 +288,8 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 |---|---|
 | `PublishImport` | Publish a verified staged batch and receipt/checkpoint. No recognition. |
 | `AdoptInterpretation`, `SetOrganization`, `SetReviewDisposition` | Record explicit meaning/precedence/provenance; distinguish reporting-only edits from accounting changes. |
-| `Recognize`, `CorrectRecognition`, `ReplaceAccountingSegment` | Exact previewed consequences; enforce recognition ownership and opening/correction rules. |
-| `AssociateLegs` | Quantified lifecycle/transfer/payroll/duplicate association; reject overlap or include required corrections atomically. |
+| `AdoptActivity`, `CorrectRecognition`, `ReplaceAccountingSegment` | Exact previewed consequences; enforce recognition ownership and opening/correction rules. |
+| `AssociateLegsComplete` | Quantified lifecycle/transfer/payroll/duplicate association; reject overlap or include required corrections atomically. |
 | `EvaluateReconciliation`, `ConfirmReconciliation` | Evaluate pinned predicate; confirmation rechecks dependency digest and records exact scope. |
 | `SetCommitment`, `SetOccurrenceMatch`, `SaveForecast` | Planning-only durable changes; cannot append accounting postings. |
 | `Export`, `Backup`, `Verify`, `Rebuild`, `Migrate` | Privileged maintenance operations with explicit destination, coherent basis, and recovery state. |
