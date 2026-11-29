@@ -313,8 +313,10 @@ original and a second reversal. Merges of separate adoptions use the CUR-015
 duplicate route, and associated families use CUR-015 remaps. Allocation remaps
 stay unsupported. Every path above refuses a recognition with a security-unit
 posting; a trade's cost, quantity or date changes only through
-`replace_trade` (see the CUR-022 trade correction checkpoint in C11). There is
-no command route.
+`replace_trade` (see the CUR-022 trade correction checkpoint in C11). A loan
+payment's recognition changes only through the C11 resolution of its
+unresolved portion, whose revision uses this disposition with the two payment
+records in place of the adoptions. There is no command route.
 
 A purchase that consumed a pending adoption keeps it consumed exactly once.
 The new adoption names the same pending adoption, and the same commit
@@ -1053,7 +1055,7 @@ forward by later movements.
 - `unresolved_loan_payment`: the component's known anchored balance decides
   its amount, and a loan payment on it whose cash is dated after the anchor's
   cutoff and on or before the requested date, or has no civil date, has an
-  unresolved portion (C11).
+  unresolved portion that the owner has not resolved (C11).
 
 `aggregate` and `conversions` follow the household aggregate checkpoint
 below. `freshness`,
@@ -1944,9 +1946,12 @@ row, so a later adoption of it is refused. Replay derives the link again from
 the restored adoption and trade, which must be new in the same commit; each of
 them readmits its own records. `correct`, `correct_durable`, `reinterpret` and
 `replace_legs` refuse a recognition of either half as an unsupported version,
-with no plan, and so does a segment replacement whose closure re-emits one. The
-link therefore always names the dividend that matches its buy. Correcting the
-dividend and the buy together is left to a follow-up.
+with no plan, and so do a segment replacement whose closure re-emits one and a
+duplicate merge (C07) that retires one as a redundant leg's recognition. A
+merge that keeps the dividend's leg as its survivor still plans, as do merges
+of ordinary dividends. The link therefore always names the dividend that
+matches its buy. Correcting the dividend and the buy together is left to a
+follow-up.
 
 `InvestmentEngine::act(state,&CorporateActionRequestV1)` records one corporate
 action on a security, effective on one civil day. A security's first quantity
@@ -2282,10 +2287,9 @@ recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
 CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
-corrections of a split, automatic allocation at sale time, gains in a
-reporting currency, tax-lot elections, and a command route belong to later
-CUR-022 leaves or other tickets. Security transfers follow in the CUR-022 lot
-transfer checkpoint.
+automatic allocation at sale time, gains in a reporting currency, tax-lot
+elections, and a command route belong to later CUR-022 leaves or other tickets.
+Security transfers follow in the CUR-022 lot transfer checkpoint.
 
 ### CUR-022 trade correction
 
@@ -2301,7 +2305,8 @@ its facet, and the recognition it derives is the request's one replacement.
 The request has no organization remap. The planner refuses a recognition that
 no trade owns, such as a split adjustment or cash in lieu, either half of a
 reinvested dividend (ruling G7 on #31), a retired trade, a trade whose
-quantity is dated before the security's latest split (#220 corrects splits),
+quantity is dated before the security's latest split (see the CUR-022 split
+correction checkpoint),
 and organization records or owner values on a retired leg. The other
 correction paths and segment replacement keep refusing trades; #147 owns
 segment replacement of quantity accounts.
@@ -2394,6 +2399,58 @@ request from its records and derives the plan again from the prior prefix.
 Transfers across the household perimeter, between carrying accounts in
 different currencies, corrections of a security transfer family and a
 command route are out of scope.
+
+### CUR-022 split correction
+
+```text
+SplitCorrectionRequestV1 { schema_version, id, action:RecordId, corrected:CorporateActionRequestV1, reason }
+SplitCorrectionV1 { id, schema_version, retired_action:RecordId, replacement_action:RecordId, retired_recognitions:Vec<RecognitionId>, retired_allocations:Vec<RecognitionId>, reason }
+```
+
+`InvestmentEngine::correct_split(state,&SplitCorrectionRequestV1)->Result<DecisionPlan,EngineError>`
+corrects the ratio or day of a security's latest live split (ruling G5 on #31).
+`corrected` is a fresh split request for the same security, with the same
+`prior_basis` and `resulting_basis`. The planner derives it as `act` would if
+the retired split had never been recorded: its adjustments and cash in lieu
+are reversed, its cash rows are released, and each position's quantity is what
+live recognitions post before the corrected day. A quantity posted on or after
+the retired split's day stays on the later basis: the planner refuses a
+corrected day on or after such a posting, and a quantity posted on or after the
+corrected day but before the retired split's day. It also refuses a split that
+a later live split follows, an `Unsupported` action, a retired action, a
+non-split correction, a reason that is blank, and organization records or owner
+values on a retired cash in lieu leg. Correcting an earlier split, or replacing
+an `Unsupported` action with split terms, is out of scope.
+
+The plan holds a version-1 `SplitCorrectionV1` that names both actions, then
+the corrected action's records as `act` gives them. `retired_recognitions`
+lists the retired action's adjustments and then its cash in lieu, in record
+order. In the same commit the plan reverses, at their own dates, those
+recognitions and every live allocation that the trade correction rule
+(CUR-022 lot transfers) reaches from each of the security's positions from the
+earlier of the two split days (ruling G4 on #31): each `DisposalBasisV1` and
+each `LotTransferV1`, once. `retired_allocations` lists the bases' recognitions,
+by position and then in disposal order, and then the recognitions of the lot
+transfers that moved a known cost, by departure. The accounting intent is
+`Corrections`: one reversal per retired recognition, the first of which lists
+every new recognition as its replacement, then one reversal per listed
+allocation. It is `NoEffect` when no position held the security before either
+day and no allocation depends on the split. C05 checks that the commit's
+reversals are exactly the listed recognitions, in that order. The plan
+invalidates each retired recognition and its legs, each reversed allocation
+recognition, each reversed lot transfer and the claims the net posting change
+reaches, which include holdings claims over the quantity accounts.
+
+A retired action no longer counts: lots, previews, holdings, the quantity
+basis and later splits read the replacement instead, so the security keeps its
+quantity basis number and prices on that basis still apply. A reversed basis
+previews FIFO again and may be adopted again; the engine never adopts it on its
+own. The retired action and every reversed record stay byte-identical, so
+replay through an earlier commit still shows the retired split's quantities.
+Replay derives the whole commit again from the prior prefix and the commit's
+own records. `AuthoritativeRecordV1` adds `SplitCorrection(SplitCorrectionV1)`,
+and C04 checks its action and recognition references and allows one
+correction per retired action.
 
 Manual observations and loan payments follow below. These create no institution operations.
 
@@ -2613,10 +2670,11 @@ prior prefix, from the request its record, event, legs and recognition
 restore. C05 checks the frozen entry against the recognition. Storage
 references the loan's component, the event, both legs, their rows, each
 portion's account and the recognition, and lets each leg be adopted once.
-Until a later ticket defines loan payment corrections (ruling G8), every
-correction route refuses a payment's recognition, as it refuses a trade's
-quantity. A segment replacement issues each closure recognition again through
-that same correction check, so it refuses one that includes a payment.
+Every correction route refuses a payment's recognition, as it refuses a
+trade's quantity, except the owner's resolution of an unresolved portion
+below (ruling G8). A segment replacement issues each closure recognition again
+through that same correction check, so it refuses one that includes a
+payment.
 
 ### CUR-024 unknown loan payment portions
 
@@ -2645,9 +2703,48 @@ for a component whose amount is its anchored balance when a payment on it has
 an `unresolved` entry and its cash leg's effective date is after the anchor's
 cutoff and on or before the requested date, or is not a civil date. The
 aggregate omits that component with the same reason. A selected source balance
-or manual observation is unaffected: it reports what its source asserted.
-Resolving an unknown portion later belongs to a later ticket (ruling G8); until
-then every correction route refuses the payment's recognition.
+or manual observation is unaffected: it reports what its source asserted. A
+payment whose recognition is reversed no longer counts.
+
+### CUR-024 resolving an unresolved loan payment portion
+
+`CorrectionEngine::resolve_loan_payment(state,revision_id,&CorrectionRequestV1,&RecordLoanPaymentV1)->Result<DecisionPlan,EngineError>`
+plans the owner's later decision about a payment's unresolved portion
+(ruling G8 on #33). It is the CUR-016 leg correction with a loan payment in
+place of the adoption. The correction names the live payment recognition and
+one replacement. The request is a fresh payment with a new event, new legs and
+new IDs, and the replacement is the recognition `recognize` derives from it
+once the retired recognition no longer binds its facts. The new payment:
+
+- pays the same loan, with a cash leg on the same account, of the same
+  movement and on the same dates, that binds the same cash row;
+- binds the lender's row the retired principal leg bound, if any;
+- keeps each retired portion in order with its class and account, keeps each
+  known amount, gives each `Unknown` portion a known amount, and may add fees.
+
+`recognize`'s own rules then require every portion to be known and the
+portions to sum exactly to the payment, so the new amounts sum exactly to the
+unresolved portion, and the new record has no `unresolved` entry.
+
+A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
+`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
+the retired and the new payment record, then the new payment's records. Its
+accounting intent is one `Correction`, so C05 reverses the original once at
+its own dates and adds the replacement at its dates: the unresolved amount
+leaves the `UnresolvedEquity` account, the principal reduces the loan, and
+interest and fees reach their expense accounts. The plan invalidates the
+original recognition, its legs and the claims the change reaches. The old
+payment, event, legs and recognition stay byte-identical.
+
+The planner refuses a payment with no `unresolved` entry (`UnsupportedVersion`),
+a resolved payment, a reversed recognition, any `remapping`, organization
+records or owner values on a retired leg, and every dependent family the leg
+correction refuses. Replay derives the whole commit again from the prior
+prefix, so it refuses a commit whose amounts do not sum exactly or whose
+revision names another record. The chain audit follows each resolution as one
+edge from the retired payment to the new one. Storage lets a `ReplacedLegs`
+revision name an `ActivityAdoption` or a `LoanPayment`. There is no command
+route.
 
 ### CUR-024 command routes
 

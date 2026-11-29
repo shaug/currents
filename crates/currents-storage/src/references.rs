@@ -76,6 +76,7 @@ const RECORDS: &[&str] = &[
     "DisposalBasis",
     "LoanPayment",
     "LotTransfer",
+    "SplitCorrection",
 ];
 const EVIDENCE: &[&str] = &[
     "ObservationVersion",
@@ -660,12 +661,10 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                     return Err(EngineError::invalid());
                 }
                 let replaced = &v["remap_disposition"]["ReplacedLegs"];
-                m.reference(&["ActivityAdoption"], &replaced["retired_adoption"], None);
-                m.reference(
-                    &["ActivityAdoption"],
-                    &replaced["replacement_adoption"],
-                    None,
-                );
+                // A loan payment resolution names the two payments.
+                let owners = ["ActivityAdoption", "LoanPayment"];
+                m.reference(&owners, &replaced["retired_adoption"], None);
+                m.reference(&owners, &replaced["replacement_adoption"], None);
                 m.define("ReplacedAdoption", &replaced["retired_adoption"], 0, false);
             }
             if let RecognitionCorrectionRemapV1::ReplacedTrade {
@@ -946,6 +945,22 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.policy(&v["governing_policy"]);
             m.interpretation(&v["interpretation"]);
+        }
+        AuthoritativeRecordV1::SplitCorrection(correction) => {
+            if correction.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            if correction.retired_action == correction.replacement_action
+                || correction.reason.trim().is_empty()
+            {
+                return Err(EngineError::invalid());
+            }
+            m.reference(&["CorporateAction"], &v["retired_action"], None);
+            m.reference(&["CorporateAction"], &v["replacement_action"], None);
+            m.many(&["Recognition"], &v["retired_recognitions"]);
+            m.many(&["Recognition"], &v["retired_allocations"]);
+            // One correction retires each action, so a chain never forks.
+            m.define("SplitCorrectionSuccessor", &v["retired_action"], 0, false);
         }
         AuthoritativeRecordV1::ReconciliationDisposition(_) => {
             m.reference(&["ReconciliationClaim"], &v["claim"], None);
@@ -1461,5 +1476,39 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    #[test]
+    fn leg_correction_references_adoptions_or_loan_payments() {
+        let retired = "00000000-0000-0000-0000-000000001300";
+        let replacement = "00000000-0000-0000-0000-000000001400";
+        let revision: RecognitionCorrectionRevisionV1 = serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000001450",
+            "schema_version": 3,
+            "prior_recognition": "00000000-0000-0000-0000-000000001304",
+            "replacement_recognition": "00000000-0000-0000-0000-000000001404",
+            "reason": "Synthetic resolution",
+            "remap_disposition": {"ReplacedLegs": {
+                "retired_adoption": retired,
+                "replacement_adoption": replacement
+            }}
+        }))
+        .unwrap();
+        let m = describe(&AuthoritativeRecordV1::RecognitionCorrectionRevision(
+            revision,
+        ))
+        .unwrap();
+        for id in [retired, replacement] {
+            assert!(
+                m.references
+                    .iter()
+                    .any(|r| r.kinds == ["ActivityAdoption", "LoanPayment"] && r.id == id)
+            );
+        }
+        assert!(
+            m.definitions
+                .iter()
+                .any(|d| d.kind == "ReplacedAdoption" && d.id == retired)
+        );
     }
 }

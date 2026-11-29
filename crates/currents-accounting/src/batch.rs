@@ -583,6 +583,30 @@ impl AccountingAdapter {
         {
             return Err(EngineError::invalid());
         }
+        // A split correction reverses exactly the recognitions it lists:
+        // the retired action's, then each allocation's, in order.
+        let mut splits = commit.records.iter().filter_map(|r| match r {
+            AuthoritativeRecordV1::SplitCorrection(c) => Some(c),
+            _ => None,
+        });
+        if let Some(correction) = splits.next() {
+            let expected = correction
+                .retired_recognitions
+                .iter()
+                .chain(&correction.retired_allocations);
+            let actual = batch
+                .into_iter()
+                .flat_map(|b| &b.operations)
+                .filter_map(|op| match op {
+                    FrozenNativeOperationV1::Entry(e) if e.reverses.is_some() => {
+                        Some(&e.recognition_id)
+                    }
+                    _ => None,
+                });
+            if splits.next().is_some() || !actual.eq(expected) {
+                return Err(EngineError::invalid());
+            }
+        }
         // A successor segment reverses its prior opening first, then emits its
         // new opening and each backfill in plan order. Each transfer
         // recognition in its closure is then reversed once and issued again.

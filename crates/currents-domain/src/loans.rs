@@ -4,7 +4,8 @@
 //! rest of the payment posts to a named unresolved-equity account, so the
 //! loan never falls by a guess. The payment record classifies each portion,
 //! so principal never reads as spending and interest never reads as debt
-//! reduction.
+//! reduction. The owner resolves an unresolved portion later through the
+//! leg correction route (`CorrectionEngine::resolve_loan_payment`).
 use crate::catalog::{CatalogEngine, incomplete, known_time, version};
 use crate::investments::quantity::{
     account, exact, known_leg, owner_interpretation, slotted_entry,
@@ -303,14 +304,75 @@ impl LoanEngine {
     }
 }
 
-/// Whether a loan payment record names `recognition`. Until a later ticket
-/// defines how a loan payment is corrected and its unresolved portion
-/// resolved (ruling G8), corrections and segment replacements refuse such a
-/// recognition, as they refuse trades.
+/// Whether a loan payment record names `recognition`. Every correction and
+/// segment replacement refuses such a recognition, as they refuse trades,
+/// except the owner's resolution of an unresolved portion (ruling G8).
 pub(crate) fn pays(state: &DomainState, recognition: &RecognitionV1) -> bool {
     state.records.values().any(|record| {
         matches!(record, AuthoritativeRecordV1::LoanPayment(p) if p.recognition == recognition.id)
     })
+}
+
+/// The loan payment whose recognition is `recognition`, if one is.
+pub(crate) fn payment_of(
+    state: &DomainState,
+    recognition: RecognitionId,
+) -> Result<Option<&LoanPaymentRecordV1>, EngineError> {
+    let mut payments = state.records.values().filter_map(|record| match record {
+        AuthoritativeRecordV1::LoanPayment(p) if p.recognition == recognition => Some(p),
+        _ => None,
+    });
+    match (payments.next(), payments.next()) {
+        (payment, None) => Ok(payment),
+        _ => Err(invalid()),
+    }
+}
+
+/// Check that `request`, a fresh payment, resolves the unresolved portion of
+/// `retired` (ruling G8). It pays the same loan with a cash leg on the same
+/// account, of the same movement and on the same dates. It keeps each of
+/// `retired`'s portions in order, with its class and account. A known portion
+/// keeps its amount, an unknown one takes a known amount, and fees may
+/// follow. `LoanEngine::recognize` then requires every portion to be known
+/// and the portions to sum to the payment, so the new amounts sum exactly to
+/// the unresolved portion. A payment with nothing unresolved has no
+/// resolution.
+pub(crate) fn resolves(
+    state: &DomainState,
+    retired: &LoanPaymentRecordV1,
+    request: &RecordLoanPaymentV1,
+) -> Result<(), EngineError> {
+    if retired.unresolved.is_none() {
+        return Err(EngineError::version());
+    }
+    let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
+        state.records.get(&RecordId(retired.cash.leg_id.0))
+    else {
+        return Err(incomplete());
+    };
+    let paid = &request.cash.leg;
+    if request.loan != retired.loan
+        || paid.account_id != cash.account_id
+        || paid.movement.normalized()? != cash.movement.normalized()?
+        || paid.effective != cash.effective
+        || paid.posting != cash.posting
+        || request.portions.len() < retired.portions.len()
+    {
+        return Err(invalid());
+    }
+    for (old, new) in retired.portions.iter().zip(&request.portions) {
+        let SourceValue::Known(amount) = new.amount else {
+            return Err(invalid());
+        };
+        let kept = match old.amount {
+            SourceValue::Known(prior) => prior.normalized()? == amount.normalized()?,
+            _ => true,
+        };
+        if old.class != new.class || old.account != new.account || !kept {
+            return Err(invalid());
+        }
+    }
+    Ok(())
 }
 
 /// The request whose plan holds `payment` and the records `next` holds for
