@@ -83,7 +83,15 @@ impl HistoryReader {
         } else {
             destination.writer().append(input).await
         };
-        let written = written.map_err(|_| crate::schema::failure())?;
+        // A busy destination is retryable; any other failed replay is damage.
+        let written = written.map_err(|failure| match failure {
+            crate::CommitFailure::DefinitelyRolledBack(error)
+                if error == EngineError::unavailable() =>
+            {
+                error
+            }
+            _ => crate::schema::failure(),
+        })?;
         if written != *commit {
             return Err(crate::schema::failure());
         }

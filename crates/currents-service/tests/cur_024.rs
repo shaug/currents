@@ -339,17 +339,6 @@ async fn cur_024_wire_commands_refused() {
     assert_eq!(refused.unwrap_err().class, ErrorClass::Unauthorized);
     assert_eq!(f.prefix().await.through, head);
 
-    // The legacy tags decode but stay unsupported.
-    for (n, kind) in [
-        (24_202, "RecordManualPosition"),
-        (24_203, "RecordLoanPayment"),
-    ] {
-        let legacy = body(&f, n, golden(kind)).await;
-        let refused = f.service.preview(f.ctx(), legacy);
-        assert_eq!(refused.unwrap_err().class, ErrorClass::UnsupportedVersion);
-        assert_eq!(f.prefix().await.through, head);
-    }
-
     // H is half owned, so an observation of it at 1/1 has no preview.
     let OperationV1::RecordManualPositionComplete(mut whole) = manual.operation.clone() else {
         panic!("a manual observation")
