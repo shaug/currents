@@ -48,6 +48,7 @@ impl EncryptedStore {
             let attestation = schema::attest(pool.pool()).await?;
             accounting.audit_history().await?;
             crate::HistoryReader::new(&pool).audit().await?;
+            crate::staging::sweep(pool.pool()).await?;
             Ok::<_, EngineError>((
                 Writer::new(accounting, pool.pool().clone(), pool.rejection().clone()),
                 attestation,
