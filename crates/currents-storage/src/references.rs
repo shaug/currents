@@ -75,6 +75,7 @@ const RECORDS: &[&str] = &[
     "ManualObservation",
     "DisposalBasis",
     "LoanPayment",
+    "LotTransfer",
 ];
 const EVIDENCE: &[&str] = &[
     "ObservationVersion",
@@ -667,6 +668,20 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 );
                 m.define("ReplacedAdoption", &replaced["retired_adoption"], 0, false);
             }
+            if let RecognitionCorrectionRemapV1::ReplacedTrade {
+                retired_trade,
+                replacement_trade,
+                ..
+            } = &r.remap_disposition
+            {
+                if retired_trade == replacement_trade {
+                    return Err(EngineError::invalid());
+                }
+                let replaced = &v["remap_disposition"]["ReplacedTrade"];
+                m.reference(&["Trade"], &replaced["retired_trade"], None);
+                m.reference(&["Trade"], &replaced["replacement_trade"], None);
+                m.many(&["Recognition"], &replaced["retired_allocations"]);
+            }
             if r.prior_recognition == r.replacement_recognition || r.reason.trim().is_empty() {
                 return Err(EngineError::invalid());
             }
@@ -792,6 +807,30 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.reference(&["Recognition"], &share["lot"], None);
             }
             if let LotSelectionV1::Explicit { .. } = basis.selection {
+                let explicit = &v["selection"]["value"];
+                for chosen in explicit["acquisitions"]
+                    .as_array()
+                    .ok_or_else(EngineError::invalid)?
+                {
+                    m.reference(&["Recognition"], &chosen["lot"], None);
+                }
+                m.interpretation(&explicit["attributed_choice"]);
+            }
+        }
+        AuthoritativeRecordV1::LotTransfer(moved) => {
+            if moved.schema_version != 1 {
+                return Err(EngineError::version());
+            }
+            m.reference(&["AssociationRevision"], &v["family"], None);
+            m.reference(&["Position"], &v["source"], None);
+            m.reference(&["Position"], &v["destination"], None);
+            m.reference(&["Recognition"], &v["departure"], None);
+            m.reference(&["Recognition"], &v["arrival"], None);
+            m.reference(&["Recognition"], &v["recognition"], None);
+            for share in v["shares"].as_array().ok_or_else(EngineError::invalid)? {
+                m.reference(&["Recognition"], &share["lot"], None);
+            }
+            if let LotSelectionV1::Explicit { .. } = moved.selection {
                 let explicit = &v["selection"]["value"];
                 for chosen in explicit["acquisitions"]
                     .as_array()
@@ -1192,6 +1231,7 @@ mod tests {
                 portion("Interest", "00000000-0000-0000-0000-000000000850", "25000"),
                 portion("Fee", "00000000-0000-0000-0000-000000000860", "5000")
             ],
+            "unresolved": null,
             "recognition": "00000000-0000-0000-0000-000000000924",
             "interpretation": {"kind": "Interpretation", "authority": "Owner", "evidence": ["00000000-0000-0000-0000-000000000930"], "reason": "synthetic"},
             "governing_policy": {"id": "00000000-0000-0000-0000-000000000700", "version": 1}

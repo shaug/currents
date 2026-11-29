@@ -53,20 +53,13 @@ fn parse(bytes: Vec<u8>, rows: usize) -> Result<CaptureBatchV1, EngineError> {
 }
 const CSV: &str = include_str!("../../../fixtures/imports/synthetic-v1.csv");
 
-use std::{path::PathBuf, process::Command};
+#[path = "../../currents-types/tests/support/xtask.rs"]
+mod xtask;
+use std::process::Command;
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .parent()
-        .unwrap()
-        .into()
-}
 fn gate() -> Value {
-    let output = Command::new("cargo")
-        .current_dir(root())
-        .args(["xtask", "qualify", "financekit"])
+    let output = xtask::command(Command::new("cargo"))
+        .args(["qualify", "financekit"])
         .output()
         .unwrap();
     assert!(!output.status.success());
@@ -108,16 +101,9 @@ fn cur_044_4() {
 }
 #[test]
 fn cur_044_no_account_probe() {
-    let report = gate(); // Ensure the actual xtask binary is built before testing its boundary.
-    let rejected = Command::new("cargo")
-        .current_dir(root())
-        .args([
-            "--quiet",
-            "xtask",
-            "qualify",
-            "financekit",
-            "--account=private-sentinel",
-        ])
+    let report = gate();
+    let rejected = xtask::command(Command::new("cargo"))
+        .args(["qualify", "financekit", "--account=private-sentinel"])
         .output()
         .unwrap();
     assert!(!rejected.status.success());

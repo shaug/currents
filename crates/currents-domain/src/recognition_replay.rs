@@ -20,19 +20,20 @@ pub(crate) fn validate_transition(
     }) {
         return crate::segments::readmit(prior, next, commit, successor);
     }
-    // So does a correction that replaces a recognition's legs.
+    // So does a correction that replaces a recognition's legs or a trade.
     if let Some(revision) = commit.records.iter().find_map(|record| match record {
         AuthoritativeRecordV1::RecognitionCorrectionRevision(r)
             if matches!(
                 r.remap_disposition,
                 RecognitionCorrectionRemapV1::ReplacedLegs { .. }
+                    | RecognitionCorrectionRemapV1::ReplacedTrade { .. }
             ) =>
         {
             Some(r)
         }
         _ => None,
     }) {
-        return crate::correction::readmit_replaced_legs(prior, commit, revision);
+        return crate::correction::readmit_replaced(prior, commit, revision);
     }
     // So does a reconciliation claim, confirmation or dispute.
     if commit.records.iter().any(|record| {
@@ -176,6 +177,12 @@ pub(crate) fn validate_transition(
                 Some(crate::investments::BasisEngine::adopt(
                     prior,
                     &crate::investments::basis::request(next, basis)?,
+                )?)
+            }
+            AuthoritativeRecordV1::LotTransfer(moved) => {
+                Some(crate::investments::BasisEngine::transfer(
+                    prior,
+                    &crate::investments::basis::transfer_request(next, moved)?,
                 )?)
             }
             AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(
@@ -323,6 +330,7 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::Trade(_)
             | AuthoritativeRecordV1::FxExchange(_)
             | AuthoritativeRecordV1::DisposalBasis(_)
+            | AuthoritativeRecordV1::LotTransfer(_)
             | AuthoritativeRecordV1::FxRates(_)
             | AuthoritativeRecordV1::HoldingsSnapshot(_)
             | AuthoritativeRecordV1::Reinvestment(_)

@@ -159,7 +159,23 @@ dto!(ConversionV1 { component:RecordId, amount:Amount, observation:RecordId, rat
 // what it moved into or out of the household: the receiving share times the
 // amount less the sending share times the amount (C09, ruling G5 on #33).
 dto!(OwnershipEffectV1 { association:RecordId, sending:RecordId, receiving:RecordId, amount:Amount, sending_share:OwnershipShareV1, receiving_share:OwnershipShareV1, household_change:SourceValue<Amount> });
-dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<AccountMovementV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<String>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1> });
+// Where a valued holding's quantity comes from: the component's selected
+// balance, or the quantity its position's recognitions post after the
+// quantity account's live opening.
+choices!(HoldingQuantitySourceV1 {
+    Selected,
+    Recognized
+});
+// One holding the household aggregate values (C09): the component, the
+// position whose quantity account it is, its quantity and where it comes
+// from, and the price that values it, or the latest price on another
+// quantity basis. `value` is the quantity times a compatible price, rounded
+// half to even to the price currency's exponent, and `remainder` the exact
+// product less that value; both are absent without a compatible price.
+// `reported` is the market value the latest snapshot listing the position
+// reports. It is shown and never counted.
+dto!(HoldingValuationV1 { component:RecordId, position:RecordId, quantity:Amount, source:HoldingQuantitySourceV1, price:Option<RecordId>, value:Option<Amount>, remainder:Option<Amount>, reported:Option<Amount> });
+dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<AccountMovementV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<String>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
 dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<RecordId>, categories:Vec<RecordId>, tags:Vec<RecordId>, dates:DateScope, page_cursor:Option<String> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });
 dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<String> });

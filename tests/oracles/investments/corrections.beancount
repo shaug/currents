@@ -1,0 +1,82 @@
+; CUR-022 basis oracle: trade corrections. See README.md. Synthetic data only.
+; Cases: cost_correction, date_correction, sale_correction and
+; quantity_correction. Each journal states the corrected trades and the basis
+; the owner adopts again after the correction reverses the old allocation.
+
+2026-01-01 open Assets:Broker:Cost        SECA  "FIFO"
+2026-01-01 open Assets:Broker:Date        SECA  "FIFO"
+2026-01-01 open Assets:Broker:Sale        SECA  "FIFO"
+2026-01-01 open Assets:Broker:Quantity    SECA  "FIFO"
+2026-01-01 open Assets:Cash:B             USD
+2026-01-01 open Income:RealizedGain:G     USD
+
+; cost_correction: the first buy cost 33.00. FIFO takes 0.30 at 33.00 and
+; 0.05 of the second buy at 6.00: cost 39.00, gross gain 52.50 - 39.00 = 13.50.
+2026-02-02 * "fifo-buy-1, revised cost"
+  Assets:Broker:Cost             0.30 SECA {110.00 USD}
+  Assets:Cash:B                -33.00 USD
+
+2026-02-09 * "fifo-buy-2"
+  Assets:Broker:Cost             0.20 SECA {120.00 USD}
+  Assets:Cash:B                -24.00 USD
+
+2026-03-02 * "fifo-sale"
+  Assets:Broker:Cost            -0.35 SECA {}
+  Assets:Cash:B                 52.50 USD
+  Income:RealizedGain:G        -13.50 USD
+
+; date_correction: the second buy moves to 2026-01-26, so FIFO takes it
+; first: 0.20 at 24.00 and 0.15 of the first buy at 15.00, cost 39.00.
+2026-01-26 * "fifo-buy-2, moved"
+  Assets:Broker:Date             0.20 SECA {120.00 USD}
+  Assets:Cash:B                -24.00 USD
+
+2026-02-02 * "fifo-buy-1"
+  Assets:Broker:Date             0.30 SECA {100.00 USD}
+  Assets:Cash:B                -30.00 USD
+
+2026-03-02 * "fifo-sale"
+  Assets:Broker:Date            -0.35 SECA {}
+  Assets:Cash:B                 52.50 USD
+  Income:RealizedGain:G        -13.50 USD
+
+; sale_correction: the sale's proceeds are 56.00. FIFO still takes cost
+; 36.00, so the gross gain is 20.00.
+2026-02-02 * "fifo-buy-1"
+  Assets:Broker:Sale             0.30 SECA {100.00 USD}
+  Assets:Cash:B                -30.00 USD
+
+2026-02-09 * "fifo-buy-2"
+  Assets:Broker:Sale             0.20 SECA {120.00 USD}
+  Assets:Cash:B                -24.00 USD
+
+2026-03-02 * "fifo-sale, revised proceeds"
+  Assets:Broker:Sale            -0.35 SECA {}
+  Assets:Cash:B                 56.00 USD
+  Income:RealizedGain:G        -20.00 USD
+
+; quantity_correction: the second buy is 0.25 SECA for the same 24.00. The
+; first sale takes 0.30 at 30.00 and 0.05 at 4.80, cost 34.80 and gain
+; 17.70. The second takes 0.10 at 9.60 and gains 3.40. The buy on 2026-04-01
+; follows both sales.
+2026-02-02 * "fifo-buy-1"
+  Assets:Broker:Quantity         0.30 SECA {100.00 USD}
+  Assets:Cash:B                -30.00 USD
+
+2026-02-09 * "fifo-buy-2, revised quantity"
+  Assets:Broker:Quantity         0.25 SECA {96.00 USD}
+  Assets:Cash:B                -24.00 USD
+
+2026-03-02 * "fifo-sale"
+  Assets:Broker:Quantity        -0.35 SECA {}
+  Assets:Cash:B                 52.50 USD
+  Income:RealizedGain:G        -17.70 USD
+
+2026-03-20 * "fifo-sale-2"
+  Assets:Broker:Quantity        -0.10 SECA {}
+  Assets:Cash:B                 13.00 USD
+  Income:RealizedGain:G         -3.40 USD
+
+2026-04-01 * "fifo-buy-3"
+  Assets:Broker:Quantity         0.20 SECA {125.00 USD}
+  Assets:Cash:B                -25.00 USD

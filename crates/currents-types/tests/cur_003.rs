@@ -1,4 +1,6 @@
 //! Real CLI counterexamples, exclusively synthetic and isolated from the candidate.
+#[path = "support/xtask.rs"]
+mod xtask;
 use serde_json::Value;
 use std::{
     fs,
@@ -9,9 +11,7 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 fn run(args: &[&str]) -> Output {
-    Command::new("cargo")
-        .current_dir(root())
-        .arg("xtask")
+    xtask::command(Command::new("cargo"))
         .args(args)
         .output()
         .unwrap()
@@ -25,11 +25,13 @@ fn pass(out: Output) {
     );
 }
 fn fail(out: Output, marker: &str) {
-    assert!(!out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{stdout}\n{stderr}");
     assert!(
-        String::from_utf8_lossy(&out.stdout).contains(marker),
-        "{}",
-        String::from_utf8_lossy(&out.stdout)
+        stdout.contains(marker),
+        "{}\nstdout: {stdout}\nstderr: {stderr}",
+        out.status
     );
 }
 fn project(dir: &Path, source: &str) -> PathBuf {

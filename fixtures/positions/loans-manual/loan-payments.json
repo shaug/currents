@@ -1,10 +1,11 @@
 {
   "unit": "USD",
   "accounts": [
-    {"name": "M", "kind": "Liability", "display_name": "Synthetic mortgage"},
+    {"name": "M", "kind": "Liability", "display_name": "Synthetic mortgage", "lender_alias": "M-1"},
     {"name": "I", "kind": "ExpenseFlow", "display_name": "Synthetic loan interest"},
     {"name": "F", "kind": "ExpenseFlow", "display_name": "Synthetic loan fees"},
-    {"name": "G", "kind": "IncomeFlow", "display_name": "Synthetic interest income"}
+    {"name": "G", "kind": "IncomeFlow", "display_name": "Synthetic interest income"},
+    {"name": "U", "kind": "UnresolvedEquity", "display_name": "Synthetic unresolved loan payments"}
   ],
   "openings": [
     {"account": "M", "balance": "10000.00", "cutoff": "2026-10-31"},
@@ -21,6 +22,15 @@
       {"class": "Fee", "account": "F", "amount": "50.00"}
     ]
   },
+  "unknown_payment": {
+    "unresolved_account": "U",
+    "portions": [
+      {"class": "Principal", "account": "M", "amount": "Unknown"},
+      {"class": "Interest", "account": "I", "amount": "Unknown"}
+    ],
+    "known_principal": "700.00"
+  },
+  "lender_balance": {"kind": "Posted", "amount": "9300.00", "as_of": "2026-11-30"},
   "interest_charge": {"account": "M", "movement": "-40.00", "date": "2026-11-20", "expense": "I"},
   "requested": "2026-11-28"
 }

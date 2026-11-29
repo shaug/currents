@@ -435,7 +435,9 @@ dto!(RecognitionCorrectionRevisionV1 {
 /// identities only; a version-2 revision keeps the legs and records a new
 /// interpretation. A version-3 revision retires the adoption that owns the
 /// legs and names the fresh adoption that replaces them for the same source
-/// facets.
+/// facets. A version-4 revision retires a trade, names the fresh trade of
+/// the same position and side that replaces it, and lists the recognition
+/// of each disposal basis the correction reverses, in disposal order.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum RecognitionCorrectionRemapV1 {
@@ -445,6 +447,11 @@ pub enum RecognitionCorrectionRemapV1 {
         retired_adoption: RecordId,
         replacement_adoption: RecordId,
     },
+    ReplacedTrade {
+        retired_trade: RecordId,
+        replacement_trade: RecordId,
+        retired_allocations: Vec<RecognitionId>,
+    },
 }
 impl RecognitionCorrectionRemapV1 {
     /// The revision schema version this disposition requires.
@@ -453,6 +460,7 @@ impl RecognitionCorrectionRemapV1 {
             Self::UnchangedStableLegs => 1,
             Self::ReinterpretedStableLegs(_) => 2,
             Self::ReplacedLegs { .. } => 3,
+            Self::ReplacedTrade { .. } => 4,
         }
     }
 }
@@ -480,6 +488,23 @@ impl Schema for RecognitionCorrectionRemapV1 {
                         "properties": {
                             "retired_adoption": RecordId::schema(),
                             "replacement_adoption": RecordId::schema()
+                        }
+                    }
+                }
+            },
+            {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["ReplacedTrade"],
+                "properties": {
+                    "ReplacedTrade": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["retired_trade", "replacement_trade", "retired_allocations"],
+                        "properties": {
+                            "retired_trade": RecordId::schema(),
+                            "replacement_trade": RecordId::schema(),
+                            "retired_allocations": Vec::<RecognitionId>::schema()
                         }
                     }
                 }
@@ -660,13 +685,19 @@ dto!(ManualObservationV1 { id:RecordId, schema_version:u32, prior_observation:Op
 // The leg that moves a loan by a payment's principal, and the lender's
 // movement row it binds when the owner retains one.
 dto!(LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> });
+// The part of a loan payment its unknown portions leave unresolved, and the
+// `UnresolvedEquity` account it posts to (C11).
+dto!(LoanUnresolvedPortionV1 {
+    account: AccountId,
+    amount: Amount
+});
 // One adopted loan payment (C11): the loan, the event, the cash leg and its
-// row, the principal leg, each portion's class, account and amount, and the
-// recognition that posts them.
-dto!(LoanPaymentRecordV1 { id:RecordId, schema_version:u32, loan:RecordId, event_id:RecordId, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions:Vec<LoanPortionV1>, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+// row, the principal leg, each portion's class, account and amount, what the
+// unknown portions leave unresolved, and the recognition that posts them.
+dto!(LoanPaymentRecordV1 { id:RecordId, schema_version:u32, loan:RecordId, event_id:RecordId, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions:Vec<LoanPortionV1>, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 dto!(DecisionEnvelopeV1 { id:RecordId, commit:CommitSeq, item_position:u32, decision_type:DecisionKind, schema_version:u32, actor:RecordId, authority:AuthorityKind, grant_id:Option<GrantId>, command_id:CommandId, command_digest:Digest, references:Vec<RecordId>, recorded_time:RecordedInstant, adopted_result:Vec<RecordId>, policy:PolicyReferenceV1, corrections:Vec<RecordId>, supersedes:Vec<RecordId> });
 tagged!(AuthoritativeRecordV1 {
- DateConversionPolicy(DateConversionPolicyV1), FrozenAccountingManifest(FrozenAccountingManifestV1), Dataset(DatasetDefinitionV1), DatasetPolicy(DatasetPolicyV1), UnitCatalog(UnitCatalogV1), AccountComponent(AccountComponentV1), AccountAlias(AccountAliasV1), OwnershipPerimeter(OwnershipPerimeterV1), ImportReceipt(ImportReceiptV1), ObservationVersion(ObservationVersionV1), ParseProduct(ParseProductV1), AddressedParseProduct(AddressedParseProductV1), FinancialEvent(FinancialEventV1), FinancialLeg(FinancialLegV1), Association(AssociationV1), Allocation(EvidenceAllocationV1), Decision(DecisionEnvelopeV1), Recognition(RecognitionV1), RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1), AccountingSegment(AccountingSegmentV1), SegmentReemission(SegmentReemissionV1), ReconciliationClaim(ReconciliationClaimV1), ReconciliationDisposition(ReconciliationDispositionV1), Organization(OrganizationRecordV1), Rule(RuleV1), Review(ReviewRecordV1), Commitment(CommitmentV1), OccurrenceMatch(OccurrenceMatchV1), Scenario(ScenarioV1), ForecastRun(ForecastRunV1), AccountCatalogRevision(AccountCatalogRevisionV1), ActivityAdoption(ActivityAdoptionV1), PendingExpiry(PendingExpiryV1), AssociationRevision(AssociationRevisionV1), RelationshipCapture(RelationshipCaptureV1), RelationshipParseRevision(RelationshipParseRevisionV1), Security(SecurityV1), Position(PositionV1), Trade(TradeV1), DatasetPolicyRevision(DatasetPolicyRevisionV1), HoldingsSnapshot(HoldingsSnapshotV1), OrganizationAssignment(OrganizationAssignmentV1), Reinvestment(ReinvestmentV1), CorporateAction(CorporateActionV1), OrganizationProposal(OrganizationProposalV1), RuleDefinition(RuleDefinitionV1), ManualObservation(ManualObservationV1), FxExchange(FxExchangeV1), RuleGrant(RuleGrantV1), FxRates(FxRatesV1), DisposalBasis(DisposalBasisV1), LoanPayment(LoanPaymentRecordV1)
+ DateConversionPolicy(DateConversionPolicyV1), FrozenAccountingManifest(FrozenAccountingManifestV1), Dataset(DatasetDefinitionV1), DatasetPolicy(DatasetPolicyV1), UnitCatalog(UnitCatalogV1), AccountComponent(AccountComponentV1), AccountAlias(AccountAliasV1), OwnershipPerimeter(OwnershipPerimeterV1), ImportReceipt(ImportReceiptV1), ObservationVersion(ObservationVersionV1), ParseProduct(ParseProductV1), AddressedParseProduct(AddressedParseProductV1), FinancialEvent(FinancialEventV1), FinancialLeg(FinancialLegV1), Association(AssociationV1), Allocation(EvidenceAllocationV1), Decision(DecisionEnvelopeV1), Recognition(RecognitionV1), RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1), AccountingSegment(AccountingSegmentV1), SegmentReemission(SegmentReemissionV1), ReconciliationClaim(ReconciliationClaimV1), ReconciliationDisposition(ReconciliationDispositionV1), Organization(OrganizationRecordV1), Rule(RuleV1), Review(ReviewRecordV1), Commitment(CommitmentV1), OccurrenceMatch(OccurrenceMatchV1), Scenario(ScenarioV1), ForecastRun(ForecastRunV1), AccountCatalogRevision(AccountCatalogRevisionV1), ActivityAdoption(ActivityAdoptionV1), PendingExpiry(PendingExpiryV1), AssociationRevision(AssociationRevisionV1), RelationshipCapture(RelationshipCaptureV1), RelationshipParseRevision(RelationshipParseRevisionV1), Security(SecurityV1), Position(PositionV1), Trade(TradeV1), DatasetPolicyRevision(DatasetPolicyRevisionV1), HoldingsSnapshot(HoldingsSnapshotV1), OrganizationAssignment(OrganizationAssignmentV1), Reinvestment(ReinvestmentV1), CorporateAction(CorporateActionV1), OrganizationProposal(OrganizationProposalV1), RuleDefinition(RuleDefinitionV1), ManualObservation(ManualObservationV1), FxExchange(FxExchangeV1), RuleGrant(RuleGrantV1), FxRates(FxRatesV1), DisposalBasis(DisposalBasisV1), LoanPayment(LoanPaymentRecordV1), LotTransfer(LotTransferV1)
 });
 choices!(CommandState {
     Committed,

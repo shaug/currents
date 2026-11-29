@@ -310,9 +310,10 @@ replacement starts a chain that its adoption owns, so a later identity
 correction, reinterpretation or leg correction starts from that live tip. The
 planner refuses a facet another adoption owns, a correction of a retired
 original and a second reversal. Merges of separate adoptions use the CUR-015
-duplicate route, and associated families use CUR-015 remaps. Trade quantity
-legs and allocation remaps stay unsupported: every correction path refuses a
-recognition with a security-unit posting (see CUR-021 trades in C11). There is
+duplicate route, and associated families use CUR-015 remaps. Allocation remaps
+stay unsupported. Every path above refuses a recognition with a security-unit
+posting; a trade's cost, quantity or date changes only through
+`replace_trade` (see the CUR-022 trade correction checkpoint in C11). There is
 no command route.
 
 A purchase that consumed a pending adoption keeps it consumed exactly once.
@@ -550,10 +551,12 @@ every income-class account. Existing roles, records and command tags keep their
 bytes.
 
 For basis results, every correction path and segment replacement refuses a
-recognition that a `DisposalBasisV1` names, and the dependent check refuses a
-change that retires an identity a live `DisposalBasisV1` names. "Correct a
-trade's cost, quantity or date and reverse dependent allocations" (#219)
-defines the reversal.
+recognition that a `DisposalBasisV1` or `LotTransferV1` names, and the
+dependent check refuses a change that retires an identity a live
+`DisposalBasisV1` or `LotTransferV1` names. A basis whose recognition is
+reversed, a lot transfer that a committed result invalidated, or either one
+that the change reverses, no longer counts. Only a trade correction reverses
+them (see the CUR-022 trade correction and lot transfer checkpoints in C11).
 
 ### CUR-018 overlap declarations
 
@@ -587,7 +590,7 @@ lists no overlaps behaves like a version-1 request.
 
 Files: `crates/currents-domain/src/{reconciliation,position,aggregation,history,review}.rs`.
 
-`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:RecordId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:RecordId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
+`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:RecordId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:RecordId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and holding valuations, and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
 
 `ReconciliationClaimV1 { id, kind:ReconciliationKindV1, comparison_version, basis:ReadBasis, scope, unit, cutoffs, evidence_dependencies, decision_dependencies, accounting_dependencies, dependency_digest, matched_allocations, differences, exclusions, status, reasons:Vec<ClaimReasonV1>, reason }`.
 `status` is `Proposed`, `PartiallySupported`, `ConfirmedForScope`, `Disputed`
@@ -1047,6 +1050,10 @@ forward by later movements.
 - `missing_date_mapping`: a live leg on the component's account has no civil
   effective date. It leaves the movements and makes the anchored amount
   `Unknown`.
+- `unresolved_loan_payment`: the component's known anchored balance decides
+  its amount, and a loan payment on it whose cash is dated after the anchor's
+  cutoff and on or before the requested date, or has no civil date, has an
+  unresolved portion (C11).
 
 `aggregate` and `conversions` follow the household aggregate checkpoint
 below. `freshness`,
@@ -1118,11 +1125,13 @@ AggregateV1 = Exact(Amount)
 AggregateComponentV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId> }
 AggregateOmissionV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String }
 ConversionV1 { component, amount:Amount, observation:RecordId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds, converted:Option<Amount> }
+HoldingQuantitySourceV1 = Selected | Recognized
+HoldingValuationV1 { component, position, quantity:Amount, source:HoldingQuantitySourceV1, price:Option<RecordId>, value:Option<Amount>, remainder:Option<Amount>, reported:Option<Amount> }
 ```
 
 The aggregate counts each in-perimeter component in scope once, at its exact
 governing ownership share, in the reporting currency. A missing opening,
-rate, ownership or value never counts as zero.
+quantity, price, rate, ownership or value never counts as zero.
 
 A component's amount is its selected assertion's amount, with the selected
 observation version IDs as evidence. Without a source selection it is its
@@ -1134,6 +1143,17 @@ balance and a manual observation already report it that way. The anchored balanc
 and is converted by the account's normal sign, the same conversion C08
 openings and CUR-017 balance agreement use, so a credit-normal liability's
 anchored balance is negated.
+
+A component whose account is a position's quantity account is a holding
+(ruling G4 on #32). Its amount is a quantity in the security's unit: its
+selected balance, as above. Without a selection it is the quantity
+`InvestmentEngine::holdings` reports when the account has a live opening
+with its cutoff on or before the requested date, with the opening's
+recognition as evidence. The quantity account has no anchor (the CUR-021
+quantity openings checkpoint in C11), so without that opening the component
+keeps `unknown_opening`. That recognized quantity is not known when a trade
+by the requested date has a missing quantity side, or when an unsupported
+corporate action on the security is in effect by then.
 
 The governing ownership perimeter for the requested date
 (`PolicyEngine::governing`) decides each share. When it is `NotSet`, each
@@ -1163,6 +1183,15 @@ Each in-perimeter component is omitted with the first reason that applies:
   requested date.
 - `missing_date_mapping`: it has no selection, and its anchored amount is
   `Unknown`.
+- `unresolved_loan_payment`: it has no selection, and an unresolved loan
+  payment affects its known anchored balance, as `missing_inputs` describes.
+- `unknown_quantity`: it is a holding with no selection, and its recognized
+  quantity is not known.
+- `missing_value`: it is a holding with no price of its security on or
+  before the requested date, or its amount is in a security or analytical
+  unit and it is no holding. There is no valuation.
+- `price_basis_mismatch`: it is a holding, and every price of its security
+  on or before the requested date is on another quantity basis.
 - `missing_rate`: its amount is in a currency other than the reporting
   currency, and no rate converts that currency to the reporting currency on
   the requested date.
@@ -1170,13 +1199,32 @@ Each in-perimeter component is omitted with the first reason that applies:
   is `Stale` or `Unknown`.
 - `inexact_conversion`: its amount times a fresh or unassessed rate has no
   exact decimal at a scale of 18 or less.
-- `missing_value`: its amount is in a security or analytical unit. There is
-  no valuation.
 - `inexact_share`: its amount times its share has no exact decimal at a scale
   of 18 or less.
 
 Every other component adds its amount times its share, and a liability
 subtracts it. The total is normalized and in the reporting currency.
+
+A holding counts at its value. The aggregate takes the price choice of
+`ValuationEngine::value` (the CUR-021 prices and valuation checkpoint in
+C11): the latest price of the security on or before the requested date, in
+any currency, on the security's quantity basis that day. On one day a price
+in the reporting currency wins. The value is the quantity times that price,
+rounded half to even to the price currency's exponent. A value in another
+currency converts like any other amount, so the rate reasons above apply to
+it. An omitted holding keeps its quantity as its amount. A snapshot's
+reported market value never counts.
+
+`valuations` lists, in component order, each in-perimeter holding whose
+quantity is known, as the reasons above reach it: the component, the
+position, the quantity and whether it is the selected balance (`Selected`)
+or the recognized quantity (`Recognized`), and `price`, the price
+observation that values it, or with no compatible price the latest price on
+another basis. `value` is the rounded value in the price's currency and
+`remainder` the exact product less that value; both are absent without a
+compatible price. `reported` is the market value of the latest snapshot on
+or before the requested date that lists the position, in that snapshot's
+currency, shown beside the value.
 
 A component whose amount is in another currency is converted with a dated
 rate (ruling G3 on #32). The aggregate takes
@@ -1214,9 +1262,10 @@ holdings, counts once with its parts, never twice:
   part in scope and in the household are omitted with `overlap_unresolved`
   in place of their own reasons.
 
-A holdings part, like any other component, counts only through an amount in
-the reporting currency, such as a source-reported market value; a quantity
-in a security unit has no valuation. When the governing
+A holdings part that is a holding counts at its value, so a total that does
+not count is represented by its parts when every part counts. A holdings
+part that is no holding counts only through an amount it reports in a
+currency. When the governing
 perimeter or the reporting currency is `Unknown`, nothing counts, so each
 component keeps its own reason. A part whose total is out of scope or outside
 the household counts on its own.
@@ -1261,7 +1310,8 @@ A leg's membership in a counted amount is included, excluded or unknown:
   posting date from the leg's posting date through the cutoff, and that
   coverage counts for the leg by the rule above. Otherwise it is unknown.
 - A selected manual observation never decides a leg, so its membership is
-  unknown.
+  unknown. Neither does a holding's recognized quantity, since transfers of
+  securities belong to #142.
 - A leg on a component that its total or parts represent is unknown,
   because no counted balance of that component decides it.
 - Everything else is unknown. An as-of time alone never proves inclusion,
@@ -1320,8 +1370,9 @@ or range.
 OwnershipEffectV1 { association, sending, receiving, amount:Amount, sending_share:OwnershipShareV1, receiving_share:OwnershipShareV1, household_change:SourceValue<Amount> }
 ```
 
-`PositionResponseV1` ends with `ownership_effects:Vec<OwnershipEffectV1>`,
-which names each transfer that moves funds across the household boundary
+`PositionResponseV1` ends with `ownership_effects:Vec<OwnershipEffectV1>`
+and then `valuations:Vec<HoldingValuationV1>`. The first names each transfer
+that moves funds across the household boundary
 (ruling G5 on #33). The entries describe the total and never change it, and
 association records stay unchanged.
 
@@ -1804,9 +1855,10 @@ on or before it, and the trades by then whose quantity or cash side is
 missing. Replay restores each trade's request from its records and derives
 the plan again from the prior prefix; C05 then checks the frozen entry against
 the recognition, so a batch that holds only one side's postings is refused.
-Every correction path and segment replacement refuses a recognition that
-holds a security-unit posting, or a closure that includes one, until CUR-022
-extends `ReplacedLegs` to trade quantity legs.
+Segment replacement and every correction path except `replace_trade` refuse a
+recognition that holds a security-unit posting, or a closure that includes
+one. A trade correction replaces the whole trade (see the CUR-022 trade
+correction checkpoint).
 
 ### CUR-021 holdings snapshots
 
@@ -1973,6 +2025,10 @@ plus the computed values in `currency`, and `unknown` lists the positions with
 none. `source_total` is the latest snapshot total on or before `on` whose
 scope is exactly `accounts`. It is never added to `known`.
 
+The CUR-018 household aggregate (the household aggregate checkpoint in C09)
+values a position's quantity account with the same price choice and
+rounding, and converts the value with its own freshness rules.
+
 CUR-023 converts cash and computed values in another currency with
 `FxEngine::rate(state,from,currency,on)`. The converted value is the amount
 times the rate, rounded half to even to `currency`'s exponent, with the exact
@@ -2023,7 +2079,8 @@ The opening's segment anchors no CUR-018 position balance or balance claim for
 the quantity account. Those reads add live legs to the opening, and a split
 adjustment changes the quantity with no leg. `PositionEngine::query` therefore
 still reports `unknown_opening` for the account, and `InvestmentEngine::holdings`
-reports its quantity.
+reports its quantity. The household aggregate values that quantity (the
+CUR-018 household aggregate checkpoint in C09).
 
 `InvestmentEngine::holdings` adds `opening`, the live opening of the position's
 quantity account when its cutoff is on or before the read's day. It reports the
@@ -2057,8 +2114,9 @@ to a leg (C07 bank movement lines) is the family's; a trade that binds it is
 refused. Admission likewise refuses a row that a trade, adoption or opening
 already binds, so the same shares never post twice.
 
-The carrying amount stays at the source position until CUR-022 (#31) moves
-carrying amounts with their lineage. `InvestmentEngine::holdings` adds
+The carrying amount stays at the source position until the owner adopts a
+lot transfer (see the CUR-022 lot transfer checkpoint below), which moves
+the lots' known cost with their lineage. `InvestmentEngine::holdings` adds
 `transfers`, in date order: each recognition of a current transfer family that
 posts the position's quantity account on or before the read's day, with the
 family's root, the leg's date, the signed quantity (positive in, negative out)
@@ -2098,8 +2156,9 @@ gives a lot with an `Unknown` date and cost. A buy whose quantity side is
 missing gives no lot. `quantity` and `cost` stay what the lot acquired. Each
 live disposal dated by `on` then consumes lots FIFO, in disposal order, taking
 only lots available by its own date. A disposal is a sale, ordered by its
-quantity leg's day, or a split's cash in lieu, a disposal of its `fraction` on
-the split's day before that day's sales; ties go by trade or event ID. FIFO
+quantity leg's day, a split's cash in lieu, a disposal of its `fraction` on
+the split's day before that day's sales, or a live lot transfer's departure,
+after that day's sales; ties go by trade, event or lot transfer ID. FIFO
 takes the opening cohort first, since it precedes every trade, and then buys
 by date and then recognition ID. A disposal with a live adopted basis takes
 exactly the lot shares its `DisposalBasisV1` records, FIFO or explicit, before
@@ -2155,9 +2214,10 @@ side (`MissingQuantity`), a split by its date leaves a remaining lot quantity
 with no decimal form within 18 places (`Split`), an unsupported corporate
 action on the security is effective on or before it (`UnresolvedAction`,
 naming the first such action by record ID), or a recognition other than the
-position's trades, opening and split adjustments posts to the quantity account
-by its date (`Transfer`). A disposal with a live adopted basis previews the
-result its record holds. A later CUR-022 leaf lifts `Transfer`.
+position's trades, opening, split adjustments and live lot transfers' legs
+posts to the quantity account by its date (`Transfer`), as a security
+transfer does until its lot transfer is adopted. A disposal with a live
+adopted basis previews the result its record holds.
 
 `BasisEngine::unrealized(state,position,currency:UnitId,on)->Result<UnrealizedV1,EngineError>`
 subtracts the remaining known cost of the lots on `on` from the position's
@@ -2222,9 +2282,118 @@ recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
 CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
-transfers, corrections (including a split's), automatic allocation at sale
-time, gains in a reporting currency, tax-lot elections, and a command route
-belong to later CUR-022 leaves or other tickets.
+corrections of a split, automatic allocation at sale time, gains in a
+reporting currency, tax-lot elections, and a command route belong to later
+CUR-022 leaves or other tickets. Security transfers follow in the CUR-022 lot
+transfer checkpoint.
+
+### CUR-022 trade correction
+
+```text
+RecognitionCorrectionRemapV1 += ReplacedTrade { retired_trade:RecordId, replacement_trade:RecordId, retired_allocations:Vec<RecognitionId> }
+```
+
+`CorrectionEngine::replace_trade(state,revision_id,&CorrectionRequestV1,&TradeRequestV1)->Result<DecisionPlan,EngineError>`
+corrects a live trade's cost, quantity or date (ruling G1 on #25). The trade
+request is a fresh trade of the same position and side. It binds the facts the
+retired trade bound, each at its bound amount or as a later source revision of
+its facet, and the recognition it derives is the request's one replacement.
+The request has no organization remap. The planner refuses a recognition that
+no trade owns, such as a split adjustment or cash in lieu, either half of a
+reinvested dividend (ruling G7 on #31), a retired trade, a trade whose
+quantity is dated before the security's latest split (#220 corrects splits),
+and organization records or owner values on a retired leg. The other
+correction paths and segment replacement keep refusing trades; #147 owns
+segment replacement of quantity accounts.
+
+The plan holds a version-4 `RecognitionCorrectionRevisionV1` whose
+`ReplacedTrade` disposition names both trades, then the new trade's event,
+legs, `TradeV1` and recognition. In the same commit it reverses, at its own
+dates, the recognition of every live `DisposalBasisV1` of the position whose
+sale or cash in lieu is dated on or after the earlier of the two trades' first
+posting dates (ruling G4 on #31), and lists each in `retired_allocations` in
+disposal order: by day, cash in lieu before that day's sales, then record ID.
+The accounting intent is one `Correction` when no basis depends on the trade,
+and otherwise `Corrections`: the trade's reversal and replacement, then one
+reversal with no replacement per listed basis. C05 checks those entries in
+that order. A reversed basis is no longer current: its disposal previews FIFO
+again and may be adopted again; the engine never adopts it on its own. The
+plan invalidates the old recognition, its legs, each reversed basis
+recognition and the claims the net posting change reaches, which includes the
+reversed allocations. The old trade, its event and legs, and each reversed
+basis stay byte-identical, so replay through an earlier commit still shows the
+adopted result.
+
+Replay derives the whole commit again from the prior prefix and the commit's
+own records. The chain audit follows each trade correction as one edge from
+the retired trade to its replacement, which starts the next edge, so a later
+trade correction starts from the live tip.
+
+### CUR-022 lot transfers
+
+```text
+LotTransferRequestV1 { schema_version, id, family:RecordId, selection:LotSelectionV1, destination:RecordId, terms:Option<RecognitionTermsV1> }
+LotTransferV1 { id, schema_version, family:RecordId, source:RecordId, destination:RecordId, departure:RecognitionId, arrival:RecognitionId, selection:LotSelectionV1, shares:Vec<LotShareV1>, recognition:Option<RecognitionId> }
+```
+
+When shares move between two household positions in one security (the
+CUR-021 security transfers checkpoint above), the owner adopts which lots
+moved. `BasisEngine::transfer(state,&LotTransferRequestV1)->Result<DecisionPlan,EngineError>`
+plans it for the current transfer family whose root is `family`. The family
+must have exactly one departure leg, out of the source position's quantity
+account, and one arrival leg, into the quantity account of `destination`;
+a family with partial arrivals has no plan. The two carrying accounts are in
+one currency. The departure takes lots of the source that are available by
+its day, after every earlier disposal of the source, adopted or not, FIFO or
+as an explicit selection names them, with the same checks and rounding as a
+sale (CUR-022 lots and FIFO basis). The planner refuses the departure when
+those lots do not cover it, when an unresolved corporate action, a missing
+quantity side or another untraced quantity posting precedes it, or when a
+split leaves a quantity with no decimal form.
+
+When a moved lot has a known cost, `terms` holds one recognition on the
+departure leg's dates that debits the destination's carrying account and
+credits the source's with the moved known cost. When none does, `terms` is
+absent and the plan has `NoEffect` accounting. The plan records no trade and
+posts nothing to a gain, disposal-clearing or clearing account, so the
+carrying amount never passes through a clearing account between the two
+dates. The plan holds a version 1
+`LotTransferV1` that names the family, both positions, the departure and
+arrival recognitions, the selection, each lot share in the order the
+departure takes them, and the recognition when there is one.
+`AuthoritativeRecordV1` adds `LotTransfer(LotTransferV1)`, and C04 checks its
+family, position, recognition and lot references, and an explicit selection's
+lot and evidence references.
+
+The planner also refuses a family that a live lot transfer already moves, a
+lot the destination already holds, and a transfer while a disposal of the
+source on or after the departure, or a disposal of the destination on or
+after the arrival, has a live adopted basis or lot transfer. A disposal basis
+of the source is likewise refused while a lot transfer departs the source on
+or after its disposal.
+
+`BasisEngine::lots` lists the moved lots at the destination from the arrival
+day, with each lot's recognition, acquisition date and the quantity and cost
+that moved; a lot of unknown cost stays unknown, and the opening cohort's lot
+keeps its unknown date. A disposal of the destination dated before the
+arrival cannot take them. At the source, the departure takes the recorded
+shares like an adopted disposal. A live lot transfer's legs count as traced,
+so previews at either position no longer report `Transfer` for them.
+
+A lot transfer is live until a committed result invalidates it. A trade
+correction (CUR-022 trade correction) also reverses every live lot transfer
+out of the position that departs on or after the earlier trade date, and
+then, at each destination it reaches, every live disposal basis and lot
+transfer from the arrival on, in the same commit. `retired_allocations` lists
+the reversed bases in disposal order and then the reversed lot transfers'
+recognitions by departure; the accounting intent reverses them in that order.
+The plan invalidates each reversed lot transfer, including one that posted
+nothing. Association admission refuses a revision of a family that a live lot
+transfer names (ruling G5 on #31). Replay restores each lot transfer's
+request from its records and derives the plan again from the prior prefix.
+Transfers across the household perimeter, between carrying accounts in
+different currencies, corrections of a security transfer family and a
+command route are out of scope.
 
 Manual observations and loan payments follow below. These create no institution operations.
 
@@ -2392,7 +2561,8 @@ LoanPortionClassV1 = Principal | Interest | Fee
 LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceValue<Amount> }
 RecordLoanPaymentV1 { schema_version, id, loan, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation, governing_policy }
 LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> }
-LoanPaymentRecordV1 { id, schema_version, loan, event_id, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions, recognition:RecognitionId, interpretation, governing_policy }
+LoanUnresolvedPortionV1 { account:AccountId, amount:Amount }
+LoanPaymentRecordV1 { id, schema_version, loan, event_id, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation, governing_policy }
 ```
 
 `LoanEngine::recognize(state,&RecordLoanPaymentV1)->Result<DecisionPlan,EngineError>`
@@ -2433,8 +2603,8 @@ The planner refuses:
 - a posting or leg on an account dated at or before the cutoff of that
   account's opening (C08);
 - an amount beyond its unit's exponent; and
-- any `Unknown` portion, as `UnsupportedVersion`. A later CUR-024 leaf accepts
-  unknown portions.
+- a fee that is not `Known`, and a principal or interest that is neither
+  `Known` nor `Unknown`.
 
 Replay admits a payment only as the plan `recognize` derives again from the
 prior prefix, from the request its record, event, legs and recognition
@@ -2445,6 +2615,37 @@ Until a later ticket defines loan payment corrections (ruling G8), every
 correction route refuses a payment's recognition, as it refuses a trade's
 quantity. A segment replacement issues each closure recognition again through
 that same correction check, so it refuses one that includes a payment.
+
+### CUR-024 unknown loan payment portions
+
+A payment's principal, its interest or both may be `Unknown` (technical design
+section 8). The loan then moves only by a principal the owner states, never by
+a guess. The unknown portion is the payment minus the known portions. It posts
+to the account `terms.unresolved_account` names, which must be an open
+`UnresolvedEquity` account (ruling G7 on #33), on the cash leg's dates. The
+record's `unresolved` names that account and the amount, and each unknown
+portion keeps its class, its account and `Unknown`. An unknown principal posts
+nothing to the loan and has no principal leg. A payment whose portions are all
+known has no `unresolved` entry. Replay restores `terms.unresolved_account`
+from `unresolved`.
+
+The planner also refuses:
+
+- an `Unknown` portion when the known portions already equal or exceed the
+  payment, such as a known principal of the whole payment with unknown
+  interest;
+- an `Unknown` portion with no unresolved account, or with an unresolved
+  account that is not `UnresolvedEquity`; and
+- an unresolved account named when every portion is known.
+
+The position query (C09) lists `unresolved_loan_payment` in `missing_inputs`
+for a component whose amount is its anchored balance when a payment on it has
+an `unresolved` entry and its cash leg's effective date is after the anchor's
+cutoff and on or before the requested date, or is not a civil date. The
+aggregate omits that component with the same reason. A selected source balance
+or manual observation is unaffected: it reports what its source asserted.
+Resolving an unknown portion later belongs to a later ticket (ruling G8); until
+then every correction route refuses the payment's recognition.
 
 <a id="c12"></a>
 

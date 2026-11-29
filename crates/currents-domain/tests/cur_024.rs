@@ -2,7 +2,7 @@
 //! synthetic house, family loan and checking account in
 //! `fixtures/positions/loans-manual`, a synthetic loan whose lender reports
 //! posted, statement, payoff and accrued-interest balances, and loan payments
-//! whose split is known on the synthetic mortgage.
+//! on the synthetic mortgage whose split is known or partly unknown.
 use currents_domain::{
     ReplayEngine,
     catalog::CatalogEngine,
@@ -1701,6 +1701,10 @@ const EURO: u32 = 1140;
 /// An external USD asset, and a closed external USD liability.
 const SAVINGS: u32 = 1150;
 const CLOSED_LOAN: u32 = 1160;
+/// Unresolved payments U, an `UnresolvedEquity` account.
+const U: u32 = 1170;
+/// The lender's posted balance of M, as S1's report.
+const LENDER_BALANCE: u32 = 1180;
 /// The payment's cash row on C and the lender's principal row on M.
 const PAID: u32 = 1200;
 const LENDER: u32 = 1210;
@@ -1722,6 +1726,7 @@ fn ledger(name: &Value) -> u32 {
         "I" => I,
         "F" => F,
         "G" => G,
+        "U" => U,
         other => panic!("unknown account {other}"),
     }
 }
@@ -1738,6 +1743,7 @@ fn ledger_of(id: AccountId) -> u32 {
         OPENING_EQUITY,
         EURO,
         SAVINGS,
+        U,
     ]
     .into_iter()
     .find(|&n| account(n) == id)
@@ -1828,8 +1834,9 @@ fn bound(state: &DomainState, n: u32) -> SourceFacetBindingV1 {
     }
 }
 
-/// The recognition fixture's monetary state with M, I, F and G from the
-/// fixture, a EUR unit and the external EUR account.
+/// The recognition fixture's monetary state with M, I, F, G and U from the
+/// fixture, a EUR unit and the external EUR account. S1 reports M under its
+/// lender alias.
 fn payment_world() -> DomainState {
     let mut state = monetary_state();
     let euros = UnitDefinition {
@@ -1855,6 +1862,7 @@ fn payment_world() -> DomainState {
             "Liability" => AccountOriginV1::External,
             "ExpenseFlow" => investments::control(ControlRoleV1::ExpenseFlow),
             "IncomeFlow" => investments::control(ControlRoleV1::IncomeFlow),
+            "UnresolvedEquity" => investments::control(ControlRoleV1::UnresolvedEquity),
             other => panic!("unknown kind {other}"),
         };
         let mut request = investments::account(n, UnitId(id(1).0), origin);
@@ -1863,6 +1871,12 @@ fn payment_world() -> DomainState {
             request.catalog.normal_sign = NormalSign::Credit;
         }
         request.catalog.display_name = spec["display_name"].as_str().unwrap().into();
+        if let Some(alias) = spec["lender_alias"].as_str() {
+            request.catalog.aliases = vec![SourceAliasV1 {
+                source: lender(),
+                original_id: alias.into(),
+            }];
+        }
         requests.push(request);
     }
     requests.push(investments::account(
@@ -2128,6 +2142,11 @@ fn interest_charge(state: &mut DomainState, n: u32) -> ActivityRequestV1 {
 /// The position of the fixture accounts `names` on the fixture's requested
 /// date.
 fn payment_position(state: &DomainState, names: &[&str]) -> PositionResponseV1 {
+    payment_position_on(state, names, payments()["requested"].as_str().unwrap())
+}
+
+/// The position of the fixture accounts `names` on `day`.
+fn payment_position_on(state: &DomainState, names: &[&str], day: &str) -> PositionResponseV1 {
     let scope = AccountScope {
         accounts: vec![],
         components: names
@@ -2136,8 +2155,8 @@ fn payment_position(state: &DomainState, names: &[&str]) -> PositionResponseV1 {
             .collect(),
     };
     let mut read = basis(state);
-    let TemporalValue::Date { civil, .. } = date(payments()["requested"].as_str().unwrap()) else {
-        panic!("a civil requested date")
+    let TemporalValue::Date { civil, .. } = date(day) else {
+        panic!("a civil date")
     };
     read.effective_scope.end = Some(civil);
     PositionEngine::query(state, &read, &scope).unwrap()
@@ -2362,7 +2381,7 @@ fn cur_024_loan_payment_refusals() {
             r.terms.postings[1].effective = date("2026-10-31");
             r.terms.postings[1].posting = date("2026-10-31");
         }),
-        // An unknown interest.
+        // An unknown interest with no unresolved account to take it.
         mutated(&|r| r.portions[1].amount = SourceValue::Unknown),
         // Interest and a fee beyond USD's exponent that still sum to the
         // payment.
@@ -2635,4 +2654,375 @@ fn cur_024_loan_payment_replay() {
         Ok(preview) => panic!("a segment replacement was not refused: {preview:?}"),
     }
     assert_eq!((paid.through, paid.domain_digest), head);
+}
+
+/// The fixture's unknown-split payment from C, as request `PAYMENT`. Its
+/// interest is unknown, and so is its principal unless `principal` states
+/// it. The unknown rest of the payment posts to U on the cash leg's dates.
+fn unresolved_payment(state: &DomainState, principal: Option<&str>) -> RecordLoanPaymentV1 {
+    unknown_split(fixture_payment(state), principal)
+}
+
+/// The known payment `request` with the fixture's unknown split, as
+/// `unresolved_payment` describes.
+fn unknown_split(mut request: RecordLoanPaymentV1, principal: Option<&str>) -> RecordLoanPaymentV1 {
+    let fixture = payments();
+    let spec = &fixture["unknown_payment"];
+    request.portions = spec["portions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| LoanPortionV1 {
+            class: serde_json::from_value(p["class"].clone()).unwrap(),
+            account: account(ledger(&p["account"])),
+            amount: match p["amount"].as_str().unwrap() {
+                "Unknown" => SourceValue::Unknown,
+                known => SourceValue::Known(usd(known)),
+            },
+        })
+        .collect();
+    let unresolved = account(ledger(&spec["unresolved_account"]));
+    request.terms.unresolved_account = Some(unresolved);
+    let mut rest = request.cash.leg.movement.checked_neg().unwrap();
+    let mut postings = vec![request.terms.postings[0].clone()];
+    match principal {
+        Some(text) => {
+            let amount = usd(text);
+            request.portions[0].amount = SourceValue::Known(amount);
+            request.principal_leg.as_mut().unwrap().leg.movement = amount;
+            let mut posting = request.terms.postings[1].clone();
+            posting.amount = amount;
+            postings.push(posting);
+            rest = rest.checked_add(&amount.checked_neg().unwrap()).unwrap();
+        }
+        None => {
+            request.principal_leg = None;
+            request.event.legs.pop();
+        }
+    }
+    let mut posting = request.terms.postings[2].clone();
+    posting.account_id = unresolved;
+    posting.amount = rest;
+    postings.push(posting);
+    request.terms.postings = postings;
+    request
+}
+
+/// The fixture's unknown-split payment with the owner's stated principal of
+/// 700.00 and unknown interest.
+fn stated_payment(state: &DomainState) -> RecordLoanPaymentV1 {
+    let fixture = payments();
+    let principal = fixture["unknown_payment"]["known_principal"].as_str();
+    unresolved_payment(state, principal)
+}
+
+#[test]
+fn cur_024_1_unknown_payment_never_reduces_principal() {
+    let state = opened();
+    let request = unresolved_payment(&state, None);
+    let plan = LoanEngine::recognize(&state, &request).unwrap();
+    // The cash leaves C, and the whole payment waits on U. M does not move.
+    assert_eq!(
+        posted_by(&plan),
+        vec![(C, normal("-1000.00")), (U, normal("1000.00"))]
+    );
+    let record = payment_record(&plan);
+    assert_eq!(record.principal_leg, None);
+    assert_eq!(
+        record.unresolved,
+        Some(LoanUnresolvedPortionV1 {
+            account: account(U),
+            amount: usd("1000.00"),
+        })
+    );
+    assert_eq!(
+        record
+            .portions
+            .iter()
+            .map(|p| (p.class, ledger_of(p.account), p.amount.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (
+                LoanPortionClassV1::Principal,
+                MORTGAGE,
+                SourceValue::Unknown
+            ),
+            (LoanPortionClassV1::Interest, I, SourceValue::Unknown),
+        ]
+    );
+
+    // After replay M still owes 10,000.00 and C holds 11,000.00.
+    let state = admitted(&state, &plan);
+    assert_eq!(anchored(&state, "M"), normal("-10000.00"));
+    assert_eq!(anchored(&state, "C"), normal("11000.00"));
+    assert!(expenses(&state).is_empty());
+
+    // On 2026-11-28 M's position says an unresolved payment affects it, and
+    // the aggregate counts C alone.
+    let response = payment_position(&state, &["M"]);
+    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    let response = payment_position(&state, &["C", "M"]);
+    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    let AggregateV1::KnownSubtotal {
+        known,
+        omitted,
+        obstructions: reasons,
+    } = &response.aggregate
+    else {
+        panic!("a known subtotal, not {:?}", response.aggregate)
+    };
+    assert_eq!(known.normalized().unwrap(), normal("11000.00"));
+    let [omission] = omitted.as_slice() else {
+        panic!("one omission")
+    };
+    assert_eq!(omission.component, component(MORTGAGE));
+    assert_eq!(omission.reason, "unresolved_loan_payment");
+    assert_eq!(reasons, &vec!["unresolved_loan_payment".to_owned()]);
+
+    // Before the payment's date, M's anchored balance decides it as usual.
+    let response = payment_position_on(&state, &["M"], "2026-11-14");
+    assert!(codes(&response).is_empty());
+    assert_eq!(response.aggregate, exact("-10000.00"));
+
+    // Paid from savings, which has no opening, with the cash dated by an
+    // instant rather than a civil date, the payment may fall on any day, so
+    // it still affects M. The date policy converts instants at UTC, so the
+    // payment commits.
+    let mut state = opened();
+    let utc = DateConversionV1::Instants(InstantConversionV1::FixedOffset(FixedOffsetV1 {
+        offset: "+00:00".into(),
+    }));
+    let index = state.accounting.as_mut().unwrap();
+    index
+        .date_policies
+        .get_mut(&(id(103), 1))
+        .unwrap()
+        .conversion = utc.clone();
+    let Some(AuthoritativeRecordV1::DateConversionPolicy(policy)) = state.records.get_mut(&id(103))
+    else {
+        panic!("the date policy")
+    };
+    policy.conversion = utc;
+    row(
+        &mut state,
+        1260,
+        ObservationKind::Movement,
+        usd("-1000.00"),
+        "2026-11-15",
+    );
+    let mut request = unknown_split(loan_payment(&state, PAYMENT, 1260, SAVINGS, None), None);
+    let at = instant("2026-11-15T12:00:00Z");
+    request.cash.leg.effective = at.clone();
+    request.cash.leg.posting = at.clone();
+    for posting in &mut request.terms.postings {
+        posting.effective = at.clone();
+        posting.posting = at.clone();
+    }
+    let state = admitted(&state, &LoanEngine::recognize(&state, &request).unwrap());
+    let response = payment_position(&state, &["M"]);
+    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        obstructions(&response.aggregate),
+        vec!["unresolved_loan_payment"]
+    );
+
+    // A known principal of the whole payment leaves nothing unknown, so an
+    // unknown interest is refused.
+    let state = opened();
+    let mut whole = unresolved_payment(&state, Some("1000.00"));
+    assert_eq!(whole.terms.postings[2].amount.coefficient, 0);
+    whole.terms.postings.pop();
+    let before = (state.through, state.domain_digest, state.records.clone());
+    assert!(LoanEngine::recognize(&state, &whole).is_err());
+    assert_eq!(
+        (state.through, state.domain_digest, state.records.clone()),
+        before
+    );
+}
+
+#[test]
+fn cur_024_1_known_principal_unknown_interest() {
+    let state = opened();
+    let plan = LoanEngine::recognize(&state, &stated_payment(&state)).unwrap();
+    assert_eq!(
+        posted_by(&plan),
+        vec![
+            (C, normal("-1000.00")),
+            (MORTGAGE, normal("700.00")),
+            (U, normal("300.00")),
+        ]
+    );
+    let record = payment_record(&plan);
+    assert_eq!(
+        record.unresolved,
+        Some(LoanUnresolvedPortionV1 {
+            account: account(U),
+            amount: usd("300.00"),
+        })
+    );
+    assert_eq!(
+        record.portions[1].amount,
+        SourceValue::Unknown,
+        "the interest stays unknown"
+    );
+
+    // Replay refuses a record that drops the unresolved entry or names
+    // another amount.
+    let batch = investments::planned(&state, &plan).batch;
+    let edits: [&dyn Fn(&mut LoanPaymentRecordV1); 2] = [&|p| p.unresolved = None, &|p| {
+        p.unresolved.as_mut().unwrap().amount = usd("250.00")
+    }];
+    for edit in edits {
+        let records = plan
+            .records
+            .iter()
+            .map(|r| match r {
+                AuthoritativeRecordV1::LoanPayment(p) => {
+                    let mut p = p.clone();
+                    edit(&mut p);
+                    AuthoritativeRecordV1::LoanPayment(p)
+                }
+                other => other.clone(),
+            })
+            .collect();
+        investments::rejected(
+            &state,
+            &investments::candidate(&state, records, batch.clone()),
+        );
+    }
+
+    // M owes 9,300.00, and its position still says an unresolved payment
+    // affects it.
+    let state = admitted(&state, &plan);
+    assert_eq!(anchored(&state, "M"), normal("-9300.00"));
+    let response = payment_position(&state, &["M"]);
+    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        obstructions(&response.aggregate),
+        vec!["unresolved_loan_payment"]
+    );
+}
+
+#[test]
+fn cur_024_unresolved_payment_with_lender_balance() {
+    let mut state = opened();
+    let plan = LoanEngine::recognize(&state, &stated_payment(&state)).unwrap();
+    state = admitted(&state, &plan);
+    let fixture = payments();
+    let spec = &fixture["lender_balance"];
+    let day = spec["as_of"].as_str().unwrap();
+    // Without the lender's balance, M's anchored balance decides it.
+    let response = payment_position_on(&state, &["M"], day);
+    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+
+    // S1 reports M's posted balance through M's alias.
+    assert_eq!(day, LOAN_DAY);
+    let kind: BalanceKindV1 = serde_json::from_value(spec["kind"].clone()).unwrap();
+    assert_eq!(kind, BalanceKindV1::Posted);
+    publish(
+        &mut state,
+        lender_report(LENDER_BALANCE, spec["amount"].as_str().unwrap(), kind),
+    );
+    let response = payment_position_on(&state, &["M"], day);
+    assert_eq!(response.selected_basis, vec![id(LENDER_BALANCE)]);
+    assert!(!codes(&response).contains(&"unresolved_loan_payment"));
+    assert_eq!(response.aggregate, exact("-9300.00"));
+}
+
+#[test]
+fn cur_024_unresolved_account_refusals() {
+    let state = opened();
+    let valid = stated_payment(&state);
+    LoanEngine::recognize(&state, &valid).unwrap();
+    let mutated = |base: &RecordLoanPaymentV1, edit: &dyn Fn(&mut RecordLoanPaymentV1)| {
+        let mut r = base.clone();
+        edit(&mut r);
+        r
+    };
+    let known = fixture_payment(&state);
+    for bad in [
+        // An `ExpenseFlow` account named as the unresolved account.
+        mutated(&valid, &|r| {
+            r.terms.unresolved_account = Some(account(OTHER_EXPENSE));
+            r.terms.postings[2].account_id = account(OTHER_EXPENSE);
+        }),
+        // A fully known payment that names U.
+        mutated(&known, &|r| r.terms.unresolved_account = Some(account(U))),
+        // An unknown interest whose rest posts to U with no unresolved
+        // account named, and one that names U but posts the rest elsewhere.
+        mutated(&valid, &|r| r.terms.unresolved_account = None),
+        mutated(&valid, &|r| {
+            r.terms.postings[2].account_id = account(OTHER_EXPENSE)
+        }),
+        // U takes less than the unknown rest, and M more than its
+        // principal.
+        mutated(&valid, &|r| {
+            r.terms.postings[1].amount = usd("750.00");
+            r.terms.postings[2].amount = usd("250.00");
+        }),
+        // An unknown fee, and an interest that is missing rather than
+        // unknown.
+        mutated(&valid, &|r| {
+            r.portions.push(LoanPortionV1 {
+                class: LoanPortionClassV1::Fee,
+                account: account(F),
+                amount: SourceValue::Unknown,
+            })
+        }),
+        mutated(&valid, &|r| r.portions[1].amount = SourceValue::Missing),
+        // An unknown principal that keeps its principal leg, with the whole
+        // payment on U.
+        mutated(&valid, &|r| {
+            r.portions[0].amount = SourceValue::Unknown;
+            r.terms.postings.remove(1);
+            r.terms.postings[1].amount = usd("1000.00");
+        }),
+    ] {
+        let before = (state.through, state.domain_digest, state.records.clone());
+        assert!(
+            LoanEngine::recognize(&state, &bad).is_err(),
+            "accepted {bad:?}"
+        );
+        assert_eq!(
+            (state.through, state.domain_digest, state.records.clone()),
+            before
+        );
+    }
+
+    // An all-unknown payment from the EUR account, whose whole payment
+    // posts to a EUR `UnresolvedEquity` account. No known portion ties the
+    // cash to the loan's unit.
+    const EURO_UNRESOLVED: u32 = 1190;
+    let mut euros = state.clone();
+    let request = investments::account(
+        EURO_UNRESOLVED,
+        UnitId(id(EUR).0),
+        investments::control(ControlRoleV1::UnresolvedEquity),
+    );
+    let plan = CatalogEngine::set_complete(&euros, &request).unwrap();
+    investments::commit_metadata(&mut euros, &plan);
+    for mapping in euros.accounting.as_mut().unwrap().accounts.values_mut() {
+        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    }
+    let n = 1240;
+    row(
+        &mut euros,
+        n,
+        ObservationKind::Movement,
+        decimal("-1000.00", EUR),
+        "2026-11-15",
+    );
+    let mut bad = unknown_split(loan_payment(&euros, PAYMENT, n, EURO, None), None);
+    bad.terms.unresolved_account = Some(account(EURO_UNRESOLVED));
+    bad.terms.postings[1].account_id = account(EURO_UNRESOLVED);
+    bad.terms.postings[1].amount = decimal("1000.00", EUR);
+    let before = (euros.through, euros.domain_digest, euros.records.clone());
+    assert!(
+        LoanEngine::recognize(&euros, &bad).is_err(),
+        "accepted {bad:?}"
+    );
+    assert_eq!(
+        (euros.through, euros.domain_digest, euros.records.clone()),
+        before
+    );
 }

@@ -1,15 +1,19 @@
 //! C11 basis: the acquisition lots a position holds on a day, the FIFO or
 //! explicitly selected basis of one disposal, the unrealized difference
 //! between a position's computed value and its remaining known cost, and the
-//! adoption of a disposal's basis. A lot comes from a buy or from the
-//! position's opening cohort, and a split scales its remaining quantity. A
-//! disposal is a sale or the fraction a split pays as cash in lieu. The
-//! reads write nothing. Adoption records the previewed basis and moves its
-//! cost out of the carrying amount. Basis is analytical cost attribution,
-//! never a tax-lot election or an investment return.
+//! adoption of a disposal's basis or of the lots a security transfer moves.
+//! A lot comes from a buy, from the position's opening cohort or from an
+//! adopted lot transfer into the position, and a split scales its remaining
+//! quantity. A disposal is a sale, the fraction a split pays as cash in lieu
+//! or an adopted lot transfer's departure. The reads write nothing. Adoption
+//! records the previewed basis and moves its cost out of the carrying
+//! amount; a lot transfer moves its known cost to the destination's carrying
+//! amount. Basis is analytical cost attribution, never a tax-lot election or
+//! an investment return.
 use super::InvestmentEngine;
 use super::quantity::{PositionHoldingsV1, account, day, owner_interpretation, slotted_entry};
 use super::valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine, half_even};
+use crate::associations::current_heads;
 use crate::catalog::{incomplete, unit, version};
 use crate::lookup::Lookup;
 use currents_types::*;
@@ -28,7 +32,9 @@ fn invalid() -> EngineError {
 /// `remaining` is in the security's quantity basis on the read's day. A
 /// known buy's cost is the cash it paid, fee included. A buy whose cash side
 /// is missing has an unknown cost, and the opening cohort an unknown cost
-/// and acquisition date. A read result, not a record.
+/// and acquisition date. A lot a transfer moved in keeps its recognition and
+/// acquisition date, and its `quantity` and `cost` are what moved. A read
+/// result, not a record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LotV1 {
     pub recognition: RecognitionId,
@@ -67,8 +73,9 @@ pub enum UnknownBasisV1 {
     /// An unsupported corporate action on the security, such as a merger,
     /// is effective on or before the sale's date.
     UnresolvedAction(RecordId),
-    /// A recognition other than the position's trades and opening, such as a
-    /// transfer, posts to the quantity account by the sale's date.
+    /// A recognition other than the position's trades, opening and live lot
+    /// transfers, such as a transfer whose lots are not yet adopted, posts to
+    /// the quantity account by the sale's date.
     Transfer,
 }
 
@@ -118,7 +125,7 @@ pub enum UnrealizedV1 {
     },
 }
 
-/// A lot, the first day a sale may take it, and its FIFO order.
+/// A lot, the first day a disposal may take it, and its FIFO order.
 #[derive(Clone)]
 struct Held {
     lot: LotV1,
@@ -126,24 +133,33 @@ struct Held {
     order: (Option<Date>, RecognitionId),
 }
 
-/// The order of a disposal among its position's: its day, then a split's
-/// cash in lieu before the day's sales, then its record ID.
-type Order = (Date, bool, RecordId);
+/// What a disposal is, in its order on one day: a split's cash in lieu,
+/// then the day's sales, then a lot transfer's departure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Kind {
+    CashInLieu,
+    Sale,
+    Departure,
+}
 
-/// One live disposal: whether it is a sale, its record (the sale's trade or
-/// the cash in lieu's event), its day, the quantity it takes and its live
-/// adopted basis, if any.
+/// The order of a disposal among its position's: its day, its kind, then
+/// its record ID.
+type Order = (Date, Kind, RecordId);
+
+/// One live disposal: its kind, its record (the sale's trade, the cash in
+/// lieu's event or the lot transfer), its day, the quantity it takes and the
+/// lot shares its live adopted basis or lot transfer records, if any.
 struct Disposal<'a> {
-    sale: bool,
+    kind: Kind,
     id: RecordId,
     day: Date,
     sold: Amount,
-    adopted: Option<&'a DisposalBasisV1>,
+    shares: Option<&'a [LotShareV1]>,
 }
 
 impl Disposal<'_> {
     fn order(&self) -> Order {
-        (self.day, self.sale, self.id)
+        (self.day, self.kind, self.id)
     }
 }
 
@@ -156,7 +172,7 @@ struct Ratio {
 
 /// A position's lots, splits and live disposals by a day, before any
 /// disposal consumes a lot, with what it holds then and the recognitions of
-/// its split adjustments.
+/// its split adjustments and of its live lot transfers' legs.
 struct Inventory<'a> {
     position: &'a PositionV1,
     currency: UnitDefinition,
@@ -164,6 +180,7 @@ struct Inventory<'a> {
     lots: Vec<Held>,
     splits: Vec<Ratio>,
     adjustments: Vec<RecognitionId>,
+    moves: Vec<RecognitionId>,
     disposals: Vec<Disposal<'a>>,
 }
 
@@ -244,14 +261,72 @@ fn cash_in_lieu(
     })
 }
 
-/// Whether a disposal basis names `recognition`. Corrections and segment
-/// replacements refuse such a recognition until "Correct a trade's cost,
-/// quantity or date and reverse dependent allocations" (#219) defines the
-/// reversal.
+/// Whether a disposal basis or a lot transfer names `recognition`.
+/// Corrections and segment replacements refuse such a recognition; only a
+/// trade correction reverses it, as a dependent allocation.
 pub(crate) fn allocates(state: &DomainState, recognition: &RecognitionV1) -> bool {
-    state.records.values().any(|record| {
-        matches!(record, AuthoritativeRecordV1::DisposalBasis(b) if b.recognition == recognition.id)
+    state.records.values().any(|record| match record {
+        AuthoritativeRecordV1::DisposalBasis(b) => b.recognition == recognition.id,
+        AuthoritativeRecordV1::LotTransfer(t) => t.recognition == Some(recognition.id),
+        _ => false,
     })
+}
+
+/// Each lot transfer that no committed result invalidated. A trade
+/// correction invalidates each one it reverses.
+fn transfers(state: &DomainState) -> impl Iterator<Item = &LotTransferV1> {
+    state.records.values().filter_map(|record| match record {
+        AuthoritativeRecordV1::LotTransfer(t) if !state.invalidated.contains(&t.id) => Some(t),
+        _ => None,
+    })
+}
+
+/// Whether a live lot transfer names the transfer family `root`. A revision
+/// of that family is refused (ruling G5 on #31).
+pub(crate) fn moves_lots_of(state: &DomainState, root: RecordId) -> bool {
+    transfers(state).any(|t| t.family == root)
+}
+
+/// The day `recognition` posts to `account`.
+fn posted_day(
+    state: &DomainState,
+    recognition: RecognitionId,
+    account: AccountId,
+) -> Result<Date, EngineError> {
+    let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&RecordId(recognition.0))
+    else {
+        return Err(incomplete());
+    };
+    let posting = r.postings.iter().find(|p| p.account_id == account);
+    day(&posting.ok_or_else(invalid)?.effective)
+}
+
+/// The departure and arrival days of `moved`.
+fn transit(state: &DomainState, moved: &LotTransferV1) -> Result<(Date, Date), EngineError> {
+    let quantity = |position: RecordId| match state.records.get(&position) {
+        Some(AuthoritativeRecordV1::Position(p)) => Ok(p.quantity_account),
+        _ => Err(incomplete()),
+    };
+    Ok((
+        posted_day(state, moved.departure, quantity(moved.source)?)?,
+        posted_day(state, moved.arrival, quantity(moved.destination)?)?,
+    ))
+}
+
+/// The acquisition date of the lot named `lot`: its buy's quantity day, or
+/// `Unknown` for an opening cohort.
+fn acquired(state: &DomainState, lot: RecognitionId) -> Result<SourceValue<Date>, EngineError> {
+    let bought = state.records.values().find_map(|record| match record {
+        AuthoritativeRecordV1::Trade(t) if t.recognition == lot => Some(t),
+        _ => None,
+    });
+    match bought {
+        Some(trade) => {
+            let quantity = leg(state, &trade.quantity)?.ok_or_else(invalid)?;
+            Ok(SourceValue::Known(day(&quantity.effective)?))
+        }
+        None => Ok(SourceValue::Unknown),
+    }
 }
 
 /// Whether `recognition` posts to a carrying, disposal-clearing or
@@ -583,11 +658,11 @@ fn inventory(
             .filter(|c| c.position == position)
         {
             disposals.push(Disposal {
-                sale: false,
+                kind: Kind::CashInLieu,
                 id: paid.event_id,
                 day: on,
                 sold: paid.fraction.normalized()?,
-                adopted: adopted.get(&paid.event_id).copied(),
+                shares: adopted.get(&paid.event_id).map(|b| b.shares.as_slice()),
             });
         }
     }
@@ -620,12 +695,57 @@ fn inventory(
                 });
             }
             TradeSideV1::Sell => disposals.push(Disposal {
-                sale: true,
+                kind: Kind::Sale,
                 id: trade.id,
                 day: on,
                 sold: movement.checked_neg()?,
-                adopted: adopted.get(&trade.id).copied(),
+                shares: adopted.get(&trade.id).map(|b| b.shares.as_slice()),
             }),
+        }
+    }
+    // A live lot transfer's departure takes the shares it records, and its
+    // arrival adds them as lots that keep their acquisition date, available
+    // from that day.
+    let mut moves = Vec::new();
+    for moved in transfers(state) {
+        if moved.source != position && moved.destination != position {
+            continue;
+        }
+        moves.extend([moved.departure, moved.arrival]);
+        let (departure, arrival) = transit(state, moved)?;
+        if moved.source == position && departure <= through {
+            let mut sold = Amount::new(0, 0, holdings.quantity.unit_id)?;
+            for share in &moved.shares {
+                sold = sold.checked_add(&share.quantity)?;
+            }
+            disposals.push(Disposal {
+                kind: Kind::Departure,
+                id: moved.id,
+                day: departure,
+                sold: sold.normalized()?,
+                shares: Some(&moved.shares),
+            });
+        }
+        if moved.destination == position && arrival <= through {
+            for share in &moved.shares {
+                let acquired = acquired(state, share.lot)?;
+                let first = match acquired {
+                    SourceValue::Known(on) => Some(on),
+                    _ => None,
+                };
+                lots.push(Held {
+                    lot: LotV1 {
+                        recognition: share.lot,
+                        acquired,
+                        quantity: share.quantity,
+                        remaining: share.quantity,
+                        cost: share.cost.clone(),
+                        remaining_cost: share.cost.clone(),
+                    },
+                    available: arrival,
+                    order: (first, share.lot),
+                });
+            }
         }
     }
     lots.sort_by_key(|held| held.order);
@@ -638,16 +758,19 @@ fn inventory(
         lots,
         splits,
         adjustments,
+        moves,
         disposals,
     })
 }
 
-/// Whether a live recognition other than the position's trades, opening and
-/// split adjustments posts to its quantity account by `through`.
+/// Whether a live recognition other than the position's trades, opening,
+/// split adjustments, live lot transfers' legs and `moving` posts to its
+/// quantity account by `through`.
 fn untraced(
     state: &DomainState,
     inventory: &Inventory,
     through: Date,
+    moving: Option<RecognitionId>,
 ) -> Result<bool, EngineError> {
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     let p = inventory.position;
@@ -655,6 +778,8 @@ fn untraced(
         trades(state, index, p.id).map(|t| t.recognition).collect();
     traced.extend(inventory.holdings.opening.iter().map(|o| o.recognition));
     traced.extend(inventory.adjustments.iter().copied());
+    traced.extend(inventory.moves.iter().copied());
+    traced.extend(moving);
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) || traced.contains(id) {
             continue;
@@ -672,12 +797,12 @@ fn untraced(
 /// The lots of `inventory` after its disposals, or `None` when a split
 /// leaves a remaining quantity with no decimal form within 18 places. Each
 /// split scales the lots after the disposals before its day. Between
-/// splits, each adopted disposal takes the shares its record holds, then
-/// each other sale consumes in order, FIFO unless `chosen` names its trade
-/// and the lots it selects. A cash in lieu with no adopted basis consumes
-/// FIFO too when `unadopted_cash` is set, as it does for a preview, and
-/// otherwise takes nothing. Calls `each` with every disposal with no
-/// adopted basis that consumes, and what it takes.
+/// splits, each adopted disposal and lot transfer departure takes the
+/// shares its record holds, then each other disposal consumes in order, FIFO
+/// unless `chosen` names its record and the lots it selects. A cash in lieu
+/// with no adopted basis consumes FIFO too when `unadopted_cash` is set, as
+/// it does for a preview, and otherwise takes nothing. Calls `each` with
+/// every disposal with no recorded shares that consumes, and what it takes.
 fn consume<'a>(
     inventory: &Inventory<'a>,
     chosen: Option<(RecordId, &[SelectedLotV1])>,
@@ -692,10 +817,11 @@ fn consume<'a>(
         });
         let (now, later) = rest.split_at(before);
         rest = later;
-        for basis in now.iter().filter_map(|disposal| disposal.adopted) {
-            apply(&mut lots, &basis.shares)?;
+        for shares in now.iter().filter_map(|disposal| disposal.shares) {
+            apply(&mut lots, shares)?;
         }
-        let consumes = |d: &&Disposal| d.adopted.is_none() && (d.sale || unadopted_cash);
+        let consumes =
+            |d: &&Disposal| d.shares.is_none() && (d.kind != Kind::CashInLieu || unadopted_cash);
         for disposal in now.iter().filter(consumes) {
             let (day, sold, currency) = (disposal.day, disposal.sold, &inventory.currency);
             let taken = match chosen {
@@ -812,7 +938,7 @@ fn sale_target<'a>(state: &'a DomainState, trade: &TradeV1) -> Result<Target<'a>
     Ok(Target {
         id: trade.id,
         position: trade.position,
-        order: (day(&quantity.effective)?, true, trade.id),
+        order: (day(&quantity.effective)?, Kind::Sale, trade.id),
         cash: leg(state, &trade.cash)?,
         fee: trade.fee,
         recognition: trade.recognition,
@@ -834,7 +960,7 @@ fn cash_target<'a>(
     Ok(Target {
         id: paid.event_id,
         position: paid.position,
-        order: (day(&action.effective)?, false, paid.event_id),
+        order: (day(&action.effective)?, Kind::CashInLieu, paid.event_id),
         cash: Some(cash),
         fee: Amount::new(0, 0, cash.movement.unit_id)?,
         recognition: paid.recognition,
@@ -866,9 +992,9 @@ fn preview(
         }
     };
     let target = target(state, disposal)?;
-    let (on, sale, _) = target.order;
+    let (on, kind, _) = target.order;
     // A cash in lieu's fraction is consumed FIFO.
-    if chosen.is_some() && !sale {
+    if chosen.is_some() && kind == Kind::CashInLieu {
         return Err(invalid());
     }
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
@@ -897,7 +1023,7 @@ fn preview(
     if !inventory.holdings.missing_quantity.is_empty() {
         return unknown(UnknownBasisV1::MissingQuantity);
     }
-    if untraced(state, &inventory, on)? {
+    if untraced(state, &inventory, on, None)? {
         return unknown(UnknownBasisV1::Transfer);
     }
     // An earlier disposal that its lots do not cover leaves the position
@@ -971,6 +1097,68 @@ fn disposal_leg(state: &DomainState, record: RecordId) -> Result<LegId, EngineEr
     }
 }
 
+/// The allocations a correction of one of a position's trades reverses
+/// (ruling G4 on #31): disposal bases in disposal order, then lot transfers
+/// by departure.
+pub(crate) struct Dependent<'a> {
+    pub(crate) bases: Vec<&'a DisposalBasisV1>,
+    pub(crate) transfers: Vec<&'a LotTransferV1>,
+}
+
+/// The live allocations that depend on `position`'s lots from `from`: each
+/// lot transfer out of it that departs on or after `from`, and each disposal
+/// basis whose sale or cash in lieu is dated on or after `from`. A reached
+/// lot transfer's destination depends on it from the arrival, so its own
+/// allocations from then are reached too.
+pub(crate) fn dependent(
+    state: &DomainState,
+    position: RecordId,
+    from: Date,
+) -> Result<Dependent<'_>, EngineError> {
+    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let mut live = Vec::new();
+    for moved in transfers(state) {
+        live.push((transit(state, moved)?, moved));
+    }
+    let mut reached = BTreeMap::from([(position, from)]);
+    let mut moved = Vec::new();
+    let mut found = true;
+    while found {
+        found = false;
+        for &((departure, arrival), transfer) in &live {
+            let departs = reached
+                .get(&transfer.source)
+                .is_some_and(|f| departure >= *f);
+            if departs
+                && !moved
+                    .iter()
+                    .any(|(_, t): &(Date, &LotTransferV1)| t.id == transfer.id)
+            {
+                moved.push((departure, transfer));
+                let to = reached.entry(transfer.destination).or_insert(arrival);
+                *to = (*to).min(arrival);
+                found = true;
+            }
+        }
+    }
+    let mut bases = Vec::new();
+    for basis in adoptions(state, index).into_values() {
+        let disposal = adopted_target(state, index, basis.trade)?;
+        if reached
+            .get(&disposal.position)
+            .is_some_and(|f| disposal.order.0 >= *f)
+        {
+            bases.push((disposal.order, basis));
+        }
+    }
+    bases.sort_by_key(|(order, _)| *order);
+    moved.sort_by_key(|(departure, t)| (*departure, t.id));
+    Ok(Dependent {
+        bases: bases.into_iter().map(|(_, basis)| basis).collect(),
+        transfers: moved.into_iter().map(|(_, t)| t).collect(),
+    })
+}
+
 /// Where a disposal basis posting goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Slot {
@@ -988,34 +1176,116 @@ pub(crate) fn request(
     next: &DomainState,
     basis: &DisposalBasisV1,
 ) -> Result<DisposalBasisRequestV1, EngineError> {
-    let disposal = disposal_leg(next, basis.trade)?;
-    let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        next.records.get(&RecordId(basis.recognition.0))
-    else {
-        return Err(incomplete());
-    };
     Ok(DisposalBasisRequestV1 {
         schema_version: basis.schema_version,
         id: basis.id,
-        disposal,
+        disposal: disposal_leg(next, basis.trade)?,
         selection: basis.selection.clone(),
         gain_account: basis.gain_account,
-        terms: RecognitionTermsV1 {
-            recognition_id: basis.recognition,
-            lineage: recognition.lineage,
-            postings: recognition.postings.clone(),
-            bookkeeping_date: recognition.bookkeeping_date.clone(),
-            date_policy: recognition.date_policy.clone(),
-            unresolved_account: None,
-            opening: None,
-        },
+        terms: terms(next, basis.recognition)?,
     })
+}
+
+/// The request whose plan holds `moved`, from the records `next` holds for
+/// it.
+pub(crate) fn transfer_request(
+    next: &DomainState,
+    moved: &LotTransferV1,
+) -> Result<LotTransferRequestV1, EngineError> {
+    Ok(LotTransferRequestV1 {
+        schema_version: moved.schema_version,
+        id: moved.id,
+        family: moved.family,
+        selection: moved.selection.clone(),
+        destination: moved.destination,
+        terms: moved.recognition.map(|r| terms(next, r)).transpose()?,
+    })
+}
+
+/// The terms of the recognition `next` holds as `id`.
+fn terms(next: &DomainState, id: RecognitionId) -> Result<RecognitionTermsV1, EngineError> {
+    let Some(AuthoritativeRecordV1::Recognition(recognition)) = next.records.get(&RecordId(id.0))
+    else {
+        return Err(incomplete());
+    };
+    Ok(RecognitionTermsV1 {
+        recognition_id: id,
+        lineage: recognition.lineage,
+        postings: recognition.postings.clone(),
+        bookkeeping_date: recognition.bookkeeping_date.clone(),
+        date_policy: recognition.date_policy.clone(),
+        unresolved_account: None,
+        opening: None,
+    })
+}
+
+/// One leg of a security transfer family: its recognition, the position
+/// whose quantity account it posts, and the leg.
+struct Move<'a> {
+    recognition: RecognitionId,
+    position: &'a PositionV1,
+    leg: &'a FinancialLegV1,
+}
+
+/// The departure and arrival of the current transfer family `root`. Lot
+/// transfers support a family with one leg out of a position's quantity
+/// account and one leg into another's.
+fn family(state: &DomainState, root: RecordId) -> Result<(Move<'_>, Move<'_>), EngineError> {
+    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let heads = current_heads(state)?;
+    let head = heads.get(&root).ok_or_else(invalid)?;
+    if head.kind != RelationshipKind::Transfer {
+        return Err(invalid());
+    }
+    let mut legs = Vec::new();
+    for id in &head.recognitions {
+        let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&RecordId(id.0)) else {
+            return Err(incomplete());
+        };
+        let ([leg_id], false) = (r.leg_ids.as_slice(), index.reversed.contains(id)) else {
+            return Err(invalid());
+        };
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(leg_id.0))
+        else {
+            return Err(incomplete());
+        };
+        let position = state.records.values().find_map(|record| match record {
+            AuthoritativeRecordV1::Position(p) if p.quantity_account == leg.account_id => Some(p),
+            _ => None,
+        });
+        legs.push(Move {
+            recognition: *id,
+            position: position.ok_or_else(invalid)?,
+            leg,
+        });
+    }
+    legs.sort_by_key(|m| m.leg.movement.coefficient > 0);
+    match <[Move; 2]>::try_from(legs) {
+        Ok([out, into])
+            if out.leg.movement.coefficient < 0 && into.leg.movement.coefficient > 0 =>
+        {
+            Ok((out, into))
+        }
+        _ => Err(EngineError::version()),
+    }
+}
+
+/// Where a lot transfer posting goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Side {
+    /// The source position's carrying account.
+    Source,
+    /// The destination position's carrying account.
+    Destination,
 }
 
 impl BasisEngine {
     /// The lots `position` holds on `on`: its opening cohort when the
-    /// cutoff is by then, and each live buy whose quantity side is known and
-    /// dated by then, after every live disposal dated by then consumes them.
+    /// cutoff is by then, each live buy whose quantity side is known and
+    /// dated by then, and each lot a live lot transfer moved in by then,
+    /// with its acquisition date and the cost that moved, after every live
+    /// disposal dated by then consumes them. A lot transfer's departure takes
+    /// the shares its record holds.
     /// Each split effective by then multiplies the remaining quantity of
     /// each lot acquired before its day by its ratio, after the disposals
     /// before that day, and keeps its cost. A disposal with a live adopted
@@ -1082,10 +1352,17 @@ impl BasisEngine {
         let index = state.accounting.as_ref().ok_or_else(incomplete)?;
         let disposed = target(state, request.disposal)?;
         // One adoption per disposal, and none for a disposal after a later
-        // disposal of its position is adopted.
+        // disposal of its position is adopted or a lot transfer departs it.
         for basis in adoptions(state, index).values() {
             let other = adopted_target(state, index, basis.trade)?;
             if other.position == disposed.position && other.order >= disposed.order {
+                return Err(invalid());
+            }
+        }
+        for moved in transfers(state) {
+            let (departure, _) = transit(state, moved)?;
+            let order = (departure, Kind::Departure, moved.id);
+            if moved.source == disposed.position && order >= disposed.order {
                 return Err(invalid());
             }
         }
@@ -1192,6 +1469,181 @@ impl BasisEngine {
             ],
             invalidations: vec![],
             accounting: AccountingIntent::Recognition(recognition),
+        })
+    }
+
+    /// Plan the adoption of the lots a committed security transfer family
+    /// moves: a version 1 `LotTransferV1` and, when a moved lot has a known
+    /// cost, one recognition on the departure leg's dates that debits the
+    /// destination's carrying account and credits the source's with that
+    /// cost. The family's one departure leg leaves the source position and
+    /// its one arrival leg enters `destination`. The departure takes lots of
+    /// the source available by its day, after every earlier disposal, FIFO
+    /// or as an explicit selection names them, and partly moved lots round
+    /// as a sale's do. The moved lots reach the destination on the arrival
+    /// day with their acquisition dates and costs; lots of unknown cost stay
+    /// unknown. The plan records no trade, gain or disposal clearing. The
+    /// planner refuses a family that is not a current transfer family with
+    /// one departure and one arrival, a family a live lot transfer already
+    /// moves, carrying accounts in different currencies, lots that do not
+    /// cover the departure, a departure after an unresolved corporate action
+    /// or an untraced quantity change, and a transfer while a later disposal
+    /// of the source, or a disposal of the destination from the arrival on,
+    /// has a live adopted basis or lot transfer. It also refuses moving a lot
+    /// the destination already holds, and terms that do not match the known
+    /// cost.
+    pub fn transfer(
+        state: &DomainState,
+        request: &LotTransferRequestV1,
+    ) -> Result<DecisionPlan, EngineError> {
+        version(request.schema_version)?;
+        let lookup = Lookup::new(state);
+        let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+        let (out, into) = family(state, request.family)?;
+        let (source, destination) = (out.position, into.position);
+        let departure = day(&out.leg.effective)?;
+        let arrival = day(&into.leg.effective)?;
+        if destination.id != request.destination
+            || source.id == destination.id
+            || moves_lots_of(state, request.family)
+            || account(state, source.carrying_account)?.0.unit_id
+                != account(state, destination.carrying_account)?.0.unit_id
+        {
+            return Err(invalid());
+        }
+        // No later disposal of the source, and no disposal of the
+        // destination from the arrival on, has taken lots yet.
+        let order = (departure, Kind::Departure, request.id);
+        let later = |position: RecordId, at: Order| {
+            (position == source.id && at >= order)
+                || (position == destination.id && at.0 >= arrival)
+        };
+        for basis in adoptions(state, index).values() {
+            let other = adopted_target(state, index, basis.trade)?;
+            if later(other.position, other.order) {
+                return Err(invalid());
+            }
+        }
+        for moved in transfers(state) {
+            let (day, _) = transit(state, moved)?;
+            if later(moved.source, (day, Kind::Departure, moved.id)) {
+                return Err(invalid());
+            }
+        }
+        let chosen = match &request.selection {
+            LotSelectionV1::Fifo => None,
+            LotSelectionV1::Explicit {
+                acquisitions,
+                attributed_choice,
+            } => {
+                owner_interpretation(state, attributed_choice)?;
+                Some((request.id, acquisitions.as_slice()))
+            }
+        };
+        // Each lot keeps its recognition, so the destination may hold it only
+        // once.
+        let mut held: BTreeSet<RecognitionId> = inventory(state, destination.id, arrival)?
+            .lots
+            .iter()
+            .map(|h| h.lot.recognition)
+            .collect();
+        held.extend(
+            transfers(state)
+                .filter(|t| t.destination == destination.id)
+                .flat_map(|t| t.shares.iter().map(|s| s.lot)),
+        );
+        let mut stock = inventory(state, source.id, departure)?;
+        if !super::actions::unresolved(state, source.security, departure)?.is_empty()
+            || !stock.holdings.missing_quantity.is_empty()
+            || untraced(state, &stock, departure, Some(out.recognition))?
+        {
+            return Err(invalid());
+        }
+        stock.disposals.push(Disposal {
+            kind: Kind::Departure,
+            id: request.id,
+            day: departure,
+            sold: out.leg.movement.checked_neg()?.normalized()?,
+            shares: None,
+        });
+        stock.disposals.sort_by_key(Disposal::order);
+        let mut short = false;
+        let mut found = None;
+        let exact = consume(&stock, chosen, true, |disposal, taken| {
+            if disposal.id == request.id {
+                found = Some(taken);
+            } else {
+                short |= taken.short;
+            }
+            Ok(())
+        })?;
+        let taken = found.ok_or_else(invalid)?;
+        if exact.is_none()
+            || short
+            || taken.short
+            || taken.shares.iter().any(|s| held.contains(&s.lot))
+        {
+            return Err(invalid());
+        }
+
+        let mut ids = BTreeSet::new();
+        if request.id.0.is_nil()
+            || !ids.insert(request.id)
+            || state.records.contains_key(&request.id)
+        {
+            return Err(invalid());
+        }
+        let recognition = match &request.terms {
+            Some(terms) if taken.cost.coefficient != 0 => {
+                let dates = (&out.leg.effective, &out.leg.posting);
+                let cost = taken.cost.normalized()?;
+                let required = BTreeMap::from([
+                    (Side::Destination, (cost, dates.0, dates.1)),
+                    (Side::Source, (cost.checked_neg()?, dates.0, dates.1)),
+                ]);
+                let side = |account_id: AccountId| match account_id {
+                    a if a == destination.carrying_account => Ok(Side::Destination),
+                    a if a == source.carrying_account => Ok(Side::Source),
+                    _ => Err(invalid()),
+                };
+                Some(slotted_entry(
+                    &lookup,
+                    side,
+                    &[],
+                    terms,
+                    &required,
+                    &mut ids,
+                )?)
+            }
+            None if taken.cost.coefficient == 0 => None,
+            _ => return Err(invalid()),
+        };
+        let moved = LotTransferV1 {
+            id: request.id,
+            schema_version: 1,
+            family: request.family,
+            source: source.id,
+            destination: destination.id,
+            departure: out.recognition,
+            arrival: into.recognition,
+            selection: request.selection.clone(),
+            shares: taken.shares,
+            recognition: recognition.as_ref().map(|r| r.id),
+        };
+        let mut records = vec![AuthoritativeRecordV1::LotTransfer(moved)];
+        let accounting = match recognition {
+            Some(recognition) => {
+                records.push(AuthoritativeRecordV1::Recognition(recognition.clone()));
+                AccountingIntent::Recognition(recognition)
+            }
+            None => AccountingIntent::NoEffect(NoEffectV1 {
+                reason: "every moved lot has an unknown cost".into(),
+            }),
+        };
+        Ok(DecisionPlan {
+            records,
+            invalidations: vec![],
+            accounting,
         })
     }
 

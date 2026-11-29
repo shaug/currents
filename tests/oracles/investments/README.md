@@ -119,6 +119,58 @@ names 3 of the 2026-03-02 lot instead of FIFO.
   opening's unknown cost first, so it has no basis. The opening keeps 6 and
   the March lot 2 at 240.00.
 
+## Trade corrections (`cost_correction`, `date_correction`, `sale_correction`, `quantity_correction`)
+
+Each scenario starts from the fractional FIFO trades with the 0.35 SECA sale
+adopted: D +52.50, K −36.00 and G −16.50. A correction reverses that
+allocation in its own commit.
+
+- Cost: a revised cash row reports the first buy at 33.00. The reversal takes
+  D back to −52.50, the sale's credited proceeds, and G to 0. K holds 33.00 +
+  24.00 = 57.00. A fresh preview takes 0.30 at 33.00 and 0.05 of the second buy
+  at 6.00, so the cost is 39.00 and the gain 52.50 − 39.00 = 13.50.
+- Date: the second buy moves to 2026-01-26, so FIFO takes it first. The sale
+  takes 0.20 at 24.00 and 0.15 of the first buy at 30.00 × 0.15 ÷ 0.30 =
+  15.00. The cost is 39.00 and the gain 13.50.
+- Sale: a revised cash row reports the sale's proceeds as 56.00. The sale's own
+  allocation is reversed, so G is 0 and D holds the new proceeds, −56.00. The
+  replacement sale previews the same lots, cost 36.00, and gains 56.00 − 36.00
+  = 20.00. Adopting it again returns D to 0.
+- Quantity: P also sells 0.10 SECA for 13.00 on 2026-03-20 and buys 0.20 SECA
+  for 25.00 on 2026-04-01. The second sale takes 0.10 of the 0.15 left in the
+  second buy, at 18.00 × 0.10 ÷ 0.15 = 12.00, and is adopted with D +13.00, K
+  −12.00 and G −1.00. Before the correction K holds 30.00 + 24.00 + 25.00 −
+  36.00 − 12.00 = 31.00 and G −17.50. A revised quantity row reports the
+  second buy as 0.25 SECA for the same 24.00. Both sales are on or after its
+  date, so both allocations are reversed: G is 0, K is 79.00 and D is −65.50.
+  The first sale then takes 0.30 at 30.00 and 0.05 of 0.25 at 24.00 × 0.05 ÷
+  0.25 = 4.80, cost 34.80 and gain 17.70. The second takes 0.10 of the 0.20
+  left at 19.20, so 9.60, and gains 3.40. Moving the 2026-04-01 buy, which
+  follows both sales, reverses neither.
+
+## Lot transfers (`transfer`, `transfer_partial`, `transfer_correction`)
+
+Account X's position P buys 6 SECA for 600.00 on 2026-02-02 and 4 SECA for
+480.00 on 2026-03-02. A transfer family moves 10 SECA out of P's quantity
+account on 2026-11-03 and into account Y's empty position P2 on 2026-11-05.
+
+- The lot transfer moves both lots whole: 600.00 + 480.00 = 1,080.00. It
+  debits P2's carrying account K2 and credits P's K with 1,080.00 on
+  2026-11-03, so K holds 0. From 2026-11-05, P2 holds 6 acquired 2026-02-02
+  at 600.00 and 4 acquired 2026-03-02 at 480.00.
+- Moving 7 FIFO instead takes the 6 at 600.00 and 1 of the second lot at
+  48,000 cents × 1 ÷ 4 = 12,000 cents, 120.00 with no remainder: 720.00 in
+  all. P keeps 3 at 480.00 − 120.00 = 360.00.
+- When P instead holds a 10-SECA opening of unknown cost and moves 5, the lot
+  transfer moves no cost, and P2's lot of 5 has unknown cost and date.
+- P2 sells 2 SECA for 250.00 on 2026-11-20. FIFO takes 2 of the 6 at
+  600.00 × 2 ÷ 6 = 200.00, so the gross gain is 50.00. Adoption debits D
+  with 250.00, credits K2 with 200.00 and G with 50.00.
+- Correcting the first buy's cost to 660.00 reverses the lot transfer and
+  that allocation: K holds 660.00 + 480.00 = 1,140.00, K2 and G hold 0. The
+  lot transfer adopted again moves 1,140.00, and the sale then takes 2 at
+  660.00 × 2 ÷ 6 = 220.00 and gains 30.00.
+
 ## Beancount input files
 
 Each `.beancount` file is a hand-written Beancount journal of the cases it
@@ -126,17 +178,19 @@ names. Beancount books lots itself, so it states the same basis by an
 independent route. The Currents tests do not read these files; `cur_050_2`
 (#59) runs Beancount against them.
 
-| File                          | Cases                                                  |
-| ----------------------------- | ------------------------------------------------------ |
-| `fractional.beancount`        | `fractional_fifo`, `unrealized`, `fractional_adoption` |
-| `thirds.beancount`            | `thirds`                                               |
-| `cohort.beancount`            | `cohort_partial`, `cohort_adoption`                    |
-| `future-purchase.beancount`   | `future_purchase`                                      |
-| `fees.beancount`              | `fees`, `fees_adoption`                                |
-| `triples.beancount`           | `triples`                                              |
-| `explicit.beancount`          | `explicit_choice`, `explicit_then_fifo`                |
-| `explicit-two-lots.beancount` | `explicit_two_lots`                                    |
-| `split.beancount`             | `split`                                                |
+| File                          | Cases                                                                          |
+| ----------------------------- | ------------------------------------------------------------------------------ |
+| `fractional.beancount`        | `fractional_fifo`, `unrealized`, `fractional_adoption`                         |
+| `thirds.beancount`            | `thirds`                                                                       |
+| `cohort.beancount`            | `cohort_partial`, `cohort_adoption`                                            |
+| `future-purchase.beancount`   | `future_purchase`                                                              |
+| `fees.beancount`              | `fees`, `fees_adoption`                                                        |
+| `triples.beancount`           | `triples`                                                                      |
+| `explicit.beancount`          | `explicit_choice`, `explicit_then_fifo`                                        |
+| `explicit-two-lots.beancount` | `explicit_two_lots`                                                            |
+| `split.beancount`             | `split`                                                                        |
+| `corrections.beancount`       | `cost_correction`, `date_correction`, `sale_correction`, `quantity_correction` |
+| `transfer.beancount`          | `transfer`, `transfer_partial`, `transfer_correction`                          |
 
 The journals follow these conventions:
 
