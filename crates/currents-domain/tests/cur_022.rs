@@ -2576,6 +2576,14 @@ fn cur_022_split_correction_refusals() {
         "2026-03-02",
     );
     refused(&state, 8500, reused);
+    // A new adjustment whose recognition reuses the retired action's ID 8500.
+    let mut reused = two_for_one("2026-03-02");
+    reused.adjustments[0].terms.recognition_id = RecognitionId(id(8500).0);
+    refused(&state, 8500, reused);
+    // A new adjustment whose lineage reuses the correction's ID 8790.
+    let mut reused = two_for_one("2026-03-02");
+    reused.adjustments[0].terms.lineage = id(8790);
+    refused(&state, 8500, reused);
     // A split that a later split follows: P's 2 shares split 2-for-1 again
     // on 2026-05-01 from basis 2 to basis 3.
     let mut later = action_on(8600, SECA, split(2, 1), "2026-05-01");

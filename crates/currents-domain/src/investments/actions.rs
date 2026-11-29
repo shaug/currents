@@ -590,8 +590,22 @@ impl InvestmentEngine {
             })
             .flatten()
             .collect();
+        // A marker under the correction's ID retires the old action, so the
+        // split days and basis numbers ignore it, while the freshness checks
+        // still refuse a new record that reuses either ID.
         let mut released = state.clone();
-        released.records.remove(&old.id);
+        released.records.insert(
+            request.id,
+            AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
+                id: request.id,
+                schema_version: 1,
+                retired_action: old.id,
+                replacement_action: corrected.id,
+                retired_recognitions: vec![],
+                retired_allocations: vec![],
+                reason: request.reason.clone(),
+            }),
+        );
         for id in paid {
             if let Some(AuthoritativeRecordV1::Recognition(r)) =
                 released.records.get_mut(&RecordId(id.0))
@@ -606,19 +620,6 @@ impl InvestmentEngine {
             .reversed
             .extend(retired.iter().copied());
         let planned = Self::split_plan(&released, corrected, Some(old_day))?;
-        // The correction's ID is new to the corrected action's records too.
-        for record in &planned.records {
-            let key = match record {
-                AuthoritativeRecordV1::CorporateAction(a) => a.id,
-                AuthoritativeRecordV1::FinancialEvent(e) => e.id,
-                AuthoritativeRecordV1::FinancialLeg(l) => RecordId(l.id.0),
-                AuthoritativeRecordV1::Recognition(r) => RecordId(r.id.0),
-                _ => return Err(invalid()),
-            };
-            if key == request.id {
-                return Err(invalid());
-            }
-        }
         let added = match planned.accounting {
             AccountingIntent::Recognitions(added) => added,
             AccountingIntent::NoEffect(_) => vec![],
