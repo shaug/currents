@@ -746,6 +746,14 @@ const CUR_023_SUITES: &Suites = &[
             "cur_023_valuation_price_without_rate_is_unknown",
             "cur_023_valuation_price_choice",
             "cur_023_allocation_uses_converted_values",
+            "cur_023_holdings_valued_in_aggregate",
+            "cur_023_holdings_without_opening_stay_unknown",
+            "cur_023_holdings_without_price_missing_value",
+            "cur_023_holdings_price_basis_mismatch",
+            "cur_023_holdings_unknown_quantity",
+            "cur_023_holdings_priced_in_other_currency",
+            "cur_023_reported_market_value_not_counted",
+            "cur_023_brokerage_parts_count_once",
         ],
     ),
     (
@@ -930,6 +938,8 @@ fn valuation_fixtures() -> Result<Value> {
         "prices-usd-2026-11-20.json",
         "prices-usd-2026-11-28.json",
         "prices-eur-2026-11-28.json",
+        "holdings-q-2026-10-31.json",
+        "holdings-q-2026-11-29.json",
     ] {
         let bytes = fs::read(root().join("fixtures/fx").join(name)).map_err(|e| e.to_string())?;
         hashes.insert(name.into(), sha(&bytes).into());
@@ -951,7 +961,7 @@ fn ticket_cur_023() -> Result<Value> {
         "oracle_beancount_sha256":fixture("tests/oracles/fx/exchange.beancount")?,
         "oracle_expected_sha256":fixture("tests/oracles/fx/expected.json")?,
         "valuation_fixture_sha256":valuation_fixtures()?,
-        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, the latest rate for an exact currency pair on a day with no inversion, the household aggregate converting another currency's amount at a fresh or unassessed dated rate exactly before its ownership share, with missing, stale and inexact conversions omitted and every rate read listed and explained; hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; account valuations that convert other-currency cash and the latest compatible price in any currency with the latest rate on or before the day, rounded half to even to the valuation currency with the remainder recorded, a valuation-currency price winning on one day, and cash or a position left unknown without a rate; no rate age on valuations, gain or loss, external oracle tool run or command route"
+        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, the latest rate for an exact currency pair on a day with no inversion, the household aggregate converting another currency's amount at a fresh or unassessed dated rate exactly before its ownership share, with missing, stale and inexact conversions omitted and every rate read listed and explained; hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; account valuations that convert other-currency cash and the latest compatible price in any currency with the latest rate on or before the day, rounded half to even to the valuation currency with the remainder recorded, a valuation-currency price winning on one day, and cash or a position left unknown without a rate; the household aggregate valuing a position's quantity account from its selected balance or its recognized quantity after a live opening, at the latest compatible price converted like any other amount, with unknown quantities, missing prices and prices on another basis omitted, each holding's value listed beside the snapshot's reported market value, which never counts, and a valued holdings part representing its brokerage total; no rate age on valuations, gain or loss, transfer adjustment in a security unit, external oracle tool run or command route"
     }))
 }
 fn ticket_cur_024() -> Result<Value> {
