@@ -32,9 +32,10 @@ pub enum SafeNextAction {
     RetrySameCommand,
     Recover,
 }
-/// The field a refusal rejected: JSON field names joined by dots, such as
-/// `basis.quote`, read from the request or record the check reads. Code
-/// names every field, so no caller text crosses the boundary here.
+/// The field a refusal rejected: struct field names joined by dots, such as
+/// `basis.quote`, from the request or record the check reads. An enum adds
+/// no segment, so a tagged enum's `kind` and `value` keys do not appear.
+/// Code names every field, so no caller text crosses the boundary here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldPath(Cow<'static, str>);
 impl FieldPath {

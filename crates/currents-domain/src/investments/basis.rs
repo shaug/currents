@@ -540,9 +540,7 @@ fn pick(
         let held = lots
             .iter_mut()
             .find(|h| h.lot.recognition == choice.lot && h.available <= on)
-            .ok_or_else(|| {
-                EngineError::refused("selection.value.acquisitions").naming(choice.lot)
-            })?;
+            .ok_or_else(|| EngineError::refused("selection.acquisitions").naming(choice.lot))?;
         let lot = &mut held.lot;
         if !named.insert(choice.lot)
             || matches!(lot.acquired, SourceValue::Unknown)
@@ -550,14 +548,14 @@ fn pick(
             || choice.quantity.coefficient <= 0
             || compare(&choice.quantity, &lot.remaining)? == Ordering::Greater
         {
-            return Err(EngineError::refused("selection.value.acquisitions").naming(choice.lot));
+            return Err(EngineError::refused("selection.acquisitions").naming(choice.lot));
         }
         let part = choice.quantity.normalized()?;
         take_part(lot, part, &mut taken, currency)?;
         total = total.checked_add(&part)?;
     }
     if compare(&total, &sold)? != Ordering::Equal {
-        return Err(EngineError::refused("selection.value.acquisitions"));
+        return Err(EngineError::refused("selection.acquisitions"));
     }
     Ok(taken)
 }
