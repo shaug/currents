@@ -88,52 +88,42 @@ async fn reviewed_inventory_matches_opened_schema() {
 }
 
 #[tokio::test]
-async fn history_item_queries_use_covering_indexes() {
+async fn history_commit_queries_search_by_commit() {
     let (_directory, pool) = initialized_pool().await;
+    // Each statement reads one table's rows for one commit through an index on
+    // `seq`, in position order for items, so no plan scans or sorts.
     let queries = [
         (
-            history::ITEM_REFERENCE_COUNT,
-            "currents_references",
-            "currents_references_by_item",
+            history::COMMIT_ITEMS,
+            "SEARCH currents_items USING INDEX sqlite_autoindex_currents_items_1 (seq=?)",
         ),
         (
-            history::ITEM_REFERENCES,
-            "currents_references",
-            "currents_references_by_item",
+            history::COMMIT_REFERENCES,
+            "SEARCH currents_references USING COVERING INDEX currents_references_by_item (seq=?)",
         ),
         (
-            history::ITEM_DEFINITIONS,
-            "currents_definitions",
-            "currents_definitions_by_item",
+            history::COMMIT_DEFINITIONS,
+            "SEARCH currents_definitions USING COVERING INDEX currents_definitions_by_item (seq=?)",
         ),
         (
-            history::ITEM_CONTENT_COUNT,
-            "currents_content_refs",
-            "currents_content_refs_by_item",
-        ),
-        (
-            history::ITEM_CONTENTS,
-            "currents_content_refs",
-            "currents_content_refs_by_item",
+            history::COMMIT_CONTENTS,
+            "SEARCH currents_content_refs USING COVERING INDEX currents_content_refs_by_item (seq=?)",
         ),
     ];
     let mut failures = Vec::new();
-    for (sql, table, index) in queries {
+    for (sql, expected) in queries {
         let explain = format!("EXPLAIN QUERY PLAN {sql}");
-        let mut query = sqlx::query(sqlx::AssertSqlSafe(explain.as_str()));
         // EXPLAIN checks the actual statement without reading financial values.
-        for _ in 0..sql.matches('?').count() {
-            query = query.bind(1_i64);
-        }
-        let plan = query.fetch_all(pool.pool()).await.unwrap();
+        let plan = sqlx::query(sqlx::AssertSqlSafe(explain.as_str()))
+            .bind(1_i64)
+            .fetch_all(pool.pool())
+            .await
+            .unwrap();
         let details: Vec<String> = plan.iter().map(|row| row.get("detail")).collect();
-        if details.len() != 1
-            || !details[0].starts_with(&format!("SEARCH {table} USING COVERING INDEX {index} "))
-            || !details[0].contains("(seq=? AND position=?")
-        {
+        if details != [expected] {
             failures.push(format!("{sql}: {details:?}"));
         }
     }
     pool.close().await;
-    assert!(failures.is_empty(), "history lookup scans: {failures:#?}");
+    assert!(failures.is_empty(), "history commit reads: {failures:#?}");
 }

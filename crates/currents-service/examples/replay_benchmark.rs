@@ -18,7 +18,9 @@
 //! `/usr/bin/time` to read their peak resident memory and CPU time. `replay`
 //! opens the source and runs `Service::recover_into` into a fresh
 //! destination. `phases` repeats the same work with a timer around each
-//! phase. `open` only opens the store, for sizes too large to replay.
+//! phase. `open` only opens the store, for sizes too large to replay. `read`
+//! opens the store and then reads and verifies the whole history five times,
+//! which isolates the cost of one whole-history pass.
 //!
 //! All data is synthetic and every store uses the public fixture key.
 use currents_accounting::AccountingAdapter;
@@ -1319,6 +1321,41 @@ async fn open(source: &Path) -> Fallible<()> {
     Ok(())
 }
 
+/// Whole-history reads in one `read` run, enough to outweigh opening the store
+/// in the process's CPU time.
+const READ_PASSES: usize = 5;
+
+/// Open the source, then read and verify its whole history `READ_PASSES`
+/// times, as each whole-history pass of a recovery does.
+async fn read(source: &Path) -> Fallible<()> {
+    let store = EncryptedStore::open(source, source_key(), CipherProfileV1)
+        .await
+        .map_err(fail("open source"))?;
+    let through = store
+        .writer()
+        .audited_prefix()
+        .await
+        .map_err(fail("prefix"))?
+        .through;
+    let started = Instant::now();
+    for _ in 0..READ_PASSES {
+        let mut stream = store
+            .history()
+            .stream_prefix(through)
+            .await
+            .map_err(fail("stream"))?;
+        while stream.next().await.map_err(fail("read"))?.is_some() {}
+    }
+    let read = started.elapsed();
+    store.close().await.map_err(fail("close"))?;
+    println!(
+        "read commits={} passes={READ_PASSES} read_s={}",
+        through.0,
+        seconds(read)
+    );
+    Ok(())
+}
+
 /// Open the source and run the service's full replay into a fresh
 /// destination, as a host does at startup.
 async fn replay(source: &Path) -> Fallible<()> {
@@ -1599,6 +1636,7 @@ fn main() -> Fallible<()> {
         Some("open") => runtime.block_on(open(&source()?)),
         Some("replay") => runtime.block_on(replay(&source()?)),
         Some("phases") => runtime.block_on(phases(&source()?)),
+        Some("read") => runtime.block_on(read(&source()?)),
         Some("measure") => {
             let runs = flag(&args, "--runs")
                 .unwrap_or_else(|| "2".into())
@@ -1612,7 +1650,7 @@ fn main() -> Fallible<()> {
             measure(&source()?, runs, &modes)
         }
         _ => Err(
-            "usage: replay_benchmark generate|open|replay|phases|measure (see the file header)"
+            "usage: replay_benchmark generate|open|read|replay|phases|measure (see the file header)"
                 .into(),
         ),
     }
