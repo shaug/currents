@@ -480,7 +480,7 @@ impl DomainState {
         Some(OwnerValueV1 {
             record: current.id,
             version: current.version,
-            value: current.value.clone()?,
+            value: current.change.value()?.clone(),
         })
     }
 }
