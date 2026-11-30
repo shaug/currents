@@ -175,7 +175,6 @@ pub fn charged(
             }],
             effective: row_date(state, binding),
             posting: row_date(state, binding),
-            relationships: vec![],
             unresolved_residual: SourceValue::Absent,
             interpretation: SourceValue::Known(adopted.clone()),
         },
@@ -226,7 +225,6 @@ pub fn charged(
         event: FinancialEventV1 {
             id: id(n + 1),
             legs: vec![source.leg.id, destination.leg.id],
-            relationships: vec![],
             interpretation: SourceValue::Known(adopted.clone()),
         },
         terms: RecognitionTermsV1 {

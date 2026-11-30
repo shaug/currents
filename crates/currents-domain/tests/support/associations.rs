@@ -106,7 +106,6 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
             allocations: vec![],
             effective: date(&row.effective),
             posting: date(&row.effective),
-            relationships: vec![],
             unresolved_residual: SourceValue::Absent,
             interpretation: SourceValue::Known(interpretation.clone()),
         };
@@ -160,7 +159,6 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
     let event = FinancialEventV1 {
         id: id(2000),
         legs: legs.iter().map(|l| l.id).collect(),
-        relationships: vec![],
         interpretation: SourceValue::Known(interpretation.clone()),
     };
     let revision = AssociationRevisionV1 {

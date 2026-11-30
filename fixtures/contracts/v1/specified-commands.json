@@ -118,21 +118,6 @@
     "command_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "3",
     "operation": {
-      "kind": "CorrectRecognition",
-      "value": {
-        "active_recognition": "00000000-0000-0000-0000-000000000001",
-        "replacement": [],
-        "remapping": [],
-        "reason": "synthetic correction"
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
       "kind": "ReplaceAccountingSegment",
       "value": {
         "component": "00000000-0000-0000-0000-000000000001",
@@ -914,7 +899,6 @@
             "00000000-0000-0000-0000-000000005302",
             "00000000-0000-0000-0000-000000005303"
           ],
-          "relationships": [],
           "interpretation": {
             "state": "Known",
             "value": {
@@ -958,7 +942,6 @@
               "civil": "2026-11-15",
               "original_text": "2026-11-15"
             },
-            "relationships": [],
             "unresolved_residual": {
               "state": "Absent"
             },
@@ -1008,7 +991,6 @@
               "civil": "2026-11-15",
               "original_text": "2026-11-15"
             },
-            "relationships": [],
             "unresolved_residual": {
               "state": "Absent"
             },

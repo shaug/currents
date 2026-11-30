@@ -1,5 +1,42 @@
 [
   {
+    "kind": "DateConversionPolicy",
+    "value": {
+      "bookkeeping": "RequirePosting",
+      "conversion": {
+        "kind": "CivilOnly"
+      },
+      "id": "00000000-0000-0000-0000-000000000001",
+      "version": 1
+    }
+  },
+  {
+    "kind": "FrozenAccountingManifest",
+    "value": {
+      "decision_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "instructions": {
+        "byte_count": "1",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "media_type": "synthetic"
+      },
+      "native_semantics": 1,
+      "preconditions": {
+        "domain_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "native_head": {
+          "checkpoint": "0000000000000000000000000000000000000000000000000000000000000000",
+          "semantics_version": 1
+        },
+        "through": "1"
+      },
+      "result_expectations": {
+        "financial_entry_count": "1",
+        "native_operation_count": "1"
+      },
+      "schema_version": 1
+    }
+  },
+  {
     "kind": "Dataset",
     "value": {
       "commit_head": "1",
@@ -143,25 +180,17 @@
     }
   },
   {
-    "kind": "ParseProduct",
-    "value": {
-      "facets": [],
-      "parser_id": "synthetic",
-      "parser_version": "synthetic",
-      "source_version_id": "00000000-0000-0000-0000-000000000001"
-    }
-  },
-  {
     "kind": "AddressedParseProduct",
     "value": {
+      "balance_kinds": [],
       "id": "00000000-0000-0000-0000-000000000002",
-      "schema_version": 1,
       "product": {
         "facets": [],
         "parser_id": "synthetic",
         "parser_version": "synthetic",
         "source_version_id": "00000000-0000-0000-0000-000000000001"
-      }
+      },
+      "schema_version": 1
     }
   },
   {
@@ -171,8 +200,7 @@
       "interpretation": {
         "state": "Missing"
       },
-      "legs": [],
-      "relationships": []
+      "legs": []
     }
   },
   {
@@ -200,34 +228,9 @@
         "kind": "Date",
         "original_text": "synthetic"
       },
-      "relationships": [],
       "unresolved_residual": {
         "state": "Missing"
       }
-    }
-  },
-  {
-    "kind": "Association",
-    "value": {
-      "allocations": [],
-      "corrections": [],
-      "id": "00000000-0000-0000-0000-000000000001",
-      "kind": "Lifecycle",
-      "legs": [],
-      "reason": "synthetic",
-      "survivor": null
-    }
-  },
-  {
-    "kind": "Allocation",
-    "value": {
-      "amount": {
-        "coefficient": "1",
-        "scale": 1,
-        "unit_id": "00000000-0000-0000-0000-000000000001"
-      },
-      "facet": "00000000-0000-0000-0000-000000000001",
-      "observation": "00000000-0000-0000-0000-000000000001"
     }
   },
   {
@@ -280,6 +283,17 @@
     }
   },
   {
+    "kind": "RecognitionCorrectionRevision",
+    "value": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "prior_recognition": "00000000-0000-0000-0000-000000000001",
+      "reason": "synthetic",
+      "remap_disposition": "UnchangedStableLegs",
+      "replacement_recognition": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1
+    }
+  },
+  {
     "kind": "AccountingSegment",
     "value": {
       "approved_accounts": [],
@@ -292,6 +306,16 @@
       "residual_disposition": {
         "state": "Missing"
       }
+    }
+  },
+  {
+    "kind": "SegmentReemission",
+    "value": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "original": "00000000-0000-0000-0000-000000000001",
+      "replacement": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1,
+      "segment": "00000000-0000-0000-0000-000000000001"
     }
   },
   {
@@ -333,6 +357,16 @@
     }
   },
   {
+    "kind": "ReconciliationDisposition",
+    "value": {
+      "claim": "00000000-0000-0000-0000-000000000001",
+      "dependency_digest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "disposition": "ConfirmedForScope",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "reason": "synthetic"
+    }
+  },
+  {
     "kind": "Organization",
     "value": {
       "allocations": [],
@@ -342,18 +376,6 @@
       "supersedes": null,
       "targets": [],
       "text": "synthetic",
-      "version": 1
-    }
-  },
-  {
-    "kind": "Rule",
-    "value": {
-      "accounts": [],
-      "conditions": [],
-      "grant_id": "00000000-0000-0000-0000-000000000001",
-      "id": "00000000-0000-0000-0000-000000000001",
-      "operation_kinds": [],
-      "revoked": false,
       "version": 1
     }
   },
@@ -512,6 +534,243 @@
     }
   },
   {
+    "kind": "AccountCatalogRevision",
+    "value": {
+      "account_id": "00000000-0000-0000-0000-000000000001",
+      "catalog": {
+        "account_class": "Asset",
+        "account_id": "00000000-0000-0000-0000-000000000001",
+        "aliases": [],
+        "component_id": "00000000-0000-0000-0000-000000000001",
+        "display_name": "synthetic",
+        "lifecycle": "Open",
+        "normal_sign": "Debit",
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "component_id": "00000000-0000-0000-0000-000000000001",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "origin": {
+        "kind": "External"
+      },
+      "prior_revision": null,
+      "schema_version": 1
+    }
+  },
+  {
+    "kind": "ActivityAdoption",
+    "value": {
+      "event_id": "00000000-0000-0000-0000-000000000001",
+      "facets": [],
+      "governing_policy": {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "version": 1
+      },
+      "id": "00000000-0000-0000-0000-000000000001",
+      "interpretation": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "legs": [],
+      "opening": null,
+      "prior_pending": null,
+      "recognition": null,
+      "schema_version": 1,
+      "status": "Pending",
+      "unresolved_account": null
+    }
+  },
+  {
+    "kind": "PendingExpiry",
+    "value": {
+      "governing_policy": {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "version": 1
+      },
+      "id": "00000000-0000-0000-0000-000000000001",
+      "interpretation": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "pending_adoption": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1
+    }
+  },
+  {
+    "kind": "AssociationRevision",
+    "value": {
+      "allocations": [],
+      "captured_allocations": [],
+      "governing_policy": {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "version": 1
+      },
+      "id": "00000000-0000-0000-0000-000000000001",
+      "interpretation": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "kind": "Lifecycle",
+      "legs": [],
+      "prior_revision": null,
+      "recognitions": [],
+      "residuals": [],
+      "retired_recognitions": [],
+      "root": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1,
+      "superseded_adoptions": [],
+      "survivor": null
+    }
+  },
+  {
+    "kind": "RelationshipCapture",
+    "value": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "original_capture_time": "2026-11-09T12:00:00Z",
+      "raw": {
+        "byte_count": "1",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "media_type": "synthetic"
+      },
+      "receipt_id": "00000000-0000-0000-0000-000000000001",
+      "rows": [],
+      "schema_version": 1,
+      "source": {
+        "connection_id": "00000000-0000-0000-0000-000000000001",
+        "device_id": null,
+        "source": "synthetic"
+      }
+    }
+  },
+  {
+    "kind": "RelationshipParseRevision",
+    "value": {
+      "capture": "00000000-0000-0000-0000-000000000001",
+      "correction": {
+        "corrections": [],
+        "schema_version": 1,
+        "source_record": "synthetic",
+        "source_revision": "synthetic"
+      },
+      "id": "00000000-0000-0000-0000-000000000001",
+      "prior_parse": null,
+      "profile": {
+        "byte_count": "1",
+        "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+        "media_type": "synthetic"
+      },
+      "receipt_id": "00000000-0000-0000-0000-000000000001",
+      "row": {
+        "effective": "synthetic",
+        "facets": [],
+        "prior_revision": null,
+        "source_record": "synthetic",
+        "source_revision": "synthetic",
+        "status": "Pending"
+      },
+      "schema_version": 1
+    }
+  },
+  {
+    "kind": "Security",
+    "value": {
+      "display_symbol": null,
+      "id": "00000000-0000-0000-0000-000000000001",
+      "local_mappings": [],
+      "prior_revision": null,
+      "root": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1,
+      "source_identifiers": [],
+      "unit_id": "00000000-0000-0000-0000-000000000001"
+    }
+  },
+  {
+    "kind": "Position",
+    "value": {
+      "carrying_account": "00000000-0000-0000-0000-000000000001",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "quantity_account": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1,
+      "security": "00000000-0000-0000-0000-000000000001"
+    }
+  },
+  {
+    "kind": "Trade",
+    "value": {
+      "cash": {
+        "state": "Missing"
+      },
+      "event_id": "00000000-0000-0000-0000-000000000001",
+      "fee": {
+        "coefficient": "1",
+        "scale": 1,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "governing_policy": {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "version": 1
+      },
+      "id": "00000000-0000-0000-0000-000000000001",
+      "interpretation": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "position": "00000000-0000-0000-0000-000000000001",
+      "quantity": {
+        "state": "Missing"
+      },
+      "recognition": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1,
+      "side": "Buy"
+    }
+  },
+  {
+    "kind": "DatasetPolicyRevision",
+    "value": {
+      "effective_scope": {
+        "basis": "Effective",
+        "end": "2026-11-09",
+        "start": "2026-11-09"
+      },
+      "freshness_thresholds": null,
+      "id": "00000000-0000-0000-0000-000000000001",
+      "ownership_perimeter": null,
+      "policy_id": "00000000-0000-0000-0000-000000000001",
+      "prior_version": null,
+      "reporting_currency": null,
+      "source_priority": null,
+      "timezone": null,
+      "version": 1
+    }
+  },
+  {
+    "kind": "HoldingsSnapshot",
+    "value": {
+      "absences": [],
+      "as_of": {
+        "civil": "2026-11-09",
+        "kind": "Date",
+        "original_text": "synthetic"
+      },
+      "completeness": "Complete",
+      "currency": "00000000-0000-0000-0000-000000000001",
+      "holdings": [],
+      "id": "00000000-0000-0000-0000-000000000001",
+      "market_value": null,
+      "prices": [],
+      "receipt": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1,
+      "scope": []
+    }
+  },
+  {
     "kind": "OrganizationAssignment",
     "value": {
       "field": "Party",
@@ -528,26 +787,42 @@
     }
   },
   {
-    "kind": "RuleDefinition",
+    "kind": "Reinvestment",
     "value": {
-      "adopted_value": "00000000-0000-0000-0000-000000000002",
-      "field": "Category",
+      "adoption": "00000000-0000-0000-0000-000000000001",
       "id": "00000000-0000-0000-0000-000000000001",
-      "predicate": [
-        {
-          "name": "description",
-          "value": {
-            "state": "Known",
-            "value": "SYNTHETIC MERCHANT"
-          }
-        }
-      ],
-      "priority": 1,
-      "scope": {
-        "kind": "Dataset"
+      "schema_version": 1,
+      "trade": "00000000-0000-0000-0000-000000000001"
+    }
+  },
+  {
+    "kind": "CorporateAction",
+    "value": {
+      "adjustments": [],
+      "cash_in_lieu": [],
+      "effective": {
+        "civil": "2026-11-09",
+        "kind": "Date",
+        "original_text": "synthetic"
       },
-      "supersedes": null,
-      "version": 1
+      "id": "00000000-0000-0000-0000-000000000001",
+      "interpretation": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "schema_version": 1,
+      "security": "00000000-0000-0000-0000-000000000001",
+      "terms": {
+        "kind": "Split",
+        "value": {
+          "denominator": 1,
+          "numerator": 1,
+          "prior_basis": 1,
+          "resulting_basis": 1
+        }
+      }
     }
   },
   {
@@ -583,6 +858,138 @@
     }
   },
   {
+    "kind": "RuleDefinition",
+    "value": {
+      "adopted_value": "00000000-0000-0000-0000-000000000002",
+      "field": "Category",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "predicate": [
+        {
+          "name": "description",
+          "value": {
+            "state": "Known",
+            "value": "SYNTHETIC MERCHANT"
+          }
+        }
+      ],
+      "priority": 1,
+      "scope": {
+        "kind": "Dataset"
+      },
+      "supersedes": null,
+      "version": 1
+    }
+  },
+  {
+    "kind": "ManualObservation",
+    "value": {
+      "amount": {
+        "coefficient": "1",
+        "scale": 1,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "as_of": {
+        "civil": "2026-11-09",
+        "kind": "Date",
+        "original_text": "synthetic"
+      },
+      "component": "00000000-0000-0000-0000-000000000001",
+      "evidence": [],
+      "id": "00000000-0000-0000-0000-000000000001",
+      "method": "synthetic",
+      "ownership_share": {
+        "state": "Missing"
+      },
+      "prior_observation": null,
+      "schema_version": 1
+    }
+  },
+  {
+    "kind": "FxExchange",
+    "value": {
+      "destination": {
+        "leg_id": "00000000-0000-0000-0000-000000000001",
+        "source": {
+          "amount": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "facet": "00000000-0000-0000-0000-000000000001",
+          "observation": "00000000-0000-0000-0000-000000000001",
+          "parse_product": "00000000-0000-0000-0000-000000000001"
+        }
+      },
+      "event_id": "00000000-0000-0000-0000-000000000001",
+      "fees": [],
+      "governing_policy": {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "version": 1
+      },
+      "id": "00000000-0000-0000-0000-000000000001",
+      "interpretation": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "posted": {
+        "coefficient": "1",
+        "scale": 1,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "recognition": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1,
+      "source": {
+        "leg_id": "00000000-0000-0000-0000-000000000001",
+        "source": {
+          "amount": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "facet": "00000000-0000-0000-0000-000000000001",
+          "observation": "00000000-0000-0000-0000-000000000001",
+          "parse_product": "00000000-0000-0000-0000-000000000001"
+        }
+      },
+      "status": {
+        "kind": "Validated",
+        "value": {
+          "exact": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "increment": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "quote": {
+            "per": "00000000-0000-0000-0000-000000000001",
+            "price": {
+              "coefficient": "1",
+              "scale": 1,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "quoted_at": {
+              "civil": "2026-11-09",
+              "kind": "Date",
+              "original_text": "synthetic"
+            },
+            "source": "synthetic"
+          },
+          "remainder": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      }
+    }
+  },
+  {
     "kind": "RuleGrant",
     "value": {
       "accounts": [
@@ -607,6 +1014,119 @@
       "rule_version": 1,
       "supersedes": null,
       "version": 1
+    }
+  },
+  {
+    "kind": "FxRates",
+    "value": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "rates": [],
+      "receipt": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1
+    }
+  },
+  {
+    "kind": "DisposalBasis",
+    "value": {
+      "gain_account": "00000000-0000-0000-0000-000000000001",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "recognition": "00000000-0000-0000-0000-000000000001",
+      "result": {
+        "kind": "Known",
+        "value": {
+          "carrying_cost": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "fees": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "gross_gain": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "net_result": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      },
+      "schema_version": 1,
+      "selection": {
+        "kind": "Fifo"
+      },
+      "shares": [],
+      "trade": "00000000-0000-0000-0000-000000000001"
+    }
+  },
+  {
+    "kind": "LoanPayment",
+    "value": {
+      "cash": {
+        "leg_id": "00000000-0000-0000-0000-000000000001",
+        "source": {
+          "amount": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "facet": "00000000-0000-0000-0000-000000000001",
+          "observation": "00000000-0000-0000-0000-000000000001",
+          "parse_product": "00000000-0000-0000-0000-000000000001"
+        }
+      },
+      "event_id": "00000000-0000-0000-0000-000000000001",
+      "governing_policy": {
+        "id": "00000000-0000-0000-0000-000000000001",
+        "version": 1
+      },
+      "id": "00000000-0000-0000-0000-000000000001",
+      "interpretation": {
+        "authority": "Owner",
+        "evidence": [],
+        "kind": "Interpretation",
+        "reason": "synthetic"
+      },
+      "loan": "00000000-0000-0000-0000-000000000001",
+      "portions": [],
+      "principal_leg": null,
+      "recognition": "00000000-0000-0000-0000-000000000001",
+      "schema_version": 1,
+      "unresolved": null
+    }
+  },
+  {
+    "kind": "LotTransfer",
+    "value": {
+      "arrival": "00000000-0000-0000-0000-000000000001",
+      "departure": "00000000-0000-0000-0000-000000000001",
+      "destination": "00000000-0000-0000-0000-000000000001",
+      "family": "00000000-0000-0000-0000-000000000001",
+      "id": "00000000-0000-0000-0000-000000000001",
+      "recognition": null,
+      "schema_version": 1,
+      "selection": {
+        "kind": "Fifo"
+      },
+      "shares": [],
+      "source": "00000000-0000-0000-0000-000000000001"
+    }
+  },
+  {
+    "kind": "SplitCorrection",
+    "value": {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "reason": "synthetic",
+      "replacement_action": "00000000-0000-0000-0000-000000000001",
+      "retired_action": "00000000-0000-0000-0000-000000000001",
+      "retired_allocations": [],
+      "retired_recognitions": [],
+      "schema_version": 1
     }
   }
 ]

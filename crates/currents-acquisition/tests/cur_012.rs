@@ -186,14 +186,6 @@ fn cur_012_3() {
     .unwrap();
     assert_eq!(actual, expected);
 
-    // The unchanged public record decoder is the base-red/new-product-green surface.
-    assert!(
-        serde_json::from_str::<AuthoritativeRecordV1>(include_str!(
-            "../../../fixtures/imports/addressed-product-v1.json"
-        ))
-        .is_ok()
-    );
-
     let mut incoming_context = context(1, 102);
     incoming_context.row_ids[0] = ImportRowIdsV1 {
         observation: id(11000),
@@ -255,12 +247,12 @@ fn cur_012_3() {
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
     assert_eq!(existing.records.len(), 1);
     let product = original.products[0].clone();
-    let mut wire = serde_json::to_value(&product).unwrap();
-    wire["schema_version"] = serde_json::json!(3);
-    assert!(serde_json::from_value::<AddressedParseProductV1>(wire).is_err());
+    let mut later = product.clone();
+    later.schema_version = 2;
+    assert!(later.validate().is_err());
     let mut alias = product;
     alias.id = alias.product.source_version_id;
-    assert!(serde_json::to_vec(&alias).is_err());
+    assert!(alias.validate().is_err());
 
     tokio::runtime::Runtime::new()
         .unwrap()

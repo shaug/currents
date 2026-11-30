@@ -21,12 +21,15 @@ def example(s):
  if 'pattern' in s:
   return '0'*64 if '64' in s['pattern'] else '1'
  return 'synthetic'
-records=[example(x) for x in s['AuthoritativeRecordV1']['oneOf']]
+# Values the tests rely on that the schema's first examples do not give.
+curated=json.loads((f/'curated.json').read_text())
+def kind(v,group):return dict(v,value=curated[group].get(v['kind'],v['value']))
+records=[kind(example(x),'records') for x in s['AuthoritativeRecordV1']['oneOf']]
 for record in records:
  if record['kind']=='AddressedParseProduct':record['value']['id']='00000000-0000-0000-0000-000000000002'
 save('records.json',records)
 save('command.json',example(s['CommandBodyV1']))
-save('operations.json',[dict(example(s['CommandBodyV1']),operation=example(x)) for x in s['CommandBodyV1']['properties']['operation']['oneOf']])
+save('operations.json',[dict(example(s['CommandBodyV1']),operation=kind(example(x),'operations')) for x in s['CommandBodyV1']['properties']['operation']['oneOf']])
 save('canonical.json',{'source':'RFC 8785 section 3.2.3 UTF16 property sorting and section 3.2.2.2 escaping','utf16':{'input':{'\u20ac':'Euro Sign','\r':'Carriage Return','\ufb33':'Hebrew Letter Dalet With Dagesh','1':'One','\U0001f600':'Emoji: Grinning Face','\u0080':'Control','\u00f6':'Latin Small Letter O With Diaeresis'},'expected_keys':['\r','1','\u0080','\u00f6','\u20ac','\U0001f600','\ufb33']},'escaping':{'input':'\u0000\b\t\n\f\r"\\/€','expected':'"\\u0000\\b\\t\\n\\f\\r\\"\\\\/€"'}})
 save('bounds.json',{'scale19':{'coefficient':'1','scale':19,'unit_id':u},'minimum':{'coefficient':str(-2**127),'scale':0,'unit_id':u},'overflow':{'coefficient':str(2**127),'scale':0,'unit_id':u}})
 save('temporal.json',{'kind':'Date','civil':'2026-11-09','original_text':'11/09/2026'})
@@ -38,4 +41,4 @@ body=json.loads((f/'command.json').read_text())
 preimage=json.dumps(body,ensure_ascii=False,sort_keys=True,separators=(',',':')).encode()
 save('command-digest.json',{'canonical_utf8':preimage.decode(),'sha256':hashlib.sha256(preimage).hexdigest()})
 
-save('query-outputs.json',{'aggregate':[example(v) for v in s['AggregateV1']['oneOf']], 'history':example(s['HistoryResponseV1']),'explanation':example(s['ExplanationV1'])})
+save('query-outputs.json',{'aggregate':[example(v) for v in s['AggregateV1']['oneOf']], 'history':example(s['HistoryResponseV1']),'explanation':example(s['ExplanationV1']),**curated['query_outputs']})

@@ -126,15 +126,15 @@ revision order. `prior_version` and `tombstone_of` are not inferred from receipt
 time. Similar observations from different files are returned as review candidates,
 never silently merged or recognized.
 
-`AddressedParseProductV1` adds an explicit accepted RecordId and schema_version 1
-around the unchanged `ParseProductV1`. Its distinct authoritative record kind is
+`AddressedParseProductV1` adds an explicit accepted RecordId, schema_version 1 and
+the balance facets' kinds around `ParseProductV1`. Its authoritative record kind is
 `AddressedParseProduct`. Its ID cannot alias its source or facet identity. It is an
 explicit reference role in decisions and interpretation evidence. Storage validates
 same/prior-prefix closure, including source observation and facet relationships.
-Old unaddressed ParseProduct records remain readable and are not given fabricated
-addresses. Reparse appends a new addressed product, retaining the original source,
-facet lineage and all previous adoption references. Unsupported wrapper versions
-fail serialization/deserialization and publication validation.
+Reparse appends a new addressed product, retaining the original source,
+facet lineage and all previous adoption references. Publication, storage and
+replay refuse an unsupported wrapper version through
+`AddressedParseProductV1::validate`.
 
 ## Publication and privacy
 

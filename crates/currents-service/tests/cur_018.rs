@@ -224,7 +224,6 @@ impl World {
                 let (_, connection, original_id, _) = balances.iter().find(|b| b.0 == n).unwrap();
                 observation.source.connection_id = fixture::id(*connection);
                 observation.original_ids = vec![(*original_id).into()];
-                product.schema_version = 2;
                 product.balance_kinds = vec![BalanceFacetKindV1 {
                     facet: product.product.facets[0].lineage_key,
                     kind: BalanceKindV1::Posted,

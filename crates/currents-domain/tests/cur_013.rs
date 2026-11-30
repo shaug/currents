@@ -487,16 +487,7 @@ fn stored_initial_opening_audit_rejects_two_independent_anchors_on_one_component
     use currents_domain::recognition::RecognitionEngine;
     let mut base = monetary_state();
     let first = supported_opening(&mut base);
-    let second_source = evidence(&mut base, 280, 3300, None);
-    let Some(AuthoritativeRecordV1::ObservationVersion(o)) = base.records.get_mut(&id(280)) else {
-        panic!()
-    };
-    o.semantic_kind = ObservationKind::Balance;
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) = base.records.get_mut(&id(281))
-    else {
-        panic!()
-    };
-    p.product.facets[0].kind = ObservationKind::Balance;
+    let second_source = balance_evidence(&mut base, 280, 3300);
     let mut second = posted(second_source.clone(), 800, 50);
     second.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {
         segment_id: id(807),

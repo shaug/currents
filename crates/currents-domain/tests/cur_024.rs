@@ -389,7 +389,6 @@ fn wider_world() -> DomainState {
             allocations: vec![],
             effective: date("2026-06-30"),
             posting: date("2026-06-30"),
-            relationships: vec![],
             unresolved_residual: SourceValue::Unknown,
             interpretation: SourceValue::Unknown,
         }),
@@ -733,7 +732,7 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 2,
+            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -742,7 +741,6 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
                     lineage_key: facet,
                     kind: ObservationKind::Balance,
                     amount: SourceValue::Known(usd(value)),
-                    relationships: vec![],
                     temporal: date(day),
                 }],
             },
@@ -781,14 +779,13 @@ fn anchor_checking(state: &mut DomainState) {
 /// `ids` names the observation, the adoption and the segment.
 fn open(state: &mut DomainState, n: u32, opening: Amount, cutoff: &str, ids: (u32, u32, u32)) {
     let (observed, adopted, segment) = ids;
-    let mut balance = evidence(state, observed, 0, None);
+    let mut balance = balance_evidence(state, observed, 0);
     balance.amount = opening;
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
         state.records.get_mut(&id(observed))
     else {
         panic!("balance observation")
     };
-    observation.semantic_kind = ObservationKind::Balance;
     observation.temporal = date(cutoff);
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
         state.records.get_mut(&id(observed + 1))
@@ -796,7 +793,6 @@ fn open(state: &mut DomainState, n: u32, opening: Amount, cutoff: &str, ids: (u3
         panic!("balance product")
     };
     let facet = &mut product.product.facets[0];
-    facet.kind = ObservationKind::Balance;
     facet.amount = SourceValue::Known(opening);
     facet.temporal = date(cutoff);
     let mut request = posted(balance.clone(), adopted, 50);
@@ -1148,8 +1144,8 @@ fn lender() -> SourceIdentityV1 {
     }
 }
 
-/// S1's report `n` of M's balance of `kind`: observation `n`, its version-2
-/// product `n + 1`, its balance facet `n + 2` and its receipt `n + 3`.
+/// S1's report `n` of M's balance of `kind`: observation `n`, its product
+/// `n + 1`, its balance facet `n + 2` and its receipt `n + 3`.
 fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeRecordV1> {
     let facet = id(n + 2);
     let as_of = date(LOAN_DAY);
@@ -1184,7 +1180,7 @@ fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeR
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 2,
+            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -1193,7 +1189,6 @@ fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeR
                     lineage_key: facet,
                     kind: ObservationKind::Balance,
                     amount: SourceValue::Known(usd(value)),
-                    relationships: vec![],
                     temporal: as_of,
                 }],
             },
@@ -1252,19 +1247,7 @@ fn loan_world(reports: &[(u32, &str, BalanceKindV1)]) -> DomainState {
         },
     );
 
-    let balance = evidence(&mut state, 5000, 9450, None);
-    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(5000))
-    else {
-        panic!("opening observation")
-    };
-    observation.semantic_kind = ObservationKind::Balance;
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&id(5001))
-    else {
-        panic!("opening product")
-    };
-    product.product.facets[0].kind = ObservationKind::Balance;
+    let balance = balance_evidence(&mut state, 5000, 9450);
     // The amount owed credits M, balanced against opening equity.
     let mut opening = posted(balance.clone(), 5100, 50);
     for item in &mut opening.legs {
@@ -1504,7 +1487,6 @@ fn recognize(state: &mut DomainState, base: u32, n: u32, movement: Amount, day: 
                         lineage_key: binding.facet,
                         kind: ObservationKind::Movement,
                         amount: SourceValue::Known(movement),
-                        relationships: vec![],
                         temporal: date(day),
                     }],
                 },
@@ -1808,11 +1790,17 @@ fn row(
                     lineage_key: binding.facet,
                     kind,
                     amount: SourceValue::Known(amount),
-                    relationships: vec![],
                     temporal: date(day),
                 }],
             },
-            balance_kinds: vec![],
+            balance_kinds: if kind == ObservationKind::Balance {
+                vec![BalanceFacetKindV1 {
+                    facet: binding.facet,
+                    kind: BalanceKindV1::Unknown,
+                }]
+            } else {
+                vec![]
+            },
         }),
     );
     binding
@@ -2059,7 +2047,6 @@ fn loan_payment(
                     .collect(),
                 effective: day.clone(),
                 posting: day.clone(),
-                relationships: vec![],
                 unresolved_residual: SourceValue::Absent,
                 interpretation: SourceValue::Known(adopted.clone()),
             },
@@ -2102,7 +2089,6 @@ fn loan_payment(
         event: FinancialEventV1 {
             id: id(n + 1),
             legs: vec![cash_leg.leg.id, principal_leg.leg.id],
-            relationships: vec![],
             interpretation: SourceValue::Known(adopted.clone()),
         },
         cash: cash_leg,

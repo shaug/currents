@@ -83,14 +83,11 @@ needs a complete replay first. The trusted planner cannot bypass that check
 by returning only a matching head label. No new query/economic policy is
 introduced here.
 
-Association, segment, allocation and occurrence-match records, or recognitions
-requiring allocation/leg ownership semantics, currently return
-`UnsupportedVersion`: their owning algorithms are not delivered by C06.
-`ReadOnlyStore::into_forensic` preserves a failed full-replay result on the same
+Occurrence-match records currently return `UnsupportedVersion`: C06 does not
+deliver their owning algorithm. `ReadOnlyStore::into_forensic` preserves a failed full-replay result on the same
 read-only source; structural audit success alone does not certify these semantics.
 
 Addressed parse products retain their immutable product IDs and supported schema
 version in the latest-record projection. Reparse products coexist with prior
-products; legacy anonymous products remain only in ordered authority and do not
-receive a fabricated ID. Receipt capture-metadata blobs are copied byte-for-byte
+products. Receipt capture-metadata blobs are copied byte-for-byte
 with all retained content, preserving capture time independently of receipt time.
