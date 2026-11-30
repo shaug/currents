@@ -73,6 +73,21 @@ only status and safe correspondence hashes. A reconstructed destination with
 source damage is reported as a source trust failure, never a successful source
 activation.
 
+Replay moves one projection over each commit in place rather than copying it.
+The recognition and identity audits after each commit give the same result as
+full audits of the whole projection, but they keep a trail of what the last
+audit established. When a commit writes only new IDs and only adds evidence,
+posted adoptions, trades, exchanges and their recognitions, the audits check
+the new records against that trail, and an adoption's plan checks its legs,
+recognition and facts against it instead of auditing every earlier adoption.
+Any other commit, and any new record the trail cannot clear, gets the full
+audit. Once the projection holds a correction revision, every later commit
+gets the full recognition audit, and once it holds an association revision or
+a segment re-emission, every later commit gets the full identity audit; those
+histories still replay in time that grows faster than the history. The domain
+equivalence tests replay every admitted commit both ways and require the same
+state, the same error and the same trail.
+
 Recovery retains the verified latest-record domain projection with its exact
 prefix. After each of its own commits, the service moves that projection forward
 over the new commit with the same per-commit checks as replay: retained content,
