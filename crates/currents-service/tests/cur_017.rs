@@ -141,7 +141,7 @@ async fn cur_017_storage_checks_dependency_kinds() {
     let mut as_evidence = claim(&state, 4001);
     as_evidence.evidence_dependencies = vec![r];
     let mut as_decision = claim(&state, 4002);
-    as_decision.decision_dependencies = vec![r];
+    as_decision.decision_dependencies = vec![DecisionId::new(recognition.uuid()).unwrap()];
     let mut observation_as_accounting = claim(&state, 4003);
     observation_as_accounting.accounting_dependencies = vec![observation.into()];
     for (n, refused) in [

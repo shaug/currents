@@ -203,10 +203,10 @@ impl Change {
         claim
             .evidence_dependencies
             .iter()
-            .chain(&claim.decision_dependencies)
             .chain(&claim.accounting_dependencies)
             .chain(&claim.exclusions)
             .map(|id| id.uuid())
+            .chain(claim.decision_dependencies.iter().map(|id| id.uuid()))
             .chain(
                 claim
                     .matched_allocations
