@@ -857,8 +857,6 @@ async fn cur_015_replay_checks_retained_capture_bytes_before_activation() {
             received_time: serde_json::from_str("\"2026-11-02T00:00:00Z\"").unwrap(),
             result: ImportResult::Complete,
             cursor: SourceValue::Absent,
-            truncated: false,
-            complete: true,
             contents: vec![content.clone()],
         };
         let capture = RelationshipCaptureV1 {
@@ -938,8 +936,6 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
             received_time: serde_json::from_str("\"2026-11-02T00:00:00Z\"").unwrap(),
             result: ImportResult::Complete,
             cursor: SourceValue::Absent,
-            truncated: false,
-            complete: true,
             contents: vec![content.clone()],
         };
         let capture = RelationshipCaptureV1 {

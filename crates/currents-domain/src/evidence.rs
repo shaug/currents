@@ -44,8 +44,6 @@ impl ValidatedEvidenceBatchV1 {
             || batch.coverage.len() > 16
             || receipt.cursor != batch.cursor
             || batch.cursor != SourceValue::Absent
-            || receipt.truncated
-            || !receipt.complete
             || receipt.result != ImportResult::Complete
             || batch.observations.len() > 9_998
             || batch.products.len() != batch.observations.len()

@@ -220,8 +220,6 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     receipt.requested_coverage.clear();
     receipt.reported_coverage.clear();
     receipt.result = ImportResult::Complete;
-    receipt.complete = true;
-    receipt.truncated = false;
     let seed = store
         .writer()
         .synthetic_append_records(HistoryAppend {

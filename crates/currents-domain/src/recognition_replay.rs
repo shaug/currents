@@ -25,7 +25,7 @@ pub(crate) fn validate_transition(
         AuthoritativeRecordV1::RecognitionCorrectionRevision(r)
             if matches!(
                 r.remap_disposition,
-                RecognitionCorrectionRemapV1::ReplacedLegs { .. }
+                RecognitionCorrectionRemapV1::ReplacedLegs(_)
                     | RecognitionCorrectionRemapV1::ReplacedTrade { .. }
             ) =>
         {

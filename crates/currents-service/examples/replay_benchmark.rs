@@ -812,8 +812,6 @@ impl Generator {
                 id: fixture::id(103),
                 version: 1,
             },
-            unresolved_account: None,
-            opening: None,
         }
     }
 
@@ -849,14 +847,18 @@ impl Generator {
                 interpretation: SourceValue::Known(adopted.clone()),
             },
             legs: vec![leg],
-            status: ActivityStatusV1::Posted,
-            prior_pending: None,
+            status: ActivityStatusV1::Posted(PostedActivityV1 {
+                terms,
+                kind: ActivityKindV1::Movement(MovementActivityV1 {
+                    prior_pending: None,
+                    unresolved_account: None,
+                }),
+            }),
             interpretation: adopted,
             governing_policy: PolicyReferenceV1 {
                 id: fixture::id(104),
                 version: 1,
             },
-            financial: Some(terms),
         };
         let plan = RecognitionEngine::adopt(&self.state, &request).map_err(fail("adopt"))?;
         self.commit(plan, vec![], DecisionKind::Recognition, day)

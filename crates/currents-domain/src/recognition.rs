@@ -194,12 +194,6 @@ fn validate(
 ) -> Result<Vec<AdoptedFacetV1>, EngineError> {
     let state = lookup.state;
     version(request.schema_version)?;
-    match request.status {
-        ActivityStatusV1::Pending
-            if request.financial.is_none() && request.prior_pending.is_none() => {}
-        ActivityStatusV1::Posted if request.financial.is_some() => {}
-        _ => return Err(EngineError::invalid()),
-    }
     let policy = state
         .dataset_policies
         .get(&(
@@ -267,10 +261,7 @@ fn validate(
         {
             return Err(EngineError::invalid());
         }
-        let opening = request
-            .financial
-            .as_ref()
-            .is_some_and(|f| f.opening.is_some());
+        let opening = request.opening().is_some();
         let definition = lookup.unit(leg.movement.unit_id)?;
         // Only an opening moves a security quantity on this route, and its
         // evidence is a holding a snapshot lists.
@@ -372,9 +363,12 @@ fn monetary(
     mode: Admission,
 ) -> Result<Option<RecognitionV1>, EngineError> {
     let state = lookup.state;
-    let Some(terms) = &request.financial else {
+    let Some(posted) = request.posted() else {
         return Ok(None);
     };
+    let terms = &posted.terms;
+    let opening = posted.kind.opening();
+    let unresolved_account = posted.kind.unresolved_account();
     match mode {
         Admission::Ordinary => {
             crate::segments::initial(lookup, request, true)?;
@@ -411,14 +405,14 @@ fn monetary(
             return Err(EngineError::invalid());
         }
     }
-    if let Some(opening) = &terms.opening
+    if let Some(opening) = opening
         && !identities.insert(opening.segment_id.uuid())
     {
         return Err(EngineError::invalid());
     }
     // A quantity opening posts only in its security's unit: the quantity
     // account against quantity control, with no currency amount.
-    let quantity = match &terms.opening {
+    let quantity = match opening {
         Some(opening) => Some(lookup.unit(opening.amount.unit_id)?)
             .filter(|u| u.kind == UnitKind::Security)
             .map(|u| u.id),
@@ -470,22 +464,21 @@ fn monetary(
             }
             AccountOriginV1::Internal(control) => match control.role {
                 ControlRoleV1::UnresolvedEquity => {
-                    if terms.unresolved_account != Some(c.account_id) {
+                    if unresolved_account != Some(c.account_id) {
                         return Err(incomplete());
                     }
                     unresolved = true;
                 }
-                ControlRoleV1::IncomeFlow | ControlRoleV1::ExpenseFlow
-                    if terms.opening.is_none() => {}
+                ControlRoleV1::IncomeFlow | ControlRoleV1::ExpenseFlow if opening.is_none() => {}
                 ControlRoleV1::IncomeFlow | ControlRoleV1::ExpenseFlow => {
                     return Err(EngineError::invalid());
                 }
-                ControlRoleV1::OpeningEquity if terms.opening.is_some() => {}
+                ControlRoleV1::OpeningEquity if opening.is_some() => {}
                 ControlRoleV1::OpeningEquity => return Err(EngineError::invalid()),
                 ControlRoleV1::QuantityControl if quantity.is_some() => {}
                 ControlRoleV1::Clearing
-                    if terms.opening.is_none()
-                        && clearing_allowed(state, terms.recognition_id, mode) => {}
+                    if opening.is_none() && clearing_allowed(state, terms.recognition_id, mode) => {
+                }
                 // Complete associations own quantified clearing/payroll terms;
                 // enabling catalog roles does not relax the old activity route.
                 // The investment engine owns every other quantity posting and
@@ -510,7 +503,7 @@ fn monetary(
             ..EngineError::invalid()
         });
     }
-    if terms.unresolved_account.is_some() != unresolved {
+    if unresolved_account.is_some() != unresolved {
         return Err(EngineError::invalid());
     }
     let mut legs = BTreeMap::<AccountId, Amount>::new();
@@ -550,7 +543,7 @@ fn monetary(
         id: terms.recognition_id,
         lineage: terms.lineage,
         postings: terms.postings.clone(),
-        kind: if terms.opening.is_some() {
+        kind: if opening.is_some() {
             RecognitionKind::Opening
         } else {
             RecognitionKind::Activity
@@ -580,7 +573,7 @@ pub(crate) fn readopt(
     let split = lookup
         .replaced()
         .replacements
-        .contains(&request.adoption_id.into());
+        .contains(&request.adoption_id);
     validate(&lookup, request, admission, split)?;
     let mode = if admission {
         Admission::Ordinary
@@ -667,14 +660,10 @@ pub(crate) fn restore(
                 .collect(),
         });
     }
-    let financial = match adoption.recognition {
-        None => {
-            if adoption.opening.is_some() || adoption.unresolved_account.is_some() {
-                return Err(EngineError::invalid());
-            }
-            None
-        }
-        Some(id) => {
+    let status = match &adoption.status {
+        ActivityStatusV1::Pending => ActivityStatusV1::Pending,
+        ActivityStatusV1::Posted(posted) => {
+            let id = posted.recognition;
             let Some(AuthoritativeRecordV1::Recognition(r)) =
                 state.records.get(&RecordId::from(id))
             else {
@@ -683,14 +672,15 @@ pub(crate) fn restore(
             if r.id != id {
                 return Err(EngineError::invalid());
             }
-            Some(RecognitionTermsV1 {
-                recognition_id: id,
-                lineage: r.lineage,
-                postings: r.postings.clone(),
-                bookkeeping_date: r.bookkeeping_date.clone(),
-                date_policy: r.date_policy.clone(),
-                unresolved_account: adoption.unresolved_account,
-                opening: adoption.opening.clone(),
+            ActivityStatusV1::Posted(PostedActivityV1 {
+                terms: RecognitionTermsV1 {
+                    recognition_id: id,
+                    lineage: r.lineage,
+                    postings: r.postings.clone(),
+                    bookkeeping_date: r.bookkeeping_date.clone(),
+                    date_policy: r.date_policy.clone(),
+                },
+                kind: posted.kind.clone(),
             })
         }
     };
@@ -699,11 +689,9 @@ pub(crate) fn restore(
         adoption_id: adoption.id,
         event: event.clone(),
         legs,
-        status: adoption.status,
-        prior_pending: adoption.prior_pending,
+        status,
         interpretation: adoption.interpretation.clone(),
         governing_policy: adoption.governing_policy.clone(),
-        financial,
     })
 }
 fn consumed(
@@ -734,21 +722,21 @@ fn consumed(
                 return Err(duplicate());
             }
         }
-        if let Some(r) = a.recognition
+        if let Some(r) = a.recognition()
             && !recognitions.insert(r)
         {
             return Err(duplicate());
         }
         // A retired adoption released its consumption to its replacement.
-        if let Some(prior) = a.prior_pending.filter(|_| !released.contains(&a.id.into())) {
-            if a.status != ActivityStatusV1::Posted || !consumed.insert(prior) {
+        if let Some(prior) = a.prior_pending().filter(|_| !released.contains(&a.id)) {
+            if !consumed.insert(prior) {
                 return Err(duplicate());
             }
             let pending = adoptions
                 .iter()
                 .find(|p| p.id == prior)
                 .ok_or_else(incomplete)?;
-            if pending.status != ActivityStatusV1::Pending {
+            if !pending.status.is_pending() {
                 return Err(EngineError::invalid());
             }
             let accounts =
@@ -768,11 +756,11 @@ fn consumed(
         }
         // A split replacement binds one fact to several legs; it owns it once.
         let mut facts = BTreeSet::new();
-        for facet in a.facets.iter().filter(|_| !released.contains(&a.id.into())) {
+        for facet in a.facets.iter().filter(|_| !released.contains(&a.id)) {
             facts.insert(facet_of(&lookup, &facet.source, false)?.0);
         }
         for source in a
-            .opening
+            .opening()
             .iter()
             .filter(|o| !retired.contains(&o.segment_id))
             .flat_map(|o| o.included_activity.iter())
@@ -797,13 +785,9 @@ fn consumed(
         }
         let pending = list
             .iter()
-            .find(|p| p.status == ActivityStatusV1::Pending)
+            .find(|p| p.status.is_pending())
             .ok_or_else(duplicate)?;
-        if list.len() != 2
-            || !list.iter().any(|a| {
-                a.status == ActivityStatusV1::Posted && a.prior_pending == Some(pending.id)
-            })
-        {
+        if list.len() != 2 || !list.iter().any(|a| a.prior_pending() == Some(pending.id)) {
             return Err(duplicate());
         }
     }
@@ -860,7 +844,9 @@ impl RecognitionEngine {
         // longer own their facts.
         let mut released = BTreeSet::new();
         for id in &lookup.replaced().retired {
-            if let Some(AuthoritativeRecordV1::ActivityAdoption(a)) = state.records.get(id) {
+            if let Some(AuthoritativeRecordV1::ActivityAdoption(a)) =
+                state.records.get(&(*id).into())
+            {
                 released.extend(a.legs.iter().copied());
             }
         }
@@ -896,22 +882,25 @@ impl RecognitionEngine {
                 }
             }
         }
+        let status = match (&request.status, &recognition) {
+            (ActivityStatusV1::Pending, None) => ActivityStatusV1::Pending,
+            (ActivityStatusV1::Posted(posted), Some(r)) => {
+                ActivityStatusV1::Posted(PostedAdoptionV1 {
+                    recognition: r.id,
+                    kind: posted.kind.clone(),
+                })
+            }
+            _ => return Err(EngineError::invalid()),
+        };
         let adoption = ActivityAdoptionV1 {
             id: request.adoption_id,
             schema_version: 1,
             event_id: request.event.id,
             legs: request.event.legs.clone(),
             facets,
-            status: request.status,
-            prior_pending: request.prior_pending,
-            recognition: recognition.as_ref().map(|r| r.id),
+            status,
             interpretation: request.interpretation.clone(),
             governing_policy: request.governing_policy.clone(),
-            opening: request.financial.as_ref().and_then(|f| f.opening.clone()),
-            unresolved_account: request
-                .financial
-                .as_ref()
-                .and_then(|f| f.unresolved_account),
         };
         let mut records = vec![AuthoritativeRecordV1::FinancialEvent(request.event.clone())];
         records.extend(
@@ -958,7 +947,7 @@ impl RecognitionEngine {
                 return Err(EngineError::invalid());
             }
             let request = restore(state, a)?;
-            if validate(lookup, &request, false, split.contains(&a.id.into()))? != a.facets {
+            if validate(lookup, &request, false, split.contains(&a.id))? != a.facets {
                 return Err(EngineError::invalid());
             }
             if let Some(segment) = crate::segments::initial(lookup, &request, false)?
@@ -988,7 +977,7 @@ impl RecognitionEngine {
         let consumed = consumed(state, &all)?;
         Ok(all
             .into_iter()
-            .filter(|a| a.status == ActivityStatusV1::Pending && !consumed.contains(&a.id))
+            .filter(|a| a.status.is_pending() && !consumed.contains(&a.id))
             .collect())
     }
 }
@@ -1024,8 +1013,12 @@ pub(crate) fn adopt_drafts<'a>(
     added: &[uuid::Uuid],
 ) -> Result<Vec<(Vec<AuthoritativeRecordV1>, RecognitionV1)>, EngineError> {
     let mut all = RecognitionEngine::audit_in(lookup)?;
-    for adoption in &mut all {
-        if let Some(opening) = adoption.opening.as_mut().filter(|_| adoption.id == retired) {
+    for adoption in all.iter_mut().filter(|a| a.id == retired) {
+        if let ActivityStatusV1::Posted(PostedAdoptionV1 {
+            kind: ActivityKindV1::Opening(opening),
+            ..
+        }) = &mut adoption.status
+        {
             opening.included_activity.clear();
         }
     }
@@ -1037,7 +1030,7 @@ pub(crate) fn adopt_drafts<'a>(
         let Some(recognition) = draft.recognition else {
             return Err(EngineError::invalid());
         };
-        let segment = request.financial.iter().flat_map(|f| &f.opening);
+        let segment = request.opening();
         let fresh = [
             request.adoption_id.uuid(),
             request.event.id.uuid(),
@@ -1053,7 +1046,7 @@ pub(crate) fn adopt_drafts<'a>(
                 return Err(duplicate());
             }
         }
-        if request.prior_pending.is_some() {
+        if request.prior_pending().is_some() {
             return Err(EngineError::invalid());
         }
         records.extend(draft.records.iter().cloned());
@@ -1085,12 +1078,13 @@ pub(crate) fn replace_adoption(
     ),
     EngineError,
 > {
-    if request.status != ActivityStatusV1::Posted
-        || request.prior_pending != retired.prior_pending
-        || request
-            .financial
-            .as_ref()
-            .is_none_or(|f| f.opening.is_some())
+    if !matches!(
+        request.posted(),
+        Some(PostedActivityV1 {
+            kind: ActivityKindV1::Movement(_),
+            ..
+        })
+    ) || request.prior_pending() != retired.prior_pending()
     {
         return Err(EngineError::invalid());
     }
@@ -1100,7 +1094,13 @@ pub(crate) fn replace_adoption(
     let mut all = RecognitionEngine::audit_in(&lookup)?;
     for adoption in all.iter_mut().filter(|a| a.id == retired.id) {
         adoption.facets.clear();
-        adoption.prior_pending = None;
+        if let ActivityStatusV1::Posted(PostedAdoptionV1 {
+            kind: ActivityKindV1::Movement(movement),
+            ..
+        }) = &mut adoption.status
+        {
+            movement.prior_pending = None;
+        }
     }
     all.push(draft.adoption.clone());
     consumed(&prospective(state, &draft.records), &all)?;

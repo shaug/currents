@@ -70,8 +70,6 @@ impl RelationshipSourceParser {
             received_time: ctx.received_at,
             result: ImportResult::Complete,
             cursor: SourceValue::Absent,
-            truncated: false,
-            complete: true,
             contents: vec![raw.clone()],
         };
         let capture = RelationshipCaptureV1 {
@@ -150,8 +148,6 @@ impl RelationshipSourceParser {
             received_time: context.received_at,
             result: ImportResult::Complete,
             cursor: SourceValue::Absent,
-            truncated: false,
-            complete: true,
             contents: vec![profile.clone()],
         };
         let revision = RelationshipParseRevisionV1 {
