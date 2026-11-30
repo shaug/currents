@@ -411,15 +411,12 @@ fn core(msrv: bool, manifest: Option<&Path>) -> Result<Value> {
 /// for an exact suite) and every one of them ran and passed. An ignored or
 /// failed test fails the suite.
 fn ticket_suite(ticket: &str, suite: &Suite, list: &str, run: &str) -> Result<()> {
-    let listed: BTreeSet<_> = list
-        .lines()
-        .filter_map(|line| line.strip_suffix(": test"))
-        .collect();
-    let required: BTreeSet<_> = suite.tests.iter().copied().collect();
-    let target = suite.label();
-    if (suite.exact && listed != required) || !listed.is_superset(&required) {
-        return Err(format!("{ticket} inventory mismatch in {target}: {list}"));
+    let listed = list.lines().filter_map(|line| line.strip_suffix(": test"));
+    if let Some(why) = suite.drift(listed) {
+        return Err(format!("{ticket} inventory mismatch: {why}"));
     }
+    let required = suite.tests;
+    let target = suite.label();
     let counted = if suite.exact {
         run.contains(&format!("{} passed; 0 failed; 0 ignored;", required.len()))
     } else {

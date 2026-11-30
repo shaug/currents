@@ -60,11 +60,11 @@ impl Suite {
         format!("{}/{}", self.package, self.target)
     }
 
-    /// Why `listed`, the binary's tests, does not satisfy this suite.
-    fn drift(&self, listed: &BTreeSet<String>) -> Option<String> {
+    /// Why `listed`, the binary's tests, does not satisfy this suite. Both the
+    /// core gate and the ticket gates ask this.
+    pub(crate) fn drift<'a>(&self, listed: impl IntoIterator<Item = &'a str>) -> Option<String> {
         let matching: BTreeSet<&str> = listed
-            .iter()
-            .map(String::as_str)
+            .into_iter()
             .filter(|name| name.contains(self.filter))
             .collect();
         let required: BTreeSet<&str> = self.tests.iter().copied().collect();
@@ -103,15 +103,14 @@ pub(crate) fn suite(ticket: &str, package: &str, target: &str) -> Result<&'stati
 /// Every way the inventories differ from the tests the binaries list, keyed
 /// by the pool's binary label. Empty when they agree.
 pub(crate) fn drift(listed: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
-    let none = BTreeSet::new();
     SUITES
         .iter()
         .filter_map(|suite| {
             let label = suite.label();
             match listed.get(&label) {
-                Some(tests) => suite.drift(tests),
+                Some(tests) => suite.drift(tests.iter().map(String::as_str)),
                 None => suite
-                    .drift(&none)
+                    .drift([])
                     .map(|why| format!("{why} (no test binary {label})")),
             }
         })
@@ -894,27 +893,23 @@ pub(crate) const SUITES: &[Suite] = &[
 mod tests {
     use super::{BTreeMap, BTreeSet, SUITES, Suite, drift};
 
-    fn listed(names: &[&str]) -> BTreeSet<String> {
-        names.iter().map(|name| (*name).to_owned()).collect()
-    }
-
     const EXACT: Suite = Suite::exact("CUR-900", "pkg", "target", "cur_900_", &["cur_900_1"]);
     const SUBSET: Suite = Suite::subset("CUR-901", "pkg", "target", &["cur_901_1"]);
 
     #[test]
     fn exact_suites_refuse_missing_and_unlisted_tests_inside_their_filter() {
-        assert_eq!(EXACT.drift(&listed(&["cur_900_1", "other"])), None);
-        let missing = EXACT.drift(&listed(&["cur_900_1_renamed"])).unwrap();
+        assert_eq!(EXACT.drift(["cur_900_1", "other"]), None);
+        let missing = EXACT.drift(["cur_900_1_renamed"]).unwrap();
         assert!(missing.contains("missing cur_900_1"), "{missing}");
         assert!(missing.contains("unlisted cur_900_1_renamed"), "{missing}");
-        let extra = EXACT.drift(&listed(&["cur_900_1", "cur_900_2"])).unwrap();
+        let extra = EXACT.drift(["cur_900_1", "cur_900_2"]).unwrap();
         assert!(extra.contains("unlisted cur_900_2"), "{extra}");
     }
 
     #[test]
     fn subset_suites_refuse_only_missing_tests() {
-        assert_eq!(SUBSET.drift(&listed(&["cur_901_1", "cur_901_2"])), None);
-        let missing = SUBSET.drift(&listed(&["cur_901_2"])).unwrap();
+        assert_eq!(SUBSET.drift(["cur_901_1", "cur_901_2"]), None);
+        let missing = SUBSET.drift(["cur_901_2"]).unwrap();
         assert!(missing.contains("missing cur_901_1"), "{missing}");
     }
 
