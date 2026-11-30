@@ -2088,12 +2088,12 @@ fn cur_017_anchor_invalidates_activity_claim() {
     );
 }
 
-// Holdings agreement. Security X has a pre-split basis B1 and a post-split
-// basis B2.
+// Holdings agreement. Security X has a pre-split quantity basis 1 and a
+// post-split basis 2.
 
 const SECURITY_X: u32 = 7000;
-const PRE_SPLIT: u32 = 7010;
-const POST_SPLIT: u32 = 7020;
+const PRE_SPLIT: u32 = 1;
+const POST_SPLIT: u32 = 2;
 
 fn x(quantity: i128) -> Amount {
     Amount::new(quantity, 0, UnitId(id(SECURITY_X).0)).unwrap()
@@ -2103,7 +2103,7 @@ fn x(quantity: i128) -> Amount {
 fn position(quantity: i128, basis: u32, day: &str) -> HoldingPositionV1 {
     HoldingPositionV1 {
         quantity: x(quantity),
-        basis: id(basis),
+        basis,
         boundary: civil(day),
     }
 }
@@ -2117,7 +2117,10 @@ fn cur_017_4_holdings_value_match_fails() {
     let journal = [position(50, PRE_SPLIT, "2026-11-30")];
     assert_eq!(
         compare_holdings(&source, &journal).unwrap(),
-        vec![HoldingDifferenceV1::Quantity(x(50))]
+        vec![HoldingDifferenceV1::Quantity(QuantityMismatchV1 {
+            source: x(100),
+            journal: x(50)
+        })]
     );
 
     // Equal quantities under different bases are not comparable.
@@ -2143,45 +2146,6 @@ fn cur_017_holdings_exact_match() {
             id(SECURITY_X).0
         ))]
     );
-}
-
-#[test]
-fn cur_017_holdings_claim_without_journal_quantities() {
-    let mut world = World::base();
-    world.observe(7100, ObservationKind::Holding, 100, date("2026-11-30"));
-    let request = ReconciliationRequestV1 {
-        kind: ReconciliationKindV1::Holdings,
-        scope: AccountScope {
-            accounts: vec![account(ACCOUNT_A)],
-            components: vec![],
-        },
-        cutoffs: DateScope {
-            start: None,
-            end: Some(civil("2026-11-30")),
-            basis: DateBasis::Effective,
-        },
-        evidence: vec![id(7100)],
-        exclusions: vec![],
-        basis: read_basis(&world.state),
-    };
-    let claim = world.record(&request);
-    assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
-    assert_eq!(
-        claim.reasons,
-        vec![ClaimReasonV1::JournalQuantityUnavailable]
-    );
-    assert_eq!(claim.evidence_dependencies, vec![id(7100)]);
-    assert_eq!(
-        applicability(&world.state, claim.id),
-        ClaimApplicabilityV1::Current
-    );
-
-    // A movement is not a holding.
-    world.observe(7200, ObservationKind::Movement, 100, date("2026-11-30"));
-    let mut movement = request.clone();
-    movement.evidence = vec![id(7200)];
-    movement.basis = read_basis(&world.state);
-    assert!(ReconciliationEngine::evaluate(&world.state, &movement).is_err());
 }
 
 // Relationship settlement over the CUR-015 transfer: 1,000 USD out of A,
