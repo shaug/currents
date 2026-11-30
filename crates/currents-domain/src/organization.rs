@@ -955,7 +955,7 @@ fn definition(
                 && !o.targets.is_empty()
                 && o.targets
                     .iter()
-                    .all(|t| seen.insert(*t) && is_leg(next, *t))
+                    .all(|t| seen.insert(*t) && is_leg(next, (*t).into()))
         }
         OrganizationKind::ReportingAllocation => false,
     };

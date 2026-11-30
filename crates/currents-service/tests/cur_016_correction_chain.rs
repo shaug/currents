@@ -246,7 +246,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let purchase = fixture::posted(csv_binding(200), 300, 30);
     let original = purchase.financial.as_ref().unwrap().recognition_id;
     let adoption = purchase.adoption_id;
-    let old_leg = RecordId::from(purchase.legs[0].leg.id);
+    let old_leg = purchase.legs[0].leg.id;
     submit(&mut f, 56_001, OperationV1::AdoptActivity(purchase)).await;
     let adopted = refresh_financial(&mut f, None).await;
 
@@ -325,7 +325,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let successor = OrganizationRecordV1 {
         id: fixture::id(56_008),
         version: 2,
-        targets: vec![RecordId::from(replacing.legs[0].leg.id)],
+        targets: vec![replacing.legs[0].leg.id],
         supersedes: Some(note.id),
         ..note.clone()
     };

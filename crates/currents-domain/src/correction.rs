@@ -785,10 +785,7 @@ pub(crate) fn remapped(
                 }
                 if !affected.contains(&old.into())
                     || !answered.insert(RecordId::from(old))
-                    || !next
-                        .targets
-                        .iter()
-                        .all(|t| replacing.iter().any(|&leg| RecordId::from(leg) == *t))
+                    || !next.targets.iter().all(replaces)
                 {
                     return Err(invalid());
                 }

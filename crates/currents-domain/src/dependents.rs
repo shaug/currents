@@ -32,12 +32,12 @@ pub(crate) fn organization_on(
         .collect();
     let mut questions = Vec::new();
     for record in state.records.values() {
-        let (id, targets): (RecordId, Vec<RecordId>) = match record {
-            AuthoritativeRecordV1::Organization(o) => (o.id.into(), o.targets.clone()),
+        let (id, targets): (RecordId, &[LegId]) = match record {
+            AuthoritativeRecordV1::Organization(o) => (o.id.into(), &o.targets),
             AuthoritativeRecordV1::OrganizationAssignment(a)
                 if a.source.is_owner() && a.value.is_some() =>
             {
-                (a.id.into(), a.legs.iter().map(|&leg| leg.into()).collect())
+                (a.id.into(), &a.legs)
             }
             _ => continue,
         };
@@ -46,7 +46,7 @@ pub(crate) fn organization_on(
         }
         questions.extend(
             legs.iter()
-                .filter(|&&leg| targets.contains(&leg.into()))
+                .filter(|leg| targets.contains(leg))
                 .map(|&leg| OrganizationQuestionV1 { record: id, leg }),
         );
     }

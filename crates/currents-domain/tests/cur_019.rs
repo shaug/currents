@@ -585,7 +585,7 @@ fn cur_019_owner_meaning_replays_identically() {
         values: vec![],
     });
     let mut note = define(N, OrganizationKind::Note, None, "Team offsite");
-    note.targets = vec![RecordId::from(leg(L1))];
+    note.targets = vec![leg(L1)];
     let fields = [
         (OrganizationFieldV1::Party, P),
         (OrganizationFieldV1::Category, COFFEE),
@@ -2221,7 +2221,7 @@ fn remap(assignment: AssignmentId, values: &[(LegId, AssignedValueV1)]) -> Organ
 /// Version `n` of `prior`, on `targets`.
 fn successor(prior: &OrganizationRecordV1, n: u32, targets: &[LegId]) -> OrganizationRemapV1 {
     OrganizationRemapV1::Record(OrganizationRecordV1 {
-        targets: targets.iter().map(|leg| RecordId::from(*leg)).collect(),
+        targets: targets.to_vec(),
         ..revise(prior, n)
     })
 }
@@ -2559,7 +2559,7 @@ fn family_remap(
 /// Note N on `targets`.
 fn note_on(targets: &[LegId]) -> OrganizationRecordV1 {
     OrganizationRecordV1 {
-        targets: targets.iter().map(|leg| RecordId::from(*leg)).collect(),
+        targets: targets.to_vec(),
         ..note_n()
     }
 }
@@ -2681,13 +2681,7 @@ fn cur_019_2_family_remap_asks_remap() {
         };
         assert_eq!(
             (n2.supersedes, n2.targets.clone()),
-            (
-                Some(id(N)),
-                vec![
-                    RecordId::from(remapped_leg(0)),
-                    RecordId::from(remapped_leg(1))
-                ]
-            )
+            (Some(id(N)), vec![remapped_leg(0), remapped_leg(1)])
         );
 
         // Replay refuses the commit without the tag's records.

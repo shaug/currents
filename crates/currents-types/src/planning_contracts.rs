@@ -60,7 +60,7 @@ dto!(PlanningEmptyV1 {});
 dto!(PlanningAmountsV1 { nominal:SourceValue<Amount>, low:SourceValue<Amount>, base:SourceValue<Amount>, high:SourceValue<Amount> });
 // A holiday calendar no record kind defines yet, by ID and version.
 dto!(CalendarReferenceV1 {
-    id: RecordId,
+    id: CalendarId,
     version: u32
 });
 dto!(SettlementRangeV1 {
