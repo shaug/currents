@@ -8,7 +8,10 @@ pub use schema::SchemaAttestation;
 mod history;
 mod references;
 mod staging;
-pub use history::{ContentStream, HistoryAppend, HistoryReader, HistoryStream};
+#[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
+pub use history::HistoryAppend;
+pub use history::{ContentStream, HistoryReader, HistoryStream};
 pub use staging::StagedBatchHandle;
 
 mod audit;

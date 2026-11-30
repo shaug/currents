@@ -224,13 +224,12 @@ impl Writer {
         }
         let commit = self
             .append_closure(
-                crate::HistoryAppend {
+                crate::history::HistoryAppend {
                     prior_head: prepared.prior_head,
                     records,
                     decisions: prepared.decisions,
                     result: prepared.result,
                     staged,
-                    native: None,
                 },
                 batch,
                 &prepared.control,
@@ -249,7 +248,7 @@ impl Writer {
         let audited = self.history().audited_tip().await?;
         let mut tx = self
             .accounting
-            .begin_authority(CommandId(uuid::Uuid::nil()), None)
+            .begin_authority(CommandId(uuid::Uuid::nil()))
             .await
             .map_err(|error| match error {
                 // A busy file is retryable; anything else that stops the
