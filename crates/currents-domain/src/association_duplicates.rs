@@ -86,15 +86,15 @@ pub(crate) fn plan(
             return Err(EngineError::refused("revision.legs").naming(*leg_id));
         }
         let adoption = owners[0];
-        if adoption.status != ActivityStatusV1::Posted
+        if adoption.posted().is_none()
             || adoption.legs != vec![*leg_id]
             || adoption.facets.len() != 1
-            || adoption.opening.is_some()
+            || adoption.opening().is_some()
         {
             return Err(EngineError::refused("revision.legs").naming(adoption.id));
         }
         let recognition = adoption
-            .recognition
+            .recognition()
             .ok_or_else(|| EngineError::refused("revision.legs").naming(adoption.id))?;
         if index.reversed.contains(&recognition)
             || index

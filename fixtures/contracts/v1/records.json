@@ -137,7 +137,6 @@
     "kind": "ImportReceipt",
     "value": {
       "adapter_version": "synthetic",
-      "complete": false,
       "contents": [],
       "cursor": {
         "state": "Missing"
@@ -152,8 +151,7 @@
         "connection_id": "00000000-0000-0000-0000-000000000001",
         "device_id": null,
         "source": "synthetic"
-      },
-      "truncated": false
+      }
     }
   },
   {
@@ -573,12 +571,10 @@
         "reason": "synthetic"
       },
       "legs": [],
-      "opening": null,
-      "prior_pending": null,
-      "recognition": null,
       "schema_version": 1,
-      "status": "Pending",
-      "unresolved_account": null
+      "status": {
+        "kind": "Pending"
+      }
     }
   },
   {
@@ -798,8 +794,6 @@
   {
     "kind": "CorporateAction",
     "value": {
-      "adjustments": [],
-      "cash_in_lieu": [],
       "effective": {
         "civil": "2026-11-09",
         "kind": "Date",
@@ -817,10 +811,14 @@
       "terms": {
         "kind": "Split",
         "value": {
-          "denominator": 1,
-          "numerator": 1,
-          "prior_basis": 1,
-          "resulting_basis": 1
+          "adjustments": [],
+          "cash_in_lieu": [],
+          "split": {
+            "denominator": 1,
+            "numerator": 1,
+            "prior_basis": 1,
+            "resulting_basis": 1
+          }
         }
       }
     }

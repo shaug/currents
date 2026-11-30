@@ -2,6 +2,7 @@
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod data;
+use data::KindMut;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -486,7 +487,7 @@ async fn cur_014_1_slice_end_to_end() {
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
     import_stage(&mut f, &path, &empty, 210).await;
     let mut posted = data::posted(binding(210), 400, 30);
-    posted.prior_pending = Some(data::id(300));
+    posted.movement_mut().prior_pending = Some(data::id(300));
     let mut body = f.body(400);
     body.expected_head = f.prefix().await.through;
     body.operation = OperationV1::AdoptActivity(posted);
@@ -583,7 +584,7 @@ async fn ready_post(path: &Path) -> (Fixture, NativeHead, CommandBodyV1) {
     refresh(&mut f, path, empty.clone()).await;
     import_stage(&mut f, path, &empty, 210).await;
     let mut posted = data::posted(binding(210), 400, 30);
-    posted.prior_pending = Some(data::id(300));
+    posted.movement_mut().prior_pending = Some(data::id(300));
     let mut body = f.body(400);
     body.expected_head = f.prefix().await.through;
     body.operation = OperationV1::AdoptActivity(posted);

@@ -216,8 +216,6 @@ pub(crate) fn request(
             postings: recognition.postings.clone(),
             bookkeeping_date: recognition.bookkeeping_date.clone(),
             date_policy: recognition.date_policy.clone(),
-            unresolved_account: None,
-            opening: None,
         },
         interpretation: exchange.interpretation.clone(),
         governing_policy: exchange.governing_policy.clone(),

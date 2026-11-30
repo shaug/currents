@@ -28,10 +28,7 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
     else {
         return Err(EngineError::refused("pending_adoption").naming(expiry.pending_adoption));
     };
-    if pending.id != expiry.pending_adoption
-        || pending.status != ActivityStatusV1::Pending
-        || pending.recognition.is_some()
-    {
+    if pending.id != expiry.pending_adoption || !pending.status.is_pending() {
         return Err(EngineError::refused("pending_adoption").naming(pending.id));
     }
     let Some(policy) = state

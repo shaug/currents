@@ -49,8 +49,6 @@ pub(crate) fn trade_request(
             postings: recognition.postings.clone(),
             bookkeeping_date: recognition.bookkeeping_date.clone(),
             date_policy: recognition.date_policy.clone(),
-            unresolved_account: None,
-            opening: None,
         },
         interpretation: trade.interpretation.clone(),
         governing_policy: trade.governing_policy.clone(),

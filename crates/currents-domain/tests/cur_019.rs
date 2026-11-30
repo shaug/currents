@@ -131,7 +131,7 @@ fn on_day(request: &mut ActivityRequestV1, day: &str) {
         adopted.leg.effective = date(day);
         adopted.leg.posting = date(day);
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.bookkeeping_date = date(day);
     for posting in &mut terms.postings {
         posting.effective = date(day);
@@ -2158,7 +2158,7 @@ fn l1_correction(
     second.sources[0].amount = amount(-36);
     adoption.event.legs.push(second.leg.id);
     adoption.legs.push(second);
-    let terms = adoption.financial.as_mut().unwrap();
+    let terms = adoption.terms_mut();
     let template = terms.postings[0].clone();
     terms.postings.push(PostingV1 {
         id: id(L1A + 22),

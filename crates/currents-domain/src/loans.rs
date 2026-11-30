@@ -86,7 +86,7 @@ impl LoanEngine {
     /// the cash account by the payment, debits the loan by a known principal
     /// and debits each interest or fee account by its known amount. When the
     /// principal, the interest or both are unknown, it debits the rest of the
-    /// payment to the `UnresolvedEquity` account the terms name, and the
+    /// payment to the `UnresolvedEquity` account the request names, and the
     /// record lists that account and amount as unresolved. The engine refuses
     /// a loan that is not an open external liability, a cash leg that is not
     /// an outflow from another external account in the loan's unit or whose
@@ -180,7 +180,7 @@ impl LoanEngine {
         }
         // The rest of the payment posts to the named unresolved account
         // (ruling G7 on #33), never to the loan.
-        let unresolved = match (amounts.contains(&None), request.terms.unresolved_account) {
+        let unresolved = match (amounts.contains(&None), request.unresolved_account) {
             (false, None) if total.coefficient == 0 => None,
             (true, Some(unresolved)) if total.coefficient < 0 => {
                 let (_, catalog) = account(state, unresolved)?;
@@ -191,14 +191,14 @@ impl LoanEngine {
                         ..
                     })
                 ) {
-                    return Err(EngineError::refused("terms.unresolved_account"));
+                    return Err(EngineError::refused("unresolved_account"));
                 }
                 Some(LoanUnresolvedPortionV1 {
                     account: unresolved,
                     amount: total.checked_neg()?,
                 })
             }
-            _ => return Err(EngineError::refused("terms.unresolved_account")),
+            _ => return Err(EngineError::refused("unresolved_account")),
         };
 
         // The cash leg posts the payment and the principal leg the
@@ -265,12 +265,7 @@ impl LoanEngine {
                 return Err(EngineError::refused("id").naming(request.id));
             }
         }
-        // The recognition keeps no unresolved account; the record names it.
-        let terms = RecognitionTermsV1 {
-            unresolved_account: None,
-            ..request.terms.clone()
-        };
-        let recognition = slotted_entry(&lookup, Ok, &legs, &terms, &required, &mut ids)?;
+        let recognition = slotted_entry(&lookup, Ok, &legs, &request.terms, &required, &mut ids)?;
 
         let payment = LoanPaymentRecordV1 {
             id: request.id,
@@ -427,14 +422,13 @@ pub(crate) fn request_of(
             .map(|p| leg(p.leg_id, p.source.as_ref()))
             .transpose()?,
         portions: payment.portions.clone(),
+        unresolved_account: payment.unresolved.as_ref().map(|u| u.account),
         terms: RecognitionTermsV1 {
             recognition_id: payment.recognition,
             lineage: recognition.lineage,
             postings: recognition.postings.clone(),
             bookkeeping_date: recognition.bookkeeping_date.clone(),
             date_policy: recognition.date_policy.clone(),
-            unresolved_account: payment.unresolved.as_ref().map(|u| u.account),
-            opening: None,
         },
         interpretation: payment.interpretation.clone(),
         governing_policy: payment.governing_policy.clone(),

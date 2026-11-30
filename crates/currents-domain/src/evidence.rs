@@ -58,8 +58,8 @@ impl ValidatedEvidenceBatchV1 {
         if receipt.cursor != batch.cursor || batch.cursor != SourceValue::Absent {
             return Err(EngineError::refused("cursor"));
         }
-        if receipt.truncated || !receipt.complete || receipt.result != ImportResult::Complete {
-            return Err(EngineError::refused("receipt.complete").naming(receipt.id));
+        if receipt.result != ImportResult::Complete {
+            return Err(EngineError::refused("receipt.result").naming(receipt.id));
         }
         if batch.observations.len() > 9_998 || batch.products.len() != batch.observations.len() {
             return Err(EngineError::refused("observations"));
