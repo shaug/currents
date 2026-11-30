@@ -574,6 +574,10 @@ async fn chain_tamper() {
         "DROP TRIGGER currents_references_no_update; UPDATE currents_references SET target_kind='ObservationVersion',target_id='00000000-0000-0000-0000-0000000003e9',target_version=0 WHERE rowid=(SELECT min(rowid) FROM currents_references WHERE position=1)",
         "INSERT INTO currents_definitions(kind,id,version,seq,position) VALUES('Review','00000000-0000-0000-0000-000000000194',0,1,0)",
         "DROP TRIGGER currents_items_no_update; UPDATE currents_items SET canonical=(SELECT canonical FROM currents_items WHERE position=1) WHERE position=0",
+        // Extra rows beside every expected one.
+        "INSERT INTO currents_items SELECT seq,(SELECT max(position)+1 FROM currents_items),kind,digest,canonical FROM currents_items WHERE position=0",
+        "INSERT INTO currents_references SELECT * FROM currents_references WHERE rowid=(SELECT min(rowid) FROM currents_references)",
+        "INSERT INTO currents_content_refs SELECT * FROM currents_content_refs WHERE rowid=(SELECT min(rowid) FROM currents_content_refs)",
     ] {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("tampered.db");

@@ -89,7 +89,6 @@ pub fn connection_options(path: &Path) -> SqliteConnectOptions {
         .create_if_missing(true)
         .join_worker_on_drop(true)
         .disable_statement_logging()
-        .statement_cache_capacity(0)
 }
 
 type RetainedKey = Arc<Mutex<Option<DatasetKey>>>;
@@ -142,6 +141,31 @@ impl CipherPool {
     }
 }
 
+/// Keys one connection. The statement is not persistent, so the statement
+/// cache never holds it, and statement logging is off for every connection.
+async fn apply_key(
+    connection: &mut SqliteConnection,
+    key: &RetainedKey,
+) -> Result<(), CipherError> {
+    let mut sql = Zeroizing::new(String::from("PRAGMA key = \"x'"));
+    {
+        use std::fmt::Write;
+        let retained = key.lock().map_err(|_| CipherError::Rejected)?;
+        let secret = retained.as_ref().ok_or(CipherError::Rejected)?;
+        for byte in secret.0.iter() {
+            write!(&mut *sql, "{byte:02x}").map_err(|_| CipherError::Rejected)?;
+        }
+    }
+    sql.push_str("'\"");
+    sqlx::query(AssertSqlSafe(sql.as_str()))
+        .persistent(false)
+        .execute(&mut *connection)
+        .await
+        .map_err(|error| CipherError::of(&error))?;
+    drop(sql);
+    Ok(())
+}
+
 async fn initialize(
     connection: &mut SqliteConnection,
     key: &RetainedKey,
@@ -155,24 +179,11 @@ async fn initialize(
     if version.split_whitespace().next() != Some("4.20.0") {
         return Err(CipherError::Rejected);
     }
-    let mut sql = Zeroizing::new(String::from("PRAGMA key = \"x'"));
-    {
-        use std::fmt::Write;
-        let retained = key.lock().map_err(|_| CipherError::Rejected)?;
-        let secret = retained.as_ref().ok_or(CipherError::Rejected)?;
-        for byte in secret.0.iter() {
-            write!(&mut *sql, "{byte:02x}").map_err(|_| CipherError::Rejected)?;
-        }
-    }
-    sql.push_str("'\"");
-    // No persistent statement cache or SQL logs can retain the key statement.
-    sqlx::query(AssertSqlSafe(sql.as_str()))
-        .persistent(false)
-        .execute(&mut *connection)
-        .await
-        .map_err(|error| CipherError::of(&error))?;
-    drop(sql);
+    apply_key(connection, key).await?;
+    // The connection keeps its last non-persistent statement until the next
+    // one replaces it, so this one replaces the key statement at once.
     let provider: String = sqlx::query_scalar("PRAGMA cipher_provider")
+        .persistent(false)
         .fetch_one(&mut *connection)
         .await
         .map_err(|error| CipherError::of(&error))?;

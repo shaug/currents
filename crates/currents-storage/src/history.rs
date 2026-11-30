@@ -10,15 +10,15 @@ use std::collections::BTreeMap;
 const MAX_COMMIT: usize = 64 * 1_048_576;
 const MAX_OBSERVATIONS: usize = 10_000;
 // Shared with the private schema query-plan regression so it explains the reader SQL.
-pub(crate) const ITEM_REFERENCE_COUNT: &str =
-    "SELECT count(*) FROM currents_references WHERE seq=? AND position=?";
-pub(crate) const ITEM_REFERENCES: &str = "SELECT target_kind,target_id,target_version FROM currents_references WHERE seq=? AND position=?";
-pub(crate) const ITEM_DEFINITIONS: &str =
-    "SELECT kind,id,version FROM currents_definitions WHERE seq=? AND position=?";
-pub(crate) const ITEM_CONTENT_COUNT: &str =
-    "SELECT count(*) FROM currents_content_refs WHERE seq=? AND position=?";
-pub(crate) const ITEM_CONTENTS: &str =
-    "SELECT digest FROM currents_content_refs WHERE seq=? AND position=?";
+// Each reads one table's rows for a whole commit; the reader groups them by item.
+pub(crate) const COMMIT_ITEMS: &str =
+    "SELECT position,canonical,digest,kind FROM currents_items WHERE seq=? ORDER BY position";
+pub(crate) const COMMIT_REFERENCES: &str =
+    "SELECT position,target_kind,target_id,target_version FROM currents_references WHERE seq=?";
+pub(crate) const COMMIT_DEFINITIONS: &str =
+    "SELECT position,kind,id,version FROM currents_definitions WHERE seq=?";
+pub(crate) const COMMIT_CONTENTS: &str =
+    "SELECT position,digest FROM currents_content_refs WHERE seq=?";
 fn canonical<T: serde::Serialize>(v: &T) -> Result<Vec<u8>, EngineError> {
     serde_json_canonicalizer::to_vec(v).map_err(|_| EngineError::invalid())
 }
@@ -670,14 +670,7 @@ impl HistoryStream {
                 .cloned()
                 .map(AuthoritativeRecordV1::Decision),
         );
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM currents_items WHERE seq=?")
-            .bind(self.next)
-            .fetch_one(&mut *self.tx)
-            .await
-            .map_err(schema::sql_failure)?;
-        if count != items.len() as i64 {
-            return Err(schema::failure());
-        }
+        let mut rows = CommitRows::read(&mut self.tx, self.next, items.len()).await?;
         // Keep only verified byte counts, never payloads. Entries are bounded by
         // content references in this size-bounded commit, and are discarded on
         // every return (including failure), not retained for the whole archive.
@@ -692,24 +685,16 @@ impl HistoryStream {
         // A failed lookup surfaces where the first answer is needed, as before.
         let looked_up = definition_versions(&mut self.tx, &probes, self.next).await;
         let answers = || looked_up.as_deref().map_err(Clone::clone);
-        for (position, item) in items.iter().enumerate() {
+        for (position, (item, row)) in items.iter().zip(&rows.items).enumerate() {
             let bytes = canonical(item)?;
             if bytes.len() > staging::CHUNK {
                 return Err(schema::failure());
             }
-            let row = sqlx::query(
-                "SELECT canonical,digest,kind FROM currents_items WHERE seq=? AND position=?",
-            )
-            .bind(self.next)
-            .bind(position as i64)
-            .fetch_optional(&mut *self.tx)
-            .await
-            .map_err(schema::sql_failure)?
-            .ok_or_else(schema::failure)?;
-            let actual: Vec<u8> = row.try_get("canonical").map_err(|_| schema::failure())?;
-            let digest: Vec<u8> = row.try_get("digest").map_err(|_| schema::failure())?;
-            let kind: String = row.try_get("kind").map_err(|_| schema::failure())?;
-            let Described { meta, references } = described.next().ok_or_else(schema::failure)??;
+            let Described {
+                meta,
+                references,
+                families,
+            } = described.next().ok_or_else(schema::failure)??;
             if meta.prefixes.iter().any(|p| *p > c.seq.0) {
                 return Err(schema::failure());
             }
@@ -718,16 +703,7 @@ impl HistoryStream {
             {
                 return Err(schema::failure());
             }
-            if actual != bytes || digest != hash(&bytes).0 || kind != meta.kind {
-                return Err(schema::failure());
-            }
-            let reference_count: i64 = sqlx::query_scalar(ITEM_REFERENCE_COUNT)
-                .bind(self.next)
-                .bind(position as i64)
-                .fetch_one(&mut *self.tx)
-                .await
-                .map_err(schema::sql_failure)?;
-            if reference_count != meta.references.len() as i64 {
+            if row.canonical != bytes || row.digest != hash(&bytes).0 || row.kind != meta.kind {
                 return Err(schema::failure());
             }
             let mut expected_references = Vec::new();
@@ -736,86 +712,43 @@ impl HistoryStream {
                 let (kind, version) = probed.single(answers()?).ok_or_else(schema::failure)?;
                 expected_references.push((kind.to_owned(), probed.reference.id.clone(), version));
             }
-            let rows = sqlx::query(ITEM_REFERENCES)
-                .bind(self.next)
-                .bind(position as i64)
-                .fetch_all(&mut *self.tx)
-                .await
-                .map_err(schema::sql_failure)?;
-            let mut actual_references = rows
-                .iter()
-                .map(|r| {
-                    Ok((
-                        r.try_get::<String, _>("target_kind")?,
-                        r.try_get::<String, _>("target_id")?,
-                        r.try_get::<i64, _>("target_version")?,
-                    ))
-                })
-                .collect::<Result<Vec<_>, sqlx::Error>>()
-                .map_err(|_| schema::failure())?;
+            let mut actual_references = std::mem::take(&mut rows.references[position]);
             expected_references.sort();
             actual_references.sort();
             if expected_references != actual_references {
                 return Err(schema::failure());
             }
+            // An item defines each key here unless it is a family member,
+            // which may instead reuse a definition from an earlier commit.
             let mut expected_definitions = Vec::new();
-            for definition in &meta.definitions {
-                let row=sqlx::query("SELECT seq,position FROM currents_definitions WHERE kind=? AND id=? AND version=?").bind(&definition.kind).bind(&definition.id).bind(definition.version).fetch_optional(&mut *self.tx).await.map_err(schema::sql_failure)?.ok_or_else(schema::failure)?;
-                let at: i64 = row.try_get("seq").map_err(|_| schema::failure())?;
-                let pos: i64 = row.try_get("position").map_err(|_| schema::failure())?;
-                if at == self.next && pos == position as i64 {
-                    expected_definitions.push((
-                        definition.kind.clone(),
-                        definition.id.clone(),
-                        definition.version,
-                    ));
-                }
-                if at > self.next
-                    || (!definition.family && (at != self.next || pos != position as i64))
-                {
+            for (definition, family) in meta.definitions.iter().zip(families) {
+                let key = (
+                    definition.kind.clone(),
+                    definition.id.clone(),
+                    definition.version,
+                );
+                let here = rows.definitions[position].contains(&key);
+                let defined = match family {
+                    Some(probed) => probed.single(answers()?).is_some(),
+                    None => here,
+                };
+                if !defined {
                     return Err(schema::failure());
                 }
+                if here {
+                    expected_definitions.push(key);
+                }
             }
-            let rows = sqlx::query(ITEM_DEFINITIONS)
-                .bind(self.next)
-                .bind(position as i64)
-                .fetch_all(&mut *self.tx)
-                .await
-                .map_err(schema::sql_failure)?;
-            let mut actual_definitions = rows
-                .iter()
-                .map(|r| {
-                    Ok((
-                        r.try_get::<String, _>("kind")?,
-                        r.try_get::<String, _>("id")?,
-                        r.try_get::<i64, _>("version")?,
-                    ))
-                })
-                .collect::<Result<Vec<_>, sqlx::Error>>()
-                .map_err(|_| schema::failure())?;
+            let mut actual_definitions = std::mem::take(&mut rows.definitions[position]);
             expected_definitions.sort();
             expected_definitions.dedup();
             actual_definitions.sort();
             if expected_definitions != actual_definitions {
                 return Err(schema::failure());
             }
-            let content_count: i64 = sqlx::query_scalar(ITEM_CONTENT_COUNT)
-                .bind(self.next)
-                .bind(position as i64)
-                .fetch_one(&mut *self.tx)
-                .await
-                .map_err(schema::sql_failure)?;
-            if content_count != meta.contents.len() as i64 {
-                return Err(schema::failure());
-            }
             let mut expected_content: Vec<Vec<u8>> =
                 meta.contents.iter().map(|c| c.digest.0.to_vec()).collect();
-            let mut actual_content: Vec<Vec<u8>> = sqlx::query_scalar(ITEM_CONTENTS)
-                .bind(self.next)
-                .bind(position as i64)
-                .fetch_all(&mut *self.tx)
-                .await
-                .map_err(schema::sql_failure)?;
+            let mut actual_content = std::mem::take(&mut rows.contents[position]);
             expected_content.sort();
             actual_content.sort();
             if expected_content != actual_content {
@@ -845,10 +778,102 @@ impl HistoryStream {
         Ok(Some(c))
     }
 }
-/// One stored item's metadata, with each reference ready to resolve.
+/// One stored item's metadata, with each reference ready to resolve and a
+/// probe for each family definition, in definition order.
 struct Described {
     meta: crate::references::Metadata,
     references: Vec<Result<Probed, EngineError>>,
+    families: Vec<Option<Probed>>,
+}
+/// One stored item's row.
+struct ItemRow {
+    canonical: Vec<u8>,
+    digest: Vec<u8>,
+    kind: String,
+}
+type Key = (String, String, i64);
+/// One commit's stored rows, one statement per table, grouped by item position.
+struct CommitRows {
+    items: Vec<ItemRow>,
+    references: Vec<Vec<Key>>,
+    definitions: Vec<Vec<Key>>,
+    contents: Vec<Vec<Vec<u8>>>,
+}
+impl CommitRows {
+    /// Fails unless the commit stores exactly `count` items, at positions
+    /// `0..count`, and every other row belongs to one of them.
+    async fn read(
+        tx: &mut Transaction<'static, Sqlite>,
+        seq: i64,
+        count: usize,
+    ) -> Result<Self, EngineError> {
+        let items: Vec<(i64, Vec<u8>, Vec<u8>, String)> = sqlx::query_as(COMMIT_ITEMS)
+            .bind(seq)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(schema::sql_failure)?;
+        if items.len() != count
+            || items
+                .iter()
+                .enumerate()
+                .any(|(index, item)| usize::try_from(item.0) != Ok(index))
+        {
+            return Err(schema::failure());
+        }
+        let references: Vec<(i64, String, String, i64)> = sqlx::query_as(COMMIT_REFERENCES)
+            .bind(seq)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(schema::sql_failure)?;
+        let definitions: Vec<(i64, String, String, i64)> = sqlx::query_as(COMMIT_DEFINITIONS)
+            .bind(seq)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(schema::sql_failure)?;
+        let contents: Vec<(i64, Vec<u8>)> = sqlx::query_as(COMMIT_CONTENTS)
+            .bind(seq)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(schema::sql_failure)?;
+        Ok(Self {
+            items: items
+                .into_iter()
+                .map(|(_, canonical, digest, kind)| ItemRow {
+                    canonical,
+                    digest,
+                    kind,
+                })
+                .collect(),
+            references: by_position(
+                count,
+                references
+                    .into_iter()
+                    .map(|(position, kind, id, version)| (position, (kind, id, version))),
+            )?,
+            definitions: by_position(
+                count,
+                definitions
+                    .into_iter()
+                    .map(|(position, kind, id, version)| (position, (kind, id, version))),
+            )?,
+            contents: by_position(count, contents)?,
+        })
+    }
+}
+/// Groups rows by item position. A row outside `0..count` is damage.
+fn by_position<T>(
+    count: usize,
+    rows: impl IntoIterator<Item = (i64, T)>,
+) -> Result<Vec<Vec<T>>, EngineError> {
+    let mut grouped: Vec<Vec<T>> = (0..count).map(|_| Vec::new()).collect();
+    for (position, row) in rows {
+        usize::try_from(position)
+            .ok()
+            .and_then(|position| grouped.get_mut(position))
+            .ok_or_else(schema::failure)?
+            .push(row);
+    }
+    Ok(grouped)
 }
 /// Describe a stored commit's items and collect their definition probes before
 /// the item loop. It stops at the first failure, which the loop then reports
@@ -888,7 +913,27 @@ async fn describe(
                 break;
             }
         }
-        described.push(Ok(Described { meta, references }));
+        let families = if failed {
+            vec![]
+        } else {
+            meta.definitions
+                .iter()
+                .map(|definition| {
+                    definition.family.then(|| {
+                        probes.add(crate::references::Reference {
+                            kinds: vec![definition.kind.clone()],
+                            id: definition.id.clone(),
+                            version: Some(definition.version),
+                        })
+                    })
+                })
+                .collect()
+        };
+        described.push(Ok(Described {
+            meta,
+            references,
+            families,
+        }));
         if failed {
             break;
         }

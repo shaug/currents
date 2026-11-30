@@ -244,6 +244,14 @@ impl Service {
     /// Returns only an exact-current verified projection. A later append makes
     /// this snapshot unavailable until replay catches up; it never reads stale.
     pub fn verified_projection(&self) -> Result<DomainState, EngineError> {
+        self.with_verified_projection(DomainState::clone)
+    }
+    /// Runs `read` on the exact-current verified projection under the meta
+    /// lock, without copying it.
+    fn with_verified_projection<T>(
+        &self,
+        read: impl FnOnce(&DomainState) -> T,
+    ) -> Result<T, EngineError> {
         let meta = self
             .inner
             .meta
@@ -263,7 +271,7 @@ impl Service {
         {
             return Err(error(ErrorClass::IncompleteBasis));
         }
-        Ok(projection.clone())
+        Ok(read(projection))
     }
     pub fn preview(
         &self,
@@ -788,7 +796,7 @@ impl Service {
             return Err(error(ErrorClass::StaleBasis));
         }
         // A detached planner head label cannot activate an unverified shadow.
-        self.verified_projection()?;
+        self.with_verified_projection(|_| ())?;
         let response = self.inner.planner.query(&query, &prefix)?;
         if response.processed_head != prefix.through || response.basis != query.basis {
             return Err(error(ErrorClass::IntegrityFailure));
