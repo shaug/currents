@@ -78,7 +78,11 @@ It does not rebuild a second native ledger for that commit. If the step fails,
 the commit stays in history but the service stops: the command result reports
 `IntegrityFailed` health, replay health becomes `IntegrityFailed`, and later
 previews, submissions and queries return `IntegrityFailure` until a complete
-replay installs the next verified projection. A newly opened service still
+replay installs the next verified projection. A busy store, such as a full
+connection pool or a held lock, fails no check: the result and replay health
+stay as they were, and the next command or query repeats the step, or returns
+the retryable `StorageFailure` while the store stays busy. Until then,
+`verified_projection` returns `IncompleteBasis`. A newly opened service still
 needs a complete replay first. The trusted planner cannot bypass that check
 by returning only a matching head label. No new query/economic policy is
 introduced here.

@@ -1,7 +1,7 @@
 //! One serialized writer; dropping a submit future never drops admitted work.
 use crate::{admission::*, commands::*};
 use currents_protocol::*;
-use currents_storage::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit};
+use currents_storage::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit, Writer};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
 use std::{
@@ -38,6 +38,10 @@ struct Inner {
     recovery: crate::replay::RecoveryControl,
     #[cfg(feature = "synthetic-test-fixtures")]
     controls: Mutex<BTreeMap<CommandId, Arc<CommitControl>>>,
+    /// Unit tests only: the next commit signals the first channel, then waits
+    /// for the second before its projection step.
+    #[cfg(test)]
+    before_advance: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
 }
 #[derive(Clone)]
 pub struct Service {
@@ -90,6 +94,8 @@ impl Service {
                 recovery: crate::replay::RecoveryControl::default(),
                 #[cfg(feature = "synthetic-test-fixtures")]
                 controls: Mutex::new(BTreeMap::new()),
+                #[cfg(test)]
+                before_advance: Mutex::new(None),
             }),
         })
     }
@@ -264,6 +270,61 @@ impl Service {
             return Err(error(ErrorClass::IncompleteBasis));
         }
         Ok(projection.clone())
+    }
+    /// Installs the projection that `advance` moved to `next`, the prefix of
+    /// a commit already in history. A busy store checked nothing, so the
+    /// projection stays behind `next` until `caught_up` repeats the step. Any
+    /// other failure is a failed check: no write is accepted until a complete
+    /// replay succeeds.
+    fn settle_advance(
+        &self,
+        next: AccountingPrefixV1,
+        advanced: Result<DomainState, EngineError>,
+    ) -> Result<(), EngineError> {
+        let mut meta = self
+            .inner
+            .meta
+            .lock()
+            .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+        match advanced {
+            Ok(projection) => {
+                meta.prefix = Some(next);
+                meta.projection = Some(projection);
+                Ok(())
+            }
+            Err(busy) if busy == EngineError::unavailable() => {
+                meta.prefix = Some(next);
+                Err(busy)
+            }
+            Err(_) => {
+                meta.prefix = None;
+                meta.projection = None;
+                meta.replay_health = Health::IntegrityFailed;
+                Err(error(ErrorClass::IntegrityFailure))
+            }
+        }
+    }
+    /// The verified projection at the current prefix, first finishing a step
+    /// that a busy store interrupted. Callers hold the writer lock.
+    async fn caught_up(&self, writer: &Writer) -> Result<DomainState, EngineError> {
+        let behind = {
+            let meta = self
+                .inner
+                .meta
+                .lock()
+                .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+            match (&meta.prefix, &meta.projection) {
+                (Some(prefix), Some(projection)) if projection.through != prefix.through => {
+                    Some((prefix.clone(), projection.clone()))
+                }
+                _ => None,
+            }
+        };
+        if let Some((next, projection)) = behind {
+            let advanced = crate::verified_prefix::advance(writer, projection, &next).await;
+            self.settle_advance(next, advanced)?;
+        }
+        self.verified_projection()
     }
     pub fn preview(
         &self,
@@ -607,7 +668,7 @@ impl Service {
             .ok_or_else(|| error(ErrorClass::Locked))?
             .writer();
         // The writer freezes the plan again at this projection of `prefix`.
-        let basis = self.verified_projection()?;
+        let basis = self.caught_up(writer).await?;
         let outcome = writer
             .commit(
                 &basis,
@@ -632,24 +693,15 @@ impl Service {
                     domain_digest: receipt.domain_digest,
                     native_head: receipt.native_head,
                 };
+                #[cfg(test)]
+                self.pause_before_advance().await;
                 // Move the verified projection past this commit so the next
-                // command or query needs no full replay. The step checks the
-                // commit against its frozen batch. If it fails, the commit
-                // stands but no further write is accepted until a complete
-                // replay succeeds.
+                // command or query needs no full replay.
                 let advanced = crate::verified_prefix::advance(writer, basis, &next).await;
-                let mut meta = self
-                    .inner
-                    .meta
-                    .lock()
-                    .map_err(|_| error(ErrorClass::IntegrityFailure))?;
-                if let Ok(projection) = advanced {
-                    meta.prefix = Some(next);
-                    meta.projection = Some(projection);
-                } else {
-                    meta.prefix = None;
-                    meta.projection = None;
-                    meta.replay_health = Health::IntegrityFailed;
+                if self
+                    .settle_advance(next, advanced)
+                    .is_err_and(|e| e != EngineError::unavailable())
+                {
                     receipt.result.health = vec![Health::IntegrityFailed];
                 }
                 Ok(receipt.result)
@@ -732,7 +784,10 @@ impl Service {
         self.authenticate(&ctx, None)?;
         let mut admissions = self.inner.admissions.lock().await;
         self.authenticate(&ctx, None)?;
-        if self.prefix().is_ok() {
+        // Read once: a recovery that publishes after this read must not turn
+        // a lookup this call skipped into absence.
+        let audited = self.prefix().is_ok();
+        if audited {
             let store = self.inner.store.read().await;
             let commit = store
                 .as_ref()
@@ -762,7 +817,7 @@ impl Service {
         Ok(status(
             id,
             Digest::default(),
-            if self.prefix().is_ok() {
+            if audited {
                 CommandState::DefinitelyNotCommitted
             } else {
                 CommandState::ResultUnknown
@@ -788,7 +843,14 @@ impl Service {
             return Err(error(ErrorClass::StaleBasis));
         }
         // A detached planner head label cannot activate an unverified shadow.
-        self.verified_projection()?;
+        {
+            let store = self.inner.store.read().await;
+            let writer = store
+                .as_ref()
+                .ok_or_else(|| error(ErrorClass::Locked))?
+                .writer();
+            self.caught_up(writer).await?;
+        }
         let response = self.inner.planner.query(&query, &prefix)?;
         if response.processed_head != prefix.through || response.basis != query.basis {
             return Err(error(ErrorClass::IntegrityFailure));
@@ -881,6 +943,19 @@ impl Service {
     pub fn recovery_held(&self) -> usize {
         self.inner.recovery.held()
     }
+    #[cfg(test)]
+    async fn pause_before_advance(&self) {
+        let pause = self
+            .inner
+            .before_advance
+            .lock()
+            .ok()
+            .and_then(|mut pause| pause.take());
+        if let Some((reached, resume)) = pause {
+            let _ = reached.send(());
+            let _ = resume.await;
+        }
+    }
     #[cfg(feature = "synthetic-test-fixtures")]
     #[doc(hidden)]
     pub fn set_test_control(
@@ -897,6 +972,8 @@ impl Service {
     }
 }
 
+#[cfg(test)]
+mod advance_tests;
 #[cfg(test)]
 mod lookup_tests;
 #[cfg(test)]
