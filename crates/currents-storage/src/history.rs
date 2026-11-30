@@ -667,6 +667,7 @@ impl HistoryReader {
             next: 1,
             through: seq(through)?,
             previous: Digest::default(),
+            catalogs: BTreeMap::new(),
         })
     }
     /// Like `stream_prefix`, but starts after a commit the caller already
@@ -748,6 +749,9 @@ pub struct HistoryStream {
     next: i64,
     through: i64,
     previous: Digest,
+    /// Each dataset's unit catalog, by dataset ID. A dataset's declaration
+    /// never changes, so one lookup serves the rest of the stream.
+    catalogs: BTreeMap<String, UnitCatalogId>,
 }
 impl HistoryStream {
     pub async fn next(&mut self) -> Result<Option<DomainCommitV1>, EngineError> {
@@ -810,9 +814,15 @@ impl HistoryStream {
         // every return (including failure), not retained for the whole archive.
         let mut verified_content = BTreeMap::new();
         let mut probes = Probes::default();
-        let mut described = describe(&mut self.tx, &items, self.next, &mut probes)
-            .await
-            .into_iter();
+        let mut described = describe(
+            &mut self.tx,
+            &items,
+            self.next,
+            &mut probes,
+            &mut self.catalogs,
+        )
+        .await
+        .into_iter();
         let effects: Vec<Probed> = crate::references::command_effects(&c.command_result.effects)
             .map(|reference| probes.add(reference))
             .collect();
@@ -983,9 +993,9 @@ async fn describe(
     items: &[AuthoritativeRecordV1],
     through: i64,
     probes: &mut Probes,
+    catalogs: &mut BTreeMap<String, UnitCatalogId>,
 ) -> Vec<Result<Described, EngineError>> {
     let mut described = Vec::with_capacity(items.len());
-    let mut catalogs = BTreeMap::new();
     for item in items {
         let meta = match crate::references::describe_in(items, item) {
             Ok(meta) => meta,
