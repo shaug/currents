@@ -1,5 +1,5 @@
 //! Stable command bodies never contain live authorization or accepted identities/times.
-pub use currents_types::contracts::*;
+pub use currents_types::queries::*;
 use currents_types::{schema::Schema, *};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

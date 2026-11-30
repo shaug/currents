@@ -19,26 +19,26 @@ pub use state::*;
 pub use time::*;
 pub use walk::{Walk, Walker};
 
-pub mod contracts;
-pub use contracts::*;
+pub mod queries;
+pub use queries::*;
 
-pub mod planning_contracts;
-pub use planning_contracts::*;
+pub mod planning;
+pub use planning::*;
 
 pub mod accounting;
 pub use accounting::*;
 
-pub mod acquisition_contracts;
-pub use acquisition_contracts::*;
+pub mod evidence;
+pub use evidence::*;
 
-pub mod recognition_contracts;
-pub use recognition_contracts::*;
+pub mod recognition;
+pub use recognition::*;
 
-pub mod association_contracts;
-pub use association_contracts::*;
+pub mod associations;
+pub use associations::*;
 
-pub mod investment_contracts;
-pub use investment_contracts::*;
+pub mod investments;
+pub use investments::*;
 
-pub mod fx_contracts;
-pub use fx_contracts::*;
+pub mod fx;
+pub use fx::*;
