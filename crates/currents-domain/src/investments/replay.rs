@@ -10,14 +10,14 @@ pub(crate) fn trade_request(
     trade: &TradeV1,
 ) -> Result<TradeRequestV1, EngineError> {
     let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-        next.records.get(&trade.event_id.into())
+        next.records().get(&trade.event_id.into())
     else {
         return Err(incomplete());
     };
     let side = |field: &'static str, facet: &SourceValue<AdoptedFacetV1>| match facet {
         SourceValue::Known(facet) => {
             let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                next.records.get(&facet.leg_id.into())
+                next.records().get(&facet.leg_id.into())
             else {
                 return Err(incomplete());
             };
@@ -30,7 +30,7 @@ pub(crate) fn trade_request(
         _ => Err(EngineError::refused(field).naming(trade.id)),
     };
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        next.records.get(&trade.recognition.into())
+        next.records().get(&trade.recognition.into())
     else {
         return Err(incomplete());
     };

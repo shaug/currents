@@ -36,7 +36,7 @@ pub(crate) fn facet_of(
 ) -> Result<(Fact, Amount), EngineError> {
     let state = lookup.state;
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get(&source.parse_product.into())
+        state.records().get(&source.parse_product.into())
     else {
         return Err(incomplete());
     };
@@ -92,7 +92,7 @@ pub(crate) fn facet_of(
             return Err(incomplete());
         }
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            state.records.get(&current.into())
+            state.records().get(&current.into())
         else {
             return Err(incomplete());
         };
@@ -134,7 +134,7 @@ pub(crate) fn revises(
     let mut seen = BTreeSet::new();
     while current != earlier {
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            state.records.get(&current.into())
+            state.records().get(&current.into())
         else {
             return Err(incomplete());
         };
@@ -159,7 +159,7 @@ pub(crate) fn source_root(
             return Err(EngineError::refused("prior_version").naming(current));
         }
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            state.records.get(&current.into())
+            state.records().get(&current.into())
         else {
             return Err(incomplete());
         };
@@ -195,7 +195,7 @@ fn validate(
     let state = lookup.state;
     version(request.schema_version)?;
     let policy = state
-        .dataset_policies
+        .dataset_policies()
         .get(&(
             request.governing_policy.id,
             request.governing_policy.version,
@@ -222,7 +222,7 @@ fn validate(
     }
     for id in &request.interpretation.evidence {
         if !matches!(
-            state.records.get(id),
+            state.records().get(id),
             Some(
                 AuthoritativeRecordV1::ObservationVersion(_)
                     | AuthoritativeRecordV1::ImportReceipt(_)
@@ -301,7 +301,7 @@ fn validate(
         };
         for source in &item.sources {
             let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-                state.records.get(&source.parse_product.into())
+                state.records().get(&source.parse_product.into())
             else {
                 return Err(incomplete());
             };
@@ -380,8 +380,8 @@ pub(crate) fn entry(
     paths: (&'static str, &'static str),
 ) -> Result<(), EngineError> {
     let state = lookup.state;
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-    if index.prefix.through != state.through || !index.calendar_declared {
+    let index = state.accounting().ok_or_else(incomplete)?;
+    if index.prefix.through != state.through() || !index.calendar_declared {
         return Err(incomplete());
     }
     let policy = index
@@ -664,7 +664,7 @@ fn clearing_allowed(state: &DomainState, recognition: RecognitionId, mode: Admis
     match mode {
         Admission::Ordinary => false,
         Admission::Replacement => true,
-        Admission::Audit => state.records.values().any(|r| {
+        Admission::Audit => state.records().values().any(|r| {
             matches!(r, AuthoritativeRecordV1::AssociationRevision(a)
                 if a.recognitions.contains(&recognition))
         }),
@@ -676,7 +676,7 @@ pub(crate) fn restore(
 ) -> Result<ActivityRequestV1, EngineError> {
     version(adoption.schema_version)?;
     let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-        state.records.get(&adoption.event_id.into())
+        state.records().get(&adoption.event_id.into())
     else {
         return Err(incomplete());
     };
@@ -688,7 +688,7 @@ pub(crate) fn restore(
     }
     let mut legs = Vec::new();
     for id in &adoption.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*id).into())
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*id).into())
         else {
             return Err(incomplete());
         };
@@ -710,7 +710,7 @@ pub(crate) fn restore(
         ActivityStatusV1::Posted(posted) => {
             let id = posted.recognition;
             let Some(AuthoritativeRecordV1::Recognition(r)) =
-                state.records.get(&RecordId::from(id))
+                state.records().get(&RecordId::from(id))
             else {
                 return Err(incomplete());
             };
@@ -751,7 +751,7 @@ fn consumed(
     // A replaced opening no longer owns its inclusion map; the replacement
     // moved each of those facts to a backfill or to the new opening.
     let retired: BTreeSet<SegmentId> = state
-        .records
+        .records()
         .values()
         .filter_map(|r| match r {
             AuthoritativeRecordV1::AccountingSegment(s) => s.prior_segment,
@@ -789,7 +789,7 @@ fn consumed(
                     adoption
                         .legs
                         .iter()
-                        .map(|id| match state.records.get(&(*id).into()) {
+                        .map(|id| match state.records().get(&(*id).into()) {
                             Some(AuthoritativeRecordV1::FinancialLeg(l)) => Ok(l.account_id),
                             _ => Err(incomplete()),
                         })
@@ -816,7 +816,7 @@ fn consumed(
             owners.entry(fact).or_default().push(a);
         }
     }
-    for record in state.records.values() {
+    for record in state.records().values() {
         if let AuthoritativeRecordV1::PendingExpiry(expiry) = record {
             crate::expiry::validate(state, expiry)?;
             if !consumed.insert(expiry.pending_adoption) {
@@ -881,7 +881,7 @@ impl RecognitionEngine {
             .chain(segment.iter().map(|s| RecordId::from(s.id)));
         let mut new_ids = BTreeSet::new();
         for id in ids {
-            if !new_ids.insert(id) || state.records.contains_key(&id) {
+            if !new_ids.insert(id) || state.records().contains_key(&id) {
                 return Err(duplicate("adoption_id").naming(id));
             }
         }
@@ -890,7 +890,7 @@ impl RecognitionEngine {
         let mut released = BTreeSet::new();
         for id in &lookup.replaced().retired {
             if let Some(AuthoritativeRecordV1::ActivityAdoption(a)) =
-                state.records.get(&(*id).into())
+                state.records().get(&(*id).into())
             {
                 released.extend(a.legs.iter().copied());
             }
@@ -984,7 +984,7 @@ impl RecognitionEngine {
                 lineage_owners.entry(r.lineage).or_default().push(r.id);
             }
         }
-        for (key, record) in &state.records {
+        for (key, record) in state.records() {
             let AuthoritativeRecordV1::ActivityAdoption(a) = record else {
                 continue;
             };
@@ -996,7 +996,7 @@ impl RecognitionEngine {
                 return Err(EngineError::refused("facets").naming(a.id));
             }
             if let Some(segment) = crate::segments::initial(lookup, &request, false)?
-                && state.records.get(&segment.id.into())
+                && state.records().get(&segment.id.into())
                     != Some(&AuthoritativeRecordV1::AccountingSegment(segment))
             {
                 return Err(EngineError::refused("status.kind").naming(a.id));
@@ -1005,7 +1005,7 @@ impl RecognitionEngine {
                 if lineage_owners.get(&r.lineage).map(Vec::as_slice) != Some([r.id].as_slice()) {
                     return Err(duplicate("status.terms.lineage").naming(r.id));
                 }
-                if state.records.get(&RecordId::from(r.id))
+                if state.records().get(&RecordId::from(r.id))
                     != Some(&AuthoritativeRecordV1::Recognition(r))
                 {
                     return Err(EngineError::refused("status.recognition").naming(a.id));
@@ -1039,7 +1039,7 @@ fn prospective(state: &DomainState, records: &[AuthoritativeRecordV1]) -> Domain
     for record in records {
         if let AuthoritativeRecordV1::FinancialLeg(l) = record {
             prospective
-                .records
+                .records_mut()
                 .insert(RecordId::from(l.id), record.clone());
         }
     }

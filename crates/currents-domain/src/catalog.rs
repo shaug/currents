@@ -1,6 +1,6 @@
 //! Validated immutable account catalog revisions; native identity never changes.
 use currents_types::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 pub struct CatalogEngine;
 pub(crate) fn incomplete() -> EngineError {
@@ -35,13 +35,10 @@ pub(crate) fn known_time(time: &TemporalValue) -> bool {
     )
 }
 pub(crate) fn unit(state: &DomainState, id: UnitId) -> Result<UnitDefinition, EngineError> {
-    unit_in(&state.records, id)
+    unit_in(state.records(), id)
 }
 /// The unit catalogs' one definition of `id` among `records`.
-pub(crate) fn unit_in(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    id: UnitId,
-) -> Result<UnitDefinition, EngineError> {
+pub(crate) fn unit_in(records: &Records, id: UnitId) -> Result<UnitDefinition, EngineError> {
     let mut found = None;
     for record in records.values() {
         if let AuthoritativeRecordV1::UnitCatalog(catalog) = record {
@@ -135,7 +132,7 @@ fn validate_aliases(state: &DomainState, request: &SetAccountCatalogV1) -> Resul
         {
             return Err(EngineError::refused("catalog.aliases"));
         }
-        for record in state.records.values() {
+        for record in state.records().values() {
             let binding = match record {
                 AuthoritativeRecordV1::AccountComponent(a) => {
                     Some((a.account_id, a.aliases.as_slice()))
@@ -174,13 +171,13 @@ fn overlaps(
     let (numerator, denominator) = share(&request.ownership);
     for part in &parts {
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records.get(&(*part).into())
+            state.records().get(&(*part).into())
         else {
             return Err(EngineError::refused("overlaps").naming(*part));
         };
         let current = CatalogEngine::current(state, *part)?;
         let (n, d) = share(&root.ownership);
-        let listed = state.records.values().any(|r| {
+        let listed = state.records().values().any(|r| {
             matches!(r, AuthoritativeRecordV1::AccountComponent(t) if t.overlapping_components.contains(part))
         });
         if current.catalog.lifecycle == Lifecycle::Closed
@@ -209,12 +206,12 @@ impl CatalogEngine {
         component: ComponentId,
     ) -> Result<Option<AccountCatalogRevisionV1>, EngineError> {
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records.get(&component.into())
+            state.records().get(&component.into())
         else {
             return Err(EngineError::refused("component_id").naming(component));
         };
         let revisions: Vec<_> = state
-            .records
+            .records()
             .iter()
             .filter_map(|(id, record)| match record {
                 AuthoritativeRecordV1::AccountCatalogRevision(r) if r.component_id == component => {
@@ -294,7 +291,7 @@ impl CatalogEngine {
             _ => NormalSign::Credit,
         };
         if RecordId::from(c.component_id) == request.revision_id.into()
-            || state.records.contains_key(&request.revision_id.into())
+            || state.records().contains_key(&request.revision_id.into())
         {
             return Err(EngineError::refused("revision_id").naming(request.revision_id));
         }
@@ -317,7 +314,7 @@ impl CatalogEngine {
         role_unit(&request.origin, &u)?;
         validate_aliases(state, c)?;
         let mut records = vec![];
-        let accounting = if let Some(record) = state.records.get(&c.component_id.into()) {
+        let accounting = if let Some(record) = state.records().get(&c.component_id.into()) {
             let AuthoritativeRecordV1::AccountComponent(root) = record else {
                 return Err(EngineError::refused("catalog.component_id").naming(c.component_id));
             };
@@ -331,7 +328,7 @@ impl CatalogEngine {
             if !request.overlaps.is_empty() {
                 return Err(EngineError::refused("overlaps").naming(c.component_id));
             }
-            let has_revision = state.records.values().any(|r| matches!(r, AuthoritativeRecordV1::AccountCatalogRevision(r) if r.component_id == c.component_id));
+            let has_revision = state.records().values().any(|r| matches!(r, AuthoritativeRecordV1::AccountCatalogRevision(r) if r.component_id == c.component_id));
             if has_revision {
                 let current = Self::current(state, c.component_id)?;
                 if request.prior_revision != Some(current.id) {
@@ -368,12 +365,12 @@ impl CatalogEngine {
             if request.prior_revision.is_some() {
                 return Err(EngineError::refused("prior_revision"));
             }
-            if state.records.values().any(|r| matches!(r, AuthoritativeRecordV1::AccountComponent(a) if a.account_id == c.account_id)) {
+            if state.records().values().any(|r| matches!(r, AuthoritativeRecordV1::AccountComponent(a) if a.account_id == c.account_id)) {
                 return Err(EngineError::refused("catalog.account_id"));
             }
             if request.origin == AccountOriginV1::External {
                 let datasets: Vec<_> = state
-                    .records
+                    .records()
                     .values()
                     .filter_map(|r| match r {
                         AuthoritativeRecordV1::Dataset(d) => Some(d),
@@ -388,7 +385,7 @@ impl CatalogEngine {
                 // nonexistent account. Every applicable accepted assertion must
                 // still agree; no default share or latest-perimeter selection.
                 let assertions = state
-                    .records
+                    .records()
                     .values()
                     .filter_map(|r| match r {
                         AuthoritativeRecordV1::Dataset(d) => Some(&d.ownership_perimeter),

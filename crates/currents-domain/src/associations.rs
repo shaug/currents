@@ -125,7 +125,7 @@ impl IdentityEngine {
         unit: UnitId,
     ) -> Result<ResolvedCapturedFacetV1, EngineError> {
         let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records.get(&binding.capture.into())
+            state.records().get(&binding.capture.into())
         else {
             return Err(unresolved(binding));
         };
@@ -133,7 +133,7 @@ impl IdentityEngine {
             return Err(unresolved(binding));
         }
         let mut versions = BTreeMap::<String, RelationshipSourceRowV1>::new();
-        for record in state.records.values() {
+        for record in state.records().values() {
             let AuthoritativeRecordV1::RelationshipCapture(candidate) = record else {
                 continue;
             };
@@ -143,7 +143,7 @@ impl IdentityEngine {
             RelationshipSourceRowV1::validate_all("rows", &candidate.rows)
                 .map_err(|e| e.naming(candidate.id))?;
             let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-                state.records.get(&candidate.receipt_id.into())
+                state.records().get(&candidate.receipt_id.into())
             else {
                 return Err(unresolved(binding).naming(candidate.receipt_id));
             };
@@ -210,12 +210,12 @@ impl IdentityEngine {
         unit: UnitId,
     ) -> Result<ResolvedCapturedFacetV1, EngineError> {
         let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records.get(&binding.capture.into())
+            state.records().get(&binding.capture.into())
         else {
             return Err(unresolved(binding));
         };
         let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-            state.records.get(&capture.receipt_id.into())
+            state.records().get(&capture.receipt_id.into())
         else {
             return Err(unresolved(binding).naming(capture.receipt_id));
         };
@@ -252,7 +252,7 @@ pub(crate) fn current_heads(
     state: &DomainState,
 ) -> Result<BTreeMap<AssociationId, AssociationRevisionV1>, EngineError> {
     let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
-    for record in state.records.values() {
+    for record in state.records().values() {
         if let AuthoritativeRecordV1::AssociationRevision(r) = record {
             families.entry(r.root).or_default().push(r.clone());
         }
@@ -299,7 +299,7 @@ impl IdentityEngine {
     pub fn audit(state: &DomainState) -> Result<(), EngineError> {
         let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
         let mut reemissions = Vec::new();
-        for (id, record) in &state.records {
+        for (id, record) in state.records() {
             match record {
                 AuthoritativeRecordV1::AssociationRevision(revision) => {
                     if *id != RecordId::from(revision.id) {
@@ -317,12 +317,9 @@ impl IdentityEngine {
         if families.is_empty() && reemissions.is_empty() {
             return Ok(());
         }
-        let index = state
-            .accounting
-            .as_ref()
-            .ok_or_else(|| conflict("revision"))?;
-        if index.prefix.through != state.through
-            || index.prefix.domain_digest != state.domain_digest
+        let index = state.accounting().ok_or_else(|| conflict("revision"))?;
+        if index.prefix.through != state.through()
+            || index.prefix.domain_digest != state.domain_digest()
         {
             return Err(conflict("revision"));
         }
@@ -334,8 +331,8 @@ impl IdentityEngine {
                 Some(AuthoritativeRecordV1::Recognition(original)),
                 Some(AuthoritativeRecordV1::Recognition(again)),
             ) = (
-                state.records.get(&link.original.into()),
-                state.records.get(&link.replacement.into()),
+                state.records().get(&link.original.into()),
+                state.records().get(&link.replacement.into()),
             )
             else {
                 return Err(conflict("original").naming(link.original));
@@ -381,7 +378,7 @@ impl IdentityEngine {
                 if !active.insert(*id)
                     || index.reversed.contains(id)
                     || index.recognitions.get(id).is_none_or(Vec::is_empty)
-                    || !matches!(state.records.get(&(*id).into()),Some(AuthoritativeRecordV1::Recognition(r)) if r.id == *id)
+                    || !matches!(state.records().get(&(*id).into()),Some(AuthoritativeRecordV1::Recognition(r)) if r.id == *id)
                 {
                     return Err(conflict("revision.recognitions").naming(*id));
                 }

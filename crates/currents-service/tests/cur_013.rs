@@ -23,10 +23,7 @@ async fn open(path: &Path) -> EncryptedStore {
 }
 async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
     let tip = store.writer().audited_prefix().await.unwrap();
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty)),
-        ..DomainState::default()
-    };
+    let mut state = DomainState::new(AccountingIndexV1::empty(empty));
     for commit in store.history().read_prefix(tip.through).await.unwrap() {
         let mut bytes = vec![];
         for r in &commit.records {
@@ -44,7 +41,7 @@ async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
         let mut projection = state.clone();
         currents_domain::ReplayEngine::apply(&mut projection, &commit).unwrap();
         AccountingAdapter::advance_index(&mut state, &commit, &bytes).unwrap();
-        projection.accounting = state.accounting;
+        projection.set_accounting(state.accounting().cloned().unwrap());
         RecognitionEngine::audit(&projection).unwrap();
         state = projection;
     }
@@ -86,17 +83,17 @@ async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState 
     .unwrap();
     support::recover_service(&f.service).await;
     let verified = f.service.verified_projection().unwrap();
-    assert_eq!(verified.records, state.records);
-    assert_eq!(verified.dataset_policies, state.dataset_policies);
-    assert_eq!(verified.domain_digest, state.domain_digest);
-    assert_eq!(verified.through, state.through);
+    assert_eq!(verified.records(), state.records());
+    assert_eq!(verified.dataset_policies(), state.dataset_policies());
+    assert_eq!(verified.domain_digest(), state.domain_digest());
+    assert_eq!(verified.through(), state.through());
     assert_eq!(
-        verified.accounting.as_ref().unwrap().prefix,
-        state.accounting.as_ref().unwrap().prefix
+        verified.accounting().unwrap().prefix,
+        state.accounting().unwrap().prefix
     );
     assert_eq!(
-        verified.accounting.as_ref().unwrap().recognitions,
-        state.accounting.as_ref().unwrap().recognitions
+        verified.accounting().unwrap().recognitions,
+        state.accounting().unwrap().recognitions
     );
     verified
 }
@@ -141,7 +138,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     let store = open(path).await;
     let mut fixture = data::monetary_state();
     let mut records = Vec::new();
-    for (_, r) in std::mem::take(&mut fixture.records) {
+    for (_, r) in std::mem::take(fixture.records_mut()) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
                 d.id = support::id::<DatasetId>(1000);
@@ -169,7 +166,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
         data::evidence(&mut fixture, n, value, prior);
         let content = store.stage(evidence_bytes(n).as_bytes()).await.unwrap();
         let Some(AuthoritativeRecordV1::ObservationVersion(o)) =
-            fixture.records.get_mut(&data::id(n))
+            fixture.records_mut().get_mut(&data::id(n))
         else {
             panic!()
         };
@@ -181,7 +178,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
         records.push(synthetic_receipt(n, o));
         if n == 260 {
             let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) =
-                fixture.records.get_mut(&data::id(n + 1))
+                fixture.records_mut().get_mut(&data::id(n + 1))
             else {
                 panic!()
             };
@@ -192,8 +189,8 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
             }];
         }
         staged.push(content);
-        records.push(fixture.records[&data::id(n)].clone());
-        records.push(fixture.records[&data::id(n + 1)].clone());
+        records.push(fixture.records()[&data::id(n)].clone());
+        records.push(fixture.records()[&data::id(n + 1)].clone());
     }
     let units = records
         .iter()
@@ -203,10 +200,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
         })
         .flatten()
         .collect();
-    let native_state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty.clone())),
-        ..DomainState::default()
-    };
+    let native_state = DomainState::new(AccountingIndexV1::empty(empty.clone()));
     let batch = AccountingAdapter::freeze(
         &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
             accounts: vec![],
@@ -274,8 +268,8 @@ async fn cur_013_catalog_commands_service() {
     let declared = f.prefix().await;
     assert_ne!(before.native_head, declared.native_head);
     let state = refresh(&mut f, &path, empty.clone()).await;
-    let mapping = state.accounting.as_ref().unwrap().accounts[&request.catalog.account_id].clone();
-    assert!(state.accounting.as_ref().unwrap().recognitions.is_empty());
+    let mapping = state.accounting().unwrap().accounts[&request.catalog.account_id].clone();
+    assert!(state.accounting().unwrap().recognitions.is_empty());
     let mut update = request;
     update.prior_revision = Some(update.revision_id);
     update.revision_id = data::id(13);
@@ -284,7 +278,7 @@ async fn cur_013_catalog_commands_service() {
     assert_eq!(f.prefix().await.native_head, declared.native_head);
     let state = refresh(&mut f, &path, empty).await;
     assert_eq!(
-        state.accounting.as_ref().unwrap().accounts[&mapping.account_id],
+        state.accounting().unwrap().accounts[&mapping.account_id],
         mapping
     );
     assert_eq!(
@@ -408,7 +402,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
         .into_iter()
         .map(|n| {
             let record = original
-                .records
+                .records()
                 .get(&data::id(n))
                 .expect("S1 must retain actual import receipts");
             assert!(matches!(record, AuthoritativeRecordV1::ImportReceipt(_)));
@@ -420,7 +414,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     assert_eq!(f.prefix().await.native_head, before.native_head);
     let state = refresh(&mut f, &path, empty.clone()).await;
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
-    assert!(state.accounting.as_ref().unwrap().recognitions.is_empty());
+    assert!(state.accounting().unwrap().recognitions.is_empty());
     let mut posted = data::posted(binding(210, -96), 400, 30);
     posted.movement_mut().prior_pending = Some(data::id(300));
     let mut preview_body = f.body(202);
@@ -434,13 +428,13 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     assert_ne!(accepted.native_head, before.native_head);
     let state = refresh(&mut f, &path, empty.clone()).await;
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
-    let entries = &state.accounting.as_ref().unwrap().recognitions;
+    let entries = &state.accounting().unwrap().recognitions;
     assert_eq!(entries.len(), 1);
     let entry = &entries[&data::id::<RecognitionId>(403)][0];
     assert_eq!(entry.postings.len(), 2);
     assert_eq!(entry.postings[0].original.amount, data::amount(-96));
     for record in [200, 201, 210, 211, 300, 301, 302] {
-        assert!(state.records.contains_key(&data::id(record)));
+        assert!(state.records().contains_key(&data::id(record)));
     }
     append_later_enrichment(&mut f, &path, empty.clone()).await;
     let after_enrichment = f.prefix().await;
@@ -460,16 +454,16 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     // All authority and original source content survive a second encrypted reopen.
     let reopened = reopen(&mut f, &path, empty).await;
     assert!(RecognitionEngine::pending(&reopened).unwrap().is_empty());
-    assert_eq!(reopened.accounting.as_ref().unwrap().recognitions.len(), 1);
+    assert_eq!(reopened.accounting().unwrap().recognitions.len(), 1);
     for (id, receipt) in original_receipts {
-        assert_eq!(reopened.records.get(&id), Some(&receipt));
+        assert_eq!(reopened.records().get(&id), Some(&receipt));
     }
     assert!(matches!(
-        reopened.records.get(&data::id(222)),
+        reopened.records().get(&data::id(222)),
         Some(AuthoritativeRecordV1::ImportReceipt(_))
     ));
     for record in [200, 201, 210, 211, 220, 221] {
-        assert!(reopened.records.contains_key(&data::id(record)));
+        assert!(reopened.records().contains_key(&data::id(record)));
     }
     f.service.close().await.unwrap();
 }
@@ -490,9 +484,8 @@ async fn cur_013_2_service_corroboration_is_one_entry() {
     });
     submit(&mut f, 301, OperationV1::AdoptActivity(request.clone())).await;
     let state = refresh(&mut f, &path, empty).await;
-    assert_eq!(state.accounting.as_ref().unwrap().recognitions.len(), 1);
-    let entry =
-        &state.accounting.as_ref().unwrap().recognitions[&data::id::<RecognitionId>(403)][0];
+    assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
+    let entry = &state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0];
     assert_eq!(entry.postings[0].original.amount, data::amount(-96));
     let before = f.prefix().await;
     let mut same_leg = data::posted(binding(210, -96), 500, 30);
@@ -533,7 +526,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
         }
         submit(&mut f, 401, OperationV1::AdoptActivity(request)).await;
         let state = refresh(&mut f, &path, empty).await;
-        let entries = &state.accounting.as_ref().unwrap().recognitions;
+        let entries = &state.accounting().unwrap().recognitions;
         assert_eq!(entries.len(), 1);
         assert_eq!(
             entries[&data::id::<RecognitionId>(703)][0].postings[0]
@@ -542,14 +535,14 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
             data::amount(3300)
         );
         let Some(AuthoritativeRecordV1::AccountComponent(component)) =
-            state.records.get(&data::id(11))
+            state.records().get(&data::id(11))
         else {
             panic!()
         };
         assert_eq!(component.opening_boundary, SourceValue::Unknown);
         assert_eq!(
             state
-                .records
+                .records()
                 .values()
                 .any(|r| matches!(r, AuthoritativeRecordV1::AccountingSegment(_))),
             supported
@@ -615,7 +608,7 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     // Positive control: the accepted shape still executes after every rejected request.
     submit(&mut f, 502, OperationV1::AdoptActivity(valid)).await;
     let state = refresh(&mut f, &path, empty).await;
-    assert_eq!(state.accounting.as_ref().unwrap().recognitions.len(), 1);
+    assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
     f.service.close().await.unwrap();
 }
 
@@ -630,7 +623,7 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
     let store = open(&path).await;
     let state = snapshot(&store, empty).await;
     let Some(AuthoritativeRecordV1::AccountCatalogRevision(mut revision)) =
-        state.records.get(&data::id(32)).cloned()
+        state.records().get(&data::id(32)).cloned()
     else {
         panic!()
     };
@@ -691,19 +684,20 @@ async fn append_later_enrichment(f: &mut Fixture, path: &Path, empty: NativeHead
     let mut input = DomainState::default();
     data::evidence(&mut input, 220, -96, Some(data::id(210)));
     let staged = store.stage(evidence_bytes(220).as_bytes()).await.unwrap();
-    let Some(AuthoritativeRecordV1::ObservationVersion(o)) = input.records.get_mut(&data::id(220))
+    let Some(AuthoritativeRecordV1::ObservationVersion(o)) =
+        input.records_mut().get_mut(&data::id(220))
     else {
         panic!()
     };
     o.content_digest = staged.digest();
     o.sanitized_representation = evidence_bytes(220);
     let receipt = synthetic_receipt(220, o);
-    input.records.insert(data::id(222), receipt);
+    input.records_mut().insert(data::id(222), receipt);
     store
         .writer()
         .synthetic_append_records(HistoryAppend {
             prior_head: before.through,
-            records: input.records.into_values().collect(),
+            records: input.records().values().cloned().collect(),
             decisions: vec![],
             staged: vec![staged],
             result: CommandResultV1 {
@@ -749,12 +743,12 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     assert!(RecognitionEngine::audit(&state).is_ok());
     let prefix = store.writer().audited_prefix().await.unwrap();
     let Some(AuthoritativeRecordV1::DatasetPolicy(mut policy)) =
-        state.records.get(&data::id(104)).cloned()
+        state.records().get(&data::id(104)).cloned()
     else {
         panic!()
     };
     let Some(AuthoritativeRecordV1::DateConversionPolicy(mut date)) =
-        state.records.get(&data::id(103)).cloned()
+        state.records().get(&data::id(103)).cloned()
     else {
         panic!()
     };
@@ -797,21 +791,22 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     let store = open(&path).await;
     let mut state = snapshot(&store, empty).await;
     assert_eq!(
-        state.dataset_policies[&(data::id(104), 1)].freshness_seconds,
+        state.dataset_policies()[&(data::id(104), 1)].freshness_seconds,
         CommitSeq(1)
     );
     assert_eq!(
-        state.dataset_policies[&(data::id(104), 2)].freshness_seconds,
+        state.dataset_policies()[&(data::id(104), 2)].freshness_seconds,
         CommitSeq(2)
     );
     assert_eq!(
-        state.accounting.as_ref().unwrap().recognitions[&data::id::<RecognitionId>(403)][0]
+        state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0]
             .date_policy
             .version,
         1
     );
     assert!(RecognitionEngine::audit(&state).is_ok());
-    let Some(AuthoritativeRecordV1::ActivityAdoption(a)) = state.records.get_mut(&data::id(400))
+    let Some(AuthoritativeRecordV1::ActivityAdoption(a)) =
+        state.records_mut().get_mut(&data::id(400))
     else {
         panic!()
     };
@@ -925,7 +920,7 @@ async fn anchor_posting_date_service_opening_rejects_mismatch() {
     let accepted = f.prefix().await;
     let state = refresh(&mut f, &path, empty).await;
     assert_eq!(f.prefix().await, accepted);
-    assert_eq!(state.accounting.as_ref().unwrap().recognitions.len(), 1);
+    assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
     f.service.close().await.unwrap();
 }
 
@@ -961,7 +956,7 @@ async fn anchor_posting_date_service_activity_rejects_before_or_at_cutoff() {
     let accepted = f.prefix().await;
     let state = refresh(&mut f, &path, empty).await;
     assert_eq!(f.prefix().await, accepted);
-    assert_eq!(state.accounting.as_ref().unwrap().recognitions.len(), 2);
+    assert_eq!(state.accounting().unwrap().recognitions.len(), 2);
     f.service.close().await.unwrap();
 }
 
@@ -984,7 +979,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
     let state = snapshot(&store, empty).await;
     assert!(
         !state
-            .records
+            .records()
             .values()
             .any(|r| matches!(r, AuthoritativeRecordV1::ActivityAdoption(_)))
     );
@@ -1023,7 +1018,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
     // violates catalog uniqueness; hashes, references and native state are valid.
     for revision in [&first, &second] {
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records.get(&revision.component_id.into())
+            state.records().get(&revision.component_id.into())
         else {
             panic!()
         };

@@ -120,9 +120,7 @@ pub(crate) fn kind_of(field: OrganizationFieldV1) -> OrganizationKind {
     }
 }
 
-fn assignments(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-) -> impl Iterator<Item = &OrganizationAssignmentV1> {
+fn assignments(records: &Records) -> impl Iterator<Item = &OrganizationAssignmentV1> {
     records.values().filter_map(|record| match record {
         AuthoritativeRecordV1::OrganizationAssignment(a) => Some(a),
         _ => None,
@@ -159,7 +157,7 @@ impl OrganizationEngine {
         if change.grant.is_some() {
             return Err(EngineError::refused("grant"));
         }
-        let resolver = Resolver::new(&state.records);
+        let resolver = Resolver::new(state.records());
         let mut records: Vec<AuthoritativeRecordV1> = change
             .records
             .iter()
@@ -201,7 +199,7 @@ impl OrganizationEngine {
                 };
                 let value = match &request.value {
                     None => None,
-                    Some(value) => Some(assigned(&state.records, leg, value)?),
+                    Some(value) => Some(assigned(state.records(), leg, value)?),
                 };
                 records.push(AuthoritativeRecordV1::OrganizationAssignment(
                     OrganizationAssignmentV1 {
@@ -220,7 +218,7 @@ impl OrganizationEngine {
                 ));
             }
         }
-        let mut next = state.records.clone();
+        let mut next = state.records().clone();
         for record in &records {
             if let Some(id) = id_of(record) {
                 next.insert(id, record.clone());
@@ -248,7 +246,7 @@ impl OrganizationEngine {
         leg: LegId,
         field: OrganizationFieldV1,
     ) -> Result<ResolvedFieldV1, EngineError> {
-        Resolver::new(&state.records).resolve(leg, field)
+        Resolver::new(state.records()).resolve(leg, field)
     }
 
     /// The provider tier's answer alone for `leg` and `field`, which an owner
@@ -258,7 +256,7 @@ impl OrganizationEngine {
         leg: LegId,
         field: OrganizationFieldV1,
     ) -> Result<ResolvedFieldV1, EngineError> {
-        Resolver::new(&state.records).provider(leg, field)
+        Resolver::new(state.records()).provider(leg, field)
     }
 
     /// The legs whose resolved value falls under `definition`, a category's
@@ -269,7 +267,7 @@ impl OrganizationEngine {
         state: &DomainState,
         definition: OrganizationId,
     ) -> Result<SelectionV1, EngineError> {
-        let records = &state.records;
+        let records = state.records();
         let field = match organization(records, definition) {
             Some(o) if o.supersedes.is_none() && o.kind == OrganizationKind::Category => {
                 OrganizationFieldV1::Category
@@ -329,7 +327,7 @@ impl OrganizationEngine {
 /// The value an assignment on `leg` stores for `value`. Tags and a split's
 /// categories are sorted; `validate` refuses a duplicate.
 fn assigned(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    records: &Records,
     leg: LegId,
     value: &LegValueV1,
 ) -> Result<AssignedValueV1, EngineError> {
@@ -370,7 +368,7 @@ fn assigned(
 
 /// A leg's signed amount and its unit's scale.
 fn leg_amount(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    records: &Records,
     leg: LegId,
     field: &'static str,
 ) -> Result<(Amount, u8), EngineError> {
@@ -458,10 +456,7 @@ fn by_ratio(
 
 /// `root` and every definition whose parent chain, read through each
 /// definition's latest version, reaches it, by first version.
-fn descendants(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    root: OrganizationId,
-) -> BTreeSet<OrganizationId> {
+fn descendants(records: &Records, root: OrganizationId) -> BTreeSet<OrganizationId> {
     let definitions: Vec<&OrganizationRecordV1> = records
         .values()
         .filter_map(|record| match record {
@@ -507,7 +502,7 @@ fn descendants(
 /// change sets a party on can change.
 fn party_changes(
     state: &DomainState,
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    next: &Records,
     change: &OrganizationChangeV1,
 ) -> Result<Vec<LegId>, EngineError> {
     let field = OrganizationFieldV1::Party;
@@ -533,7 +528,7 @@ fn party_changes(
     if legs.is_empty() {
         return Ok(vec![]);
     }
-    let (before, after) = (Resolver::new(&state.records), Resolver::new(next));
+    let (before, after) = (Resolver::new(state.records()), Resolver::new(next));
     let mut changed = Vec::new();
     for leg in legs {
         if before.resolve(leg, field)? != after.resolve(leg, field)? {
@@ -545,7 +540,7 @@ fn party_changes(
 
 /// Indexes of one set of records for resolving leg values.
 pub(crate) struct Resolver<'a> {
-    records: &'a BTreeMap<RecordId, AuthoritativeRecordV1>,
+    records: &'a Records,
     pub(crate) rules: crate::rules::RuleIndex<'a>,
     /// Each leg's latest owner assignment per field.
     owner: BTreeMap<(LegId, u8), &'a OrganizationAssignmentV1>,
@@ -556,7 +551,7 @@ pub(crate) struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    pub(crate) fn new(records: &'a BTreeMap<RecordId, AuthoritativeRecordV1>) -> Self {
+    pub(crate) fn new(records: &'a Records) -> Self {
         let mut superseded = BTreeSet::<RecordId>::new();
         let mut revisions: BTreeMap<ObservationId, Vec<ObservationId>> = BTreeMap::new();
         for record in records.values() {
@@ -764,17 +759,14 @@ fn id_of(record: &AuthoritativeRecordV1) -> Option<RecordId> {
     }
 }
 
-fn organization(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    id: OrganizationId,
-) -> Option<&OrganizationRecordV1> {
+fn organization(records: &Records, id: OrganizationId) -> Option<&OrganizationRecordV1> {
     match records.get(&id.into()) {
         Some(AuthoritativeRecordV1::Organization(o)) => Some(o),
         _ => None,
     }
 }
 
-fn is_leg(records: &BTreeMap<RecordId, AuthoritativeRecordV1>, id: RecordId) -> bool {
+fn is_leg(records: &Records, id: RecordId) -> bool {
     matches!(
         records.get(&id),
         Some(AuthoritativeRecordV1::FinancialLeg(_))
@@ -783,7 +775,7 @@ fn is_leg(records: &BTreeMap<RecordId, AuthoritativeRecordV1>, id: RecordId) -> 
 
 /// Whether `value` names a definition a value of `field` can hold.
 pub(crate) fn is_value(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    records: &Records,
     field: OrganizationFieldV1,
     value: OrganizationId,
 ) -> bool {
@@ -827,11 +819,7 @@ pub(crate) fn resolved(
 }
 
 /// A definition's first version, which values and parents name.
-pub(crate) fn first_version(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    id: OrganizationId,
-    kind: OrganizationKind,
-) -> bool {
+pub(crate) fn first_version(records: &Records, id: OrganizationId, kind: OrganizationKind) -> bool {
     organization(records, id).is_some_and(|o| o.supersedes.is_none() && o.kind == kind)
 }
 
@@ -873,10 +861,10 @@ fn successors<T: Id + Into<RecordId>>(
 /// - Each leg has at most one latest owner assignment per field.
 pub(crate) fn validate(
     state: &DomainState,
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    next: &Records,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
-    let prior = &state.records;
+    let prior = state.records();
     let mut retired = None;
     let mut before = None;
     let mut fresh = BTreeSet::new();
@@ -946,10 +934,7 @@ pub(crate) fn validate(
 }
 
 /// The rules one definition or note version must meet on its own.
-fn definition(
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    o: &OrganizationRecordV1,
-) -> Result<(), EngineError> {
+fn definition(next: &Records, o: &OrganizationRecordV1) -> Result<(), EngineError> {
     // Allocations belong to the reporting split leaf, not this one.
     if !o.allocations.is_empty() || o.kind == OrganizationKind::ReportingAllocation {
         return Err(EngineError::version());
@@ -995,10 +980,7 @@ fn definition(
 }
 
 /// The rules one assignment version must meet on its own.
-fn assignment(
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    a: &OrganizationAssignmentV1,
-) -> Result<(), EngineError> {
+fn assignment(next: &Records, a: &OrganizationAssignmentV1) -> Result<(), EngineError> {
     // `rules::validate` holds a rule source to the plan of its rule version
     // or adoption.
     if a.schema_version != 1 {
@@ -1053,7 +1035,7 @@ fn assignment(
 /// one of the field's kind, and tags and split categories are strictly
 /// ascending.
 fn holdable(
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    next: &Records,
     a: &OrganizationAssignmentV1,
     value: &AssignedValueV1,
 ) -> Result<(), EngineError> {
@@ -1085,11 +1067,7 @@ fn holdable(
 /// and zero or of the leg's sign. An `ExactAmounts` split has no ratios and
 /// a zero remainder; a `LargestRemainder` split is exactly what its ratios,
 /// each a positive weight on a portion's category, give.
-fn exact_split(
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    leg: LegId,
-    split: &CategorySplitV1,
-) -> Result<bool, EngineError> {
+fn exact_split(next: &Records, leg: LegId, split: &CategorySplitV1) -> Result<bool, EngineError> {
     let (amount, exponent) = leg_amount(next, leg, "legs")?;
     if split.portions.len() < 2 {
         return Ok(false);
@@ -1127,7 +1105,7 @@ fn exact_split(
 /// No category, tag or alias parent chain, read through each definition's
 /// latest version, returns to where it started.
 fn acyclic(
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    next: &Records,
     definitions: &[&OrganizationRecordV1],
     successor: &BTreeMap<OrganizationId, OrganizationId>,
 ) -> Result<(), EngineError> {

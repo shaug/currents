@@ -115,10 +115,7 @@ impl ReplayCoordinator {
         if empty.through != CommitSeq(0) {
             return Err(EngineError::invalid());
         }
-        let mut state = DomainState {
-            accounting: Some(AccountingIndexV1::empty(empty.native_head)),
-            ..DomainState::default()
-        };
+        let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
         let mut hashes = EvidenceHashes::new();
         let mut stream = source.stream_prefix(through).await?;
         while let Some(commit) = stream.next().await? {
@@ -129,7 +126,7 @@ impl ReplayCoordinator {
             let next = source
                 .rebuild_commit(destination, &state, &commit, &mut hashes)
                 .await?;
-            projection.accounting = Some(next);
+            projection.set_accounting(next);
             currents_domain::recognition::RecognitionEngine::audit(&projection)?;
             currents_domain::associations::IdentityEngine::audit(&projection)?;
             state = projection;
@@ -332,7 +329,7 @@ mod independence {
                 .service
                 .verified_projection()
                 .unwrap()
-                .records
+                .records()
                 .is_empty()
         );
         let body = fixture.body(91);
@@ -344,8 +341,8 @@ mod independence {
         // The service moves its verified projection past its own commit, so
         // current queries work without another full replay.
         let advanced = fixture.service.verified_projection().unwrap();
-        assert_eq!(advanced.through, CommitSeq(1));
-        let Some(AuthoritativeRecordV1::DatasetPolicy(policy)) = advanced.records.get(&id(700))
+        assert_eq!(advanced.through(), CommitSeq(1));
+        let Some(AuthoritativeRecordV1::DatasetPolicy(policy)) = advanced.records().get(&id(700))
         else {
             panic!("advanced projection must contain accepted policy content");
         };

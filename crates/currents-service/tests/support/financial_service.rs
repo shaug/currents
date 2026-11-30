@@ -47,7 +47,7 @@ pub(super) async fn submit(
     // replayed after a reopen, so it saves auditing the whole history for
     // each command. The writer still refuses a head that disagrees with the file.
     body.expected_head = match f.service.verified_projection() {
-        Ok(state) => state.through,
+        Ok(state) => state.through(),
         Err(_) => f.prefix().await.through,
     };
     body.operation = operation;
@@ -125,7 +125,7 @@ pub(super) async fn bootstrap_genesis(
     let empty = store.writer().audited_prefix().await.unwrap().native_head;
     let mut fixture = fixture::monetary_state();
     let mut records = Vec::new();
-    for (_, r) in std::mem::take(&mut fixture.records) {
+    for (_, r) in std::mem::take(fixture.records_mut()) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
                 d.id = support::id::<DatasetId>(1000);
@@ -156,12 +156,12 @@ pub(super) async fn bootstrap_genesis(
         }
         let digest = digests[bytes];
         let Some(AuthoritativeRecordV1::ObservationVersion(mut o)) =
-            fixture.records.remove(&fixture::id(n))
+            fixture.records_mut().remove(&fixture::id(n))
         else {
             panic!()
         };
         let Some(AuthoritativeRecordV1::AddressedParseProduct(mut p)) =
-            fixture.records.remove(&fixture::id(n + 1))
+            fixture.records_mut().remove(&fixture::id(n + 1))
         else {
             panic!()
         };
@@ -208,10 +208,7 @@ pub(super) async fn bootstrap_genesis(
         })
         .flatten()
         .collect();
-    let native_state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty.clone())),
-        ..DomainState::default()
-    };
+    let native_state = DomainState::new(AccountingIndexV1::empty(empty.clone()));
     let batch = AccountingAdapter::freeze(
         &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
             accounts: vec![],
@@ -269,14 +266,14 @@ pub(super) fn template_catalog_commands(
 ) -> impl Iterator<Item = (u128, currents_protocol::OperationV1)> + '_ {
     use currents_protocol::OperationV1;
     template
-        .records
+        .records()
         .values()
         .filter_map(|record| {
             let AuthoritativeRecordV1::AccountCatalogRevision(r) = record else {
                 return None;
             };
             let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-                template.records.get(&r.component_id.into())
+                template.records().get(&r.component_id.into())
             else {
                 panic!()
             };

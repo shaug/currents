@@ -24,7 +24,7 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
         return Err(EngineError::refused("interpretation.evidence"));
     }
     let Some(AuthoritativeRecordV1::ActivityAdoption(pending)) =
-        state.records.get(&expiry.pending_adoption.into())
+        state.records().get(&expiry.pending_adoption.into())
     else {
         return Err(EngineError::refused("pending_adoption").naming(expiry.pending_adoption));
     };
@@ -32,7 +32,7 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
         return Err(EngineError::refused("pending_adoption").naming(pending.id));
     }
     let Some(policy) = state
-        .dataset_policies
+        .dataset_policies()
         .get(&(expiry.governing_policy.id, expiry.governing_policy.version))
     else {
         return Err(EngineError::refused("governing_policy.id").naming(expiry.governing_policy.id));
@@ -45,7 +45,7 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
     }
     for id in &expiry.interpretation.evidence {
         if !matches!(
-            state.records.get(id),
+            state.records().get(id),
             Some(
                 AuthoritativeRecordV1::ObservationVersion(_)
                     | AuthoritativeRecordV1::ImportReceipt(_)
@@ -65,7 +65,7 @@ impl PendingExpiryEngine {
         expiry: &PendingExpiryV1,
     ) -> Result<DecisionPlan, EngineError> {
         validate(state, expiry)?;
-        if state.records.contains_key(&expiry.id.into())
+        if state.records().contains_key(&expiry.id.into())
             || !RecognitionEngine::pending(state)?
                 .iter()
                 .any(|p| p.id == expiry.pending_adoption)

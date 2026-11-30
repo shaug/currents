@@ -37,7 +37,7 @@ enum Slot {
 /// Whether an exchange record names `recognition`. Corrections and segment
 /// replacements refuse such a recognition, as they refuse trades.
 pub(crate) fn exchanges(state: &DomainState, recognition: &RecognitionV1) -> bool {
-    state.records.values().any(|record| {
+    state.records().values().any(|record| {
         matches!(record, AuthoritativeRecordV1::FxExchange(x) if x.recognition == recognition.id)
     })
 }
@@ -152,17 +152,18 @@ pub(crate) fn request(
     exchange: &FxExchangeV1,
 ) -> Result<FxRequestV1, EngineError> {
     let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-        next.records.get(&exchange.event_id.into())
+        next.records().get(&exchange.event_id.into())
     else {
         return Err(incomplete());
     };
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        next.records.get(&exchange.recognition.into())
+        next.records().get(&exchange.recognition.into())
     else {
         return Err(incomplete());
     };
     let side = |facet: &AdoptedFacetV1| {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = next.records.get(&facet.leg_id.into())
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
+            next.records().get(&facet.leg_id.into())
         else {
             return Err(incomplete());
         };
@@ -243,7 +244,7 @@ impl FxEngine {
         let lookup = Lookup::new(state);
         version(request.schema_version)?;
         let policy = state
-            .dataset_policies
+            .dataset_policies()
             .get(&(
                 request.governing_policy.id,
                 request.governing_policy.version,
@@ -468,7 +469,7 @@ pub(crate) fn rates(
     draft: &FxRatesV1,
 ) -> Result<FxRatesV1, EngineError> {
     version(draft.schema_version)?;
-    if state.records.contains_key(&draft.id.into()) {
+    if state.records().contains_key(&draft.id.into()) {
         return Err(EngineError::refused("id").naming(draft.id));
     }
     if draft.rates.is_empty() || rows.len() != draft.rates.len() {
@@ -570,11 +571,11 @@ impl FxEngine {
         on: Date,
     ) -> Result<Option<FxRateV1>, EngineError> {
         let mut latest: Option<((Date, Option<CommitSeq>), &FxRateV1)> = None;
-        for record in state.records.values() {
+        for record in state.records().values() {
             let AuthoritativeRecordV1::FxRates(published) = record else {
                 continue;
             };
-            let commit = state.receipt_commits.get(&published.receipt).copied();
+            let commit = state.receipt_commits().get(&published.receipt).copied();
             for rate in &published.rates {
                 let TemporalValue::Date { civil, .. } = &rate.observed else {
                     return Err(EngineError::refused("rates.observed").naming(rate.observation));

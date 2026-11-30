@@ -196,12 +196,7 @@ impl Writer {
             .map_err(failed)?;
         let mut index = AccountingIndexV1::empty(prefix.native_head.clone());
         index.prefix = prefix.clone();
-        let state = DomainState {
-            through: prefix.through,
-            domain_digest: prefix.domain_digest,
-            accounting: Some(index),
-            ..DomainState::default()
-        };
+        let state = DomainState::new(index);
         let batch = Self::freeze(intent, &state).map_err(failed)?;
         let seed = hash(
             &[

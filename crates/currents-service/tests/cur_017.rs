@@ -71,7 +71,7 @@ fn claim(state: &DomainState, n: u32) -> ReconciliationClaimV1 {
     claim.id = fixture::id(n);
     claim.kind = ReconciliationKindV1::Activity;
     claim.basis.dataset_id = support::id::<DatasetId>(1000);
-    claim.basis.through_commit = state.through;
+    claim.basis.through_commit = state.through();
     claim.scope = vec![fixture::id::<AccountId>(ACCOUNT_A)];
     claim.cutoffs = DateScope {
         start: civil("2026-10-01"),
@@ -123,7 +123,7 @@ fn prepared(state: &DomainState, decision_plan: DecisionPlan, command: u32) -> P
         },
         frozen_batch: AccountingAdapter::freeze(&decision_plan.accounting, state).unwrap(),
         decision_plan,
-        prior_head: state.through,
+        prior_head: state.through(),
         decisions: vec![],
         manifest_id: fixture::id(command + 1),
         control: Arc::new(CommitControl::default()),
@@ -161,7 +161,7 @@ async fn cur_017_storage_checks_dependency_kinds() {
             Err(CommitFailure::DefinitelyRolledBack(_))
         ));
         assert_eq!(store.writer().audited_prefix().await.unwrap(), before);
-        assert_eq!(before.through, state.through);
+        assert_eq!(before.through, state.through());
         store.close().await.unwrap();
     }
 
@@ -174,7 +174,7 @@ async fn cur_017_storage_checks_dependency_kinds() {
         .await
         .expect("a claim that names R in its accounting dependencies commits");
     let after = store.writer().audited_prefix().await.unwrap();
-    assert_eq!(after.through, CommitSeq(state.through.0 + 1));
+    assert_eq!(after.through, CommitSeq(state.through().0 + 1));
     store.close().await.unwrap();
 }
 
@@ -185,15 +185,12 @@ async fn replay_through(
     destination: &currents_storage::EncryptedStore,
 ) -> DomainState {
     let empty = destination.writer().audited_prefix().await.unwrap();
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty.native_head)),
-        ..DomainState::default()
-    };
+    let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
     let mut stream = source.stream_prefix(through).await.unwrap();
     while let Some(commit) = stream.next().await.unwrap() {
         let mut next = state.clone();
         currents_domain::ReplayEngine::apply(&mut next, &commit).unwrap();
-        next.accounting = Some(
+        next.set_accounting(
             source
                 .rebuild_commit(destination, &state, &commit, &mut EvidenceHashes::new())
                 .await
@@ -201,7 +198,7 @@ async fn replay_through(
         );
         state = next;
     }
-    assert_eq!(state.through, through);
+    assert_eq!(state.through(), through);
     state
 }
 
@@ -232,7 +229,7 @@ async fn cur_017_identity_correction_keeps_claims_current() {
     let claimed = state;
     let (named, dated) = (recorded[0].id, recorded[1].id);
     let AuthoritativeRecordV1::Recognition(original) =
-        &claimed.records[&RecordId::from(recognition)]
+        &claimed.records()[&RecordId::from(recognition)]
     else {
         panic!("R is retained");
     };
@@ -276,8 +273,8 @@ async fn cur_017_identity_correction_keeps_claims_current() {
         );
         assert_eq!(replayed.claim_status(key), claimed.claim_status(key));
         assert_eq!(
-            serde_json::to_vec(&replayed.records[&key.into()]).unwrap(),
-            serde_json::to_vec(&claimed.records[&key.into()]).unwrap()
+            serde_json::to_vec(&replayed.records()[&key.into()]).unwrap(),
+            serde_json::to_vec(&claimed.records()[&key.into()]).unwrap()
         );
     }
 }

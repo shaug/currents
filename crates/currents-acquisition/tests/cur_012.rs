@@ -204,7 +204,7 @@ fn cur_012_3() {
     .unwrap();
     let original = parse(CSV.as_bytes().to_vec(), 1).unwrap();
     let mut existing = DomainState::default();
-    existing.records.insert(
+    existing.records_mut().insert(
         original.observations[0].id.into(),
         AuthoritativeRecordV1::ObservationVersion(original.observations[0].clone()),
     );
@@ -245,7 +245,7 @@ fn cur_012_3() {
     assert!(plan.records.iter().any(|r|matches!(r,AuthoritativeRecordV1::ObservationVersion(o) if o.id==id(11000) && o.prior_version.is_none())));
     assert!(plan.invalidations.is_empty());
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
-    assert_eq!(existing.records.len(), 1);
+    assert_eq!(existing.records().len(), 1);
     let product = original.products[0].clone();
     let mut later = product.clone();
     later.schema_version = 2;
@@ -274,18 +274,18 @@ fn cur_012_3() {
         second.products[0].product.facets[0].lineage_key
     );
     let mut state = DomainState::default();
-    state.records.insert(
+    state.records_mut().insert(
         first.observations[0].id.into(),
         AuthoritativeRecordV1::ObservationVersion(first.observations[0].clone()),
     );
-    state.records.insert(
+    state.records_mut().insert(
         first.products[0].id.into(),
         AuthoritativeRecordV1::AddressedParseProduct(first.products[0].clone()),
     );
-    let original = state.records.clone();
+    let original = state.records().clone();
     let plan =
         EvidenceEngine::publish(&state, ValidatedEvidenceBatchV1::new(second).unwrap()).unwrap();
-    assert_eq!(state.records, original);
+    assert_eq!(state.records(), &original);
     assert!(plan.records.iter().any(|r|matches!(r,AuthoritativeRecordV1::AddressedParseProduct(p) if p.product.parser_version=="2")));
     assert!(
         !plan
@@ -523,10 +523,10 @@ async fn persisted_reparse() {
         for record in &commit.records {
             match record {
                 AuthoritativeRecordV1::ObservationVersion(o) => {
-                    state.records.insert(o.id.into(), record.clone());
+                    state.records_mut().insert(o.id.into(), record.clone());
                 }
                 AuthoritativeRecordV1::AddressedParseProduct(p) => {
-                    state.records.insert(p.id.into(), record.clone());
+                    state.records_mut().insert(p.id.into(), record.clone());
                 }
                 _ => {}
             }

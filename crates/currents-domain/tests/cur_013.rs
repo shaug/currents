@@ -37,7 +37,7 @@ fn cur_013_catalog_commands() {
     );
     apply(&mut state, &update);
     assert_eq!(
-        state.records.get(&id(11)),
+        state.records().get(&id(11)),
         Some(&AuthoritativeRecordV1::AccountComponent(original))
     );
     assert_eq!(
@@ -57,7 +57,7 @@ fn cur_013_catalog_commands() {
 #[test]
 fn catalog_missing_ownership_and_invalid_control_reject() {
     let mut state = state();
-    state.records.remove(&id(100));
+    state.records_mut().remove(&id(100));
     let mut request = catalog();
     assert_eq!(
         CatalogEngine::set(&state, &request).unwrap_err().class,
@@ -108,7 +108,7 @@ fn pending_is_explicit_durable_domain_only_and_never_age_expires() {
     assert_eq!(exposures[0].id, id(300));
     assert_eq!(exposures[0].facets[0].source, binding);
     // Projection has no clock/expiry argument; later unrelated commits cannot expire evidence.
-    state.through = CommitSeq(10_000);
+    state.set_through(CommitSeq(10_000));
     assert_eq!(RecognitionEngine::pending(&state).unwrap(), exposures);
     assert!(RecognitionEngine::adopt(&state, &request).is_err());
     assert!(RecognitionEngine::adopt(&state, &pending(binding, 400)).is_err());
@@ -149,13 +149,14 @@ fn pending_reparse_and_source_revision_cannot_create_another_exposure() {
     let plan = RecognitionEngine::adopt(&state, &first).unwrap();
     apply(&mut state, &plan);
     // A new parser product for the exact same observation/facet does not free ownership.
-    let AuthoritativeRecordV1::AddressedParseProduct(mut reparse) = state.records[&id(201)].clone()
+    let AuthoritativeRecordV1::AddressedParseProduct(mut reparse) =
+        state.records()[&id(201)].clone()
     else {
         panic!()
     };
     reparse.id = id(205);
     reparse.product.parser_version = "2".into();
-    state.records.insert(
+    state.records_mut().insert(
         id(205),
         AuthoritativeRecordV1::AddressedParseProduct(reparse),
     );
@@ -176,7 +177,7 @@ fn cur_013_1() {
     let request = pending(binding, 300);
     let first = RecognitionEngine::adopt(&state, &request).unwrap();
     apply(&mut state, &first);
-    let old = state.records.clone();
+    let old = state.records().clone();
     let final_source = evidence(&mut state, 210, -96, Some(id(200)));
     let mut request = posted(final_source.clone(), 400, 30);
     request.movement_mut().prior_pending = Some(id(300));
@@ -187,7 +188,7 @@ fn cur_013_1() {
     apply(&mut state, &plan);
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
     for (key, value) in old {
-        assert_eq!(state.records.get(&key), Some(&value));
+        assert_eq!(state.records().get(&key), Some(&value));
     }
     let later = evidence(&mut state, 220, -96, Some(id(210)));
     let mut duplicate = posted(later, 500, 30);
@@ -267,7 +268,7 @@ fn unknown_opening_case() {
             .iter()
             .all(|r| !matches!(r, AuthoritativeRecordV1::AccountingSegment(_)))
     );
-    let Some(AuthoritativeRecordV1::AccountComponent(c)) = state.records.get(&id(11)) else {
+    let Some(AuthoritativeRecordV1::AccountComponent(c)) = state.records().get(&id(11)) else {
         panic!()
     };
     assert_eq!(c.opening_boundary, SourceValue::Unknown);
@@ -309,12 +310,12 @@ fn cur_013_4() {
         version: 1,
     };
     invalid.push(bad);
-    let before = state.records.clone();
+    let before = state.records().clone();
     for bad in invalid {
         assert!(RecognitionEngine::adopt(&state, &bad).is_err());
-        assert_eq!(state.records, before);
+        assert_eq!(state.records(), &before);
     }
-    state.accounting = None;
+    state.clear_accounting();
     assert!(RecognitionEngine::adopt(&state, &valid).is_err());
 }
 
@@ -407,7 +408,8 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
     request.ownership.account_id = id::<AccountId>(99);
     assert!(CatalogEngine::set(&state, &request).is_err());
     request = catalog();
-    let Some(AuthoritativeRecordV1::Dataset(dataset)) = state.records.get_mut(&id(100)) else {
+    let Some(AuthoritativeRecordV1::Dataset(dataset)) = state.records_mut().get_mut(&id(100))
+    else {
         panic!()
     };
     let mut conflict = request.ownership.clone();
@@ -446,7 +448,7 @@ fn stored_adoption_audit_rejects_reused_recognition_lineage() {
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
     apply(&mut state, &plan);
     assert!(RecognitionEngine::audit(&state).is_ok());
-    let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get_mut(&id(403)) else {
+    let Some(AuthoritativeRecordV1::Recognition(r)) = state.records_mut().get_mut(&id(403)) else {
         panic!()
     };
     r.lineage = id(304);
@@ -485,7 +487,7 @@ fn retained_reparse_cannot_rename_an_owned_facet() {
     let plan = RecognitionEngine::adopt(&state, &posted(source, 300, 30)).unwrap();
     apply(&mut state, &plan);
     let Some(AuthoritativeRecordV1::AddressedParseProduct(mut p)) =
-        state.records.get(&id(201)).cloned()
+        state.records().get(&id(201)).cloned()
     else {
         panic!()
     };
@@ -493,7 +495,7 @@ fn retained_reparse_cannot_rename_an_owned_facet() {
     p.product.parser_version = "2".into();
     p.product.facets[0].lineage_key = id(901);
     state
-        .records
+        .records_mut()
         .insert(id(205), AuthoritativeRecordV1::AddressedParseProduct(p));
     let renamed = SourceFacetBindingV1 {
         observation: id(200),
@@ -512,7 +514,8 @@ fn source_revision_and_multi_facet_products_cannot_create_new_ownership() {
     let plan = RecognitionEngine::adopt(&state, &posted(source, 300, 30)).unwrap();
     apply(&mut state, &plan);
     let mut revised = evidence(&mut state, 210, -96, Some(id(200)));
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) = state.records.get_mut(&id(211))
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) =
+        state.records_mut().get_mut(&id(211))
     else {
         panic!()
     };
@@ -521,7 +524,8 @@ fn source_revision_and_multi_facet_products_cannot_create_new_ownership() {
     assert!(RecognitionEngine::adopt(&state, &posted(revised, 400, 30)).is_err());
     let mut fresh = monetary_state();
     let source = evidence(&mut fresh, 200, -96, None);
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) = fresh.records.get_mut(&id(201))
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) =
+        fresh.records_mut().get_mut(&id(201))
     else {
         panic!()
     };
@@ -538,8 +542,8 @@ fn policy_history_projection_is_exact_and_atomic_without_latest_fallback() {
     let source = evidence(&mut state, 200, -96, None);
     let valid = posted(source, 300, 30);
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
-    let first = state.dataset_policies[&(id(104), 1)].clone();
-    let before = state.dataset_policies.clone();
+    let first = state.dataset_policies()[&(id(104), 1)].clone();
+    let before = state.dataset_policies().clone();
     let mut second = first.clone();
     second.version = 2;
     second.freshness_seconds = CommitSeq(2);
@@ -555,18 +559,18 @@ fn policy_history_projection_is_exact_and_atomic_without_latest_fallback() {
         )
         .is_err()
     );
-    assert_eq!(state.dataset_policies, before);
+    assert_eq!(state.dataset_policies(), &before);
     let prospective = PolicyHistory::project(
         &state,
         &[AuthoritativeRecordV1::DatasetPolicy(second.clone())],
     )
     .unwrap();
     assert!(prospective.contains_key(&(id(104), 2)));
-    assert!(!state.dataset_policies.contains_key(&(id(104), 2)));
+    assert!(!state.dataset_policies().contains_key(&(id(104), 2)));
     // A latest-record entry alone, or another policy kind, cannot satisfy an
     // unavailable exact-prefix governing-policy projection.
     state
-        .records
+        .records_mut()
         .insert(id(104), AuthoritativeRecordV1::DatasetPolicy(second));
     let mut future = valid.clone();
     future.governing_policy.version = 2;
@@ -578,7 +582,7 @@ fn policy_history_projection_is_exact_and_atomic_without_latest_fallback() {
     let mut zero = first.clone();
     zero.version = 0;
     assert!(PolicyHistory::project(&state, &[AuthoritativeRecordV1::DatasetPolicy(zero)]).is_err());
-    state.dataset_policies.insert((id(104), 2), first);
+    state.dataset_policies_mut().insert((id(104), 2), first);
     assert!(PolicyHistory::project(&state, &[]).is_err());
 }
 
@@ -588,10 +592,10 @@ fn replay_recognition_rejects_future_policy_and_orphan_authority_atomically() {
     let mut prior = monetary_state();
     let source = evidence(&mut prior, 200, -96, None);
     let plan = RecognitionEngine::adopt(&prior, &posted(source, 300, 30)).unwrap();
-    let seq = CommitSeq(prior.through.0 + 1);
+    let seq = CommitSeq(prior.through().0 + 1);
     let candidate = admission::planned(&prior, &plan);
     let positive = admission::admit(&prior, &candidate).unwrap();
-    assert_eq!(positive.through, seq);
+    assert_eq!(positive.through(), seq);
     let commit = candidate.commit;
     for orphan in [true, false] {
         let mut bad = commit.clone();
@@ -606,17 +610,17 @@ fn replay_recognition_rejects_future_policy_and_orphan_authority_atomically() {
             }
             // Even co-locating a future policy with the persisted adoption must
             // not replace its actually available command-admission prefix.
-            let mut future = prior.dataset_policies[&(id(104), 1)].clone();
+            let mut future = prior.dataset_policies()[&(id(104), 1)].clone();
             future.version = 2;
             bad.records
                 .push(AuthoritativeRecordV1::DatasetPolicy(future));
         }
         let mut unchanged = prior.clone();
         assert!(ReplayEngine::apply(&mut unchanged, &bad).is_err());
-        assert_eq!(unchanged.records, prior.records);
-        assert_eq!(unchanged.dataset_policies, prior.dataset_policies);
-        assert_eq!(unchanged.through, prior.through);
-        assert_eq!(unchanged.domain_digest, prior.domain_digest);
+        assert_eq!(unchanged.records(), prior.records());
+        assert_eq!(unchanged.dataset_policies(), prior.dataset_policies());
+        assert_eq!(unchanged.through(), prior.through());
+        assert_eq!(unchanged.domain_digest(), prior.domain_digest());
     }
 }
 
@@ -709,17 +713,17 @@ fn reject_replayed_anchor_date(opening: bool) {
     }
     let mut unchanged = prior.clone();
     assert!(ReplayEngine::apply(&mut unchanged, &commit).is_err());
-    assert_eq!(unchanged.records, prior.records);
-    assert_eq!(unchanged.dataset_policies, prior.dataset_policies);
-    assert_eq!(unchanged.through, prior.through);
-    assert_eq!(unchanged.domain_digest, prior.domain_digest);
+    assert_eq!(unchanged.records(), prior.records());
+    assert_eq!(unchanged.dataset_policies(), prior.dataset_policies());
+    assert_eq!(unchanged.through(), prior.through());
+    assert_eq!(unchanged.domain_digest(), prior.domain_digest());
     assert_eq!(
-        unchanged.accounting.as_ref().unwrap().prefix,
-        prior.accounting.as_ref().unwrap().prefix
+        unchanged.accounting().unwrap().prefix,
+        prior.accounting().unwrap().prefix
     );
     assert_eq!(
-        unchanged.accounting.as_ref().unwrap().recognitions,
-        prior.accounting.as_ref().unwrap().recognitions
+        unchanged.accounting().unwrap().recognitions,
+        prior.accounting().unwrap().recognitions
     );
 }
 
@@ -737,8 +741,7 @@ fn anchor_posting_date_instant_conversion_is_not_guessed() {
     use currents_domain::recognition::RecognitionEngine;
     let mut state = monetary_state();
     state
-        .accounting
-        .as_mut()
+        .accounting_mut()
         .unwrap()
         .date_policies
         .get_mut(&(id(103), 1))
@@ -795,7 +798,7 @@ fn catalog_batch_commit(
             });
         }
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            prior.records.get(&RecordId::from(revision.component_id))
+            prior.records().get(&RecordId::from(revision.component_id))
         else {
             panic!()
         };
@@ -829,13 +832,13 @@ fn assert_catalog_batch_rejected(component: ComponentId, collision: bool) {
         }
         let mut state = prior.clone();
         assert!(currents_domain::ReplayEngine::apply(&mut state, &candidate).is_err());
-        assert_eq!(state.records, prior.records);
-        assert_eq!(state.dataset_policies, prior.dataset_policies);
-        assert_eq!(state.through, prior.through);
-        assert_eq!(state.domain_digest, prior.domain_digest);
+        assert_eq!(state.records(), prior.records());
+        assert_eq!(state.dataset_policies(), prior.dataset_policies());
+        assert_eq!(state.through(), prior.through());
+        assert_eq!(state.domain_digest(), prior.domain_digest());
         assert_eq!(
-            state.accounting.as_ref().unwrap().prefix,
-            prior.accounting.as_ref().unwrap().prefix
+            state.accounting().unwrap().prefix,
+            prior.accounting().unwrap().prefix
         );
     }
 }
@@ -871,6 +874,6 @@ fn catalog_batch_independent_replay_and_single_prefixes_pass() {
     for record in revisions {
         let single = admission::unposted(&prior, vec![record.clone()]);
         let prefix = admission::admit(&prior, &single).unwrap();
-        assert_eq!(prefix.through, batch.commit.seq);
+        assert_eq!(prefix.through(), batch.commit.seq);
     }
 }

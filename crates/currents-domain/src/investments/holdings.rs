@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) type Rows<'a> = BTreeMap<ObservationId, (&'a ObservationVersionV1, &'a MovementFacetV1)>;
 
 pub(crate) fn snapshots(state: &DomainState) -> impl Iterator<Item = &HoldingsSnapshotV1> {
-    state.records.values().filter_map(|record| match record {
+    state.records().values().filter_map(|record| match record {
         AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(snapshot),
         _ => None,
     })
@@ -67,7 +67,7 @@ pub(crate) fn derive(
     };
     let currency = unit(state, draft.currency)?;
     let scope: BTreeSet<AccountId> = draft.scope.iter().copied().collect();
-    if state.records.contains_key(&draft.id.into()) {
+    if state.records().contains_key(&draft.id.into()) {
         return Err(EngineError::refused("id").naming(draft.id));
     }
     if civil.to_string() != *original_text {
@@ -89,7 +89,7 @@ pub(crate) fn derive(
         return Err(EngineError::refused("market_value"));
     }
     for account in &scope {
-        let declared = state.records.values().any(|record| {
+        let declared = state.records().values().any(|record| {
             matches!(record, AuthoritativeRecordV1::AccountComponent(c) if c.account_id == *account)
         });
         if !declared {
@@ -186,7 +186,7 @@ pub(crate) fn derive(
     }
     // The position each security in scope belongs to.
     let mut held = BTreeMap::new();
-    for record in state.records.values() {
+    for record in state.records().values() {
         if let AuthoritativeRecordV1::Position(p) = record
             && scope.contains(&p.quantity_account)
             && held.insert(p.security, p.id).is_some()
@@ -229,7 +229,7 @@ pub(crate) fn position_of(
     state: &DomainState,
     account: AccountId,
 ) -> Result<&PositionV1, EngineError> {
-    let mut positions = state.records.values().filter_map(|record| match record {
+    let mut positions = state.records().values().filter_map(|record| match record {
         AuthoritativeRecordV1::Position(p) if p.quantity_account == account => Some(p),
         _ => None,
     });
@@ -306,16 +306,16 @@ pub(crate) fn new_rows<'a>(
     receipt: ReceiptId,
     wanted: &BTreeSet<ObservationId>,
 ) -> Result<Rows<'a>, EngineError> {
-    if prior.records.contains_key(&receipt.into())
+    if prior.records().contains_key(&receipt.into())
         || !matches!(
-            next.records.get(&receipt.into()),
+            next.records().get(&receipt.into()),
             Some(AuthoritativeRecordV1::ImportReceipt(_))
         )
     {
         return Err(EngineError::refused("receipt").naming(receipt));
     }
     let mut rows = Rows::new();
-    for record in next.records.values() {
+    for record in next.records().values() {
         let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {
             continue;
         };
@@ -324,14 +324,14 @@ pub(crate) fn new_rows<'a>(
             continue;
         }
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            next.records.get(&source.into())
+            next.records().get(&source.into())
         else {
             return Err(EngineError::refused("holdings").naming(source));
         };
         let [facet] = product.product.facets.as_slice() else {
             return Err(EngineError::refused("holdings").naming(source));
         };
-        if prior.records.contains_key(&source.into())
+        if prior.records().contains_key(&source.into())
             || rows.insert(source, (observation, facet)).is_some()
         {
             return Err(EngineError::refused("holdings").naming(source));
@@ -399,7 +399,10 @@ pub(crate) fn latest(
         if civil > through || !snapshot.scope.contains(&position.quantity_account) {
             continue;
         }
-        let key = (civil, state.receipt_commits.get(&snapshot.receipt).copied());
+        let key = (
+            civil,
+            state.receipt_commits().get(&snapshot.receipt).copied(),
+        );
         if covering.as_ref().is_none_or(|(old, _)| key > *old) {
             covering = Some((key, (snapshot, civil)));
         }

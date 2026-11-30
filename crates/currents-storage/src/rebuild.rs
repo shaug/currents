@@ -62,7 +62,7 @@ impl HistoryReader {
         let batch = batch.ok_or_else(crate::schema::failure)?;
         let next = verify_accounting_index(state, commit, &instructions, &batch)?;
         let input = HistoryAppend {
-            prior_head: state.through,
+            prior_head: state.through(),
             records: commit.records.clone(),
             decisions: commit.decisions.clone(),
             result: commit.command_result.clone(),
@@ -101,7 +101,7 @@ fn verify_accounting_index(
 ) -> Result<AccountingIndexV1, EngineError> {
     let mut next = state.clone();
     AccountingAdapter::advance_index(&mut next, commit, instructions)?;
-    let index = next.accounting.ok_or_else(crate::schema::failure)?;
-    AccountingAdapter::verify_correspondence(commit, batch, &index)?;
-    Ok(index)
+    let index = next.accounting().ok_or_else(crate::schema::failure)?;
+    AccountingAdapter::verify_correspondence(commit, batch, index)?;
+    Ok(index.clone())
 }

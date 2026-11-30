@@ -38,11 +38,11 @@ pub(crate) fn plan(
     if r.allocations.len() != r.legs.len() {
         return Err(EngineError::refused("revision.allocations"));
     }
-    if state.records.contains_key(&r.id.into()) {
+    if state.records().contains_key(&r.id.into()) {
         return Err(EngineError::refused("revision.id").naming(r.id));
     }
     if !state
-        .dataset_policies
+        .dataset_policies()
         .contains_key(&(r.governing_policy.id, r.governing_policy.version))
     {
         return Err(EngineError::refused("revision.governing_policy"));
@@ -50,15 +50,14 @@ pub(crate) fn plan(
     let survivor = r
         .survivor
         .ok_or_else(|| EngineError::refused("revision.survivor"))?;
-    let Some(AuthoritativeRecordV1::FinancialLeg(chosen)) = state.records.get(&survivor.into())
+    let Some(AuthoritativeRecordV1::FinancialLeg(chosen)) = state.records().get(&survivor.into())
     else {
         return Err(EngineError::refused("revision.survivor").naming(survivor));
     };
     let index = state
-        .accounting
-        .as_ref()
+        .accounting()
         .ok_or_else(|| EngineError::refused("revision"))?;
-    if index.prefix.through != state.through {
+    if index.prefix.through != state.through() {
         return Err(EngineError::refused("revision"));
     }
     let adoptions = RecognitionEngine::audit(state)?;
@@ -67,7 +66,7 @@ pub(crate) fn plan(
     let mut owner = None;
     let mut covered = BTreeSet::new();
     for leg_id in &r.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*leg_id).into())
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*leg_id).into())
         else {
             return Err(EngineError::refused("revision.legs").naming(*leg_id));
         };
@@ -77,7 +76,7 @@ pub(crate) fn plan(
         if leg.movement.normalized()? != chosen.movement.normalized()? {
             return Err(EngineError::refused("revision.legs").naming(*leg_id));
         }
-        if state.records.values().any(|record|matches!(record,AuthoritativeRecordV1::AssociationRevision(v) if v.legs.contains(leg_id))) {return Err(EngineError::refused("revision.legs").naming(*leg_id));}
+        if state.records().values().any(|record|matches!(record,AuthoritativeRecordV1::AssociationRevision(v) if v.legs.contains(leg_id))) {return Err(EngineError::refused("revision.legs").naming(*leg_id));}
         let owners: Vec<_> = adoptions
             .iter()
             .filter(|a| a.legs.contains(leg_id))

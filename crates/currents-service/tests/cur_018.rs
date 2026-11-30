@@ -35,7 +35,7 @@ async fn cur_018_4_service_query_uses_one_basis() {
     submit(&mut f, 56_001, OperationV1::SetAccountCatalog(request)).await;
     let state = refresh_financial(&mut f, None).await;
     let head = f.prefix().await.through;
-    assert_eq!(state.through, head);
+    assert_eq!(state.through(), head);
 
     let basis: ReadBasis = serde_json::from_value(serde_json::json!({
         "dataset_id": support::id::<DatasetId>(1000),
@@ -137,10 +137,7 @@ async fn replay_through(
     through: CommitSeq,
 ) -> DomainState {
     let store = open(path).await;
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty)),
-        ..DomainState::default()
-    };
+    let mut state = DomainState::new(AccountingIndexV1::empty(empty));
     for commit in store.history().read_prefix(through).await.unwrap() {
         let mut bytes = vec![];
         for record in &commit.records {
@@ -158,7 +155,7 @@ async fn replay_through(
         let mut projection = state.clone();
         currents_domain::ReplayEngine::apply(&mut projection, &commit).unwrap();
         currents_accounting::AccountingAdapter::advance_index(&mut state, &commit, &bytes).unwrap();
-        projection.accounting = state.accounting;
+        projection.set_accounting(state.accounting().cloned().unwrap());
         state = projection;
     }
     store.close().await.unwrap();
@@ -322,10 +319,10 @@ impl World {
             panic!("one revision")
         };
         assert!(matches!(
-            state.records.get(revision),
+            state.records().get(revision),
             Some(AuthoritativeRecordV1::DatasetPolicyRevision(_))
         ));
-        let after = self.query(&read_basis(state.through)).await;
+        let after = self.query(&read_basis(state.through())).await;
         // A query replayed through the prior commit reads as before.
         let replayed = replay_through(
             &self.dir.path().join("policy.db"),
@@ -541,7 +538,7 @@ async fn cur_018_policy_unknown_not_defaulted() {
     let (_, after, result) = world.change(57_040, request, &NAMES).await;
     let state = world.f.service.verified_projection().unwrap();
     let Some(AuthoritativeRecordV1::DatasetPolicyRevision(revision)) =
-        state.records.get(&result.effects.records[0])
+        state.records().get(&result.effects.records[0])
     else {
         panic!("the committed revision")
     };
@@ -558,7 +555,7 @@ async fn cur_018_policy_unknown_not_defaulted() {
     // component; the position engine reads all three at the same head.
     let everything = PositionEngine::query(
         &state,
-        &read_basis(state.through),
+        &read_basis(state.through()),
         &AccountScope {
             accounts: vec![],
             components: NAMES.iter().map(|n| n.component(Name::A)).collect(),

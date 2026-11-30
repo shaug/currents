@@ -33,7 +33,7 @@ pub(super) fn request(
     };
     let mut basis = claim.basis;
     basis.dataset_id = support::id::<DatasetId>(1000);
-    basis.through_commit = state.through;
+    basis.through_commit = state.through();
     ReconciliationRequestV1 {
         kind: ReconciliationKindV1::Activity,
         scope: AccountScope {
@@ -65,8 +65,8 @@ pub(super) fn recorded(
     let claim = claim.clone();
     let command_id = fixture::id::<CommandId>(command);
     let digest = Digest([71; 32]);
-    let seq = CommitSeq(state.through.0 + 1);
-    let policy = state.dataset_policies.values().next().unwrap();
+    let seq = CommitSeq(state.through().0 + 1);
+    let policy = state.dataset_policies().values().next().unwrap();
     let decision = DecisionEnvelopeV1 {
         id: fixture::id(command + 2),
         commit: seq,
@@ -107,7 +107,7 @@ pub(super) fn recorded(
         frozen_batch: currents_accounting::AccountingAdapter::freeze(&plan.accounting, state)
             .unwrap(),
         decision_plan: plan,
-        prior_head: state.through,
+        prior_head: state.through(),
         decisions: vec![decision],
         manifest_id: fixture::id(command + 1),
         control: Arc::new(CommitControl::default()),

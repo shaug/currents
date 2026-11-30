@@ -220,8 +220,8 @@ async fn cur_007_1() {
     let replay = open(&replay_path).await;
     let replay_state = seed(&replay, &replay_path).await;
     assert_eq!(
-        replay_state.accounting.as_ref().unwrap().prefix,
-        state.accounting.as_ref().unwrap().prefix
+        replay_state.accounting().unwrap().prefix,
+        state.accounting().unwrap().prefix
     );
     let replay_pool = pool(&replay_path).await;
     let native = AtomicStore::from_initialized_pool(replay_pool.pool().clone(), false)
@@ -656,8 +656,7 @@ async fn cur_015_initial_multidate_batch_is_atomic_and_replayable() {
         .await
         .unwrap();
     let mut replayed = prior;
-    replayed.accounting = Some(rebuilt);
-    replayed.through = metadata_commit.seq;
+    replayed.set_accounting(rebuilt);
     let final_index = store
         .history()
         .rebuild_commit(&destination, &replayed, &commit, &mut EvidenceHashes::new())
@@ -760,7 +759,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
         .writer()
         .synthetic_append_records(append_record(
             7100,
-            state.through.0,
+            state.through().0,
             vec![
                 AuthoritativeRecordV1::DatasetPolicy(policy),
                 AuthoritativeRecordV1::FinancialEvent(event),
@@ -810,19 +809,19 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
             .last(),
         Some(&second)
     );
-    let mut projection = DomainState {
-        through: CommitSeq(first.seq.0 - 1),
-        domain_digest: first.previous_digest,
-        ..DomainState::default()
-    };
+    let mut index = AccountingIndexV1::empty(first.native_head_after.clone());
+    index.prefix.through = CommitSeq(first.seq.0 - 1);
+    index.prefix.domain_digest = first.previous_digest;
+    let mut projection = DomainState::new(index);
+    projection.clear_accounting();
     let before = projection.clone();
     assert!(
         currents_domain::ReplayEngine::apply(&mut projection, &first).is_err(),
         "structural persistence is not complete financial replay admission"
     );
-    assert_eq!(projection.records, before.records);
-    assert_eq!(projection.through, before.through);
-    assert_eq!(projection.domain_digest, before.domain_digest);
+    assert_eq!(projection.records(), before.records());
+    assert_eq!(projection.through(), before.through());
+    assert_eq!(projection.domain_digest(), before.domain_digest());
     store.close().await.unwrap();
 }
 

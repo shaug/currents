@@ -104,7 +104,7 @@ impl LoanEngine {
         let lookup = Lookup::new(state);
         version(request.schema_version)?;
         let Some(AuthoritativeRecordV1::AccountComponent(loan)) =
-            state.records.get(&request.loan.into())
+            state.records().get(&request.loan.into())
         else {
             return Err(incomplete());
         };
@@ -118,7 +118,7 @@ impl LoanEngine {
             return Err(EngineError::refused("loan").naming(request.loan));
         }
         let policy = state
-            .dataset_policies
+            .dataset_policies()
             .get(&(
                 request.governing_policy.id,
                 request.governing_policy.version,
@@ -319,7 +319,7 @@ impl LoanEngine {
 /// segment replacement refuses such a recognition, as they refuse trades,
 /// except the owner's resolution of an unresolved portion (ruling G8).
 pub(crate) fn pays(state: &DomainState, recognition: &RecognitionV1) -> bool {
-    state.records.values().any(|record| {
+    state.records().values().any(|record| {
         matches!(record, AuthoritativeRecordV1::LoanPayment(p) if p.recognition == recognition.id)
     })
 }
@@ -329,7 +329,7 @@ pub(crate) fn payment_of(
     state: &DomainState,
     recognition: RecognitionId,
 ) -> Result<Option<&LoanPaymentRecordV1>, EngineError> {
-    let mut payments = state.records.values().filter_map(|record| match record {
+    let mut payments = state.records().values().filter_map(|record| match record {
         AuthoritativeRecordV1::LoanPayment(p) if p.recognition == recognition => Some(p),
         _ => None,
     });
@@ -357,7 +357,7 @@ pub(crate) fn resolves(
         return Err(EngineError::version());
     }
     let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
-        state.records.get(&retired.cash.leg_id.into())
+        state.records().get(&retired.cash.leg_id.into())
     else {
         return Err(incomplete());
     };
@@ -403,12 +403,12 @@ pub(crate) fn request_of(
     payment: &LoanPaymentRecordV1,
 ) -> Result<LoanPaymentV1, EngineError> {
     let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-        next.records.get(&payment.event_id.into())
+        next.records().get(&payment.event_id.into())
     else {
         return Err(incomplete());
     };
     let leg = |id: LegId, source: Option<&SourceFacetBindingV1>| {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = next.records.get(&id.into()) else {
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = next.records().get(&id.into()) else {
             return Err(incomplete());
         };
         Ok(AdoptedLegV1 {
@@ -417,7 +417,7 @@ pub(crate) fn request_of(
         })
     };
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        next.records.get(&payment.recognition.into())
+        next.records().get(&payment.recognition.into())
     else {
         return Err(incomplete());
     };

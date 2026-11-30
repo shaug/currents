@@ -31,4 +31,4 @@ uuid.workspace = true
 tempfile.workspace = true
 
 [features]
-synthetic-test-fixtures = []
+synthetic-test-fixtures = ["currents-types/synthetic-test-fixtures"]

@@ -10,14 +10,14 @@ impl ReplayEngine {
         }
         if commit.seq.0
             != state
-                .through
+                .through()
                 .0
                 .checked_add(1)
                 .ok_or_else(|| EngineError::refused("seq"))?
         {
             return Err(EngineError::refused("seq"));
         }
-        if commit.previous_digest != state.domain_digest {
+        if commit.previous_digest != state.domain_digest() {
             return Err(EngineError::refused("previous_digest"));
         }
         if commit.command_result.commit != Some(commit.seq)
@@ -25,7 +25,7 @@ impl ReplayEngine {
         {
             return Err(EngineError::refused("command_result"));
         }
-        let mut records = state.records.clone();
+        let mut records = state.records().clone();
         for record in commit.records.iter().cloned().chain(
             commit
                 .decisions
@@ -128,28 +128,17 @@ impl ReplayEngine {
             }
         }
         crate::organization::validate(state, &records, &commit.records)?;
-        crate::proposals::validate(&state.records, &records, &commit.records)?;
+        crate::proposals::validate(state.records(), &records, &commit.records)?;
         crate::rules::validate(state, &records, &commit.records)?;
         let mut projection = state.clone();
-        projection.records = records;
-        projection.dataset_policies =
-            crate::policy_history::PolicyHistory::project(state, &commit.records)?;
+        *projection.records_mut() = records;
+        projection.replace_dataset_policies(crate::policy_history::PolicyHistory::project(
+            state,
+            &commit.records,
+        )?);
         crate::recognition_replay::validate_transition(state, &projection, commit)?;
-        state.records = projection.records;
-        state.dataset_policies = projection.dataset_policies;
-        state.through = commit.seq;
-        state.domain_digest = commit.digest;
-        state
-            .invalidated
-            .extend(commit.command_result.effects.invalidations.iter().copied());
-        for record in &commit.records {
-            if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
-                state
-                    .receipt_commits
-                    .entry(receipt.id)
-                    .or_insert(commit.seq);
-            }
-        }
+        projection.advance(commit);
+        *state = projection;
         Ok(())
     }
 }

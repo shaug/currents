@@ -33,7 +33,7 @@ impl CommandPlanner for DomainPlanner {
         body: &CommandBodyV1,
         prefix: &AccountingPrefixV1,
     ) -> Result<CommandPlan, EngineError> {
-        if self.state.accounting.as_ref().map(|v| &v.prefix) != Some(prefix) {
+        if self.state.accounting().map(|v| &v.prefix) != Some(prefix) {
             return Err(EngineError::invalid());
         }
         let mut accounts = Vec::new();
@@ -112,13 +112,13 @@ impl CommandPlanner for DomainPlanner {
                 AuthoritativeRecordV1::FinancialLeg(leg) => accounts.push(leg.account_id),
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(AuthoritativeRecordV1::ActivityAdoption(pending)) =
-                        self.state.records.get(&expiry.pending_adoption.into())
+                        self.state.records().get(&expiry.pending_adoption.into())
                     else {
                         return Err(EngineError::invalid());
                     };
                     for leg in &pending.legs {
                         let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                            self.state.records.get(&(*leg).into())
+                            self.state.records().get(&(*leg).into())
                         else {
                             return Err(EngineError::invalid());
                         };
@@ -132,7 +132,7 @@ impl CommandPlanner for DomainPlanner {
         accounts.dedup();
         let policy = self
             .state
-            .dataset_policies
+            .dataset_policies()
             .values()
             .next()
             .ok_or_else(EngineError::invalid)?;
@@ -206,7 +206,7 @@ impl CommandPlanner for DomainPlanner {
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {
-            processed_head: self.state.through,
+            processed_head: self.state.through(),
             basis: query.basis.clone(),
             health: vec![Health::Healthy],
             output,
@@ -217,7 +217,7 @@ impl CommandPlanner for DomainPlanner {
 /// The account component `id` names. A query's records may name any kind,
 /// so a position query checks that each names a component.
 fn component(state: &DomainState, id: RecordId) -> Result<ComponentId, EngineError> {
-    match state.records.get(&id) {
+    match state.records().get(&id) {
         Some(AuthoritativeRecordV1::AccountComponent(c)) => Ok(c.id),
         _ => Err(EngineError::invalid()),
     }

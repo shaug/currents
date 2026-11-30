@@ -180,7 +180,7 @@ impl ReconciliationEngine {
         state: &DomainState,
         request: &ReconciliationRequestV1,
     ) -> Result<ReconciliationClaimV1, EngineError> {
-        if request.basis.through_commit != state.through {
+        if request.basis.through_commit != state.through() {
             return Err(dependencies::stale());
         }
         match request.kind {
@@ -265,7 +265,7 @@ impl ReconciliationEngine {
         let recorded = Self::claim(state, claim)?;
         let association = association_root(state, recorded);
         let mut decided = None;
-        for record in state.records.values() {
+        for record in state.records().values() {
             match record {
                 AuthoritativeRecordV1::ReconciliationClaim(other)
                     if other.id != recorded.id
@@ -338,7 +338,7 @@ impl ReconciliationEngine {
     }
 
     fn claim(state: &DomainState, id: ClaimId) -> Result<&ReconciliationClaimV1, EngineError> {
-        match state.records.get(&id.into()) {
+        match state.records().get(&id.into()) {
             Some(AuthoritativeRecordV1::ReconciliationClaim(claim)) if claim.id == id => Ok(claim),
             _ => Err(EngineError::refused("claim").naming(id)),
         }
@@ -431,7 +431,7 @@ impl<'a> Statement<'a> {
             balances: Vec::new(),
         };
         for id in evidence {
-            match state.records.get(id) {
+            match state.records().get(id) {
                 Some(AuthoritativeRecordV1::ImportReceipt(_)) => {}
                 Some(AuthoritativeRecordV1::ObservationVersion(o)) => {
                     // A claim compares current evidence only, so a later
@@ -881,7 +881,7 @@ fn holdings(
     }
     let mut lines = Vec::new();
     for id in &evidence {
-        match state.records.get(id) {
+        match state.records().get(id) {
             Some(AuthoritativeRecordV1::ImportReceipt(_)) => {}
             Some(AuthoritativeRecordV1::ObservationVersion(o)) => {
                 if RecordId::from(dependencies::current_version(state, o.id)?) != *id {
@@ -1066,7 +1066,7 @@ fn relationship(
         .collect();
     let mut unit = None;
     for id in &revision.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*id).into())
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*id).into())
         else {
             return Err(incomplete());
         };
@@ -1149,7 +1149,7 @@ fn association_root(state: &DomainState, claim: &ReconciliationClaimV1) -> Optio
     claim
         .accounting_dependencies
         .iter()
-        .find_map(|id| match state.records.get(id) {
+        .find_map(|id| match state.records().get(id) {
             Some(AuthoritativeRecordV1::AssociationRevision(r)) => Some(r.root),
             _ => None,
         })
@@ -1171,7 +1171,7 @@ pub(crate) fn facets(
     observation: ObservationId,
 ) -> Result<Vec<(&MovementFacetV1, BalanceKindV1)>, EngineError> {
     let mut facets = BTreeMap::<FacetId, (&MovementFacetV1, BalanceKindV1)>::new();
-    for record in state.records.values() {
+    for record in state.records().values() {
         let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {
             continue;
         };

@@ -39,7 +39,7 @@ fn identifiers(security: &SecurityV1) -> impl Iterator<Item = &SecuritySourceIdV
 }
 
 fn revisions(state: &DomainState) -> impl Iterator<Item = &SecurityV1> {
-    state.records.values().filter_map(|record| match record {
+    state.records().values().filter_map(|record| match record {
         AuthoritativeRecordV1::Security(security) => Some(security),
         _ => None,
     })
@@ -68,7 +68,7 @@ fn extends(old: &SecurityV1, new: &SecurityV1) -> bool {
 /// of its identifiers.
 fn validate(state: &DomainState, security: &SecurityV1) -> Result<(), EngineError> {
     version(security.schema_version)?;
-    if state.records.contains_key(&security.id.into()) {
+    if state.records().contains_key(&security.id.into()) {
         return Err(EngineError::refused("id").naming(security.id));
     }
     if security.source_identifiers.is_empty()
@@ -129,7 +129,7 @@ pub(crate) fn account(
     state: &DomainState,
     account: AccountId,
 ) -> Result<(AccountComponentV1, AccountCatalogRevisionV1), EngineError> {
-    let mut found = state.records.values().filter_map(|record| match record {
+    let mut found = state.records().values().filter_map(|record| match record {
         AuthoritativeRecordV1::AccountComponent(c) if c.account_id == account => Some(c),
         _ => None,
     });
@@ -147,7 +147,7 @@ pub(crate) fn declaration_in(
     next: &DomainState,
     security: &SecurityV1,
 ) -> Result<SecurityDeclarationV1, EngineError> {
-    let mut found = next.records.values().filter_map(|record| match record {
+    let mut found = next.records().values().filter_map(|record| match record {
         AuthoritativeRecordV1::UnitCatalog(catalog) => catalog
             .units
             .iter()
@@ -191,11 +191,11 @@ impl InvestmentEngine {
             return Err(EngineError::refused("security.unit_id"));
         }
         if RecordId::from(request.unit_catalog) == security.id.into()
-            || state.records.contains_key(&request.unit_catalog.into())
+            || state.records().contains_key(&request.unit_catalog.into())
         {
             return Err(EngineError::refused("unit_catalog").naming(request.unit_catalog));
         }
-        for record in state.records.values() {
+        for record in state.records().values() {
             if let AuthoritativeRecordV1::UnitCatalog(catalog) = record
                 && catalog
                     .units
@@ -311,7 +311,7 @@ impl InvestmentEngine {
         position: &PositionV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(position.schema_version)?;
-        if state.records.contains_key(&position.id.into()) {
+        if state.records().contains_key(&position.id.into()) {
             return Err(EngineError::refused("id").naming(position.id));
         }
         if position.quantity_account == position.carrying_account {
@@ -332,7 +332,7 @@ impl InvestmentEngine {
         {
             return Err(EngineError::refused("carrying_account"));
         }
-        for record in state.records.values() {
+        for record in state.records().values() {
             if let AuthoritativeRecordV1::Position(other) = record {
                 if other.quantity_account == position.quantity_account {
                     return Err(EngineError::refused("quantity_account").naming(other.id));
@@ -417,7 +417,7 @@ pub(crate) fn posted(
     unit: UnitId,
     through: Date,
 ) -> Result<Amount, EngineError> {
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let index = state.accounting().ok_or_else(incomplete)?;
     let mut total = Amount::new(0, 0, unit)?;
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) {
@@ -440,7 +440,7 @@ pub(crate) fn posting(
     account: AccountId,
     through: Date,
 ) -> Result<BTreeSet<RecordId>, EngineError> {
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let index = state.accounting().ok_or_else(incomplete)?;
     let mut found = BTreeSet::new();
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) {
@@ -481,7 +481,7 @@ pub(crate) fn released(state: &DomainState, retired: AdoptionId) -> DomainState 
     if let Some(AuthoritativeRecordV1::ActivityAdoption(ActivityAdoptionV1 {
         status: ActivityStatusV1::Posted(posted),
         ..
-    })) = released.records.get_mut(&retired.into())
+    })) = released.records_mut().get_mut(&retired.into())
     {
         posted.kind = ActivityKindV1::Movement(MovementActivityV1 {
             prior_pending: None,
@@ -552,7 +552,7 @@ pub(crate) fn bound(lookup: &Lookup, fact: (ObservationId, FacetId)) -> Result<b
     let binds = |observation: ObservationId, facet: FacetId| -> Result<bool, EngineError> {
         Ok(facet == fact.1 && lookup.root(observation)?.0 == fact.0)
     };
-    for record in lookup.state.records.values() {
+    for record in lookup.state.records().values() {
         match record {
             AuthoritativeRecordV1::ActivityAdoption(a) => {
                 let opening = a.opening().into_iter().flat_map(|o| &o.included_activity);
@@ -777,7 +777,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
         true,
         ("terms.postings", "terms.postings.account_id"),
     )?;
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let index = state.accounting().ok_or_else(incomplete)?;
     // Every identity is new, and no other recognition holds the lineage or
     // a posting ID.
     let fresh = [
@@ -881,7 +881,7 @@ pub(crate) fn owner_interpretation(
     }
     for id in &interpretation.evidence {
         if !matches!(
-            state.records.get(id),
+            state.records().get(id),
             Some(
                 AuthoritativeRecordV1::ObservationVersion(_)
                     | AuthoritativeRecordV1::ImportReceipt(_)
@@ -909,14 +909,14 @@ impl InvestmentEngine {
         let lookup = Lookup::new(state);
         version(request.schema_version)?;
         let Some(AuthoritativeRecordV1::Position(position)) =
-            state.records.get(&request.position.into())
+            state.records().get(&request.position.into())
         else {
             return Err(incomplete());
         };
         let security = Self::current(state, position.security)?;
         let (carrying, _) = account(state, position.carrying_account)?;
         let policy = state
-            .dataset_policies
+            .dataset_policies()
             .get(&(
                 request.governing_policy.id,
                 request.governing_policy.version,
@@ -1031,11 +1031,11 @@ impl InvestmentEngine {
         position: PositionId,
         through: Date,
     ) -> Result<PositionHoldingsV1, EngineError> {
-        let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-        if index.prefix.through != state.through {
+        let index = state.accounting().ok_or_else(incomplete)?;
+        if index.prefix.through != state.through() {
             return Err(incomplete());
         }
-        let Some(AuthoritativeRecordV1::Position(p)) = state.records.get(&position.into()) else {
+        let Some(AuthoritativeRecordV1::Position(p)) = state.records().get(&position.into()) else {
             return Err(incomplete());
         };
         let security = Self::current(state, p.security)?;
@@ -1049,7 +1049,7 @@ impl InvestmentEngine {
             && !index.reversed.contains(&segment.opening)
         {
             let Some(AuthoritativeRecordV1::Recognition(r)) =
-                state.records.get(&segment.opening.into())
+                state.records().get(&segment.opening.into())
             else {
                 return Err(incomplete());
             };
@@ -1072,7 +1072,7 @@ impl InvestmentEngine {
         }
         let mut missing_quantity = Vec::new();
         let mut missing_cash = Vec::new();
-        for record in state.records.values() {
+        for record in state.records().values() {
             let AuthoritativeRecordV1::Trade(trade) = record else {
                 continue;
             };
@@ -1080,7 +1080,7 @@ impl InvestmentEngine {
                 continue;
             }
             let Some(AuthoritativeRecordV1::Recognition(r)) =
-                state.records.get(&trade.recognition.into())
+                state.records().get(&trade.recognition.into())
             else {
                 return Err(incomplete());
             };
@@ -1107,7 +1107,8 @@ impl InvestmentEngine {
                 if index.reversed.contains(id) {
                     continue;
                 }
-                let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&(*id).into())
+                let Some(AuthoritativeRecordV1::Recognition(r)) =
+                    state.records().get(&(*id).into())
                 else {
                     return Err(incomplete());
                 };

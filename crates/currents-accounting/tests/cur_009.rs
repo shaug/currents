@@ -53,14 +53,11 @@ fn policy() -> DateConversionPolicyV1 {
     }
 }
 fn state() -> DomainState {
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([0; 32]),
-        })),
-        ..DomainState::default()
-    };
-    state.records.insert(
+    let mut state = DomainState::new(AccountingIndexV1::empty(NativeHead {
+        semantics_version: 1,
+        checkpoint: Digest([0; 32]),
+    }));
+    state.records_mut().insert(
         id(900),
         AuthoritativeRecordV1::DateConversionPolicy(policy()),
     );
@@ -78,18 +75,18 @@ fn metadata(state: &DomainState) -> AccountingBatchV1 {
     .unwrap()
 }
 fn apply(state: &mut DomainState, batch: &AccountingBatchV1, native: NativeHead) {
-    let manifest = AccountingAdapter::manifest(id(700 + state.through.0 as u128), batch).unwrap();
+    let manifest = AccountingAdapter::manifest(id(700 + state.through().0 as u128), batch).unwrap();
     let mut commit = DomainCommitV1 {
-        seq: CommitSeq(state.through.0 + 1),
-        previous_digest: state.accounting.as_ref().unwrap().prefix.domain_digest,
+        seq: CommitSeq(state.through().0 + 1),
+        previous_digest: state.accounting().unwrap().prefix.domain_digest,
         records: vec![AuthoritativeRecordV1::FrozenAccountingManifest(manifest)],
         decisions: vec![],
         native_head_after: native,
         command_result: CommandResultV1 {
-            command_id: id(800 + state.through.0 as u128),
+            command_id: id(800 + state.through().0 as u128),
             digest: Digest([1; 32]),
             state: CommandState::Committed,
-            commit: Some(CommitSeq(state.through.0 + 1)),
+            commit: Some(CommitSeq(state.through().0 + 1)),
             effects: EffectsV1 {
                 records: vec![],
                 accounts: vec![],
@@ -346,7 +343,7 @@ fn cur_009_2() {
             data_version: "synthetic-2024".into(),
             offset: "-07:00".into(),
         }]));
-    s.records.insert(
+    s.records_mut().insert(
         explicit.id.into(),
         AuthoritativeRecordV1::DateConversionPolicy(explicit),
     );
@@ -409,7 +406,7 @@ fn cur_009_3() {
         );
     }
     let mut stale = s.clone();
-    stale.through = CommitSeq(99);
+    stale.set_through(CommitSeq(99));
     assert!(
         AccountingAdapter::freeze(
             &AccountingIntent::Recognitions(vec![recognition(10, 1, 2)]),
@@ -418,7 +415,7 @@ fn cur_009_3() {
         .is_err()
     );
     let mut wrong_role = s.clone();
-    wrong_role.records.remove(&id(900));
+    wrong_role.records_mut().remove(&id(900));
     assert!(
         AccountingAdapter::freeze(
             &AccountingIntent::Recognitions(vec![recognition(10, 1, 2)]),
@@ -479,7 +476,7 @@ async fn persist(
 ) -> DomainCommitV1 {
     assert_eq!(batch.operations.len(), 1);
     let manifest =
-        AccountingAdapter::manifest(id(70_000 + u128::from(state.through.0)), batch).unwrap();
+        AccountingAdapter::manifest(id(70_000 + u128::from(state.through().0)), batch).unwrap();
     let bytes = AccountingAdapter::instruction_bytes(batch).unwrap();
     let mut records = extra;
     records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
@@ -487,10 +484,10 @@ async fn persist(
         .writer()
         .synthetic_append(
             currents_storage::HistoryAppend {
-                prior_head: state.through,
+                prior_head: state.through(),
                 records,
                 decisions: vec![],
-                result: result(state.through.0 + 1),
+                result: result(state.through().0 + 1),
                 staged: vec![],
             },
             AccountingAdapter::prepare_closure(batch).unwrap(),
@@ -538,7 +535,7 @@ async fn cur_009_4() {
     }
     drop(content);
     let mut s = state();
-    s.accounting = Some(AccountingIndexV1::empty(empty.native_head_after.clone()));
+    s.set_accounting(AccountingIndexV1::empty(empty.native_head_after.clone()));
     AccountingAdapter::advance_index(&mut s, &empty, &instructions).unwrap();
     // Preserve the single-operation replay vector through the strict C04 manifest writer.
     let declarations = metadata(&s);
@@ -547,7 +544,7 @@ async fn cur_009_4() {
             schema_version: 1,
             native_semantics: 1,
             operations: vec![op],
-            preconditions: s.accounting.as_ref().unwrap().prefix.clone(),
+            preconditions: s.accounting().unwrap().prefix.clone(),
             decision_digest: Digest([0; 32]),
             result_expectations: AccountingExpectationsV1 {
                 native_operation_count: CommitSeq(1),
@@ -562,7 +559,7 @@ async fn cur_009_4() {
         };
         let commit = persist(&store, &mut s, &one, extra).await;
         assert_eq!(
-            s.accounting.as_ref().unwrap().prefix.native_head,
+            s.accounting().unwrap().prefix.native_head,
             commit.native_head_after
         );
     }
@@ -630,8 +627,8 @@ async fn cur_009_4() {
     )
     .unwrap();
     persist(&store, &mut s, &reverse, vec![]).await;
-    let final_head = s.accounting.as_ref().unwrap().prefix.native_head.clone();
-    let commits = store.history().read_prefix(s.through).await.unwrap();
+    let final_head = s.accounting().unwrap().prefix.native_head.clone();
+    let commits = store.history().read_prefix(s.through()).await.unwrap();
     assert_eq!(commits.last().unwrap().native_head_after, final_head);
     store.close().await.unwrap();
     let reopened = currents_storage::EncryptedStore::open(
@@ -642,7 +639,7 @@ async fn cur_009_4() {
     .await
     .unwrap();
     assert_eq!(
-        reopened.history().read_prefix(s.through).await.unwrap(),
+        reopened.history().read_prefix(s.through()).await.unwrap(),
         commits
     );
     let replay_pool = currents_cipher::open_pool(
@@ -714,7 +711,7 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
     let before = s.clone();
     let batch = AccountingAdapter::freeze(&intent(&corrections), &s).unwrap();
     assert_eq!(batch.operations.len(), 4);
-    assert_eq!(batch.preconditions, s.accounting.as_ref().unwrap().prefix);
+    assert_eq!(batch.preconditions, s.accounting().unwrap().prefix);
     for (operation, original) in batch.operations.iter().step_by(2).zip([10, 11]) {
         let FrozenNativeOperationV1::Entry(entry) = operation else {
             panic!("entry required")
@@ -745,19 +742,19 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
     assert!(AccountingAdapter::freeze(&intent(&existing), &s).is_err());
     assert!(AccountingAdapter::freeze(&intent(&[]), &s).is_err());
     assert_eq!(
-        s.accounting.as_ref().unwrap().prefix,
-        before.accounting.as_ref().unwrap().prefix
+        s.accounting().unwrap().prefix,
+        before.accounting().unwrap().prefix
     );
     assert_eq!(
-        s.accounting.as_ref().unwrap().reversed,
-        before.accounting.as_ref().unwrap().reversed
+        s.accounting().unwrap().reversed,
+        before.accounting().unwrap().reversed
     );
     assert_eq!(
-        s.accounting.as_ref().unwrap().recognitions,
-        before.accounting.as_ref().unwrap().recognitions
+        s.accounting().unwrap().recognitions,
+        before.accounting().unwrap().recognitions
     );
-    assert_eq!(s.records, before.records);
-    assert_eq!(s.through, before.through);
+    assert_eq!(s.records(), before.records());
+    assert_eq!(s.through(), before.through());
     apply(
         &mut s,
         &batch,
@@ -767,8 +764,8 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
         },
     );
     assert!(AccountingAdapter::freeze(&intent(&corrections), &s).is_err());
-    assert!(s.accounting.as_ref().unwrap().reversed.contains(&id(10)));
-    assert!(s.accounting.as_ref().unwrap().reversed.contains(&id(11)));
+    assert!(s.accounting().unwrap().reversed.contains(&id(10)));
+    assert!(s.accounting().unwrap().reversed.contains(&id(11)));
 }
 
 #[test]
@@ -844,15 +841,15 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
         },
     };
     let mut commit = DomainCommitV1 {
-        seq: CommitSeq(s.through.0 + 1),
-        previous_digest: s.domain_digest,
+        seq: CommitSeq(s.through().0 + 1),
+        previous_digest: s.domain_digest(),
         records: vec![
             AuthoritativeRecordV1::Recognition(replacement.clone()),
             AuthoritativeRecordV1::AssociationRevision(revision),
         ],
         decisions: vec![],
-        native_head_after: s.accounting.as_ref().unwrap().prefix.native_head.clone(),
-        command_result: result(s.through.0 + 1),
+        native_head_after: s.accounting().unwrap().prefix.native_head.clone(),
+        command_result: result(s.through().0 + 1),
         digest: Digest([0; 32]),
     };
     let omitted = AccountingAdapter::freeze(
@@ -861,7 +858,7 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     )
     .unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(&commit, &omitted, s.accounting.as_ref().unwrap())
+        AccountingAdapter::verify_correspondence(&commit, &omitted, s.accounting().unwrap())
             .is_err(),
         "balanced replacement without required reversal must not be accepted"
     );
@@ -876,7 +873,7 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     )
     .unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting.as_ref().unwrap())
+        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting().unwrap())
             .is_ok()
     );
     let AuthoritativeRecordV1::AssociationRevision(v) = &mut commit.records[1] else {
@@ -884,7 +881,7 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     };
     v.retired_recognitions.clear();
     assert!(
-        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting.as_ref().unwrap())
+        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting().unwrap())
             .is_err(),
         "unclaimed extra reversal must not pass"
     );

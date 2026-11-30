@@ -173,7 +173,7 @@ impl World {
         let plan = CatalogEngine::set(&state, &savings).unwrap();
         fixture::apply(&mut state, &plan);
         // Native accounts, B among them, so adoptions can post.
-        let index = state.accounting.as_mut().unwrap();
+        let index = state.accounting_mut().unwrap();
         let mut savings = index.accounts[&account(ACCOUNT_A)].clone();
         savings.account_id = account(ACCOUNT_B);
         index.accounts.insert(savings.account_id, savings);
@@ -202,7 +202,7 @@ impl World {
 
     /// Import receipt `n` reporting `coverage`, named as evidence.
     fn receipt(&mut self, n: u32, coverage: &Value) {
-        self.state.records.insert(
+        self.state.records_mut().insert(
             id(n),
             AuthoritativeRecordV1::ImportReceipt(import_receipt(n, source(), coverage)),
         );
@@ -231,7 +231,7 @@ impl World {
             tombstone_of: None,
             content_digest: Digest([0; 32]),
         };
-        self.state.records.insert(
+        self.state.records_mut().insert(
             id(n),
             AuthoritativeRecordV1::ObservationVersion(observation),
         );
@@ -239,7 +239,7 @@ impl World {
             observation: id(n),
             facet: id(n + 2),
         };
-        self.state.records.insert(
+        self.state.records_mut().insert(
             id(n + 1),
             AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
                 id: id(n + 1),
@@ -327,10 +327,10 @@ impl World {
         };
         let ids = (leg.id, recognition.id);
         self.state
-            .records
+            .records_mut()
             .insert(id(n), AuthoritativeRecordV1::FinancialLeg(leg));
         self.state
-            .records
+            .records_mut()
             .insert(id(n + 2), AuthoritativeRecordV1::Recognition(recognition));
         ids
     }
@@ -361,9 +361,9 @@ impl World {
 
     /// Commit the next state. The accounting index follows it.
     fn advance(&mut self) {
-        self.state.through.0 += 1;
-        let index = self.state.accounting.as_mut().unwrap();
-        index.prefix.through = self.state.through;
+        let through = CommitSeq(self.state.through().0 + 1);
+        self.state.set_through(through);
+        self.state.accounting_mut().unwrap().prefix.through = through;
     }
 }
 
@@ -402,7 +402,7 @@ fn import_receipt(n: u32, from: SourceIdentityV1, coverage: &Value) -> ImportRec
 fn read_basis(state: &DomainState) -> ReadBasis {
     serde_json::from_value(json!({
         "dataset_id": id::<RecordId>(100),
-        "through_commit": state.through,
+        "through_commit": state.through(),
         "effective_scope": {"start": null, "end": null, "basis": "Effective"},
         "evaluation_instant": "2026-12-01T00:00:00Z",
         "query_semantics_version": 1,
@@ -535,7 +535,7 @@ fn cur_017_activity_explicit_exclusion() {
     let mut world = World::complete();
     let transfer = world.observe(3300, ObservationKind::Movement, -100, date("2026-11-15"));
     let (leg, recognition) = world.recognize(transfer, ACCOUNT_A, -100, "2026-11-15", "2026-11-15");
-    for record in world.state.records.values_mut() {
+    for record in world.state.records_mut().values_mut() {
         match record {
             AuthoritativeRecordV1::FinancialLeg(l) if l.id == leg => l.allocations.clear(),
             AuthoritativeRecordV1::Recognition(r) if r.id == recognition => {
@@ -656,7 +656,7 @@ fn cur_017_activity_digest_ignores_posting_ids() {
     let debit = world.line("debit");
     let original = world
         .state
-        .records
+        .records()
         .values()
         .find_map(|record| match record {
             AuthoritativeRecordV1::Recognition(r)
@@ -674,12 +674,11 @@ fn cur_017_activity_digest_ignores_posting_ids() {
     }
     world
         .state
-        .records
+        .records_mut()
         .insert(id(7000), AuthoritativeRecordV1::Recognition(replacement));
     world
         .state
-        .accounting
-        .as_mut()
+        .accounting_mut()
         .unwrap()
         .reversed
         .insert(original.id);
@@ -696,7 +695,7 @@ fn cur_017_activity_digest_ignores_posting_ids() {
     let mut changed = World::complete();
     let leg = changed
         .state
-        .records
+        .records_mut()
         .values_mut()
         .find_map(|record| match record {
             AuthoritativeRecordV1::FinancialLeg(l)
@@ -718,7 +717,7 @@ fn cur_017_activity_digest_ignores_posting_ids() {
     let deposit = revised.line("deposit").observation;
     revised.observe(7100, ObservationKind::Movement, 100, date("2026-11-12"));
     let Some(AuthoritativeRecordV1::ObservationVersion(next)) =
-        revised.state.records.get_mut(&id(7100))
+        revised.state.records_mut().get_mut(&id(7100))
     else {
         unreachable!()
     };
@@ -731,7 +730,7 @@ fn cur_017_activity_digest_ignores_posting_ids() {
 fn cur_017_activity_refuses_other_bases() {
     let world = World::complete();
     let mut request = world.request();
-    request.basis.through_commit = CommitSeq(world.state.through.0 + 1);
+    request.basis.through_commit = CommitSeq(world.state.through().0 + 1);
     let error = ReconciliationEngine::evaluate(&world.state, &request).unwrap_err();
     assert_eq!(error.class, ErrorClass::StaleBasis);
 
@@ -770,7 +769,7 @@ fn lifecycle(state: &DomainState, claim: ClaimId) -> ReconciliationStatus {
 }
 
 fn bytes(state: &DomainState, record: RecordId) -> Vec<u8> {
-    serde_json::to_vec(&state.records[&record]).unwrap()
+    serde_json::to_vec(&state.records()[&record]).unwrap()
 }
 
 impl World {
@@ -827,9 +826,9 @@ fn cur_017_record_and_replay_claim() {
         DecisionKind::Reconciliation
     );
     let recorded = admit(&world.state, &good).unwrap();
-    assert_eq!(recorded.records[&RecordId::from(k.id)], plan.records[0]);
+    assert_eq!(recorded.records()[&RecordId::from(k.id)], plan.records[0]);
     assert_eq!(lifecycle(&recorded, k.id), ReconciliationStatus::Proposed);
-    let index = |s: &DomainState| s.accounting.as_ref().unwrap().recognitions.clone();
+    let index = |s: &DomainState| s.accounting().unwrap().recognitions.clone();
     assert_eq!(index(&recorded), index(&world.state));
 
     // Replay derives the claim again and rejects any that differ.
@@ -878,8 +877,9 @@ fn cur_017_record_and_replay_claim() {
     );
     // A claim whose basis is not the prior commit cannot be derived again.
     let mut later = world.state.clone();
-    later.through.0 += 1;
-    later.accounting.as_mut().unwrap().prefix.through = later.through;
+    let through = CommitSeq(later.through().0 + 1);
+    later.set_through(through);
+    later.accounting_mut().unwrap().prefix.through = through;
     refused_commit(
         &later,
         &decided(&later, &plan, DecisionKind::Reconciliation),
@@ -1029,7 +1029,7 @@ fn cur_017_original_confirmation_reproducible() {
         ReconciliationStatus::ConfirmedForScope
     );
     let Some(AuthoritativeRecordV1::ReconciliationDisposition(replayed)) =
-        state.records.get(&RecordId::from(confirmation.id))
+        state.records().get(&RecordId::from(confirmation.id))
     else {
         panic!("the confirmation is replayed")
     };
@@ -1040,10 +1040,10 @@ fn cur_017_original_confirmation_reproducible() {
     assert_eq!(lifecycle(&state, k.id), ReconciliationStatus::Superseded);
     assert_eq!(bytes(&state, k.id.into()), original);
     assert_eq!(
-        state.records[&RecordId::from(confirmation.id)],
+        state.records()[&RecordId::from(confirmation.id)],
         AuthoritativeRecordV1::ReconciliationDisposition(confirmation)
     );
-    assert_eq!(state.records, world.state.records);
+    assert_eq!(state.records(), world.state.records());
 }
 
 #[test]
@@ -1155,7 +1155,7 @@ impl World {
     fn leg_of(&self, name: &str) -> LegId {
         let line = self.line(name);
         self.state
-            .records
+            .records()
             .values()
             .find_map(|record| match record {
                 AuthoritativeRecordV1::FinancialLeg(l)
@@ -1284,7 +1284,7 @@ fn cur_017_input_changes_invalidate() {
     let deposit = world.line("deposit").observation;
     world.observe(3700, ObservationKind::Movement, 100, date("2026-11-12"));
     let Some(AuthoritativeRecordV1::ObservationVersion(revision)) =
-        world.state.records.get_mut(&id(3700))
+        world.state.records_mut().get_mut(&id(3700))
     else {
         unreachable!()
     };
@@ -1605,7 +1605,7 @@ impl World {
     fn balance(&mut self, n: u32, value: i128, day: &str, kind: BalanceKindV1) -> EvidenceLineV1 {
         let line = self.observe(n, ObservationKind::Balance, value, date(day));
         let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-            self.state.records.get_mut(&id(n + 1))
+            self.state.records_mut().get_mut(&id(n + 1))
         else {
             unreachable!()
         };
@@ -1839,7 +1839,7 @@ fn cur_017_balance_boundary_and_unit() {
     let mut world = World::anchored();
     world.fixture_balance(S2, "S2", POSTED);
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        world.state.records.get_mut(&id(S2 + 1))
+        world.state.records_mut().get_mut(&id(S2 + 1))
     else {
         unreachable!()
     };
@@ -1891,7 +1891,7 @@ fn cur_017_balance_kind_product() {
     let mut world = World::base();
     let line = world.balance(S2, 960, "2026-11-30", BalanceKindV1::Available);
     let AuthoritativeRecordV1::AddressedParseProduct(product) =
-        world.state.records[&id(S2 + 1)].clone()
+        world.state.records()[&id(S2 + 1)].clone()
     else {
         unreachable!()
     };
@@ -1937,7 +1937,7 @@ fn cur_017_balance_kind_product() {
     let mut reparsed = product.clone();
     reparsed.id = id(S2 + 5);
     reparsed.balance_kinds[0].kind = BalanceKindV1::Posted;
-    world.state.records.insert(
+    world.state.records_mut().insert(
         reparsed.id.into(),
         AuthoritativeRecordV1::AddressedParseProduct(reparsed),
     );
@@ -2170,7 +2170,7 @@ fn cur_017_relationship_settled() {
     // A later revision of the association changes the relationship.
     let (_, original) = association_fixtures::transfer_request();
     let revised = association_fixtures::revised_transfer(&original, id(1701));
-    world.state.records.insert(
+    world.state.records_mut().insert(
         revised.revision.id.into(),
         AuthoritativeRecordV1::AssociationRevision(revised.revision.clone()),
     );

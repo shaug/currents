@@ -31,4 +31,4 @@ tracing-subscriber.workspace = true
 
 [features]
 # Test-only raw history appends; enabled only by dev-dependencies.
-synthetic-test-fixtures = []
+synthetic-test-fixtures = ["currents-types/synthetic-test-fixtures"]

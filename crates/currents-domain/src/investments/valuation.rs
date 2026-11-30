@@ -299,7 +299,7 @@ fn ordered(state: &DomainState, on: Option<Date>) -> Result<Keyed<'_>, EngineErr
     for snapshot in snapshots(state) {
         let as_of = day(&snapshot.as_of)?;
         if on.is_none_or(|on| as_of <= on) {
-            let commit = state.receipt_commits.get(&snapshot.receipt).copied();
+            let commit = state.receipt_commits().get(&snapshot.receipt).copied();
             found.push(((as_of, commit), snapshot));
         }
     }
@@ -356,8 +356,8 @@ impl ValuationEngine {
         currency: UnitId,
         on: Date,
     ) -> Result<AccountValuationV1, EngineError> {
-        let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-        if index.prefix.through != state.through {
+        let index = state.accounting().ok_or_else(incomplete)?;
+        if index.prefix.through != state.through() {
             return Err(incomplete());
         }
         let currency = unit(state, currency)?;
@@ -366,7 +366,7 @@ impl ValuationEngine {
         }
         let scope = scope_of(accounts)?;
         let mut positions = Vec::new();
-        for record in state.records.values() {
+        for record in state.records().values() {
             if let AuthoritativeRecordV1::Position(p) = record
                 && scope.contains(&p.quantity_account)
             {
@@ -521,7 +521,7 @@ impl ValuationEngine {
         state: &DomainState,
         position: PositionId,
     ) -> Result<Vec<ReportedValueV1>, EngineError> {
-        let Some(AuthoritativeRecordV1::Position(p)) = state.records.get(&position.into()) else {
+        let Some(AuthoritativeRecordV1::Position(p)) = state.records().get(&position.into()) else {
             return Err(incomplete());
         };
         let mut found = Vec::new();

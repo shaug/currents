@@ -57,10 +57,11 @@ fn state(c: &CommitmentV1) -> DomainState {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
                 d.household_timezone = SourceValue::Known(c.calendar_data.timezone.clone());
-                s.records.insert(id(10), AuthoritativeRecordV1::Dataset(d));
+                s.records_mut()
+                    .insert(id(10), AuthoritativeRecordV1::Dataset(d));
             }
             AuthoritativeRecordV1::AccountComponent(a) => {
-                s.records
+                s.records_mut()
                     .insert(id(11), AuthoritativeRecordV1::AccountComponent(a));
             }
             _ => {}
@@ -71,7 +72,7 @@ fn state(c: &CommitmentV1) -> DomainState {
 fn save(s: &mut DomainState, c: &CommitmentV1) {
     let plan = CommitmentEngine::new(calendar()).set(s, c).unwrap();
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
-    s.records
+    s.records_mut()
         .insert(RecordId::from(c.id), plan.records[0].clone());
 }
 fn key(c: &CommitmentV1, n: u64) -> OccurrenceKeyV1 {
@@ -549,7 +550,7 @@ fn cur_025_4() {
     for future in ["2025-01-01", "2035-01-01"] {
         assert!(calendar().expand(&c, date(future), 12).is_ok());
         assert_eq!(
-            s.records.get(&RecordId::from(c.id)),
+            s.records().get(&RecordId::from(c.id)),
             Some(&AuthoritativeRecordV1::Commitment(c.clone()))
         );
     }
@@ -560,7 +561,7 @@ fn cur_025_4() {
     assert!(!manifest.contains("currents-storage"));
     assert!(!manifest.contains("sqlx"));
     s = state(&commitment());
-    s.records.remove(&id(10));
+    s.records_mut().remove(&id(10));
     assert!(planner.set(&s, &commitment()).is_err());
 }
 

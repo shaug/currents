@@ -66,7 +66,7 @@ async fn a_busy_store_after_a_commit_is_retryable_not_damage() {
     let response = f.service.query(f.ctx(), query_at(&f, 1)).await.unwrap();
     assert_eq!(response.processed_head, CommitSeq(1));
     assert_eq!(
-        f.service.verified_projection().unwrap().through,
+        f.service.verified_projection().unwrap().through(),
         CommitSeq(1)
     );
     f.service.close().await.unwrap();
@@ -89,7 +89,7 @@ async fn the_next_command_finishes_an_interrupted_step() {
     assert_eq!(result.commit, Some(CommitSeq(2)));
     assert_eq!(result.health, vec![Health::Healthy]);
     assert_eq!(
-        f.service.verified_projection().unwrap().through,
+        f.service.verified_projection().unwrap().through(),
         CommitSeq(2)
     );
     f.service.close().await.unwrap();
@@ -108,7 +108,7 @@ async fn a_preview_finishes_an_interrupted_step() {
     drop(held);
     f.service.preview(f.ctx(), next).await.unwrap();
     assert_eq!(
-        f.service.verified_projection().unwrap().through,
+        f.service.verified_projection().unwrap().through(),
         CommitSeq(1)
     );
     assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);

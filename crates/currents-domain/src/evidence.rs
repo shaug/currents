@@ -250,7 +250,7 @@ impl EvidenceEngine {
     ) -> Vec<ImportSimilarityCandidateV1> {
         let mut candidates = Vec::new();
         for incoming in &batch.0.observations {
-            for record in state.records.values() {
+            for record in state.records().values() {
                 if let AuthoritativeRecordV1::ObservationVersion(existing) = record
                     && existing.id != incoming.id
                     && ["amount", "unit", "effective", "description"]
@@ -295,13 +295,13 @@ impl EvidenceEngine {
             return Err(EngineError::refused("rates"));
         }
         let mut records = Vec::new();
-        if state.records.contains_key(&batch.receipt.id.into()) {
+        if state.records().contains_key(&batch.receipt.id.into()) {
             return Err(EngineError::refused("receipt.id").naming(batch.receipt.id));
         }
         records.push(AuthoritativeRecordV1::ImportReceipt(batch.receipt));
         for observation in batch.observations {
             let incoming = AuthoritativeRecordV1::ObservationVersion(observation.clone());
-            match state.records.get(&observation.id.into()) {
+            match state.records().get(&observation.id.into()) {
                 Some(prior) if prior != &incoming => {
                     return Err(EngineError::refused("observations").naming(observation.id));
                 }
@@ -310,11 +310,11 @@ impl EvidenceEngine {
             }
         }
         for product in batch.products {
-            if state.records.contains_key(&product.id.into()) {
+            if state.records().contains_key(&product.id.into()) {
                 return Err(EngineError::refused("products").naming(product.id));
             }
             // A reparse keeps source facet lineage; a new product cannot rename or resize it.
-            for prior in state.records.values() {
+            for prior in state.records().values() {
                 if let AuthoritativeRecordV1::AddressedParseProduct(prior) = prior
                     && prior.product.source_version_id == product.product.source_version_id
                     && prior
@@ -398,15 +398,15 @@ fn derived(
     derive: impl FnOnce(&Rows) -> Result<AuthoritativeRecordV1, EngineError>,
     reason: &str,
 ) -> Result<DecisionPlan, EngineError> {
-    if state.records.contains_key(&batch.receipt.id.into()) {
+    if state.records().contains_key(&batch.receipt.id.into()) {
         return Err(EngineError::refused("receipt.id").naming(batch.receipt.id));
     }
     let mut rows = Rows::new();
     for (observation, product) in batch.observations.iter().zip(&batch.products) {
-        if state.records.contains_key(&observation.id.into()) {
+        if state.records().contains_key(&observation.id.into()) {
             return Err(EngineError::refused("observations").naming(observation.id));
         }
-        if state.records.contains_key(&product.id.into()) {
+        if state.records().contains_key(&product.id.into()) {
             return Err(EngineError::refused("products").naming(product.id));
         }
         let facet = product

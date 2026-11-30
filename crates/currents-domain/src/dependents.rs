@@ -22,7 +22,7 @@ pub(crate) fn organization_on(
     legs: &BTreeSet<LegId>,
 ) -> Vec<OrganizationQuestionV1> {
     let superseded: BTreeSet<RecordId> = state
-        .records
+        .records()
         .values()
         .filter_map(|record| match record {
             AuthoritativeRecordV1::Organization(o) => o.supersedes.map(RecordId::from),
@@ -31,7 +31,7 @@ pub(crate) fn organization_on(
         })
         .collect();
     let mut questions = Vec::new();
-    for record in state.records.values() {
+    for record in state.records().values() {
         let (id, targets): (RecordId, &[LegId]) = match record {
             AuthoritativeRecordV1::Organization(o) => (o.id.into(), &o.targets),
             AuthoritativeRecordV1::OrganizationAssignment(a)
@@ -68,11 +68,11 @@ pub(crate) fn organized(questions: &[OrganizationQuestionV1]) -> EngineError {
 /// The legs no live recognition holds any more: each leg of a reversed
 /// recognition that no unreversed recognition names.
 pub(crate) fn retired_legs(state: &DomainState) -> BTreeSet<LegId> {
-    let Some(index) = &state.accounting else {
+    let Some(index) = state.accounting() else {
         return BTreeSet::new();
     };
     let (mut reversed, mut live) = (BTreeSet::new(), BTreeSet::new());
-    for record in state.records.values() {
+    for record in state.records().values() {
         if let AuthoritativeRecordV1::Recognition(r) = record {
             let legs = if index.reversed.contains(&r.id) {
                 &mut reversed
@@ -131,7 +131,8 @@ impl Change {
             .extend(change.retired_legs.iter().map(|leg| leg.uuid()));
         for correction in corrections {
             let key = RecordId::from(correction.active_recognition);
-            let Some(AuthoritativeRecordV1::Recognition(original)) = state.records.get(&key) else {
+            let Some(AuthoritativeRecordV1::Recognition(original)) = state.records().get(&key)
+            else {
                 return Err(EngineError::refused("active_recognition")
                     .naming(correction.active_recognition));
             };
@@ -235,7 +236,7 @@ pub(crate) struct Dependents {
 /// reversed, or a lot transfer that is invalidated, is no longer current,
 /// nor is one the change reverses.
 pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents, EngineError> {
-    let reversed = state.accounting.as_ref().map(|index| &index.reversed);
+    let reversed = state.accounting().map(|index| &index.reversed);
     let names: BTreeSet<String> = change
         .accounts
         .iter()
@@ -252,7 +253,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         .map(|id| id.to_string())
         .collect();
     let mut claims = Vec::new();
-    for (key, record) in &state.records {
+    for (key, record) in state.records() {
         match record {
             AuthoritativeRecordV1::Review(_)
             | AuthoritativeRecordV1::ForecastRun(_)
@@ -274,7 +275,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
                 }
             }
             AuthoritativeRecordV1::LotTransfer(moved) => {
-                let current = !state.invalidated.contains(&moved.id.into())
+                let current = !state.invalidated().contains(&moved.id.into())
                     && !change.retired.contains(&moved.id.uuid());
                 if current && names_any(&serialized(record)?, &retired) {
                     return Err(EngineError::version());

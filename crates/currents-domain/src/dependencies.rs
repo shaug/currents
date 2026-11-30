@@ -149,7 +149,7 @@ impl Anchor {
         claim
             .accounting_dependencies
             .iter()
-            .find_map(|id| match state.records.get(id) {
+            .find_map(|id| match state.records().get(id) {
                 Some(AuthoritativeRecordV1::AccountingSegment(segment)) => Some(segment),
                 _ => None,
             })
@@ -159,7 +159,7 @@ impl Anchor {
 
     fn of(state: &DomainState, segment: &AccountingSegmentV1) -> Result<Self, EngineError> {
         let opening = state
-            .records
+            .records()
             .values()
             .find_map(|record| match record {
                 AuthoritativeRecordV1::ActivityAdoption(a)
@@ -197,12 +197,14 @@ impl Anchor {
 /// live until the accounting index records its reversal. The index must be
 /// current with the state.
 pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, EngineError> {
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-    if index.prefix.through != state.through || index.prefix.domain_digest != state.domain_digest {
+    let index = state.accounting().ok_or_else(incomplete)?;
+    if index.prefix.through != state.through()
+        || index.prefix.domain_digest != state.domain_digest()
+    {
         return Err(stale());
     }
     let mut legs = BTreeMap::<LegId, &FinancialLegV1>::new();
-    for record in state.records.values() {
+    for record in state.records().values() {
         let AuthoritativeRecordV1::Recognition(recognition) = record else {
             continue;
         };
@@ -212,7 +214,7 @@ pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, Eng
         }
         for id in &recognition.leg_ids {
             let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                state.records.get(&RecordId::from(*id))
+                state.records().get(&RecordId::from(*id))
             else {
                 return Err(incomplete());
             };
@@ -243,7 +245,7 @@ fn coverage<'a>(
 ) -> Option<(ReceiptId, &'a CoverageV1)> {
     let mut used: Option<(ReceiptId, &CoverageV1)> = None;
     for id in scope.evidence {
-        let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(id) else {
+        let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records().get(id) else {
             continue;
         };
         let complete = receipt.reported_coverage.iter().find(|c| {
@@ -265,7 +267,7 @@ fn coverage<'a>(
 
 /// The commit that recorded receipt `id`, if replay recorded it.
 fn committed(state: &DomainState, id: ReceiptId) -> Option<CommitSeq> {
-    state.receipt_commits.get(&id).copied()
+    state.receipt_commits().get(&id).copied()
 }
 
 /// The receipts that contradict receipt `named`: each comes from the same
@@ -278,14 +280,15 @@ fn contradictions(
     named: ReceiptId,
 ) -> Vec<(ReceiptId, Vec<CoverageV1>)> {
     let Some(AuthoritativeRecordV1::ImportReceipt(named_receipt)) =
-        state.records.get(&named.into())
+        state.records().get(&named.into())
     else {
         return Vec::new();
     };
     let after = committed(state, named);
     let mut found = Vec::new();
-    for (id, commit) in &state.receipt_commits {
-        let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(&(*id).into())
+    for (id, commit) in state.receipt_commits() {
+        let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
+            state.records().get(&(*id).into())
         else {
             continue;
         };
@@ -320,7 +323,7 @@ pub(crate) fn current_version(
     let mut current = observation;
     let mut seen = BTreeSet::from([current]);
     loop {
-        let mut next = state.records.values().filter_map(|record| match record {
+        let mut next = state.records().values().filter_map(|record| match record {
             AuthoritativeRecordV1::ObservationVersion(o) if o.prior_version == Some(current) => {
                 Some(o.id)
             }
@@ -354,7 +357,8 @@ pub(crate) fn quantity_read(
     let read = InvestmentEngine::holdings(state, position.id, scope.end)?;
     let mut records = crate::investments::quantity::posting(state, scope.account, scope.end)?;
     for trade in &read.missing_quantity {
-        let Some(AuthoritativeRecordV1::Trade(trade)) = state.records.get(&(*trade).into()) else {
+        let Some(AuthoritativeRecordV1::Trade(trade)) = state.records().get(&(*trade).into())
+        else {
             return Err(incomplete());
         };
         records.insert(trade.recognition.into());
@@ -369,7 +373,7 @@ pub(crate) fn catalog(
     account: AccountId,
 ) -> Result<SetAccountCatalogV1, EngineError> {
     let component = state
-        .records
+        .records()
         .values()
         .find_map(|record| match record {
             AuthoritativeRecordV1::AccountComponent(c) if c.account_id == account => Some(c.id),
@@ -402,7 +406,7 @@ impl ClaimInputs {
     pub(crate) fn read(state: &DomainState, scope: &ClaimScope<'_>) -> Result<Self, EngineError> {
         let mut observations = Vec::new();
         for id in scope.evidence {
-            if let Some(AuthoritativeRecordV1::ObservationVersion(o)) = state.records.get(id) {
+            if let Some(AuthoritativeRecordV1::ObservationVersion(o)) = state.records().get(id) {
                 observations.push((o.id, current_version(state, o.id)?));
             }
         }
@@ -513,7 +517,7 @@ impl ClaimInputs {
         let mut compared = self.clone();
         compared.rows = Vec::new();
         for id in &claim.accounting_dependencies {
-            match state.records.get(id) {
+            match state.records().get(id) {
                 Some(AuthoritativeRecordV1::FinancialLeg(leg)) => compared.rows.push(row(leg)?),
                 Some(
                     AuthoritativeRecordV1::Recognition(_)
@@ -559,7 +563,7 @@ pub(crate) fn association(
     state: &DomainState,
     named: RecordId,
 ) -> Result<AssociationRevisionV1, EngineError> {
-    let Some(AuthoritativeRecordV1::AssociationRevision(revision)) = state.records.get(&named)
+    let Some(AuthoritativeRecordV1::AssociationRevision(revision)) = state.records().get(&named)
     else {
         return Err(EngineError::refused("evidence").naming(named));
     };

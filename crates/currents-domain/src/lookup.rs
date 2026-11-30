@@ -55,7 +55,7 @@ impl<'a> Lookup<'a> {
         self.components
             .get_or_init(|| {
                 let mut all = BTreeMap::<_, Vec<_>>::new();
-                for record in state.records.values() {
+                for record in state.records().values() {
                     if let AuthoritativeRecordV1::AccountComponent(c) = record {
                         all.entry(c.account_id).or_default().push(c);
                     }
@@ -71,7 +71,7 @@ impl<'a> Lookup<'a> {
         self.parsed
             .get_or_init(|| {
                 let mut all = BTreeMap::<_, Vec<_>>::new();
-                for record in state.records.values() {
+                for record in state.records().values() {
                     if let AuthoritativeRecordV1::AddressedParseProduct(p) = record {
                         all.entry(p.product.source_version_id).or_default().push(p);
                     }
@@ -86,7 +86,7 @@ impl<'a> Lookup<'a> {
         let state = self.state;
         self.recognitions.get_or_init(|| {
             state
-                .records
+                .records()
                 .values()
                 .filter_map(|r| match r {
                     AuthoritativeRecordV1::Recognition(r) => Some(r),

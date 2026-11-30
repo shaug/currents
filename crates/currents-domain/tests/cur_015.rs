@@ -60,7 +60,7 @@ fn cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry() {
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
     apply(&mut state, &plan);
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
-    state.through = CommitSeq(100_000);
+    state.set_through(CommitSeq(100_000));
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
     let expiry: AuthoritativeRecordV1 = serde_json::from_value(serde_json::json!({
         "kind":"PendingExpiry", "value":{
@@ -89,23 +89,23 @@ fn cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry() {
         }
         assert!(currents_domain::expiry::PendingExpiryEngine::expire(&state, &bad).is_err());
     }
-    state.records.insert(id(400), expiry.clone());
+    state.records_mut().insert(id(400), expiry.clone());
     assert!(currents_domain::expiry::PendingExpiryEngine::expire(&state, expiry_value).is_err());
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
     assert!(
-        state.records.contains_key(&id(300)),
+        state.records().contains_key(&id(300)),
         "expiry cannot delete historical adoption"
     );
     assert!(
         !state
-            .records
+            .records()
             .values()
             .any(|r| matches!(r, AuthoritativeRecordV1::Recognition(_)))
     );
     let mut bad = serde_json::to_value(expiry).unwrap();
     bad["value"]["pending_adoption"] = serde_json::to_value(id::<RecordId>(999)).unwrap();
     state
-        .records
+        .records_mut()
         .insert(id(400), serde_json::from_value(bad).unwrap());
     assert!(
         RecognitionEngine::pending(&state).is_err(),
@@ -306,7 +306,7 @@ fn transfer_source_arrival_permutations_have_identical_financial_plan() {
     ] {
         let mut alternative = state.clone();
         let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            alternative.records.get_mut(&fixture::id(1501))
+            alternative.records_mut().get_mut(&fixture::id(1501))
         else {
             panic!()
         };
@@ -376,8 +376,8 @@ fn complete_association_replay_rejects_balanced_wrong_role_atomically() {
     recognition.postings[1].account_id = fixture::id::<AccountId>(30);
     let mut rejected = state.clone();
     assert!(currents_domain::ReplayEngine::apply(&mut rejected, &bad).is_err());
-    assert_eq!(rejected.through, state.through);
-    assert_eq!(rejected.records, state.records);
+    assert_eq!(rejected.through(), state.through());
+    assert_eq!(rejected.records(), state.records());
 }
 
 fn retain_association(projection: &mut DomainState, request: &AssociationRequestV1) {
@@ -394,16 +394,18 @@ fn retain_association(projection: &mut DomainState, request: &AssociationRequest
             ),
             "unexpected association record"
         );
-        projection.records.insert(record.id().unwrap(), record);
+        projection
+            .records_mut()
+            .insert(record.id().unwrap(), record);
     }
-    let index = projection.accounting.as_mut().unwrap();
+    let index = projection.accounting_mut().unwrap();
     for id in &request.revision.retired_recognitions {
         index.reversed.insert(*id);
     }
     cache_recognitions(projection, &request.recognitions);
 }
 fn cache_recognitions(projection: &mut DomainState, recognitions: &[RecognitionV1]) {
-    let index = projection.accounting.as_mut().unwrap();
+    let index = projection.accounting_mut().unwrap();
     for recognition in recognitions {
         // Domain fixture models a previously verified frozen prefix. Native
         // operation correspondence is separately exercised by storage tests.
@@ -439,7 +441,7 @@ fn cur_015_3_source_revision_replaces_all_old_claims_without_mutating_history() 
     use currents_domain::associations::IdentityEngine;
     let (mut state, original) = transfer_request();
     retain_association(&mut state, &original);
-    let old_records = state.records.clone();
+    let old_records = state.records().clone();
     let mut rows: Vec<RelationshipSourceRowV1> = serde_json::from_slice(include_bytes!(
         "../../../fixtures/journeys/s2/relationship-source.json"
     ))
@@ -470,14 +472,13 @@ fn cur_015_3_source_revision_replaces_all_old_claims_without_mutating_history() 
         next.recognitions
     );
     for (key, record) in old_records {
-        assert_eq!(state.records.get(&key), Some(&record));
+        assert_eq!(state.records().get(&key), Some(&record));
     }
     let mut accepted = state.clone();
     retain_association(&mut accepted, &next);
     IdentityEngine::audit(&accepted).unwrap();
     accepted
-        .accounting
-        .as_mut()
+        .accounting_mut()
         .unwrap()
         .reversed
         .remove(&original.recognitions[0].id);
@@ -489,8 +490,7 @@ fn cur_015_3_source_revision_replaces_all_old_claims_without_mutating_history() 
     missing.revision.retired_recognitions.pop();
     assert!(IdentityEngine::associate(&state, &missing).is_err());
     state
-        .accounting
-        .as_mut()
+        .accounting_mut()
         .unwrap()
         .reversed
         .insert(original.recognitions[0].id);
@@ -502,8 +502,8 @@ fn cur_015_4_source_tombstone_retains_history_and_never_reverses_money() {
     use currents_domain::associations::IdentityEngine;
     let (mut projection, request) = transfer_request();
     retain_association(&mut projection, &request);
-    let before = projection.accounting.as_ref().unwrap().clone();
-    let old = projection.records.clone();
+    let before = projection.accounting().unwrap().clone();
+    let old = projection.records().clone();
     let mut rows: Vec<RelationshipSourceRowV1> = serde_json::from_slice(include_bytes!(
         "../../../fixtures/journeys/s2/relationship-source.json"
     ))
@@ -517,15 +517,12 @@ fn cur_015_4_source_tombstone_retains_history_and_never_reverses_money() {
     retained_relationships(&mut projection, 1800, rows);
     IdentityEngine::audit(&projection).unwrap();
     assert_eq!(
-        projection.accounting.as_ref().unwrap().recognitions,
+        projection.accounting().unwrap().recognitions,
         before.recognitions
     );
-    assert_eq!(
-        projection.accounting.as_ref().unwrap().reversed,
-        before.reversed
-    );
+    assert_eq!(projection.accounting().unwrap().reversed, before.reversed);
     for (id, record) in old {
-        assert_eq!(projection.records.get(&id), Some(&record));
+        assert_eq!(projection.records().get(&id), Some(&record));
     }
     for edge in &request.revision.captured_allocations {
         assert!(
@@ -610,7 +607,7 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
     r.retired_recognitions.pop();
     let mut untouched = projection.clone();
     assert!(currents_domain::ReplayEngine::apply(&mut untouched, &corrupt).is_err());
-    assert_eq!(untouched.records, projection.records);
+    assert_eq!(untouched.records(), projection.records());
     let AccountingIntent::Corrections(corrections) = plan.accounting else {
         panic!()
     };
@@ -650,7 +647,7 @@ fn cur_015_4_reconnect_is_an_explicit_stable_account_alias_not_new_money() {
     let first = CatalogEngine::set(&projection, &revision).unwrap();
     assert!(matches!(first.accounting, AccountingIntent::NoEffect(_)));
     apply(&mut projection, &first);
-    let before = projection.records.clone();
+    let before = projection.records().clone();
     let reconnected = SourceAliasV1 {
         source: SourceIdentityV1 {
             connection_id: id(8002),
@@ -675,7 +672,7 @@ fn cur_015_4_reconnect_is_an_explicit_stable_account_alias_not_new_money() {
     assert_eq!(current.account_id, id::<AccountId>(10));
     assert_eq!(current.catalog.aliases, vec![alias, reconnected]);
     for (key, record) in before {
-        assert_eq!(projection.records.get(&key), Some(&record));
+        assert_eq!(projection.records().get(&key), Some(&record));
     }
     assert!(!plan.records.iter().any(|r| matches!(
         r,
@@ -710,12 +707,12 @@ fn cur_015_opening_boundary_initial_and_remap() {
                 association_date(&mut original, day);
                 original
             };
-            let before = state.records.clone();
+            let before = state.records().clone();
             let result = IdentityEngine::associate(&state, &request);
             if result.is_ok() != (day == "2026-11-03") {
                 failures.push(format!("remap={remap}, day={day}: {result:?}"));
             }
-            assert_eq!(state.records, before);
+            assert_eq!(state.records(), &before);
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
@@ -729,7 +726,7 @@ fn cur_015_remap_preserves_existing_recognition_lineage() {
     let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
     apply(&mut state, &plan);
     let existing_lineage = state
-        .records
+        .records()
         .values()
         .find_map(|record| match record {
             AuthoritativeRecordV1::Recognition(value) => Some(value.lineage),
@@ -777,14 +774,14 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
         media_type: "application/vnd.currents.synthetic-amount-correction.v1+json".into(),
     };
     let Some(AuthoritativeRecordV1::ImportReceipt(mut receipt)) =
-        state.records.get(&id(18000)).cloned()
+        state.records().get(&id(18000)).cloned()
     else {
         panic!()
     };
     receipt.id = id(18002);
     receipt.parser_version = "amount-correction/1".into();
     receipt.contents = vec![content.clone()];
-    state.records.insert(
+    state.records_mut().insert(
         receipt.id.into(),
         AuthoritativeRecordV1::ImportReceipt(receipt),
     );
@@ -796,7 +793,7 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
         parsed.is_ok(),
         "explicit retained correction must be supported: {parsed:?}"
     );
-    state.records.insert(id(18003), parsed.unwrap());
+    state.records_mut().insert(id(18003), parsed.unwrap());
     let corrected = CapturedFacetBindingV1 {
         parse_revision: Some(id(18003)),
         ..baseline.clone()
@@ -819,12 +816,12 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
         "recapture cannot bypass parse ordering"
     );
     let Some(AuthoritativeRecordV1::RelationshipParseRevision(mut next)) =
-        state.records.get(&id(18003)).cloned()
+        state.records().get(&id(18003)).cloned()
     else {
         panic!()
     };
     let Some(AuthoritativeRecordV1::ImportReceipt(mut next_receipt)) =
-        state.records.get(&id(18002)).cloned()
+        state.records().get(&id(18002)).cloned()
     else {
         panic!()
     };
@@ -835,11 +832,11 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
     next.correction.corrections[0].amount = "5300".into();
     next.row.facets[0].amount = "5300".into();
     next_receipt.id = next.receipt_id;
-    state.records.insert(
+    state.records_mut().insert(
         next_receipt.id.into(),
         AuthoritativeRecordV1::ImportReceipt(next_receipt.clone()),
     );
-    state.records.insert(
+    state.records_mut().insert(
         next.id.into(),
         AuthoritativeRecordV1::RelationshipParseRevision(next.clone()),
     );
@@ -865,11 +862,11 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
     next.id = id(18031);
     next.receipt_id = id(18030);
     next_receipt.id = next.receipt_id;
-    state.records.insert(
+    state.records_mut().insert(
         next_receipt.id.into(),
         AuthoritativeRecordV1::ImportReceipt(next_receipt),
     );
-    state.records.insert(
+    state.records_mut().insert(
         next.id.into(),
         AuthoritativeRecordV1::RelationshipParseRevision(next),
     );

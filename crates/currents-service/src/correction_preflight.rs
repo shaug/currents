@@ -12,7 +12,7 @@ pub fn verify_correction_preflight(
     plan: &DecisionPlan,
     frozen: &AccountingBatchV1,
 ) -> Result<(), EngineError> {
-    if prior.accounting.as_ref().map(|index| &index.prefix) != Some(trusted_tip)
+    if prior.accounting().map(|index| &index.prefix) != Some(trusted_tip)
         || &frozen.preconditions != trusted_tip
     {
         return Err(EngineError::invalid());

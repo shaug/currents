@@ -60,7 +60,7 @@ impl CommandPlanner for PlanningFixture {
         body: &CommandBodyV1,
         prefix: &AccountingPrefixV1,
     ) -> Result<CommandPlan, EngineError> {
-        if self.state.accounting.as_ref().map(|s| &s.prefix) != Some(prefix) {
+        if self.state.accounting().map(|s| &s.prefix) != Some(prefix) {
             return Err(EngineError::invalid());
         }
         let OperationV1::SetCommitment(c) = &body.operation else {
@@ -112,10 +112,7 @@ async fn state_at_tip(
 ) -> (DomainState, Vec<CommitmentV1>) {
     let tip = store.writer().audited_prefix().await.unwrap();
     let commits = store.history().read_prefix(tip.through).await.unwrap();
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty.clone())),
-        ..DomainState::default()
-    };
+    let mut state = DomainState::new(AccountingIndexV1::empty(empty.clone()));
     let mut revisions = vec![];
     for commit in commits {
         let mut instructions = vec![];
@@ -143,11 +140,11 @@ async fn state_at_tip(
         for record in commit.records {
             let json = serde_json::to_value(&record).unwrap();
             if let Ok(id) = serde_json::from_value::<RecordId>(json["value"]["id"].clone()) {
-                state.records.insert(id, record);
+                state.records_mut().insert(id, record);
             }
         }
     }
-    assert_eq!(state.accounting.as_ref().unwrap().prefix, tip);
+    assert_eq!(state.accounting().unwrap().prefix, tip);
     (state, revisions)
 }
 
@@ -392,7 +389,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
         let store = open(&path).await;
         let (state, history) = state_at_tip(&store, &empty_native).await;
         assert_eq!(history, expected[..i]);
-        let retained = content(&store, state.through, calendar_data.timezone_data.digest).await;
+        let retained = content(&store, state.through(), calendar_data.timezone_data.digest).await;
         let restored = CalendarEngine::from_saved(&calendar_data, &retained).unwrap();
         assert_eq!(restored.calendar_data(), calendar_data);
         let engine = CommitmentEngine::new(restored);
@@ -408,7 +405,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
                     .any(|o| o.key == key(&c, 3, 0))
             );
         }
-        let head = state.through;
+        let head = state.through();
         f.host.reconnect();
         f.service = Service::new(
             store,
@@ -435,7 +432,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     let store = open(&path).await;
     let (state, history) = state_at_tip(&store, &empty_native).await;
     assert_eq!(history, expected);
-    let retained = content(&store, state.through, calendar_data.timezone_data.digest).await;
+    let retained = content(&store, state.through(), calendar_data.timezone_data.digest).await;
     let engine = CommitmentEngine::new(CalendarEngine::new(zone, version, &retained).unwrap());
     assert_eq!(
         resolve_occurrence(&history[..4], &key(&c, 1, 1)).unwrap(),
@@ -620,7 +617,7 @@ async fn durable_boundary_regressions(
                 &store.writer().audited_prefix().await.unwrap().native_head,
                 metadata_native
             );
-            let bytes = content(&store, state.through, calendar_data.timezone_data.digest).await;
+            let bytes = content(&store, state.through(), calendar_data.timezone_data.digest).await;
             let engine =
                 CommitmentEngine::new(CalendarEngine::from_saved(calendar_data, &bytes).unwrap());
             if i >= 2 {
@@ -657,7 +654,7 @@ async fn durable_boundary_regressions(
                     assert!(!active.iter().any(|o| o.key.series_generation == 2));
                 }
             }
-            let head = state.through;
+            let head = state.through();
             f.host.reconnect();
             f.service = Service::new(
                 store,

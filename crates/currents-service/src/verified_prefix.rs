@@ -37,10 +37,7 @@ async fn rehydrate(
     {
         return Err(invalid());
     }
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(genesis.native_head.clone())),
-        ..DomainState::default()
-    };
+    let mut state = DomainState::new(AccountingIndexV1::empty(genesis.native_head.clone()));
     let mut next = Some(first);
     while let Some(commit) = next {
         state = apply_retained(&source, &state, &commit).await?;
@@ -98,13 +95,13 @@ pub(crate) async fn advance(
     mut state: DomainState,
     wanted: &AccountingPrefixV1,
 ) -> Result<DomainState, EngineError> {
-    if wanted.through.0 <= state.through.0 {
+    if wanted.through.0 <= state.through().0 {
         return Err(EngineError::invalid());
     }
     let source = writer.retained_history();
     // The projection's digest is its last commit's digest, which links the next.
     let mut stream = source
-        .stream_after(state.through, state.domain_digest, wanted.through)
+        .stream_after(state.through(), state.domain_digest(), wanted.through)
         .await?;
     while let Some(commit) = stream.next().await? {
         state = apply_retained(&source, &state, &commit).await?;
@@ -122,16 +119,16 @@ async fn apply_retained(
     crate::replay::verify_retained_relationships(source, commit).await?;
     let mut projection = state.clone();
     currents_domain::ReplayEngine::apply(&mut projection, commit)?;
-    projection.accounting = Some(source.verify_retained_accounting(state, commit).await?);
+    projection.set_accounting(source.verify_retained_accounting(state, commit).await?);
     currents_domain::recognition::RecognitionEngine::audit(&projection)?;
     currents_domain::associations::IdentityEngine::audit(&projection)?;
     Ok(projection)
 }
 
 fn exact(state: DomainState, wanted: &AccountingPrefixV1) -> Result<DomainState, EngineError> {
-    if state.through != wanted.through
-        || state.domain_digest != wanted.domain_digest
-        || state.accounting.as_ref().map(|index| &index.prefix) != Some(wanted)
+    if state.through() != wanted.through
+        || state.domain_digest() != wanted.domain_digest
+        || state.accounting().map(|index| &index.prefix) != Some(wanted)
     {
         return Err(EngineError::invalid());
     }

@@ -139,7 +139,7 @@ pub fn commit_metadata(state: &mut DomainState, plan: &DecisionPlan) {
     let AccountingIntent::MetadataDeclaration(declared) = &plan.accounting else {
         return;
     };
-    let index = state.accounting.as_mut().unwrap();
+    let index = state.accounting_mut().unwrap();
     for unit in &declared.units {
         index.units.insert(unit.id, unit.clone());
     }
@@ -218,7 +218,7 @@ pub fn quantity_evidence(state: &mut DomainState, n: u32, amount: Amount) -> Sou
     let mut binding = evidence(state, n, 1, None);
     binding.amount = amount;
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) = state
-        .records
+        .records_mut()
         .get_mut(&RecordId::from(binding.parse_product))
     else {
         panic!("evidence product")
@@ -273,7 +273,7 @@ pub fn import(
     };
     let input = BoundedEvidence::new("synthetic.csv", csv.as_bytes().to_vec(), context).unwrap();
     let batch = FileParser::parse(input, profile).unwrap();
-    state.records.insert(
+    state.records_mut().insert(
         batch.receipt.id.into(),
         AuthoritativeRecordV1::ImportReceipt(batch.receipt.clone()),
     );
@@ -293,11 +293,11 @@ pub fn import(
                 amount,
             },
         );
-        state.records.insert(
+        state.records_mut().insert(
             observation.id.into(),
             AuthoritativeRecordV1::ObservationVersion(observation),
         );
-        state.records.insert(
+        state.records_mut().insert(
             product.id.into(),
             AuthoritativeRecordV1::AddressedParseProduct(product),
         );
@@ -341,8 +341,7 @@ pub fn basis_trading_of(
     let plan = CatalogEngine::set(&state, &gain).unwrap();
     commit_metadata(&mut state, &plan);
     let mapping = state
-        .accounting
-        .as_mut()
+        .accounting_mut()
         .unwrap()
         .accounts
         .get_mut(&account_id(G))
@@ -367,7 +366,7 @@ fn trading_of(
     let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
     // Frozen entries name each account by its native path.
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let cash = import(&mut state, cash, usd(), 8000);
@@ -500,7 +499,7 @@ pub fn holding_binding(state: &DomainState, snapshot: &HoldingsSnapshotV1) -> So
         panic!("one holding")
     };
     let product = state
-        .records
+        .records()
         .values()
         .find_map(|record| match record {
             AuthoritativeRecordV1::AddressedParseProduct(p)
@@ -560,7 +559,7 @@ pub fn quantity_opening(
 /// The date the imported row `binding` reports.
 pub fn row_date(state: &DomainState, binding: &SourceFacetBindingV1) -> TemporalValue {
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get(&RecordId::from(binding.parse_product))
+        state.records().get(&RecordId::from(binding.parse_product))
     else {
         panic!("an imported row")
     };
@@ -700,7 +699,7 @@ pub fn rebound(mut batch: AccountingBatchV1) -> AccountingBatchV1 {
 /// Native balances: every frozen posting of every recognition not reversed,
 /// normalized.
 pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
-    let index = state.accounting.as_ref().unwrap();
+    let index = state.accounting().unwrap();
     let mut totals = BTreeMap::new();
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) {

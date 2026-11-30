@@ -111,7 +111,7 @@ fn purchase_request(
     let value = i128::from(fields["amount"].as_i64().unwrap());
     let source = fixture::evidence(state, evidence_id, value, None);
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(evidence_id))
+        state.records_mut().get_mut(&id(evidence_id))
     else {
         panic!("observation {evidence_id} missing")
     };
@@ -381,7 +381,7 @@ impl Organized {
         );
     }
     fn definition(&self, n: u32) -> OrganizationRecordV1 {
-        let Some(AuthoritativeRecordV1::Organization(o)) = self.state.records.get(&id(n)) else {
+        let Some(AuthoritativeRecordV1::Organization(o)) = self.state.records().get(&id(n)) else {
             panic!("definition {n} missing")
         };
         o.clone()
@@ -428,7 +428,7 @@ fn revision(
     category: &str,
 ) -> Vec<AuthoritativeRecordV1> {
     let Some(AuthoritativeRecordV1::ObservationVersion(prior)) =
-        state.records.get(&id(observation))
+        state.records().get(&id(observation))
     else {
         panic!("observation {observation} missing")
     };
@@ -440,7 +440,7 @@ fn revision(
         .retain(|field| field.name != "category");
     revised.reported_fields.push(reported("category", category));
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get(&id(observation + 1))
+        state.records().get(&id(observation + 1))
     else {
         panic!("parse product {} missing", observation + 1)
     };
@@ -512,7 +512,7 @@ fn owned(state: &DomainState, purchase: u32, field: OrganizationFieldV1) -> Reso
 fn source_bytes(state: &DomainState) -> Vec<Vec<u8>> {
     [O1, O1 + 1, O2, O2 + 1]
         .iter()
-        .map(|n| serde_json::to_vec(&state.records[&id(*n)]).unwrap())
+        .map(|n| serde_json::to_vec(&state.records()[&id(*n)]).unwrap())
         .collect()
 }
 
@@ -573,14 +573,14 @@ fn cur_019_owner_meaning_replays_identically() {
             assert_eq!(current(state, L2, field), None);
         }
     }
-    assert_eq!(fresh.records, organized.state.records);
+    assert_eq!(fresh.records(), organized.state.records());
     // Every committed record keeps its bytes in the replayed state.
     for next in &organized.history {
         for record in &next.commit.records {
             let value = serde_json::to_value(record).unwrap();
             let key: RecordId = serde_json::from_value(value["value"]["id"].clone()).unwrap();
             assert_eq!(
-                serde_json::to_vec(&fresh.records[&key]).unwrap(),
+                serde_json::to_vec(&fresh.records()[&key]).unwrap(),
                 serde_json::to_vec(record).unwrap()
             );
         }
@@ -622,7 +622,7 @@ fn cur_019_revisions_keep_prior_meaning() {
     // Version 1 keeps its bytes.
     let v1_record = AuthoritativeRecordV1::OrganizationAssignment(v1.clone());
     assert_eq!(
-        serde_json::to_vec(&organized.state.records[&RecordId::from(v1.id)]).unwrap(),
+        serde_json::to_vec(&organized.state.records()[&RecordId::from(v1.id)]).unwrap(),
         serde_json::to_vec(&v1_record).unwrap()
     );
 }
@@ -1009,7 +1009,7 @@ fn cur_019_s6_journey_rebuilds_identical_meaning() {
     ];
     // Every leg's resolved value for every field.
     let meaning = |state: &DomainState| -> Vec<(LegId, OrganizationFieldV1, ResolvedFieldV1)> {
-        let legs = state.records.values().filter_map(|record| match record {
+        let legs = state.records().values().filter_map(|record| match record {
             AuthoritativeRecordV1::FinancialLeg(l) => Some(l.id),
             _ => None,
         });
@@ -1432,7 +1432,7 @@ fn cur_019_bulk_preview_lists_exact_identities() {
         ..every.clone()
     };
     let mut without = organized.state.clone();
-    without.records.remove(&id(HOUSEHOLD));
+    without.records_mut().remove(&id(HOUSEHOLD));
     let plan = RuleEvaluator::propose(&without, &reused).unwrap().plan;
     organized.replay_refuses(plan.records);
 
@@ -1617,7 +1617,7 @@ fn cur_019_2_largest_remainder_is_deterministic() {
     assert_eq!(committed, planned[0]);
     let fresh = organized.through(organized.history.len());
     assert_eq!(
-        serde_json::to_vec(&fresh.records[&RecordId::from(committed.id)]).unwrap(),
+        serde_json::to_vec(&fresh.records()[&RecordId::from(committed.id)]).unwrap(),
         serde_json::to_vec(&AuthoritativeRecordV1::OrganizationAssignment(
             committed.clone()
         ))
@@ -1823,7 +1823,7 @@ fn adopt(proposal: ProposalId, to: u32) -> OrganizationChangeV1 {
 #[test]
 fn cur_019_4_injected_source_text_stays_data() {
     let mut organized = Organized::defined_on(card_world());
-    let before = organized.state.records.clone();
+    let before = organized.state.records().clone();
     let producer = Synthetic::new(vec![ProducerOutputV1::Value(groceries())]);
     let plan = OrganizationEngine::propose(&organized.state, &l5_input(), &producer).unwrap();
 
@@ -1863,7 +1863,7 @@ fn cur_019_4_injected_source_text_stays_data() {
         panic!("the commit ends with its manifest")
     };
     expected.insert(m.id.into(), manifest.clone());
-    assert_eq!(organized.state.records, expected);
+    assert_eq!(organized.state.records(), &expected);
 }
 
 #[test]
@@ -1874,7 +1874,7 @@ fn cur_019_4_proposal_retains_provenance() {
 
     let fresh = organized.through(organized.history.len());
     let Some(AuthoritativeRecordV1::OrganizationProposal(replayed)) =
-        fresh.records.get(&RecordId::from(suggested.id))
+        fresh.records().get(&RecordId::from(suggested.id))
     else {
         panic!("proposal missing after replay")
     };
@@ -2113,7 +2113,7 @@ fn l1_correction(
     remapping: Vec<OrganizationRemapV1>,
 ) -> (CorrectionV1, ActivityRequestV1) {
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get(&id(O1 + 1))
+        state.records().get(&id(O1 + 1))
     else {
         panic!("O1's parse product missing")
     };
@@ -2256,7 +2256,7 @@ fn cur_019_2_correction_split_asks_remap() {
         panic!("a record successor")
     };
     assert_eq!(
-        after.records[&id(N2)],
+        after.records()[&id(N2)],
         AuthoritativeRecordV1::Organization(n2)
     );
     // Travel counts L1a and L1b once each, and the retired L1 not at all.
@@ -2361,7 +2361,7 @@ fn cur_019_edited_note_needs_one_successor() {
         &state,
         &corrected(&state, &l1_correction(&state, vec![answer])),
     );
-    let Some(AuthoritativeRecordV1::Organization(third)) = after.records.get(&id(N3)) else {
+    let Some(AuthoritativeRecordV1::Organization(third)) = after.records().get(&id(N3)) else {
         panic!("N's third version missing")
     };
     assert_eq!(
@@ -2380,7 +2380,7 @@ fn duplicated() -> (DomainState, AssociationRequestV1) {
     let state = admitted_world(&[(L7, O7, fields.clone()), (L8, O8, fields)]);
     let binding = |observation: u32| {
         let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-            state.records.get(&id(observation + 1))
+            state.records().get(&id(observation + 1))
         else {
             panic!("parse product missing")
         };
@@ -2646,7 +2646,7 @@ fn cur_019_2_family_remap_asks_remap() {
                 totals: vec![movement(last as usize)],
             }
         );
-        let Some(AuthoritativeRecordV1::Organization(n2)) = after.records.get(&id(N2)) else {
+        let Some(AuthoritativeRecordV1::Organization(n2)) = after.records().get(&id(N2)) else {
             panic!("N's second version missing")
         };
         assert_eq!(
@@ -2811,8 +2811,9 @@ impl Organized {
     /// accounting index, so the index first catches up with those no-effect
     /// commits, as admission would.
     fn arrive(&mut self, n: u32, observation: u32, fields: &serde_json::Value) {
-        if let Some(index) = &mut self.state.accounting {
-            index.prefix.through = self.state.through;
+        let through = self.state.through();
+        if let Some(index) = self.state.accounting_mut() {
+            index.prefix.through = through;
         }
         purchase(&mut self.state, n, observation, fields);
     }

@@ -57,7 +57,7 @@ pub fn eur_cents(cents: i128) -> Amount {
 /// XE, FU and FE committed.
 pub fn world() -> DomainState {
     let mut state = monetary_state();
-    state.records.insert(
+    state.records_mut().insert(
         id(EUR + 1),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(EUR + 1),
@@ -65,7 +65,7 @@ pub fn world() -> DomainState {
             units: vec![eur()],
         }),
     );
-    let index = state.accounting.as_mut().unwrap();
+    let index = state.accounting_mut().unwrap();
     index.units.insert(unit_id(EUR), eur());
     for request in [
         account(E, unit_id(EUR), AccountOriginV1::External),
@@ -101,7 +101,7 @@ fn rows_in(code: &str) -> String {
 pub fn exchanging() -> (DomainState, Rows) {
     let mut state = world();
     // Frozen entries name each account by its native path.
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let usd = import(&mut state, &rows_in("USD"), usd(), 7100);

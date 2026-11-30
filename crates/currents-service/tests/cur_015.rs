@@ -117,7 +117,7 @@ async fn relationship_capture_uses_real_service_staging_and_reopens_exactly() {
     support::recover_service(&f.service).await;
     let verified = f.service.verified_projection().unwrap();
     assert_eq!(
-        verified.records.get(&capture.capture.id.into()),
+        verified.records().get(&capture.capture.id.into()),
         Some(&AuthoritativeRecordV1::RelationshipCapture(
             capture.capture.clone()
         ))
@@ -136,7 +136,7 @@ async fn relationship_capture_uses_real_service_staging_and_reopens_exactly() {
         f.service
             .verified_projection()
             .unwrap()
-            .records
+            .records()
             .get(&capture.capture.id.into()),
         Some(&AuthoritativeRecordV1::RelationshipCapture(
             capture.capture.clone()
@@ -255,12 +255,12 @@ async fn real_service_transfer_mode(
     let before = refresh_financial(&mut f, None).await;
     let result = submit(&mut f, 12001, OperationV1::AssociateLegs(request.clone())).await;
     let mut after = refresh_financial(&mut f, None).await;
-    assert_eq!(after.through, result.commit.unwrap());
+    assert_eq!(after.through(), result.commit.unwrap());
     assert_ne!(
-        after.accounting.as_ref().unwrap().prefix.native_head,
-        before.accounting.as_ref().unwrap().prefix.native_head
+        after.accounting().unwrap().prefix.native_head,
+        before.accounting().unwrap().prefix.native_head
     );
-    let index = after.accounting.as_ref().unwrap();
+    let index = after.accounting().unwrap();
     let mut expense = fixture::amount(0);
     for recognition in &request.recognitions {
         let entries = &index.recognitions[&recognition.id];
@@ -279,13 +279,7 @@ async fn real_service_transfer_mode(
     if remap {
         use currents_accounting::test_fixtures::{self, ClosureFault};
         let original = after.clone();
-        let native_before = after
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone();
+        let native_before = after.accounting().unwrap().prefix.native_head.clone();
         let mut revised: Vec<RelationshipSourceRowV1> = serde_json::from_slice(include_bytes!(
             "../../../fixtures/journeys/s2/relationship-source.json"
         ))
@@ -298,7 +292,7 @@ async fn real_service_transfer_mode(
         let mut next = association_fixtures::revised_transfer(&request, fixture::id(1701));
         if parser_correction {
             let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-                after.records.get(&fixture::id(1501)).cloned()
+                after.records().get(&fixture::id(1501)).cloned()
             else {
                 panic!()
             };
@@ -359,7 +353,7 @@ async fn real_service_transfer_mode(
             }
             let current = refresh_financial(&mut f, None).await;
             assert_eq!(
-                current.records.get(&capture.id.into()),
+                current.records().get(&capture.id.into()),
                 Some(&AuthoritativeRecordV1::RelationshipCapture(capture.clone()))
             );
             assert_eq!(capture.raw, original_raw);
@@ -406,10 +400,10 @@ async fn real_service_transfer_mode(
             .await
             .unwrap();
         after = refresh_financial(&mut f, None).await;
-        for (id, record) in original.records {
-            assert_eq!(after.records.get(&id), Some(&record));
+        for (id, record) in original.records() {
+            assert_eq!(after.records().get(id), Some(record));
         }
-        let index = after.accounting.as_ref().unwrap();
+        let index = after.accounting().unwrap();
         assert!(
             request
                 .recognitions
@@ -458,17 +452,18 @@ async fn real_service_transfer_mode(
     f.service = f.reopen().await;
     support::recover_service(&f.service).await;
     assert_eq!(
-        f.service.verified_projection().unwrap().records,
-        after.records
+        f.service.verified_projection().unwrap().records(),
+        after.records()
     );
     f.service.close().await.unwrap();
     // Native documents bind the exact prior domain digest, so different arrival
     // histories deliberately have different authenticated heads. Compare exact
     // dated native postings, not their history-specific document identities.
     after
-        .accounting
+        .accounting()
         .unwrap()
         .recognitions
+        .clone()
         .into_iter()
         .flat_map(|(id, entries)| {
             entries
@@ -559,7 +554,7 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
         }
         submit(&mut f, 13001, OperationV1::AssociateLegs(request.clone())).await;
         let state = refresh_financial(&mut f, None).await;
-        let index = state.accounting.as_ref().unwrap();
+        let index = state.accounting().unwrap();
         assert_eq!(
             request
                 .recognitions
@@ -581,8 +576,8 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
         f.service = f.reopen().await;
         support::recover_service(&f.service).await;
         assert_eq!(
-            f.service.verified_projection().unwrap().records,
-            state.records
+            f.service.verified_projection().unwrap().records(),
+            state.records()
         );
         f.service.close().await.unwrap();
     }
@@ -687,7 +682,7 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
     )
     .await;
     let deduped = refresh_financial(&mut f, None).await;
-    let index = deduped.accounting.as_ref().unwrap();
+    let index = deduped.accounting().unwrap();
     assert_eq!(
         index
             .recognitions
@@ -701,8 +696,8 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
         index.recognitions[&revision.recognitions[0]][0].value_date,
         "2026-11-02"
     );
-    for (key, value) in old.records {
-        assert_eq!(deduped.records.get(&key), Some(&value));
+    for (key, value) in old.records() {
+        assert_eq!(deduped.records().get(key), Some(value));
     }
     publish_csv(&mut f, 260, "1", "2026-11-01").await;
     let pending = fixture::pending(csv_binding(260), 360);
@@ -765,8 +760,8 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
     f.service = f.reopen().await;
     support::recover_service(&f.service).await;
     assert_eq!(
-        f.service.verified_projection().unwrap().records,
-        state.records
+        f.service.verified_projection().unwrap().records(),
+        state.records()
     );
     f.service.close().await.unwrap();
 }
@@ -837,33 +832,31 @@ impl ClosedOpeningSeed {
 async fn verified_opening_state(f: &support::Fixture) -> (DomainState, AccountingPrefixV1) {
     let state = f.service.verified_projection().unwrap();
     let prefix = f.prefix().await;
-    assert!(state.through == prefix.through);
-    assert!(state.domain_digest == prefix.domain_digest);
-    assert!(state.accounting.as_ref().map(|a| &a.prefix) == Some(&prefix));
+    assert!(state.through() == prefix.through);
+    assert!(state.domain_digest() == prefix.domain_digest);
+    assert!(state.accounting().map(|a| &a.prefix) == Some(&prefix));
     (state, prefix)
 }
 
 fn assert_opening_state_eq(actual: &DomainState, expected: &DomainState) {
-    assert!(actual.through == expected.through);
-    assert!(actual.domain_digest == expected.domain_digest);
-    assert!(actual.records == expected.records);
-    assert!(actual.dataset_policies == expected.dataset_policies);
-    assert!(
-        actual.accounting.as_ref().map(|a| &a.prefix)
-            == expected.accounting.as_ref().map(|a| &a.prefix)
-    );
+    assert!(actual.through() == expected.through());
+    assert!(actual.domain_digest() == expected.domain_digest());
+    assert!(actual.records() == expected.records());
+    assert!(actual.dataset_policies() == expected.dataset_policies());
+    assert!(actual.accounting().map(|a| &a.prefix) == expected.accounting().map(|a| &a.prefix));
 }
 
 fn assert_boundary_capture(state: &DomainState, receipt: u32, rows: &[RelationshipSourceRowV1]) {
     use sha2::{Digest as _, Sha256};
     let receipt_id: ReceiptId = fixture::id(receipt);
     let capture_id: CaptureId = fixture::id(receipt + 1);
-    let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(&receipt_id.into())
+    let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
+        state.records().get(&receipt_id.into())
     else {
         panic!("opening fixture did not retain its receipt");
     };
     let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-        state.records.get(&capture_id.into())
+        state.records().get(&capture_id.into())
     else {
         panic!("opening fixture did not retain its raw capture");
     };
@@ -911,7 +904,7 @@ async fn cur_015_opening_boundary_encrypted_initial_and_remap() {
         refresh_financial(&mut f, None).await;
         let seed = ClosedOpeningSeed::freeze(f, path).await;
         assert!(matches!(
-            seed.state.records.get(&fixture::id(700)),
+            seed.state.records().get(&fixture::id(700)),
             Some(AuthoritativeRecordV1::ActivityAdoption(a))
                 if a.opening() == Some(&basis)
         ));
@@ -1018,7 +1011,7 @@ async fn cur_015_remap_lineage_rejection_preserves_encrypted_replay() {
         .service
         .verified_projection()
         .unwrap()
-        .records
+        .records()
         .values()
         .find_map(|record| match record {
             AuthoritativeRecordV1::Recognition(value) => Some(value.lineage),
@@ -1039,22 +1032,25 @@ async fn cur_015_remap_lineage_rejection_preserves_encrypted_replay() {
         let mut colliding = next.clone();
         colliding.recognitions[0].lineage = lineage;
         let before = f.prefix().await;
-        let records = f.service.verified_projection().unwrap().records.clone();
+        let records = f.service.verified_projection().unwrap().records().clone();
         let mut body = f.body(21100 + offset as u128);
         body.expected_head = before.through;
         body.operation = OperationV1::AssociateLegs(colliding);
         assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
         assert!(f.service.submit(f.ctx(), body, f.auth(None)).await.is_err());
         assert_eq!(f.prefix().await, before);
-        assert_eq!(f.service.verified_projection().unwrap().records, records);
+        assert_eq!(f.service.verified_projection().unwrap().records(), &records);
     }
     submit(&mut f, 21003, OperationV1::AssociateLegs(next)).await;
     refresh_financial(&mut f, None).await;
-    let expected = f.service.verified_projection().unwrap().records.clone();
+    let expected = f.service.verified_projection().unwrap().records().clone();
     f.service.close().await.unwrap();
     f.service = f.reopen().await;
     support::recover_service(&f.service).await;
-    assert_eq!(f.service.verified_projection().unwrap().records, expected);
+    assert_eq!(
+        f.service.verified_projection().unwrap().records(),
+        &expected
+    );
     f.service.close().await.unwrap();
 }
 
@@ -1074,7 +1070,7 @@ fn cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire() {
             record,
             AuthoritativeRecordV1::ImportReceipt(_) | AuthoritativeRecordV1::RelationshipCapture(_)
         ));
-        state.records.insert(record.id().unwrap(), record);
+        state.records_mut().insert(record.id().unwrap(), record);
     }
     let context = ImportContextV1 {
         receipt_id: id(200),

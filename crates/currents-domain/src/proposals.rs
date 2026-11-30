@@ -8,7 +8,7 @@
 use crate::organization::OrganizationEngine;
 use crate::reconciliation::derived_id;
 use currents_types::*;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// The exact input a producer reads: the legs, their source fields and the
 /// rule context, the definitions and rule versions it may choose from.
@@ -75,7 +75,7 @@ impl OrganizationEngine {
             result.confidence,
             &result.note,
         );
-        let bytes = serde_json::to_vec(&(state.through, content))
+        let bytes = serde_json::to_vec(&(state.through(), content))
             .map_err(|_| EngineError::refused("outputs"))?;
         let proposal = OrganizationProposalV1 {
             id: derived_id(b"currents/organization-proposal/v1\0", &bytes)?,
@@ -90,10 +90,10 @@ impl OrganizationEngine {
             note: result.note,
         };
         let record = AuthoritativeRecordV1::OrganizationProposal(proposal.clone());
-        let mut next = state.records.clone();
+        let mut next = state.records().clone();
         next.insert(proposal.id.into(), record.clone());
         let records = vec![record];
-        validate(&state.records, &next, &records)?;
+        validate(state.records(), &next, &records)?;
         Ok(DecisionPlan {
             records,
             invalidations: vec![],
@@ -116,8 +116,8 @@ impl OrganizationEngine {
 ///   and names the first version of a definition of the field's kind.
 /// - Its confidence is at most 10,000 basis points.
 pub(crate) fn validate(
-    prior: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    prior: &Records,
+    next: &Records,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
     let mut fresh = BTreeSet::new();
@@ -139,10 +139,7 @@ pub(crate) fn validate(
     Ok(())
 }
 
-fn proposal(
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    p: &OrganizationProposalV1,
-) -> Result<(), EngineError> {
+fn proposal(next: &Records, p: &OrganizationProposalV1) -> Result<(), EngineError> {
     let mut legs = BTreeSet::new();
     let legs_valid = !p.legs.is_empty()
         && p.legs.iter().all(|leg| {
@@ -195,10 +192,7 @@ fn proposal(
 /// An assignment whose source names a proposal adopts it. The proposal was
 /// recorded in an earlier commit, so no proposal adopts itself, and it
 /// suggests the assignment's value for its field on every one of its legs.
-pub(crate) fn adopted(
-    prior: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    a: &OrganizationAssignmentV1,
-) -> Result<(), EngineError> {
+pub(crate) fn adopted(prior: &Records, a: &OrganizationAssignmentV1) -> Result<(), EngineError> {
     let OrganizationSourceV1::Proposal(id) = a.source else {
         return Ok(());
     };

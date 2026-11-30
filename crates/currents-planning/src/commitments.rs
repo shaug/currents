@@ -16,7 +16,7 @@ impl CommitmentEngine {
         commitment: &CommitmentV1,
     ) -> Result<DecisionPlan, EngineError> {
         self.calendar.expand(commitment, commitment.start.0, 1)?;
-        let mut datasets = state.records.values().filter_map(|r| match r {
+        let mut datasets = state.records().values().filter_map(|r| match r {
             AuthoritativeRecordV1::Dataset(d) => Some(d),
             _ => None,
         });
@@ -32,7 +32,7 @@ impl CommitmentEngine {
             .chain(commitment.exceptions.iter().flat_map(|e| &e.legs))
         {
             let account = state
-                .records
+                .records()
                 .values()
                 .find_map(|r| match r {
                     AuthoritativeRecordV1::AccountComponent(a)
@@ -56,7 +56,7 @@ impl CommitmentEngine {
             }
         }
         let id = RecordId::from(commitment.id);
-        let prior = match state.records.get(&id) {
+        let prior = match state.records().get(&id) {
             Some(AuthoritativeRecordV1::Commitment(c)) => Some(c),
             Some(_) => return Err(EngineError::invalid()),
             None => None,

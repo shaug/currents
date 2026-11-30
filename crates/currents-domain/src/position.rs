@@ -211,7 +211,7 @@ fn requested<'s>(
     state: &'s DomainState,
     basis: &ReadBasis,
 ) -> Result<(Date, Vec<&'s FinancialLegV1>), EngineError> {
-    if basis.through_commit != state.through {
+    if basis.through_commit != state.through() {
         return Err(dependencies::stale());
     }
     let legs = dependencies::live_legs(state)?;
@@ -245,7 +245,7 @@ fn anchor(
         return Ok(None);
     };
     let Some(AuthoritativeRecordV1::AccountingSegment(segment)) =
-        state.records.get(&anchor.segment.into())
+        state.records().get(&anchor.segment.into())
     else {
         return Err(EngineError::refused("segment").naming(anchor.segment));
     };
@@ -275,7 +275,7 @@ fn components(
 /// revisions only add aliases, so the union is each component's current set.
 fn aliases(state: &DomainState) -> Vec<(&SourceAliasV1, ComponentId)> {
     let mut found = Vec::new();
-    for record in state.records.values() {
+    for record in state.records().values() {
         match record {
             AuthoritativeRecordV1::AccountComponent(c) => {
                 found.extend(c.aliases.iter().map(|a| (a, c.id)));
@@ -308,7 +308,7 @@ fn balances(
 ) -> Result<BTreeMap<ComponentId, Reading>, EngineError> {
     let aliases = aliases(state);
     let mut readings: BTreeMap<ComponentId, Reading> = BTreeMap::new();
-    for record in state.records.values() {
+    for record in state.records().values() {
         let AuthoritativeRecordV1::ObservationVersion(observation) = record else {
             continue;
         };
@@ -476,13 +476,13 @@ fn unresolved_payment(
     cutoff: Date,
     day: Date,
 ) -> bool {
-    let reversed = state.accounting.as_ref().map(|index| &index.reversed);
-    state.records.values().any(|record| {
+    let reversed = state.accounting().map(|index| &index.reversed);
+    state.records().values().any(|record| {
         let AuthoritativeRecordV1::LoanPayment(payment) = record else {
             return false;
         };
         let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
-            state.records.get(&payment.cash.leg_id.into())
+            state.records().get(&payment.cash.leg_id.into())
         else {
             return false;
         };
@@ -590,7 +590,7 @@ fn pending(
 ) -> Result<Vec<AccountMovementV1>, EngineError> {
     let mut found = Vec::new();
     for leg_id in adoptions.iter().flat_map(|a| &a.legs) {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*leg_id).into())
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*leg_id).into())
         else {
             return Err(incomplete());
         };
@@ -618,14 +618,14 @@ fn pending(
 /// order the receipts were committed.
 fn coverage(state: &DomainState, sources: &[SourceIdentityV1]) -> Vec<CoverageV1> {
     let mut receipts: Vec<(CommitSeq, ReceiptId)> = state
-        .receipt_commits
+        .receipt_commits()
         .iter()
         .map(|(id, commit)| (*commit, *id))
         .collect();
     receipts.sort();
     let mut found = Vec::new();
     for (_, id) in receipts {
-        if let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(&id.into())
+        if let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records().get(&id.into())
             && sources.contains(&receipt.source)
         {
             found.extend(receipt.reported_coverage.iter().cloned());
@@ -967,7 +967,7 @@ impl Graph {
     /// revision.
     fn revision(&mut self, state: &DomainState, version: u32) -> Result<RecordId, EngineError> {
         let revision = state
-            .records
+            .records()
             .values()
             .find_map(|record| match record {
                 AuthoritativeRecordV1::DatasetPolicyRevision(r) if r.version == version => Some(r),

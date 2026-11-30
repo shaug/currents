@@ -11,7 +11,7 @@ fn origin(
     effective: &TemporalValue,
     fields: (&'static str, &'static str),
 ) -> Result<AccountOriginV1, EngineError> {
-    let mut found = state.records.values().filter_map(|r| match r {
+    let mut found = state.records().values().filter_map(|r| match r {
         AuthoritativeRecordV1::AccountComponent(c) if c.account_id == account => Some(c),
         _ => None,
     });
@@ -21,8 +21,7 @@ fn origin(
     }
     let catalog = CatalogEngine::current(state, component.id)?;
     let index = state
-        .accounting
-        .as_ref()
+        .accounting()
         .ok_or_else(|| EngineError::refused(fields.0))?;
     let mapping = index
         .accounts
@@ -155,7 +154,7 @@ pub(crate) fn initial(
     )?;
     let revision = &request.revision;
     let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
-    for record in state.records.values() {
+    for record in state.records().values() {
         if let AuthoritativeRecordV1::AssociationRevision(existing) = record {
             families
                 .entry(existing.root)
@@ -212,14 +211,13 @@ pub(crate) fn initial(
     }
     security_family(state, request)?;
     let index = state
-        .accounting
-        .as_ref()
+        .accounting()
         .ok_or_else(|| EngineError::refused("revision"))?;
-    if index.prefix.through != state.through || !index.calendar_declared {
+    if index.prefix.through != state.through() || !index.calendar_declared {
         return Err(EngineError::refused("revision"));
     }
     for id in &revision.retired_recognitions {
-        let Some(AuthoritativeRecordV1::Recognition(original)) = state.records.get(&(*id).into())
+        let Some(AuthoritativeRecordV1::Recognition(original)) = state.records().get(&(*id).into())
         else {
             return Err(EngineError::refused("revision.retired_recognitions").naming(*id));
         };
@@ -245,7 +243,7 @@ pub(crate) fn initial(
     }
 
     let policy = state
-        .dataset_policies
+        .dataset_policies()
         .get(&(
             revision.governing_policy.id,
             revision.governing_policy.version,
@@ -258,7 +256,7 @@ pub(crate) fn initial(
     }
     for evidence in &revision.interpretation.evidence {
         if !matches!(
-            state.records.get(evidence),
+            state.records().get(evidence),
             Some(
                 AuthoritativeRecordV1::RelationshipCapture(_)
                     | AuthoritativeRecordV1::RelationshipParseRevision(_)
@@ -482,7 +480,7 @@ pub(crate) fn initial(
     let mut recognized = BTreeSet::new();
     let mut recognition_ids = BTreeSet::new();
     let retained_lineages: BTreeSet<_> = state
-        .records
+        .records()
         .values()
         .filter_map(|record| match record {
             AuthoritativeRecordV1::Recognition(value) => Some(value.lineage),
@@ -687,7 +685,7 @@ pub(crate) fn initial(
     records.push(AuthoritativeRecordV1::AssociationRevision(revision.clone()));
     if !organization.is_empty() {
         records.extend(organization);
-        let mut next = state.records.clone();
+        let mut next = state.records().clone();
         for record in &records {
             next.insert(
                 crate::correction::record_id(record)
