@@ -230,7 +230,7 @@ impl CorrectionEngine {
         let Some(replacing) = replacing else {
             return Err(invalid());
         };
-        if planned.accounting != AccountingIntent::Recognition(replacement.clone()) {
+        if planned.accounting != AccountingIntent::Recognitions(vec![replacement.clone()]) {
             return Err(invalid());
         }
         same_facts(state, trade_sources(retired), trade_sources(replacing))?;
@@ -305,9 +305,7 @@ impl CorrectionEngine {
         plan.invalidations
             .extend(reached.transfers.iter().map(|t| t.id));
         plan.invalidations.extend(claims);
-        if !allocations.is_empty() {
-            plan.accounting = AccountingIntent::Corrections(corrections);
-        }
+        plan.accounting = AccountingIntent::Corrections(corrections);
         Ok(plan)
     }
     /// Plan the owner's resolution of a loan payment's unresolved portion
@@ -353,7 +351,7 @@ impl CorrectionEngine {
         let Some(replacing) = replacing else {
             return Err(invalid());
         };
-        if planned.accounting != AccountingIntent::Recognition(replacement.clone()) {
+        if planned.accounting != AccountingIntent::Recognitions(vec![replacement.clone()]) {
             return Err(invalid());
         }
         same_payment_facts(state, retired, replacing)?;
@@ -1010,7 +1008,7 @@ fn plan(original: &RecognitionV1, request: &CorrectionV1) -> DecisionPlan {
         invalidations: std::iter::once(RecordId(original.id.0))
             .chain(original.leg_ids.iter().map(|id| RecordId(id.0)))
             .collect(),
-        accounting: AccountingIntent::Correction(request.clone()),
+        accounting: AccountingIntent::Corrections(vec![request.clone()]),
     }
 }
 

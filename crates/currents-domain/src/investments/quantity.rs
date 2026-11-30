@@ -991,7 +991,7 @@ impl InvestmentEngine {
         Ok(DecisionPlan {
             records,
             invalidations: vec![],
-            accounting: AccountingIntent::Recognition(recognition),
+            accounting: AccountingIntent::Recognitions(vec![recognition]),
         })
     }
 
