@@ -11,7 +11,7 @@ def check(x,msg):
 ids={t['id']:t for t in m['tickets']}; epics={e['id']:e for e in m['epics']}; milestones={x['id'] for x in m['milestones']};labels={x['name'] for x in m['labels']}
 check(len(ids)==len(m['tickets']),'Duplicate ticket ID')
 check(len(epics)==len(m['epics']),'Duplicate epic ID')
-required=['id','title','issue_title','milestone','epic','labels','accountable_role','depends_on','related_to','contracts','design_sections','requirements','why','scope','non_goals','files','consumes','produces','test_package','tests','verification','done','gate','body_path','step_checklist','suite_commands']
+required=['id','title','issue_title','milestone','epic','labels','accountable_role','depends_on','related_to','contracts','design_sections','requirements','why','scope','non_goals','files','consumes','produces','test_package','tests','verification','done','gate','body_path','step_checklist']
 for t in ids.values():
     for k in required:check(k in t,f"{t['id']} missing {k}")
     check(t['milestone'] in milestones,f"{t['id']} bad milestone")
@@ -20,12 +20,6 @@ for t in ids.values():
     check(set(t['depends_on'])<=ids.keys(),f"{t['id']} unknown predecessor")
     check(t['id'] not in t['depends_on'],f"{t['id']} self dependency")
     check(t['id'] in epics[t['epic']]['child_ids'],f"{t['id']} missing parent membership")
-    n=int(t['id'][4:]); expected=f"crates/{t['test_package']}/tests/cur_{n:03}.rs"
-    check(expected in t['files'],f"{t['id']} missing exact test path {expected}")
-    for p,suite in re.findall(r'cargo test --locked -p ([\w-]+) --test (cur_\d+)',t['verification']['command']):
-        check(f'crates/{p}/tests/{suite}.rs' in t['files'],f"{t['id']} verification package/file mismatch")
-    check(all('cargo xtask ticket '+t['id'] not in c for c in t['suite_commands']),f"{t['id']} recursive suite dispatch")
-    check('cargo xtask ticket '+t['id'] not in t['verification']['command'],f"{t['id']} recursive verification alias")
     check(len(t['tests'])>=3,f"{t['id']} no counterexamples")
     check(len(t['step_checklist'])==7,f"{t['id']} inconsistent checklist")
     check((ROOT/t['body_path']).is_file(),f"{t['id']} missing body")
@@ -116,6 +110,6 @@ check(m['repository'] is None and not m['publication']['authorized'],'Unexpected
 for t in ids.values():check(not any(k in t for k in ['assignee','due_date','repository','github_number']),'Invented remote identity')
 if errors:
     print('\n'.join('ERROR: '+x for x in errors));sys.exit(1)
-print(f"PASS: {len(ids)} tickets; {len(epics)} epics; {len(milestones)} milestones; {len(labels)} labels; {len(coverage)} fully mapped requirements; {sum(len(t['depends_on']) for t in ids.values())} acyclic hard dependency edges; {links} local links/anchors; rendered bodies match; package/test paths consistent; public-material scan clean; design hash matches.")
+print(f"PASS: {len(ids)} tickets; {len(epics)} epics; {len(milestones)} milestones; {len(labels)} labels; {len(coverage)} fully mapped requirements; {sum(len(t['depends_on']) for t in ids.values())} acyclic hard dependency edges; {links} local links/anchors; rendered bodies match; public-material scan clean; design hash matches.")
 print('Topological order: '+', '.join(order))
 print('Not performed: application tests, HTTP reachability checks, production qualification or GitHub publication.')

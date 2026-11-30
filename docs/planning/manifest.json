@@ -334,7 +334,7 @@
         "xtask/src/checks.rs",
         "tools/versions.lock.json",
         "docs/dependencies.md",
-        "crates/currents-types/tests/cur_001.rs"
+        "crates/currents-types/tests/workspace_gates.rs"
       ],
       "consumes": [
         "C01"
@@ -366,9 +366,6 @@
       "done": "Committed implementation-era lockfile, exact tool inventory, reproducible local commands, graph rule, and dated qualification report identify passed versus blocked targets. No MSRV promise until test passes.",
       "gate": null,
       "body_path": "issues/CUR-001.md",
-      "suite_commands": [
-        "cargo xtask check quality && cargo xtask check msrv"
-      ],
       "issue_title": "[CUR-001] Qualify workspace and dependency pins",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -431,7 +428,7 @@
         "crates/currents-protocol/src/canonical.rs",
         "schemas/v1",
         "fixtures/contracts/v1",
-        "crates/currents-types/tests/cur_002.rs"
+        "crates/currents-types/tests/contracts.rs"
       ],
       "consumes": [
         "C02",
@@ -458,15 +455,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-types --test cur_002",
+        "command": "cargo xtask ticket CUR-002",
         "expected": "Exit 0; every cur_002 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "All foundational DTOs and schemas used below exist with generated contract compatibility fixtures; no undefined shared ID/error/read-basis type remains.",
       "gate": null,
       "body_path": "issues/CUR-002.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-types --test cur_002"
-      ],
       "issue_title": "[CUR-002] Define versioned records and contracts",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -525,7 +519,7 @@
         "SECURITY.md",
         "CODEOWNERS",
         "xtask/src/quality.rs",
-        "crates/currents-types/tests/cur_003.rs"
+        "crates/currents-types/tests/quality_gates.rs"
       ],
       "consumes": [
         "C01",
@@ -558,9 +552,6 @@
       "done": "Required-check names and branch-rule application instructions are recorded; applying repository settings is a separately authorized step. CI can run entirely on public synthetic fixtures.",
       "gate": null,
       "body_path": "issues/CUR-003.md",
-      "suite_commands": [
-        "cargo xtask check quality && cargo xtask check core"
-      ],
       "issue_title": "[CUR-003] Establish secure pull request checks",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -615,7 +606,7 @@
         "native/Config/Targets.xcconfig",
         "xtask/src/native.rs",
         "docs/qualification/native-platform.md",
-        "crates/currents-ffi/tests/cur_004.rs"
+        "crates/currents-ffi/tests/native_platform.rs"
       ],
       "consumes": [
         "C01",
@@ -653,9 +644,6 @@
         "disabled": "Native production qualification remains blocked; Rust synthetic work continues."
       },
       "body_path": "issues/CUR-004.md",
-      "suite_commands": [
-        "cargo xtask qualify native-platform"
-      ],
       "issue_title": "[CUR-004] Qualify native platform targets",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -708,7 +696,7 @@
         "patches/doubleentry/manifest.json",
         "patches/doubleentry/atomic-write.patch",
         "crates/currents-storage/src/writer.rs",
-        "crates/currents-storage/tests/cur_005.rs"
+        "crates/currents-storage/tests/doubleentry_suite.rs"
       ],
       "consumes": [
         "C04",
@@ -735,15 +723,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_005",
+        "command": "cargo xtask ticket CUR-005",
         "expected": "Exit 0; every cur_005 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "One separately reviewable atomic-write patch with exact upstream/source hashes and reproduced tests; hook cannot be supplied by clients or imports.",
       "gate": null,
       "body_path": "issues/CUR-005.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_005"
-      ],
       "issue_title": "[CUR-005] Preserve atomic composition seam",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -797,7 +782,7 @@
         "crates/currents-storage/src/cipher.rs",
         "crates/currents-storage/src/schema.rs",
         "xtask/src/cipher.rs",
-        "crates/currents-storage/tests/cur_006.rs",
+        "crates/currents-storage/tests/encrypted_files.rs",
         "crates/currents-cipher/Cargo.toml",
         "crates/currents-cipher/src/lib.rs"
       ],
@@ -826,15 +811,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_006",
+        "command": "cargo xtask ticket CUR-006",
         "expected": "Exit 0; every cur_006 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Encrypted target matrix and linked-symbol/feature reports pass; production profile hard-disabled on failure. Keep key-init patch separate from atomic and multi-op patches.",
       "gate": null,
       "body_path": "issues/CUR-006.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_006"
-      ],
       "issue_title": "[CUR-006] Qualify encrypted connection initialization",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -885,7 +867,7 @@
         "patches/doubleentry/multi-op.patch",
         "crates/currents-storage/src/writer.rs",
         "crates/currents-accounting/src/batch.rs",
-        "crates/currents-storage/tests/cur_007.rs"
+        "crates/currents-storage/tests/atomic_closures.rs"
       ],
       "consumes": [
         "C04",
@@ -912,15 +894,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_007",
+        "command": "cargo xtask ticket CUR-007",
         "expected": "Exit 0; every cur_007 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "New unproven extension becomes independently qualified on encrypted Mac/Linux; report fault evidence rather than extrapolating from the old spike.",
       "gate": null,
       "body_path": "issues/CUR-007.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_007"
-      ],
       "issue_title": "[CUR-007] Support atomic multi-batch closures",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -978,7 +957,7 @@
         "crates/currents-storage/src/history.rs",
         "crates/currents-storage/src/staging.rs",
         "crates/currents-storage/src/schema.rs",
-        "crates/currents-storage/tests/cur_008.rs"
+        "crates/currents-storage/tests/authority.rs"
       ],
       "consumes": [
         "C02",
@@ -1005,15 +984,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_008",
+        "command": "cargo xtask ticket CUR-008",
         "expected": "Exit 0; every cur_008 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "One ordered history and stable native-head mapping exist for monetary and no-effect commits, with streaming readers and encrypted bounded staging.",
       "gate": null,
       "body_path": "issues/CUR-008.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_008"
-      ],
       "issue_title": "[CUR-008] Persist ordered evidence and decisions",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1069,7 +1045,7 @@
         "crates/currents-accounting/src/catalog.rs",
         "crates/currents-accounting/src/dates.rs",
         "crates/currents-accounting/src/templates.rs",
-        "crates/currents-accounting/tests/cur_009.rs"
+        "crates/currents-accounting/tests/adapter.rs"
       ],
       "consumes": [
         "C02",
@@ -1096,15 +1072,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-accounting --test cur_009",
+        "command": "cargo xtask ticket CUR-009",
         "expected": "Exit 0; every cur_009 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Frozen AccountingBatchV1 and native/date/precision vectors exist, and preview rejects all native limits before adoption.",
       "gate": null,
       "body_path": "issues/CUR-009.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-accounting --test cur_009"
-      ],
       "issue_title": "[CUR-009] Freeze exact native accounting batches",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1159,7 +1132,7 @@
         "crates/currents-service/src/admission.rs",
         "crates/currents-service/src/commands.rs",
         "crates/currents-storage/src/writer.rs",
-        "crates/currents-service/tests/cur_010.rs"
+        "crates/currents-service/tests/command_lifecycle.rs"
       ],
       "consumes": [
         "C03",
@@ -1187,15 +1160,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-service --test cur_010",
+        "command": "cargo xtask ticket CUR-010",
         "expected": "Exit 0; every cur_010 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Service command result exactly matches durable state for retries, races and uncertain COMMIT; no result leaks to unrelated scope.",
       "gate": null,
       "body_path": "issues/CUR-010.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-service --test cur_010"
-      ],
       "issue_title": "[CUR-010] Implement serialized command lifecycle",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1255,7 +1225,7 @@
         "crates/currents-storage/src/audit.rs",
         "crates/currents-storage/src/rebuild.rs",
         "crates/currents-verify/src/main.rs",
-        "crates/currents-storage/tests/cur_011.rs"
+        "crates/currents-storage/tests/replay.rs"
       ],
       "consumes": [
         "C02",
@@ -1284,15 +1254,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_011",
+        "command": "cargo xtask ticket CUR-011",
         "expected": "Exit 0; every cur_011 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Verify/Rebuild and startup health enforce complete correspondence; read-only forensic evidence mode labels trust failure.",
       "gate": null,
       "body_path": "issues/CUR-011.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_011"
-      ],
       "issue_title": "[CUR-011] Verify and rebuild complete history",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1348,7 +1315,7 @@
         "crates/currents-domain/src/evidence.rs",
         "fixtures/imports",
         "docs/formats/import-profiles.md",
-        "crates/currents-acquisition/tests/cur_012.rs"
+        "crates/currents-acquisition/tests/file_import.rs"
       ],
       "consumes": [
         "C07"
@@ -1374,15 +1341,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-acquisition --test cur_012",
+        "command": "cargo xtask ticket CUR-012",
         "expected": "Exit 0; every cur_012 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Public synthetic file profiles and import reports preserve evidence and truthful incomplete/error coverage. Live account file formats await inventory gate.",
       "gate": null,
       "body_path": "issues/CUR-012.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-acquisition --test cur_012"
-      ],
       "issue_title": "[CUR-012] Import bounded files without recognition",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1439,7 +1403,7 @@
         "crates/currents-domain/src/recognition.rs",
         "crates/currents-domain/src/segments.rs",
         "fixtures/journeys/s1",
-        "crates/currents-domain/tests/cur_013.rs",
+        "crates/currents-domain/tests/recognition.rs",
         "crates/currents-domain/src/catalog.rs"
       ],
       "consumes": [
@@ -1472,15 +1436,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_013",
+        "command": "cargo xtask ticket CUR-013",
         "expected": "Exit 0; every cur_013 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "First evidence-to-preview-to-recognition flow has exact consequences and no hidden dedupe, opening or expense inference.",
       "gate": null,
       "body_path": "issues/CUR-013.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_013"
-      ],
       "issue_title": "[CUR-013] Recognize explicit financial activity",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1531,10 +1492,9 @@
       "scope": "Run headless synthetic import80\u219296, explicit recognition, current query, durable close/reopen, correction-free replay and lost-reply identical retry through the real encrypted service. Publish a developer-preview gate report. This milestone is deliberately not a usable household MVP and cannot enable private data or live providers.",
       "non_goals": "No application work is authorized by this planning payload. During later authorized implementation: no institutional financial mutations, unapproved live credential use or external publication, or scope beyond the named deliverable. Shared global constraints and explicit disabled gate behavior apply.",
       "files": [
-        "crates/currents-service/tests/cur_014.rs",
         "fixtures/journeys/s1",
         "docs/qualification/synthetic-slice.md",
-        "crates/currents-service/tests/cur_014.rs"
+        "crates/currents-service/tests/synthetic_slice.rs"
       ],
       "consumes": [
         "C01",
@@ -1559,15 +1519,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-service --test cur_014",
+        "command": "cargo xtask ticket CUR-014",
         "expected": "Exit 0; every cur_014 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Integrated synthetic proof passes with report and fixture hashes, while full picture/native/recovery/provider/Apple gates remain visibly open.",
       "gate": null,
       "body_path": "issues/CUR-014.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-service --test cur_014"
-      ],
       "issue_title": "[CUR-014] Prove encrypted synthetic vertical slice",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1625,7 +1582,7 @@
         "crates/currents-domain/src/associations.rs",
         "fixtures/journeys/s2",
         "fixtures/journeys/s3",
-        "crates/currents-domain/tests/cur_015.rs"
+        "crates/currents-domain/tests/associations.rs"
       ],
       "consumes": [
         "C07",
@@ -1652,15 +1609,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_015",
+        "command": "cargo xtask ticket CUR-015",
         "expected": "Exit 0; every cur_015 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Explainable relationship state and active allocation conservation survive replay and source order permutations.",
       "gate": null,
       "body_path": "issues/CUR-015.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_015"
-      ],
       "issue_title": "[CUR-015] Associate source facets and economic legs",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1717,7 +1671,7 @@
         "crates/currents-domain/src/segments.rs",
         "fixtures/journeys/s4",
         "fixtures/journeys/s5",
-        "crates/currents-domain/tests/cur_016.rs"
+        "crates/currents-domain/tests/corrections.rs"
       ],
       "consumes": [
         "C05",
@@ -1744,15 +1698,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_016",
+        "command": "cargo xtask ticket CUR-016",
         "expected": "Exit 0; every cur_016 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Correction plans list full affected accounts/dependencies and approved changes; all prior beliefs remain reconstructible, no stale dependent result current.",
       "gate": null,
       "body_path": "issues/CUR-016.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_016"
-      ],
       "issue_title": "[CUR-016] Correct recognitions and replace segments",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1806,7 +1757,7 @@
         "crates/currents-domain/src/reconciliation.rs",
         "crates/currents-domain/src/dependencies.rs",
         "fixtures/journeys/s9",
-        "crates/currents-domain/tests/cur_017.rs"
+        "crates/currents-domain/tests/reconciliation_claims.rs"
       ],
       "consumes": [
         "C06",
@@ -1834,15 +1785,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_017",
+        "command": "cargo xtask ticket CUR-017",
         "expected": "Exit 0; every cur_017 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Reconciliation proves only its typed scope and retains reproducible original confirmation and explicit exceptions.",
       "gate": null,
       "body_path": "issues/CUR-017.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_017"
-      ],
       "issue_title": "[CUR-017] Evaluate scoped reconciliation claims",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1905,7 +1853,7 @@
         "crates/currents-domain/src/position.rs",
         "crates/currents-domain/src/aggregation.rs",
         "fixtures/journeys/position",
-        "crates/currents-domain/tests/cur_018.rs",
+        "crates/currents-domain/tests/positions.rs",
         "crates/currents-domain/src/policy.rs"
       ],
       "consumes": [
@@ -1937,15 +1885,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_018",
+        "command": "cargo xtask ticket CUR-018",
         "expected": "Exit 0; every cur_018 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "PositionResponseV1 makes current truth, known subtotal, finite range and indeterminate totals distinct; no false precise net worth.",
       "gate": null,
       "body_path": "issues/CUR-018.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_018"
-      ],
       "issue_title": "[CUR-018] Select honest household positions",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -1996,7 +1941,7 @@
         "crates/currents-domain/src/organization.rs",
         "crates/currents-domain/src/rules.rs",
         "fixtures/journeys/s6",
-        "crates/currents-domain/tests/cur_019.rs"
+        "crates/currents-domain/tests/organization.rs"
       ],
       "consumes": [
         "C08",
@@ -2023,15 +1968,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_019",
+        "command": "cargo xtask ticket CUR-019",
         "expected": "Exit 0; every cur_019 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Portable user meaning and traceable rule proposals reproduce identically after replay; only explicit accounting remapping creates journal consequences.",
       "gate": null,
       "body_path": "issues/CUR-019.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_019"
-      ],
       "issue_title": "[CUR-019] Preserve organization and rule authority",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2082,7 +2024,7 @@
         "crates/currents-domain/src/review.rs",
         "crates/currents-domain/src/history.rs",
         "fixtures/reports",
-        "crates/currents-domain/tests/cur_020.rs"
+        "crates/currents-domain/tests/review_and_history.rs"
       ],
       "consumes": [
         "C09",
@@ -2109,15 +2051,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_020",
+        "command": "cargo xtask ticket CUR-020",
         "expected": "Exit 0; every cur_020 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Historical and review outputs explain all totals and retain user flags across source/parser/correction changes.",
       "gate": null,
       "body_path": "issues/CUR-020.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_020"
-      ],
       "issue_title": "[CUR-020] Build review inbox and history reports",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2169,7 +2108,7 @@
         "crates/currents-domain/src/investments/quantity.rs",
         "crates/currents-domain/src/investments/valuation.rs",
         "fixtures/investments/quantity",
-        "crates/currents-domain/tests/cur_021.rs"
+        "crates/currents-domain/tests/securities.rs"
       ],
       "consumes": [
         "C05",
@@ -2197,15 +2136,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_021",
+        "command": "cargo xtask ticket CUR-021",
         "expected": "Exit 0; every cur_021 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Holdings/allocation/source value history and exact quantity movements remain useful with partial acquisition history.",
       "gate": null,
       "body_path": "issues/CUR-021.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_021"
-      ],
       "issue_title": "[CUR-021] Track investment quantities and actions",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2257,7 +2193,7 @@
         "crates/currents-domain/src/investments/basis.rs",
         "fixtures/investments/basis",
         "tests/oracles/investments",
-        "crates/currents-domain/tests/cur_022.rs"
+        "crates/currents-domain/tests/lot_basis.rs"
       ],
       "consumes": [
         "C08",
@@ -2284,15 +2220,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_022",
+        "command": "cargo xtask ticket CUR-022",
         "expected": "Exit 0; every cur_022 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Known/partial/unknown BasisResultV1 is exact, conserved, oracle-tested and never represented as tax-lot election or investment return.",
       "gate": null,
       "body_path": "issues/CUR-022.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_022"
-      ],
       "issue_title": "[CUR-022] Allocate known and unknown investment basis",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2346,7 +2279,7 @@
         "crates/currents-domain/src/investments/valuation.rs",
         "fixtures/fx",
         "tests/oracles/fx",
-        "crates/currents-domain/tests/cur_023.rs"
+        "crates/currents-domain/tests/currency_exchange.rs"
       ],
       "consumes": [
         "C05",
@@ -2374,15 +2307,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_023",
+        "command": "cargo xtask ticket CUR-023",
         "expected": "Exit 0; every cur_023 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "FX recognition and reporting conversion have independent evidence/policies with Ledger/Beancount differential fixtures.",
       "gate": null,
       "body_path": "issues/CUR-023.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_023"
-      ],
       "issue_title": "[CUR-023] Validate FX and valuation conversion",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2432,7 +2362,7 @@
         "crates/currents-domain/src/loans.rs",
         "crates/currents-domain/src/manual.rs",
         "fixtures/positions/loans-manual",
-        "crates/currents-domain/tests/cur_024.rs"
+        "crates/currents-domain/tests/manual_positions_and_loans.rs"
       ],
       "consumes": [
         "C08",
@@ -2464,15 +2394,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-domain --test cur_024",
+        "command": "cargo xtask ticket CUR-024",
         "expected": "Exit 0; every cur_024 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Cash/cards/debt/investments/manual components all have truthful present-state paths and precise unknowns.",
       "gate": null,
       "body_path": "issues/CUR-024.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-domain --test cur_024"
-      ],
       "issue_title": "[CUR-024] Represent loans and manual positions",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2523,7 +2450,7 @@
         "crates/currents-planning/src/commitments.rs",
         "crates/currents-planning/src/calendar.rs",
         "fixtures/planning/calendar",
-        "crates/currents-planning/tests/cur_025.rs"
+        "crates/currents-planning/tests/portable_planning.rs"
       ],
       "consumes": [
         "C02",
@@ -2551,15 +2478,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-planning --test cur_025",
+        "command": "cargo xtask ticket CUR-025",
         "expected": "Exit 0; every cur_025 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Portable commitment/calendar schemas and deterministic expanded occurrences are implemented without financial authority.",
       "gate": null,
       "body_path": "issues/CUR-025.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-planning --test cur_025"
-      ],
       "issue_title": "[CUR-025] Persist commitments and calendar expansion",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2609,7 +2533,7 @@
       "files": [
         "crates/currents-planning/src/matches.rs",
         "fixtures/planning/matches",
-        "crates/currents-planning/tests/cur_026.rs"
+        "crates/currents-planning/tests/forecast_matching.rs"
       ],
       "consumes": [
         "C07",
@@ -2637,15 +2561,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-planning --test cur_026",
+        "command": "cargo xtask ticket CUR-026",
         "expected": "Exit 0; every cur_026 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Conserved active matches, inclusion and corrections survive replay; conflicting source lifecycle never yields confident additive exposure.",
       "gate": null,
       "body_path": "issues/CUR-026.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-planning --test cur_026"
-      ],
       "issue_title": "[CUR-026] Conserve forecast actual and pending matches",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2702,7 +2623,7 @@
         "crates/currents-planning/src/forecast.rs",
         "crates/currents-planning/src/compare.rs",
         "fixtures/planning/forecast",
-        "crates/currents-planning/tests/cur_027.rs"
+        "crates/currents-planning/tests/household_forecasts.rs"
       ],
       "consumes": [
         "C09",
@@ -2730,15 +2651,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-planning --test cur_027",
+        "command": "cargo xtask ticket CUR-027",
         "expected": "Exit 0; every cur_027 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Account forecasts over all required horizons have exact saved reproducibility and no journal authority.",
       "gate": null,
       "body_path": "issues/CUR-027.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-planning --test cur_027"
-      ],
       "issue_title": "[CUR-027] Generate reproducible household forecasts",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2791,7 +2709,7 @@
         "crates/currents-planning/src/recurrence.rs",
         "crates/currents-planning/src/variable.rs",
         "fixtures/planning/suggestions",
-        "crates/currents-planning/tests/cur_028.rs"
+        "crates/currents-planning/tests/recurrence_suggestions.rs"
       ],
       "consumes": [
         "C10",
@@ -2818,15 +2736,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-planning --test cur_028",
+        "command": "cargo xtask ticket CUR-028",
         "expected": "Exit 0; every cur_028 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Useful explainable baseline forecasting works without AI, probability claims or budget ceilings.",
       "gate": null,
       "body_path": "issues/CUR-028.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-planning --test cur_028"
-      ],
       "issue_title": "[CUR-028] Suggest recurrence and rolling spending rates",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2884,7 +2799,7 @@
         "crates/currents-verify/src/main.rs",
         "schemas/archive/v1",
         "docs/formats/archive-v1.md",
-        "crates/currents-storage/tests/cur_029.rs",
+        "crates/currents-storage/tests/encrypted_archives.rs",
         "crates/currents-service/src/archive.rs"
       ],
       "consumes": [
@@ -2913,15 +2828,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_029",
+        "command": "cargo xtask ticket CUR-029",
         "expected": "Exit 0; every cur_029 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Independent offline macOS/Linux verifier reconstructs complete record without UI, network/provider or proprietary runtime; isolated-file proof mandatory.",
       "gate": null,
       "body_path": "issues/CUR-029.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_029"
-      ],
       "issue_title": "[CUR-029] Build self-contained encrypted archives",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -2973,7 +2885,7 @@
         "crates/currents-storage/src/snapshot.rs",
         "crates/currents-storage/src/rebuild.rs",
         "fixtures/replay/snapshots",
-        "crates/currents-storage/tests/cur_030.rs"
+        "crates/currents-storage/tests/replay_snapshots.rs"
       ],
       "consumes": [
         "C06",
@@ -3001,15 +2913,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_030",
+        "command": "cargo xtask ticket CUR-030",
         "expected": "Exit 0; every cur_030 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Snapshots accelerate only supported derived state and never weaken recovery or startup checks.",
       "gate": null,
       "body_path": "issues/CUR-030.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_030"
-      ],
       "issue_title": "[CUR-030] Verify disposable replay snapshots",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3060,7 +2969,7 @@
         "crates/currents-storage/src/migration.rs",
         "docs/formats/migration-policy.md",
         "fixtures/migrations",
-        "crates/currents-storage/tests/cur_031.rs",
+        "crates/currents-storage/tests/generation_activation.rs",
         "crates/currents-service/src/lifecycle.rs"
       ],
       "consumes": [
@@ -3088,15 +2997,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_031",
+        "command": "cargo xtask ticket CUR-031",
         "expected": "Exit 0; every cur_031 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Generation switch and migration compatibility pass fault matrix on qualified filesystems; physical power-loss claim awaits CUR-050 evidence.",
       "gate": null,
       "body_path": "issues/CUR-031.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_031"
-      ],
       "issue_title": "[CUR-031] Activate safe migration and key generations",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3152,7 +3058,7 @@
         "native/CurrentsPlatform/Sources/LockCoordinator.swift",
         "crates/currents-service/src/lock.rs",
         "docs/security/key-lifecycle.md",
-        "crates/currents-storage/tests/cur_032.rs",
+        "crates/currents-storage/tests/key_custody.rs",
         "native/Tests/CUR032Tests.swift",
         "xtask/src/qualification/native_032.rs"
       ],
@@ -3187,15 +3093,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_032 && cargo xtask qualify native-032",
+        "command": "cargo xtask ticket CUR-032 && cargo xtask qualify native-032",
         "expected": "Exit 0; every cur_032 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Private key/lock implementation passes synthetic lifecycle/denial/race tests; real signed-host identity and Keychain qualification remains CUR-056 before private activation.",
       "gate": null,
       "body_path": "issues/CUR-032.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_032 && cargo xtask qualify native-032"
-      ],
       "issue_title": "[CUR-032] Enforce key custody and lock lifecycle",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3248,7 +3151,7 @@
         "crates/currents-storage/src/retention.rs",
         "native/CurrentsPlatform/Sources/BackupSetup.swift",
         "docs/security/recovery-runbook.md",
-        "crates/currents-storage/tests/cur_033.rs"
+        "crates/currents-storage/tests/backup_retention.rs"
       ],
       "consumes": [
         "C13",
@@ -3275,15 +3178,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-storage --test cur_033",
+        "command": "cargo xtask ticket CUR-033",
         "expected": "Exit 0; every cur_033 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Owner-visible recovery status and retention/deletion workflows distinguish verified protection from copies merely written.",
       "gate": null,
       "body_path": "issues/CUR-033.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-storage --test cur_033"
-      ],
       "issue_title": "[CUR-033] Manage backup protection and retention",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3340,7 +3240,7 @@
         "crates/currents-ffi/src/buffers.rs",
         "include/currents.h",
         "native/CurrentsPlatform/Sources/EngineActor.swift",
-        "crates/currents-ffi/tests/cur_034.rs",
+        "crates/currents-ffi/tests/native_bridge.rs",
         "native/Tests/CUR034Tests.swift",
         "xtask/src/qualification/native_034.rs"
       ],
@@ -3382,15 +3282,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-ffi --test cur_034 && cargo xtask qualify native-034",
+        "command": "cargo xtask ticket CUR-034 && cargo xtask qualify native-034",
         "expected": "Exit 0; every cur_034 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Persistent native bridge passes durable fault/retry matrix in debug/release; no exception/panic crosses C and no key is embedded in general JSON.",
       "gate": null,
       "body_path": "issues/CUR-034.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-ffi --test cur_034 && cargo xtask qualify native-034"
-      ],
       "issue_title": "[CUR-034] Harden persistent Rust Swift boundary",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3444,7 +3341,7 @@
         "native/CurrentsPlatform/Sources/XPCClient.swift",
         "native/Config/Entitlements",
         "docs/security/process-trust.md",
-        "crates/currents-ffi/tests/cur_035.rs",
+        "crates/currents-ffi/tests/owner_sessions.rs",
         "native/Owner/currentsd.swift",
         "native/LaunchAgents/com.currents.owner.plist",
         "native/CurrentsPlatform/Sources/OwnerRegistration.swift",
@@ -3489,15 +3386,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-ffi --test cur_035 && cargo xtask qualify native-035",
+        "command": "cargo xtask ticket CUR-035 && cargo xtask qualify native-035",
         "expected": "Exit 0; every cur_035 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "On-demand registered-owner/XPC implementation passes synthetic transport and lifecycle assertions. Actual production signing/Keychain/LocalAuthentication proof is the separate CUR-056 prerequisite to private activation.",
       "gate": null,
       "body_path": "issues/CUR-035.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-ffi --test cur_035 && cargo xtask qualify native-035"
-      ],
       "issue_title": "[CUR-035] Authenticate owner process and XPC sessions",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3549,7 +3443,7 @@
         "crates/currents-service/src/authorization.rs",
         "native/CurrentsPlatform/Sources/AuthorizationHelper.swift",
         "fixtures/security/capabilities",
-        "crates/currents-ffi/tests/cur_036.rs",
+        "crates/currents-ffi/tests/scoped_authority.rs",
         "native/Tests/CUR036Tests.swift",
         "xtask/src/qualification/native_036.rs"
       ],
@@ -3591,15 +3485,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-ffi --test cur_036 && cargo xtask qualify native-036",
+        "command": "cargo xtask ticket CUR-036 && cargo xtask qualify native-036",
         "expected": "Exit 0; every cur_036 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Every financial mutation and sensitive read is mediated; no fallback authority is derived from code signing or a caller-supplied actor.",
       "gate": null,
       "body_path": "issues/CUR-036.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-ffi --test cur_036 && cargo xtask qualify native-036"
-      ],
       "issue_title": "[CUR-036] Enforce scoped authority and owner approval",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3656,7 +3547,7 @@
         "native/CurrentsApp/Sources/ReviewView.swift",
         "native/CurrentsApp/Sources/EvidenceView.swift",
         "native/CurrentsApp/Tests/PositionReviewTests.swift",
-        "crates/currents-ffi/tests/cur_037.rs",
+        "crates/currents-ffi/tests/position_and_review_journeys.rs",
         "native/CurrentsApp/Sources/HistoryView.swift",
         "native/CurrentsApp/Sources/ReportsView.swift",
         "native/CurrentsApp/Tests/HistoryReportTests.swift",
@@ -3698,15 +3589,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-ffi --test cur_037 && cargo xtask qualify native-037",
+        "command": "cargo xtask ticket CUR-037 && cargo xtask qualify native-037",
         "expected": "Exit 0; every cur_037 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Native position and review journeys pass keyboard/accessibility and service parity tests with no client-only durable financial knowledge.",
       "gate": null,
       "body_path": "issues/CUR-037.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-ffi --test cur_037 && cargo xtask qualify native-037"
-      ],
       "issue_title": "[CUR-037] Build native position and review experience",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3776,7 +3664,7 @@
         "native/CurrentsApp/Sources/ForecastView.swift",
         "native/CurrentsApp/Sources/RecoveryView.swift",
         "native/CurrentsApp/Tests/FinancialJourneys.swift",
-        "crates/currents-ffi/tests/cur_038.rs",
+        "crates/currents-ffi/tests/financial_workflows.rs",
         "native/CurrentsApp/Sources/AccountSetupView.swift",
         "native/CurrentsApp/Sources/ManualPositionView.swift",
         "native/CurrentsApp/Sources/LoanPaymentView.swift",
@@ -3821,15 +3709,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-ffi --test cur_038 && cargo xtask qualify native-038",
+        "command": "cargo xtask ticket CUR-038 && cargo xtask qualify native-038",
         "expected": "Exit 0; every cur_038 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "All required native journeys reach engine truth with accessible controls and clear failure/recovery actions.",
       "gate": null,
       "body_path": "issues/CUR-038.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-ffi --test cur_038 && cargo xtask qualify native-038"
-      ],
       "issue_title": "[CUR-038] Complete native financial workflows",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3887,7 +3772,7 @@
         "crates/currents-cli/src/output.rs",
         "crates/currents-verify/src/main.rs",
         "docs/cli.md",
-        "crates/currents-cli/tests/cur_039.rs",
+        "crates/currents-cli/tests/offline_verification.rs",
         "native/Tests/CUR039Tests.swift",
         "xtask/src/qualification/native_039.rs"
       ],
@@ -3927,15 +3812,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-cli --test cur_039 && cargo xtask qualify native-039",
+        "command": "cargo xtask ticket CUR-039 && cargo xtask qualify native-039",
         "expected": "Exit 0; every cur_039 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Engine is usable through documented alternate client and independent portable reader without duplicating financial logic.",
       "gate": null,
       "body_path": "issues/CUR-039.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-cli --test cur_039 && cargo xtask qualify native-039"
-      ],
       "issue_title": "[CUR-039] Expose CLI and offline verification",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -3991,7 +3873,7 @@
         "crates/currents-mcp/src/tools.rs",
         "docs/security/agent-access.md",
         "fixtures/security/mcp",
-        "crates/currents-mcp/tests/cur_040.rs",
+        "crates/currents-mcp/tests/mcp_restrictions.rs",
         "native/Tests/CUR040Tests.swift",
         "xtask/src/qualification/native_040.rs"
       ],
@@ -4026,7 +3908,7 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-mcp --test cur_040 && cargo xtask qualify native-040",
+        "command": "cargo xtask ticket CUR-040 && cargo xtask qualify native-040",
         "expected": "Exit 0; every cur_040 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Restricted agent bridge has demonstrable no-self-approval and noninterference; external-agent financial access stays disabled without explicit scope.",
@@ -4036,9 +3918,6 @@
         "disabled": "MCP synthetic conformance still tested. If no external-agent access is requested, owner explicitly selects disabled and this is a valid released configuration; no private scope is fabricated. Any requested external-agent access remains disabled until scope grant."
       },
       "body_path": "issues/CUR-040.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-mcp --test cur_040 && cargo xtask qualify native-040"
-      ],
       "issue_title": "[CUR-040] Restrict local MCP proposals and reads",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4095,7 +3974,7 @@
         "crates/currents-acquisition/src/refresh.rs",
         "crates/currents-acquisition/src/sanitize.rs",
         "fixtures/sources/mock-provider",
-        "crates/currents-acquisition/tests/cur_041.rs"
+        "crates/currents-acquisition/tests/source_refresh.rs"
       ],
       "consumes": [
         "C03",
@@ -4123,15 +4002,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-acquisition --test cur_041",
+        "command": "cargo xtask ticket CUR-041",
         "expected": "Exit 0; every cur_041 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Network acquisition framework is testable without live secrets and cannot mutate institutional state.",
       "gate": null,
       "body_path": "issues/CUR-041.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-acquisition --test cur_041"
-      ],
       "issue_title": "[CUR-041] Coordinate read-only source refreshes",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4181,7 +4057,7 @@
         "schemas/provider-qualification-v1.json",
         "fixtures/sources/provider-capabilities",
         "xtask/src/provider_gate.rs",
-        "crates/currents-acquisition/tests/cur_042.rs"
+        "crates/currents-acquisition/tests/provider_coverage.rs"
       ],
       "consumes": [
         "C07",
@@ -4218,9 +4094,6 @@
         "disabled": "No live provider connection; public mock/file/manual paths continue."
       },
       "body_path": "issues/CUR-042.md",
-      "suite_commands": [
-        "cargo xtask qualify providers"
-      ],
       "issue_title": "[CUR-042] Qualify provider coverage and consent",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4272,7 +4145,7 @@
         "crates/currents-acquisition/src/providers/qualified.rs",
         "fixtures/sources/qualified-provider",
         "docs/integrations/provider-support.md",
-        "crates/currents-acquisition/tests/cur_043.rs"
+        "crates/currents-acquisition/tests/provider_adapters.rs"
       ],
       "consumes": [
         "C07",
@@ -4309,9 +4182,6 @@
         "disabled": "Live connector off; mock and file/manual capability remains usable."
       },
       "body_path": "issues/CUR-043.md",
-      "suite_commands": [
-        "cargo xtask qualify provider-adapters"
-      ],
       "issue_title": "[CUR-043] Implement qualified provider adapters",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4360,7 +4230,7 @@
         "docs/integrations/apple-card-qualification.md",
         "native/CurrentsCapture/Config/Entitlements",
         "xtask/src/financekit_gate.rs",
-        "crates/currents-acquisition/tests/cur_044.rs"
+        "crates/currents-acquisition/tests/financekit_route.rs"
       ],
       "consumes": [
         "C15",
@@ -4397,9 +4267,6 @@
         "disabled": "FinanceKit automatic capture disabled; synthetic/mobile file transfer continues; MVP Apple coverage remains blocked unless explicitly accepted limitation."
       },
       "body_path": "issues/CUR-044.md",
-      "suite_commands": [
-        "cargo xtask qualify financekit"
-      ],
       "issue_title": "[CUR-044] Qualify Apple Card acquisition route",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4454,7 +4321,7 @@
         "native/CurrentsCapture/Sources/Pairing.swift",
         "native/CurrentsCapture/Sources/BundleTransfer.swift",
         "schemas/ingress/v1",
-        "crates/currents-acquisition/tests/cur_045.rs",
+        "crates/currents-acquisition/tests/mobile_bundles.rs",
         "native/Tests/CUR045Tests.swift",
         "xtask/src/qualification/native_045.rs"
       ],
@@ -4488,15 +4355,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-acquisition --test cur_045 && cargo xtask qualify native-045",
+        "command": "cargo xtask ticket CUR-045 && cargo xtask qualify native-045",
         "expected": "Exit 0; every cur_045 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Versioned transfer/pairing schemas, Mac acceptance/ack and synthetic transport state machines pass; actual iOS cipher execution is explicitly deferred to CUR-058/046 without reverse dependency.",
       "gate": null,
       "body_path": "issues/CUR-045.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-acquisition --test cur_045 && cargo xtask qualify native-045"
-      ],
       "issue_title": "[CUR-045] Secure mobile bundles and acknowledgments",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4552,7 +4416,7 @@
         "native/CurrentsCapture/Sources/FinanceKitAdapter.swift",
         "native/CurrentsCapture/Sources/CaptureApp.swift",
         "native/CurrentsCapture/Tests/CaptureTests.swift",
-        "crates/currents-acquisition/tests/cur_046.rs",
+        "crates/currents-acquisition/tests/ios_capture.rs",
         "native/Tests/CUR046Tests.swift",
         "xtask/src/qualification/native_046.rs"
       ],
@@ -4587,15 +4451,12 @@
         }
       ],
       "verification": {
-        "command": "cargo test --locked -p currents-acquisition --test cur_046 && cargo xtask qualify native-046",
+        "command": "cargo xtask ticket CUR-046 && cargo xtask qualify native-046",
         "expected": "Exit 0; every cur_046 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Protected mobile capture implementation and synthetic/device-local fixtures pass; real Apple entitlement/account coverage is separately gated by CUR-044/CUR-057 and is not claimed here.",
       "gate": null,
       "body_path": "issues/CUR-046.md",
-      "suite_commands": [
-        "cargo test --locked -p currents-acquisition --test cur_046 && cargo xtask qualify native-046"
-      ],
       "issue_title": "[CUR-046] Build protected iOS capture satellite",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4649,7 +4510,7 @@
         "schemas/setup/inventory-v1.json",
         "fixtures/setup/synthetic-household",
         "xtask/src/readiness.rs",
-        "crates/currents-service/tests/cur_047.rs"
+        "crates/currents-service/tests/household_readiness.rs"
       ],
       "consumes": [
         "C02",
@@ -4682,9 +4543,6 @@
         "disabled": "Synthetic-only actual-household profile; unknown fields retain unknown/conflict states, no default fabricated meaning."
       },
       "body_path": "issues/CUR-047.md",
-      "suite_commands": [
-        "cargo xtask qualify household-inputs"
-      ],
       "issue_title": "[CUR-047] Define household scope and meaning inputs",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4742,7 +4600,7 @@
         "native/CurrentsApp/Sources/ProductionSetup.swift",
         "crates/currents-service/src/readiness.rs",
         "docs/setup/private-activation.md",
-        "crates/currents-service/tests/cur_048.rs"
+        "crates/currents-service/tests/private_activation.rs"
       ],
       "consumes": [
         "C13",
@@ -4780,9 +4638,6 @@
         "disabled": "No production acquisition; public synthetic previews and offline synthetic verification continue."
       },
       "body_path": "issues/CUR-048.md",
-      "suite_commands": [
-        "cargo xtask gates --profile private-activation --prerequisites-for CUR-048 && cargo xtask qualify private-activation"
-      ],
       "issue_title": "[CUR-048] Gate private dataset activation",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4847,7 +4702,7 @@
         "fuzz/fuzz_targets/import.rs",
         "fuzz/fuzz_targets/archive.rs",
         "docs/security/threat-model.md",
-        "crates/currents-service/tests/cur_049.rs"
+        "crates/currents-service/tests/privacy_and_hostile_input.rs"
       ],
       "consumes": [
         "C04",
@@ -4882,9 +4737,6 @@
       "done": "Privacy/hostile-input checks are blocking and all known bypass surfaces have owned regressions; scanner output itself redacted.",
       "gate": null,
       "body_path": "issues/CUR-049.md",
-      "suite_commands": [
-        "cargo xtask check security"
-      ],
       "issue_title": "[CUR-049] Audit privacy and hostile input surfaces",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -4960,7 +4812,7 @@
         ".github/workflows/deep.yml",
         "xtask/src/deep.rs",
         "docs/qualification/fault-matrix.md",
-        "crates/currents-service/tests/cur_050.rs"
+        "crates/currents-service/tests/faults_and_properties.rs"
       ],
       "consumes": [
         "C01",
@@ -4995,9 +4847,6 @@
       "done": "Owned qualification matrix ties each invariant to positive/counterexample/fault tests and records seed/tool/platform/coverage limits. Nightly failure has triage owner and expiring exception, not silent green.",
       "gate": null,
       "body_path": "issues/CUR-050.md",
-      "suite_commands": [
-        "cargo xtask check deep"
-      ],
       "issue_title": "[CUR-050] Exercise full faults and semantic properties",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -5053,7 +4902,7 @@
         "fixtures/generators/large-household.rs",
         "docs/qualification/performance.md",
         "crates/currents-storage/src/indexes.rs",
-        "crates/currents-service/tests/cur_051.rs"
+        "crates/currents-service/tests/performance.rs"
       ],
       "consumes": [
         "C01",
@@ -5092,9 +4941,6 @@
         "disabled": "No performance qualification claim until measured; correctness work continues."
       },
       "body_path": "issues/CUR-051.md",
-      "suite_commands": [
-        "cargo xtask qualify performance"
-      ],
       "issue_title": "[CUR-051] Qualify performance without weakening truth",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -5152,7 +4998,7 @@
         "xtask/src/release.rs",
         "docs/releases/release-checklist.md",
         "docs/releases/compatibility.md",
-        "crates/currents-service/tests/cur_052.rs"
+        "crates/currents-service/tests/release_provenance.rs"
       ],
       "consumes": [
         "C01",
@@ -5186,9 +5032,6 @@
       "done": "Release candidate artifacts and checklist reproducible locally; publication remains separate explicit gate and license choice unresolved until owner decision.",
       "gate": null,
       "body_path": "issues/CUR-052.md",
-      "suite_commands": [
-        "cargo xtask check release"
-      ],
       "issue_title": "[CUR-052] Automate release metadata and provenance",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -5250,7 +5093,7 @@
         "native/Config/Entitlements",
         "docs/releases/signing-runbook.md",
         "docs/qualification/distribution.md",
-        "crates/currents-service/tests/cur_053.rs",
+        "crates/currents-service/tests/signed_distribution.rs",
         "docs/releases/ios-distribution-runbook.md"
       ],
       "consumes": [
@@ -5298,9 +5141,6 @@
         "disabled": "Unsigned synthetic previews only; no production signing or external submission/publication."
       },
       "body_path": "issues/CUR-053.md",
-      "suite_commands": [
-        "cargo xtask qualify signed-distribution"
-      ],
       "issue_title": "[CUR-053] Qualify signed native distribution",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -5387,7 +5227,7 @@
         "docs/qualification/household-release.md",
         "tests/journeys",
         "xtask/src/release_acceptance.rs",
-        "crates/currents-service/tests/cur_054.rs"
+        "crates/currents-service/tests/household_release.rs"
       ],
       "consumes": [
         "C01",
@@ -5414,7 +5254,7 @@
         }
       ],
       "verification": {
-        "command": "cargo xtask gates --profile production --prerequisites-for CUR-054 && cargo test --locked -p currents-service --test cur_054 && cargo xtask qualify household-release && cargo xtask gates --profile production",
+        "command": "cargo xtask gates --profile production --prerequisites-for CUR-054 && cargo xtask ticket CUR-054 && cargo xtask qualify household-release && cargo xtask gates --profile production",
         "expected": "Exit 0; every cur_054 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "One release acceptance report cites exact artifact hashes, all tests/gates, remaining known limitations and explicit go/no-go; only passed full scope may be labeled usable MVP.",
@@ -5424,9 +5264,6 @@
         "disabled": "Release remains synthetic developer preview or blocked candidate; no usable household MVP claim."
       },
       "body_path": "issues/CUR-054.md",
-      "suite_commands": [
-        "cargo xtask gates --profile production --prerequisites-for CUR-054 && cargo test --locked -p currents-service --test cur_054 && cargo xtask qualify household-release && cargo xtask gates --profile production"
-      ],
       "issue_title": "[CUR-054] Accept all household release journeys",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -5497,7 +5334,7 @@
         "docs/cli.md",
         "docs/security",
         "tests/docs/recovery_walkthrough",
-        "crates/currents-service/tests/cur_055.rs"
+        "crates/currents-service/tests/independent_recovery.rs"
       ],
       "consumes": [
         "C01",
@@ -5527,15 +5364,12 @@
         }
       ],
       "verification": {
-        "command": "cargo xtask check quality && cargo test --locked -p currents-service --test cur_055",
+        "command": "cargo xtask check quality && cargo xtask ticket CUR-055",
         "expected": "Exit 0; every cur_055 assertion passes, no ignored/zero-match tests, and no unapproved production access. Gate reports include exact inputs and evidence; unavailable external prerequisites produce BLOCKED, not PASS."
       },
       "done": "Another engineer can independently build, verify, recover and understand the durable record from public artifacts; all API/schema/ADR/release docs checked in and linked.",
       "gate": null,
       "body_path": "issues/CUR-055.md",
-      "suite_commands": [
-        "cargo xtask check quality && cargo test --locked -p currents-service --test cur_055"
-      ],
       "issue_title": "[CUR-055] Document independent recovery and compatibility",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -5590,7 +5424,7 @@
         "native/Tests/CUR056Tests.swift",
         "xtask/src/qualification/signed_owner.rs",
         "docs/qualification/signed-owner.md",
-        "crates/currents-ffi/tests/cur_056.rs"
+        "crates/currents-ffi/tests/signed_owner_host.rs"
       ],
       "consumes": [
         "C03",
@@ -5633,9 +5467,6 @@
         "disabled": "Unsigned synthetic engine/XPC work continues; private activation and live acquisition disabled."
       },
       "body_path": "issues/CUR-056.md",
-      "suite_commands": [
-        "cargo xtask qualify signed-owner"
-      ],
       "issue_title": "[CUR-056] Qualify signed owner host before private data",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -5689,7 +5520,7 @@
         "xtask/src/qualification/apple_coverage.rs",
         "docs/integrations/apple-coverage-template.md",
         "schemas/apple-coverage-v1.json",
-        "crates/currents-acquisition/tests/cur_057.rs"
+        "crates/currents-acquisition/tests/apple_card_coverage.rs"
       ],
       "consumes": [
         "C07",
@@ -5727,9 +5558,6 @@
         "disabled": "No actual Apple account probe; automatic Apple coverage remains blocked while synthetic/file capture can run."
       },
       "body_path": "issues/CUR-057.md",
-      "suite_commands": [
-        "cargo xtask qualify apple-coverage"
-      ],
       "issue_title": "[CUR-057] Verify protected Apple Card account coverage",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
@@ -5789,7 +5617,7 @@
         "native/Tests/CUR058Tests.swift",
         "include/currents_transfer.h",
         "xtask/src/qualification/ios_transfer.rs",
-        "crates/currents-transfer/tests/cur_058.rs"
+        "crates/currents-transfer/tests/ios_transfer_bridge.rs"
       ],
       "consumes": [
         "C04",
@@ -5824,9 +5652,6 @@
       "done": "Transfer-only iOS encrypted build and ABI pass actual supported device+simulator and Mac interoperability; desktop SQLCipher proof is not substituted.",
       "gate": null,
       "body_path": "issues/CUR-058.md",
-      "suite_commands": [
-        "cargo xtask qualify ios-transfer"
-      ],
       "issue_title": "[CUR-058] Qualify iOS encrypted transfer bridge",
       "step_checklist": [
         "Read the linked design sections, contract ownership and hard predecessors; confirm the exact public signatures/schema and allowed scope.",
