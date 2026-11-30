@@ -13,14 +13,14 @@ The writer's closure append takes the typed commit input, opaque
 the dataset and resolves a prior command before checking a stale head or applying
 native effects. Each top-level native operation rereads the full header and
 constructs a fresh validator snapshot against that same transaction. Native
-validation, canonical leaf encoding and persistence are unchanged. A native
-batch retains its 1,000-item limit. Unchanged native success is accepted, while
-an unchanged `BatchRejected` rolls back the entire closure.
+validation, canonical leaf encoding and persistence follow the native rules. A
+native batch holds at most 1,000 items. A native success is accepted as
+reported, while a `BatchRejected` rolls back the entire closure.
 
 Native size, account count, entry count, watermark, last booking and period
 metadata are refreshed between operations. The final checkpoint is captured
 from transaction-local nodes after the last operation and before named domain
-publication. Checkpoint codec v1 remains unchanged. The native execution phase
+publication. The checkpoint uses codec v1. The native execution phase
 closes when authority insertion starts; a failed native operation cannot be
 followed by a successful partial COMMIT. Readers see old or final committed
 history, never intermediate closure effects.

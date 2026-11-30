@@ -18,7 +18,8 @@ class PlanningTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.repo = pathlib.Path(self.temp.name)
         shutil.copytree(REPO / 'docs', self.repo / 'docs')
-        shutil.copyfile(REPO / 'README.md', self.repo / 'README.md')
+        for name in ('README.md', 'CONTRIBUTING.md', 'AGENTS.md'):
+            shutil.copyfile(REPO / name, self.repo / name)
 
     def run_script(self, name):
         return subprocess.run([sys.executable, str(self.repo / 'docs/planning' / name)],

@@ -115,7 +115,7 @@ same or an earlier commit; multiple versions of that kind are not ambiguous and
 no latest-version meaning is introduced. These result references remain in the
 canonical commit rather than synthetic item/index rows. Validation runs after
 same-commit definitions are available and before publication, so a bad result
-rolls back any native operation. Amount validation remains unchanged. This does
+rolls back any native operation. Amounts are validated by the existing amount rules. This does
 not validate accounting meaning, require referenced records to have changed,
 execute invalidations, authorize commands, or implement C03 command lifecycle.
 
