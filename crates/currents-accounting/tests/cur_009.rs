@@ -485,14 +485,13 @@ async fn persist(
     records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
     let committed = store
         .writer()
-        .append_closure(
+        .synthetic_append(
             currents_storage::HistoryAppend {
                 prior_head: state.through,
                 records,
                 decisions: vec![],
                 result: result(state.through.0 + 1),
                 staged: vec![],
-                native: None,
             },
             AccountingAdapter::prepare_closure(batch).unwrap(),
             &currents_accounting::ClosureControl::default(),
@@ -515,19 +514,32 @@ async fn cur_009_4() {
     .unwrap();
     let empty = store
         .writer()
-        .append(currents_storage::HistoryAppend {
+        .synthetic_append_records(currents_storage::HistoryAppend {
             prior_head: CommitSeq(0),
             records: vec![],
             decisions: vec![],
             result: result(1),
             staged: vec![],
-            native: None,
         })
         .await
         .unwrap();
+    let Some(AuthoritativeRecordV1::FrozenAccountingManifest(manifest)) = empty.records.last()
+    else {
+        panic!("every commit ends with its manifest")
+    };
+    let mut content = store
+        .history()
+        .stream_content(empty.seq, manifest.instructions.digest)
+        .await
+        .unwrap();
+    let mut instructions = vec![];
+    while let Some(chunk) = content.next().await.unwrap() {
+        instructions.extend(chunk);
+    }
+    drop(content);
     let mut s = state();
     s.accounting = Some(AccountingIndexV1::empty(empty.native_head_after.clone()));
-    AccountingAdapter::advance_index(&mut s, &empty, &[]).unwrap();
+    AccountingAdapter::advance_index(&mut s, &empty, &instructions).unwrap();
     // Preserve the single-operation replay vector through the strict C04 manifest writer.
     let declarations = metadata(&s);
     for (i, op) in declarations.operations.into_iter().enumerate() {
@@ -659,10 +671,8 @@ async fn cur_009_4() {
                 }
                 let frozen = AccountingAdapter::from_manifest(m, &bytes).unwrap();
                 for op in AccountingAdapter::prepare_operations(&frozen).unwrap() {
-                    let tx = replay_store
-                        .begin_authority(id(90_000), Some(&op))
-                        .await
-                        .unwrap();
+                    let mut tx = replay_store.begin_authority(id(90_000)).await.unwrap();
+                    tx.apply_native(&op).await.unwrap();
                     assert_eq!(tx.native_head(), commit.native_head_after);
                     tx.commit().await.unwrap();
                 }
@@ -851,12 +861,8 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     )
     .unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(
-            &commit,
-            Some(&omitted),
-            s.accounting.as_ref().unwrap()
-        )
-        .is_err(),
+        AccountingAdapter::verify_correspondence(&commit, &omitted, s.accounting.as_ref().unwrap())
+            .is_err(),
         "balanced replacement without required reversal must not be accepted"
     );
     let correct = AccountingAdapter::freeze(
@@ -870,24 +876,16 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     )
     .unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(
-            &commit,
-            Some(&correct),
-            s.accounting.as_ref().unwrap()
-        )
-        .is_ok()
+        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting.as_ref().unwrap())
+            .is_ok()
     );
     let AuthoritativeRecordV1::AssociationRevision(v) = &mut commit.records[1] else {
         panic!()
     };
     v.retired_recognitions.clear();
     assert!(
-        AccountingAdapter::verify_correspondence(
-            &commit,
-            Some(&correct),
-            s.accounting.as_ref().unwrap()
-        )
-        .is_err(),
+        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting.as_ref().unwrap())
+            .is_err(),
         "unclaimed extra reversal must not pass"
     );
 }

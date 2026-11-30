@@ -299,13 +299,12 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     ));
     store
         .writer()
-        .append_closure(
+        .synthetic_append(
             HistoryAppend {
                 prior_head: CommitSeq(0),
                 records,
                 decisions: vec![],
                 staged,
-                native: None,
                 result: CommandResultV1 {
                     command_id: support::id::<CommandId>(100_001),
                     digest: Digest([13; 32]),

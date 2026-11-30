@@ -1,5 +1,5 @@
 //! Storage-only frozen replay I/O. No policy evaluation or service dependency.
-use crate::{EncryptedStore, HistoryAppend, HistoryReader};
+use crate::{EncryptedStore, HistoryReader, history::HistoryAppend};
 use currents_accounting::{AccountingAdapter, ClosureControl};
 use currents_types::*;
 use std::collections::BTreeSet;
@@ -16,19 +16,14 @@ impl HistoryReader {
             AuthoritativeRecordV1::FrozenAccountingManifest(m) => Some(m),
             _ => None,
         });
-        let (instructions, batch) = if let Some(manifest) = manifests.next() {
-            if manifests.next().is_some() {
-                return Err(crate::schema::failure());
-            }
-            let instructions = self
-                .content_bytes(commit.seq, manifest.instructions.digest)
-                .await?;
-            let batch = AccountingAdapter::from_manifest(manifest, &instructions)?;
-            (instructions, Some(batch))
-        } else {
-            (Vec::new(), None)
+        let (Some(manifest), None) = (manifests.next(), manifests.next()) else {
+            return Err(crate::schema::failure());
         };
-        verify_accounting_index(state, commit, &instructions, batch.as_ref())
+        let instructions = self
+            .content_bytes(commit.seq, manifest.instructions.digest)
+            .await?;
+        let batch = AccountingAdapter::from_manifest(manifest, &instructions)?;
+        verify_accounting_index(state, commit, &instructions, &batch)
     }
 
     /// Replay exactly one already accepted commit, including every retained blob.
@@ -62,27 +57,23 @@ impl HistoryReader {
             }
         }
         // Independently validate frozen semantics/ownership before writing any authority.
-        let next = verify_accounting_index(state, commit, &instructions, batch.as_ref())?;
+        let batch = batch.ok_or_else(crate::schema::failure)?;
+        let next = verify_accounting_index(state, commit, &instructions, &batch)?;
         let input = HistoryAppend {
             prior_head: state.through,
             records: commit.records.clone(),
             decisions: commit.decisions.clone(),
             result: commit.command_result.clone(),
             staged,
-            native: None,
         };
-        let written = if let Some(batch) = batch {
-            destination
-                .writer()
-                .append_closure(
-                    input,
-                    AccountingAdapter::prepare_closure(&batch)?,
-                    &ClosureControl::default(),
-                )
-                .await
-        } else {
-            destination.writer().append(input).await
-        };
+        let written = destination
+            .writer()
+            .append_closure(
+                input,
+                AccountingAdapter::prepare_closure(&batch)?,
+                &ClosureControl::default(),
+            )
+            .await;
         // A busy destination is retryable; any other failed replay is damage.
         let written = written.map_err(|failure| match failure {
             crate::CommitFailure::DefinitelyRolledBack(error)
@@ -103,7 +94,7 @@ fn verify_accounting_index(
     state: &DomainState,
     commit: &DomainCommitV1,
     instructions: &[u8],
-    batch: Option<&AccountingBatchV1>,
+    batch: &AccountingBatchV1,
 ) -> Result<AccountingIndexV1, EngineError> {
     let mut next = state.clone();
     AccountingAdapter::advance_index(&mut next, commit, instructions)?;

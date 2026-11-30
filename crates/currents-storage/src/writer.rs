@@ -224,13 +224,12 @@ impl Writer {
         }
         let commit = self
             .append_closure(
-                crate::HistoryAppend {
+                crate::history::HistoryAppend {
                     prior_head: prepared.prior_head,
                     records,
                     decisions: prepared.decisions,
                     result: prepared.result,
                     staged,
-                    native: None,
                 },
                 batch,
                 &prepared.control,

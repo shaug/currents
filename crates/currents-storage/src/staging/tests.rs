@@ -48,7 +48,7 @@ async fn empty_state(store: &EncryptedStore) -> DomainState {
     let tx = store
         .writer()
         .accounting
-        .begin_authority(id::<CommandId>(1), None)
+        .begin_authority(id::<CommandId>(1))
         .await
         .unwrap();
     let state = DomainState {
