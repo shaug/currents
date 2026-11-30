@@ -270,11 +270,6 @@ fn cur_021_ordinary_adoption_refuses_security_postings() {
     assert!(matches!(plan.accounting, AccountingIntent::Recognition(_)));
 }
 
-/// Replay refuses `records` after `state` and keeps the prior head.
-fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    refuses_records(state, records);
-}
-
 #[test]
 fn cur_021_replay_readmits_declarations() {
     let mut state = monetary_state();

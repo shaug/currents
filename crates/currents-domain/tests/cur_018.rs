@@ -14,7 +14,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
-use admission::{admitted, indexed, refuses_records, unfrozen};
+use admission::{admitted, indexed, refused, unfrozen};
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -101,11 +101,6 @@ fn threshold(source: u32, seconds: u64) -> FreshnessThresholdV1 {
         source: id(source),
         seconds: CommitSeq(seconds),
     }
-}
-
-/// Replay refuses `records` after `state` and keeps the prior head.
-fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    refuses_records(state, records);
 }
 
 /// The engine refuses `request` with no plan, and `state` keeps its head.

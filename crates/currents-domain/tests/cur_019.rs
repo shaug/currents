@@ -21,7 +21,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
-use admission::{admit, admitted, commit, planned, refuses_records, replayed};
+use admission::{admit, admitted, commit, planned, refused, replayed};
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -363,7 +363,7 @@ impl Organized {
     /// Replay refuses a commit holding `records`, and the state stays at its
     /// prior head.
     fn replay_refuses(&self, records: Vec<AuthoritativeRecordV1>) {
-        refuses_records(&self.state, records);
+        refused(&self.state, records);
     }
     /// Both the engine and replay refuse a change that is exactly `records`.
     fn refuses_records(&self, records: Vec<OrganizationRecordV1>) {

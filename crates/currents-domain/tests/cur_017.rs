@@ -29,12 +29,7 @@ mod association_fixtures;
 #[path = "support/transfers.rs"]
 #[allow(dead_code)]
 mod transfers;
-use admission::{Candidate, admit, decided, seal};
-
-/// The domain replay refuses `c` after `state` and keeps the prior head.
-fn refused(state: &DomainState, c: &Candidate) {
-    admission::refused(state, &c.commit);
-}
+use admission::{Candidate, admit, decided, refused_commit, seal};
 
 /// The claim golden vector from the contract fixtures.
 fn golden() -> Value {
@@ -847,27 +842,27 @@ fn cur_017_record_and_replay_claim() {
         plan.records = vec![AuthoritativeRecordV1::ReconciliationClaim(claim)];
         decided(&world.state, &plan, DecisionKind::Reconciliation)
     };
-    refused(
+    refused_commit(
         &world.state,
         &forged(&|c| c.status = ReconciliationStatus::ConfirmedForScope),
     );
-    refused(
+    refused_commit(
         &world.state,
         &forged(&|c| c.status = ReconciliationStatus::PartiallySupported),
     );
-    refused(&world.state, &forged(&|c| c.differences.push(amount(1))));
-    refused(
+    refused_commit(&world.state, &forged(&|c| c.differences.push(amount(1))));
+    refused_commit(
         &world.state,
         &forged(&|c| c.exclusions.push(world.line("deposit").observation)),
     );
-    refused(
+    refused_commit(
         &world.state,
         &forged(&|c| c.dependency_digest = Digest([1; 32])),
     );
 
     // So does a claim commit with another decision kind, a second decision,
     // or an invalidation.
-    refused(
+    refused_commit(
         &world.state,
         &decided(&world.state, &plan, DecisionKind::Correction),
     );
@@ -876,10 +871,10 @@ fn cur_017_record_and_replay_claim() {
     second.id = id(8999);
     twice.commit.decisions.push(second);
     seal(&mut twice.commit);
-    refused(&world.state, &twice);
+    refused_commit(&world.state, &twice);
     let mut invalidating = plan.clone();
     invalidating.invalidations = vec![k.id];
-    refused(
+    refused_commit(
         &world.state,
         &decided(&world.state, &invalidating, DecisionKind::Reconciliation),
     );
@@ -887,7 +882,7 @@ fn cur_017_record_and_replay_claim() {
     let mut later = world.state.clone();
     later.through.0 += 1;
     later.accounting.as_mut().unwrap().prefix.through = later.through;
-    refused(
+    refused_commit(
         &later,
         &decided(&later, &plan, DecisionKind::Reconciliation),
     );
@@ -1061,15 +1056,15 @@ fn cur_017_replay_rejects_forged_confirmation() {
         )];
         decided(&world.state, &plan, DecisionKind::Reconciliation)
     };
-    refused(
+    refused_commit(
         &world.state,
         &with(&|c| c.dependency_digest = Digest([5; 32])),
     );
-    refused(
+    refused_commit(
         &world.state,
         &with(&|c| c.disposition = ClaimDispositionV1::Disputed),
     );
-    refused(&world.state, &with(&|c| c.claim = id(9999)));
+    refused_commit(&world.state, &with(&|c| c.claim = id(9999)));
     admit(
         &world.state,
         &decided(&world.state, &plan, DecisionKind::Reconciliation),
@@ -1080,7 +1075,7 @@ fn cur_017_replay_rejects_forged_confirmation() {
     // differs from K's, so the confirmation K's digest earned earlier is
     // rejected.
     world.backdate();
-    refused(
+    refused_commit(
         &world.state,
         &decided(&world.state, &plan, DecisionKind::Reconciliation),
     );
@@ -1323,7 +1318,7 @@ fn cur_017_replay_rejects_claim_invalidation_elsewhere() {
     let (mut world, k) = World::confirmed();
     let mut plan = world.adoption(3500, ACCOUNT_A, -25, "2026-11-12");
     plan.invalidations.push(k.id);
-    refused(
+    refused_commit(
         &world.state,
         &decided(&world.state, &plan, DecisionKind::Interpretation),
     );

@@ -25,6 +25,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
+use admission::refused;
 #[path = "support/investments.rs"]
 #[allow(dead_code)]
 mod investments;
@@ -203,11 +204,6 @@ fn policy() -> AuthoritativeRecordV1 {
     policy.opening_policy = id(P);
     policy.withholding_policy = id(P);
     AuthoritativeRecordV1::DatasetPolicy(policy)
-}
-
-/// Replay refuses `records` after `state` and keeps the prior head.
-fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    admission::refuses_records(state, records);
 }
 
 /// `observe` refuses `request` with no plan, and `state` keeps its head.

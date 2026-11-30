@@ -234,8 +234,16 @@ pub fn rejected(state: &DomainState, c: &Candidate) {
     assert!(admit(state, c).is_err());
 }
 
-/// Domain replay refuses `commit` after `state` and keeps the prior head.
-pub fn refused(state: &DomainState, commit: &DomainCommitV1) {
+impl std::borrow::Borrow<DomainCommitV1> for Candidate {
+    fn borrow(&self) -> &DomainCommitV1 {
+        &self.commit
+    }
+}
+
+/// Domain replay refuses `commit`, or a candidate's commit, after `state`
+/// and keeps the prior head.
+pub fn refused_commit(state: &DomainState, commit: &impl std::borrow::Borrow<DomainCommitV1>) {
+    let commit = commit.borrow();
     let mut copy = state.clone();
     assert!(
         ReplayEngine::apply(&mut copy, commit).is_err(),
@@ -249,6 +257,6 @@ pub fn refused(state: &DomainState, commit: &DomainCommitV1) {
 }
 
 /// Domain replay refuses a commit after `state` that holds only `records`.
-pub fn refuses_records(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    refused(state, &commit(state, records, &[], None));
+pub fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
+    refused_commit(state, &commit(state, records, &[], None));
 }

@@ -2,7 +2,6 @@
 //! Synthetic account A (id 10) is anchored at 3,300 USD at the end of 2026-11-01.
 use currents_accounting::AccountingAdapter;
 use currents_domain::{
-    ReplayEngine,
     associations::IdentityEngine,
     catalog::CatalogEngine,
     dependents::OrganizationQuestionV1,
@@ -23,7 +22,7 @@ mod admission;
 mod association_fixtures;
 #[path = "support/transfers.rs"]
 mod transfers;
-use admission::{Candidate, admit, invalidating, planned};
+use admission::{admit, invalidating, planned, refused_commit, rejected};
 
 const OLD_SEGMENT: u32 = 707;
 const OLD_OPENING: u32 = 703;
@@ -86,17 +85,6 @@ fn rebound(mut batch: AccountingBatchV1) -> AccountingBatchV1 {
         }
     }
     batch
-}
-fn refused(state: &DomainState, c: &Candidate) {
-    let before = snapshot(state);
-    assert!(admit(state, c).is_err());
-    assert_eq!(snapshot(state), before);
-}
-/// The domain replay itself refuses the records and leaves the prior head.
-fn replay_refused(state: &DomainState, c: &Candidate) {
-    let mut copy = state.clone();
-    assert!(ReplayEngine::apply(&mut copy, &c.commit).is_err());
-    assert_eq!(snapshot(&copy), snapshot(state));
 }
 
 /// The contract fixture record of `kind`.
@@ -424,7 +412,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
         &other_plan.invalidations,
         AccountingAdapter::freeze(&other_plan.accounting, &state).unwrap(),
     );
-    replay_refused(&replaced, &fork);
+    refused_commit(&replaced, &fork);
 
     // A successor that names itself as its prior segment.
     let mut own = request.clone();
@@ -445,7 +433,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
             s.prior_segment = Some(s.id);
         }
     }
-    replay_refused(
+    refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, first.batch.clone()),
     );
@@ -456,7 +444,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
     second.id = id(3999);
     second.prior_segment = None;
     records.push(AuthoritativeRecordV1::AccountingSegment(second));
-    replay_refused(
+    refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, first.batch.clone()),
     );
@@ -539,7 +527,7 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
             r.postings[1].amount.coefficient += 1;
         }
     }
-    replay_refused(
+    refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
     );
@@ -551,7 +539,7 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
         assert!(
             AccountingAdapter::verify_correspondence(&good.commit, Some(&batch), index).is_err()
         );
-        refused(
+        rejected(
             &state,
             &invalidating(&state, plan.records.clone(), &plan.invalidations, batch),
         );
@@ -1101,7 +1089,7 @@ fn cur_016_1_cross_account_replay() {
     twice
         .operations
         .insert(position + 1, FrozenNativeOperationV1::Entry(repeat));
-    refused(
+    rejected(
         &state,
         &invalidating(
             &state,
@@ -1126,7 +1114,7 @@ fn cur_016_1_cross_account_replay() {
     let other = rebound(other);
     let index = replaced.accounting.as_ref().unwrap();
     assert!(AccountingAdapter::verify_correspondence(&good.commit, Some(&other), index).is_err());
-    refused(
+    rejected(
         &state,
         &invalidating(&state, plan.records.clone(), &plan.invalidations, other),
     );
@@ -1141,7 +1129,7 @@ fn cur_016_1_cross_account_replay() {
     let mut unlinked = plan.records.clone();
     unlinked.retain(|r| !matches!(r, AuthoritativeRecordV1::SegmentReemission(_)));
     for records in [residual, unlinked] {
-        replay_refused(
+        refused_commit(
             &state,
             &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
         );
@@ -1244,7 +1232,7 @@ fn cur_016_identity_correction_and_claims() {
     let added: Vec<_> = plan.invalidations.iter().copied().chain([id(K1)]).collect();
     for invalidations in [omitted, &added] {
         let records = plan.records.clone();
-        replay_refused(
+        refused_commit(
             &state,
             &invalidating(&state, records, invalidations, good.batch.clone()),
         );
@@ -1610,12 +1598,12 @@ fn cur_016_reinterpret_deposit_as_income() {
         change(interpretation);
         invalidating(&state, records, &plan.invalidations, good.batch.clone())
     };
-    replay_refused(&state, &forged(|i| i.changed_accounts.truncate(1)));
-    replay_refused(
+    refused_commit(&state, &forged(|i| i.changed_accounts.truncate(1)));
+    refused_commit(
         &state,
         &forged(|i| i.unresolved_account = Some(account(UNRESOLVED))),
     );
-    replay_refused(&state, &forged(|i| i.governing_policy.version = 2));
+    refused_commit(&state, &forged(|i| i.governing_policy.version = 2));
 }
 
 #[test]
@@ -2021,7 +2009,7 @@ fn cur_016_leg_provider_revision() {
         retired_adoption: id(NEW_ADOPTION),
         replacement_adoption: id(OLD_ADOPTION),
     };
-    replay_refused(
+    refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
     );
@@ -2180,7 +2168,7 @@ fn cur_016_leg_split_asks_organization_remap() {
     );
     // Replay refuses the commit without the successor.
     let dropped = plan.records[..plan.records.len() - 1].to_vec();
-    replay_refused(
+    refused_commit(
         &state,
         &invalidating(&state, dropped, &plan.invalidations, good.batch.clone()),
     );
@@ -2254,7 +2242,7 @@ fn cur_016_leg_guards() {
         &plan.invalidations,
         good.batch,
     );
-    refused(&corrected, &replayed);
+    rejected(&corrected, &replayed);
 }
 
 // Leg corrections of a purchase that consumed its pending authorization: the
@@ -2308,7 +2296,7 @@ fn cur_016_leg_pending_date_correction() {
             a.prior_pending = None;
         }
     }
-    replay_refused(
+    refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, good.batch),
     );
