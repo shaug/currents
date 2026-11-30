@@ -1188,7 +1188,7 @@ async fn generate(out: &Path, sizes: &[usize]) -> Fallible<()> {
     pending.sort_unstable();
     let mut lap = Instant::now();
     let mut lap_commits = generator.commits;
-    while let Some(&target) = pending.first() {
+    while !pending.is_empty() {
         let list = activities(day, &household, &mut rng);
         let mut rows = Vec::new();
         let mut names = Vec::new();
@@ -1240,15 +1240,13 @@ async fn generate(out: &Path, sizes: &[usize]) -> Fallible<()> {
             lap = Instant::now();
             lap_commits = generator.commits;
         }
-        while pending
-            .first()
-            .is_some_and(|&size| generator.records >= size)
-        {
-            let target_path = out.join(format!("source-{target}.db"));
+        // One day can pass several sizes; name each store after its own size.
+        while let Some(&size) = pending.first().filter(|&&size| generator.records >= size) {
+            let target_path = out.join(format!("source-{size}.db"));
             remove_store(&target_path);
             generator.snapshot(&target_path).await?;
             println!(
-                "snapshot size={target} path={} through={} last_day={} commits={} records={} \
+                "snapshot size={size} path={} through={} last_day={} commits={} records={} \
                  generate_s={:.1} activities={:?} kinds={:?}",
                 target_path.display(),
                 generator.state.through.0,
