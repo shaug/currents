@@ -137,12 +137,12 @@ impl Schema for EvidenceLineV1 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct QuantityMismatchV1 {
-    pub source: Amount,
-    pub journal: Amount,
+    pub source: Quantity,
+    pub journal: Quantity,
 }
 impl Schema for QuantityMismatchV1 {
     fn schema() -> serde_json::Value {
-        serde_json::json!({"type":"object","additionalProperties":false,"required":["source","journal"],"properties":{"source":Amount::schema(),"journal":Amount::schema()}})
+        serde_json::json!({"type":"object","additionalProperties":false,"required":["source","journal"],"properties":{"source":Quantity::schema(),"journal":Quantity::schema()}})
     }
 }
 /// Why a claim is only partially supported (technical design section 6).

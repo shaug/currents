@@ -916,7 +916,7 @@ impl Generator {
             },
             cash: SourceValue::Known(cash_leg),
             quantity: SourceValue::Known(quantity_leg),
-            fee: fixture::amount(0),
+            fee: Money::from(fixture::amount(0)),
             terms,
             interpretation: adopted,
             governing_policy: PolicyReferenceV1 {
@@ -980,12 +980,14 @@ impl Generator {
             fees: vec![],
             basis: FxBasisV1::Validated(FxRateTermsV1 {
                 quote: FxQuoteV1 {
-                    price: Amount::new(9, 1, eur().id).map_err(fail("quote"))?,
-                    per: usd().id,
+                    rate: Rate {
+                        per: usd().id,
+                        price: Money::new(9, 1, eur().id).map_err(fail("quote"))?,
+                    },
                     quoted_at,
                     source: "synthetic-bank".into(),
                 },
-                increment: Amount::new(1, 2, eur().id).map_err(fail("increment"))?,
+                increment: Money::new(1, 2, eur().id).map_err(fail("increment"))?,
             }),
             source_control: household.exchange_usd,
             destination_control: household.exchange_eur,

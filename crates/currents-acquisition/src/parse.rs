@@ -461,7 +461,7 @@ impl FileParser {
         }
         let as_of = day(&source.as_of)?;
         let price = |text: Option<&String>| {
-            text.map(|t| amount(t.clone(), &profile.currency))
+            text.map(|t| amount(t.clone(), &profile.currency).map(Money::from))
                 .transpose()
         };
         let file_digest = digest(&input.bytes);
@@ -484,7 +484,7 @@ impl FileParser {
                 .iter()
                 .find(|s| s.identifier == identifier);
             let quantity = security
-                .map(|s| amount(row.quantity.clone(), &s.unit))
+                .map(|s| amount(row.quantity.clone(), &s.unit).map(Quantity::from))
                 .transpose()?;
             holdings.push(SnapshotHoldingV1 {
                 observation: ids.observation,
@@ -504,7 +504,7 @@ impl FileParser {
                 ],
                 temporal: as_of.clone(),
                 kind: ObservationKind::Holding,
-                amount: quantity.map_or(SourceValue::Unknown, SourceValue::Known),
+                amount: quantity.map_or(SourceValue::Unknown, |q| SourceValue::Known(q.amount())),
             };
             out.push(observed(
                 &ctx,
@@ -548,7 +548,7 @@ impl FileParser {
                     .find(|s| s.identifier == identifier)
                     .map(|s| s.security),
                 venue: row.venue.clone(),
-                price,
+                price: price.into(),
                 observed: on.clone(),
                 precision: row.precision,
                 basis: row.basis,
@@ -654,8 +654,10 @@ impl FileParser {
             }
             rates.push(FxRateV1 {
                 observation: ids.observation,
-                base: base.id,
-                rate,
+                rate: Rate {
+                    per: base.id,
+                    price: rate.into(),
+                },
                 observed: on.clone(),
                 venue: row.venue.clone(),
                 precision: row.precision,

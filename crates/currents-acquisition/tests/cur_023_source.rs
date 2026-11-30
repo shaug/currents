@@ -114,7 +114,10 @@ fn cur_023_rates_parse_rows() {
     let drafted: Vec<_> = record
         .rates
         .iter()
-        .map(|r| (r.observation, r.base, SourceValue::Known(r.rate)))
+        .map(|r| {
+            let price = r.rate.price.amount();
+            (r.observation, r.rate.per, SourceValue::Known(price))
+        })
         .collect();
     let observations: Vec<_> = batch.observations.iter().map(|o| o.id).collect();
     let bases = [eur().id, eur().id, eur().id, usd().id];
