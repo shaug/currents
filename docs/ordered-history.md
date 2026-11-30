@@ -97,8 +97,8 @@ The exhaustive AuthoritativeRecordV1 match in storage/references.rs documents
 record-specific edges. It checks observation predecessor/tombstone, parse source,
 facets, allocations, event/leg/recognition/segment closure, decision and review
 references, policies, account/unit roles, organization and planning references.
-A missing ID or wrong kind fails the transaction. Storage does not claim that absent provenance contract or semantic
-allocation conservation is implemented.
+A missing ID or wrong kind fails the transaction. Storage does not claim that
+absent provenance contract or semantic allocation conservation is implemented.
 
 Committed CommandResultV1 effects receive the same structural checks on append,
 prefix reads and reopen. `records` and `invalidations` resolve to the existing
