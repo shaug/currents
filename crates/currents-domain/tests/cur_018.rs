@@ -173,22 +173,26 @@ fn checking(n: u32, connection: u32, name: &str) -> CatalogRequestV1 {
     request
 }
 
-/// Families P and Q, a points unit, and accounts A and B whose aliases use
-/// connections S1 and S2, each admitted. The native index starts after the
-/// points unit, which has no native form.
+/// A points unit, then families P and Q and accounts A and B whose aliases
+/// use connections S1 and S2, each admitted. The points unit has no native
+/// form, so the starting state holds it beside the dataset's USD.
 fn world() -> DomainState {
-    let points = AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
-        id: id(730),
-        version: 1,
-        units: vec![UnitDefinition {
-            id: UnitId(id(POINTS).0),
-            exponent: 0,
-            native_code: "PTS".into(),
-            kind: UnitKind::Analytical,
-        }],
-    });
-    let declared = unfrozen(&state(), vec![policy(P), policy(Q), points]).unwrap();
-    let mut state = indexed(declared);
+    let mut genesis = state();
+    genesis.records.insert(
+        id(730),
+        AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+            id: id(730),
+            version: 1,
+            units: vec![UnitDefinition {
+                id: UnitId(id(POINTS).0),
+                exponent: 0,
+                native_code: "PTS".into(),
+                kind: UnitKind::Analytical,
+            }],
+        }),
+    );
+    let genesis = indexed(genesis);
+    let mut state = unfrozen(&genesis, vec![policy(P), policy(Q)]).unwrap();
     for request in [checking(A, S1, "A"), checking(B, S2, "B")] {
         let plan = CatalogEngine::set(&state, &request).unwrap();
         state = admitted(&state, &plan);

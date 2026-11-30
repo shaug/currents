@@ -185,8 +185,7 @@ pub fn decided(state: &DomainState, plan: &DecisionPlan, kind: DecisionKind) -> 
 }
 
 /// The state after admitting `commit`, whose manifest names `batch`, or the
-/// first refusal. A state with no native index has no native closure to
-/// check; every other state checks the index and its correspondence.
+/// first refusal. `state` needs a native index; `indexed` gives one.
 fn admit_commit(
     state: &DomainState,
     commit: &DomainCommitV1,
@@ -195,13 +194,11 @@ fn admit_commit(
 ) -> Result<DomainState, EngineError> {
     let mut projection = state.clone();
     ReplayEngine::apply(&mut projection, commit)?;
-    if state.accounting.is_some() {
-        let mut native = state.clone();
-        AccountingAdapter::advance_index(&mut native, commit, bytes)?;
-        let index = native.accounting.ok_or_else(EngineError::invalid)?;
-        AccountingAdapter::verify_correspondence(commit, batch, &index)?;
-        projection.accounting = Some(index);
-    }
+    let mut native = state.clone();
+    AccountingAdapter::advance_index(&mut native, commit, bytes)?;
+    let index = native.accounting.ok_or_else(EngineError::invalid)?;
+    AccountingAdapter::verify_correspondence(commit, batch, &index)?;
+    projection.accounting = Some(index);
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;
     Ok(projection)

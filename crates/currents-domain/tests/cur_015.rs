@@ -362,9 +362,9 @@ fn cur_015_2_payroll_requires_distinct_facets_and_explicit_withholding_choice() 
 fn complete_association_replay_rejects_balanced_wrong_role_atomically() {
     let (state, request) = transfer_request();
     let plan = currents_domain::associations::IdentityEngine::associate(&state, &request).unwrap();
-    let commit = admission::commit(&state, plan.records, &[], None);
-    let mut positive = state.clone();
-    currents_domain::ReplayEngine::apply(&mut positive, &commit).unwrap();
+    let candidate = admission::planned(&state, &plan);
+    admission::admit(&state, &candidate).unwrap();
+    let commit = candidate.commit;
     let mut bad = commit.clone();
     let Some(AuthoritativeRecordV1::Recognition(recognition)) = bad
         .records
@@ -599,17 +599,10 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
             request.revision.clone()
         )]
     );
-    let commit = admission::commit(&projection, plan.records.clone(), &[], None);
-    let mut replayed = projection.clone();
-    currents_domain::ReplayEngine::apply(&mut replayed, &commit).unwrap();
-    for id in &request.revision.retired_recognitions {
-        replayed.accounting.as_mut().unwrap().reversed.insert(*id);
-    }
-    replayed.accounting.as_mut().unwrap().prefix.through = replayed.through;
-    replayed.accounting.as_mut().unwrap().prefix.domain_digest = replayed.domain_digest;
-    IdentityEngine::audit(&replayed).unwrap();
-    RecognitionEngine::audit(&replayed).unwrap(); // old adoptions still fully audited, never skipped
-    let mut corrupt = commit;
+    // Admission audits every old adoption again; none is skipped.
+    let candidate = admission::planned(&projection, &plan);
+    admission::admit(&projection, &candidate).unwrap();
+    let mut corrupt = candidate.commit;
     let AuthoritativeRecordV1::AssociationRevision(r) = &mut corrupt.records[0] else {
         panic!()
     };

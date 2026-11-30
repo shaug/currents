@@ -634,10 +634,10 @@ fn replay_recognition_rejects_future_policy_and_orphan_authority_atomically() {
     let source = evidence(&mut prior, 200, -96, None);
     let plan = RecognitionEngine::adopt(&prior, &posted(source, 300, 30)).unwrap();
     let seq = CommitSeq(prior.through.0 + 1);
-    let commit = admission::commit(&prior, plan.records, &[], None);
-    let mut positive = prior.clone();
-    ReplayEngine::apply(&mut positive, &commit).unwrap();
+    let candidate = admission::planned(&prior, &plan);
+    let positive = admission::admit(&prior, &candidate).unwrap();
     assert_eq!(positive.through, seq);
+    let commit = candidate.commit;
     for orphan in [true, false] {
         let mut bad = commit.clone();
         if orphan {
@@ -737,9 +737,9 @@ fn reject_replayed_anchor_date(opening: bool) {
         }
         RecognitionEngine::adopt(&prior, &request).unwrap()
     };
-    let mut commit = admission::commit(&prior, plan.records, &[], None);
-    let mut positive = prior.clone();
-    ReplayEngine::apply(&mut positive, &commit).unwrap();
+    let candidate = admission::planned(&prior, &plan);
+    admission::admit(&prior, &candidate).unwrap();
+    let mut commit = candidate.commit;
     for r in &mut commit.records {
         if let AuthoritativeRecordV1::Recognition(r) = r {
             for p in &mut r.postings {
@@ -894,11 +894,10 @@ fn catalog_batch_alias_replay_is_atomic() {
 }
 #[test]
 fn catalog_batch_independent_replay_and_single_prefixes_pass() {
-    use currents_domain::{ReplayEngine, catalog::CatalogEngine};
+    use currents_domain::catalog::CatalogEngine;
     let prior = monetary_state();
     let commit = catalog_batch_commit(&prior, id(31), false);
-    let mut state = prior.clone();
-    ReplayEngine::apply(&mut state, &commit).unwrap();
+    let state = admission::replayed(&prior, &commit).unwrap();
     assert_eq!(
         CatalogEngine::current(&state, id(11)).unwrap().id,
         id(98001)
@@ -910,8 +909,8 @@ fn catalog_batch_independent_replay_and_single_prefixes_pass() {
     for record in &commit.records {
         let mut single = commit.clone();
         single.records = vec![record.clone()];
-        let mut prefix = prior.clone();
-        ReplayEngine::apply(&mut prefix, &single).unwrap();
+        admission::seal(&mut single);
+        let prefix = admission::replayed(&prior, &single).unwrap();
         assert_eq!(prefix.through, commit.seq);
     }
 }
