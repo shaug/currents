@@ -10,7 +10,7 @@ CREATE TRIGGER currents_commit_order BEFORE INSERT ON currents_commits BEGIN
 END;
 CREATE TABLE currents_items (
  seq INTEGER NOT NULL REFERENCES currents_commits(seq), position INTEGER NOT NULL CHECK(position>=0),
- kind TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest)=32), canonical BLOB NOT NULL CHECK(length(canonical)<=1048576),
+ kind TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest)=32),
  PRIMARY KEY(seq,position)
 ) STRICT;
 CREATE TABLE currents_definitions (

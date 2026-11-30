@@ -160,7 +160,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     let catalog = f.body(10);
     let r = f
         .service
-        .submit(f.ctx(), catalog.clone(), f.approve(&catalog))
+        .submit(f.ctx(), catalog.clone(), f.approve(&catalog).await)
         .await
         .unwrap();
     assert_eq!(r.state, CommandState::Committed);
@@ -220,8 +220,6 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     receipt.requested_coverage.clear();
     receipt.reported_coverage.clear();
     receipt.result = ImportResult::Complete;
-    receipt.complete = true;
-    receipt.truncated = false;
     let seed = store
         .writer()
         .synthetic_append_records(HistoryAppend {
@@ -427,7 +425,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
         let mut body = f.body(60_000 + i as u128);
         body.expected_head = head;
         body.operation = OperationV1::SetCommitment(revision.clone());
-        let auth = f.approve(&body);
+        let auth = f.approve(&body).await;
         let result = f.service.submit(f.ctx(), body.clone(), auth).await.unwrap();
         assert_eq!(result.state, CommandState::Committed);
         assert_eq!(result.commit, Some(CommitSeq(3 + i as u64)));
@@ -684,7 +682,7 @@ async fn durable_boundary_regressions(
                 // C03 prepares the decision during mandatory preview. An invalid
                 // plan must fail there, before any approval or submit exists.
                 assert_eq!(
-                    f.service.preview(f.ctx(), body).unwrap_err().class,
+                    f.service.preview(f.ctx(), body).await.unwrap_err().class,
                     ErrorClass::InvalidReference,
                     "C03 must reject unsafe boundary edit after durable reopen, case={case}, revision={i}"
                 );
@@ -705,7 +703,7 @@ async fn durable_boundary_regressions(
                 let mut body = f.body(100_000 + case * 100 + i as u128);
                 body.expected_head = head;
                 body.operation = OperationV1::SetCommitment(revision.clone());
-                let auth = f.approve(&body);
+                let auth = f.approve(&body).await;
                 let result = f.service.submit(f.ctx(), body, auth).await.unwrap();
                 assert_eq!(result.state, CommandState::Committed);
             }

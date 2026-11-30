@@ -177,8 +177,8 @@ async fn commit_from_two_clients(
 ) -> CommandResultV1 {
     let prior = f.prefix().await.through;
     let other = other_client(f);
-    let first = f.service.preview(f.ctx(), body.clone()).unwrap();
-    let second = f.service.preview(other, body.clone()).unwrap();
+    let first = f.service.preview(f.ctx(), body.clone()).await.unwrap();
+    let second = f.service.preview(other, body.clone()).await.unwrap();
     assert_eq!(first, second);
     let mut expected: Vec<AccountId> = accounts.iter().map(|&n| account(n)).collect();
     expected.sort();
@@ -193,7 +193,7 @@ async fn commit_from_two_clients(
 
     let result = f
         .service
-        .submit(f.ctx(), body.clone(), f.approve(body))
+        .submit(f.ctx(), body.clone(), f.approve(body).await)
         .await
         .unwrap();
     assert_eq!(result.state, CommandState::Committed);
@@ -318,7 +318,7 @@ async fn cur_024_wire_commands_refused() {
     // and at submit before any plan is prepared.
     f.host.unrelated.store(true, SeqCst);
     for body in [&manual, &payment] {
-        let refused = f.service.preview(f.ctx(), body.clone());
+        let refused = f.service.preview(f.ctx(), body.clone()).await;
         assert_eq!(refused.unwrap_err().class, ErrorClass::Unauthorized);
         let refused = f.service.submit(f.ctx(), body.clone(), f.auth(None)).await;
         assert_eq!(refused.unwrap_err().class, ErrorClass::Unauthorized);
@@ -329,7 +329,7 @@ async fn cur_024_wire_commands_refused() {
 
     // The payment, sent under the observation's command ID, cannot use the
     // observation's approval.
-    let approval = f.approve(&manual);
+    let approval = f.approve(&manual).await;
     let mut other_body = payment.clone();
     other_body.command_id = manual.command_id;
     let refused = f.service.submit(f.ctx(), other_body, approval).await;
@@ -344,10 +344,13 @@ async fn cur_024_wire_commands_refused() {
         numerator: CommitSeq(1),
         denominator: CommitSeq(1),
     });
-    let refused = f.service.preview(
-        f.ctx(),
-        body(&f, 24_204, OperationV1::RecordManualPosition(whole)).await,
-    );
+    let refused = f
+        .service
+        .preview(
+            f.ctx(),
+            body(&f, 24_204, OperationV1::RecordManualPosition(whole)).await,
+        )
+        .await;
     assert_eq!(refused.unwrap_err().class, ErrorClass::InvalidReference);
     assert_eq!(f.prefix().await.through, head);
 
@@ -355,7 +358,7 @@ async fn cur_024_wire_commands_refused() {
     // refused and the head stays where the commit left it.
     let committed = f
         .service
-        .submit(f.ctx(), manual.clone(), f.approve(&manual))
+        .submit(f.ctx(), manual.clone(), f.approve(&manual).await)
         .await
         .unwrap();
     assert_eq!(committed.commit, Some(CommitSeq(head.0 + 1)));

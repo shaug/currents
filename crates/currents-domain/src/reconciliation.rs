@@ -343,39 +343,37 @@ impl ReconciliationEngine {
     }
 }
 
-/// C06 replay of a claim, confirmation or dispute commit: the plan derived
-/// again from the prior history must be the commit's whole record set, with
-/// one `Reconciliation` decision and no invalidations.
-pub(crate) fn readmit(prior: &DomainState, commit: &DomainCommitV1) -> Result<(), EngineError> {
-    let Some((AuthoritativeRecordV1::FrozenAccountingManifest(_), held)) =
-        commit.records.split_last()
-    else {
-        return Err(EngineError::invalid());
-    };
-    let plan = match held {
-        [AuthoritativeRecordV1::ReconciliationClaim(claim)] => {
-            ReconciliationEngine::record(prior, &request_of(claim))?
-        }
-        [AuthoritativeRecordV1::ReconciliationDisposition(d)] => match d.disposition {
-            ClaimDispositionV1::ConfirmedForScope => {
-                ReconciliationEngine::confirm(prior, d.claim, d.dependency_digest)?
-            }
-            ClaimDispositionV1::Disputed => {
-                ReconciliationEngine::dispute(prior, d.claim, d.dependency_digest, &d.reason)?
-            }
-        },
-        _ => return Err(EngineError::invalid()),
-    };
+/// The plan a C06 claim, confirmation or dispute commit records, derived
+/// again from the prior history. The commit holds one `Reconciliation`
+/// decision.
+pub(crate) fn replayed(
+    prior: &DomainState,
+    commit: &DomainCommitV1,
+) -> Result<DecisionPlan, EngineError> {
     let [decision] = commit.decisions.as_slice() else {
         return Err(EngineError::invalid());
     };
-    if plan.records != held
-        || decision.decision_type != DecisionKind::Reconciliation
-        || !commit.command_result.effects.invalidations.is_empty()
-    {
+    if decision.decision_type != DecisionKind::Reconciliation {
         return Err(EngineError::invalid());
     }
-    Ok(())
+    match commit.records.as_slice() {
+        [
+            AuthoritativeRecordV1::ReconciliationClaim(claim),
+            AuthoritativeRecordV1::FrozenAccountingManifest(_),
+        ] => ReconciliationEngine::record(prior, &request_of(claim)),
+        [
+            AuthoritativeRecordV1::ReconciliationDisposition(d),
+            AuthoritativeRecordV1::FrozenAccountingManifest(_),
+        ] => match d.disposition {
+            ClaimDispositionV1::ConfirmedForScope => {
+                ReconciliationEngine::confirm(prior, d.claim, d.dependency_digest)
+            }
+            ClaimDispositionV1::Disputed => {
+                ReconciliationEngine::dispute(prior, d.claim, d.dependency_digest, &d.reason)
+            }
+        },
+        _ => Err(EngineError::invalid()),
+    }
 }
 
 fn no_effect(record: AuthoritativeRecordV1, reason: &str) -> DecisionPlan {

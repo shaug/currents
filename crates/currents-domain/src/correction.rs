@@ -2,14 +2,15 @@
 use crate::dependents::{self, Change, Dependents, OrganizationQuestionV1};
 use crate::investments::{InvestmentEngine, basis, quantity::day};
 use currents_types::{
-    AccountId, AccountingIndexV1, AccountingIntent, ActivityAdoptionV1, ActivityRequestV1,
-    ActivityStatusV1, AssignmentRemapV1, AuthoritativeRecordV1, CorrectionRevisionId, CorrectionV1,
-    Date, DecisionPlan, DomainCommitV1, DomainState, EngineError, LegAssignedValueV1, LegId,
-    LoanPaymentRecordV1, LoanPaymentV1, OrganizationAssignmentV1, OrganizationRemapV1,
-    OrganizationSourceV1, OverrideActionV1, PolicyReferenceV1, RecognitionCorrectionRemapV1,
+    AccountId, AccountingIndexV1, AccountingIntent, ActivityAdoptionV1, ActivityKindV1,
+    ActivityRequestV1, ActivityStatusV1, AdoptionId, AssignmentRemapV1, AuthoritativeRecordV1,
+    CorrectionRevisionId, CorrectionV1, Date, DecisionPlan, DomainCommitV1, DomainState,
+    EngineError, LegAssignedValueV1, LegId, LoanPaymentRecordV1, LoanPaymentV1, MovementActivityV1,
+    OrganizationAssignmentV1, OrganizationRemapV1, OrganizationSourceV1, OverrideActionV1,
+    PolicyReferenceV1, PostedActivityV1, RecognitionCorrectionRemapV1,
     RecognitionCorrectionRevisionV1, RecognitionId, RecognitionKind, RecognitionTermsV1,
-    RecognitionV1, RecordId, SourceFacetBindingV1, SourceValue, StableLegsReinterpretationV1,
-    TradeRequestV1, TradeV1,
+    RecognitionV1, RecordId, ReplacedAdoptionV1, ReplacedLegsV1, ReplacedLoanPaymentV1,
+    SourceFacetBindingV1, SourceValue, StableLegsReinterpretationV1, TradeRequestV1, TradeV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -120,10 +121,12 @@ impl CorrectionEngine {
             prior_recognition: original.id,
             replacement_recognition: replacement.id,
             reason: request.reason.clone(),
-            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption: owner.id.into(),
-                replacement_adoption: replacing.id.into(),
-            },
+            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs(
+                ReplacedLegsV1::Adoption(ReplacedAdoptionV1 {
+                    retired: owner.id,
+                    replacement: replacing.id,
+                }),
+            ),
         };
         let mut plan = plan(original, request);
         plan.records = std::iter::once(AuthoritativeRecordV1::RecognitionCorrectionRevision(
@@ -174,11 +177,7 @@ impl CorrectionEngine {
         trade: &TradeRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         let invalid = EngineError::invalid;
-        let (original, replacement) = live(state, request, Owner::Trade)?;
-        if !request.remapping.is_empty() {
-            return Err(EngineError::version());
-        }
-        fresh_revision(state, revision_id, replacement)?;
+        let (original, replacement) = replaced(state, revision_id, request, Owner::Trade)?;
         let retired = trade_of(state, original.id)?;
         let chains = correction_chains(state)?;
         refuse_dependents(
@@ -226,15 +225,9 @@ impl CorrectionEngine {
                 _ => None,
             })
             .collect();
-        let mut released = state.clone();
-        for id in &released_trades {
-            if let Some(AuthoritativeRecordV1::Recognition(r)) =
-                released.records.get_mut(&RecordId::from(*id))
-            {
-                r.evidence_allocations.clear();
-            }
-        }
-        let planned = InvestmentEngine::recognize(&released, trade)?;
+        let planned = rederived(state, &released_trades, replacement, |released| {
+            InvestmentEngine::recognize(released, trade)
+        })?;
         let replacing = planned.records.iter().find_map(|record| match record {
             AuthoritativeRecordV1::Trade(t) => Some(t),
             _ => None,
@@ -242,9 +235,6 @@ impl CorrectionEngine {
         let Some(replacing) = replacing else {
             return Err(invalid());
         };
-        if planned.accounting != AccountingIntent::Recognitions(vec![replacement.clone()]) {
-            return Err(invalid());
-        }
         same_facts(state, trade_sources(retired), trade_sources(replacing))?;
         // A change to either trade can change every allocation of a sale on
         // or after the earlier of their first dates.
@@ -272,51 +262,34 @@ impl CorrectionEngine {
             .collect();
         // The old trade, its event and legs, and each reversed allocation
         // retire with the reversed recognitions.
-        let change = Change::new(
+        let claims = retired_claims(
             state,
             &corrections,
-            original.leg_ids.iter().copied(),
+            &original.leg_ids,
             [RecordId::from(retired.id), retired.event_id.into()]
                 .into_iter()
                 .chain(reached.bases.iter().map(|b| RecordId::from(b.id)))
                 .chain(reached.transfers.iter().map(|t| RecordId::from(t.id))),
         )?;
-        let Dependents { claims, questions } = dependents::assess(state, &change)?;
-        if !questions.is_empty() {
-            return Err(dependents::organized(&questions));
-        }
-        let revision = RecognitionCorrectionRevisionV1 {
-            id: revision_id,
-            schema_version: 4,
-            prior_recognition: original.id,
-            replacement_recognition: replacement.id,
-            reason: request.reason.clone(),
-            remap_disposition: RecognitionCorrectionRemapV1::ReplacedTrade {
-                retired_trade: retired.id,
-                replacement_trade: replacing.id,
-                retired_allocations: allocations.clone(),
-            },
+        let disposition = RecognitionCorrectionRemapV1::ReplacedTrade {
+            retired_trade: retired.id,
+            replacement_trade: replacing.id,
+            retired_allocations: allocations.clone(),
         };
-        let mut plan = plan(original, request);
-        plan.records = std::iter::once(AuthoritativeRecordV1::RecognitionCorrectionRevision(
-            revision,
-        ))
-        .chain(planned.records.iter().cloned())
-        .collect();
-        // The revision's ID is new to the new trade's records too.
-        let mut ids = BTreeSet::new();
-        for record in &plan.records {
-            if !ids.insert(record_id(record).ok_or_else(invalid)?) {
-                return Err(invalid());
-            }
-        }
         // A reversed lot transfer is invalidated, so it no longer moves lots
         // even when it posted nothing.
-        plan.invalidations
-            .extend(allocations.iter().map(|r| RecordId::from(*r)));
-        plan.invalidations
-            .extend(reached.transfers.iter().map(|t| RecordId::from(t.id)));
-        plan.invalidations.extend(claims);
+        let invalidations = allocations
+            .iter()
+            .map(|r| RecordId::from(*r))
+            .chain(reached.transfers.iter().map(|t| RecordId::from(t.id)))
+            .chain(claims);
+        let mut plan = revised(
+            (original, replacement),
+            request,
+            (revision_id, disposition),
+            &planned.records,
+            invalidations,
+        )?;
         plan.accounting = AccountingIntent::Corrections(corrections);
         Ok(plan)
     }
@@ -336,12 +309,7 @@ impl CorrectionEngine {
         request: &CorrectionV1,
         payment: &LoanPaymentV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let invalid = EngineError::invalid;
-        let (original, replacement) = live(state, request, Owner::LoanPayment)?;
-        if !request.remapping.is_empty() {
-            return Err(EngineError::version());
-        }
-        fresh_revision(state, revision_id, replacement)?;
+        let (original, replacement) = replaced(state, revision_id, request, Owner::LoanPayment)?;
         let retired =
             crate::loans::payment_of(state, original.id)?.ok_or_else(EngineError::version)?;
         crate::loans::resolves(state, retired, payment)?;
@@ -355,62 +323,38 @@ impl CorrectionEngine {
         )?;
         // The retired recognition stops binding its facts, so the new
         // payment may bind them again.
-        let mut released = state.clone();
-        if let Some(AuthoritativeRecordV1::Recognition(r)) =
-            released.records.get_mut(&RecordId::from(original.id))
-        {
-            r.evidence_allocations.clear();
-        }
-        let planned = crate::loans::LoanEngine::recognize(&released, payment)?;
+        let planned = rederived(state, &[original.id], replacement, |released| {
+            crate::loans::LoanEngine::recognize(released, payment)
+        })?;
         let replacing = planned.records.iter().find_map(|record| match record {
             AuthoritativeRecordV1::LoanPayment(p) => Some(p),
             _ => None,
         });
         let Some(replacing) = replacing else {
-            return Err(invalid());
+            return Err(EngineError::invalid());
         };
-        if planned.accounting != AccountingIntent::Recognitions(vec![replacement.clone()]) {
-            return Err(invalid());
-        }
         same_payment_facts(state, retired, replacing)?;
         // The old payment, its event and legs retire with the reversed
         // recognition.
-        let change = Change::new(
+        let claims = retired_claims(
             state,
             std::slice::from_ref(request),
-            original.leg_ids.iter().copied(),
+            &original.leg_ids,
             [retired.id.into(), retired.event_id.into()],
         )?;
-        let Dependents { claims, questions } = dependents::assess(state, &change)?;
-        if !questions.is_empty() {
-            return Err(dependents::organized(&questions));
-        }
-        let revision = RecognitionCorrectionRevisionV1 {
-            id: revision_id,
-            schema_version: 3,
-            prior_recognition: original.id,
-            replacement_recognition: replacement.id,
-            reason: request.reason.clone(),
-            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption: retired.id.into(),
-                replacement_adoption: replacing.id.into(),
+        let disposition = RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(
+            ReplacedLoanPaymentV1 {
+                retired: retired.id,
+                replacement: replacing.id,
             },
-        };
-        let mut plan = plan(original, request);
-        plan.records = std::iter::once(AuthoritativeRecordV1::RecognitionCorrectionRevision(
-            revision,
-        ))
-        .chain(planned.records.iter().cloned())
-        .collect();
-        // The revision's ID is new to the new payment's records too.
-        let mut ids = BTreeSet::new();
-        for record in &plan.records {
-            if !ids.insert(record_id(record).ok_or_else(invalid)?) {
-                return Err(invalid());
-            }
-        }
-        plan.invalidations.extend(claims);
-        Ok(plan)
+        ));
+        revised(
+            (original, replacement),
+            request,
+            (revision_id, disposition),
+            &planned.records,
+            claims,
+        )
     }
     /// Derive again the plan that `revision` records for `request`. `records`
     /// are the plan's records after the revision; a leg correction's new
@@ -433,18 +377,22 @@ impl CorrectionEngine {
                 &new.governing_policy,
                 new.unresolved_account,
             ),
-            RecognitionCorrectionRemapV1::ReplacedLegs {
-                replacement_adoption,
-                ..
-            } => {
+            RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(replaced)) => {
                 let held = holding(records)?;
-                let adoption = match held.records.get(replacement_adoption) {
-                    Some(AuthoritativeRecordV1::ActivityAdoption(adoption)) => adoption,
-                    Some(AuthoritativeRecordV1::LoanPayment(payment)) => {
-                        let payment = crate::loans::request_of(&held, payment)?;
-                        return Self::resolve_loan_payment(state, revision.id, request, &payment);
-                    }
-                    _ => return Err(EngineError::invalid()),
+                let Some(AuthoritativeRecordV1::LoanPayment(payment)) =
+                    held.records.get(&replaced.replacement.into())
+                else {
+                    return Err(EngineError::invalid());
+                };
+                let payment = crate::loans::request_of(&held, payment)?;
+                Self::resolve_loan_payment(state, revision.id, request, &payment)
+            }
+            RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(replaced)) => {
+                let held = holding(records)?;
+                let Some(AuthoritativeRecordV1::ActivityAdoption(adoption)) =
+                    held.records.get(&replaced.replacement.into())
+                else {
+                    return Err(EngineError::invalid());
                 };
                 let adoption = crate::recognition::restore(&held, adoption)?;
                 match Self::replace_legs(state, revision.id, request, &adoption)? {
@@ -537,6 +485,98 @@ impl CorrectionEngine {
     }
 }
 
+/// The live recognition a trade or loan payment correction names and its one
+/// replacement. The correction remaps nothing and its revision ID is new.
+fn replaced<'a>(
+    state: &'a DomainState,
+    revision_id: CorrectionRevisionId,
+    request: &'a CorrectionV1,
+    owner: Owner,
+) -> Result<(&'a RecognitionV1, &'a RecognitionV1), EngineError> {
+    let (original, replacement) = live(state, request, owner)?;
+    if !request.remapping.is_empty() {
+        return Err(EngineError::version());
+    }
+    fresh_revision(state, revision_id, replacement)?;
+    Ok((original, replacement))
+}
+
+/// The plan `derive` makes once the `released` recognitions stop binding
+/// their facts, so the new trade or payment may bind them again. It must
+/// recognize exactly `replacement`.
+fn rederived<'a>(
+    state: &DomainState,
+    released: impl IntoIterator<Item = &'a RecognitionId>,
+    replacement: &RecognitionV1,
+    derive: impl FnOnce(&DomainState) -> Result<DecisionPlan, EngineError>,
+) -> Result<DecisionPlan, EngineError> {
+    let mut unbound = state.clone();
+    for id in released {
+        if let Some(AuthoritativeRecordV1::Recognition(r)) =
+            unbound.records.get_mut(&RecordId::from(*id))
+        {
+            r.evidence_allocations.clear();
+        }
+    }
+    let planned = derive(&unbound)?;
+    if planned.accounting != AccountingIntent::Recognitions(vec![replacement.clone()]) {
+        return Err(EngineError::invalid());
+    }
+    Ok(planned)
+}
+
+/// The claims that see a correction's change: its `corrections`, the
+/// `retired_legs` and the other `retired` records. Organization records or
+/// owner values on a retired leg refuse it.
+fn retired_claims(
+    state: &DomainState,
+    corrections: &[CorrectionV1],
+    retired_legs: &[LegId],
+    retired: impl IntoIterator<Item = RecordId>,
+) -> Result<Vec<RecordId>, EngineError> {
+    let change = Change::new(state, corrections, retired_legs.iter().copied(), retired)?;
+    let Dependents { claims, questions } = dependents::assess(state, &change)?;
+    if !questions.is_empty() {
+        return Err(dependents::organized(&questions));
+    }
+    Ok(claims)
+}
+
+/// The plan that reverses `original` and adds `replacement`: a revision with
+/// `disposition`, then the new owner's `records`. It also invalidates
+/// `invalidations`.
+fn revised(
+    (original, replacement): (&RecognitionV1, &RecognitionV1),
+    request: &CorrectionV1,
+    (revision_id, disposition): (CorrectionRevisionId, RecognitionCorrectionRemapV1),
+    records: &[AuthoritativeRecordV1],
+    invalidations: impl IntoIterator<Item = RecordId>,
+) -> Result<DecisionPlan, EngineError> {
+    let revision = RecognitionCorrectionRevisionV1 {
+        id: revision_id,
+        schema_version: disposition.schema_version(),
+        prior_recognition: original.id,
+        replacement_recognition: replacement.id,
+        reason: request.reason.clone(),
+        remap_disposition: disposition,
+    };
+    let mut plan = plan(original, request);
+    plan.records = std::iter::once(AuthoritativeRecordV1::RecognitionCorrectionRevision(
+        revision,
+    ))
+    .chain(records.iter().cloned())
+    .collect();
+    // The revision's ID is new to the new owner's records too.
+    let mut ids = BTreeSet::new();
+    for record in &plan.records {
+        if !ids.insert(record_id(record).ok_or_else(EngineError::invalid)?) {
+            return Err(EngineError::invalid());
+        }
+    }
+    plan.invalidations.extend(invalidations);
+    Ok(plan)
+}
+
 /// The state that holds only `records`, by ID.
 fn holding(records: &[AuthoritativeRecordV1]) -> Result<DomainState, EngineError> {
     let mut held = DomainState::default();
@@ -547,47 +587,38 @@ fn holding(records: &[AuthoritativeRecordV1]) -> Result<DomainState, EngineError
     Ok(held)
 }
 
-/// Replay admits a leg or trade correction only by deriving its whole commit
-/// again from the prior prefix: the revision, the new adoption's or trade's
-/// records and any organization successors, then the frozen manifest.
-pub(crate) fn readmit_replaced(
+/// The plan a correction's commit records, derived again from the prior
+/// prefix: the revision, then its replacement and, for a leg or trade
+/// correction, the new adoption's, payment's or trade's records and any
+/// organization successors. The manifest follows them.
+pub(crate) fn replayed(
     prior: &DomainState,
     commit: &DomainCommitV1,
-    revision: &RecognitionCorrectionRevisionV1,
-) -> Result<(), EngineError> {
-    let invalid = EngineError::invalid;
-    let Some((AuthoritativeRecordV1::FrozenAccountingManifest(_), held)) =
-        commit.records.split_last()
-    else {
-        return Err(invalid());
-    };
+) -> Result<DecisionPlan, EngineError> {
     let [
-        AuthoritativeRecordV1::RecognitionCorrectionRevision(first),
+        AuthoritativeRecordV1::RecognitionCorrectionRevision(revision),
         body @ ..,
-    ] = held
+        AuthoritativeRecordV1::FrozenAccountingManifest(_),
+    ] = commit.records.as_slice()
     else {
-        return Err(invalid());
+        return Err(EngineError::invalid());
     };
-    let replacement = body.iter().find_map(|record| match record {
-        AuthoritativeRecordV1::Recognition(r) if r.id == revision.replacement_recognition => {
-            Some(r)
-        }
-        _ => None,
-    });
-    let (Some(replacement), true) = (replacement, first == revision) else {
-        return Err(invalid());
-    };
+    let replacement = body
+        .iter()
+        .find_map(|record| match record {
+            AuthoritativeRecordV1::Recognition(r) if r.id == revision.replacement_recognition => {
+                Some(r)
+            }
+            _ => None,
+        })
+        .ok_or_else(EngineError::invalid)?;
     let request = CorrectionV1 {
         active_recognition: revision.prior_recognition,
         replacement: vec![replacement.clone()],
         remapping: answers(body)?,
         reason: revision.reason.clone(),
     };
-    let plan = CorrectionEngine::readmit(prior, revision, &request, body)?;
-    if plan.records != held || commit.command_result.effects.invalidations != plan.invalidations {
-        return Err(invalid());
-    }
-    Ok(())
+    CorrectionEngine::readmit(prior, revision, &request, body)
 }
 
 /// The interpretation a durable correction asks for: the current one, or a
@@ -995,8 +1026,8 @@ fn same_facts<'a>(
 /// An adoption is retired once a `ReplacedLegs` revision names it and the
 /// native index shows its recognition reversed.
 pub(crate) struct ReplacedAdoptions {
-    pub(crate) retired: BTreeSet<RecordId>,
-    pub(crate) replacements: BTreeSet<RecordId>,
+    pub(crate) retired: BTreeSet<AdoptionId>,
+    pub(crate) replacements: BTreeSet<AdoptionId>,
 }
 pub(crate) fn replaced_adoptions(state: &DomainState) -> ReplacedAdoptions {
     let mut replaced = ReplacedAdoptions {
@@ -1008,18 +1039,15 @@ pub(crate) fn replaced_adoptions(state: &DomainState) -> ReplacedAdoptions {
         let AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
             prior_recognition,
             remap_disposition:
-                RecognitionCorrectionRemapV1::ReplacedLegs {
-                    retired_adoption,
-                    replacement_adoption,
-                },
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(adoptions)),
             ..
         }) = record
         else {
             continue;
         };
-        replaced.replacements.insert(*replacement_adoption);
+        replaced.replacements.insert(adoptions.replacement);
         if reversed.is_some_and(|r| r.contains(prior_recognition)) {
-            replaced.retired.insert(*retired_adoption);
+            replaced.retired.insert(adoptions.retired);
         }
     }
     replaced
@@ -1057,14 +1085,18 @@ fn reinterpreted(
 ) -> Result<(), EngineError> {
     let mut request = crate::recognition::restore(state, owner)?;
     request.governing_policy = governing_policy.clone();
-    request.financial = Some(RecognitionTermsV1 {
-        recognition_id: replacement.id,
-        lineage: prior.lineage,
-        postings: replacement.postings.clone(),
-        bookkeeping_date: prior.bookkeeping_date.clone(),
-        date_policy: prior.date_policy.clone(),
-        unresolved_account,
-        opening: None,
+    request.status = ActivityStatusV1::Posted(PostedActivityV1 {
+        terms: RecognitionTermsV1 {
+            recognition_id: replacement.id,
+            lineage: prior.lineage,
+            postings: replacement.postings.clone(),
+            bookkeeping_date: prior.bookkeeping_date.clone(),
+            date_policy: prior.date_policy.clone(),
+        },
+        kind: ActivityKindV1::Movement(MovementActivityV1 {
+            prior_pending: owner.prior_pending(),
+            unresolved_account,
+        }),
     });
     let derived = crate::recognition::readopt(state, &request, admission)?;
     if derived.as_ref() != Some(replacement)
@@ -1114,7 +1146,7 @@ fn original_adoption(
         .records
         .iter()
         .filter_map(|(key, record)| match record {
-            AuthoritativeRecordV1::ActivityAdoption(a) if a.recognition == Some(root) => {
+            AuthoritativeRecordV1::ActivityAdoption(a) if a.recognition() == Some(root) => {
                 Some((key, a))
             }
             _ => None,
@@ -1122,8 +1154,8 @@ fn original_adoption(
     let (key, owner) = owners.next().ok_or_else(EngineError::version)?;
     if owners.next().is_some()
         || *key != RecordId::from(owner.id)
-        || owner.opening.is_some()
-        || owner.status != ActivityStatusV1::Posted
+        || owner.opening().is_some()
+        || owner.posted().is_none()
     {
         return Err(EngineError::version());
     }
@@ -1251,17 +1283,14 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
                         return Err(invalid());
                     }
                 }
-                RecognitionCorrectionRemapV1::ReplacedLegs {
-                    retired_adoption,
-                    replacement_adoption,
-                } => {
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(adoptions)) => {
                     let successor = original_adoption(state, next_id)?;
                     // The replacement takes over the pending adoption that
                     // the retired one consumed.
-                    if RecordId::from(owner.id) != (*retired_adoption)
-                        || RecordId::from(successor.id) != (*replacement_adoption)
+                    if owner.id != adoptions.retired
+                        || successor.id != adoptions.replacement
                         || next.leg_ids != successor.legs
-                        || successor.prior_pending != owner.prior_pending
+                        || successor.prior_pending() != owner.prior_pending()
                     {
                         return Err(invalid());
                     }
@@ -1269,7 +1298,11 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
                     owner = successor;
                     chain = next_id;
                 }
-                // A trade's chain holds trade corrections only.
+                // A loan payment has its own chain, and a trade's chain holds
+                // trade corrections only.
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(_)) => {
+                    return Err(invalid());
+                }
                 RecognitionCorrectionRemapV1::ReplacedTrade { .. } => return Err(invalid()),
             }
             if chains.roots.insert(next_id, chain).is_some() {
@@ -1287,7 +1320,7 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
         || state.records.values().any(|record| {
             matches!(record,
             AuthoritativeRecordV1::ActivityAdoption(adoption)
-                if adoption.recognition.is_some_and(|id| chains.is_replacement(id)))
+                if adoption.recognition().is_some_and(|id| chains.is_replacement(id)))
         })
     {
         return Err(invalid());
@@ -1315,18 +1348,16 @@ fn payment_chain(
         return Err(invalid());
     }
     while let Some(revision) = edges.get(&prior_id) {
-        let RecognitionCorrectionRemapV1::ReplacedLegs {
-            retired_adoption,
-            replacement_adoption,
-        } = &revision.remap_disposition
+        let RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(payments)) =
+            &revision.remap_disposition
         else {
             return Err(invalid());
         };
         let next_id = revision.replacement_recognition;
         retained_recognition(state, index, next_id)?;
         let next = crate::loans::payment_of(state, next_id)?.ok_or_else(invalid)?;
-        if RecordId::from(prior.id) != (*retired_adoption)
-            || RecordId::from(next.id) != (*replacement_adoption)
+        if prior.id != payments.retired
+            || next.id != payments.replacement
             || next.loan != prior.loan
             || prior.unresolved.is_none()
             || !index.reversed.contains(&prior_id)

@@ -161,9 +161,9 @@ impl Anchor {
             .values()
             .find_map(|record| match record {
                 AuthoritativeRecordV1::ActivityAdoption(a)
-                    if a.recognition == Some(segment.opening) =>
+                    if a.recognition() == Some(segment.opening) =>
                 {
-                    a.opening.as_ref()
+                    a.opening()
                 }
                 _ => None,
             })

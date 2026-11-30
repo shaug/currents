@@ -54,6 +54,7 @@ pub(super) async fn submit(
     let preview = f
         .service
         .preview(f.ctx(), body.clone())
+        .await
         .unwrap_or_else(|e| panic!("synthetic preview command {n}: {e:?}"));
     if matches!(
         body.operation,
@@ -75,7 +76,7 @@ pub(super) async fn submit(
         );
     }
     f.service
-        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
         .unwrap_or_else(|e| panic!("synthetic submit command {n}: {e:?}"))
 }
@@ -187,8 +188,6 @@ pub(super) async fn bootstrap_genesis(
             received_time: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
             result: ImportResult::Complete,
             cursor: SourceValue::Absent,
-            truncated: false,
-            complete: true,
             contents: vec![ContentReferenceV1 {
                 digest,
                 byte_count: CommitSeq(bytes.len() as u64),

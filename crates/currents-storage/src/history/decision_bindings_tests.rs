@@ -251,8 +251,7 @@ async fn rewrite_decision(pool: &CipherPool, commit: &mut DomainCommitV1, contai
         1
     );
     assert_eq!(
-        sqlx::query("UPDATE currents_items SET canonical=?,digest=? WHERE seq=2 AND position=?")
-            .bind(&bytes)
+        sqlx::query("UPDATE currents_items SET digest=? WHERE seq=2 AND position=?")
             .bind(hash(&bytes).0.as_slice())
             .bind(container.position())
             .execute(&mut *tx)
@@ -279,13 +278,12 @@ async fn rewrite_decision(pool: &CipherPool, commit: &mut DomainCommitV1, contai
             .unwrap();
     assert_eq!(stored, canonical(commit).unwrap());
     assert_eq!(digest, commit.digest.0);
-    let (stored, digest): (Vec<u8>, Vec<u8>) =
-        sqlx::query_as("SELECT canonical,digest FROM currents_items WHERE seq=2 AND position=?")
+    let digest: Vec<u8> =
+        sqlx::query_scalar("SELECT digest FROM currents_items WHERE seq=2 AND position=?")
             .bind(container.position())
             .fetch_one(pool.pool())
             .await
             .unwrap();
-    assert_eq!(stored, bytes);
     assert_eq!(digest, hash(&bytes).0);
 }
 

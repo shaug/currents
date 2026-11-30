@@ -3,8 +3,8 @@
 //! `fixtures/positions/loans-manual`, a synthetic loan whose lender reports
 //! posted, statement, payoff and accrued-interest balances, and loan payments
 //! on the synthetic mortgage whose split is known or partly unknown.
+use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
-    ReplayEngine,
     catalog::CatalogEngine,
     correction::CorrectionEngine,
     investments::InvestmentEngine,
@@ -18,12 +18,15 @@ use currents_domain::{
 };
 use currents_types::*;
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
+use admission::refused;
 #[path = "support/investments.rs"]
 #[allow(dead_code)]
 mod investments;
@@ -204,60 +207,6 @@ fn policy() -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::DatasetPolicy(policy)
 }
 
-/// The committed commit after `state` that holds `records`.
-fn commit(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainCommitV1 {
-    let seq = CommitSeq(state.through.0 + 1);
-    let command_id = id::<CommandId>(9000 + u32::try_from(seq.0).unwrap());
-    let digest = Digest([77; 32]);
-    DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records,
-        decisions: vec![],
-        native_head_after: NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([0; 32]),
-        },
-        digest: Digest([u8::try_from(seq.0).unwrap(); 32]),
-        command_result: CommandResultV1 {
-            command_id,
-            digest,
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    }
-}
-
-/// Replay `records` after `state`. The accounting index follows the head,
-/// as a committed result with no accounting effect leaves it.
-fn replay(state: &mut DomainState, records: Vec<AuthoritativeRecordV1>) {
-    let next = commit(state, records);
-    ReplayEngine::apply(state, &next).unwrap();
-    if let Some(index) = &mut state.accounting {
-        index.prefix.through = state.through;
-        index.prefix.domain_digest = state.domain_digest;
-    }
-}
-
-/// Replay refuses `records` after `state` and keeps the prior head.
-fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    let mut copy = state.clone();
-    assert!(
-        ReplayEngine::apply(&mut copy, &commit(state, records.clone())).is_err(),
-        "admitted {records:?}"
-    );
-    assert_eq!(copy.through, state.through);
-    assert_eq!(copy.domain_digest, state.domain_digest);
-    assert_eq!(copy.records, state.records);
-}
-
 /// `observe` refuses `request` with no plan, and `state` keeps its head.
 fn refuses(state: &DomainState, request: &ManualPositionV1) {
     let before = (state.through, state.domain_digest, state.records.clone());
@@ -283,67 +232,57 @@ fn recorded(plan: &DecisionPlan) -> ManualObservationV1 {
 fn observe(state: &mut DomainState, request: &ManualPositionV1) -> ManualObservationV1 {
     let plan = ManualEngine::observe(state, request).unwrap();
     let o = recorded(&plan);
-    replay(state, plan.records);
+    *state = admission::admitted(state, &plan);
     o
 }
 
-/// A state and the records of every commit replayed to reach it.
+/// A state and the plan of every commit admitted to reach it.
 struct Log {
     state: DomainState,
-    commits: Vec<Vec<AuthoritativeRecordV1>>,
+    commits: Vec<DecisionPlan>,
 }
 
 impl Log {
-    /// The empty state each log starts from.
+    /// The empty state each log starts from. Its native index holds the
+    /// dataset's USD unit.
     fn genesis() -> DomainState {
-        let mut state = state();
-        state.accounting = Some(AccountingIndexV1::empty(NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([0; 32]),
-        }));
-        state
+        admission::indexed(state())
     }
 
-    /// Replay `records` as the next commit and keep them.
-    fn push(&mut self, records: Vec<AuthoritativeRecordV1>) {
-        replay(&mut self.state, records.clone());
-        self.commits.push(records);
+    /// Admit `plan` as the next commit and keep it.
+    fn push(&mut self, plan: DecisionPlan) {
+        self.state = admission::admitted(&self.state, &plan);
+        self.commits.push(plan);
     }
 
-    /// A state replayed again from genesis through every kept commit.
+    /// A state admitted again from genesis through every kept commit.
     fn replayed(&self) -> DomainState {
         let mut state = Self::genesis();
-        for records in &self.commits {
-            replay(&mut state, records.clone());
+        for plan in &self.commits {
+            state = admission::admitted(&state, plan);
         }
         state
     }
 
     /// Policy family P, a EUR unit, and H and L from the fixture, each
-    /// replayed. Each component has the fixture's catalog share, or `share`
+    /// admitted. Each component has the fixture's catalog share, or `share`
     /// when one is given.
     fn world(share: Option<&Value>) -> Self {
         let mut log = Self {
             state: Self::genesis(),
             commits: Vec::new(),
         };
-        log.push(vec![
-            policy(),
-            AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
-                id: id(730),
-                version: 1,
-                units: vec![UnitDefinition {
-                    id: id::<UnitId>(EUR),
-                    exponent: 2,
-                    native_code: "EUR".into(),
-                    kind: UnitKind::Currency,
-                }],
-            }),
-        ]);
+        let eur = UnitDefinition {
+            id: id::<UnitId>(EUR),
+            exponent: 2,
+            native_code: "EUR".into(),
+            kind: UnitKind::Currency,
+        };
+        log.push(admission::declaring(id(730), vec![eur], vec![policy()]));
         for spec in manual()["components"].as_array().unwrap() {
             let request = declared(spec, share.unwrap_or(&spec["share"]));
             let plan = CatalogEngine::set(&log.state, &request).unwrap();
-            log.push(plan.records);
+            log.push(plan);
         }
         log
     }
@@ -363,7 +302,7 @@ fn wider_world() -> DomainState {
         &investments::declaration(S, "SCA", "SYN-0001", 4),
     )
     .unwrap();
-    replay(&mut state, plan.records);
+    state = admission::admitted(&state, &plan);
     let mut closed = investments::account(CLOSED, id::<UnitId>(1), AccountOriginV1::External);
     closed.catalog.lifecycle = Lifecycle::Closed;
     for request in [
@@ -376,7 +315,7 @@ fn wider_world() -> DomainState {
         investments::account(SHARES, id::<UnitId>(S + 1), AccountOriginV1::External),
     ] {
         let plan = CatalogEngine::set(&state, &request).unwrap();
-        replay(&mut state, plan.records);
+        state = admission::admitted(&state, &plan);
     }
     evidence(&mut state, SOURCE, 1, None);
     state.records.insert(
@@ -479,7 +418,7 @@ fn cur_024_manual_observation_recorded() {
     );
     refused(&state, mutated(&|o| o.method = " ".into()));
     refused(&state, mutated(&|o| o.ownership_share = share(1, 1)));
-    replay(&mut state, plan.records);
+    state = admission::admitted(&state, &plan);
     assert_eq!(
         state.records.get(&id(900)),
         Some(&AuthoritativeRecordV1::ManualObservation(o))
@@ -547,7 +486,7 @@ fn cur_024_manual_observation_refusals() {
     // out refuses any known share on H. An unknown share is still accepted.
     let mut perimeter_state = state.clone();
     let plan = PolicyEngine::set(&state, &perimeter(&state, vec![entry(L, 1, 1)])).unwrap();
-    replay(&mut perimeter_state, plan.records);
+    perimeter_state = admission::admitted(&perimeter_state, &plan);
     refuses(&perimeter_state, &valid);
     refuses(
         &perimeter_state,
@@ -567,7 +506,7 @@ fn cur_024_manual_observation_refusals() {
         basis: basis(&state),
     });
     let plan = PolicyEngine::set(&state, &request).unwrap();
-    replay(&mut unknown, plan.records);
+    unknown = admission::admitted(&unknown, &plan);
     ManualEngine::observe(&unknown, &mutated(&|r| r.ownership_share = share(1, 1))).unwrap();
     refuses(&unknown, &mutated(&|r| r.ownership_share = share(3, 2)));
     refuses(&unknown, &mutated(&|r| r.ownership_share = share(0, 0)));
@@ -575,7 +514,7 @@ fn cur_024_manual_observation_refusals() {
     // A perimeter that lists H governs its share in place of the catalog's.
     let mut listed = state.clone();
     let plan = PolicyEngine::set(&state, &perimeter(&state, vec![entry(H, 1, 1)])).unwrap();
-    replay(&mut listed, plan.records);
+    listed = admission::admitted(&listed, &plan);
     refuses(&listed, &valid);
     ManualEngine::observe(&listed, &mutated(&|r| r.ownership_share = share(1, 1))).unwrap();
 
@@ -599,7 +538,7 @@ fn cur_024_manual_revision_replaces_prior() {
     let plan = ManualEngine::observe(&state, &second).unwrap();
     assert_eq!(recorded(&plan).prior_observation, Some(first.id));
     let revised = recorded(&plan);
-    replay(&mut state, plan.records);
+    state = admission::admitted(&state, &plan);
 
     // A third observation that also names the first would fork the chain.
     let mut third = house(903);
@@ -712,8 +651,6 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
                 "received_time": "2026-11-27T00:00:00Z",
                 "result": "Complete",
                 "cursor": {"state": "Absent"},
-                "truncated": false,
-                "complete": true,
                 "contents": []
             }))
             .unwrap(),
@@ -805,14 +742,14 @@ fn open(state: &mut DomainState, n: u32, opening: Amount, cutoff: &str, ids: (u3
             allocation.amount = opening;
         }
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account(n);
     terms.bookkeeping_date = date(cutoff);
     for posting in &mut terms.postings {
         posting.effective = date(cutoff);
         posting.posting = date(cutoff);
     }
-    terms.opening = Some(OpeningBasisV1 {
+    request.set_opening(OpeningBasisV1 {
         segment_id: id(segment),
         component_id: component(n),
         amount: opening,
@@ -877,7 +814,7 @@ fn cur_024_2_manual_age_stays_at_as_of() {
     let mut log = Log::world(Some(&fixture["share"]));
     let house = selected(900, "house_appraisal");
     let plan = ManualEngine::observe(&log.state, &house).unwrap();
-    log.push(plan.records);
+    log.push(plan);
     let at = |state: &DomainState, instant: &str| {
         let mut basis = serde_json::to_value(basis(state)).unwrap();
         basis["evaluation_instant"] = json!(instant);
@@ -906,7 +843,7 @@ fn cur_024_2_manual_age_stays_at_as_of() {
     assert_eq!(seconds, 180 * 24 * 60 * 60);
     let request = threshold(&log.state, component(H), seconds);
     let plan = PolicyEngine::set(&log.state, &request).unwrap();
-    log.push(plan.records);
+    log.push(plan);
 
     let fresh = at(&log.state, "2026-11-28T12:00:00Z");
     assert_eq!(fresh.manual_assertions, vec![listing(&house)]);
@@ -1159,8 +1096,6 @@ fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeR
         "received_time": "2026-12-01T00:00:00Z",
         "result": "Complete",
         "cursor": {"state": "Absent"},
-        "truncated": false,
-        "complete": true,
         "contents": []
     }))
     .unwrap();
@@ -1254,11 +1189,11 @@ fn loan_world(reports: &[(u32, &str, BalanceKindV1)]) -> DomainState {
         item.leg.account_id = account(M);
         item.leg.movement = amount(-9450);
     }
-    let terms = opening.financial.as_mut().unwrap();
+    let terms = opening.terms_mut();
     terms.postings[0].account_id = account(M);
     terms.postings[0].amount = amount(-9450);
     terms.postings[1].amount = amount(9450);
-    terms.opening = Some(OpeningBasisV1 {
+    opening.set_opening(OpeningBasisV1 {
         segment_id: id(5200),
         component_id: component(M),
         amount: balance.amount,
@@ -1500,7 +1435,7 @@ fn recognize(state: &mut DomainState, base: u32, n: u32, movement: Amount, day: 
         item.leg.effective = date(day);
         item.leg.posting = date(day);
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account(n);
     terms.bookkeeping_date = date(day);
     for posting in &mut terms.postings {
@@ -1926,7 +1861,7 @@ fn loan_opening(state: &mut DomainState, name: &str, n: u32) -> ActivityRequestV
         item.leg.effective = date(cutoff);
         item.leg.posting = date(cutoff);
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account(target);
     terms.postings[0].amount = journal;
     terms.postings[1].amount = journal.checked_neg().unwrap();
@@ -1935,7 +1870,7 @@ fn loan_opening(state: &mut DomainState, name: &str, n: u32) -> ActivityRequestV
         posting.posting = date(cutoff);
     }
     terms.bookkeeping_date = date(cutoff);
-    terms.opening = Some(OpeningBasisV1 {
+    request.set_opening(OpeningBasisV1 {
         segment_id: id(n + 20),
         component_id: component(target),
         amount: balance.amount,
@@ -1944,33 +1879,6 @@ fn loan_opening(state: &mut DomainState, name: &str, n: u32) -> ActivityRequestV
         included_activity: vec![],
     });
     request
-}
-
-/// `plan` frozen, committed with its invalidations and replayed after
-/// `state`.
-fn admitted(state: &DomainState, plan: &DecisionPlan) -> DomainState {
-    let batch = investments::planned(state, plan).batch;
-    investments::admit(
-        state,
-        &invalidating(state, plan, plan.records.clone(), batch),
-    )
-    .unwrap()
-}
-
-/// `records` and `batch` proposed as the next commit after `state`, with
-/// `plan`'s invalidations.
-fn invalidating(
-    state: &DomainState,
-    plan: &DecisionPlan,
-    records: Vec<AuthoritativeRecordV1>,
-    batch: AccountingBatchV1,
-) -> investments::Candidate {
-    let mut c = investments::candidate(state, records, batch);
-    c.commit.command_result.effects.invalidations = plan.invalidations.clone();
-    c.commit.digest = Digest([0; 32]);
-    c.commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&c.commit).unwrap()).into());
-    c
 }
 
 /// Place the fixture payment's cash row on C.
@@ -1993,7 +1901,7 @@ fn opened() -> DomainState {
     for (name, n) in [("M", 1000), ("C", 1050)] {
         let opening = loan_opening(&mut state, name, n);
         let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
-        state = admitted(&state, &plan);
+        state = admission::admitted(&state, &plan);
     }
     cash_row(&mut state);
     let fixture = payments();
@@ -2094,6 +2002,7 @@ fn loan_payment(
         cash: cash_leg,
         principal_leg: Some(principal_leg),
         portions,
+        unresolved_account: None,
         terms: RecognitionTermsV1 {
             recognition_id: id::<RecognitionId>(n + 4),
             lineage: id(n + 5),
@@ -2103,8 +2012,6 @@ fn loan_payment(
                 id: id(103),
                 version: 1,
             },
-            unresolved_account: None,
-            opening: None,
         },
         interpretation: adopted,
         governing_policy: PolicyReferenceV1 {
@@ -2138,7 +2045,7 @@ fn interest_charge(state: &mut DomainState, n: u32) -> ActivityRequestV1 {
         item.leg.effective = date(day);
         item.leg.posting = date(day);
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account(ledger(&spec["account"]));
     for posting in &mut terms.postings {
         posting.effective = date(day);
@@ -2287,7 +2194,7 @@ fn cur_024_1_known_payment_decomposed() {
 
     // After replay, M owes 9,300.00 and C holds 11,000.00. I and F hold the
     // interest and the fee, and no income account moves.
-    let state = admitted(&state, &plan);
+    let state = admission::admitted(&state, &plan);
     assert_eq!(anchored(&state, "M"), normal("-9300.00"));
     assert_eq!(anchored(&state, "C"), normal("11000.00"));
     assert_eq!(
@@ -2445,13 +2352,13 @@ fn cur_024_loan_payment_refusals() {
         item.leg.effective = date("2026-11-15");
         item.leg.posting = date("2026-11-15");
     }
-    let terms = adoption.financial.as_mut().unwrap();
+    let terms = adoption.terms_mut();
     terms.bookkeeping_date = date("2026-11-15");
     for posting in &mut terms.postings {
         posting.effective = date("2026-11-15");
         posting.posting = date("2026-11-15");
     }
-    let adopted = admitted(
+    let adopted = admission::admitted(
         &state,
         &RecognitionEngine::adopt(&state, &adoption).unwrap(),
     );
@@ -2471,16 +2378,16 @@ fn cur_024_4_loan_liability_sign() {
             (OPENING_EQUITY, normal("10000.00"))
         ]
     );
-    state = admitted(&state, &plan);
+    state = admission::admitted(&state, &plan);
     let opening = loan_opening(&mut state, "C", 1050);
-    state = admitted(&state, &RecognitionEngine::adopt(&state, &opening).unwrap());
+    state = admission::admitted(&state, &RecognitionEngine::adopt(&state, &opening).unwrap());
     assert_eq!(anchored(&state, "M"), normal("-10000.00"));
     assert!(expenses(&state).is_empty());
 
     // The payment leaves 9,300.00 owed.
     cash_row(&mut state);
     let plan = LoanEngine::recognize(&state, &fixture_payment(&state)).unwrap();
-    state = admitted(&state, &plan);
+    state = admission::admitted(&state, &plan);
     assert_eq!(anchored(&state, "M"), normal("-9300.00"));
     assert_eq!(
         expenses(&state),
@@ -2495,7 +2402,7 @@ fn cur_024_4_loan_liability_sign() {
         posted_by(&plan),
         vec![(MORTGAGE, normal("-40.00")), (I, normal("40.00"))]
     );
-    state = admitted(&state, &plan);
+    state = admission::admitted(&state, &plan);
     assert_eq!(anchored(&state, "M"), normal("-9340.00"));
 
     // C holds 11,000.00 and M owes 9,340.00, so together they are exactly
@@ -2521,7 +2428,7 @@ fn cur_024_loan_payment_replay() {
         payment_record(&plan).principal_leg.unwrap().source,
         Some(bound(&state, LENDER))
     );
-    let batch = investments::planned(&state, &plan).batch;
+    let batch = admission::planned(&state, &plan).batch;
 
     // A record that changes a portion's class or amount is refused.
     let changed = |edit: &dyn Fn(&mut LoanPaymentRecordV1)| {
@@ -2537,7 +2444,7 @@ fn cur_024_loan_payment_replay() {
                 other => other.clone(),
             })
             .collect();
-        investments::candidate(&state, records, batch.clone())
+        admission::candidate(&state, records, batch.clone())
     };
     let edits: [&dyn Fn(&mut LoanPaymentRecordV1); 3] = [
         // Interest and fee trade classes.
@@ -2554,7 +2461,7 @@ fn cur_024_loan_payment_replay() {
         },
     ];
     for edit in edits {
-        investments::rejected(&state, &changed(edit));
+        admission::rejected(&state, &changed(edit));
     }
 
     // A frozen batch without the fee posting is refused, even when the
@@ -2586,12 +2493,12 @@ fn cur_024_loan_payment_replay() {
     interest.original.amount = interest.original.amount.checked_add(&fee).unwrap();
     let total = interest.native_coefficient.parse::<i128>().unwrap() + fee_native;
     interest.native_coefficient = total.to_string();
-    let c = investments::candidate(&state, plan.records.clone(), investments::rebound(feeless));
-    investments::rejected(&state, &c);
+    let c = admission::candidate(&state, plan.records.clone(), investments::rebound(feeless));
+    admission::rejected(&state, &c);
 
     // The commit as planned replays.
     let paid =
-        investments::admit(&state, &investments::candidate(&state, plan.records, batch)).unwrap();
+        admission::admit(&state, &admission::candidate(&state, plan.records, batch)).unwrap();
     assert_eq!(anchored(&paid, "M"), normal("-9300.00"));
 
     // A correction of the payment's recognition is refused, and so is a
@@ -2635,25 +2542,26 @@ fn cur_024_loan_payment_replay() {
         item.leg.effective = cutoff.clone();
         item.leg.posting = cutoff.clone();
     }
-    let terms = opening.financial.as_mut().unwrap();
+    let terms = opening.terms_mut();
     for posting in &mut terms.postings {
         posting.effective = cutoff.clone();
         posting.posting = cutoff.clone();
     }
     terms.bookkeeping_date = cutoff.clone();
-    terms.opening.as_mut().unwrap().cutoff = cutoff;
+    opening.opening_mut().cutoff = cutoff;
     let replacement = SegmentReplacementV1 {
         prior_segment: id(1020),
         opening,
-        backfill: vec![],
-        trades: vec![],
         approved_accounts: vec![account(MORTGAGE)],
-        transfers: vec![],
-        reemissions: vec![ReemissionV1 {
-            id: id(1760),
-            original,
-            replacement: again,
-        }],
+        backfill: SegmentBackfillV1::Movements(MovementBackfillV1 {
+            movements: vec![],
+            transfers: vec![],
+            reemissions: vec![ReemissionV1 {
+                id: id(1760),
+                original,
+                replacement: again,
+            }],
+        }),
     };
     match SegmentEngine::replace(&earlier, &replacement) {
         Err(error) => unsupported(error),
@@ -2688,7 +2596,7 @@ fn unknown_split(mut request: LoanPaymentV1, principal: Option<&str>) -> LoanPay
         })
         .collect();
     let unresolved = account(ledger(&spec["unresolved_account"]));
-    request.terms.unresolved_account = Some(unresolved);
+    request.unresolved_account = Some(unresolved);
     let mut rest = request.cash.leg.movement.checked_neg().unwrap();
     let mut postings = vec![request.terms.postings[0].clone()];
     match principal {
@@ -2758,7 +2666,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     );
 
     // After replay M still owes 10,000.00 and C holds 11,000.00.
-    let state = admitted(&state, &plan);
+    let state = admission::admitted(&state, &plan);
     assert_eq!(anchored(&state, "M"), normal("-10000.00"));
     assert_eq!(anchored(&state, "C"), normal("11000.00"));
     assert!(expenses(&state).is_empty());
@@ -2824,7 +2732,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
         posting.effective = at.clone();
         posting.posting = at.clone();
     }
-    let state = admitted(&state, &LoanEngine::recognize(&state, &request).unwrap());
+    let state = admission::admitted(&state, &LoanEngine::recognize(&state, &request).unwrap());
     let response = payment_position(&state, &["M"]);
     assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
     assert_eq!(
@@ -2874,7 +2782,7 @@ fn cur_024_1_known_principal_unknown_interest() {
 
     // Replay refuses a record that drops the unresolved entry or names
     // another amount.
-    let batch = investments::planned(&state, &plan).batch;
+    let batch = admission::planned(&state, &plan).batch;
     let edits: [&dyn Fn(&mut LoanPaymentRecordV1); 2] = [&|p| p.unresolved = None, &|p| {
         p.unresolved.as_mut().unwrap().amount = usd("250.00")
     }];
@@ -2891,15 +2799,15 @@ fn cur_024_1_known_principal_unknown_interest() {
                 other => other.clone(),
             })
             .collect();
-        investments::rejected(
+        admission::rejected(
             &state,
-            &investments::candidate(&state, records, batch.clone()),
+            &admission::candidate(&state, records, batch.clone()),
         );
     }
 
     // M owes 9,300.00, and its position still says an unresolved payment
     // affects it.
-    let state = admitted(&state, &plan);
+    let state = admission::admitted(&state, &plan);
     assert_eq!(anchored(&state, "M"), normal("-9300.00"));
     let response = payment_position(&state, &["M"]);
     assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
@@ -2913,7 +2821,7 @@ fn cur_024_1_known_principal_unknown_interest() {
 fn cur_024_unresolved_payment_with_lender_balance() {
     let mut state = opened();
     let plan = LoanEngine::recognize(&state, &stated_payment(&state)).unwrap();
-    state = admitted(&state, &plan);
+    state = admission::admitted(&state, &plan);
     let fixture = payments();
     let spec = &fixture["lender_balance"];
     let day = spec["as_of"].as_str().unwrap();
@@ -2949,14 +2857,14 @@ fn cur_024_unresolved_account_refusals() {
     for bad in [
         // An `ExpenseFlow` account named as the unresolved account.
         mutated(&valid, &|r| {
-            r.terms.unresolved_account = Some(account(OTHER_EXPENSE));
+            r.unresolved_account = Some(account(OTHER_EXPENSE));
             r.terms.postings[2].account_id = account(OTHER_EXPENSE);
         }),
         // A fully known payment that names U.
-        mutated(&known, &|r| r.terms.unresolved_account = Some(account(U))),
+        mutated(&known, &|r| r.unresolved_account = Some(account(U))),
         // An unknown interest whose rest posts to U with no unresolved
         // account named, and one that names U but posts the rest elsewhere.
-        mutated(&valid, &|r| r.terms.unresolved_account = None),
+        mutated(&valid, &|r| r.unresolved_account = None),
         mutated(&valid, &|r| {
             r.terms.postings[2].account_id = account(OTHER_EXPENSE)
         }),
@@ -3019,7 +2927,7 @@ fn cur_024_unresolved_account_refusals() {
         "2026-11-15",
     );
     let mut bad = unknown_split(loan_payment(&euros, PAYMENT, n, EURO, None), None);
-    bad.terms.unresolved_account = Some(account(EURO_UNRESOLVED));
+    bad.unresolved_account = Some(account(EURO_UNRESOLVED));
     bad.terms.postings[1].account_id = account(EURO_UNRESOLVED);
     bad.terms.postings[1].amount = decimal("1000.00", EUR);
     let before = (euros.through, euros.domain_digest, euros.records.clone());
@@ -3125,9 +3033,9 @@ fn cur_024_1_unresolved_portion_resolved() {
         "2026-11-15",
     );
     let first = unresolved_payment(&state, None);
-    state = admitted(&state, &LoanEngine::recognize(&state, &first).unwrap());
+    state = admission::admitted(&state, &LoanEngine::recognize(&state, &first).unwrap());
     let second = unknown_split(loan_payment(&state, SECOND, SECOND_ROW, C, None), None);
-    state = admitted(&state, &LoanEngine::recognize(&state, &second).unwrap());
+    state = admission::admitted(&state, &LoanEngine::recognize(&state, &second).unwrap());
     assert_eq!(anchored(&state, "M"), normal("-10000.00"));
 
     // The owner states the first payment's split: 700.00 principal, 250.00
@@ -3145,10 +3053,12 @@ fn cur_024_1_unresolved_portion_resolved() {
     assert_eq!(revision.schema_version, 3);
     assert_eq!(
         revision.remap_disposition,
-        RecognitionCorrectionRemapV1::ReplacedLegs {
-            retired_adoption: id(PAYMENT),
-            replacement_adoption: id(RESOLVED),
-        }
+        RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(
+            ReplacedLoanPaymentV1 {
+                retired: id(PAYMENT),
+                replacement: id(RESOLVED)
+            }
+        ))
     );
     assert_eq!(
         plan.accounting,
@@ -3177,7 +3087,7 @@ fn cur_024_1_unresolved_portion_resolved() {
     // and F hold the first payment's interest and fee. The retired payment
     // record stays as it was.
     let retired = state.records.get(&id(PAYMENT)).cloned();
-    state = admitted(&state, &plan);
+    state = admission::admitted(&state, &plan);
     assert_eq!(state.records.get(&id(PAYMENT)).cloned(), retired);
     assert_eq!(anchored(&state, "M"), normal("-9300.00"));
     assert_eq!(anchored(&state, "C"), normal("10000.00"));
@@ -3205,7 +3115,7 @@ fn cur_024_1_unresolved_portion_resolved() {
         &second,
         loan_payment(&state, SECOND + 50, SECOND_ROW, C, None),
     );
-    state = admitted(&state, &resolve(&state, SECOND + 90, &correction).unwrap());
+    state = admission::admitted(&state, &resolve(&state, SECOND + 90, &correction).unwrap());
     assert_eq!(anchored(&state, "M"), normal("-8600.00"));
     assert!(
         investments::balances(&state)
@@ -3227,7 +3137,7 @@ fn cur_024_loan_payment_resolution_refusals() {
     // unresolved.
     let state = opened();
     let stated = stated_payment(&state);
-    let state = admitted(&state, &LoanEngine::recognize(&state, &stated).unwrap());
+    let state = admission::admitted(&state, &LoanEngine::recognize(&state, &stated).unwrap());
     let fresh = || loan_payment(&state, RESOLVED, PAID, C, None);
     let valid = resolution(&state, &stated, fresh());
     resolve(&state, RESOLUTION, &valid).unwrap();
@@ -3308,13 +3218,13 @@ fn cur_024_loan_payment_resolution_refusals() {
     // A known payment has nothing to resolve.
     let paid = opened();
     let known = fixture_payment(&paid);
-    let paid = admitted(&paid, &LoanEngine::recognize(&paid, &known).unwrap());
+    let paid = admission::admitted(&paid, &LoanEngine::recognize(&paid, &known).unwrap());
     let correction = resolution(&paid, &known, loan_payment(&paid, RESOLVED, PAID, C, None));
     unsupported(resolve(&paid, RESOLUTION, &correction).unwrap_err());
 
     // Once resolved, the new payment has nothing to resolve, and the
     // retired one is no longer live.
-    let resolved = admitted(&state, &resolve(&state, RESOLUTION, &valid).unwrap());
+    let resolved = admission::admitted(&state, &resolve(&state, RESOLUTION, &valid).unwrap());
     let mut again = valid.clone();
     again.0.active_recognition = valid.1.terms.recognition_id;
     let replacement = &mut again.0.replacement[0];
@@ -3331,14 +3241,14 @@ fn cur_024_loan_payment_resolution_refusals() {
 fn cur_024_loan_payment_resolution_replay() {
     let state = opened();
     let unknown = unresolved_payment(&state, None);
-    let state = admitted(&state, &LoanEngine::recognize(&state, &unknown).unwrap());
+    let state = admission::admitted(&state, &LoanEngine::recognize(&state, &unknown).unwrap());
     let correction = resolution(
         &state,
         &unknown,
         loan_payment(&state, RESOLVED, PAID, C, None),
     );
     let plan = resolve(&state, RESOLUTION, &correction).unwrap();
-    let batch = investments::planned(&state, &plan).batch;
+    let batch = admission::planned(&state, &plan).batch;
 
     // Replay derives the resolution again from the prior prefix, so it
     // refuses a record whose amounts no longer sum to the payment, one that
@@ -3349,7 +3259,7 @@ fn cur_024_loan_payment_resolution_replay() {
         for record in &mut records {
             edit(record);
         }
-        invalidating(&state, &plan, records, batch.clone())
+        admission::invalidating(&state, records, &plan.invalidations, batch.clone())
     };
     let edits: [&dyn Fn(&mut AuthoritativeRecordV1); 3] = [
         &|r| {
@@ -3367,22 +3277,27 @@ fn cur_024_loan_payment_resolution_replay() {
         },
         &|r| {
             if let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = r {
-                revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedLegs {
-                    retired_adoption: id(1010),
-                    replacement_adoption: id(RESOLVED),
-                };
+                revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedLegs(
+                    ReplacedLegsV1::LoanPayment(ReplacedLoanPaymentV1 {
+                        retired: id(1010),
+                        replacement: id(RESOLVED),
+                    }),
+                );
             }
         },
     ];
     for edit in edits {
-        investments::rejected(&state, &changed(edit));
+        admission::rejected(&state, &changed(edit));
     }
 
     // The commit as planned replays, and the audit of every correction
     // chain accepts the new payment as the live one.
     let records = plan.records.clone();
-    let resolved =
-        investments::admit(&state, &invalidating(&state, &plan, records, batch)).unwrap();
+    let resolved = admission::admit(
+        &state,
+        &admission::invalidating(&state, records, &plan.invalidations, batch),
+    )
+    .unwrap();
     RecognitionEngine::audit(&resolved).unwrap();
     assert_eq!(anchored(&resolved, "M"), normal("-9300.00"));
 }

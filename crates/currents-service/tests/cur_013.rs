@@ -2,6 +2,7 @@
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod data;
+use data::{KindMut, TermsMut};
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -103,7 +104,7 @@ async fn submit(f: &mut Fixture, n: u128, operation: OperationV1) -> CommandResu
     let mut body = f.body(n);
     body.expected_head = f.prefix().await.through;
     body.operation = operation;
-    let approval = f.approve(&body);
+    let approval = f.approve(&body).await;
     f.service.submit(f.ctx(), body, approval).await.unwrap()
 }
 fn evidence_bytes(n: u32) -> String {
@@ -126,8 +127,6 @@ fn synthetic_receipt(n: u32, observation: &ObservationVersionV1) -> Authoritativ
         received_time: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
         result: ImportResult::Complete,
         cursor: SourceValue::Absent,
-        truncated: false,
-        complete: true,
         contents: vec![ContentReferenceV1 {
             digest: observation.content_digest,
             byte_count: CommitSeq(observation.sanitized_representation.len() as u64),
@@ -267,7 +266,7 @@ async fn cur_013_catalog_commands_service() {
     let mut premature = f.body(100);
     premature.expected_head = before.through;
     premature.operation = OperationV1::AdoptActivity(data::posted(binding(210, -96), 400, 30));
-    assert!(f.service.preview(f.ctx(), premature).is_err());
+    assert!(f.service.preview(f.ctx(), premature).await.is_err());
     assert_eq!(f.prefix().await, before);
     let request = data::catalog();
     let result = submit(&mut f, 101, OperationV1::SetAccountCatalog(request.clone())).await;
@@ -311,7 +310,11 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     body.operation = OperationV1::SetAccountCatalog(valid.clone());
     f.host.revoked.store(true, Ordering::SeqCst);
     assert_eq!(
-        f.service.preview(f.ctx(), body.clone()).unwrap_err().class,
+        f.service
+            .preview(f.ctx(), body.clone())
+            .await
+            .unwrap_err()
+            .class,
         ErrorClass::Unauthorized
     );
     f.host.revoked.store(false, Ordering::SeqCst);
@@ -321,7 +324,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
         invalid.ownership.denominator = CommitSeq(denominator);
         invalid.ownership.account_id = data::id::<AccountId>(account);
         body.operation = OperationV1::SetAccountCatalog(invalid);
-        assert!(f.service.preview(f.ctx(), body.clone()).is_err());
+        assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
         assert_eq!(f.prefix().await, before);
     }
     let mut wire = serde_json::to_value(&valid).unwrap();
@@ -337,7 +340,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     change.ownership.denominator = CommitSeq(2);
     body.expected_head = accepted.through;
     body.operation = OperationV1::SetAccountCatalog(change);
-    assert!(f.service.preview(f.ctx(), body).is_err());
+    assert!(f.service.preview(f.ctx(), body).await.is_err());
     assert_eq!(f.prefix().await, accepted);
     f.service.close().await.unwrap();
 }
@@ -419,11 +422,11 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
     assert!(state.accounting.as_ref().unwrap().recognitions.is_empty());
     let mut posted = data::posted(binding(210, -96), 400, 30);
-    posted.prior_pending = Some(data::id(300));
+    posted.movement_mut().prior_pending = Some(data::id(300));
     let mut preview_body = f.body(202);
     preview_body.expected_head = f.prefix().await.through;
     preview_body.operation = OperationV1::AdoptActivity(posted.clone());
-    let preview = f.service.preview(f.ctx(), preview_body).unwrap();
+    let preview = f.service.preview(f.ctx(), preview_body).await.unwrap();
     assert!(preview.effects.amounts.contains(&data::amount(-96)));
     assert!(preview.effects.amounts.contains(&data::amount(96)));
     submit(&mut f, 202, OperationV1::AdoptActivity(posted.clone())).await;
@@ -451,7 +454,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
         let mut body = f.body(203);
         body.expected_head = accepted.through;
         body.operation = OperationV1::AdoptActivity(request);
-        assert!(f.service.preview(f.ctx(), body).is_err());
+        assert!(f.service.preview(f.ctx(), body).await.is_err());
         assert_eq!(f.prefix().await, accepted);
     }
     // All authority and original source content survive a second encrypted reopen.
@@ -499,7 +502,7 @@ async fn cur_013_2_service_corroboration_is_one_entry() {
         let mut body = f.body(302);
         body.expected_head = before.through;
         body.operation = OperationV1::AdoptActivity(request);
-        assert!(f.service.preview(f.ctx(), body).is_err());
+        assert!(f.service.preview(f.ctx(), body).await.is_err());
         assert_eq!(f.prefix().await, before);
     }
     f.service.close().await.unwrap();
@@ -516,9 +519,8 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
             700,
             if supported { 50 } else { 40 },
         );
-        let terms = request.financial.as_mut().unwrap();
         if supported {
-            terms.opening = Some(OpeningBasisV1 {
+            request.set_opening(OpeningBasisV1 {
                 segment_id: data::id(707),
                 component_id: data::id(11),
                 amount: data::amount(3300),
@@ -527,7 +529,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
                 included_activity: vec![binding(210, -96)],
             });
         } else {
-            terms.unresolved_account = Some(data::id::<AccountId>(40));
+            request.movement_mut().unresolved_account = Some(data::id::<AccountId>(40));
         }
         submit(&mut f, 401, OperationV1::AdoptActivity(request)).await;
         let state = refresh(&mut f, &path, empty).await;
@@ -558,7 +560,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
             let mut body = f.body(402);
             body.expected_head = before.through;
             body.operation = OperationV1::AdoptActivity(data::posted(binding(210, -96), 800, 30));
-            assert!(f.service.preview(f.ctx(), body).is_err());
+            assert!(f.service.preview(f.ctx(), body).await.is_err());
             assert_eq!(f.prefix().await, before);
         }
         f.service.close().await.unwrap();
@@ -574,40 +576,39 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     let valid = data::posted(binding(210, -96), 400, 30);
     let mut invalid = Vec::new();
     let mut r = valid.clone();
-    r.financial.as_mut().unwrap().postings.pop();
+    r.terms_mut().postings.pop();
     invalid.push(r);
     let mut r = valid.clone();
-    r.financial.as_mut().unwrap().postings.clear();
+    r.terms_mut().postings.clear();
     invalid.push(r);
     let mut r = valid.clone();
-    r.financial.as_mut().unwrap().postings[1].amount = data::amount(95);
+    r.terms_mut().postings[1].amount = data::amount(95);
     invalid.push(r);
     let mut r = valid.clone();
-    r.financial.as_mut().unwrap().postings[0].amount =
-        Amount::new(-96001, 3, data::id::<UnitId>(1)).unwrap();
+    r.terms_mut().postings[0].amount = Amount::new(-96001, 3, data::id::<UnitId>(1)).unwrap();
     invalid.push(r);
     let mut r = valid.clone();
-    r.financial.as_mut().unwrap().postings[0].amount.unit_id = data::id::<UnitId>(999);
+    r.terms_mut().postings[0].amount.unit_id = data::id::<UnitId>(999);
     invalid.push(r);
     let mut r = valid.clone();
-    r.financial.as_mut().unwrap().bookkeeping_date = TemporalValue::Unknown {
+    r.terms_mut().bookkeeping_date = TemporalValue::Unknown {
         original_text: "absent".into(),
     };
     invalid.push(r);
     let mut r = valid.clone();
-    r.financial.as_mut().unwrap().date_policy = DatePolicyReferenceV1 {
+    r.terms_mut().date_policy = DatePolicyReferenceV1 {
         id: data::id(104),
         version: 1,
     };
     invalid.push(r);
     let mut r = data::posted(binding(260, 3300), 700, 50);
-    r.financial.as_mut().unwrap().opening = None;
+    r.set_movement();
     invalid.push(r);
     for request in invalid {
         let mut body = f.body(501);
         body.expected_head = before.through;
         body.operation = OperationV1::AdoptActivity(request);
-        assert!(f.service.preview(f.ctx(), body.clone()).is_err());
+        assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
         assert!(f.service.submit(f.ctx(), body, f.auth(None)).await.is_err());
         assert_eq!(f.prefix().await, before);
     }
@@ -875,7 +876,7 @@ async fn coherent_catalog_corruption_cannot_activate_replay_projection() {
 
 fn anchor_opening_request() -> ActivityRequestV1 {
     let mut request = data::posted(binding(260, 3300), 700, 50);
-    request.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {
+    request.set_opening(OpeningBasisV1 {
         segment_id: data::id(707),
         component_id: data::id(11),
         amount: data::amount(3300),
@@ -892,7 +893,7 @@ async fn reject_anchor_dates(f: &mut Fixture, request: ActivityRequestV1, n: u12
     body.expected_head = before.through;
     body.operation = OperationV1::AdoptActivity(request);
     assert!(
-        f.service.preview(f.ctx(), body.clone()).is_err(),
+        f.service.preview(f.ctx(), body.clone()).await.is_err(),
         "mismatched native posting dates must not receive an approvable preview"
     );
     assert!(f.service.submit(f.ctx(), body, f.auth(None)).await.is_err());
@@ -908,7 +909,7 @@ async fn anchor_posting_date_service_opening_rejects_mismatch() {
     let before = f.prefix().await;
     for (i, day) in ["2026-10-31", "2026-11-02"].into_iter().enumerate() {
         let mut bad = anchor_opening_request();
-        for p in &mut bad.financial.as_mut().unwrap().postings {
+        for p in &mut bad.terms_mut().postings {
             p.effective = data::date(day);
         }
         reject_anchor_dates(&mut f, bad, 410 + i as u128).await;
@@ -944,12 +945,12 @@ async fn anchor_posting_date_service_activity_rejects_before_or_at_cutoff() {
     let before = f.prefix().await;
     let mut valid = data::posted(binding(230, -96), 800, 30);
     valid.legs[0].leg.effective = data::date("2026-11-02");
-    for p in &mut valid.financial.as_mut().unwrap().postings {
+    for p in &mut valid.terms_mut().postings {
         p.effective = data::date("2026-11-02");
     }
     for (i, day) in ["2026-10-31", "2026-11-01"].into_iter().enumerate() {
         let mut bad = valid.clone();
-        for p in &mut bad.financial.as_mut().unwrap().postings {
+        for p in &mut bad.terms_mut().postings {
             p.effective = data::date(day);
         }
         reject_anchor_dates(&mut f, bad, 440 + i as u128).await;

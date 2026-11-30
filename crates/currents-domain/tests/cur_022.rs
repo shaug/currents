@@ -2,6 +2,7 @@
 //! bases, using synthetic identities, exact public interfaces and the
 //! hand-computed oracle in `tests/oracles/investments/basis.json`.
 use currents_accounting::AccountingAdapter;
+use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
     associations::IdentityEngine,
     catalog::CatalogEngine,
@@ -17,9 +18,7 @@ use currents_domain::{
     },
     position::PositionEngine,
     recognition::RecognitionEngine,
-    segments::{
-        ReemissionV1, SegmentEngine, SegmentPreviewV1, SegmentReplacementV1, TransferJoinV1,
-    },
+    segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1},
 };
 use currents_types::*;
 use serde_json::Value;
@@ -27,6 +26,9 @@ use serde_json::Value;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -39,8 +41,8 @@ mod security_transfers;
 #[allow(dead_code)]
 mod transfer_fixtures;
 use TradeSideV1::{Buy, Sell};
+use admission::*;
 use investments::*;
-use sha2::{Digest as _, Sha256};
 
 /// The hand-computed expected values for `scenario`.
 fn oracle(scenario: &str) -> Value {
@@ -560,8 +562,6 @@ fn adoption(n: u32, sale: u32, day: &str, postings: &[(u32, Amount)]) -> Disposa
                 id: id(103),
                 version: 1,
             },
-            unresolved_account: None,
-            opening: None,
         },
     }
 }
@@ -1027,7 +1027,7 @@ fn cur_022_corrections_refuse_allocations() {
 /// The merger of SECA its source reports on `day`, as unsupported action
 /// 8500 with the quantity import receipt as evidence.
 fn merger_on(day: &str) -> CorporateActionRequestV1 {
-    let terms = CorporateActionTermsV1::Unsupported("merger".into());
+    let terms = CorporateActionRequestTermsV1::Unsupported("merger".into());
     let mut request = action_on(8500, SECA, terms, day);
     request.interpretation = owner(vec![id(8100)]);
     request
@@ -1100,7 +1100,7 @@ const CASH_IN_LIEU_LEG: u32 = 8511;
 fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
     let day = "2026-03-02";
     let mut request = seca_split_on(units(1, SECA_UNIT), day);
-    request.terms = split(3, 2);
+    request.split_mut().split = ratio(3, 2);
     let binding = &rows.cash["cash-in-lieu"];
     let interpretation = owner(vec![binding.observation.into()]);
     request.interpretation = interpretation.clone();
@@ -1120,7 +1120,7 @@ fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
         unresolved_residual: SourceValue::Absent,
         interpretation: SourceValue::Known(interpretation.clone()),
     };
-    request.cash_in_lieu.push(CashInLieuRequestV1 {
+    request.split_mut().cash_in_lieu.push(CashInLieuRequestV1 {
         position: id(P),
         event: FinancialEventV1 {
             id: id(8510),
@@ -1365,7 +1365,7 @@ fn cur_022_inexact_split_leaves_basis_unknown() {
     // as 2/3, which has no decimal form.
     let (state, rows) = split_world();
     let mut request = seca_split_on(units(-1, SECA_UNIT), "2026-03-02");
-    request.terms = split(2, 3);
+    request.split_mut().split = ratio(2, 3);
     let plan = InvestmentEngine::act(&state, &request).unwrap();
     let state = admit(&state, &planned(&state, &plan)).unwrap();
     let state = trades(&state, &rows, &[(8240, Sell, "split-sale")]);
@@ -1828,23 +1828,6 @@ fn recognition(n: u32) -> RecognitionId {
     id::<RecognitionId>(n + 4)
 }
 
-/// `plan` proposed as the next commit, with its invalidations.
-fn corrected(state: &DomainState, plan: &DecisionPlan) -> Candidate {
-    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
-    invalidating(state, plan, batch)
-}
-
-/// The records and invalidations of `plan` proposed as the next commit with
-/// the manifest of `batch`.
-fn invalidating(state: &DomainState, plan: &DecisionPlan, batch: AccountingBatchV1) -> Candidate {
-    let mut c = candidate(state, plan.records.clone(), batch);
-    c.commit.command_result.effects.invalidations = plan.invalidations.clone();
-    c.commit.digest = Digest([0; 32]);
-    c.commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&c.commit).unwrap()).into());
-    c
-}
-
 /// The trade correction revision `plan` holds first.
 fn trade_revision(plan: &DecisionPlan) -> &RecognitionCorrectionRevisionV1 {
     let Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(revision)) = plan.records.first()
@@ -1937,7 +1920,7 @@ fn cur_022_4_cost_correction_reverses_gain() {
     assert!(plan.invalidations.contains(&id(8950)));
     // One commit reverses the buy, adds its replacement and reverses the
     // allocation at its own date.
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     let entries: Vec<(RecognitionId, bool, String)> = good
         .batch
         .operations
@@ -2001,7 +1984,10 @@ fn cur_022_4_cost_correction_reverses_gain() {
         &state,
     )
     .unwrap();
-    rejected(&state, &invalidating(&state, &plan, alone));
+    rejected(
+        &state,
+        &invalidating(&state, plan.records.clone(), &plan.invalidations, alone),
+    );
     let mut records = plan.records.clone();
     let AuthoritativeRecordV1::RecognitionCorrectionRevision(forged) = &mut records[0] else {
         panic!("the revision first")
@@ -2013,7 +1999,7 @@ fn cur_022_4_cost_correction_reverses_gain() {
     };
     let mut forged = plan.clone();
     forged.records = records;
-    rejected(&state, &corrected(&state, &forged));
+    rejected(&state, &planned(&state, &forged));
 }
 
 #[test]
@@ -2038,7 +2024,7 @@ fn cur_022_4_date_correction_reorders_fifo() {
         panic!("a trade correction")
     };
     assert_eq!(retired_allocations, &[id::<RecognitionId>(9001)]);
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(
         fifo(&next, 8240),
         known_basis(&o["carrying_cost"], &o["gross_gain"])
@@ -2130,7 +2116,7 @@ fn cur_022_4_quantity_correction_reverses_later_allocations() {
         retired_allocations,
         &[id::<RecognitionId>(9001), id::<RecognitionId>(9021)]
     );
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), None);
     assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_after"])));
     assert_eq!(
@@ -2164,7 +2150,7 @@ fn cur_022_4_quantity_correction_reverses_later_allocations() {
     };
     assert!(retired_allocations.is_empty());
     assert!(matches!(&plan.accounting, AccountingIntent::Corrections(c) if c.len() == 1));
-    let next = admit(&both, &corrected(&both, &plan)).unwrap();
+    let next = admit(&both, &planned(&both, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), Some(usd(&o["gain_before"])));
     assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_before"])));
     assert_eq!(fifo(&next, 8240), fifo(&both, 8240));
@@ -2206,7 +2192,7 @@ fn reinvested() -> (DomainState, Rows) {
     let leg = &mut dividend.legs[0].leg;
     leg.effective = day.clone();
     leg.posting = day.clone();
-    let terms = dividend.financial.as_mut().unwrap();
+    let terms = dividend.terms_mut();
     terms.bookkeeping_date = day.clone();
     for posting in &mut terms.postings {
         posting.effective = day.clone();
@@ -2259,7 +2245,7 @@ fn cur_022_trade_correction_refusals() {
     // A second correction of the retired trade.
     let first = retrade(&state, 8400, Buy, buy, Some("2026-02-03"));
     let plan = replace_trade(&state, recognition(8200), &first).unwrap();
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     let second = retrade(&next, 8600, Buy, buy, Some("2026-02-04"));
     refused(&next, recognition(8200), &second);
     // The replacement is the live tip and may be corrected in turn.
@@ -2270,7 +2256,7 @@ fn cur_022_trade_correction_refusals() {
         reason: "Synthetic trade correction".into(),
     };
     let plan = CorrectionEngine::replace_trade(&next, id(8590), &tip, &second).unwrap();
-    admit(&next, &corrected(&next, &plan)).unwrap();
+    admit(&next, &planned(&next, &plan)).unwrap();
 
     // The buy of a reinvested dividend.
     let (state, rows) = reinvested();
@@ -2324,7 +2310,7 @@ fn cur_022_4_sale_correction_reverses_own_allocation() {
         panic!("a trade correction")
     };
     assert_eq!(retired_allocations, &[id::<RecognitionId>(9001)]);
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), None);
     assert_eq!(
         balance_of(&next, DISPOSAL_CLEARING),
@@ -2391,7 +2377,7 @@ fn cur_022_4_correction_keeps_earlier_cash_in_lieu() {
         panic!("a trade correction")
     };
     assert_eq!(retired_allocations, &[id::<RecognitionId>(9021)]);
-    let next = admit(&both, &corrected(&both, &plan)).unwrap();
+    let next = admit(&both, &planned(&both, &plan)).unwrap();
     let reversed = &next.accounting.as_ref().unwrap().reversed;
     assert!(!reversed.contains(&id::<RecognitionId>(9001)));
     assert!(reversed.contains(&id::<RecognitionId>(9021)));
@@ -2472,8 +2458,6 @@ fn lot_transfer(n: u32, selection: LotSelectionV1, cost: Option<Amount>) -> LotT
                 id: id(103),
                 version: 1,
             },
-            unresolved_account: None,
-            opening: None,
         }),
     }
 }
@@ -2746,7 +2730,7 @@ fn cur_022_trade_correction_reaches_transfer() {
         }
     );
     assert!(plan.invalidations.contains(&id(9100)));
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     let entries: Vec<(RecognitionId, bool)> = good
         .batch
         .operations
@@ -2799,7 +2783,7 @@ fn cur_022_trade_correction_reaches_transfer() {
         replacement_trade: id(8400),
         retired_allocations: vec![reversed_basis],
     };
-    rejected(&state, &corrected(&state, &forged));
+    rejected(&state, &planned(&state, &forged));
 }
 
 /// The split world after the 3-for-2 split, with the cash in lieu adopted
@@ -2827,10 +2811,13 @@ fn split_sold() -> DomainState {
 /// from 3 to 6 in adjustment 8701.
 fn two_for_one(day: &str) -> CorporateActionRequestV1 {
     let mut request = action_on(8700, SECA, split(2, 1), day);
-    request.adjustments.push(SplitAdjustmentRequestV1 {
-        position: id(P),
-        terms: action_terms_on(8701, (Q, QUANTITY_CONTROL), balance(3, SECA_UNIT), day),
-    });
+    request
+        .split_mut()
+        .adjustments
+        .push(SplitAdjustmentRequestV1 {
+            position: id(P),
+            terms: action_terms_on(8701, (Q, QUANTITY_CONTROL), balance(3, SECA_UNIT), day),
+        });
     request
 }
 
@@ -2858,7 +2845,7 @@ fn correct_split(
 fn split_corrected() -> (DomainState, DomainState, DecisionPlan) {
     let state = split_sold();
     let plan = correct_split(&state, 8500, two_for_one("2026-03-02")).unwrap();
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     (state, next, plan)
 }
 
@@ -2882,7 +2869,7 @@ fn cur_022_4_split_correction_reverses_gain() {
     assert!(plan.invalidations.contains(&id(8950)));
     // One commit reverses the old adjustment, the cash in lieu and both
     // allocations at their own dates, and posts the new adjustment.
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     let entries: Vec<(RecognitionId, bool, String)> = good
         .batch
         .operations
@@ -2979,13 +2966,16 @@ fn cur_022_4_split_correction_reverses_gain() {
         &state,
     )
     .unwrap();
-    rejected(&state, &invalidating(&state, &plan, short));
+    rejected(
+        &state,
+        &invalidating(&state, plan.records.clone(), &plan.invalidations, short),
+    );
     let mut forged = plan.clone();
     let AuthoritativeRecordV1::SplitCorrection(record) = &mut forged.records[0] else {
         panic!("the correction first")
     };
     record.retired_allocations.pop();
-    rejected(&state, &corrected(&state, &forged));
+    rejected(&state, &planned(&state, &forged));
 }
 
 #[test]
@@ -3007,7 +2997,7 @@ fn cur_022_split_correction_refusals() {
     refused(&state, 8500, two_for_one("2026-02-05"));
     // A new adjustment that reuses the correction's ID 8790.
     let mut reused = two_for_one("2026-03-02");
-    reused.adjustments[0].terms = action_terms_on(
+    reused.split_mut().adjustments[0].terms = action_terms_on(
         8790,
         (Q, QUANTITY_CONTROL),
         balance(3, SECA_UNIT),
@@ -3016,30 +3006,33 @@ fn cur_022_split_correction_refusals() {
     refused(&state, 8500, reused);
     // A new adjustment whose recognition reuses the retired action's ID 8500.
     let mut reused = two_for_one("2026-03-02");
-    reused.adjustments[0].terms.recognition_id = id::<RecognitionId>(8500);
+    reused.split_mut().adjustments[0].terms.recognition_id = id::<RecognitionId>(8500);
     refused(&state, 8500, reused);
     // A new adjustment whose lineage reuses the correction's ID 8790.
     let mut reused = two_for_one("2026-03-02");
-    reused.adjustments[0].terms.lineage = id(8790);
+    reused.split_mut().adjustments[0].terms.lineage = id(8790);
     refused(&state, 8500, reused);
     // A split that a later split follows: P's 2 shares split 2-for-1 again
     // on 2026-05-01 from basis 2 to basis 3.
     let mut later = action_on(8600, SECA, split(2, 1), "2026-05-01");
-    later.terms = CorporateActionTermsV1::Split(SplitV1 {
+    later.split_mut().split = SplitV1 {
         numerator: 2,
         denominator: 1,
         prior_basis: 2,
         resulting_basis: 3,
-    });
-    later.adjustments.push(SplitAdjustmentRequestV1 {
-        position: id(P),
-        terms: action_terms_on(
-            8601,
-            (Q, QUANTITY_CONTROL),
-            balance(2, SECA_UNIT),
-            "2026-05-01",
-        ),
-    });
+    };
+    later
+        .split_mut()
+        .adjustments
+        .push(SplitAdjustmentRequestV1 {
+            position: id(P),
+            terms: action_terms_on(
+                8601,
+                (Q, QUANTITY_CONTROL),
+                balance(2, SECA_UNIT),
+                "2026-05-01",
+            ),
+        });
     let plan = InvestmentEngine::act(&state, &later).unwrap();
     let twice = admit(&state, &planned(&state, &plan)).unwrap();
     refused(&twice, 8500, two_for_one("2026-03-02"));
@@ -3054,7 +3047,7 @@ fn cur_022_split_correction_refusals() {
     let (_, next, _) = split_corrected();
     let mut again = two_for_one("2026-03-03");
     again.id = id(8800);
-    again.adjustments[0].terms = action_terms_on(
+    again.split_mut().adjustments[0].terms = action_terms_on(
         8801,
         (Q, QUANTITY_CONTROL),
         balance(3, SECA_UNIT),
@@ -3072,7 +3065,7 @@ fn cur_022_split_correction_refusals() {
         },
     )
     .unwrap();
-    admit(&next, &corrected(&next, &tip)).unwrap();
+    admit(&next, &planned(&next, &tip)).unwrap();
 
     // A split that pays cash in lieu may be corrected twice: each
     // correction binds the same cash row again.
@@ -3086,7 +3079,7 @@ fn cur_022_split_correction_refusals() {
             reason: "Synthetic split correction".into(),
         };
         let plan = InvestmentEngine::correct_split(state, &request).unwrap();
-        admit(state, &corrected(state, &plan)).unwrap()
+        admit(state, &planned(state, &plan)).unwrap()
     };
     // 3 × 5/2 = 7.5 and 3 × 7/2 = 10.5 each leave 0.5 for the cash row.
     let once = correct(&state, 8700, 8500, 5, 4);
@@ -3108,14 +3101,14 @@ fn paying(
     let day = "2026-03-02";
     let mut request = three_for_two(state, rows);
     request.id = id(n);
-    request.terms = split(numerator, 2);
-    request.adjustments[0].terms = action_terms_on(
+    request.split_mut().split = ratio(numerator, 2);
+    request.split_mut().adjustments[0].terms = action_terms_on(
         n + 1,
         (Q, QUANTITY_CONTROL),
         balance(change, SECA_UNIT),
         day,
     );
-    let paid = &mut request.cash_in_lieu[0];
+    let paid = &mut request.split_mut().cash_in_lieu[0];
     let leg = id::<LegId>(n + 11);
     paid.event.id = id(n + 10);
     paid.event.legs = vec![leg];
@@ -3164,22 +3157,25 @@ fn cur_022_split_correction_reaches_transfer() {
     // Correcting the split to 3-for-2 the same day reverses the lot
     // transfer, which departs after it, and invalidates it.
     let mut three_for_two = action_on(8700, SECA, split(3, 2), "2026-06-01");
-    three_for_two.adjustments.push(SplitAdjustmentRequestV1 {
-        position: id(P),
-        terms: action_terms_on(
-            8701,
-            (Q, QUANTITY_CONTROL),
-            units(5, SECA_UNIT),
-            "2026-06-01",
-        ),
-    });
+    three_for_two
+        .split_mut()
+        .adjustments
+        .push(SplitAdjustmentRequestV1 {
+            position: id(P),
+            terms: action_terms_on(
+                8701,
+                (Q, QUANTITY_CONTROL),
+                units(5, SECA_UNIT),
+                "2026-06-01",
+            ),
+        });
     let plan = correct_split(&state, 8500, three_for_two).unwrap();
     let AuthoritativeRecordV1::SplitCorrection(record) = &plan.records[0] else {
         panic!("the correction first")
     };
     assert_eq!(record.retired_allocations, [id::<RecognitionId>(9101)]);
     assert!(plan.invalidations.contains(&id(9100)));
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(carrying(&next, P2), balance(0, 1));
     assert_eq!(carrying(&next, P), usd(&oracle("transfer")["moved_cost"]));
     assert_eq!(balance_of(&next, Q), Some(balance(5, SECA_UNIT)));
@@ -3212,11 +3208,8 @@ fn backfill(
     SegmentReplacementV1 {
         prior_segment: id(7507),
         opening: opening.clone(),
-        backfill: vec![],
-        trades,
         approved_accounts: approved.iter().map(|n| account_id(*n)).collect(),
-        transfers: vec![],
-        reemissions: vec![],
+        backfill: SegmentBackfillV1::Trades(trades),
     }
 }
 
@@ -3272,7 +3265,7 @@ fn rebuilt() -> (DomainState, DecisionPlan) {
 fn cur_022_backfill_rebuilds_cohorts() {
     let (state, plan) = rebuilt();
     let o = oracle("backfill");
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     assert_eq!(
         frozen_entries(&good),
         [
@@ -3378,7 +3371,7 @@ fn cur_022_backfill_reverses_dependent_basis() {
         [recognition_id(OLD_OPENING), reversed]
     );
     assert!(plan.invalidations.contains(&id(9001)));
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     assert_eq!(
         frozen_entries(&good),
         [
@@ -3453,7 +3446,7 @@ fn cur_022_backfill_reaches_transfer() {
     );
     assert!(plan.invalidations.contains(&id(9100)));
     assert!(plan.invalidations.contains(&id(9101)));
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(carrying(&next, P2), balance(0, 1));
     assert_eq!(balance_of(&next, G), None);
     assert_eq!(
@@ -3489,60 +3482,42 @@ fn cur_022_backfill_refusals() {
     // A trade with a missing quantity side.
     let cash_only = trade(&state, 8640, Buy, Some(&rows.cash["backfill-buy"]), None, 0);
     refused(&backfill(&opening, vec![cash_only], &approved));
-    // A quantity replacement that names an activity draft, a transfer join
-    // or a re-emission.
+    // A quantity replacement that backfills movements.
     let mut drafts = request.clone();
-    drafts.backfill = vec![opening.clone()];
+    drafts.backfill = SegmentBackfillV1::Movements(MovementBackfillV1 {
+        movements: vec![opening.clone()],
+        transfers: vec![],
+        reemissions: vec![],
+    });
     refused(&drafts);
-    let mut joins = request.clone();
-    joins.transfers = vec![TransferJoinV1 {
-        revision: id(9300),
-        prior_revision: id(7850),
-        leg: id::<LegId>(8643),
-        source: CapturedFacetBindingV1 {
-            capture: id(7701),
-            source_record: "backfill-buy".into(),
-            source_revision: "1".into(),
-            facet: "amount".into(),
-            parse_revision: None,
-        },
-    }];
-    refused(&joins);
-    let mut reemitted = request.clone();
-    let Some(AuthoritativeRecordV1::Recognition(again)) =
-        state.records.get(&RecordId::from(recognition(8200)))
-    else {
-        panic!("the March buy's recognition")
-    };
-    reemitted.reemissions = vec![ReemissionV1 {
-        id: id(9310),
-        original: recognition(8200),
-        replacement: again.clone(),
-    }];
-    refused(&reemitted);
 
-    // A cash replacement that names trades. Without them, a same-date
+    // A cash replacement that backfills trades. With movements, a same-date
     // opening of B from a second balance observation is ready.
     let (mut cash_world, cash_rows) = basis_trading();
     let first = supported_opening(&mut cash_world);
     let balance = balance_evidence(&mut cash_world, 270, 3300);
     let plan = RecognitionEngine::adopt(&cash_world, &first).unwrap();
     let cash_world = admit(&cash_world, &planned(&cash_world, &plan)).unwrap();
-    let basis = first.financial.as_ref().unwrap().opening.clone().unwrap();
+    let basis = first.opening().unwrap().clone();
     let mut again = posted(balance.clone(), 720, 50);
-    again.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {
+    again.set_opening(OpeningBasisV1 {
         segment_id: id(727),
         evidence: balance,
         ..basis
     });
     let mut cash_request = backfill(&again, vec![], &[B, 50]);
     cash_request.prior_segment = id(707);
+    cash_request.backfill = SegmentBackfillV1::Movements(MovementBackfillV1 {
+        movements: vec![],
+        transfers: vec![],
+        reemissions: vec![],
+    });
     let preview = SegmentEngine::replace(&cash_world, &cash_request);
     assert!(
         matches!(preview, Ok(SegmentPreviewV1::Ready(_))),
         "{preview:?}"
     );
-    cash_request.trades = vec![backfill_buy(&cash_world, &cash_rows)];
+    cash_request.backfill = SegmentBackfillV1::Trades(vec![backfill_buy(&cash_world, &cash_rows)]);
     assert!(SegmentEngine::replace(&cash_world, &cash_request).is_err());
 
     // A new cutoff before a live split of SECA. Before the split, the same
@@ -3564,9 +3539,9 @@ fn cur_022_backfill_refusals() {
 fn cur_022_backfill_replay() {
     // Replay and the accounting adapter accept both committed replacements.
     let (state, plan) = rebuilt();
-    admit(&state, &corrected(&state, &plan)).unwrap();
+    admit(&state, &planned(&state, &plan)).unwrap();
     let (based, rebase) = rebased();
-    admit(&based, &corrected(&based, &rebase)).unwrap();
+    admit(&based, &planned(&based, &rebase)).unwrap();
 
     // A batch that drops the basis reversal is refused.
     let AccountingIntent::Corrections(corrections) = &rebase.accounting else {
@@ -3577,7 +3552,15 @@ fn cur_022_backfill_replay() {
     };
     let dropped = AccountingIntent::Corrections(vec![retire.clone()]);
     let batch = AccountingAdapter::freeze(&dropped, &based).unwrap();
-    rejected(&based, &invalidating(&based, &rebase, batch.clone()));
+    rejected(
+        &based,
+        &invalidating(
+            &based,
+            rebase.records.clone(),
+            &rebase.invalidations,
+            batch.clone(),
+        ),
+    );
     // So is a commit whose closure and invalidations drop it too.
     let mut forged = rebase.clone();
     let Some(AuthoritativeRecordV1::AccountingSegment(segment)) = forged.records.last_mut() else {
@@ -3585,7 +3568,10 @@ fn cur_022_backfill_replay() {
     };
     segment.replacement_closure.pop();
     forged.invalidations.retain(|n| *n != id(9001));
-    rejected(&based, &invalidating(&based, &forged, batch));
+    rejected(
+        &based,
+        &invalidating(&based, forged.records.clone(), &forged.invalidations, batch),
+    );
 
     // A batch that emits the buy before the new opening is refused.
     let AccountingIntent::Corrections(corrections) = &plan.accounting else {
@@ -3598,5 +3584,8 @@ fn cur_022_backfill_replay() {
     swapped.replacement.reverse();
     let batch =
         AccountingAdapter::freeze(&AccountingIntent::Corrections(vec![swapped]), &state).unwrap();
-    rejected(&state, &invalidating(&state, &plan, batch));
+    rejected(
+        &state,
+        &invalidating(&state, plan.records.clone(), &plan.invalidations, batch),
+    );
 }

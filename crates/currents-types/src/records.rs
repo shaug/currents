@@ -231,9 +231,12 @@ choices!(ReviewDisposition {
     Rejected,
     NeedsEvidence
 });
+// How a retrieval ended: complete, partial, cut short by the source, or
+// failed. Only a complete receipt is evidence of complete retrieval.
 choices!(ImportResult {
     Complete,
     Partial,
+    Truncated,
     Failed
 });
 choices!(MatchKind { Manual, Rule });
@@ -290,7 +293,7 @@ dto!(AccountAliasV1 {
     alias: SourceAliasV1
 });
 dto!(OwnershipPerimeterV1 { id:PerimeterId, version:u32, ownership:Vec<OwnershipV1> });
-dto!(ImportReceiptV1 { id:ReceiptId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, truncated:bool, complete:bool, contents:Vec<ContentReferenceV1> });
+dto!(ImportReceiptV1 { id:ReceiptId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, contents:Vec<ContentReferenceV1> });
 dto!(ReportedFieldV1 { name:String, value:SourceValue<String> });
 dto!(ObservationVersionV1 { id:ObservationId, source:SourceIdentityV1, original_ids:Vec<String>, sanitized_representation:String, reported_fields:Vec<ReportedFieldV1>, temporal:TemporalValue, semantic_kind:ObservationKind, prior_version:Option<ObservationId>, tombstone_of:Option<ObservationId>, content_digest:Digest });
 dto!(MovementFacetV1 { lineage_key:FacetId, kind:ObservationKind, amount:SourceValue<Amount>, temporal:TemporalValue });
@@ -381,33 +384,44 @@ dto!(RecognitionCorrectionRevisionV1 {
 /// What a correction does to its recognition's legs and interpretation. A
 /// version-1 revision keeps the legs and interpretation and changes
 /// identities only; a version-2 revision keeps the legs and records a new
-/// interpretation. A version-3 revision retires the adoption that owns the
-/// legs and names the fresh adoption that replaces them for the same source
-/// facets. A version-4 revision retires a trade, names the fresh trade of
-/// the same position and side that replaces it, and lists the recognition
-/// of each disposal basis the correction reverses, in disposal order.
+/// interpretation. A version-3 revision retires the adoption or loan payment
+/// that owns the legs and names the fresh one of the same kind that replaces
+/// them for the same source facts. A version-4 revision retires a trade,
+/// names the fresh trade of the same position and side that replaces it, and
+/// lists the recognition of each disposal basis the correction reverses, in
+/// disposal order.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum RecognitionCorrectionRemapV1 {
     UnchangedStableLegs,
     ReinterpretedStableLegs(StableLegsReinterpretationV1),
-    ReplacedLegs {
-        retired_adoption: RecordId,
-        replacement_adoption: RecordId,
-    },
+    ReplacedLegs(ReplacedLegsV1),
     ReplacedTrade {
         retired_trade: TradeId,
         replacement_trade: TradeId,
         retired_allocations: Vec<RecognitionId>,
     },
 }
+// The adoption a leg correction retires and the fresh one that replaces it.
+dto!(ReplacedAdoptionV1 {
+    retired: AdoptionId,
+    replacement: AdoptionId
+});
+// The loan payment a resolution retires and the fresh one that replaces it.
+dto!(ReplacedLoanPaymentV1 {
+    retired: LoanPaymentId,
+    replacement: LoanPaymentId
+});
+// What owns the legs a version-3 correction replaces: activity adoptions or
+// loan payments, never one of each.
+tagged!(ReplacedLegsV1 { Adoption(ReplacedAdoptionV1), LoanPayment(ReplacedLoanPaymentV1) });
 impl RecognitionCorrectionRemapV1 {
     /// The revision schema version this disposition requires.
     pub fn schema_version(&self) -> u32 {
         match self {
             Self::UnchangedStableLegs => 1,
             Self::ReinterpretedStableLegs(_) => 2,
-            Self::ReplacedLegs { .. } => 3,
+            Self::ReplacedLegs(_) => 3,
             Self::ReplacedTrade { .. } => 4,
         }
     }
@@ -429,15 +443,7 @@ impl Schema for RecognitionCorrectionRemapV1 {
                 "additionalProperties": false,
                 "required": ["ReplacedLegs"],
                 "properties": {
-                    "ReplacedLegs": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": ["retired_adoption", "replacement_adoption"],
-                        "properties": {
-                            "retired_adoption": RecordId::schema(),
-                            "replacement_adoption": RecordId::schema()
-                        }
-                    }
+                    "ReplacedLegs": ReplacedLegsV1::schema()
                 }
             },
             {
@@ -701,6 +707,118 @@ impl AuthoritativeRecordV1 {
             R::LoanPayment(v) => v.id.into(),
             R::LotTransfer(v) => v.id.into(),
             R::SplitCorrection(v) => v.id.into(),
+        })
+    }
+    /// The record's own version, for a kind whose records are versioned.
+    pub fn version(&self) -> Option<u32> {
+        use AuthoritativeRecordV1 as R;
+        Some(match self {
+            R::DateConversionPolicy(v) => v.version,
+            R::DatasetPolicy(v) => v.version,
+            R::UnitCatalog(v) => v.version,
+            R::OwnershipPerimeter(v) => v.version,
+            R::Organization(v) => v.version,
+            R::Commitment(v) => v.version,
+            R::Scenario(v) => v.version,
+            R::DatasetPolicyRevision(v) => v.version,
+            R::OrganizationAssignment(v) => v.version,
+            R::RuleDefinition(v) => v.version,
+            R::RuleGrant(v) => v.version,
+            R::FrozenAccountingManifest(_)
+            | R::Dataset(_)
+            | R::AccountComponent(_)
+            | R::AccountAlias(_)
+            | R::ImportReceipt(_)
+            | R::ObservationVersion(_)
+            | R::AddressedParseProduct(_)
+            | R::FinancialEvent(_)
+            | R::FinancialLeg(_)
+            | R::Decision(_)
+            | R::Recognition(_)
+            | R::RecognitionCorrectionRevision(_)
+            | R::AccountingSegment(_)
+            | R::SegmentReemission(_)
+            | R::ReconciliationClaim(_)
+            | R::ReconciliationDisposition(_)
+            | R::Review(_)
+            | R::OccurrenceMatch(_)
+            | R::ForecastRun(_)
+            | R::AccountCatalogRevision(_)
+            | R::ActivityAdoption(_)
+            | R::PendingExpiry(_)
+            | R::AssociationRevision(_)
+            | R::RelationshipCapture(_)
+            | R::RelationshipParseRevision(_)
+            | R::Security(_)
+            | R::Position(_)
+            | R::Trade(_)
+            | R::HoldingsSnapshot(_)
+            | R::Reinvestment(_)
+            | R::CorporateAction(_)
+            | R::OrganizationProposal(_)
+            | R::ManualObservation(_)
+            | R::FxExchange(_)
+            | R::FxRates(_)
+            | R::DisposalBasis(_)
+            | R::LoanPayment(_)
+            | R::LotTransfer(_)
+            | R::SplitCorrection(_) => return None,
+        })
+    }
+    /// The record's schema version, for a kind whose records state one.
+    pub fn schema_version(&self) -> Option<u32> {
+        use AuthoritativeRecordV1 as R;
+        Some(match self {
+            R::FrozenAccountingManifest(v) => v.schema_version,
+            R::AddressedParseProduct(v) => v.schema_version,
+            R::Decision(v) => v.schema_version,
+            R::RecognitionCorrectionRevision(v) => v.schema_version,
+            R::SegmentReemission(v) => v.schema_version,
+            R::AccountCatalogRevision(v) => v.schema_version,
+            R::ActivityAdoption(v) => v.schema_version,
+            R::PendingExpiry(v) => v.schema_version,
+            R::AssociationRevision(v) => v.schema_version,
+            R::RelationshipCapture(v) => v.schema_version,
+            R::RelationshipParseRevision(v) => v.schema_version,
+            R::Security(v) => v.schema_version,
+            R::Position(v) => v.schema_version,
+            R::Trade(v) => v.schema_version,
+            R::HoldingsSnapshot(v) => v.schema_version,
+            R::OrganizationAssignment(v) => v.schema_version,
+            R::Reinvestment(v) => v.schema_version,
+            R::CorporateAction(v) => v.schema_version,
+            R::OrganizationProposal(v) => v.schema_version,
+            R::ManualObservation(v) => v.schema_version,
+            R::FxExchange(v) => v.schema_version,
+            R::FxRates(v) => v.schema_version,
+            R::DisposalBasis(v) => v.schema_version,
+            R::LoanPayment(v) => v.schema_version,
+            R::LotTransfer(v) => v.schema_version,
+            R::SplitCorrection(v) => v.schema_version,
+            R::DateConversionPolicy(_)
+            | R::Dataset(_)
+            | R::DatasetPolicy(_)
+            | R::UnitCatalog(_)
+            | R::AccountComponent(_)
+            | R::AccountAlias(_)
+            | R::OwnershipPerimeter(_)
+            | R::ImportReceipt(_)
+            | R::ObservationVersion(_)
+            | R::FinancialEvent(_)
+            | R::FinancialLeg(_)
+            | R::Recognition(_)
+            | R::AccountingSegment(_)
+            | R::ReconciliationClaim(_)
+            | R::ReconciliationDisposition(_)
+            | R::Organization(_)
+            | R::Review(_)
+            | R::Commitment(_)
+            | R::OccurrenceMatch(_)
+            | R::Scenario(_)
+            | R::ForecastRun(_)
+            | R::DatasetPolicyRevision(_)
+            | R::RuleDefinition(_)
+            | R::RuleGrant(_) => return None,
         })
     }
 }

@@ -451,10 +451,15 @@ pub(crate) fn holds_quantity(
 /// planned as `InvestmentEngine::recognize` plans a new one.
 pub(crate) fn released(state: &DomainState, retired: AdoptionId) -> DomainState {
     let mut released = state.clone();
-    if let Some(AuthoritativeRecordV1::ActivityAdoption(adoption)) =
-        released.records.get_mut(&retired.into())
+    if let Some(AuthoritativeRecordV1::ActivityAdoption(ActivityAdoptionV1 {
+        status: ActivityStatusV1::Posted(posted),
+        ..
+    })) = released.records.get_mut(&retired.into())
     {
-        adoption.opening = None;
+        posted.kind = ActivityKindV1::Movement(MovementActivityV1 {
+            prior_pending: None,
+            unresolved_account: None,
+        });
     }
     released
 }
@@ -520,7 +525,7 @@ pub(crate) fn bound(lookup: &Lookup, fact: (ObservationId, FacetId)) -> Result<b
     for record in lookup.state.records.values() {
         match record {
             AuthoritativeRecordV1::ActivityAdoption(a) => {
-                let opening = a.opening.iter().flat_map(|o| &o.included_activity);
+                let opening = a.opening().into_iter().flat_map(|o| &o.included_activity);
                 for source in a.facets.iter().map(|f| &f.source).chain(opening) {
                     if binds(source.observation, source.facet)? {
                         return Ok(true);
@@ -706,10 +711,8 @@ pub(crate) fn entry(
 /// account fills. `legs` are the known legs it recognizes. `ids` holds the
 /// identities the caller's plan already uses, of every kind, which share one
 /// UUID space; the recognition, its lineage and each posting must be new to
-/// it and to the state. Each unit balances
-/// on its own; a posting in another unit than its account's, beyond its
-/// unit's exponent, to a closed account or at or before a supported
-/// opening's cutoff is refused.
+/// it and to the state. The terms meet the rules of every recognition, and
+/// no posting is at or before a supported opening's cutoff.
 pub(crate) fn slotted_entry<K: Copy + Ord>(
     lookup: &Lookup,
     slot: impl Fn(AccountId) -> Result<K, EngineError>,
@@ -719,23 +722,15 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     ids: &mut BTreeSet<Uuid>,
 ) -> Result<RecognitionV1, EngineError> {
     let state = lookup.state;
+    // A posting in another unit than its account's is a wrong request, even
+    // when its unit is unknown.
+    for posting in &terms.postings {
+        if posting.amount.unit_id != account(state, posting.account_id)?.0.unit_id {
+            return Err(invalid());
+        }
+    }
+    crate::recognition::entry(lookup, terms, true)?;
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-    if index.prefix.through != state.through || !index.calendar_declared {
-        return Err(incomplete());
-    }
-    let dates = index
-        .date_policies
-        .get(&(terms.date_policy.id, terms.date_policy.version))
-        .ok_or_else(incomplete)?;
-    if dates.id != terms.date_policy.id
-        || dates.version != terms.date_policy.version
-        || !known_time(&terms.bookkeeping_date)
-    {
-        return Err(incomplete());
-    }
-    if terms.unresolved_account.is_some() || terms.opening.is_some() {
-        return Err(invalid());
-    }
     // Every identity is new, and no other recognition holds the lineage or
     // a posting ID.
     let fresh = [terms.lineage.uuid(), terms.recognition_id.uuid()]
@@ -759,32 +754,9 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
         return Err(invalid());
     }
 
-    // Each posting is in its account's unit and fills one slot once; the
-    // slots are exactly those required.
-    let mut sums = BTreeMap::<UnitId, Amount>::new();
+    // Each posting fills one slot once; the slots are exactly those required.
     let mut actual = BTreeMap::new();
     for posting in &terms.postings {
-        let (component, catalog) = account(state, posting.account_id)?;
-        let mapping = index
-            .accounts
-            .get(&posting.account_id)
-            .ok_or_else(incomplete)?;
-        if posting.amount.coefficient == 0
-            || posting.amount.unit_id != component.unit_id
-            || mapping.unit_id != component.unit_id
-            || catalog.catalog.lifecycle != Lifecycle::Open
-            || !known_time(&posting.effective)
-            || !known_time(&posting.posting)
-        {
-            return Err(invalid());
-        }
-        exact(lookup, &posting.amount)?;
-        let sum = sums.entry(posting.amount.unit_id).or_insert(Amount::new(
-            0,
-            0,
-            posting.amount.unit_id,
-        )?);
-        *sum = sum.checked_add(&posting.amount)?;
         let at = slot(posting.account_id)?;
         let filled = (
             posting.amount.normalized()?,
@@ -794,12 +766,6 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
         if actual.insert(at, filled).is_some() {
             return Err(invalid());
         }
-    }
-    if sums.values().any(|sum| sum.coefficient != 0) {
-        return Err(EngineError {
-            class: ErrorClass::Unbalanced,
-            ..invalid()
-        });
     }
     let mut normal = BTreeMap::new();
     for (slot, (amount, effective, posting)) in required {

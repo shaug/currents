@@ -12,7 +12,7 @@ const VECTORS: [(&str, &str, &str); 4] = [
     (
         "specified-commands.json",
         "RecordLoanPayment",
-        "314f15df1e669fbf99cb547a5e61956f7346ad759417873c3c53f246d4ced6c7",
+        "da3ee192cc83603744955e45630f0c88d94f82facfc7b665e9acc5bf9fdbd34e",
     ),
     (
         "operations.json",
@@ -22,7 +22,7 @@ const VECTORS: [(&str, &str, &str); 4] = [
     (
         "operations.json",
         "RecordLoanPayment",
-        "4416f8ea942ae3912e5d0a077abb02bfa36054401cc2a8cb81e7dd7084cf4ba9",
+        "4cf9b5a15d4b73da0f6a4cb1ae03054d2170c488089e8de8d75f657a6e8b5c0b",
     ),
 ];
 

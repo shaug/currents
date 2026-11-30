@@ -261,8 +261,6 @@ fn assemble(
         received_time: ctx.received_at,
         result: ImportResult::Complete,
         cursor: SourceValue::Absent,
-        truncated: false,
-        complete: true,
         contents: vec![file_reference, metadata_reference],
     };
     Ok(CaptureBatchV1 {

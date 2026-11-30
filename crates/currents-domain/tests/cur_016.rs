@@ -1,8 +1,8 @@
 //! CUR-016 segment replacement through the public preview, replay and C05 adapter.
 //! Synthetic account A (id 10) is anchored at 3,300 USD at the end of 2026-11-01.
 use currents_accounting::AccountingAdapter;
+use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
-    ReplayEngine,
     associations::IdentityEngine,
     catalog::CatalogEngine,
     dependents::OrganizationQuestionV1,
@@ -10,17 +10,20 @@ use currents_domain::{
     segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1, TransferJoinV1},
 };
 use currents_types::*;
-use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
 #[path = "support/transfers.rs"]
 mod transfers;
+use admission::{admit, invalidating, planned, refused_commit, rejected};
 
 const OLD_SEGMENT: u32 = 707;
 const OLD_OPENING: u32 = 703;
@@ -34,74 +37,6 @@ fn recognition(n: u32) -> RecognitionId {
     id::<RecognitionId>(n)
 }
 
-/// One proposed commit with the exact frozen operations its manifest names
-/// and the invalidations its result records.
-#[derive(Clone)]
-struct Candidate {
-    commit: DomainCommitV1,
-    bytes: Vec<u8>,
-    batch: AccountingBatchV1,
-}
-fn candidate(
-    state: &DomainState,
-    mut records: Vec<AuthoritativeRecordV1>,
-    invalidations: &[RecordId],
-    batch: AccountingBatchV1,
-) -> Candidate {
-    let seq = CommitSeq(state.through.0 + 1);
-    let manifest = AccountingAdapter::manifest(id(5000 + seq.0 as u32), &batch).unwrap();
-    records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
-    let mut commit = DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records,
-        decisions: vec![],
-        native_head_after: NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([seq.0 as u8; 32]),
-        },
-        command_result: CommandResultV1 {
-            command_id: id::<CommandId>(6000 + seq.0 as u32),
-            digest: Digest([9; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: invalidations.to_vec(),
-            },
-            health: vec![],
-        },
-        digest: Digest([0; 32]),
-    };
-    commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&commit).unwrap()).into());
-    let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
-    Candidate {
-        commit,
-        bytes,
-        batch,
-    }
-}
-fn planned(state: &DomainState, plan: &DecisionPlan) -> Candidate {
-    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
-    candidate(state, plan.records.clone(), &plan.invalidations, batch)
-}
-/// Replay one commit as the service does: domain re-admission, the native
-/// index and its correspondence, then the C08 audit of the whole projection.
-fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
-    let mut projection = state.clone();
-    ReplayEngine::apply(&mut projection, &c.commit)?;
-    let mut native = state.clone();
-    AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
-    let index = native.accounting.ok_or_else(EngineError::invalid)?;
-    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
-    projection.accounting = Some(index);
-    RecognitionEngine::audit(&projection)?;
-    IdentityEngine::audit(&projection)?;
-    Ok(projection)
-}
 type Snapshot = (
     CommitSeq,
     Digest,
@@ -151,17 +86,6 @@ fn rebound(mut batch: AccountingBatchV1) -> AccountingBatchV1 {
         }
     }
     batch
-}
-fn refused(state: &DomainState, c: &Candidate) {
-    let before = snapshot(state);
-    assert!(admit(state, c).is_err());
-    assert_eq!(snapshot(state), before);
-}
-/// The domain replay itself refuses the records and leaves the prior head.
-fn replay_refused(state: &DomainState, c: &Candidate) {
-    let mut copy = state.clone();
-    assert!(ReplayEngine::apply(&mut copy, &c.commit).is_err());
-    assert_eq!(snapshot(&copy), snapshot(state));
 }
 
 /// The contract fixture record of `kind`.
@@ -226,18 +150,7 @@ fn recorded(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainS
     let batch =
         AccountingAdapter::freeze(&AccountingIntent::NoEffect(NoEffectV1 { reason }), state)
             .unwrap();
-    let mut c = candidate(state, records, &[], batch);
-    c.commit.native_head_after = state
-        .accounting
-        .as_ref()
-        .unwrap()
-        .prefix
-        .native_head
-        .clone();
-    c.commit.digest = Digest([0; 32]);
-    c.commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&c.commit).unwrap()).into());
-    admit(state, &c).unwrap()
+    admit(state, &invalidating(state, records, &[], batch)).unwrap()
 }
 
 fn anchored() -> DomainState {
@@ -247,16 +160,12 @@ fn anchored() -> DomainState {
 /// `(evidence, amount, date)`.
 fn anchored_with(included: &[(u32, i128, &str)]) -> DomainState {
     let mut state = monetary_state();
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
-    }
     let mut opening = supported_opening(&mut state);
     let facts = included
         .iter()
         .map(|&(n, value, day)| dated(&mut state, n, value, day, ObservationKind::Movement))
         .collect();
-    let terms = opening.financial.as_mut().unwrap();
-    terms.opening.as_mut().unwrap().included_activity = facts;
+    opening.opening_mut().included_activity = facts;
     let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
     let state = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(balances(&state)[&account(10)], amount(3300));
@@ -299,7 +208,7 @@ fn at(request: &mut ActivityRequestV1, day: &str) {
         leg.leg.effective = date(day);
         leg.leg.posting = date(day);
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.bookkeeping_date = date(day);
     for posting in &mut terms.postings {
         posting.effective = date(day);
@@ -318,7 +227,7 @@ fn replacement_from(
     let balance = dated(state, base, opening, cutoff, ObservationKind::Balance);
     let mut draft = posted(balance.clone(), base + 10, EQUITY);
     at(&mut draft, cutoff);
-    draft.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {
+    draft.set_opening(OpeningBasisV1 {
         segment_id: id(base + 17),
         component_id: id(11),
         amount: balance.amount,
@@ -344,11 +253,12 @@ fn replacement_from(
     SegmentReplacementV1 {
         prior_segment: id(OLD_SEGMENT),
         opening: draft,
-        backfill,
-        trades: vec![],
         approved_accounts,
-        transfers: vec![],
-        reemissions: vec![],
+        backfill: SegmentBackfillV1::Movements(MovementBackfillV1 {
+            movements: backfill,
+            transfers: vec![],
+            reemissions: vec![],
+        }),
     }
 }
 fn replacement(
@@ -497,24 +407,17 @@ fn cur_016_2_overlapping_active_segments_rejected() {
     assert!(SegmentEngine::replace(&replaced, &other).is_err());
     assert_eq!(snapshot(&replaced), before);
     // History cannot add a second successor to the same prior segment.
-    let fork = candidate(
+    let fork = invalidating(
         &replaced,
         other_plan.records.clone(),
         &other_plan.invalidations,
         AccountingAdapter::freeze(&other_plan.accounting, &state).unwrap(),
     );
-    replay_refused(&replaced, &fork);
+    refused_commit(&replaced, &fork);
 
     // A successor that names itself as its prior segment.
     let mut own = request.clone();
-    own.opening
-        .financial
-        .as_mut()
-        .unwrap()
-        .opening
-        .as_mut()
-        .unwrap()
-        .segment_id = id(OLD_SEGMENT);
+    own.opening.opening_mut().segment_id = id(OLD_SEGMENT);
     let before = snapshot(&state);
     assert!(SegmentEngine::replace(&state, &own).is_err());
     assert_eq!(snapshot(&state), before);
@@ -524,9 +427,9 @@ fn cur_016_2_overlapping_active_segments_rejected() {
             s.prior_segment = Some(s.id);
         }
     }
-    replay_refused(
+    refused_commit(
         &state,
-        &candidate(&state, records, &plan.invalidations, first.batch.clone()),
+        &invalidating(&state, records, &plan.invalidations, first.batch.clone()),
     );
 
     // A commit that would leave two active segments for account A.
@@ -535,9 +438,9 @@ fn cur_016_2_overlapping_active_segments_rejected() {
     second.id = id(3999);
     second.prior_segment = None;
     records.push(AuthoritativeRecordV1::AccountingSegment(second));
-    replay_refused(
+    refused_commit(
         &state,
-        &candidate(&state, records, &plan.invalidations, first.batch.clone()),
+        &invalidating(&state, records, &plan.invalidations, first.batch.clone()),
     );
     assert_eq!(snapshot(&state), before);
 }
@@ -567,12 +470,12 @@ fn cur_016_replacement_rejects_bad_drafts() {
     // Backfill in another unit.
     refuse(&|_, request| {
         let other = id::<UnitId>(2);
-        let draft = &mut request.backfill[0];
+        let draft = &mut request.movements_mut().movements[0];
         let leg = &mut draft.legs[0];
         leg.leg.movement.unit_id = other;
         leg.leg.allocations[0].amount.unit_id = other;
         leg.sources[0].amount.unit_id = other;
-        for posting in &mut draft.financial.as_mut().unwrap().postings {
+        for posting in &mut draft.terms_mut().postings {
             posting.amount.unit_id = other;
         }
     });
@@ -618,9 +521,9 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
             r.postings[1].amount.coefficient += 1;
         }
     }
-    replay_refused(
+    refused_commit(
         &state,
-        &candidate(&state, records, &plan.invalidations, good.batch.clone()),
+        &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
     );
 
     // Native operations that differ from the plan derived again. The adapter
@@ -628,9 +531,9 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
     let native = |batch: AccountingBatchV1| {
         let batch = rebound(batch);
         assert!(AccountingAdapter::verify_correspondence(&good.commit, &batch, index).is_err());
-        refused(
+        rejected(
             &state,
-            &candidate(&state, plan.records.clone(), &plan.invalidations, batch),
+            &invalidating(&state, plan.records.clone(), &plan.invalidations, batch),
         );
     };
     let mut missing = good.batch.clone();
@@ -672,7 +575,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
         "2026-10-31",
         ObservationKind::Movement,
     );
-    let draft = &mut request.backfill[0];
+    let draft = &mut request.movements_mut().movements[0];
     let mut leg = draft.legs[0].clone();
     leg.leg.id = id::<LegId>(3310);
     leg.leg.account_id = account(60);
@@ -685,7 +588,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     leg.sources = vec![source];
     draft.event.legs.push(leg.leg.id);
     draft.legs.push(leg);
-    draft.financial.as_mut().unwrap().postings[1].account_id = account(60);
+    draft.terms_mut().postings[1].account_id = account(60);
     request.approved_accounts = vec![account(10), account(EQUITY), account(60)];
     let before = snapshot(&state);
     assert!(SegmentEngine::replace(&state, &request).is_err());
@@ -809,15 +712,15 @@ fn with_transfer() -> DomainState {
 /// send of 1,000 USD to clearing, which joins C's transfer family.
 fn cross_account(state: &mut DomainState, opening: i128) -> SegmentReplacementV1 {
     let mut request = replacement(state, opening, "2026-10-30", &[(-1000, "2026-10-31")]);
-    request.backfill[0].financial.as_mut().unwrap().postings[1].account_id = account(CLEARING);
+    request.movements_mut().movements[0].terms_mut().postings[1].account_id = account(CLEARING);
     request.approved_accounts = vec![account(10), account(EQUITY), account(CLEARING), account(C)];
-    request.transfers = vec![TransferJoinV1 {
+    request.movements_mut().transfers = vec![TransferJoinV1 {
         revision: id(3500),
         prior_revision: id(FAMILY),
         leg: id::<LegId>(3111),
         source: transfers::row_fact(id(1501), "send-a"),
     }];
-    request.reemissions = vec![transfers::reemission(state, RECEIPT, 3600)];
+    request.movements_mut().reemissions = vec![transfers::reemission(state, RECEIPT, 3600)];
     request
 }
 /// Native postings on account `n` by value date, from active recognitions.
@@ -966,6 +869,7 @@ fn cur_016_1_post_cutoff_activity_untouched() {
     ] {
         let mut named = request.clone();
         named
+            .movements_mut()
             .reemissions
             .push(transfers::reemission(&state, original, base));
         named.approved_accounts.extend(extra.map(account));
@@ -975,8 +879,8 @@ fn cur_016_1_post_cutoff_activity_untouched() {
     }
     // So is joining the backfilled send to the later transfer instead.
     let mut later_family = request.clone();
-    later_family.transfers[0].prior_revision = id(1750);
-    later_family.reemissions = vec![
+    later_family.movements_mut().transfers[0].prior_revision = id(1750);
+    later_family.movements_mut().reemissions = vec![
         transfers::reemission(&state, 1710, 3700),
         transfers::reemission(&state, 1711, 3800),
     ];
@@ -1007,9 +911,8 @@ fn moving(
     backfill: &[&SourceFacetBindingV1],
 ) -> SegmentReplacementV1 {
     let mut request = replacement(state, 3360, "2026-10-30", &[]);
-    let terms = request.opening.financial.as_mut().unwrap();
-    terms.opening.as_mut().unwrap().included_activity = included;
-    request.backfill = (0u32..)
+    request.opening.opening_mut().included_activity = included;
+    request.movements_mut().movements = (0u32..)
         .zip(backfill)
         .map(|(i, source)| {
             let mut movement = posted((*source).clone(), 3110 + 20 * i, EXPENSE);
@@ -1077,7 +980,7 @@ fn cur_016_1_partial_or_changed_reemission_refused() {
         assert_eq!(snapshot(&state), before);
     };
     fn again(request: &mut SegmentReplacementV1) -> &mut RecognitionV1 {
-        &mut request.reemissions[0].replacement
+        &mut request.movements_mut().reemissions[0].replacement
     }
     refuse("changed amount", &|_, request| {
         let postings = &mut again(request).postings;
@@ -1101,19 +1004,20 @@ fn cur_016_1_partial_or_changed_reemission_refused() {
     });
     refuse("the transfer named twice", &|state, request| {
         request
+            .movements_mut()
             .reemissions
             .push(transfers::reemission(state, RECEIPT, 3700));
     });
     refuse("the transfer left out", &|_, request| {
-        request.reemissions.clear();
+        request.movements_mut().reemissions.clear();
         request.approved_accounts.retain(|a| *a != account(C));
     });
     // The send's relationship evidence, not the request, places it in a family.
     refuse("evidence from another transfer", &|_, request| {
-        request.transfers[0].source = transfers::row_fact(id(1501), "later-send-a");
+        request.movements_mut().transfers[0].source = transfers::row_fact(id(1501), "later-send-a");
     });
     refuse("the counterpart's own evidence", &|_, request| {
-        request.transfers[0].source = transfers::row_fact(id(1501), "receipt-c");
+        request.movements_mut().transfers[0].source = transfers::row_fact(id(1501), "receipt-c");
     });
 
     // A family that holds only C's later receipt is not the send's family,
@@ -1123,8 +1027,8 @@ fn cur_016_1_partial_or_changed_reemission_refused() {
     let unrelated = transfers::clearing_family(id(1501), &rows, 1700, &[(C, 3)]);
     let mut state = associated(&state, &unrelated);
     let mut request = cross_account(&mut state, 4300);
-    request.transfers[0].prior_revision = id(1750);
-    request.reemissions = vec![transfers::reemission(&state, 1710, 3700)];
+    request.movements_mut().transfers[0].prior_revision = id(1750);
+    request.movements_mut().reemissions = vec![transfers::reemission(&state, 1710, 3700)];
     let before = snapshot(&state);
     let result = SegmentEngine::replace(&state, &request);
     assert!(result.is_err(), "unrelated family: {result:?}");
@@ -1178,9 +1082,9 @@ fn cur_016_1_cross_account_replay() {
     twice
         .operations
         .insert(position + 1, FrozenNativeOperationV1::Entry(repeat));
-    refused(
+    rejected(
         &state,
-        &candidate(
+        &invalidating(
             &state,
             plan.records.clone(),
             &plan.invalidations,
@@ -1203,9 +1107,9 @@ fn cur_016_1_cross_account_replay() {
     let other = rebound(other);
     let index = replaced.accounting.as_ref().unwrap();
     assert!(AccountingAdapter::verify_correspondence(&good.commit, &other, index).is_err());
-    refused(
+    rejected(
         &state,
-        &candidate(&state, plan.records.clone(), &plan.invalidations, other),
+        &invalidating(&state, plan.records.clone(), &plan.invalidations, other),
     );
 
     // Domain history whose new revision or re-emission link differs.
@@ -1218,9 +1122,9 @@ fn cur_016_1_cross_account_replay() {
     let mut unlinked = plan.records.clone();
     unlinked.retain(|r| !matches!(r, AuthoritativeRecordV1::SegmentReemission(_)));
     for records in [residual, unlinked] {
-        replay_refused(
+        refused_commit(
             &state,
-            &candidate(&state, records, &plan.invalidations, good.batch.clone()),
+            &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
         );
     }
 }
@@ -1266,11 +1170,7 @@ fn cur_016_claims_outside_change_stay_current() {
 
 /// Account A without an anchor, so activity may sit in October.
 fn unanchored() -> DomainState {
-    let mut state = monetary_state();
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
-    }
-    state
+    monetary_state()
 }
 /// A standalone -25 USD purchase on A on `day`, recognition `n + 13`.
 fn purchase(state: &DomainState, n: u32, day: &str) -> DomainState {
@@ -1321,9 +1221,9 @@ fn cur_016_identity_correction_and_claims() {
     let added: Vec<_> = plan.invalidations.iter().copied().chain([id(K1)]).collect();
     for invalidations in [omitted, &added] {
         let records = plan.records.clone();
-        replay_refused(
+        refused_commit(
             &state,
-            &candidate(&state, records, invalidations, good.batch.clone()),
+            &invalidating(&state, records, invalidations, good.batch.clone()),
         );
     }
     assert!(
@@ -1470,7 +1370,7 @@ fn deposited() -> DomainState {
     );
     let mut request = posted(source, DEPOSIT + 10, UNRESOLVED);
     at(&mut request, "2026-11-02");
-    request.financial.as_mut().unwrap().unresolved_account = Some(account(UNRESOLVED));
+    request.movement_mut().unresolved_account = Some(account(UNRESOLVED));
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
     admit(&state, &planned(&state, &plan)).unwrap()
 }
@@ -1500,8 +1400,8 @@ fn bought(
     let mut request = posted(source, CARD_PURCHASE + 10, EXPENSE);
     at(&mut request, "2026-11-03");
     request.legs[0].leg.account_id = account(CARD);
-    request.financial.as_mut().unwrap().postings[0].account_id = account(CARD);
-    request.prior_pending = prior_pending;
+    request.terms_mut().postings[0].account_id = account(CARD);
+    request.movement_mut().prior_pending = prior_pending;
     let plan = RecognitionEngine::adopt(state, &request).unwrap();
     admit(state, &planned(state, &plan)).unwrap()
 }
@@ -1685,14 +1585,14 @@ fn cur_016_reinterpret_deposit_as_income() {
             panic!("reinterpreted")
         };
         change(interpretation);
-        candidate(&state, records, &plan.invalidations, good.batch.clone())
+        invalidating(&state, records, &plan.invalidations, good.batch.clone())
     };
-    replay_refused(&state, &forged(|i| i.changed_accounts.truncate(1)));
-    replay_refused(
+    refused_commit(&state, &forged(|i| i.changed_accounts.truncate(1)));
+    refused_commit(
         &state,
         &forged(|i| i.unresolved_account = Some(account(UNRESOLVED))),
     );
-    replay_refused(&state, &forged(|i| i.governing_policy.version = 2));
+    refused_commit(&state, &forged(|i| i.governing_policy.version = 2));
 }
 
 #[test]
@@ -1883,8 +1783,8 @@ fn cur_016_4_20001_operations_fail_visibly() {
     // One movement fewer fits the closure limit, so the preview goes on to
     // check the drafts and refuses the first one, moved to another account.
     let mut fits = request;
-    fits.backfill.pop();
-    fits.backfill[0].legs[0].leg.account_id = account(EQUITY);
+    fits.movements_mut().movements.pop();
+    fits.movements_mut().movements[0].legs[0].leg.account_id = account(EQUITY);
     assert_eq!(
         SegmentEngine::replace(&state, &fits).unwrap_err().class,
         ErrorClass::UnsupportedVersion
@@ -1946,7 +1846,7 @@ fn leg_correction(
     let (first, value, counter) = legs[0];
     let mut adoption = posted(bound(first, value), base, counter);
     adoption.legs[0].leg.account_id = account(CARD);
-    adoption.financial.as_mut().unwrap().postings[0].account_id = account(CARD);
+    adoption.terms_mut().postings[0].account_id = account(CARD);
     for (&(source, value, counter), i) in legs.iter().zip(0u32..).skip(1) {
         let binding = bound(source, value);
         let mut item = adoption.legs[0].clone();
@@ -1960,7 +1860,7 @@ fn leg_correction(
         item.sources = vec![binding];
         adoption.event.legs.push(item.leg.id);
         adoption.legs.push(item);
-        let terms = adoption.financial.as_mut().unwrap();
+        let terms = adoption.terms_mut();
         let template = terms.postings[0].clone();
         terms.postings.push(PostingV1 {
             id: id(base + 20 + 2 * i),
@@ -2049,10 +1949,12 @@ fn cur_016_leg_provider_revision() {
             prior_recognition: recognition(OLD_PURCHASE),
             replacement_recognition: recognition(NEW_ADOPTION + 3),
             reason: correction.0.reason.clone(),
-            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption: id(OLD_ADOPTION),
-                replacement_adoption: id(NEW_ADOPTION),
-            },
+            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs(
+                ReplacedLegsV1::Adoption(ReplacedAdoptionV1 {
+                    retired: id(OLD_ADOPTION),
+                    replacement: id(NEW_ADOPTION)
+                })
+            ),
         }
     );
     // The 96 recognition is reversed once at its own dates; the 94
@@ -2094,13 +1996,14 @@ fn cur_016_leg_provider_revision() {
     let AuthoritativeRecordV1::RecognitionCorrectionRevision(forged) = &mut records[0] else {
         panic!("revision first")
     };
-    forged.remap_disposition = RecognitionCorrectionRemapV1::ReplacedLegs {
-        retired_adoption: id(NEW_ADOPTION),
-        replacement_adoption: id(OLD_ADOPTION),
-    };
-    replay_refused(
+    forged.remap_disposition =
+        RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(ReplacedAdoptionV1 {
+            retired: id(NEW_ADOPTION),
+            replacement: id(OLD_ADOPTION),
+        }));
+    refused_commit(
         &state,
-        &candidate(&state, records, &plan.invalidations, good.batch.clone()),
+        &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
     );
     // The new recognition is the live tip, and its adoption owns it.
     let again = identity_correction(&corrected, NEW_ADOPTION + 3, 8800);
@@ -2257,9 +2160,9 @@ fn cur_016_leg_split_asks_organization_remap() {
     );
     // Replay refuses the commit without the successor.
     let dropped = plan.records[..plan.records.len() - 1].to_vec();
-    replay_refused(
+    refused_commit(
         &state,
-        &candidate(&state, dropped, &plan.invalidations, good.batch.clone()),
+        &invalidating(&state, dropped, &plan.invalidations, good.batch.clone()),
     );
 
     // A remap that drops or duplicates the note, or targets a retired leg, is
@@ -2325,13 +2228,13 @@ fn cur_016_leg_guards() {
 
     // The original cannot be reversed a second time.
     assert!(AccountingAdapter::freeze(&plan.accounting, &corrected).is_err());
-    let replayed = candidate(
+    let replayed = invalidating(
         &corrected,
         plan.records.clone(),
         &plan.invalidations,
         good.batch,
     );
-    refused(&corrected, &replayed);
+    rejected(&corrected, &replayed);
 }
 
 // Leg corrections of a purchase that consumed its pending authorization: the
@@ -2339,7 +2242,7 @@ fn cur_016_leg_guards() {
 // commit releases the retired purchase's consumption.
 fn pending_correction(base: u32, day: &str, source: &SourceFacetBindingV1) -> LegCorrection {
     let mut correction = leg_correction(base, day, &[(source, -96, EXPENSE)]);
-    correction.1.prior_pending = Some(id(AUTHORIZATION));
+    correction.1.movement_mut().prior_pending = Some(id(AUTHORIZATION));
     correction
 }
 
@@ -2357,7 +2260,7 @@ fn cur_016_leg_pending_date_correction() {
     let AuthoritativeRecordV1::ActivityAdoption(new) = &corrected.records[&id(NEW_ADOPTION)] else {
         panic!("the new adoption is retained")
     };
-    assert_eq!(new.prior_pending, Some(id(AUTHORIZATION)));
+    assert_eq!(new.prior_pending(), Some(id(AUTHORIZATION)));
     assert_eq!(
         dated_postings(&corrected, CARD),
         vec![("2026-11-02".to_string(), amount(-96))]
@@ -2372,22 +2275,22 @@ fn cur_016_leg_pending_date_correction() {
     let AuthoritativeRecordV1::ActivityAdoption(old) = &corrected.records[&id(OLD_ADOPTION)] else {
         panic!("the old adoption is retained")
     };
-    assert_eq!(old.prior_pending, Some(id(AUTHORIZATION)));
+    assert_eq!(old.prior_pending(), Some(id(AUTHORIZATION)));
 
     // Without the authorization the replacement is refused, and replay
     // refuses a commit whose new adoption drops it.
     let mut dropped = correction.clone();
-    dropped.1.prior_pending = None;
+    dropped.1.movement_mut().prior_pending = None;
     assert!(replace_legs(&state, &dropped).is_err());
     let mut records = plan.records.clone();
     for record in &mut records {
         if let AuthoritativeRecordV1::ActivityAdoption(a) = record {
-            a.prior_pending = None;
+            a.movement_mut().prior_pending = None;
         }
     }
-    replay_refused(
+    refused_commit(
         &state,
-        &candidate(&state, records, &plan.invalidations, good.batch),
+        &invalidating(&state, records, &plan.invalidations, good.batch),
     );
 
     // The replacement is the live tip: a second leg correction takes the
@@ -2428,7 +2331,7 @@ fn cur_016_leg_pending_second_consumer_refused() {
     };
     let state = authorize(&state, other, 8980, "2026-11-04");
     let mut elsewhere = pending_correction(NEW_ADOPTION, "2026-11-02", &source);
-    elsewhere.1.prior_pending = Some(id(8980));
+    elsewhere.1.movement_mut().prior_pending = Some(id(8980));
     assert!(replace_legs(&state, &elsewhere).is_err());
 
     let plan = legs_ready(
@@ -2449,9 +2352,9 @@ fn cur_016_leg_pending_second_consumer_refused() {
     let mut second = posted(fresh, 8960, EXPENSE);
     at(&mut second, "2026-11-04");
     second.legs[0].leg.account_id = account(CARD);
-    second.financial.as_mut().unwrap().postings[0].account_id = account(CARD);
-    second.prior_pending = Some(id(AUTHORIZATION));
+    second.terms_mut().postings[0].account_id = account(CARD);
+    second.movement_mut().prior_pending = Some(id(AUTHORIZATION));
     assert!(RecognitionEngine::adopt(&later, &second).is_err());
-    second.prior_pending = Some(id(8980));
+    second.movement_mut().prior_pending = Some(id(8980));
     RecognitionEngine::adopt(&later, &second).unwrap();
 }

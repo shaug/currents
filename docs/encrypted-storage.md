@@ -66,7 +66,7 @@ silently repaired. The attestation includes a length-prefixed hash of ordered
 object type/name/table/SQL and a separate migration source hash.
 `fixtures/storage/schema-v1.json` records the complete inventory from a freshly
 initialized SQLCipher file, including native and authority objects. Its schema
-SHA-256 is `35f38eef2ff6c2305a1bdd2a936913134df9c6f1e6a4fc7ec7d5e9d3716ce5b5`.
+SHA-256 is `0ae8c365d1e6321ae752b30b177805008813b104becc67a38978846ad3b9ae05`.
 Changes to either schema require regenerating and reviewing this evidence.
 
 Authority definitions, references and content references have covering indexes

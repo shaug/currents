@@ -2,6 +2,7 @@
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod data;
+use data::KindMut;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -240,7 +241,7 @@ async fn submit(f: &mut Fixture, n: u128, operation: OperationV1) -> CommandResu
     let mut body = f.body(n);
     body.expected_head = f.prefix().await.through;
     body.operation = operation;
-    let approval = f.approve(&body);
+    let approval = f.approve(&body).await;
     f.service.submit(f.ctx(), body, approval).await.unwrap()
 }
 async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
@@ -407,8 +408,8 @@ async fn import_stage(f: &mut Fixture, path: &Path, empty: &NativeHead, n: u32) 
     if let OperationV1::PublishImport(ref mut r) = wrong.operation {
         r.staged_batch_digest = Digest([99; 32]);
     }
-    assert!(f.service.preview(f.ctx(), wrong).is_err());
-    let approval = f.approve(&body);
+    assert!(f.service.preview(f.ctx(), wrong).await.is_err());
+    let approval = f.approve(&body).await;
     let result = f
         .service
         .submit(f.ctx(), body.clone(), approval)
@@ -485,11 +486,11 @@ async fn cur_014_1_slice_end_to_end() {
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
     import_stage(&mut f, &path, &empty, 210).await;
     let mut posted = data::posted(binding(210), 400, 30);
-    posted.prior_pending = Some(data::id(300));
+    posted.movement_mut().prior_pending = Some(data::id(300));
     let mut body = f.body(400);
     body.expected_head = f.prefix().await.through;
     body.operation = OperationV1::AdoptActivity(posted);
-    let approval = f.approve(&body);
+    let approval = f.approve(&body).await;
     let result = f
         .service
         .submit(f.ctx(), body.clone(), approval)
@@ -582,7 +583,7 @@ async fn ready_post(path: &Path) -> (Fixture, NativeHead, CommandBodyV1) {
     refresh(&mut f, path, empty.clone()).await;
     import_stage(&mut f, path, &empty, 210).await;
     let mut posted = data::posted(binding(210), 400, 30);
-    posted.prior_pending = Some(data::id(300));
+    posted.movement_mut().prior_pending = Some(data::id(300));
     let mut body = f.body(400);
     body.expected_head = f.prefix().await.through;
     body.operation = OperationV1::AdoptActivity(posted);
@@ -606,11 +607,11 @@ async fn cur_014_2_slice_fault() {
             f.service
                 .set_test_control(body.command_id, control.clone())
                 .unwrap();
-            let _task = f.spawn(&body);
+            let _task = f.spawn(&body).await;
             support::wait_for(|| control.completed_operations() > 0).await;
             assert!(!control.commit_submitted());
         } else {
-            let approval = f.approve(&body);
+            let approval = f.approve(&body).await;
             let result = f.service.submit(f.ctx(), body, approval).await.unwrap();
             assert_eq!(result.state, CommandState::Committed);
         }
@@ -683,7 +684,7 @@ async fn cur_014_2_slice_fault() {
             assert_eq!(f.prefix().await, before);
         }
         let auth = if phase == "before" {
-            f.approve(&body)
+            f.approve(&body).await
         } else {
             f.auth(None)
         };
@@ -712,7 +713,7 @@ async fn cur_014_2_slice_fault() {
     f.service
         .set_test_control(body.command_id, control.clone())
         .unwrap();
-    let caller = f.spawn(&body);
+    let caller = f.spawn(&body).await;
     support::wait_for(|| control.commit_submitted()).await;
     caller.abort();
     test_fixtures::release_control(&control);
@@ -773,7 +774,7 @@ async fn cur_014_2_import_rejection_and_cancel() {
     unrelated.expected_head = f.prefix().await.through;
     unrelated.operation = OperationV1::SetAccountCatalog(data::catalog());
     assert!(
-        f.service.preview(f.ctx(), unrelated).is_err(),
+        f.service.preview(f.ctx(), unrelated).await.is_err(),
         "unrelated command cannot carry content"
     );
     let mut body = f.body(501);
@@ -790,7 +791,7 @@ async fn cur_014_2_import_rejection_and_cancel() {
             1 => r.receipt = data::id(9999),
             _ => r.checkpoint = SourceValue::Known("foreign".into()),
         };
-        assert!(f.service.preview(f.ctx(), wrong).is_err());
+        assert!(f.service.preview(f.ctx(), wrong).await.is_err());
     }
     let before = f.prefix().await;
     let control = Arc::new(test_fixtures::fault_control(
@@ -799,7 +800,7 @@ async fn cur_014_2_import_rejection_and_cancel() {
     f.service
         .set_test_control(body.command_id, control.clone())
         .unwrap();
-    let task = f.spawn(&body);
+    let task = f.spawn(&body).await;
     // Cancel only once the command waits before COMMIT. A cancel that reaches
     // it while it is still queued settles it as DefinitelyNotCommitted. The
     // import posts no native operations, so completed_operations() stays 0
@@ -820,7 +821,7 @@ async fn cur_014_2_import_rejection_and_cancel() {
     let state = reopen(&mut f, &path, empty.clone()).await;
     assert!(!state.records.contains_key(&first.receipt.id.into()));
     install_capture(&mut f, &path, empty.clone(), first).await;
-    let approval = f.approve(&body);
+    let approval = f.approve(&body).await;
     assert_eq!(
         f.service
             .submit(f.ctx(), body.clone(), approval)

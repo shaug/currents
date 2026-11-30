@@ -45,7 +45,7 @@ tagged!(FxBasisV1 {
 // different currency, each one leg bound to one movement fact. `fees` holds
 // at most one fee per side. Each side posts against the exchange-control
 // account in its currency. `terms` carries the recognition's identities,
-// postings and dates, and has no unresolved account or opening.
+// postings and dates.
 dto!(FxRequestV1 {
     schema_version: u32,
     id: FxExchangeId,

@@ -77,8 +77,9 @@ dto!(LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceV
 // binds the paying account's movement row. `principal_leg` moves the loan by
 // a principal that is not zero, and binds the lender's movement row when the
 // owner retains one (ruling G6). `portions` lists the principal, then the
-// interest, then each fee. `terms` has no unresolved account or opening.
-dto!(LoanPaymentV1 { schema_version:u32, id:LoanPaymentId, loan:ComponentId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+// interest, then each fee. `unresolved_account` is the `UnresolvedEquity`
+// account that takes the rest of a payment with an unknown portion.
+dto!(LoanPaymentV1 { schema_version:u32, id:LoanPaymentId, loan:ComponentId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, unresolved_account:Option<AccountId>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:ReceiptId, checkpoint:SourceValue<String> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
 choices!(OverrideActionV1 {

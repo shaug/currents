@@ -77,11 +77,19 @@ fn decision(n: u128, position: u32, prior: u64) -> DecisionEnvelopeV1 {
 }
 async fn baseline(store: &EncryptedStore) -> DomainCommitV1 {
     let mut initial = input(0);
-    initial.records.push(fixture("DatasetPolicy"));
+    for version in [1, 10, 100] {
+        let AuthoritativeRecordV1::DatasetPolicy(mut policy) = fixture("DatasetPolicy") else {
+            unreachable!()
+        };
+        policy.version = version;
+        initial
+            .records
+            .push(AuthoritativeRecordV1::DatasetPolicy(policy));
+    }
     // Distribute large Decision references among these real prior definitions.
-    // The policy and the appended manifest hold positions 0 and 1.
+    // The policies and the appended manifest hold positions 0 to 3.
     initial.decisions = (0..256)
-        .map(|n| decision(1000 + n, n as u32 + 2, 0))
+        .map(|n| decision(1000 + n, n as u32 + 4, 0))
         .collect();
     initial.staged.push(store.stage(b"shared").await.unwrap());
     store
@@ -154,21 +162,12 @@ async fn rewrite_item(
         AuthoritativeRecordV1::Decision(commit.decisions[position - commit.records.len()].clone())
     };
     let bytes = canonical(&item).unwrap();
-    let kind = serde_json::to_value(&item).unwrap()["kind"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let kind = item.kind();
     commit.digest = Digest::default();
     commit.digest = hash(&canonical(commit).unwrap());
     let guards: Vec<String> = sqlx::query_scalar("SELECT sql FROM sqlite_schema WHERE name IN ('currents_commits_no_update','currents_items_no_update') ORDER BY name")
         .fetch_all(pool.pool()).await.unwrap();
     assert_eq!(guards.len(), 2);
-    // This one-connection tamper pool alone bypasses the table's size CHECK.
-    // Restore its setting before read/reopen, in addition to exact schema guards.
-    sqlx::query("PRAGMA ignore_check_constraints=ON")
-        .execute(pool.pool())
-        .await
-        .unwrap();
     let mut tx = pool.pool().begin().await.unwrap();
     sqlx::raw_sql(
         "DROP TRIGGER currents_commits_no_update; DROP TRIGGER currents_items_no_update;",
@@ -187,13 +186,12 @@ async fn rewrite_item(
         1
     );
     let query = if new_item {
-        "INSERT INTO currents_items(canonical,digest,kind,seq,position) VALUES(?,?,?,2,?)"
+        "INSERT INTO currents_items(digest,kind,seq,position) VALUES(?,?,2,?)"
     } else {
-        "UPDATE currents_items SET canonical=?,digest=?,kind=? WHERE seq=2 AND position=?"
+        "UPDATE currents_items SET digest=?,kind=? WHERE seq=2 AND position=?"
     };
     assert_eq!(
         sqlx::query(query)
-            .bind(&bytes)
             .bind(hash(&bytes).0.as_slice())
             .bind(kind)
             .bind(position as i64)
@@ -249,15 +247,6 @@ async fn rewrite_item(
             .unwrap();
     }
     tx.commit().await.unwrap();
-    sqlx::query("PRAGMA ignore_check_constraints=OFF")
-        .execute(pool.pool())
-        .await
-        .unwrap();
-    let disabled: i64 = sqlx::query_scalar("PRAGMA ignore_check_constraints")
-        .fetch_one(pool.pool())
-        .await
-        .unwrap();
-    assert_eq!(disabled, 0);
     assert_eq!(
         schema::attest(pool.pool()).await.unwrap().schema_sha256,
         original_schema.schema_sha256
@@ -269,13 +258,12 @@ async fn rewrite_item(
             .unwrap();
     assert_eq!(stored, canonical(commit).unwrap());
     assert_eq!(digest, commit.digest.0);
-    let (stored, digest): (Vec<u8>, Vec<u8>) =
-        sqlx::query_as("SELECT canonical,digest FROM currents_items WHERE seq=2 AND position=?")
+    let digest: Vec<u8> =
+        sqlx::query_scalar("SELECT digest FROM currents_items WHERE seq=2 AND position=?")
             .bind(position as i64)
             .fetch_one(pool.pool())
             .await
             .unwrap();
-    assert_eq!(stored, bytes);
     assert_eq!(digest, hash(&bytes).0);
 }
 async fn tamper_pool(path: &Path) -> CipherPool {
@@ -394,8 +382,9 @@ async fn observation_count_boundary_and_rehashed_overflow() {
     count_boundary(CountBound::Observations).await;
 }
 
-// UUID references have a 39-byte stride. Select supported scalar encodings to
-// hit exactly 1 MiB, then a schema-version digit adds exactly one corrupt byte.
+// UUID references have a 39-byte stride. Select supported scalar encodings and
+// one of the baseline's policy versions to hit exactly 1 MiB, then a
+// policy-version digit adds exactly one corrupt byte.
 fn large_decision() -> DecisionEnvelopeV1 {
     let mut d = decision(90_000, 0, 1);
     d.corrections.push(id(1000));
@@ -413,8 +402,8 @@ fn large_decision() -> DecisionEnvelopeV1 {
             d.decision_type = kind;
             for grant in [None, Some(id::<GrantId>(800))] {
                 d.grant_id = grant;
-                for digits in 0..9 {
-                    d.schema_version = 10_u32.pow(digits);
+                for version in [1, 10, 100] {
+                    d.policy.version = version;
                     for fraction in 0..10 {
                         let time = if fraction == 0 {
                             "2026-01-01T00:00:00Z".to_string()
@@ -483,7 +472,7 @@ async fn item_boundary(form: ItemForm) {
     }
     match &mut item {
         AuthoritativeRecordV1::Review(review) => review.reason.push('a'),
-        AuthoritativeRecordV1::Decision(d) => d.schema_version *= 10,
+        AuthoritativeRecordV1::Decision(d) => d.policy.version *= 10,
         _ => unreachable!(),
     }
     assert_eq!(canonical(&item).unwrap().len(), staging::CHUNK + 1);
@@ -519,45 +508,6 @@ async fn record_decision_byte_boundary_and_rehashed_overflow() {
 #[tokio::test]
 async fn appended_decision_byte_boundary_and_rehashed_overflow() {
     item_boundary(ItemForm::AppendedDecision).await;
-}
-
-async fn receipt_descriptor_error(truncated: bool) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("descriptor.db");
-    let store = open(&path).await;
-    let first = baseline(&store).await;
-    let mut valid = input(1);
-    let AuthoritativeRecordV1::ImportReceipt(mut receipt) = fixture("ImportReceipt") else {
-        unreachable!()
-    };
-    receipt.id = id(90_000);
-    receipt.complete = true;
-    valid
-        .records
-        .push(AuthoritativeRecordV1::ImportReceipt(receipt.clone()));
-    if truncated {
-        receipt.truncated = true;
-    } else {
-        receipt.result = ImportResult::Partial;
-    }
-    let invalid_record = AuthoritativeRecordV1::ImportReceipt(receipt);
-    let mut invalid = input(1);
-    invalid.records.push(invalid_record.clone());
-    rejected_native_is_rolled_back(&store, &first, invalid, ErrorClass::InvalidReference).await;
-    let (store, mut commit) = accepted_boundary(store, &path, &first, valid).await;
-    commit.records[0] = invalid_record;
-    let pool = tamper_pool(&path).await;
-    rewrite_item(&pool, &mut commit, 0, false).await;
-    pool.close().await;
-    assert_read_and_reopen_error(store, &path, ErrorClass::IntegrityFailure).await;
-}
-#[tokio::test]
-async fn complete_truncated_receipt_is_stored_integrity_failure() {
-    receipt_descriptor_error(true).await;
-}
-#[tokio::test]
-async fn complete_partial_receipt_is_stored_integrity_failure() {
-    receipt_descriptor_error(false).await;
 }
 
 #[tokio::test]
