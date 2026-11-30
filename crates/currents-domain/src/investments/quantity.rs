@@ -410,6 +410,29 @@ pub(crate) fn posted(
     total.normalized()
 }
 
+/// Each recognition not reversed that posts to `account` on or before
+/// `through`.
+pub(crate) fn posting(
+    state: &DomainState,
+    account: AccountId,
+    through: Date,
+) -> Result<BTreeSet<RecordId>, EngineError> {
+    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let mut found = BTreeSet::new();
+    for (id, entries) in &index.recognitions {
+        if index.reversed.contains(id) {
+            continue;
+        }
+        for posting in entries.iter().flat_map(|e| &e.postings) {
+            let posting = &posting.original;
+            if posting.account_id == account && day(&posting.effective)? <= through {
+                found.insert(RecordId(id.0));
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// Whether `recognition` posts a security quantity. Until CUR-022 (#31)
 /// defines how a trade's quantity is corrected, corrections and segment
 /// replacements refuse such a recognition.
@@ -968,7 +991,7 @@ impl InvestmentEngine {
         Ok(DecisionPlan {
             records,
             invalidations: vec![],
-            accounting: AccountingIntent::Recognition(recognition),
+            accounting: AccountingIntent::Recognitions(vec![recognition]),
         })
     }
 

@@ -25,7 +25,7 @@ pub(crate) fn security_family(
     rows: &[RelationshipSourceRowV1],
     base: u32,
     legs: &[(u32, usize, u32, u32)],
-) -> CompleteAssociationRequestV1 {
+) -> AssociationRequestV1 {
     let plain: Vec<(u32, usize)> = legs.iter().map(|&(on, row, ..)| (on, row)).collect();
     let mut family = clearing_family(capture, rows, base, &plain);
     let mut residuals = BTreeMap::<UnitId, Amount>::new();

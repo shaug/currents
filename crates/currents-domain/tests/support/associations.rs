@@ -50,7 +50,7 @@ pub(crate) fn retained_relationships(
     id(n + 1)
 }
 
-pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) {
+pub(crate) fn transfer_request() -> (DomainState, AssociationRequestV1) {
     use currents_domain::catalog::CatalogEngine;
     use fixture::*;
     let mut projection = monetary_state();
@@ -66,7 +66,7 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
                 created_at: date("2026-01-01"),
             });
         }
-        let plan = CatalogEngine::set_complete(&projection, &request).unwrap();
+        let plan = CatalogEngine::set(&projection, &request).unwrap();
         apply(&mut projection, &plan);
         let index = projection.accounting.as_mut().unwrap();
         index.accounts.insert(
@@ -183,7 +183,7 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
     };
     (
         projection,
-        CompleteAssociationRequestV1 {
+        AssociationRequestV1 {
             revision,
             events: vec![event],
             legs,
@@ -193,7 +193,7 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
     )
 }
 
-pub(crate) fn payroll_request() -> (DomainState, CompleteAssociationRequestV1) {
+pub(crate) fn payroll_request() -> (DomainState, AssociationRequestV1) {
     use currents_domain::catalog::CatalogEngine;
     use fixture::*;
     let (mut projection, mut request) = transfer_request();
@@ -222,7 +222,7 @@ pub(crate) fn payroll_request() -> (DomainState, CompleteAssociationRequestV1) {
             role,
             created_at: date("2026-01-01"),
         });
-        let plan = CatalogEngine::set_complete(&projection, &catalog_request).unwrap();
+        let plan = CatalogEngine::set(&projection, &catalog_request).unwrap();
         apply(&mut projection, &plan);
         projection.accounting.as_mut().unwrap().accounts.insert(
             catalog_request.catalog.account_id,
@@ -295,9 +295,9 @@ pub(crate) fn payroll_request() -> (DomainState, CompleteAssociationRequestV1) {
 }
 
 pub(crate) fn revised_transfer(
-    original: &CompleteAssociationRequestV1,
+    original: &AssociationRequestV1,
     capture: RecordId,
-) -> CompleteAssociationRequestV1 {
+) -> AssociationRequestV1 {
     let mut next = original.clone();
     next.revision.id = fixture::id(7000);
     next.revision.prior_revision = Some(original.revision.id);
@@ -347,7 +347,7 @@ pub(crate) fn boundary_rows(day: &str, revised: bool) -> Vec<RelationshipSourceR
     }
     rows
 }
-pub(crate) fn association_date(request: &mut CompleteAssociationRequestV1, day: &str) {
+pub(crate) fn association_date(request: &mut AssociationRequestV1, day: &str) {
     for leg in &mut request.legs {
         leg.effective = fixture::date(day);
         leg.posting = fixture::date(day);

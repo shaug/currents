@@ -4,8 +4,8 @@ This synthetic private adapter freezes typed intents, not authorization or adopt
 `freeze(&AccountingIntent, &DomainState)` uses the committed C05 index at exactly
 `DomainState.through`. The index is nonauthoritative and rebuilt from ordered
 versioned frozen manifests and their verified content bytes. It pins the prior
-native checkpoint v1 without changing that codec. Metadata declarations and
-financial entries never share a batch; declarations must already be committed.
+native checkpoint v1. Metadata declarations and financial entries never share
+a batch; declarations must already be committed.
 
 `AccountingBatchV1` carries schema/native version 1, ordered operations,
 fixed-size prefix preconditions, prebinding decision digest and count expectations.

@@ -5,15 +5,13 @@ use currents_types::{
     AccountId, AccountingIndexV1, AccountingIntent, ActivityAdoptionV1, ActivityRequestV1,
     ActivityStatusV1, AssignmentRemapV1, AuthoritativeRecordV1, CorrectionV1, Date, DecisionPlan,
     DomainCommitV1, DomainState, EngineError, LegAssignedValueV1, LegId, LoanPaymentRecordV1,
-    OrganizationAssignmentV1, OrganizationRemapV1, OrganizationSourceV1, OverrideActionV1,
-    PolicyReferenceV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1,
-    RecognitionId, RecognitionKind, RecognitionTermsV1, RecognitionV1, RecordId,
-    RecordLoanPaymentV1, SourceFacetBindingV1, SourceValue, StableLegsReinterpretationV1,
+    LoanPaymentV1, OrganizationAssignmentV1, OrganizationRemapV1, OrganizationSourceV1,
+    OverrideActionV1, PolicyReferenceV1, RecognitionCorrectionRemapV1,
+    RecognitionCorrectionRevisionV1, RecognitionId, RecognitionKind, RecognitionTermsV1,
+    RecognitionV1, RecordId, SourceFacetBindingV1, SourceValue, StableLegsReinterpretationV1,
     TradeRequestV1, TradeV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
-
-pub use currents_types::CorrectionV1 as CorrectionRequestV1;
 
 pub struct CorrectionEngine;
 
@@ -34,7 +32,7 @@ impl CorrectionEngine {
     /// and remapping must remain unavailable until their ownership and dependency checks exist.
     pub fn correct(
         state: &DomainState,
-        request: &CorrectionRequestV1,
+        request: &CorrectionV1,
     ) -> Result<DecisionPlan, EngineError> {
         let (original, replacement) = live(state, request, Owner::Adoption)?;
         if !request.remapping.is_empty() || !same_economics(original, replacement) {
@@ -49,7 +47,7 @@ impl CorrectionEngine {
     pub fn correct_durable(
         state: &DomainState,
         revision_id: RecordId,
-        request: &CorrectionRequestV1,
+        request: &CorrectionV1,
     ) -> Result<DecisionPlan, EngineError> {
         Self::durable(state, revision_id, request, Interpretation::Unchanged)
     }
@@ -62,7 +60,7 @@ impl CorrectionEngine {
     pub fn reinterpret(
         state: &DomainState,
         revision_id: RecordId,
-        request: &CorrectionRequestV1,
+        request: &CorrectionV1,
         governing_policy: &PolicyReferenceV1,
         unresolved_account: Option<AccountId>,
     ) -> Result<DecisionPlan, EngineError> {
@@ -84,7 +82,7 @@ impl CorrectionEngine {
     pub fn replace_legs(
         state: &DomainState,
         revision_id: RecordId,
-        request: &CorrectionRequestV1,
+        request: &CorrectionV1,
         adoption: &ActivityRequestV1,
     ) -> Result<CorrectionPreviewV1, EngineError> {
         let (original, replacement) = live(state, request, Owner::Adoption)?;
@@ -166,7 +164,7 @@ impl CorrectionEngine {
     pub fn replace_trade(
         state: &DomainState,
         revision_id: RecordId,
-        request: &CorrectionRequestV1,
+        request: &CorrectionV1,
         trade: &TradeRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         let invalid = EngineError::invalid;
@@ -232,7 +230,7 @@ impl CorrectionEngine {
         let Some(replacing) = replacing else {
             return Err(invalid());
         };
-        if planned.accounting != AccountingIntent::Recognition(replacement.clone()) {
+        if planned.accounting != AccountingIntent::Recognitions(vec![replacement.clone()]) {
             return Err(invalid());
         }
         same_facts(state, trade_sources(retired), trade_sources(replacing))?;
@@ -307,9 +305,7 @@ impl CorrectionEngine {
         plan.invalidations
             .extend(reached.transfers.iter().map(|t| t.id));
         plan.invalidations.extend(claims);
-        if !allocations.is_empty() {
-            plan.accounting = AccountingIntent::Corrections(corrections);
-        }
+        plan.accounting = AccountingIntent::Corrections(corrections);
         Ok(plan)
     }
     /// Plan the owner's resolution of a loan payment's unresolved portion
@@ -325,8 +321,8 @@ impl CorrectionEngine {
     pub fn resolve_loan_payment(
         state: &DomainState,
         revision_id: RecordId,
-        request: &CorrectionRequestV1,
-        payment: &RecordLoanPaymentV1,
+        request: &CorrectionV1,
+        payment: &LoanPaymentV1,
     ) -> Result<DecisionPlan, EngineError> {
         let invalid = EngineError::invalid;
         let (original, replacement) = live(state, request, Owner::LoanPayment)?;
@@ -355,7 +351,7 @@ impl CorrectionEngine {
         let Some(replacing) = replacing else {
             return Err(invalid());
         };
-        if planned.accounting != AccountingIntent::Recognition(replacement.clone()) {
+        if planned.accounting != AccountingIntent::Recognitions(vec![replacement.clone()]) {
             return Err(invalid());
         }
         same_payment_facts(state, retired, replacing)?;
@@ -405,7 +401,7 @@ impl CorrectionEngine {
     pub fn readmit(
         state: &DomainState,
         revision: &RecognitionCorrectionRevisionV1,
-        request: &CorrectionRequestV1,
+        request: &CorrectionV1,
         records: &[AuthoritativeRecordV1],
     ) -> Result<DecisionPlan, EngineError> {
         match &revision.remap_disposition {
@@ -456,7 +452,7 @@ impl CorrectionEngine {
     fn durable(
         state: &DomainState,
         revision_id: RecordId,
-        request: &CorrectionRequestV1,
+        request: &CorrectionV1,
         interpretation: Interpretation,
     ) -> Result<DecisionPlan, EngineError> {
         let (original, replacement) = live(state, request, Owner::Adoption)?;
@@ -556,7 +552,7 @@ pub(crate) fn readmit_replaced(
     let (Some(replacement), true) = (replacement, first == revision) else {
         return Err(invalid());
     };
-    let request = CorrectionRequestV1 {
+    let request = CorrectionV1 {
         active_recognition: revision.prior_recognition,
         replacement: vec![replacement.clone()],
         remapping: answers(body)?,
@@ -594,7 +590,7 @@ enum Owner {
 /// quantity, and only a loan payment resolution a payment's recognition.
 fn live<'a>(
     state: &'a DomainState,
-    request: &'a CorrectionRequestV1,
+    request: &'a CorrectionV1,
     owner: Owner,
 ) -> Result<(&'a RecognitionV1, &'a RecognitionV1), EngineError> {
     let invalid = EngineError::invalid;
@@ -1001,7 +997,7 @@ pub(crate) fn replaced_adoptions(state: &DomainState) -> ReplacedAdoptions {
 
 /// Reverse the original and add its replacement. The original recognition
 /// and its legs are invalidated.
-fn plan(original: &RecognitionV1, request: &CorrectionRequestV1) -> DecisionPlan {
+fn plan(original: &RecognitionV1, request: &CorrectionV1) -> DecisionPlan {
     DecisionPlan {
         records: request
             .replacement
@@ -1012,7 +1008,7 @@ fn plan(original: &RecognitionV1, request: &CorrectionRequestV1) -> DecisionPlan
         invalidations: std::iter::once(RecordId(original.id.0))
             .chain(original.leg_ids.iter().map(|id| RecordId(id.0)))
             .collect(),
-        accounting: AccountingIntent::Correction(request.clone()),
+        accounting: AccountingIntent::Corrections(vec![request.clone()]),
     }
 }
 
@@ -1215,7 +1211,7 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
                 RecognitionCorrectionRemapV1::ReinterpretedStableLegs(new) => {
                     let interpretation = (&new.governing_policy, new.unresolved_account);
                     reinterpreted(state, owner, prior, next, interpretation, false)?;
-                    let request = CorrectionRequestV1 {
+                    let request = CorrectionV1 {
                         active_recognition: prior_id,
                         replacement: vec![next.clone()],
                         remapping: vec![],

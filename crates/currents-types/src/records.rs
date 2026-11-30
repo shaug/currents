@@ -131,6 +131,20 @@ impl Schema for EvidenceLineV1 {
         serde_json::json!({"type":"object","additionalProperties":false,"required":["observation","facet"],"properties":{"observation":RecordId::schema(),"facet":RecordId::schema()}})
     }
 }
+/// One security's quantities that a holdings comparison found unequal: the
+/// source's and the journal's, both in the security's own unit, so the unit
+/// names the security. A side that does not hold the security states zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QuantityMismatchV1 {
+    pub source: Amount,
+    pub journal: Amount,
+}
+impl Schema for QuantityMismatchV1 {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"type":"object","additionalProperties":false,"required":["source","journal"],"properties":{"source":Amount::schema(),"journal":Amount::schema()}})
+    }
+}
 /// Why a claim is only partially supported (technical design section 6).
 /// A line reason names the exact source line it concerns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -148,7 +162,8 @@ pub enum ClaimReasonV1 {
     UnknownBalanceKind,
     /// The source balance is not in the account's unit.
     IncompatibleUnits,
-    /// The source balance's as-of date is not the claim's boundary.
+    /// The source balance's or holding's as-of date is not the claim's
+    /// boundary.
     IncompatibleBoundary,
     /// A source line that no recognized leg allocates.
     MissingAllocation(EvidenceLineV1),
@@ -163,9 +178,13 @@ pub enum ClaimReasonV1 {
     /// a leg an association admitted; in a Relationship claim, a leg whose
     /// allocations differ from its amount.
     UnsupportedLeg(LegId),
-    /// The journal records no security quantities, so a holdings claim has
-    /// nothing to compare the source holdings with.
+    /// A trade of the holdings claim's position by its boundary has no known
+    /// quantity, or an unsupported corporate action on its security is in
+    /// effect by then, so the journal quantity there is unknown.
     JournalQuantityUnavailable,
+    /// The source and journal quantities of one security differ at the
+    /// holdings claim's boundary.
+    QuantityMismatch(QuantityMismatchV1),
 }
 impl Schema for ClaimReasonV1 {
     fn schema() -> serde_json::Value {
@@ -177,7 +196,8 @@ impl Schema for ClaimReasonV1 {
             line("UnexpectedAllocation"),
             line("RepeatedIdentity"),
             line("DifferentTerms"),
-            variant("UnsupportedLeg", LegId::schema())
+            variant("UnsupportedLeg", LegId::schema()),
+            variant("QuantityMismatch", QuantityMismatchV1::schema())
         ]})
     }
 }
@@ -659,7 +679,7 @@ tagged!(OrganizationRemapV1 {
 // and assignment on a leg the correction retires.
 dto!(CorrectionV1 { active_recognition:RecognitionId, replacement:Vec<RecognitionV1>, remapping:Vec<OrganizationRemapV1>, reason:String });
 dto!(NoEffectV1 { reason: String });
-tagged!(AccountingIntent { MetadataDeclaration(MetadataDeclarationV1), Recognition(RecognitionV1), Recognitions(Vec<RecognitionV1>), Correction(CorrectionV1), Corrections(Vec<CorrectionV1>), NoEffect(NoEffectV1) });
+tagged!(AccountingIntent { MetadataDeclaration(MetadataDeclarationV1), Recognitions(Vec<RecognitionV1>), Corrections(Vec<CorrectionV1>), NoEffect(NoEffectV1) });
 dto!(DecisionPlan { records:Vec<AuthoritativeRecordV1>, invalidations:Vec<RecordId>, accounting:AccountingIntent });
 /// A nonauthoritative in-memory replay index. It deliberately has no wire/history serialization.
 #[derive(Clone, Debug, Default)]

@@ -229,9 +229,11 @@ async fn cur_011_4() {
     let AuthoritativeRecordV1::Recognition(recognition) = records[0].clone() else {
         panic!("fixture recognition")
     };
-    let batch =
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(recognition.clone()), &state)
-            .unwrap();
+    let batch = AccountingAdapter::freeze(
+        &AccountingIntent::Recognitions(vec![recognition.clone()]),
+        &state,
+    )
+    .unwrap();
     append_batch(
         &source,
         2,
@@ -421,9 +423,11 @@ async fn cur_011_1() {
                 .sum::<i128>(),
             0
         );
-        let batch =
-            AccountingAdapter::freeze(&AccountingIntent::Recognition(recognition.clone()), &state)
-                .unwrap();
+        let batch = AccountingAdapter::freeze(
+            &AccountingIntent::Recognitions(vec![recognition.clone()]),
+            &state,
+        )
+        .unwrap();
         if variant == 5 {
             recognition.postings[0].id = fixture::id(888888);
         }

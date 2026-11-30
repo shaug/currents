@@ -25,7 +25,10 @@ pub fn verify_correction_preflight(
     else {
         return Err(EngineError::invalid());
     };
-    let AccountingIntent::Correction(request) = &plan.accounting else {
+    let AccountingIntent::Corrections(corrections) = &plan.accounting else {
+        return Err(EngineError::invalid());
+    };
+    let [request] = corrections.as_slice() else {
         return Err(EngineError::invalid());
     };
     if CorrectionEngine::readmit(prior, revision, request, records)? != *plan {

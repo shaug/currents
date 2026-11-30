@@ -92,7 +92,7 @@ impl LoanEngine {
     /// beyond its unit's exponent.
     pub fn recognize(
         state: &DomainState,
-        request: &RecordLoanPaymentV1,
+        request: &LoanPaymentV1,
     ) -> Result<DecisionPlan, EngineError> {
         let lookup = Lookup::new(state);
         version(request.schema_version)?;
@@ -296,7 +296,7 @@ impl LoanEngine {
         Ok(DecisionPlan {
             records,
             invalidations: vec![],
-            accounting: AccountingIntent::Recognition(recognition),
+            accounting: AccountingIntent::Recognitions(vec![recognition]),
         })
     }
 }
@@ -337,7 +337,7 @@ pub(crate) fn payment_of(
 pub(crate) fn resolves(
     state: &DomainState,
     retired: &LoanPaymentRecordV1,
-    request: &RecordLoanPaymentV1,
+    request: &LoanPaymentV1,
 ) -> Result<(), EngineError> {
     if retired.unresolved.is_none() {
         return Err(EngineError::version());
@@ -378,7 +378,7 @@ pub(crate) fn resolves(
 pub(crate) fn request_of(
     next: &DomainState,
     payment: &LoanPaymentRecordV1,
-) -> Result<RecordLoanPaymentV1, EngineError> {
+) -> Result<LoanPaymentV1, EngineError> {
     let Some(AuthoritativeRecordV1::FinancialEvent(event)) = next.records.get(&payment.event_id)
     else {
         return Err(incomplete());
@@ -398,7 +398,7 @@ pub(crate) fn request_of(
     else {
         return Err(incomplete());
     };
-    Ok(RecordLoanPaymentV1 {
+    Ok(LoanPaymentV1 {
         schema_version: payment.schema_version,
         id: payment.id,
         loan: payment.loan,

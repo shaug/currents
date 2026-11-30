@@ -1,6 +1,6 @@
 //! Separate CUR-016_2 acceptance of append-only compensation and new refunds.
 use currents_accounting::AccountingAdapter;
-use currents_domain::correction::{CorrectionEngine, CorrectionPreviewV1, CorrectionRequestV1};
+use currents_domain::correction::{CorrectionEngine, CorrectionPreviewV1};
 use currents_protocol::OperationV1;
 use currents_service as service_api;
 use currents_service::synthetic_commit_verified_correction;
@@ -23,11 +23,7 @@ mod support_financial;
 use replay::replay_through;
 use support_financial::*;
 
-fn fresh_correction(
-    state: &DomainState,
-    original: RecognitionId,
-    serial: u32,
-) -> CorrectionRequestV1 {
+fn fresh_correction(state: &DomainState, original: RecognitionId, serial: u32) -> CorrectionV1 {
     let AuthoritativeRecordV1::Recognition(original) = &state.records[&RecordId(original.0)] else {
         panic!("original was not retained");
     };
@@ -36,7 +32,7 @@ fn fresh_correction(
     for (ordinal, posting) in rematerialized.postings.iter_mut().enumerate() {
         posting.id = fixture::id(serial + 1 + u32::try_from(ordinal).unwrap());
     }
-    CorrectionRequestV1 {
+    CorrectionV1 {
         active_recognition: original.id,
         replacement: vec![rematerialized],
         remapping: vec![],
@@ -46,7 +42,7 @@ fn fresh_correction(
 
 fn prepare(
     state: &DomainState,
-    request: &CorrectionRequestV1,
+    request: &CorrectionV1,
     serial: u32,
 ) -> Result<PreparedCommit, EngineError> {
     let plan = CorrectionEngine::correct_durable(state, fixture::id(serial), request)?;
@@ -60,7 +56,10 @@ fn prepared(
     serial: u32,
 ) -> Result<PreparedCommit, EngineError> {
     let revision = fixture::id(serial);
-    let AccountingIntent::Correction(request) = &plan.accounting else {
+    let AccountingIntent::Corrections(corrections) = &plan.accounting else {
+        return Err(EngineError::invalid());
+    };
+    let [request] = corrections.as_slice() else {
         return Err(EngineError::invalid());
     };
     let request = request.clone();
@@ -95,17 +94,17 @@ fn reinterpretation(
     original: RecognitionId,
     serial: u32,
     counter: u32,
-) -> CorrectionRequestV1 {
+) -> CorrectionV1 {
     let mut request = fresh_correction(state, original, serial);
     request.replacement[0].postings[1].account_id = AccountId(fixture::id(counter).0);
     request.reason = "Reinterpret the purchase; its leg stays".into();
     request
 }
 
-/// The purchase of legacy evidence 200 again from `n` on 2026-11-02,
+/// The purchase of CSV evidence 200 again from `n` on 2026-11-02,
 /// consuming `prior_pending` when given.
 fn moved_purchase(n: u32, prior_pending: Option<RecordId>) -> ActivityRequestV1 {
-    let mut replacing = fixture::posted(legacy_binding(200), n, 30);
+    let mut replacing = fixture::posted(csv_binding(200), n, 30);
     let day = fixture::date("2026-11-02");
     for item in &mut replacing.legs {
         item.leg.effective = day.clone();
@@ -151,21 +150,19 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     let path = dir.path().join("reinterpreted-chain.db");
     let (mut f, _) = bootstrap(&path).await;
     declare_template(&mut f, &fixture::monetary_state()).await;
-    publish_legacy(&mut f, 200, "1", "2026-11-01").await;
-    let purchase = fixture::posted(legacy_binding(200), 300, EXPENSE);
+    publish_csv(&mut f, 200, "1", "2026-11-01").await;
+    let purchase = fixture::posted(csv_binding(200), 300, EXPENSE);
     let root = purchase.financial.as_ref().unwrap().recognition_id;
     let adoption = purchase.adoption_id;
     let policy = purchase.governing_policy.clone();
     submit(&mut f, 55_001, OperationV1::AdoptActivity(purchase)).await;
     let initial = refresh_financial(&mut f, None).await;
-    let reinterpret = |state: &DomainState,
-                       request: &CorrectionRequestV1,
-                       serial: u32,
-                       unresolved: Option<u32>| {
-        let unresolved = unresolved.map(|n| AccountId(fixture::id(n).0));
-        let revision = fixture::id(serial);
-        CorrectionEngine::reinterpret(state, revision, request, &policy, unresolved)
-    };
+    let reinterpret =
+        |state: &DomainState, request: &CorrectionV1, serial: u32, unresolved: Option<u32>| {
+            let unresolved = unresolved.map(|n| AccountId(fixture::id(n).0));
+            let revision = fixture::id(serial);
+            CorrectionEngine::reinterpret(state, revision, request, &policy, unresolved)
+        };
 
     // The expense becomes unresolved equity.
     let first = reinterpretation(&initial, root, 9400, UNRESOLVED);
@@ -247,8 +244,8 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let path = dir.path().join("leg-correction.db");
     let (mut f, _) = bootstrap(&path).await;
     declare_template(&mut f, &fixture::monetary_state()).await;
-    publish_legacy(&mut f, 200, "1", "2026-11-01").await;
-    let purchase = fixture::posted(legacy_binding(200), 300, 30);
+    publish_csv(&mut f, 200, "1", "2026-11-01").await;
+    let purchase = fixture::posted(csv_binding(200), 300, 30);
     let original = purchase.financial.as_ref().unwrap().recognition_id;
     let adoption = purchase.adoption_id;
     let old_leg = RecordId(purchase.legs[0].leg.id.0);
@@ -315,7 +312,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     // New legs move the purchase from 2026-11-01 to 2026-11-02.
     let replacing = moved_purchase(9800, None);
     let replacement = fixture::recognized(&replacing);
-    let mut request = CorrectionRequestV1 {
+    let mut request = CorrectionV1 {
         active_recognition: original,
         replacement: vec![replacement.clone()],
         remapping: vec![],
@@ -387,12 +384,12 @@ async fn cur_016_leg_pending_encrypted_commit() {
     let path = dir.path().join("leg-pending.db");
     let (mut f, _) = bootstrap(&path).await;
     declare_template(&mut f, &fixture::monetary_state()).await;
-    publish_legacy(&mut f, 200, "1", "2026-11-01").await;
+    publish_csv(&mut f, 200, "1", "2026-11-01").await;
     // A pending authorization, then the purchase that consumes it.
-    let hold = fixture::pending(legacy_binding(200), 9700);
+    let hold = fixture::pending(csv_binding(200), 9700);
     submit(&mut f, 57_001, OperationV1::AdoptActivity(hold.clone())).await;
     refresh_financial(&mut f, None).await;
-    let mut purchase = fixture::posted(legacy_binding(200), 300, 30);
+    let mut purchase = fixture::posted(csv_binding(200), 300, 30);
     purchase.prior_pending = Some(hold.adoption_id);
     let original = purchase.financial.as_ref().unwrap().recognition_id;
     submit(&mut f, 57_002, OperationV1::AdoptActivity(purchase.clone())).await;
@@ -401,7 +398,7 @@ async fn cur_016_leg_pending_encrypted_commit() {
 
     // The date correction's new adoption takes over the consumption.
     let replacing = moved_purchase(9800, Some(hold.adoption_id));
-    let request = CorrectionRequestV1 {
+    let request = CorrectionV1 {
         active_recognition: original,
         replacement: vec![fixture::recognized(&replacing)],
         remapping: vec![],
@@ -449,8 +446,8 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     let path = dir.path().join("correction-chain.db");
     let (mut f, _) = bootstrap(&path).await;
     declare_template(&mut f, &fixture::monetary_state()).await;
-    publish_legacy(&mut f, 200, "1", "2026-11-01").await;
-    let purchase = fixture::posted(legacy_binding(200), 300, 30);
+    publish_csv(&mut f, 200, "1", "2026-11-01").await;
+    let purchase = fixture::posted(csv_binding(200), 300, 30);
     let root = purchase.financial.as_ref().unwrap().recognition_id;
     let adoption = purchase.adoption_id;
     submit(&mut f, 53_001, OperationV1::AdoptActivity(purchase)).await;
@@ -610,8 +607,8 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
     let path = dir.path().join("refund.db");
     let (mut f, _) = bootstrap(&path).await;
     declare_template(&mut f, &fixture::monetary_state()).await;
-    publish_legacy(&mut f, 200, "1", "2026-11-01").await;
-    let purchase = fixture::posted(legacy_binding(200), 300, 30);
+    publish_csv(&mut f, 200, "1", "2026-11-01").await;
+    let purchase = fixture::posted(csv_binding(200), 300, 30);
     let purchase_id = purchase.financial.as_ref().unwrap().recognition_id;
     let purchase_event = purchase.event.id;
     submit(&mut f, 54_001, OperationV1::AdoptActivity(purchase)).await;
@@ -659,7 +656,7 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
     let mut refund = fixture::posted(
         SourceFacetBindingV1 {
             amount: fixture::amount(96),
-            ..legacy_binding(serial)
+            ..csv_binding(serial)
         },
         320,
         30,
