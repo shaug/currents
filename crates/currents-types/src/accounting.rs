@@ -4,11 +4,14 @@ use crate::{
     commands::NativeHead,
     dto,
     evidence::ContentReferenceV1,
-    ids::{AccountId, CommitSeq, DatePolicyId, Digest, ManifestId, RecognitionId, UnitId},
+    ids::{
+        AccountId, CommitSeq, DatePolicyId, Digest, LineageId, ManifestId, PostingId,
+        RecognitionId, UnitId,
+    },
     ledger::{AccountClass, PostingV1, UnitDefinition},
     schema, tagged,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, btree_map};
 choices!(BookkeepingFallbackV1 {
     RequirePosting,
     Effective,
@@ -99,6 +102,120 @@ dto!(FrozenAccountingManifestV1 {
     decision_digest: Digest,
     result_expectations: AccountingExpectationsV1
 });
+/// Each recognition's frozen entries, with every posting ID they hold and the
+/// recognitions that post to each account. Only `record` and `remove` change
+/// the entries, so both views stay current.
+#[derive(Clone, Debug, Default)]
+pub struct RecognitionEntries {
+    entries: BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,
+    postings: BTreeSet<PostingId>,
+    accounts: BTreeMap<AccountId, BTreeSet<RecognitionId>>,
+}
+/// Two entry sets are equal when they hold the same entries; the views
+/// follow from those.
+impl PartialEq for RecognitionEntries {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries == other.entries
+    }
+}
+impl Eq for RecognitionEntries {}
+impl RecognitionEntries {
+    pub fn get(&self, id: &RecognitionId) -> Option<&Vec<FrozenEntryV1>> {
+        self.entries.get(id)
+    }
+    pub fn contains_key(&self, id: &RecognitionId) -> bool {
+        self.entries.contains_key(id)
+    }
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+    pub fn keys(&self) -> btree_map::Keys<'_, RecognitionId, Vec<FrozenEntryV1>> {
+        self.entries.keys()
+    }
+    pub fn values(&self) -> btree_map::Values<'_, RecognitionId, Vec<FrozenEntryV1>> {
+        self.entries.values()
+    }
+    pub fn iter(&self) -> btree_map::Iter<'_, RecognitionId, Vec<FrozenEntryV1>> {
+        self.entries.iter()
+    }
+    /// Hold `entry` as its recognition's entries, unless a held entry has
+    /// that recognition or one of its posting IDs, or the entry repeats a
+    /// posting ID. Returns whether it did.
+    pub fn record(&mut self, entry: FrozenEntryV1) -> bool {
+        let id = entry.recognition_id;
+        let ids: BTreeSet<PostingId> = entry.postings.iter().map(|p| p.original.id).collect();
+        if self.entries.contains_key(&id)
+            || ids.len() != entry.postings.len()
+            || !self.postings.is_disjoint(&ids)
+        {
+            return false;
+        }
+        self.postings.extend(ids);
+        for posting in &entry.postings {
+            self.accounts
+                .entry(posting.original.account_id)
+                .or_default()
+                .insert(id);
+        }
+        self.entries.insert(id, vec![entry]);
+        true
+    }
+    /// Drop the entries of `id`.
+    pub fn remove(&mut self, id: &RecognitionId) -> Option<Vec<FrozenEntryV1>> {
+        let entries = self.entries.remove(id)?;
+        for posting in entries.iter().flat_map(|e| &e.postings) {
+            self.postings.remove(&posting.original.id);
+            if let btree_map::Entry::Occupied(mut posting_to) =
+                self.accounts.entry(posting.original.account_id)
+            {
+                posting_to.get_mut().remove(id);
+                if posting_to.get().is_empty() {
+                    posting_to.remove();
+                }
+            }
+        }
+        Some(entries)
+    }
+    /// Whether a held entry has a posting with ID `id`.
+    pub fn holds_posting(&self, id: PostingId) -> bool {
+        self.postings.contains(&id)
+    }
+    /// Each recognition's postings to `account`, in recognition ID order.
+    pub fn posting_to(
+        &self,
+        account: AccountId,
+    ) -> impl Iterator<Item = (RecognitionId, &PostingV1)> {
+        self.accounts
+            .get(&account)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| Some((*id, self.entries.get(id)?)))
+            .flat_map(move |(id, entries)| {
+                entries
+                    .iter()
+                    .flat_map(|e| &e.postings)
+                    .map(|p| &p.original)
+                    .filter(move |p| p.account_id == account)
+                    .map(move |p| (id, p))
+            })
+    }
+}
+impl std::ops::Index<&RecognitionId> for RecognitionEntries {
+    type Output = Vec<FrozenEntryV1>;
+    fn index(&self, id: &RecognitionId) -> &Vec<FrozenEntryV1> {
+        &self.entries[id]
+    }
+}
+impl<'a> IntoIterator for &'a RecognitionEntries {
+    type Item = (&'a RecognitionId, &'a Vec<FrozenEntryV1>);
+    type IntoIter = btree_map::Iter<'a, RecognitionId, Vec<FrozenEntryV1>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.entries.iter()
+    }
+}
 /// Derived cache only. Rebuild from verified ordered manifests, never persist as authority.
 #[derive(Clone, Debug)]
 pub struct AccountingIndexV1 {
@@ -107,8 +224,10 @@ pub struct AccountingIndexV1 {
     pub date_policies: BTreeMap<(DatePolicyId, u32), DateConversionPolicyV1>,
     pub units: BTreeMap<UnitId, UnitDefinition>,
     pub accounts: BTreeMap<AccountId, NativeAccountMappingV1>,
-    pub recognitions: BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,
-    pub reversed: std::collections::BTreeSet<RecognitionId>,
+    pub recognitions: RecognitionEntries,
+    pub reversed: BTreeSet<RecognitionId>,
+    /// The lineage of each recognition record the prefix's commits hold.
+    pub lineages: BTreeSet<LineageId>,
 }
 impl AccountingIndexV1 {
     pub fn empty(native_head: NativeHead) -> Self {
@@ -122,8 +241,19 @@ impl AccountingIndexV1 {
             date_policies: BTreeMap::new(),
             units: BTreeMap::new(),
             accounts: BTreeMap::new(),
-            recognitions: BTreeMap::new(),
-            reversed: std::collections::BTreeSet::new(),
+            recognitions: RecognitionEntries::default(),
+            reversed: BTreeSet::new(),
+            lineages: BTreeSet::new(),
         }
+    }
+    /// The postings to `account` of each recognition not reversed, in
+    /// recognition ID order.
+    pub fn live_postings(
+        &self,
+        account: AccountId,
+    ) -> impl Iterator<Item = (RecognitionId, &PostingV1)> {
+        self.recognitions
+            .posting_to(account)
+            .filter(|(id, _)| !self.reversed.contains(id))
     }
 }

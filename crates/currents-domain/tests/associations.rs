@@ -426,9 +426,9 @@ fn cache_recognitions(projection: &mut DomainState, recognitions: &[RecognitionV
     for recognition in recognitions {
         // Domain fixture models a previously verified frozen prefix. Native
         // operation correspondence is separately exercised by storage tests.
-        index.recognitions.insert(
-            recognition.id,
-            vec![FrozenEntryV1 {
+        index.lineages.insert(recognition.lineage);
+        assert!(
+            index.recognitions.record(FrozenEntryV1 {
                 recognition_id: recognition.id,
                 key: format!("fixture/{}", recognition.id.uuid()),
                 booking_date: "2026-11-01".into(),
@@ -448,7 +448,7 @@ fn cache_recognitions(projection: &mut DomainState, recognitions: &[RecognitionV
                     .clone(),
                 generated_document: Digest([0; 32]),
                 reverses: None,
-            }],
+            })
         );
     }
 }

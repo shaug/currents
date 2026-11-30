@@ -124,29 +124,20 @@ fn held_before(
 ) -> Result<Amount, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
     let mut held = Amount::new(0, 0, unit)?;
-    for (id, entries) in &index.recognitions {
-        if index.reversed.contains(id) {
+    for (id, posting) in index.live_postings(position.quantity_account) {
+        let on = day(&posting.effective)?;
+        if let Some(retired) = retired
+            && on >= retired
+        {
+            if on <= effective {
+                return Err(EngineError::refused("effective").naming(id));
+            }
             continue;
         }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
-            let posting = &posting.original;
-            if posting.account_id != position.quantity_account {
-                continue;
-            }
-            let on = day(&posting.effective)?;
-            if let Some(retired) = retired
-                && on >= retired
-            {
-                if on <= effective {
-                    return Err(EngineError::refused("effective").naming(*id));
-                }
-                continue;
-            }
-            if on >= effective {
-                return Err(EngineError::refused("effective").naming(*id));
-            }
-            held = held.checked_add(&posting.amount)?;
+        if on >= effective {
+            return Err(EngineError::refused("effective").naming(id));
         }
+        held = held.checked_add(&posting.amount)?;
     }
     held.normalized()
 }

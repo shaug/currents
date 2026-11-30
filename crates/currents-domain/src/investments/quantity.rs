@@ -9,7 +9,7 @@ use currents_types::{
     evidence::{EvidenceAllocationV1, ObservationKind, RelationshipKind},
     ids::{
         AccountId, AdoptionId, AssociationId, CorporateActionId, EventId, FacetId, ObservationId,
-        PositionId, RecognitionId, RecordId, SecurityId, TradeId, UnitId,
+        PositionId, PostingId, RecognitionId, RecordId, SecurityId, TradeId, UnitId,
     },
     investments::{
         PositionV1, SecurityDeclarationV1, SecuritySourceIdV1, SecurityV1, TradeRequestV1,
@@ -26,7 +26,7 @@ use currents_types::{
         RecognitionTermsV1,
     },
     records::AuthoritativeRecordV1,
-    state::{DomainState, RecordKind},
+    state::DomainState,
     time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -437,15 +437,9 @@ pub(crate) fn posted(
 ) -> Result<Amount, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
     let mut total = Amount::new(0, 0, unit)?;
-    for (id, entries) in &index.recognitions {
-        if index.reversed.contains(id) {
-            continue;
-        }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
-            let posting = &posting.original;
-            if posting.account_id == account && day(&posting.effective)? <= through {
-                total = total.checked_add(&posting.amount)?;
-            }
+    for (_, posting) in index.live_postings(account) {
+        if day(&posting.effective)? <= through {
+            total = total.checked_add(&posting.amount)?;
         }
     }
     total.normalized()
@@ -460,15 +454,9 @@ pub(crate) fn posting(
 ) -> Result<BTreeSet<RecordId>, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
     let mut found = BTreeSet::new();
-    for (id, entries) in &index.recognitions {
-        if index.reversed.contains(id) {
-            continue;
-        }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
-            let posting = &posting.original;
-            if posting.account_id == account && day(&posting.effective)? <= through {
-                found.insert((*id).into());
-            }
+    for (id, posting) in index.live_postings(account) {
+        if day(&posting.effective)? <= through {
+            found.insert(id.into());
         }
     }
     Ok(found)
@@ -553,13 +541,18 @@ pub(crate) fn exact(state: &DomainState, amount: &Amount) -> Result<UnitDefiniti
 /// current revision of an association family already binds the fact
 /// `(root, facet)`.
 fn owned(state: &DomainState, fact: (ObservationId, FacetId)) -> Result<bool, EngineError> {
-    // A transfer family owns each source line it matched to a leg (#142).
-    for head in crate::associations::current_heads(state)?.values() {
-        for edge in &head.allocations {
-            if edge.source.facet == fact.1
-                && crate::recognition::source_root(state, edge.source.observation)?.0 == fact.0
-            {
-                return Ok(true);
+    // A transfer family's current revision owns each source line it matched
+    // to a leg (#142).
+    for record in state.records().binding(fact.1) {
+        if let AuthoritativeRecordV1::AssociationRevision(head) = record
+            && !state.records().superseded(head.id)
+        {
+            for edge in &head.allocations {
+                if edge.source.facet == fact.1
+                    && crate::recognition::source_root(state, edge.source.observation)?.0 == fact.0
+                {
+                    return Ok(true);
+                }
             }
         }
     }
@@ -575,10 +568,7 @@ pub(crate) fn bound(
     let binds = |observation: ObservationId, facet: FacetId| -> Result<bool, EngineError> {
         Ok(facet == fact.1 && crate::recognition::source_root(state, observation)?.0 == fact.0)
     };
-    for (_, record) in state
-        .records()
-        .of_kinds(&[ActivityAdoptionV1::KIND, RecognitionV1::KIND])
-    {
+    for record in state.records().binding(fact.1) {
         match record {
             AuthoritativeRecordV1::ActivityAdoption(a) => {
                 let opening = a.opening().into_iter().flat_map(|o| &o.included_activity);
@@ -822,14 +812,10 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
             return Err(EngineError::refused(field));
         }
     }
-    let taken = state.records().of::<RecognitionV1>().any(|r| {
-        r.lineage == terms.lineage || r.postings.iter().any(|p| ids.contains(&p.id.uuid()))
-    }) || index.recognitions.contains_key(&terms.recognition_id)
-        || index.recognitions.values().flatten().any(|entry| {
-            entry
-                .postings
-                .iter()
-                .any(|p| ids.contains(&p.original.id.uuid()))
+    let taken = index.lineages.contains(&terms.lineage)
+        || index.recognitions.contains_key(&terms.recognition_id)
+        || ids.iter().any(|id| {
+            PostingId::new(*id).is_ok_and(|posting| index.recognitions.holds_posting(posting))
         });
     if taken {
         return Err(EngineError::refused("terms.recognition_id").naming(terms.recognition_id));
