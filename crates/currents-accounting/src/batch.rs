@@ -912,10 +912,8 @@ impl AccountingAdapter {
                 }
                 // A replacement keeps the lineage of the recognition it
                 // corrects, so a lineage may already be held.
-                AuthoritativeRecordV1::Recognition(r) => {
-                    if index.lineages.insert(r.lineage) {
-                        undo.lineages.push(r.lineage);
-                    }
+                AuthoritativeRecordV1::Recognition(r) if index.lineages.insert(r.lineage) => {
+                    undo.lineages.push(r.lineage);
                 }
                 _ => {}
             }

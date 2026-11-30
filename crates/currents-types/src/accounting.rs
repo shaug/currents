@@ -209,6 +209,13 @@ impl std::ops::Index<&RecognitionId> for RecognitionEntries {
         &self.entries[id]
     }
 }
+impl IntoIterator for RecognitionEntries {
+    type Item = (RecognitionId, Vec<FrozenEntryV1>);
+    type IntoIter = btree_map::IntoIter<RecognitionId, Vec<FrozenEntryV1>>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.entries.into_iter()
+    }
+}
 impl<'a> IntoIterator for &'a RecognitionEntries {
     type Item = (&'a RecognitionId, &'a Vec<FrozenEntryV1>);
     type IntoIter = btree_map::Iter<'a, RecognitionId, Vec<FrozenEntryV1>>;

@@ -571,12 +571,8 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     revision.postings[0].amount.coefficient -= 1;
     revision.postings[1].amount.coefficient += 1;
     let postings = revision.postings.clone();
-    let frozen = &mut altered
-        .accounting_mut()
-        .unwrap()
-        .recognitions
-        .get_mut(&middle)
-        .unwrap()[0];
+    let index = altered.accounting_mut().unwrap();
+    let mut frozen = index.recognitions.remove(&middle).unwrap().remove(0);
     for (posting, typed) in frozen.postings.iter_mut().zip(&postings) {
         posting.original.amount = typed.amount.normalized().unwrap();
         posting.native_coefficient = typed
@@ -586,6 +582,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
             .coefficient
             .to_string();
     }
+    assert!(index.recognitions.record(frozen));
     assert!(RecognitionEngine::audit(&altered).is_err());
 
     let mut no_live_tip = current.clone();
