@@ -156,7 +156,7 @@
         "components": []
       }
     },
-    "RecordLoanPaymentComplete": {
+    "RecordLoanPayment": {
       "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000005300",
       "loan": "00000000-0000-0000-0000-000000005111",
@@ -414,7 +414,7 @@
         "version": 1
       }
     },
-    "RecordManualPositionComplete": {
+    "RecordManualPosition": {
       "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000005200",
       "prior_observation": null,

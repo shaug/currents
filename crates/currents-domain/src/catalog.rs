@@ -258,15 +258,12 @@ impl CatalogEngine {
         }
         current.cloned().ok_or_else(incomplete)
     }
-    pub fn set_complete(
+    pub fn set(
         state: &DomainState,
         request: &CatalogRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        match request.schema_version {
-            1 if request.overlaps.is_empty() => {}
-            1 => return Err(EngineError::invalid()),
-            2 => {}
-            _ => return Err(EngineError::version()),
+        if request.schema_version != 1 {
+            return Err(EngineError::version());
         }
         let c = &request.catalog;
         let expected_sign = match c.account_class {

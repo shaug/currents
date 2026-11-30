@@ -29,7 +29,7 @@ use support_financial::*;
 
 #[tokio::test]
 async fn cur_016_2_replayed_retirement_blocks_correction() {
-    use currents_domain::correction::{CorrectionEngine, CorrectionRequestV1};
+    use currents_domain::correction::CorrectionEngine;
     use currents_protocol::OperationV1;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("correction-guard.db");
@@ -41,8 +41,8 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         (220, "2026-11-02"),
         (240, "2026-11-03"),
     ] {
-        publish_legacy(&mut f, n, "1", day).await;
-        let mut request = fixture::posted(legacy_binding(n), n + 100, 30);
+        publish_csv(&mut f, n, "1", day).await;
+        let mut request = fixture::posted(csv_binding(n), n + 100, 30);
         request.legs[0].leg.effective = fixture::date(day);
         request.legs[0].leg.posting = fixture::date(day);
         let terms = request.financial.as_mut().unwrap();
@@ -71,7 +71,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         allocations: [200, 220, 240]
             .into_iter()
             .map(|n| QuantifiedFacetAllocationV1 {
-                source: legacy_binding(n),
+                source: csv_binding(n),
                 leg: survivor,
                 allocated: fixture::amount(-96),
                 mode: FacetAllocationModeV1::Corroborating,
@@ -93,7 +93,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
     submit(
         &mut f,
         40000,
-        OperationV1::AssociateLegsComplete(CompleteAssociationRequestV1 {
+        OperationV1::AssociateLegs(AssociationRequestV1 {
             revision: revision.clone(),
             events: vec![],
             legs: vec![],
@@ -131,7 +131,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         for (ordinal, posting) in replacement.postings.iter_mut().enumerate() {
             posting.id = fixture::id(9400 + u32::try_from(ordinal).unwrap());
         }
-        CorrectionRequestV1 {
+        CorrectionV1 {
             active_recognition: id,
             replacement: vec![replacement],
             remapping: vec![],
@@ -197,7 +197,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         CorrectionEngine::correct_durable(&deduped, fixture::id(9699), &retained_request).is_err(),
         "a still-active recognition with association authority cannot use the durable standalone path"
     );
-    let reject = |modify: fn(&mut CorrectionRequestV1)| {
+    let reject = |modify: fn(&mut CorrectionV1)| {
         let mut request = retained_request.clone();
         modify(&mut request);
         assert!(CorrectionEngine::correct(&deduped, &request).is_err());
@@ -240,7 +240,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
 #[tokio::test]
 async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     use currents_accounting::AccountingAdapter;
-    use currents_domain::correction::{CorrectionEngine, CorrectionRequestV1};
+    use currents_domain::correction::CorrectionEngine;
     use currents_protocol::OperationV1;
     use currents_storage::{CommitControl, PreparedCommit};
     use std::sync::Arc;
@@ -249,13 +249,13 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     let path = dir.path().join("authority.db");
     let (mut f, _) = bootstrap(&path).await;
     declare_template(&mut f, &fixture::monetary_state()).await;
-    publish_legacy(&mut f, 200, "1", "2026-11-01").await;
-    let activity = fixture::posted(legacy_binding(200), 300, 30);
+    publish_csv(&mut f, 200, "1", "2026-11-01").await;
+    let activity = fixture::posted(csv_binding(200), 300, 30);
     let original_id = activity.financial.as_ref().unwrap().recognition_id;
     submit(&mut f, 30200, OperationV1::AdoptActivity(activity.clone())).await;
     refresh_financial(&mut f, None).await;
-    publish_legacy(&mut f, 220, "1", "2026-11-01").await;
-    let unrelated = fixture::posted(legacy_binding(220), 320, 30);
+    publish_csv(&mut f, 220, "1", "2026-11-01").await;
+    let unrelated = fixture::posted(csv_binding(220), 320, 30);
     let unrelated_id = unrelated.financial.as_ref().unwrap().recognition_id;
     submit(&mut f, 30220, OperationV1::AdoptActivity(unrelated)).await;
     let old_basis = refresh_financial(&mut f, None).await;
@@ -269,7 +269,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     for (ordinal, posting) in replacement.postings.iter_mut().enumerate() {
         posting.id = fixture::id(9400 + u32::try_from(ordinal).unwrap());
     }
-    let request = CorrectionRequestV1 {
+    let request = CorrectionV1 {
         active_recognition: original_id,
         replacement: vec![replacement.clone()],
         remapping: vec![],
@@ -483,7 +483,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
                 match malformed {
                     5 => {
                         replacement.evidence_allocations[0].observation =
-                            legacy_binding(220).observation
+                            csv_binding(220).observation
                     }
                     6 => {
                         replacement.postings[0].amount.coefficient -= 1;
@@ -1058,7 +1058,7 @@ async fn cur_016_segment_commit_rejects_stale_or_altered_plans() {
     // head; the same replacement is still ready there.
     f.service = f.reopen().await;
     refresh_financial(&mut f, None).await;
-    publish_legacy(&mut f, 220, "1", "2026-11-03").await;
+    publish_csv(&mut f, 220, "1", "2026-11-03").await;
     let newer = refresh_financial(&mut f, None).await;
     assert_eq!(newer.through, CommitSeq(old.through.0 + 1));
     ready_plan(&newer, &request);
@@ -1330,12 +1330,7 @@ async fn cur_016_3_2024_backfill_after_2026_declaration() {
     declaration.catalog.component_id = fixture::id(ACCOUNT_B + 1);
     declaration.catalog.display_name = "Synthetic account B".into();
     declaration.ownership.account_id = b;
-    submit(
-        &mut f,
-        11_100,
-        OperationV1::SetAccountCatalogComplete(declaration),
-    )
-    .await;
+    submit(&mut f, 11_100, OperationV1::SetAccountCatalog(declaration)).await;
     refresh_financial(&mut f, None).await;
     let opening = opening_draft(
         retained(2900, value("/opening/amount")),
@@ -1492,7 +1487,7 @@ async fn cur_016_1_encrypted_cross_account_commit() {
     let rows = transfers::cross_account_rows();
     publish_relationship_rows(&mut f, 1500, rows.clone()).await;
     let receipt = transfers::clearing_family(fixture::id(1501), &rows, 1600, &[(COUNTER, 1)]);
-    submit(&mut f, 54_001, OperationV1::AssociateLegsComplete(receipt)).await;
+    submit(&mut f, 54_001, OperationV1::AssociateLegs(receipt)).await;
     let old = refresh_financial(&mut f, None).await;
 
     let request = cross_account_request(&old);
@@ -1730,7 +1725,7 @@ const WAGES: u32 = 45;
 
 #[tokio::test]
 async fn cur_016_reinterpretation_encrypted_commit() {
-    use currents_domain::correction::{CorrectionEngine, CorrectionRequestV1};
+    use currents_domain::correction::CorrectionEngine;
     use currents_protocol::OperationV1;
     use currents_service::synthetic_commit_verified_correction;
     let journey: serde_json::Value = serde_json::from_str(include_str!(
@@ -1765,12 +1760,7 @@ async fn cur_016_reinterpretation_encrypted_commit() {
         role: ControlRoleV1::IncomeFlow,
         created_at: fixture::date("2026-01-01"),
     });
-    submit(
-        &mut f,
-        11_200,
-        OperationV1::SetAccountCatalogComplete(income),
-    )
-    .await;
+    submit(&mut f, 11_200, OperationV1::SetAccountCatalog(income)).await;
     refresh_financial(&mut f, None).await;
     let mut deposit = dated_draft(
         retained(3100, deposited),
@@ -1797,7 +1787,7 @@ async fn cur_016_reinterpretation_encrypted_commit() {
         posting.id = fixture::id(n);
     }
     replacement.postings[1].account_id = wages;
-    let request = CorrectionRequestV1 {
+    let request = CorrectionV1 {
         active_recognition: original,
         replacement: vec![replacement.clone()],
         remapping: vec![],
