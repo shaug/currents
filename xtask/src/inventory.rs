@@ -1083,7 +1083,7 @@ pub(crate) const SUITES: &[Suite] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::{BTreeMap, BTreeSet, GATES, SUITES, Suite, drift};
+    use super::{BTreeMap, BTreeSet, GATES, SUITES, Suite, drift, of};
 
     const EXACT: Suite = Suite::exact("CUR-900", "pkg", "target", "cur_900_", &["cur_900_1"]);
     const SUBSET: Suite = Suite::subset("CUR-901", "pkg", "target", &["cur_901_1"]);
@@ -1131,10 +1131,15 @@ mod tests {
     }
 
     #[test]
-    fn every_suite_belongs_to_one_gate() {
+    fn every_gate_has_suites_and_every_suite_one_gate() {
         let mut tickets = BTreeSet::new();
         for gate in GATES {
             assert!(tickets.insert(gate.ticket), "{} twice", gate.ticket);
+            assert!(
+                of(gate.ticket).next().is_some(),
+                "{} has no suites",
+                gate.ticket
+            );
         }
         for suite in SUITES {
             assert!(
