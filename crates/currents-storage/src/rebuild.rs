@@ -2,16 +2,55 @@
 use crate::{EncryptedStore, HistoryReader, history::HistoryAppend};
 use currents_accounting::{AccountingAdapter, ClosureControl};
 use currents_types::*;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// One commit's retained frozen instructions, read against the prior
+/// prefix before replay moves the projection over the commit.
+pub struct FrozenCommit {
+    prior_through: CommitSeq,
+    instructions: Vec<u8>,
+    batch: AccountingBatchV1,
+    /// The prior prefix's date-policy record for each entry policy the
+    /// accounting index lacks.
+    declared: BTreeMap<(DatePolicyId, u32), DateConversionPolicyV1>,
+}
+impl FrozenCommit {
+    /// Move the accounting index of `state`, which already holds the
+    /// commit's domain records, over the commit in place, and check the
+    /// batch's correspondence with the moved index. On error the index is
+    /// unchanged.
+    pub fn advance(
+        &self,
+        state: &mut DomainState,
+        commit: &DomainCommitV1,
+    ) -> Result<(), EngineError> {
+        let index = state.accounting.as_mut().ok_or_else(EngineError::invalid)?;
+        self.advance_index(index, commit)
+    }
+    fn advance_index(
+        &self,
+        index: &mut AccountingIndexV1,
+        commit: &DomainCommitV1,
+    ) -> Result<(), EngineError> {
+        AccountingAdapter::advance_in_place(
+            index,
+            self.prior_through,
+            commit,
+            &self.instructions,
+            |wanted| self.declared.get(&(wanted.id, wanted.version)).cloned(),
+            |index| AccountingAdapter::verify_correspondence(commit, &self.batch, index),
+        )
+    }
+}
 
 impl HistoryReader {
-    /// Validate frozen semantics against an authenticated commit without
-    /// staging content, opening a destination, or applying native writes.
-    pub async fn verify_retained_accounting(
+    /// Read and parse the commit's frozen instructions against the `prior`
+    /// prefix, without staging content or opening a destination.
+    pub async fn frozen(
         &self,
-        state: &DomainState,
+        prior: &DomainState,
         commit: &DomainCommitV1,
-    ) -> Result<AccountingIndexV1, EngineError> {
+    ) -> Result<FrozenCommit, EngineError> {
         let mut manifests = commit.records.iter().filter_map(|record| match record {
             AuthoritativeRecordV1::FrozenAccountingManifest(m) => Some(m),
             _ => None,
@@ -23,7 +62,45 @@ impl HistoryReader {
             .content_bytes(commit.seq, manifest.instructions.digest)
             .await?;
         let batch = AccountingAdapter::from_manifest(manifest, &instructions)?;
-        verify_accounting_index(state, commit, &instructions, &batch)
+        let mut declared = BTreeMap::new();
+        if let Some(index) = &prior.accounting {
+            for operation in &batch.operations {
+                let FrozenNativeOperationV1::Entry(entry) = operation else {
+                    continue;
+                };
+                let key = (entry.date_policy.id, entry.date_policy.version);
+                if index.date_policies.contains_key(&key) || declared.contains_key(&key) {
+                    continue;
+                }
+                if let Some(policy) = prior.records.values().find_map(|record| match record {
+                    AuthoritativeRecordV1::DateConversionPolicy(p) if (p.id, p.version) == key => {
+                        Some(p)
+                    }
+                    _ => None,
+                }) {
+                    declared.insert(key, policy.clone());
+                }
+            }
+        }
+        Ok(FrozenCommit {
+            prior_through: prior.through,
+            instructions,
+            batch,
+            declared,
+        })
+    }
+
+    /// Validate frozen semantics against an authenticated commit without
+    /// staging content, opening a destination, or applying native writes.
+    pub async fn verify_retained_accounting(
+        &self,
+        state: &DomainState,
+        commit: &DomainCommitV1,
+    ) -> Result<AccountingIndexV1, EngineError> {
+        let frozen = self.frozen(state, commit).await?;
+        let mut index = state.accounting.clone().ok_or_else(EngineError::invalid)?;
+        frozen.advance_index(&mut index, commit)?;
+        Ok(index)
     }
 
     /// Replay exactly one already accepted commit, including every retained blob.
@@ -36,10 +113,27 @@ impl HistoryReader {
         commit: &DomainCommitV1,
         hashes: &mut crate::EvidenceHashes,
     ) -> Result<AccountingIndexV1, EngineError> {
+        let frozen = self.frozen(state, commit).await?;
+        // Independently validate frozen semantics/ownership before writing any authority.
+        let mut index = state.accounting.clone().ok_or_else(EngineError::invalid)?;
+        frozen.advance_index(&mut index, commit)?;
+        self.write_frozen(destination, &frozen, commit, hashes)
+            .await?;
+        Ok(index)
+    }
+
+    /// Write one already accepted and checked commit to `destination`,
+    /// including every retained blob, and add it to `hashes` once the
+    /// destination commit is identical.
+    pub async fn write_frozen(
+        &self,
+        destination: &EncryptedStore,
+        frozen: &FrozenCommit,
+        commit: &DomainCommitV1,
+        hashes: &mut crate::EvidenceHashes,
+    ) -> Result<(), EngineError> {
         let mut seen = BTreeSet::new();
         let mut staged = Vec::new();
-        let mut instructions = Vec::new();
-        let mut batch = None;
         for record in &commit.records {
             let metadata = crate::references::describe(record)?;
             for content in metadata.contents {
@@ -48,21 +142,9 @@ impl HistoryReader {
                     staged.push(destination.stage(&bytes).await?);
                 }
             }
-            if let AuthoritativeRecordV1::FrozenAccountingManifest(manifest) = record {
-                if batch.is_some() {
-                    return Err(crate::schema::failure());
-                }
-                instructions = self
-                    .content_bytes(commit.seq, manifest.instructions.digest)
-                    .await?;
-                batch = Some(AccountingAdapter::from_manifest(manifest, &instructions)?);
-            }
         }
-        // Independently validate frozen semantics/ownership before writing any authority.
-        let batch = batch.ok_or_else(crate::schema::failure)?;
-        let next = verify_accounting_index(state, commit, &instructions, &batch)?;
         let input = HistoryAppend {
-            prior_head: state.through,
+            prior_head: frozen.prior_through,
             records: commit.records.clone(),
             decisions: commit.decisions.clone(),
             result: commit.command_result.clone(),
@@ -72,7 +154,7 @@ impl HistoryReader {
             .writer()
             .append_closure(
                 input,
-                AccountingAdapter::prepare_closure(&batch)?,
+                AccountingAdapter::prepare_closure(&frozen.batch)?,
                 &ClosureControl::default(),
             )
             .await;
@@ -88,20 +170,6 @@ impl HistoryReader {
         if written != *commit {
             return Err(crate::schema::failure());
         }
-        hashes.add(commit, std::slice::from_ref(&batch))?;
-        Ok(next)
+        hashes.add(commit, std::slice::from_ref(&frozen.batch))
     }
-}
-
-fn verify_accounting_index(
-    state: &DomainState,
-    commit: &DomainCommitV1,
-    instructions: &[u8],
-    batch: &AccountingBatchV1,
-) -> Result<AccountingIndexV1, EngineError> {
-    let mut next = state.clone();
-    AccountingAdapter::advance_index(&mut next, commit, instructions)?;
-    let index = next.accounting.ok_or_else(crate::schema::failure)?;
-    AccountingAdapter::verify_correspondence(commit, batch, &index)?;
-    Ok(index)
 }
