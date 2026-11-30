@@ -187,7 +187,7 @@
       "reason": "Baseline: took 25s at most in nine CI runs (Linux, macOS, MSRV) on 2026-11-26, before the time check existed."
     },
     {
-      "test": "currents-domain/cur_016 cur_016_4_commit_record_limit",
+      "test": "currents-domain/segment_replacement cur_016_4_commit_record_limit",
       "limit_seconds": 45,
       "reason": "PR #156 shares record lookups across a replacement's 5,000 drafts: took 22s at most in three CI runs (Linux, macOS, MSRV) on that PR, 2026-11-27, down from 196s on main at 661da76."
     },

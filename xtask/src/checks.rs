@@ -413,7 +413,7 @@ type Suites = [(&'static str, &'static str, &'static [&'static str])];
 const CUR_016_SUITES: &Suites = &[
     (
         "currents-domain",
-        "cur_016",
+        "segment_replacement",
         &[
             "cur_016_1_replacement_proves_old_boundary",
             "cur_016_1_unresolved_residual_blocks_without_plug",
@@ -429,17 +429,29 @@ const CUR_016_SUITES: &Suites = &[
             "cur_016_1_cross_account_residual_blocks",
             "cur_016_1_cross_account_replay",
             "cur_016_claims_outside_change_stay_current",
-            "cur_016_identity_correction_and_claims",
             "cur_016_organization_on_stable_leg_survives",
             "cur_016_organization_on_retired_leg_asks_owner",
-            "cur_016_unsupported_dependents_still_refuse",
+            "cur_016_4_20001_operations_fail_visibly",
+            "cur_016_4_commit_record_limit",
+        ],
+    ),
+    (
+        "currents-domain",
+        "reinterpretation",
+        &[
             "cur_016_reinterpret_deposit_as_income",
             "cur_016_reinterpret_split_purchase",
             "cur_016_reinterpret_refuses_leg_changes",
             "cur_016_reinterpretation_invalidates_claims_in_scope",
             "cur_016_reinterpretation_keeps_organization",
-            "cur_016_4_20001_operations_fail_visibly",
-            "cur_016_4_commit_record_limit",
+        ],
+    ),
+    (
+        "currents-domain",
+        "corrections",
+        &[
+            "cur_016_identity_correction_and_claims",
+            "cur_016_unsupported_dependents_still_refuse",
             "cur_016_leg_provider_revision",
             "cur_016_leg_date_correction",
             "cur_016_leg_split",
