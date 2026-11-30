@@ -524,24 +524,21 @@ fn holding(records: &[AuthoritativeRecordV1]) -> Result<DomainState, EngineError
     Ok(held)
 }
 
-/// Replay admits a leg or trade correction only by deriving its whole commit
-/// again from the prior prefix: the revision, the new adoption's or trade's
-/// records and any organization successors, then the frozen manifest.
-pub(crate) fn readmit_replaced(
+/// The plan a correction's commit records, derived again from the prior
+/// prefix: the revision, then its replacement and, for a leg or trade
+/// correction, the new adoption's, payment's or trade's records and any
+/// organization successors. The manifest follows them.
+pub(crate) fn replayed(
     prior: &DomainState,
     commit: &DomainCommitV1,
     revision: &RecognitionCorrectionRevisionV1,
-) -> Result<(), EngineError> {
+) -> Result<DecisionPlan, EngineError> {
     let invalid = EngineError::invalid;
-    let Some((AuthoritativeRecordV1::FrozenAccountingManifest(_), held)) =
-        commit.records.split_last()
-    else {
-        return Err(invalid());
-    };
     let [
         AuthoritativeRecordV1::RecognitionCorrectionRevision(first),
         body @ ..,
-    ] = held
+        AuthoritativeRecordV1::FrozenAccountingManifest(_),
+    ] = commit.records.as_slice()
     else {
         return Err(invalid());
     };
@@ -560,11 +557,7 @@ pub(crate) fn readmit_replaced(
         remapping: answers(body)?,
         reason: revision.reason.clone(),
     };
-    let plan = CorrectionEngine::readmit(prior, revision, &request, body)?;
-    if plan.records != held || commit.command_result.effects.invalidations != plan.invalidations {
-        return Err(invalid());
-    }
-    Ok(())
+    CorrectionEngine::readmit(prior, revision, &request, body)
 }
 
 /// The interpretation a durable correction asks for: the current one, or a

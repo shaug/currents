@@ -1124,14 +1124,14 @@ fn replace_quantity(
     records.push(AuthoritativeRecordV1::AccountingSegment(successor));
     Ok(ready(records, invalidations, corrections))
 }
-/// Replay re-admits a successor segment only by deriving the same plan again
-/// from the prior prefix. The commit holds exactly that plan, then its manifest.
-pub(crate) fn readmit(
+/// The plan a successor segment's commit records, derived again from the
+/// prior prefix with the request the commit's records restore.
+pub(crate) fn replayed(
     prior: &DomainState,
     next: &DomainState,
     commit: &DomainCommitV1,
     successor: &AccountingSegmentV1,
-) -> Result<(), EngineError> {
+) -> Result<DecisionPlan, EngineError> {
     let invalid = EngineError::invalid;
     let mut owners = BTreeMap::<RecognitionId, Vec<&ActivityAdoptionV1>>::new();
     let mut traded = BTreeMap::<RecognitionId, Vec<&TradeV1>>::new();
@@ -1200,20 +1200,8 @@ pub(crate) fn readmit(
         transfers,
         reemissions,
     };
-    let SegmentPreviewV1::Ready(plan) = SegmentEngine::replace(prior, &request)? else {
-        return Err(invalid());
-    };
-    let [
-        records @ ..,
-        AuthoritativeRecordV1::FrozenAccountingManifest(_),
-    ] = commit.records.as_slice()
-    else {
-        return Err(invalid());
-    };
-    if records != plan.records.as_slice()
-        || commit.command_result.effects.invalidations != plan.invalidations
-    {
-        return Err(invalid());
+    match SegmentEngine::replace(prior, &request)? {
+        SegmentPreviewV1::Ready(plan) => Ok(*plan),
+        _ => Err(invalid()),
     }
-    Ok(())
 }
