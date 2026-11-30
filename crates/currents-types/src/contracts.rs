@@ -44,7 +44,7 @@ dto!(OwnershipShareV1 {
 // An owner's dated observation of one external asset or liability (C11).
 // `amount` is in the source's convention, so a liability's is the positive
 // amount owed. `prior_observation` names the observation this one replaces.
-dto!(RecordManualPositionV1 { schema_version:u32, id:RecordId, prior_observation:Option<RecordId>, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
+dto!(ManualPositionV1 { schema_version:u32, id:RecordId, prior_observation:Option<RecordId>, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
 // What one portion of a loan payment pays.
 choices!(LoanPortionClassV1 {
     Principal,
@@ -60,17 +60,15 @@ dto!(LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceV
 // a principal that is not zero, and binds the lender's movement row when the
 // owner retains one (ruling G6). `portions` lists the principal, then the
 // interest, then each fee. `terms` has no unresolved account or opening.
-dto!(RecordLoanPaymentV1 { schema_version:u32, id:RecordId, loan:RecordId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(LoanPaymentV1 { schema_version:u32, id:RecordId, loan:RecordId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:RecordId, checkpoint:SourceValue<String> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
-dto!(SegmentRequestV1 { component:RecordId, prior_segment:Option<RecordId>, opening:RecognitionId, included_activity:Vec<RecognitionId>, replacement_closure:Vec<RecognitionId>, approved_accounts:Vec<AccountId>, residual_disposition:SourceValue<String> });
 choices!(OverrideActionV1 {
     Preserve,
     Replace,
     Clear
 });
 tagged!(OrganizationValueV1 { Reference(RecordId), Text(String) });
-dto!(OrganizationRequestV1 { economic_ids:Vec<RecordId>, field:OrganizationKind, value:SourceValue<OrganizationValueV1>, allocation:Vec<EvidenceAllocationV1>, provenance:InterpretationV1, override_action:OverrideActionV1 });
 dto!(ReviewDispositionV1 { targets:Vec<RecordId>, disposition:ReviewDisposition, reason:String });
 choices!(ReconciliationKindV1 {
     Balance,

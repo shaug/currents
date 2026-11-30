@@ -25,7 +25,7 @@ pub(crate) fn clearing_family(
     rows: &[RelationshipSourceRowV1],
     base: u32,
     legs: &[(u32, usize)],
-) -> CompleteAssociationRequestV1 {
+) -> AssociationRequestV1 {
     use fixture::*;
     let interpretation = InterpretationV1 {
         kind: DecisionKind::Interpretation,
@@ -33,7 +33,7 @@ pub(crate) fn clearing_family(
         evidence: vec![capture],
         reason: "Explicit synthetic transfer".into(),
     };
-    let mut request = CompleteAssociationRequestV1 {
+    let mut request = AssociationRequestV1 {
         revision: AssociationRevisionV1 {
             id: id(base + 50),
             schema_version: 1,

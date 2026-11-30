@@ -83,8 +83,8 @@ pub(crate) fn validate_transition(
                 // Independent plans share the prior prefix. Their combined
                 // projection must still have one chain and unambiguous aliases.
                 CatalogEngine::current(next, revision.component_id)?;
-                // Only a version-2 creation request declares overlaps, and
-                // no two totals in the combined projection list one part.
+                // Only a creation request declares overlaps, and no two
+                // totals in the combined projection list one part.
                 let overlaps = if prior.records.contains_key(&revision.component_id) {
                     vec![]
                 } else {
@@ -98,14 +98,10 @@ pub(crate) fn validate_transition(
                         return Err(EngineError::invalid());
                     }
                 }
-                Some(CatalogEngine::set_complete(
+                Some(CatalogEngine::set(
                     prior,
                     &CatalogRequestV1 {
-                        schema_version: if overlaps.is_empty() {
-                            revision.schema_version
-                        } else {
-                            2
-                        },
+                        schema_version: 1,
                         revision_id: revision.id,
                         prior_revision: revision.prior_revision,
                         catalog: revision.catalog.clone(),
@@ -258,7 +254,7 @@ pub(crate) fn validate_transition(
             {
                 Some(crate::associations::IdentityEngine::associate(
                     prior,
-                    &CompleteAssociationRequestV1 {
+                    &AssociationRequestV1 {
                         revision: revision.clone(),
                         events: vec![],
                         legs: vec![],
@@ -297,7 +293,7 @@ pub(crate) fn validate_transition(
                 }
                 Some(crate::associations::IdentityEngine::associate(
                     prior,
-                    &CompleteAssociationRequestV1 {
+                    &AssociationRequestV1 {
                         revision: revision.clone(),
                         events,
                         legs,

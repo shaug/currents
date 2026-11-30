@@ -194,7 +194,7 @@ fn world_of(declaration: &SecurityDeclarationV1) -> DomainState {
             control(ControlRoleV1::DisposalClearing),
         ),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     state
@@ -339,7 +339,7 @@ pub fn basis_trading_of(
 ) -> (DomainState, Rows) {
     let (mut state, rows) = trading_of(declaration, cash, quantity);
     let gain = account(G, unit_id(1), control(ControlRoleV1::RealizedGain));
-    let plan = CatalogEngine::set_complete(&state, &gain).unwrap();
+    let plan = CatalogEngine::set(&state, &gain).unwrap();
     commit_metadata(&mut state, &plan);
     let mapping = state
         .accounting
