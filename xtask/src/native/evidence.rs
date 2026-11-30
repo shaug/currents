@@ -18,7 +18,7 @@ const CLT_ARGS: &[&str] = &[
     "-p",
     "currents-ffi",
     "--test",
-    "cur_004",
+    "native_platform",
     "cur_004_3",
     "--",
     "--exact",

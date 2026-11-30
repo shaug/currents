@@ -5,7 +5,7 @@ Beancount journals for the CUR-023 exchange cases. `expected.json` holds the
 balance each journal should produce, per account and unit, for each case
 (`cases`) and for the whole journal (`after_journal`). The CUR-023 test
 `cur_023_oracle_fixtures_match_engine` in
-`crates/currents-domain/tests/cur_023.rs` builds each case through `FxEngine`,
+`crates/currents-domain/tests/currency_exchange.rs` builds each case through `FxEngine`,
 freezes it, and compares the engine's balances with `expected.json`. It also
 sums both journals' posting lines and compares them with the same file. Every
 account, quote and amount is invented.

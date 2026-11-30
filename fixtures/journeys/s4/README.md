@@ -2,7 +2,7 @@
 
 `date-floor.json` is synthetic input for
 `cur_016_3_2024_backfill_after_2026_declaration` in
-`crates/currents-service/tests/cur_016.rs`.
+`crates/currents-service/tests/durable_corrections.rs`.
 
 Account B is declared on 2026-11-20 with a 50 USD opening at 2026-11-01. A
 segment replacement then opens B at 146 USD on 2024-10-30 and backfills a

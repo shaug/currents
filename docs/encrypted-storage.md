@@ -105,7 +105,7 @@ remain barred from SQLx, and only accounting calls doubleentry. Cipher still
 has no owner/domain/accounting dependencies. No raw native handle or SQL enters
 a client-facing API.
 
-Run `cargo test --locked -p currents-storage --test cur_006` for four behavioral
+Run `cargo test --locked -p currents-storage --test encrypted_files` for four behavioral
 assertions. `cargo xtask qualify cipher` additionally verifies source/features,
 exact assertion execution, all seven lifecycle regressions plus seven unchanged
 upstream driver tests, and one SQLite/codec definition in the actual host

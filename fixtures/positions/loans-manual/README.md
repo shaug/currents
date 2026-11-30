@@ -1,7 +1,7 @@
 # Positions: loans and manual observations
 
 These files are synthetic input for the CUR-024 tests in
-`crates/currents-domain/tests/cur_024.rs`.
+`crates/currents-domain/tests/manual_positions_and_loans.rs`.
 
 ## Manual observations
 

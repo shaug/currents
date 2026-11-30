@@ -1,8 +1,8 @@
 # Synthetic currency exchange inputs
 
-The CUR-023 tests in `crates/currents-domain/tests/cur_023.rs` import
+The CUR-023 tests in `crates/currents-domain/tests/currency_exchange.rs` import
 `exchange-usd-eur.csv`, `exchange-fees.csv`, `rates-2026-11.json` and the
-valuation files, and `crates/currents-acquisition/tests/cur_023_source.rs`
+valuation files, and `crates/currents-acquisition/tests/rate_sources.rs`
 parses the rates file. Every account, quote, rate, price and amount in them is
 invented.
 

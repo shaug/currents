@@ -304,7 +304,7 @@
           "env": {
             "TOOLCHAIN": "${{ matrix.toolchain }}"
           },
-          "run": "inputs=\"$(git rev-parse HEAD:vendor HEAD:patches HEAD:rust-toolchain.toml HEAD:.cargo HEAD:crates/currents-storage/tests/cur_005.rs)\"\nfingerprint=\"$(printf '%s\\n' \"$inputs\" | git hash-object --stdin)\"\necho \"key=doubleentry-v1-$RUNNER_OS-$RUNNER_ARCH-$TOOLCHAIN-$fingerprint\" >> \"$GITHUB_OUTPUT\""
+          "run": "inputs=\"$(git rev-parse HEAD:vendor HEAD:patches HEAD:rust-toolchain.toml HEAD:.cargo HEAD:crates/currents-storage/tests/doubleentry_suite.rs)\"\nfingerprint=\"$(printf '%s\\n' \"$inputs\" | git hash-object --stdin)\"\necho \"key=doubleentry-v1-$RUNNER_OS-$RUNNER_ARCH-$TOOLCHAIN-$fingerprint\" >> \"$GITHUB_OUTPUT\""
         },
         {
           "name": "Look up an earlier pass with the same inputs",

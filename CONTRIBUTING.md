@@ -35,7 +35,7 @@ ones stay BLOCKED until their owner registers actual generation/validation.
 This is not a claim of production native qualification.
 
 Core and MSRV run the same tests as `cargo test --workspace`, except the
-vendored doubleentry suite in `crates/currents-storage/tests/cur_005.rs`. Each
+vendored doubleentry suite in `crates/currents-storage/tests/doubleentry_suite.rs`. Each
 test runs in its own process on a pool sized to the machine's cores. Set
 `CURRENTS_TEST_JOBS` to change the pool size; `1` runs one test at a time.
 `cargo test --doc` runs alone before the pool starts, because cargo holds the

@@ -1,7 +1,7 @@
 # Synthetic trade inputs
 
 The CUR-021 trade and holdings tests in
-`crates/currents-domain/tests/cur_021.rs` import these files. Every account,
+`crates/currents-domain/tests/securities.rs` import these files. Every account,
 security and amount in them is invented.
 
 Each file uses the `SyntheticCsv` import profile, which takes one unit per

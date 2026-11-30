@@ -1,7 +1,7 @@
 # S9: False reconciliation (offsetting omissions and circular anchors)
 
 Both files are synthetic input for the `cur_017` tests in
-`crates/currents-domain/tests/cur_017.rs`.
+`crates/currents-domain/tests/reconciliation_claims.rs`.
 
 ## Offsetting omissions
 

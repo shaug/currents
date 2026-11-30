@@ -69,7 +69,7 @@ pub fn ticket() -> Result<Value, String> {
         "-p",
         "currents-acquisition",
         "--test",
-        "cur_044",
+        "financekit_route",
         "--",
         "--list",
     ])?;
@@ -86,7 +86,7 @@ pub fn ticket() -> Result<Value, String> {
         "-p",
         "currents-acquisition",
         "--test",
-        "cur_044",
+        "financekit_route",
     ])?;
     if !output.contains("4 passed; 0 failed; 0 ignored") {
         return Err("BLOCKED: CUR044 incomplete synthetic contract execution".into());
