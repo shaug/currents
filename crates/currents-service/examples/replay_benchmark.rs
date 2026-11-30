@@ -1017,31 +1017,13 @@ impl Generator {
     }
 
     /// Close, copy and reopen the store, so the copy is a complete prefix.
-    async fn snapshot(&mut self, target: &Path) -> Fallible<()> {
-        let reopened = {
-            let store = std::mem::replace(
-                &mut self.store,
-                EncryptedStore::open(
-                    &target.with_extension("tmp.db"),
-                    source_key(),
-                    CipherProfileV1,
-                )
-                .await
-                .map_err(fail("placeholder"))?,
-            );
-            store.close().await.map_err(fail("close"))?;
-            std::fs::copy(&self.path, target).map_err(fail("copy"))?;
-            EncryptedStore::open(&self.path, source_key(), CipherProfileV1)
-                .await
-                .map_err(fail("reopen"))?
-        };
-        let placeholder = std::mem::replace(&mut self.store, reopened);
-        placeholder
-            .close()
+    async fn snapshot(self, target: &Path) -> Fallible<Self> {
+        self.store.close().await.map_err(fail("close"))?;
+        std::fs::copy(&self.path, target).map_err(fail("copy"))?;
+        let store = EncryptedStore::open(&self.path, source_key(), CipherProfileV1)
             .await
-            .map_err(fail("close placeholder"))?;
-        remove_store(&target.with_extension("tmp.db"));
-        Ok(())
+            .map_err(fail("reopen"))?;
+        Ok(Self { store, ..self })
     }
 }
 
@@ -1244,7 +1226,7 @@ async fn generate(out: &Path, sizes: &[usize]) -> Fallible<()> {
         while let Some(&size) = pending.first().filter(|&&size| generator.records >= size) {
             let target_path = out.join(format!("source-{size}.db"));
             remove_store(&target_path);
-            generator.snapshot(&target_path).await?;
+            generator = generator.snapshot(&target_path).await?;
             println!(
                 "snapshot size={size} path={} through={} last_day={} commits={} records={} \
                  generate_s={:.1} activities={:?} kinds={:?}",
