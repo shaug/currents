@@ -172,26 +172,24 @@ impl Service {
             }
             let store = self.inner.store.read().await;
             let source = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
-            // Check for cancel between full-history passes, so a cancel waits
-            // for at most one of them.
-            let before = source.writer().audited_prefix().await?;
-            self.inner.recovery.check()?;
-            let (report, projection) = crate::ReplayCoordinator::rebuild_inner(
+            // The replay reads the source history once. One closing pass then
+            // proves the source still holds exactly the replayed commits and
+            // yields the prefix to publish.
+            let replayed = crate::ReplayCoordinator::rebuild_inner(
                 &source.history(),
                 &destination,
                 &self.inner.recovery,
             )
             .await?;
-            self.inner.recovery.check()?;
-            let after = source.writer().audited_prefix().await?;
-            if before != after
-                || report.through != after.through
-                || report.native_head != after.native_head
+            let (prefix, closing) = source.writer().audited_evidence().await?;
+            let (report, projection) = replayed.close(closing)?;
+            if report.through != prefix.through
+                || report.native_head != prefix.native_head
                 || !report.problems.is_empty()
             {
                 return Err(error(ErrorClass::IntegrityFailure));
             }
-            Ok((report, after, projection))
+            Ok((report, prefix, projection))
         }
         .await;
         let closed = destination.close().await;

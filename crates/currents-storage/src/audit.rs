@@ -42,6 +42,93 @@ fn framed<T: serde::Serialize>(hash: &mut Sha256, value: &T) -> Result<(), Engin
     hash.update(bytes);
     Ok(())
 }
+/// The ordered C06 hashes of a history, built one verified commit at a time,
+/// so a replay can compute them from the commits it already reads.
+pub struct EvidenceHashes {
+    domain: Sha256,
+    postings: Sha256,
+    identities: Sha256,
+}
+impl Default for EvidenceHashes {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl EvidenceHashes {
+    pub fn new() -> Self {
+        let mut domain = Sha256::new();
+        domain.update(b"currents/domain/v1\0");
+        let mut postings = Sha256::new();
+        postings.update(b"currents/postings/v1\0");
+        let mut identities = Sha256::new();
+        identities.update(b"currents/identities/v1\0");
+        Self {
+            domain,
+            postings,
+            identities,
+        }
+    }
+    /// `batches` holds the frozen batch of each manifest in `commit`, in
+    /// record order.
+    pub fn add(
+        &mut self,
+        commit: &DomainCommitV1,
+        batches: &[AccountingBatchV1],
+    ) -> Result<(), EngineError> {
+        framed(&mut self.domain, commit)?;
+        framed(
+            &mut self.identities,
+            &(&commit.command_result, &commit.native_head_after),
+        )?;
+        let mut batches = batches.iter();
+        for record in &commit.records {
+            match record {
+                AuthoritativeRecordV1::Recognition(recognition) => {
+                    framed(&mut self.postings, recognition)?
+                }
+                AuthoritativeRecordV1::FrozenAccountingManifest(_) => {
+                    let batch = batches.next().ok_or_else(crate::schema::failure)?;
+                    for operation in &batch.operations {
+                        if let FrozenNativeOperationV1::Entry(entry) = operation {
+                            framed(&mut self.postings, entry)?;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if batches.next().is_some() {
+            return Err(crate::schema::failure());
+        }
+        Ok(())
+    }
+    /// The domain, posting and identity-map hashes, in that order.
+    pub fn digests(self) -> [Digest; 3] {
+        [
+            Digest(self.domain.finalize().into()),
+            Digest(self.postings.finalize().into()),
+            Digest(self.identities.finalize().into()),
+        ]
+    }
+    fn finish(
+        self,
+        through: CommitSeq,
+        native_head: NativeHead,
+        native_leaf_hash: Option<Digest>,
+        problems: Vec<EngineError>,
+    ) -> ReplayEvidence {
+        let [domain_hash, posting_hash, identity_map_hash] = self.digests();
+        ReplayEvidence {
+            through,
+            domain_hash,
+            posting_hash,
+            native_head,
+            native_leaf_hash,
+            identity_map_hash,
+            problems,
+        }
+    }
+}
 impl crate::HistoryReader {
     pub async fn audit_report(&self) -> Result<ReplayReport, EngineError> {
         let report = self.replay_evidence().await?;
@@ -60,6 +147,12 @@ impl crate::HistoryReader {
     }
     /// Authority remains mandatory; disposable native projection errors are labeled.
     pub async fn replay_evidence(&self) -> Result<ReplayEvidence, EngineError> {
+        self.evidence_and_tip().await.map(|(evidence, _)| evidence)
+    }
+    /// One verified pass over the history yields the hashes and the tip.
+    pub(crate) async fn evidence_and_tip(
+        &self,
+    ) -> Result<(ReplayEvidence, Option<DomainCommitV1>), EngineError> {
         crate::schema::attest(&self.pool)
             .await
             .map_err(|error| crate::schema::checked(&self.rejection, error))?;
@@ -71,48 +164,23 @@ impl crate::HistoryReader {
         if integrity != "ok" {
             return Err(crate::schema::failure());
         }
-        // One verified pass over the history yields both the hashes and the
-        // tip; the closing check re-audits the tip.
-        let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
-            .fetch_one(&self.pool)
-            .await
-            .map_err(failure)?;
-        let through = CommitSeq(u64::try_from(head).map_err(|_| crate::schema::failure())?);
-        let mut domain = Sha256::new();
-        domain.update(b"currents/domain/v1\0");
-        let mut postings = Sha256::new();
-        postings.update(b"currents/postings/v1\0");
-        let mut identities = Sha256::new();
-        identities.update(b"currents/identities/v1\0");
+        let through = self.head().await?;
+        let mut hashes = EvidenceHashes::new();
         let mut tip = None;
         let mut stream = self.stream_prefix(through).await?;
         while let Some(commit) = stream.next().await? {
-            framed(&mut domain, &commit)?;
-            framed(
-                &mut identities,
-                &(&commit.command_result, &commit.native_head_after),
-            )?;
+            let mut batches = Vec::new();
             for record in &commit.records {
-                match record {
-                    AuthoritativeRecordV1::Recognition(recognition) => {
-                        framed(&mut postings, recognition)?
-                    }
-                    AuthoritativeRecordV1::FrozenAccountingManifest(manifest) => {
-                        let bytes = self
-                            .content_bytes(through, manifest.instructions.digest)
-                            .await?;
-                        let batch = currents_accounting::AccountingAdapter::from_manifest(
-                            manifest, &bytes,
-                        )?;
-                        for operation in batch.operations {
-                            if let FrozenNativeOperationV1::Entry(entry) = operation {
-                                framed(&mut postings, &entry)?;
-                            }
-                        }
-                    }
-                    _ => {}
+                if let AuthoritativeRecordV1::FrozenAccountingManifest(manifest) = record {
+                    let bytes = self
+                        .content_bytes(through, manifest.instructions.digest)
+                        .await?;
+                    batches.push(currents_accounting::AccountingAdapter::from_manifest(
+                        manifest, &bytes,
+                    )?);
                 }
             }
+            hashes.add(&commit, &batches)?;
             tip = Some(commit);
         }
         drop(stream);
@@ -144,18 +212,13 @@ impl crate::HistoryReader {
                         .is_some_and(|(observed, _)| *observed == native_head) => {}
             _ => problems.push(crate::schema::failure()),
         }
-        if self.audited_tip().await? != tip {
-            return Err(crate::schema::failure());
-        }
-        Ok(ReplayEvidence {
-            through,
-            domain_hash: Digest(domain.finalize().into()),
-            posting_hash: Digest(postings.finalize().into()),
-            native_head,
-            native_leaf_hash,
-            identity_map_hash: Digest(identities.finalize().into()),
-            problems,
-        })
+        // The pass verified every commit through `tip`; the history must still
+        // end there, so the native audit above saw the same prefix.
+        self.still_ends_at(tip.as_ref()).await?;
+        Ok((
+            hashes.finish(through, native_head, native_leaf_hash, problems),
+            tip,
+        ))
     }
     /// Bounded full content for frozen instructions and one evidence object.
     pub async fn content_bytes(

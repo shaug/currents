@@ -5,7 +5,7 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use std::{future::Future, pin::pin, task::Context, task::Poll};
 
 /// Commits one command, then starts a recovery that waits at its first
-/// checkpoint, after its first full source check. The returned directory
+/// checkpoint, before it reads any commit. The returned directory
 /// holds the recovery destination.
 async fn held_recovery(
     f: &Fixture,
@@ -117,7 +117,7 @@ async fn cancel_stops_recovery_and_leaves_source_unchanged() {
 async fn cancel_after_the_last_replayed_commit_still_cancels() {
     let f = Fixture::new().await;
     let (_body, _dir, recovery) = held_recovery(&f).await;
-    // With one commit, the checkpoints are: after the first source check,
+    // With one commit, the checkpoints are: at the start,
     // before the commit, after the replay loop, and between the final audits.
     for reached in 2..=4 {
         f.service.step_recovery();
@@ -153,4 +153,49 @@ async fn close_cancels_running_recovery() {
     );
     assert!(!f.service.cancel_recovery().unwrap());
     assert_eq!(f.prefix().await.through, CommitSeq(1));
+}
+
+#[tokio::test]
+async fn closing_check_rejects_a_source_that_changed_after_replay() {
+    let f = Fixture::new().await;
+    let dir = tempfile::tempdir().unwrap();
+    let destination = EncryptedStore::open(
+        &dir.path().join("replay.db"),
+        DatasetKey::new([0x56; 32]),
+        CipherProfileV1,
+    )
+    .await
+    .unwrap();
+    let replayed = {
+        let store = f.service.inner.store.read().await;
+        crate::ReplayCoordinator::rebuild_inner(
+            &store.as_ref().unwrap().history(),
+            &destination,
+            &crate::replay::RecoveryControl::default(),
+        )
+        .await
+        .unwrap()
+    };
+    // The source gains a commit after the replay read it.
+    let body = f.body(90);
+    f.service
+        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .await
+        .unwrap();
+    let (_, closing) = {
+        let store = f.service.inner.store.read().await;
+        store
+            .as_ref()
+            .unwrap()
+            .writer()
+            .audited_evidence()
+            .await
+            .unwrap()
+    };
+    assert_eq!(
+        replayed.close(closing).unwrap_err().class,
+        ErrorClass::IntegrityFailure
+    );
+    destination.close().await.unwrap();
+    f.service.close().await.unwrap();
 }
