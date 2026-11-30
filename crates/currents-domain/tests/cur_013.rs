@@ -204,23 +204,26 @@ fn adoption_refuses_more_postings_than_one_entry_holds() {
     use currents_domain::recognition::RecognitionEngine;
     let mut state = monetary_state();
     let binding = evidence(&mut state, 200, -96, None);
-    // Offsetting pairs on the counter account keep the recognition balanced.
+    // The expense side of a -96 purchase, split into `count - 1` postings
+    // that still total 96.
     let with_postings = |count: usize| {
         let mut request = posted(binding.clone(), 300, 30);
         let terms = request.financial.as_mut().unwrap();
+        let extra = u32::try_from(count - 2).unwrap();
+        terms.postings[1].amount = amount(96 - i128::from(extra));
         let template = terms.postings[1].clone();
-        for k in 0..count - 2 {
-            let sign = if k % 2 == 0 { 1 } else { -1 };
+        for k in 0..extra {
             terms.postings.push(PostingV1 {
-                id: id(10_000 + u32::try_from(k).unwrap()),
-                amount: amount(sign),
+                id: id(10_000 + k),
+                amount: amount(1),
                 ..template.clone()
             });
         }
         request
     };
     assert!(RecognitionEngine::adopt(&state, &with_postings(1_024)).is_ok());
-    assert!(RecognitionEngine::adopt(&state, &with_postings(1_026)).is_err());
+    let error = RecognitionEngine::adopt(&state, &with_postings(1_025)).unwrap_err();
+    assert_eq!(error.class, ErrorClass::InvalidReference);
 }
 #[test]
 fn cur_013_2() {
