@@ -178,6 +178,8 @@ struct Generator {
     commits: usize,
     kinds: BTreeMap<String, usize>,
     activities: BTreeMap<Kind, usize>,
+    /// The source connection each account's imports come from.
+    connections: BTreeMap<AccountId, ConnectionId>,
 }
 
 fn eur() -> UnitDefinition {
@@ -226,6 +228,7 @@ impl Generator {
             commits: 0,
             kinds: BTreeMap::new(),
             activities: BTreeMap::new(),
+            connections: BTreeMap::new(),
         };
         let mut template = fixture::monetary_state();
         let mut records = Vec::new();
@@ -681,6 +684,14 @@ impl Generator {
                     day.text()
                 ));
             }
+            let connection_id = match self.connections.get(&account) {
+                Some(connection) => *connection,
+                None => {
+                    let connection = self.id();
+                    self.connections.insert(account, connection);
+                    connection
+                }
+            };
             let receipt_id = self.id();
             let row_ids = (0..rows.len())
                 .map(|_| ImportRowIdsV1 {
@@ -693,8 +704,7 @@ impl Generator {
                 receipt_id,
                 source: SourceIdentityV1 {
                     source: "synthetic".into(),
-                    // The benchmark names each import's connection after its account.
-                    connection_id: ConnectionId::new(account.uuid()).map_err(fail("connection"))?,
+                    connection_id,
                     device_id: None,
                 },
                 captured_at: day.instant("22:00:00")?,

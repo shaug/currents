@@ -936,7 +936,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.reference(&["ReconciliationClaim"], &v["claim"], None);
         }
         AuthoritativeRecordV1::Organization(_) => {
-            m.many(RECORDS, &v["targets"]);
+            m.many(&["FinancialLeg"], &v["targets"]);
             m.reference(&["Organization"], &v["parent"], None);
             m.reference(&["Organization"], &v["supersedes"], None);
             m.allocations(&v["allocations"]);

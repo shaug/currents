@@ -28,7 +28,7 @@ impl schema::Schema for AccountOriginV1 {
         serde_json::json!({"oneOf":[{"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"External"}}},{"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Internal"},"value":<InternalAccountV1 as schema::Schema>::schema()}}]})
     }
 }
-// A complete catalog request. `overlaps` names the declared components that
+// A catalog request. `overlaps` names the declared components that
 // a new total component, such as a brokerage total, contains.
 dto!(CatalogRequestV1 { schema_version:u32, revision_id:CatalogRevisionId, prior_revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, ownership:OwnershipV1, origin:AccountOriginV1, overlaps:Vec<ComponentId> });
 dto!(AccountCatalogRevisionV1 { id:CatalogRevisionId, schema_version:u32, component_id:ComponentId, account_id:AccountId, prior_revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, origin:AccountOriginV1 });
