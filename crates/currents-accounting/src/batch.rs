@@ -91,14 +91,8 @@ impl AccountingAdapter {
                     }
                 }
             }
-            AccountingIntent::Recognition(r) => operations.push(FrozenNativeOperationV1::Entry(
-                Self::recognition(r, state, &date_policies(state))?,
-            )),
             AccountingIntent::Recognitions(recognitions) => {
                 Self::recognitions(recognitions, state, &mut operations)?;
-            }
-            AccountingIntent::Correction(c) => {
-                Self::corrections(std::slice::from_ref(c), state, &mut operations)?;
             }
             AccountingIntent::Corrections(corrections) => {
                 Self::corrections(corrections, state, &mut operations)?;

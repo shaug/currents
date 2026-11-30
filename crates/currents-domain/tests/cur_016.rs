@@ -389,7 +389,10 @@ fn cur_016_1_replacement_proves_old_boundary() {
     let mut state = anchored();
     let request = replacement(&mut state, 3400, "2026-10-30", &[(-100, "2026-10-31")]);
     let plan = ready(&state, &request);
-    let AccountingIntent::Correction(correction) = &plan.accounting else {
+    let AccountingIntent::Corrections(corrections) = &plan.accounting else {
+        panic!("a replacement retires the old opening")
+    };
+    let [correction] = corrections.as_slice() else {
         panic!("a replacement retires the old opening")
     };
     assert_eq!(correction.active_recognition, recognition(OLD_OPENING));

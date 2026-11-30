@@ -185,9 +185,11 @@ pub fn originals(state: &DomainState) -> (AccountingBatchV1, Vec<AuthoritativeRe
     let mut records = Vec::with_capacity(RECOGNITION_COUNT);
     for position in 0..RECOGNITION_COUNT {
         let recognition = recognition(position, false);
-        let batch =
-            AccountingAdapter::freeze(&AccountingIntent::Recognition(recognition.clone()), state)
-                .unwrap();
+        let batch = AccountingAdapter::freeze(
+            &AccountingIntent::Recognitions(vec![recognition.clone()]),
+            state,
+        )
+        .unwrap();
         operations.extend(batch.operations);
         records.push(AuthoritativeRecordV1::Recognition(recognition));
     }
@@ -203,12 +205,12 @@ pub fn correction(state: &DomainState) -> (AccountingBatchV1, Vec<AuthoritativeR
     for position in 0..RECOGNITION_COUNT {
         let replacement = recognition(position, true);
         let batch = AccountingAdapter::freeze(
-            &AccountingIntent::Correction(CorrectionV1 {
+            &AccountingIntent::Corrections(vec![CorrectionV1 {
                 active_recognition: recognition(position, false).id,
                 replacement: vec![replacement.clone()],
                 remapping: vec![],
                 reason: format!("Synthetic closure correction {position}"),
-            }),
+            }]),
             state,
         )
         .unwrap();

@@ -56,7 +56,10 @@ fn prepared(
     serial: u32,
 ) -> Result<PreparedCommit, EngineError> {
     let revision = fixture::id(serial);
-    let AccountingIntent::Correction(request) = &plan.accounting else {
+    let AccountingIntent::Corrections(corrections) = &plan.accounting else {
+        return Err(EngineError::invalid());
+    };
+    let [request] = corrections.as_slice() else {
         return Err(EngineError::invalid());
     };
     let request = request.clone();
