@@ -92,7 +92,10 @@ kinds!(
 ///
 /// `insert` and `remove` keep the index current. A record borrowed for
 /// change may change its kind, so `get_mut` and `values_mut` drop the index
-/// and the next read builds it again.
+/// and the next read builds it again, which costs one pass over the records.
+/// Replay writes only through `insert` and `remove`; the planners that edit a
+/// record in place do so on a copy of the whole state, which already costs a
+/// pass.
 #[derive(Clone, Debug, Default)]
 pub struct Records {
     all: BTreeMap<RecordId, AuthoritativeRecordV1>,

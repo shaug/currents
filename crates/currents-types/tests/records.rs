@@ -55,7 +55,7 @@ fn write() -> impl Strategy<Value = Write> {
     ]
 }
 
-fn scan<'a, K: RecordKind>(records: &'a Records) -> Vec<&'a K> {
+fn scan<K: RecordKind>(records: &Records) -> Vec<&K> {
     records.values().filter_map(K::of).collect()
 }
 fn assert_reads_match_scan(records: &Records) {
