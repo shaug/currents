@@ -17,7 +17,7 @@ async fn held_recovery(
     let body = f.body(90);
     let committed = f
         .service
-        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
         .unwrap();
     assert_eq!(committed.state, CommandState::Committed);
@@ -52,7 +52,7 @@ fn ready_now<T>(future: impl Future<Output = T>) -> T {
 async fn status_and_command_cancel_answer_while_recovery_runs() {
     let f = Fixture::new().await;
     let late = f.body(91);
-    let late_auth = f.approve(&late);
+    let late_auth = f.approve(&late).await;
     let (body, _dir, recovery) = held_recovery(&f).await;
     let digest = command_digest(&body).unwrap();
 
@@ -94,7 +94,11 @@ async fn cancel_stops_recovery_and_leaves_source_unchanged() {
         Health::RecoveryInProgress
     );
     assert_eq!(
-        f.service.preview(f.ctx(), f.body(91)).unwrap_err().class,
+        f.service
+            .preview(f.ctx(), f.body(91))
+            .await
+            .unwrap_err()
+            .class,
         ErrorClass::ResultUnknown
     );
 
@@ -155,6 +159,33 @@ async fn close_cancels_running_recovery() {
     assert_eq!(f.prefix().await.through, CommitSeq(1));
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn cancel_never_calls_a_committed_command_absent_while_recovery_publishes() {
+    let f = Fixture::new().await;
+    let (body, _dir, recovery) = held_recovery(&f).await;
+    // Cancel finds no admission for the committed command. While it asks the
+    // host to show that result, the held recovery finishes and publishes.
+    let service = f.service.clone();
+    *f.host.on_missing.lock().unwrap() = Some(Box::new(move || {
+        service.hold_recovery(false);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while service.replay_health().unwrap() != Health::Healthy {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "recovery did not publish"
+            );
+            std::thread::yield_now();
+        }
+    }));
+
+    let canceled = f.service.cancel(f.ctx(), body.command_id).await.unwrap();
+    assert_eq!(canceled.state, CommandState::ResultUnknown);
+    recovery.await.unwrap().unwrap();
+    let canceled = f.service.cancel(f.ctx(), body.command_id).await.unwrap();
+    assert_eq!(canceled.state, CommandState::Committed);
+    f.service.close().await.unwrap();
+}
+
 #[tokio::test]
 async fn closing_check_rejects_a_source_that_changed_after_replay() {
     let f = Fixture::new().await;
@@ -179,7 +210,7 @@ async fn closing_check_rejects_a_source_that_changed_after_replay() {
     // The source gains a commit after the replay read it.
     let body = f.body(90);
     f.service
-        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
         .unwrap();
     let (_, closing) = {
