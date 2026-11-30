@@ -149,8 +149,8 @@ pub enum ClaimApplicabilityV1 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InvalidationReasonV1 {
     /// A live recognized leg in the claim's accounts and dates was added or
-    /// removed, or for a Holdings claim, a recognition its journal quantity
-    /// reads.
+    /// removed, or for a Holdings claim, a recognition or corporate action
+    /// its journal quantity reads.
     ScopeActivity,
     /// A named observation has a later explicit revision.
     EvidenceRevision,
@@ -834,10 +834,12 @@ fn balance(
 /// the journal quantity of the position whose quantity account the claim
 /// names, compared by `crate::holdings::compare_holdings`. Each source
 /// holding states a known quantity in a security's unit at the end of its
-/// civil date, under that security's quantity basis there. The journal side
-/// is what `InvestmentEngine::holdings` reads through the boundary, under the
-/// basis there. A trade by then with no known quantity leaves the journal
-/// quantity unknown, so nothing is compared.
+/// civil date; one as of another day than the boundary is not compared. The
+/// journal side is what `InvestmentEngine::holdings` reads through the
+/// boundary, and both sides take the security's quantity basis there. A
+/// trade by then with no known quantity, or an unsupported corporate action
+/// in effect by then, leaves the journal quantity unknown, so nothing is
+/// compared.
 fn holdings(
     state: &DomainState,
     request: &ReconciliationRequestV1,
@@ -870,17 +872,11 @@ fn holdings(
                     let SourceValue::Known(quantity) = facet.amount else {
                         return Err(incomplete());
                     };
-                    let security = security_of(state, quantity.unit_id)?;
                     let line = EvidenceLineIdV1 {
                         observation: *id,
                         facet: facet.lineage_key,
                     };
-                    let position = HoldingPositionV1 {
-                        quantity,
-                        basis: actions::basis(state, security, civil)?,
-                        boundary: civil,
-                    };
-                    lines.push((line, position));
+                    lines.push((line, quantity, civil));
                 }
             }
             _ => return Err(EngineError::invalid()),
@@ -895,47 +891,53 @@ fn holdings(
     let mut reasons = Vec::new();
     let mut differences = Vec::new();
     let mut matched_allocations = Vec::new();
-    if read.missing_quantity.is_empty() {
+    // A holding as of another day is not compared.
+    let named = lines.len();
+    lines.retain(|(_, _, day)| *day == scope.end);
+    if lines.len() < named {
+        reasons.push(ClaimReasonV1::IncompatibleBoundary);
+    }
+    if !read.missing_quantity.is_empty() || !read.unresolved.is_empty() {
+        reasons.push(ClaimReasonV1::JournalQuantityUnavailable);
+    } else if !lines.is_empty() {
+        let mut source = Vec::new();
+        for (_, quantity, day) in &lines {
+            let security = security_of(state, quantity.unit_id)?;
+            source.push(HoldingPositionV1 {
+                quantity: *quantity,
+                basis: actions::basis(state, security, *day)?,
+                boundary: *day,
+            });
+        }
         let journal = HoldingPositionV1 {
             quantity: read.quantity,
             basis: read.basis,
             boundary: scope.end,
         };
-        let source: Vec<_> = lines.iter().map(|(_, position)| *position).collect();
         let mut unmatched = BTreeSet::new();
         for difference in compare_holdings(&source, &[journal])? {
-            match difference {
-                HoldingDifferenceV1::Quantity(mismatch) => {
-                    unmatched.insert(mismatch.source.unit_id);
-                    let difference = mismatch
-                        .source
-                        .checked_add(&mismatch.journal.checked_neg()?)?
-                        .normalized()?;
-                    differences.push(difference);
-                    reasons.push(ClaimReasonV1::QuantityMismatch(mismatch));
-                }
-                // Each side's basis is the security's on its own day, so the
-                // bases differ only when the days do.
-                HoldingDifferenceV1::IncompatibleBasis(unit)
-                | HoldingDifferenceV1::IncompatibleBoundary(unit) => {
-                    unmatched.insert(unit);
-                    if !reasons.contains(&ClaimReasonV1::IncompatibleBoundary) {
-                        reasons.push(ClaimReasonV1::IncompatibleBoundary);
-                    }
-                }
-            }
+            // Both sides are at the boundary, under the security's basis
+            // there, so only quantities can differ.
+            let HoldingDifferenceV1::Quantity(mismatch) = difference else {
+                return Err(EngineError::invalid());
+            };
+            unmatched.insert(mismatch.source.unit_id);
+            let difference = mismatch
+                .source
+                .checked_add(&mismatch.journal.checked_neg()?)?
+                .normalized()?;
+            differences.push(difference);
+            reasons.push(ClaimReasonV1::QuantityMismatch(mismatch));
         }
         matched_allocations = lines
             .iter()
-            .filter(|(_, position)| !unmatched.contains(&position.quantity.unit_id))
-            .map(|(line, position)| EvidenceAllocationV1 {
+            .filter(|(_, quantity, _)| !unmatched.contains(&quantity.unit_id))
+            .map(|(line, quantity, _)| EvidenceAllocationV1 {
                 observation: line.observation,
                 facet: line.facet,
-                amount: position.quantity,
+                amount: *quantity,
             })
             .collect();
-    } else {
-        reasons.push(ClaimReasonV1::JournalQuantityUnavailable);
     }
 
     let (status, reason) = if reasons.is_empty() {

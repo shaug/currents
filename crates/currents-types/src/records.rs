@@ -179,7 +179,8 @@ pub enum ClaimReasonV1 {
     /// allocations differ from its amount.
     UnsupportedLeg(LegId),
     /// A trade of the holdings claim's position by its boundary has no known
-    /// quantity, so the journal quantity there is unknown.
+    /// quantity, or an unsupported corporate action on its security is in
+    /// effect by then, so the journal quantity there is unknown.
     JournalQuantityUnavailable,
     /// The source and journal quantities of one security differ at the
     /// holdings claim's boundary.

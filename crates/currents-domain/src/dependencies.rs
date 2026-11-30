@@ -5,8 +5,8 @@
 //! except its display name, the coverage report an Activity claim used and
 //! the later reports from the same source that contradict it, the account's
 //! opening anchor where it decides the claim, and the comparison version. A
-//! Holdings claim's digest covers, in place of legs, the recognitions its
-//! journal quantity read; no anchor enters it. A Relationship claim's digest
+//! Holdings claim's digest covers, in place of legs, the recognitions and
+//! corporate actions its journal quantity read; no anchor enters it. A Relationship claim's digest
 //! covers only the association's root and current revision. Legs are keyed
 //! by their stable identity, so an identity-only correction, which replaces
 //! recognition and posting IDs and keeps the legs, leaves the digest
@@ -332,10 +332,11 @@ pub(crate) fn current_version(
 
 /// What a Holdings claim reads of the journal at its boundary: what the one
 /// position whose quantity account is the scope account holds by then, and
-/// the recognitions that decide it, in ID order. Those are each live
-/// recognition that posts the account by then and the recognition of each
-/// trade by then whose quantity is missing. The quantity engine reads by
-/// effective date, so another basis is refused.
+/// the records that decide it, in ID order. Those are each live recognition
+/// that posts the account by then, the recognition of each trade by then
+/// whose quantity is missing, and each unsupported corporate action on the
+/// security in effect by then. The quantity engine reads by effective date,
+/// so another basis is refused.
 pub(crate) fn quantity_read(
     state: &DomainState,
     scope: &ClaimScope<'_>,
@@ -345,14 +346,15 @@ pub(crate) fn quantity_read(
     }
     let position = crate::investments::holdings::position_of(state, scope.account)?;
     let read = InvestmentEngine::holdings(state, position.id, scope.end)?;
-    let mut recognitions = crate::investments::quantity::posting(state, scope.account, scope.end)?;
+    let mut records = crate::investments::quantity::posting(state, scope.account, scope.end)?;
     for trade in &read.missing_quantity {
         let Some(AuthoritativeRecordV1::Trade(trade)) = state.records.get(trade) else {
             return Err(incomplete());
         };
-        recognitions.insert(RecordId(trade.recognition.0));
+        records.insert(RecordId(trade.recognition.0));
     }
-    Ok((read, recognitions.into_iter().collect()))
+    records.extend(&read.unresolved);
+    Ok((read, records.into_iter().collect()))
 }
 
 /// The account's current catalog terms.
@@ -377,7 +379,7 @@ pub(crate) struct ClaimInputs {
     /// Each named observation and its latest explicit revision.
     observations: Vec<(RecordId, RecordId)>,
     /// Each relevant live leg, in leg order; for a Holdings claim, each
-    /// recognition its journal quantity read, in ID order.
+    /// record its journal quantity read, in ID order.
     rows: Vec<serde_json::Value>,
     /// The account's catalog terms with a blank display name.
     catalog: SetAccountCatalogV1,
@@ -507,9 +509,10 @@ impl ClaimInputs {
         for id in &claim.accounting_dependencies {
             match state.records.get(id) {
                 Some(AuthoritativeRecordV1::FinancialLeg(leg)) => compared.rows.push(row(leg)?),
-                Some(AuthoritativeRecordV1::Recognition(_))
-                    if scope.kind == ReconciliationKindV1::Holdings =>
-                {
+                Some(
+                    AuthoritativeRecordV1::Recognition(_)
+                    | AuthoritativeRecordV1::CorporateAction(_),
+                ) if scope.kind == ReconciliationKindV1::Holdings => {
                     compared.rows.push(json!(id));
                 }
                 _ => {}

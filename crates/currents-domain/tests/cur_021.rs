@@ -2817,6 +2817,31 @@ fn cur_021_holdings_claim_supported() {
     );
     assert!(partial.differences.is_empty());
     assert!(partial.matched_allocations.is_empty());
+
+    // So does an unsupported corporate action in effect by then.
+    let mut merged = state.clone();
+    let csv = "original_id,amount,unit,effective,description\n\
+               merger,-6,SCA,2026-11-25,synthetic merger of SECA\n";
+    let rows = import(&mut merged, csv, seca().unit, 8800);
+    let mut merger = action_on(
+        8950,
+        SECA,
+        CorporateActionTermsV1::Unsupported("merger".into()),
+        "2026-11-25",
+    );
+    merger.interpretation = owner(vec![rows["merger"].observation]);
+    let merged = committed(&merged, &InvestmentEngine::act(&merged, &merger).unwrap());
+    assert_eq!(
+        applicability(&merged, claim.id),
+        ClaimApplicabilityV1::Invalidated(vec![InvalidationReasonV1::ScopeActivity])
+    );
+    let request = holdings_request(&merged, Q, "2026-11-30", request.evidence);
+    let (partial, _) = claimed(&merged, &request);
+    assert_eq!(
+        partial.reasons,
+        vec![ClaimReasonV1::JournalQuantityUnavailable]
+    );
+    assert!(partial.accounting_dependencies.contains(&id(8950)));
 }
 
 #[test]
@@ -2879,4 +2904,14 @@ fn cur_021_holdings_claim_security_without_journal_quantity() {
         claim.differences,
         vec![units(-6, SECA_UNIT), units(3, SECB_UNIT)]
     );
+
+    // A holding as of another day is not compared, so neither is SECA.
+    let bytes = holdings_on_q("2026-12-01", &[("SYN-0002", "3")]);
+    let (state, evidence) = reported(&state, bytes, 7100);
+    let request = holdings_request(&state, Q, "2026-11-30", evidence);
+    let claim = ReconciliationEngine::evaluate(&state, &request).unwrap();
+    assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
+    assert_eq!(claim.reasons, vec![ClaimReasonV1::IncompatibleBoundary]);
+    assert!(claim.differences.is_empty());
+    assert!(claim.matched_allocations.is_empty());
 }

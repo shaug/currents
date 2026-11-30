@@ -776,35 +776,36 @@ facets are all `Holding` facets with a known quantity and a civil date, at
 least one in all, and it has no exclusions. A facet of unknown quantity is
 refused as incomplete.
 
-Each holding facet is a source position: its quantity, in a security's unit,
-at the end of its date, under that security's basis on that date. The journal
-position is what `InvestmentEngine::holdings` reads for the position through
-the boundary: its quantity at the boundary, under the basis there. The claim
-compares them with `compare_holdings`. A security the source lists and the
-position does not hold compares with zero, and so does the position's
-security when the source omits it. The claim is `Proposed` only when it has
-no reasons. Otherwise it is `PartiallySupported`:
+Each holding facet dated at the boundary is a source position: its quantity,
+in a security's unit, under that security's basis there. The journal position
+is what `InvestmentEngine::holdings` reads for the position through the
+boundary: its quantity there, under the basis there. The claim compares them
+with `compare_holdings`. A security the source lists and the position does not
+hold compares with zero, and so does the position's security when the source
+omits it. The claim compares nothing when no holding is dated at the boundary.
+It is `Proposed` only when it has no reasons. Otherwise it is
+`PartiallySupported`:
 
 - `QuantityMismatch` names one security's source and journal quantities,
   both in its unit. `differences` lists the source minus the journal for
   each, in unit order. It serializes as
   `{"QuantityMismatch":{"source":...,"journal":...}}`.
-- `IncompatibleBoundary`: a holding's date is not the boundary, so its
-  security's quantity is not compared. Each side's basis is the security's on
-  its own day, so the bases differ only when the days do, and a basis
-  difference reports this reason too.
+- `IncompatibleBoundary`: a named holding's date is not the boundary, so it is
+  not compared.
 - `JournalQuantityUnavailable`: a trade of the position by the boundary has
-  no known quantity, so the journal quantity is unknown and nothing is
-  compared.
+  no known quantity, or an unsupported corporate action on its security is in
+  effect by then. The journal quantity is unknown, as in the household
+  aggregate (C09), so nothing is compared.
 
 `matched_allocations` lists each compared holding whose security agreed, with
 its source quantity. `accounting_dependencies` names each live recognition
-that posts the quantity account by the boundary, and the recognition of each
-trade by then whose quantity is missing. The claim records comparison version
-1 and the account's unit. Its digest covers the named observations with their
-latest revisions, the account and boundary, the account's catalog terms and
-those recognitions, under its own domain tag; no anchor enters it.
-`applicability` rechecks it the same way.
+that posts the quantity account by the boundary, the recognition of each trade
+by then whose quantity is missing, and each unsupported corporate action on
+the security in effect by then. The claim records comparison version 1 and the
+account's unit. Its digest covers the named observations with their latest
+revisions, the account and boundary, the account's catalog terms and those
+records, under its own domain tag; no anchor enters it. `applicability`
+rechecks it the same way.
 
 ### CUR-017 relationship settlement checkpoint
 
@@ -888,8 +889,9 @@ computed at `state` differs from the claim's recorded digest, or when
 
 - `ScopeActivity`: the live legs in the claim's scope differ from the legs it
   names, such as a newly recognized backdated line on the account inside the
-  interval. For a Holdings claim, the recognitions its journal quantity reads
-  differ from the ones it names, such as a later buy by the boundary.
+  interval. For a Holdings claim, the recognitions and corporate actions its
+  journal quantity reads differ from the ones it names, such as a later buy
+  by the boundary.
 - `EvidenceRevision`: a named observation has a later explicit revision.
   Evaluation refuses a revised observation, so the revision came after the
   claim.
