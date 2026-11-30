@@ -42,17 +42,14 @@ impl RelationshipSourceParser {
     /// converted to financial legs or assigned precedence by receipt order.
     pub fn capture(
         input: crate::capture::BoundedEvidence,
-        id: RecordId,
+        id: CaptureId,
     ) -> Result<RelationshipCaptureBatchV1, EngineError> {
         use sha2::{Digest as _, Sha256};
         let rows = Self::parse(&input.bytes)?;
         let ctx = input.context;
-        if id.0.is_nil()
-            || id == ctx.receipt_id
-            || ctx.receipt_id.0.is_nil()
+        if RecordId::from(id) == ctx.receipt_id.into()
             || ctx.source.source != "synthetic"
             || ctx.source.device_id.is_some()
-            || ctx.source.connection_id.0.is_nil()
             || !ctx.row_ids.is_empty()
             || ctx.coverage.len() > 16
         {
@@ -103,16 +100,14 @@ impl RelationshipSourceParser {
         prior: Option<&RelationshipParseRevisionV1>,
         profile_bytes: Vec<u8>,
         context: ImportContextV1,
-        id: RecordId,
+        id: RelationshipParseId,
     ) -> Result<RelationshipParseBatchV1, EngineError> {
         use sha2::{Digest as _, Sha256};
         if profile_bytes.len() > 1_048_576
             || context.source != original.source
             || !context.row_ids.is_empty()
             || context.coverage.len() > 16
-            || id.0.is_nil()
-            || context.receipt_id.0.is_nil()
-            || id == context.receipt_id
+            || RecordId::from(id) == context.receipt_id.into()
         {
             return Err(EngineError::invalid());
         }

@@ -31,13 +31,13 @@ pub struct ParserProfileV1 {
 /// Identities are allocated once by trusted command acceptance, never during parsing/replay.
 #[derive(Clone, Debug)]
 pub struct ImportRowIdsV1 {
-    pub observation: RecordId,
-    pub product: RecordId,
-    pub facet: RecordId,
+    pub observation: ObservationId,
+    pub product: ParseProductId,
+    pub facet: FacetId,
 }
 #[derive(Clone, Debug)]
 pub struct ImportContextV1 {
-    pub receipt_id: RecordId,
+    pub receipt_id: ReceiptId,
     pub source: SourceIdentityV1,
     pub captured_at: RecordedInstant,
     pub received_at: RecordedInstant,
@@ -54,7 +54,7 @@ pub struct EvidenceContentV1 {
 pub struct CaptureBatchV1 {
     pub format: ImportFormatV1,
     pub unit: UnitDefinition,
-    pub connection_id: RecordId,
+    pub connection_id: ConnectionId,
     pub source_identity: SourceIdentityV1,
     pub parser_version: String,
     pub coverage: Vec<CoverageV1>,
@@ -88,7 +88,7 @@ pub struct SyntheticImportRowV1 {
 #[derive(Clone, Debug)]
 pub struct HoldingsSecurityV1 {
     pub identifier: SecuritySourceIdV1,
-    pub security: RecordId,
+    pub security: SecurityId,
     pub unit: UnitDefinition,
 }
 /// The `SyntheticHoldings` profile. `currency` prices market values;
@@ -100,7 +100,7 @@ pub struct HoldingsProfileV1 {
     pub parser_version: String,
     pub currency: UnitDefinition,
     pub securities: Vec<HoldingsSecurityV1>,
-    pub snapshot: RecordId,
+    pub snapshot: SnapshotId,
 }
 /// Explicit synthetic holdings grammar: one account scope's positions as of
 /// one day. `scope` names local accounts.
@@ -169,7 +169,7 @@ pub struct RatesProfileV1 {
     pub schema_version: u32,
     pub parser_version: String,
     pub currencies: Vec<UnitDefinition>,
-    pub rates: RecordId,
+    pub rates: FxRatesId,
 }
 /// One rate a rates file reports: the price of one `base` unit in `quote`,
 /// quoted by `venue` on `observed` to `precision` decimal places.
@@ -209,7 +209,7 @@ pub const CAPTURE_METADATA_MEDIA_TYPE: &str = "application/vnd.currents.capture-
 #[serde(deny_unknown_fields)]
 pub struct ImportCaptureMetadataV1 {
     pub schema_version: u32,
-    pub receipt_id: RecordId,
+    pub receipt_id: ReceiptId,
     pub source_identity: SourceIdentityV1,
     pub original_capture_time: RecordedInstant,
     pub file_digest: Digest,

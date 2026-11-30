@@ -124,7 +124,6 @@ fn validate_aliases(state: &DomainState, request: &SetAccountCatalogV1) -> Resul
     }
     for (i, alias) in request.aliases.iter().enumerate() {
         if alias.source.source.is_empty()
-            || alias.source.connection_id.0.is_nil()
             || alias.original_id.is_empty()
             || alias.original_id.len() > 1024
             || alias.source.source.len() > 128
@@ -159,15 +158,20 @@ fn validate_aliases(state: &DomainState, request: &SetAccountCatalogV1) -> Resul
 /// The parts a new total component overlaps, sorted. Each part is an
 /// already declared, open component that is not itself a total, that no
 /// other total lists, and whose ownership share equals the total's.
-fn overlaps(state: &DomainState, request: &CatalogRequestV1) -> Result<Vec<RecordId>, EngineError> {
-    let parts: BTreeSet<RecordId> = request.overlaps.iter().copied().collect();
+fn overlaps(
+    state: &DomainState,
+    request: &CatalogRequestV1,
+) -> Result<Vec<ComponentId>, EngineError> {
+    let parts: BTreeSet<ComponentId> = request.overlaps.iter().copied().collect();
     if parts.len() != request.overlaps.len() || parts.len() > 256 {
         return Err(EngineError::invalid());
     }
     let share = |o: &OwnershipV1| (u128::from(o.numerator.0), u128::from(o.denominator.0));
     let (numerator, denominator) = share(&request.ownership);
     for part in &parts {
-        let Some(AuthoritativeRecordV1::AccountComponent(root)) = state.records.get(part) else {
+        let Some(AuthoritativeRecordV1::AccountComponent(root)) =
+            state.records.get(&(*part).into())
+        else {
             return Err(EngineError::invalid());
         };
         let current = CatalogEngine::current(state, *part)?;
@@ -188,9 +192,10 @@ fn overlaps(state: &DomainState, request: &CatalogRequestV1) -> Result<Vec<Recor
 impl CatalogEngine {
     pub fn current(
         state: &DomainState,
-        component: RecordId,
+        component: ComponentId,
     ) -> Result<AccountCatalogRevisionV1, EngineError> {
-        let Some(AuthoritativeRecordV1::AccountComponent(root)) = state.records.get(&component)
+        let Some(AuthoritativeRecordV1::AccountComponent(root)) =
+            state.records.get(&component.into())
         else {
             return Err(EngineError::invalid());
         };
@@ -217,9 +222,8 @@ impl CatalogEngine {
             };
             if next.next().is_some()
                 || !seen.insert(revision.id)
-                || **id != revision.id
-                || revision.id == component
-                || revision.id.0.is_nil()
+                || **id != RecordId::from(revision.id)
+                || RecordId::from(revision.id) == component.into()
                 || revision.account_id != root.account_id
                 || !same_identity(root, &revision.catalog)
             {
@@ -268,11 +272,8 @@ impl CatalogEngine {
             AccountClass::Asset | AccountClass::Expense => NormalSign::Debit,
             _ => NormalSign::Credit,
         };
-        if c.component_id.0.is_nil()
-            || c.account_id.0.is_nil()
-            || request.revision_id.0.is_nil()
-            || c.component_id == request.revision_id
-            || state.records.contains_key(&request.revision_id)
+        if RecordId::from(c.component_id) == request.revision_id.into()
+            || state.records.contains_key(&request.revision_id.into())
             || c.normal_sign != expected_sign
             || c.display_name.trim().is_empty()
             || c.display_name.len() > 1024
@@ -287,7 +288,7 @@ impl CatalogEngine {
         role_unit(&request.origin, &u)?;
         validate_aliases(state, c)?;
         let mut records = vec![];
-        let accounting = if let Some(record) = state.records.get(&c.component_id) {
+        let accounting = if let Some(record) = state.records.get(&c.component_id.into()) {
             let AuthoritativeRecordV1::AccountComponent(root) = record else {
                 return Err(EngineError::invalid());
             };
@@ -388,7 +389,7 @@ impl CatalogEngine {
         ));
         Ok(DecisionPlan {
             records,
-            invalidations: vec![c.component_id],
+            invalidations: vec![c.component_id.into()],
             accounting,
         })
     }

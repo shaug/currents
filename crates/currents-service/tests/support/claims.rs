@@ -32,7 +32,7 @@ pub(super) fn request(
         panic!("claim fixture missing");
     };
     let mut basis = claim.basis;
-    basis.dataset_id = DatasetId(support::id(1000).0);
+    basis.dataset_id = support::id::<DatasetId>(1000);
     basis.through_commit = state.through;
     ReconciliationRequestV1 {
         kind: ReconciliationKindV1::Activity,
@@ -63,7 +63,7 @@ pub(super) fn recorded(
         panic!("one claim");
     };
     let claim = claim.clone();
-    let command_id = CommandId(fixture::id(command).0);
+    let command_id = fixture::id::<CommandId>(command);
     let digest = Digest([71; 32]);
     let seq = CommitSeq(state.through.0 + 1);
     let policy = state.dataset_policies.values().next().unwrap();
@@ -81,7 +81,7 @@ pub(super) fn recorded(
         command_digest: digest,
         references: vec![],
         recorded_time: serde_json::from_str("\"2026-12-01T00:00:00Z\"").unwrap(),
-        adopted_result: vec![claim.id],
+        adopted_result: vec![claim.id.into()],
         policy: PolicyReferenceV1 {
             id: policy.id,
             version: policy.version,
@@ -97,7 +97,7 @@ pub(super) fn recorded(
             state: CommandState::Committed,
             commit: None,
             effects: EffectsV1 {
-                records: vec![claim.id],
+                records: vec![claim.id.into()],
                 accounts: vec![],
                 amounts: vec![],
                 invalidations: vec![],

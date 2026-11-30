@@ -7,7 +7,9 @@
 use crate::catalog::{incomplete, known_time, unit, version};
 use crate::evidence::decimal;
 use crate::investments::holdings::{Rows, new_rows};
-use crate::investments::quantity::{account, known_leg, owner_interpretation, slotted_entry};
+use crate::investments::quantity::{
+    account, fresh_id, known_leg, owner_interpretation, slotted_entry,
+};
 use crate::investments::valuation::half_even;
 use crate::lookup::Lookup;
 use currents_types::*;
@@ -143,18 +145,18 @@ pub(crate) fn request(
     next: &DomainState,
     exchange: &FxExchangeV1,
 ) -> Result<FxRequestV1, EngineError> {
-    let Some(AuthoritativeRecordV1::FinancialEvent(event)) = next.records.get(&exchange.event_id)
+    let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
+        next.records.get(&exchange.event_id.into())
     else {
         return Err(incomplete());
     };
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        next.records.get(&RecordId(exchange.recognition.0))
+        next.records.get(&exchange.recognition.into())
     else {
         return Err(incomplete());
     };
     let side = |facet: &AdoptedFacetV1| {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-            next.records.get(&RecordId(facet.leg_id.0))
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = next.records.get(&facet.leg_id.into())
         else {
             return Err(incomplete());
         };
@@ -341,9 +343,9 @@ impl FxEngine {
         };
 
         let mut ids = BTreeSet::new();
-        let legs = [source, destination].map(|l| RecordId(l.leg.id.0));
-        for id in [request.id, event.id].into_iter().chain(legs) {
-            if id.0.is_nil() || !ids.insert(id) || state.records.contains_key(&id) {
+        let legs = [source, destination].map(|l| l.leg.id.uuid());
+        for id in [request.id.uuid(), event.id.uuid()].into_iter().chain(legs) {
+            if !fresh_id(state, &mut ids, id) {
                 return Err(invalid());
             }
         }
@@ -435,8 +437,7 @@ pub(crate) fn rates(
     draft: &FxRatesV1,
 ) -> Result<FxRatesV1, EngineError> {
     version(draft.schema_version)?;
-    if draft.id.0.is_nil()
-        || state.records.contains_key(&draft.id)
+    if state.records.contains_key(&draft.id.into())
         || draft.rates.is_empty()
         || rows.len() != draft.rates.len()
     {

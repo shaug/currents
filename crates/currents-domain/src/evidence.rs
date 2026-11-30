@@ -34,7 +34,6 @@ impl ValidatedEvidenceBatchV1 {
         if batch.sanitized_contract != "synthetic-allowlist/1"
             || batch.source_identity.source != "synthetic"
             || batch.source_identity.device_id.is_some()
-            || batch.source_identity.connection_id.0.is_nil()
             || batch.connection_id != batch.source_identity.connection_id
             || receipt.source != batch.source_identity
             || receipt.parser_version != batch.parser_version
@@ -116,11 +115,8 @@ impl ValidatedEvidenceBatchV1 {
             (true, true) => ObservationKind::Holding,
             (true, false) => ObservationKind::Valuation,
         };
-        let mut ids = BTreeSet::from([receipt.id]);
-        if receipt.id.0.is_nil()
-            || holdings != batch.snapshot.is_some()
-            || rates != batch.rates.is_some()
-        {
+        let mut ids = BTreeSet::from([receipt.id.uuid()]);
+        if holdings != batch.snapshot.is_some() || rates != batch.rates.is_some() {
             return Err(EngineError::invalid());
         }
         for (position, (observation, product)) in
@@ -148,8 +144,12 @@ impl ValidatedEvidenceBatchV1 {
                 .facets
                 .first()
                 .ok_or_else(EngineError::invalid)?;
-            for id in [observation.id, product.id, facet.lineage_key] {
-                if id.0.is_nil() || !ids.insert(id) {
+            for id in [
+                observation.id.uuid(),
+                product.id.uuid(),
+                facet.lineage_key.uuid(),
+            ] {
+                if !ids.insert(id) {
                     return Err(EngineError::invalid());
                 }
             }
@@ -191,8 +191,8 @@ impl ValidatedEvidenceBatchV1 {
 /// Similarity is review-only and carries no merge, supersession or recognition authority.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportSimilarityCandidateV1 {
-    pub incoming: RecordId,
-    pub existing: RecordId,
+    pub incoming: ObservationId,
+    pub existing: ObservationId,
 }
 pub struct EvidenceEngine;
 impl EvidenceEngine {
@@ -244,20 +244,20 @@ impl EvidenceEngine {
             return Err(EngineError::invalid());
         }
         let mut records = Vec::new();
-        if state.records.contains_key(&batch.receipt.id) {
+        if state.records.contains_key(&batch.receipt.id.into()) {
             return Err(EngineError::invalid());
         }
         records.push(AuthoritativeRecordV1::ImportReceipt(batch.receipt));
         for observation in batch.observations {
             let incoming = AuthoritativeRecordV1::ObservationVersion(observation.clone());
-            match state.records.get(&observation.id) {
+            match state.records.get(&observation.id.into()) {
                 Some(prior) if prior != &incoming => return Err(EngineError::invalid()),
                 Some(_) => {}
                 None => records.push(incoming),
             }
         }
         for product in batch.products {
-            if state.records.contains_key(&product.id) {
+            if state.records.contains_key(&product.id.into()) {
                 return Err(EngineError::invalid());
             }
             // A reparse keeps source facet lineage; a new product cannot rename or resize it.
@@ -337,12 +337,14 @@ fn derived(
     derive: impl FnOnce(&Rows) -> Result<AuthoritativeRecordV1, EngineError>,
     reason: &str,
 ) -> Result<DecisionPlan, EngineError> {
-    if state.records.contains_key(&batch.receipt.id) {
+    if state.records.contains_key(&batch.receipt.id.into()) {
         return Err(EngineError::invalid());
     }
     let mut rows = Rows::new();
     for (observation, product) in batch.observations.iter().zip(&batch.products) {
-        if state.records.contains_key(&observation.id) || state.records.contains_key(&product.id) {
+        if state.records.contains_key(&observation.id.into())
+            || state.records.contains_key(&product.id.into())
+        {
             return Err(EngineError::invalid());
         }
         let facet = product

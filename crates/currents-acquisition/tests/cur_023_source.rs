@@ -4,16 +4,13 @@ use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::evidence::ValidatedEvidenceBatchV1;
 use currents_types::*;
 
-fn id(n: u32) -> RecordId {
-    serde_json::from_value(serde_json::json!(format!(
-        "00000000-0000-0000-0000-{n:012}"
-    )))
-    .unwrap()
+fn id<T: Id>(n: u32) -> T {
+    T::new(format!("00000000-0000-0000-0000-{n:012}").parse().unwrap()).unwrap()
 }
 
 fn currency(n: u32, code: &str) -> UnitDefinition {
     UnitDefinition {
-        id: UnitId(id(n).0),
+        id: id(n),
         exponent: 2,
         native_code: code.into(),
         kind: UnitKind::Currency,

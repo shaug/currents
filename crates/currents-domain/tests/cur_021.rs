@@ -283,7 +283,7 @@ fn commit(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainCom
         },
         digest: Digest([u8::try_from(seq.0).unwrap(); 32]),
         command_result: CommandResultV1 {
-            command_id: CommandId(id(9000 + u32::try_from(seq.0).unwrap()).0),
+            command_id: id::<CommandId>(9000 + u32::try_from(seq.0).unwrap()),
             digest: Digest([88; 32]),
             state: CommandState::Committed,
             commit: Some(seq),
@@ -416,12 +416,12 @@ fn expect(entries: &[(u32, i128, u32)]) -> BTreeMap<AccountId, Amount> {
 /// postings from `n + 1`.
 fn reissued(state: &DomainState, original: RecognitionId, n: u32) -> CorrectionV1 {
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        state.records.get(&RecordId(original.0))
+        state.records.get(&RecordId::from(original))
     else {
         panic!("a recognition")
     };
     let mut again = recognition.clone();
-    again.id = RecognitionId(id(n).0);
+    again.id = id::<RecognitionId>(n);
     for (k, posting) in again.postings.iter_mut().enumerate() {
         posting.id = id(n + 1 + u32::try_from(k).unwrap());
     }
@@ -674,7 +674,7 @@ fn cur_021_corrections_refuse_trades() {
     let purchase = evidence(&mut state, 400, -96, None);
     let plan = RecognitionEngine::adopt(&state, &posted(purchase, 500, 30)).unwrap();
     let state = admit(&state, &planned(&state, &plan)).unwrap();
-    let ordinary = reissued(&state, RecognitionId(id(503).0), 8900);
+    let ordinary = reissued(&state, id::<RecognitionId>(503), 8900);
     assert!(CorrectionEngine::correct(&state, &ordinary).is_ok());
 
     // A segment replacement of B whose closure includes the buy.
@@ -757,7 +757,7 @@ fn held() -> DomainState {
         commit_metadata(&mut state, &plan);
     }
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let header = "original_id,amount,unit,effective,description\n";
     let b = format!("{header}buy-b,3,SCB,2026-11-04,synthetic buy of 3 SECB\n");
@@ -915,7 +915,7 @@ fn cur_021_snapshot_keeps_unmapped_positions() {
     assert_eq!((unmapped.security, unmapped.quantity), (None, None));
     // The unmapped position is retained as holding evidence.
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        next.records.get(&unmapped.observation)
+        next.records.get(&RecordId::from(unmapped.observation))
     else {
         panic!("a retained observation")
     };
@@ -1105,7 +1105,7 @@ fn acting_from(mut state: DomainState) -> (DomainState, ActionRows) {
         commit_metadata(&mut state, &plan);
     }
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let fixture = |name: &str| {
         let path = format!(
@@ -1187,7 +1187,7 @@ fn reinvestment(state: &DomainState, rows: &ActionRows) -> ReinvestmentRequestV1
 /// share is paid as 30 USD of cash in lieu, from event 8610.
 fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV1 {
     let binding = &rows.cash["cash-in-lieu"];
-    let interpretation = owner(vec![binding.observation]);
+    let interpretation = owner(vec![binding.observation.into()]);
     let mut request = action(8600, SECW, split(3, 2));
     request.interpretation = interpretation.clone();
     request
@@ -1199,7 +1199,7 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
         });
     let day = row_date(state, binding);
     let leg = FinancialLegV1 {
-        id: LegId(id(8611).0),
+        id: id::<LegId>(8611),
         event_id: id(8610),
         account_id: account_id(B),
         movement: binding.amount,
@@ -1240,7 +1240,7 @@ fn merger(rows: &ActionRows) -> CorporateActionRequestV1 {
     let terms = CorporateActionRequestTermsV1::Unsupported("merger".into());
     let mut request = action(8700, SECA, terms);
     request.effective = date("2026-11-25");
-    request.interpretation = owner(vec![rows.quantity["merger"].observation]);
+    request.interpretation = owner(vec![rows.quantity["merger"].observation.into()]);
     request
 }
 
@@ -1367,7 +1367,7 @@ fn cur_021_reinvested_dividend_corrections_refused() {
     // B opens on 2026-11-01 before any activity posts to it.
     let mut state = world();
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let opening = supported_opening(&mut state);
     let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
@@ -1507,7 +1507,7 @@ fn cur_021_family_remap_refuses_reinvested_dividend() {
         .accounts
         .get_mut(&account_id(TU))
         .unwrap();
-    mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     let (capture, moved) = moves(&mut state, 9000, &[("send-b", "2026-11-16", "-50", "USD")]);
     // A second statement reports the same 50 USD dividend on B.
     let copy = import(
@@ -1708,7 +1708,7 @@ fn cur_021_unsupported_corporate_action_stays_unresolved() {
     // The merger row is retained evidence, and P reports the action.
     let row = rows.quantity["merger"].observation;
     assert!(matches!(
-        next.records.get(&row),
+        next.records.get(&RecordId::from(row)),
         Some(AuthoritativeRecordV1::ObservationVersion(_))
     ));
     let holdings = holdings_of(&next, P, "2026-11-30");
@@ -1969,7 +1969,7 @@ fn held_with_secc() -> DomainState {
     let plan = InvestmentEngine::declare_position(&state, &position(PC, SECC, QC, KC)).unwrap();
     commit_metadata(&mut state, &plan);
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let csv = "original_id,amount,unit,effective,description\n\
                buy-c,4,SCC,2026-11-06,synthetic buy of 4 SECC\n";
@@ -2049,7 +2049,7 @@ fn opening_world() -> DomainState {
     let plan = InvestmentEngine::declare_position(&state, &position(PY, SECA, QY, KY)).unwrap();
     commit_metadata(&mut state, &plan);
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     state
 }
@@ -2212,7 +2212,7 @@ fn cur_021_quantity_opening_refusals() {
     // The opening anchors no position balance for QY, whose split moved
     // the quantity with no leg; the holdings read reports it instead.
     let basis: ReadBasis = serde_json::from_value(serde_json::json!({
-        "dataset_id": id(100),
+        "dataset_id": id::<RecordId>(100),
         "through_commit": state.through,
         "effective_scope": {"start":null,"end":"2026-11-30","basis":"Effective"},
         "evaluation_instant": "2026-12-01T00:00:00Z",
@@ -2337,7 +2337,7 @@ fn transferring() -> DomainState {
     let plan = InvestmentEngine::declare_position(&state, &position(PY, SECA, QY, KY)).unwrap();
     commit_metadata(&mut state, &plan);
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     traded(&state, &buy_of(&state, &rows))
 }
@@ -2348,7 +2348,7 @@ fn moves(
     state: &mut DomainState,
     n: u32,
     rows: &[(&str, &str, &str, &str)],
-) -> (RecordId, Vec<RelationshipSourceRowV1>) {
+) -> (CaptureId, Vec<RelationshipSourceRowV1>) {
     let rows = security_transfers::movement_rows(rows);
     let capture = association_fixtures::retained_relationships(state, n, rows.clone());
     (capture, rows)
@@ -2458,7 +2458,7 @@ fn cur_021_transfer_keeps_security_identity() {
     );
     let moved = |recognition: u32, day: &str, value: i128| PositionTransferV1 {
         family: id(7150),
-        recognition: RecognitionId(id(recognition).0),
+        recognition: id::<RecognitionId>(recognition),
         effective: civil(day),
         quantity: balance(value, SECA_UNIT),
         cost: SourceValue::Unknown,
@@ -2561,7 +2561,7 @@ fn cur_021_transfer_refuses_mixed_units() {
         .accounts
         .get_mut(&account_id(QN))
         .unwrap();
-    mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     let (capture, rows) = moves(
         &mut state,
         7000,
@@ -2677,7 +2677,7 @@ fn holdings_on(account: u32, as_of: &str, positions: &[(&str, &str)]) -> Vec<u8>
 
 /// `bytes` published after `state` as receipt `n`, with the observation of
 /// each holding it lists. The host names SECA and SECB.
-fn reported(state: &DomainState, bytes: Vec<u8>, n: u32) -> (DomainState, Vec<RecordId>) {
+fn reported(state: &DomainState, bytes: Vec<u8>, n: u32) -> (DomainState, Vec<ObservationId>) {
     let securities = [
         (SECA, "SYN-0001", seca().unit),
         (SECB, "SYN-0002", secb().unit),
@@ -2699,7 +2699,7 @@ fn holdings_request(
     state: &DomainState,
     account: u32,
     end: &str,
-    evidence: Vec<RecordId>,
+    evidence: Vec<ObservationId>,
 ) -> ReconciliationRequestV1 {
     ReconciliationRequestV1 {
         kind: ReconciliationKindV1::Holdings,
@@ -2712,10 +2712,10 @@ fn holdings_request(
             end: Some(civil(end)),
             basis: DateBasis::Effective,
         },
-        evidence,
+        evidence: evidence.into_iter().map(RecordId::from).collect(),
         exclusions: vec![],
         basis: serde_json::from_value(serde_json::json!({
-            "dataset_id": id(100),
+            "dataset_id": id::<DatasetId>(100),
             "through_commit": state.through,
             "effective_scope": {"start": null, "end": null, "basis": "Effective"},
             "evaluation_instant": "2026-12-01T00:00:00Z",
@@ -2753,7 +2753,7 @@ fn claimed(
         command_digest: commit.command_result.digest,
         references: vec![],
         recorded_time: serde_json::from_value(serde_json::json!("2026-12-01T00:00:00Z")).unwrap(),
-        adopted_result: vec![claim.id],
+        adopted_result: vec![claim.id.into()],
         policy: PolicyReferenceV1 {
             id: id(104),
             version: 1,
@@ -2767,7 +2767,7 @@ fn claimed(
     (claim.clone(), admit(state, &c).unwrap())
 }
 
-fn applicability(state: &DomainState, claim: RecordId) -> ClaimApplicabilityV1 {
+fn applicability(state: &DomainState, claim: ClaimId) -> ClaimApplicabilityV1 {
     ReconciliationEngine::applicability(state, claim).unwrap()
 }
 
@@ -2791,7 +2791,7 @@ fn cur_021_holdings_claim_supported() {
     );
     // It names the opening's and the buy's recognitions, which it read.
     let opening = holdings_of(&state, PY, "2026-11-30").opening.unwrap();
-    let mut read = vec![RecordId(opening.recognition.0), id(8504)];
+    let mut read = vec![RecordId::from(opening.recognition), id(8504)];
     read.sort();
     assert_eq!(claim.accounting_dependencies, read);
     assert_eq!(
@@ -2849,7 +2849,7 @@ fn cur_021_holdings_claim_supported() {
         CorporateActionRequestTermsV1::Unsupported("merger".into()),
         "2026-11-25",
     );
-    merger.interpretation = owner(vec![rows["merger"].observation]);
+    merger.interpretation = owner(vec![rows["merger"].observation.into()]);
     let merged = committed(&merged, &InvestmentEngine::act(&merged, &merger).unwrap());
     assert_eq!(
         applicability(&merged, claim.id),

@@ -80,7 +80,7 @@ impl CommandPlanner for PlanningFixture {
         Ok(CommandPlan {
             import: None,
             effects: EffectsV1 {
-                records: vec![RecordId(c.id.0)],
+                records: vec![RecordId::from(c.id)],
                 accounts: c.legs.iter().map(|l| l.account_id).collect(),
                 amounts: vec![],
                 invalidations: decision_plan.invalidations.clone(),
@@ -93,8 +93,8 @@ impl CommandPlanner for PlanningFixture {
             decision_plan,
             frozen_batch,
             warnings: vec![],
-            decision_id: RecordId(body.command_id.0),
-            manifest_id: id(body.command_id.0.as_u128() + 200_000),
+            decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
+            manifest_id: id(body.command_id.uuid().as_u128() + 200_000),
             policy: PolicyReferenceV1 {
                 id: id(700),
                 version: 1,
@@ -183,7 +183,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
             _ => None,
         })
         .unwrap();
-    dataset.id = DatasetId(id(1000).0);
+    dataset.id = id::<DatasetId>(1000);
     dataset.household_timezone = SourceValue::Known(zone.into());
     let catalog_records = store.history().read_prefix(CommitSeq(1)).await.unwrap();
     let unit_catalog = catalog_records[0]
@@ -231,7 +231,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
             decisions: vec![],
             staged: vec![staged],
             result: CommandResultV1 {
-                command_id: CommandId(id(50_002).0),
+                command_id: id::<CommandId>(50_002),
                 digest: Digest([25; 32]),
                 state: CommandState::Committed,
                 commit: None,
@@ -261,7 +261,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
             _ => None,
         })
         .unwrap();
-    c.id = CommitmentId(id(51_000).0);
+    c.id = id::<CommitmentId>(51_000);
     c.version = 1;
     c.series_generation = 1;
     c.supersession = None;
@@ -412,8 +412,8 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
         f.host.reconnect();
         f.service = Service::new(
             store,
-            DatasetId(id(1000).0),
-            InstanceId(id(999).0),
+            id::<DatasetId>(1000),
+            id::<InstanceId>(999),
             ServiceProfile::Synthetic,
             f.host.clone(),
             Arc::new(PlanningFixture { state, engine }),
@@ -476,8 +476,8 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     f.host.reconnect();
     f.service = Service::new(
         store,
-        DatasetId(id(1000).0),
-        InstanceId(id(999).0),
+        id::<DatasetId>(1000),
+        id::<InstanceId>(999),
         ServiceProfile::Synthetic,
         f.host.clone(),
         Arc::new(PlanningFixture { state, engine }),
@@ -555,7 +555,7 @@ async fn durable_boundary_regressions(
         ),
     ] {
         let mut first = template.clone();
-        first.id = CommitmentId(id(80_000 + case).0);
+        first.id = id::<CommitmentId>(80_000 + case);
         first.version = 1;
         first.series_generation = 1;
         first.supersession = None;
@@ -661,8 +661,8 @@ async fn durable_boundary_regressions(
             f.host.reconnect();
             f.service = Service::new(
                 store,
-                DatasetId(id(1000).0),
-                InstanceId(id(999).0),
+                id::<DatasetId>(1000),
+                id::<InstanceId>(999),
                 ServiceProfile::Synthetic,
                 f.host.clone(),
                 Arc::new(PlanningFixture { state, engine }),

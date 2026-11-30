@@ -154,18 +154,14 @@ fn screen(bytes: &[u8], ctx: &ImportContextV1) -> Result<(), EngineError> {
     {
         return Err(EngineError::invalid());
     }
-    if ctx.source.source != "synthetic"
-        || ctx.source.device_id.is_some()
-        || ctx.source.connection_id.0.is_nil()
-        || ctx.receipt_id.0.is_nil()
-        || ctx.coverage.len() > 16
+    if ctx.source.source != "synthetic" || ctx.source.device_id.is_some() || ctx.coverage.len() > 16
     {
         return Err(EngineError::invalid());
     }
-    let mut identities = BTreeSet::from([ctx.receipt_id]);
+    let mut identities = BTreeSet::from([ctx.receipt_id.uuid()]);
     for ids in &ctx.row_ids {
-        for id in [ids.observation, ids.product, ids.facet] {
-            if id.0.is_nil() || !identities.insert(id) {
+        for id in [ids.observation.uuid(), ids.product.uuid(), ids.facet.uuid()] {
+            if !identities.insert(id) {
                 return Err(EngineError::invalid());
             }
         }
@@ -444,12 +440,12 @@ impl FileParser {
         }
         screen(&input.bytes, &input.context)?;
         let ctx = input.context;
-        let reused = ctx.receipt_id == profile.snapshot
-            || ctx
-                .row_ids
-                .iter()
-                .any(|r| [r.observation, r.product, r.facet].contains(&profile.snapshot));
-        if input.bytes.len() > MAX_CHUNK_BYTES || profile.snapshot.0.is_nil() || reused {
+        let snapshot = profile.snapshot.uuid();
+        let reused = ctx.receipt_id.uuid() == snapshot
+            || ctx.row_ids.iter().any(|r| {
+                [r.observation.uuid(), r.product.uuid(), r.facet.uuid()].contains(&snapshot)
+            });
+        if input.bytes.len() > MAX_CHUNK_BYTES || reused {
             return Err(EngineError::invalid());
         }
         let source: SyntheticHoldingsV1 = serde_json::from_slice(&input.bytes).map_err(invalid)?;
@@ -622,12 +618,13 @@ impl FileParser {
             .ok_or_else(EngineError::invalid)?;
         screen(&input.bytes, &input.context)?;
         let ctx = input.context;
-        let reused = ctx.receipt_id == profile.rates
+        let rates = profile.rates.uuid();
+        let reused = ctx.receipt_id.uuid() == rates
             || ctx
                 .row_ids
                 .iter()
-                .any(|r| [r.observation, r.product, r.facet].contains(&profile.rates));
-        if input.bytes.len() > MAX_CHUNK_BYTES || profile.rates.0.is_nil() || reused {
+                .any(|r| [r.observation.uuid(), r.product.uuid(), r.facet.uuid()].contains(&rates));
+        if input.bytes.len() > MAX_CHUNK_BYTES || reused {
             return Err(EngineError::invalid());
         }
         let source: Vec<SyntheticRateRowV1> =

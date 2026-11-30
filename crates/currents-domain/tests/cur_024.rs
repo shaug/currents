@@ -78,12 +78,12 @@ fn named(name: &str) -> u32 {
     }
 }
 
-fn component(n: u32) -> RecordId {
+fn component(n: u32) -> ComponentId {
     id(n + 1)
 }
 
 fn account(n: u32) -> AccountId {
-    AccountId(id(n).0)
+    id::<AccountId>(n)
 }
 
 /// A decimal amount such as "400000.00" in `unit`.
@@ -93,7 +93,7 @@ fn decimal(text: &str, unit: u32) -> Amount {
     Amount::new(
         coefficient,
         u8::try_from(fraction.len()).unwrap(),
-        UnitId(id(unit).0),
+        id::<UnitId>(unit),
     )
     .unwrap()
 }
@@ -174,7 +174,7 @@ fn loan(n: u32) -> ManualPositionV1 {
 /// share `share`.
 fn declared(spec: &Value, share: &Value) -> CatalogRequestV1 {
     let n = named(spec["name"].as_str().unwrap());
-    let mut request = investments::account(n, UnitId(id(1).0), AccountOriginV1::External);
+    let mut request = investments::account(n, id::<UnitId>(1), AccountOriginV1::External);
     if spec["class"] == "Liability" {
         request.catalog.account_class = AccountClass::Liability;
         request.catalog.normal_sign = NormalSign::Credit;
@@ -208,7 +208,7 @@ fn policy() -> AuthoritativeRecordV1 {
 /// The committed commit after `state` that holds `records`.
 fn commit(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainCommitV1 {
     let seq = CommitSeq(state.through.0 + 1);
-    let command_id = CommandId(id(9000 + u32::try_from(seq.0).unwrap()).0);
+    let command_id = id::<CommandId>(9000 + u32::try_from(seq.0).unwrap());
     let digest = Digest([77; 32]);
     DomainCommitV1 {
         seq,
@@ -334,7 +334,7 @@ impl Log {
                 id: id(730),
                 version: 1,
                 units: vec![UnitDefinition {
-                    id: UnitId(id(EUR).0),
+                    id: id::<UnitId>(EUR),
                     exponent: 2,
                     native_code: "EUR".into(),
                     kind: UnitKind::Currency,
@@ -365,16 +365,16 @@ fn wider_world() -> DomainState {
     )
     .unwrap();
     replay(&mut state, plan.records);
-    let mut closed = investments::account(CLOSED, UnitId(id(1).0), AccountOriginV1::External);
+    let mut closed = investments::account(CLOSED, id::<UnitId>(1), AccountOriginV1::External);
     closed.catalog.lifecycle = Lifecycle::Closed;
     for request in [
         investments::account(
             INCOME,
-            UnitId(id(1).0),
+            id::<UnitId>(1),
             investments::control(ControlRoleV1::IncomeFlow),
         ),
         closed,
-        investments::account(SHARES, UnitId(id(S + 1).0), AccountOriginV1::External),
+        investments::account(SHARES, id::<UnitId>(S + 1), AccountOriginV1::External),
     ] {
         let plan = CatalogEngine::set(&state, &request).unwrap();
         replay(&mut state, plan.records);
@@ -383,7 +383,7 @@ fn wider_world() -> DomainState {
     state.records.insert(
         id(LEG),
         AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
-            id: LegId(id(LEG).0),
+            id: id::<LegId>(LEG),
             event_id: id(LEG + 1),
             account_id: account(H),
             movement: usd("1.00"),
@@ -399,7 +399,7 @@ fn wider_world() -> DomainState {
 
 fn basis(state: &DomainState) -> ReadBasis {
     serde_json::from_value(json!({
-        "dataset_id": id(100),
+        "dataset_id": id::<RecordId>(100),
         "through_commit": state.through,
         "effective_scope": {"start": null, "end": "2026-11-28", "basis": "Effective"},
         "evaluation_instant": "2026-11-28T12:00:00Z",
@@ -535,7 +535,7 @@ fn cur_024_manual_observation_refusals() {
         mutated(&|r| r.ownership_share = share(3, 2)),
         mutated(&|r| r.ownership_share = share(1, 1)),
         // A reused ID, and a schema version other than 1.
-        mutated(&|r| r.id = component(H)),
+        mutated(&|r| r.id = ManualObservationId::new(component(H).uuid()).unwrap()),
         mutated(&|r| r.id = id(SOURCE)),
         mutated(&|r| r.schema_version = 2),
     ] {
@@ -615,7 +615,7 @@ fn cur_024_manual_revision_replaces_prior() {
     // One that names an observation of L, and one that names no observation.
     third.prior_observation = Some(owed.id);
     refuses(&state, &third);
-    third.prior_observation = Some(component(H));
+    third.prior_observation = Some(ManualObservationId::new(component(H).uuid()).unwrap());
     refuses(&state, &third);
     // The current observation of H takes a revision.
     third.prior_observation = Some(revised.id);
@@ -633,12 +633,12 @@ fn cur_024_manual_revision_replaces_prior() {
 
 /// A threshold revision of family P from 2026-01-01 that sets one freshness
 /// threshold of `seconds` for `source`.
-fn threshold(state: &DomainState, source: RecordId, seconds: u64) -> SetDatasetPolicyV1 {
+fn threshold(state: &DomainState, source: ComponentId, seconds: u64) -> SetDatasetPolicyV1 {
     let mut request = perimeter(state, vec![]);
     request.ownership_perimeter = None;
     request.freshness_thresholds = Some(PolicyChangeV1 {
         value: SourceValue::Known(vec![FreshnessThresholdV1 {
-            source,
+            source: FreshnessSourceV1::Component(source),
             seconds: CommitSeq(seconds),
         }]),
         basis: basis(state),
@@ -704,7 +704,7 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
     vec![
         AuthoritativeRecordV1::ImportReceipt(
             serde_json::from_value(json!({
-                "id": id(n + 3),
+                "id": id::<RecordId>(n + 3),
                 "source": source(connection),
                 "adapter_version": "synthetic/1",
                 "parser_version": "1",
@@ -884,7 +884,7 @@ fn cur_024_2_manual_age_stays_at_as_of() {
         PositionEngine::query(state, &basis, &scope(&[H])).unwrap()
     };
     let label = |status, seconds| FreshnessV1 {
-        source: house.id,
+        source: house.id.into(),
         status,
         as_of: date("2026-06-30"),
         threshold_seconds: CommitSeq(seconds),
@@ -894,7 +894,7 @@ fn cur_024_2_manual_age_stays_at_as_of() {
     // not assessed.
     let unassessed = at(&log.state, "2026-11-28T12:00:00Z");
     assert_eq!(unassessed.manual_assertions, vec![listing(&house)]);
-    assert_eq!(unassessed.selected_basis, vec![house.id]);
+    assert_eq!(unassessed.selected_basis, vec![RecordId::from(house.id)]);
     assert_eq!(
         unassessed.freshness,
         vec![label(FreshnessStatus::NotAssessed, 0)]
@@ -909,7 +909,7 @@ fn cur_024_2_manual_age_stays_at_as_of() {
 
     let fresh = at(&log.state, "2026-11-28T12:00:00Z");
     assert_eq!(fresh.manual_assertions, vec![listing(&house)]);
-    assert_eq!(fresh.selected_basis, vec![house.id]);
+    assert_eq!(fresh.selected_basis, vec![RecordId::from(house.id)]);
     assert_eq!(
         fresh.freshness,
         vec![label(FreshnessStatus::Fresh, seconds)]
@@ -930,7 +930,7 @@ fn cur_024_2_manual_age_stays_at_as_of() {
     let explanation =
         PositionEngine::explain(&log.state, &basis(&log.state), component(H)).unwrap();
     assert!(explanation.nodes.contains(&ExplanationNodeV1 {
-        id: house.id,
+        id: house.id.into(),
         kind: ExplanationNodeKindV1::Evidence,
         summary: "selected manual observation as of 2026-06-30".into(),
     }));
@@ -939,8 +939,8 @@ fn cur_024_2_manual_age_stays_at_as_of() {
         .iter()
         .map(|e| (e.from, e.to, e.relationship.as_str()))
         .collect();
-    assert!(edges.contains(&(component(H), house.id, "selected")));
-    assert!(edges.contains(&(revision, house.id, "labels")));
+    assert!(edges.contains(&(RecordId::from(component(H)), house.id.into(), "selected")));
+    assert!(edges.contains(&(revision.into(), house.id.into(), "labels")));
 
     // Later, the same observation is stale: its amount and as-of stay put.
     let stale = at(&log.state, "2027-01-15T12:00:00Z");
@@ -973,7 +973,7 @@ fn cur_024_manual_selection_order() {
     // selected, and the anchored balance is still reported.
     let response = position(&state, &[C]);
     assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
-    assert_eq!(response.selected_basis, vec![estimate.id]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(estimate.id)]);
     let [anchored] = response.anchored_balance.as_slice() else {
         panic!("one anchored balance")
     };
@@ -1012,7 +1012,7 @@ fn cur_024_manual_selection_order() {
     record(&mut state, &revision);
     let response = position(&state, &[H]);
     assert_eq!(response.manual_assertions, vec![listing(&revision)]);
-    assert_eq!(response.selected_basis, vec![revision.id]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(revision.id)]);
     assert_eq!(response.aggregate, exact("410000.00"));
 
     // An observation dated after the requested date is not listed.
@@ -1022,7 +1022,7 @@ fn cur_024_manual_selection_order() {
     record(&mut state, &later);
     let response = position(&state, &[H]);
     assert_eq!(response.manual_assertions, vec![listing(&revision)]);
-    assert_eq!(response.selected_basis, vec![revision.id]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(revision.id)]);
 
     // Two current observations of H on one date with different amounts
     // conflict, and neither is selected.
@@ -1058,7 +1058,7 @@ fn cur_024_4_manual_liability_sign() {
     let october = selected(3020, "loan_owed_october");
     record(&mut state, &october);
     let response = position(&state, &[C, L]);
-    assert_eq!(response.selected_basis, vec![october.id]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(october.id)]);
     assert_eq!(response.aggregate, exact("6000.00"));
 
     // A later observation of 3,000.00 owed is selected in its place.
@@ -1069,7 +1069,7 @@ fn cur_024_4_manual_liability_sign() {
         response.manual_assertions,
         vec![listing(&october), listing(&november)]
     );
-    assert_eq!(response.selected_basis, vec![november.id]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(november.id)]);
     assert_eq!(response.aggregate, exact("7000.00"));
 
     // Neither observation recognizes or posts anything, and every income
@@ -1149,7 +1149,7 @@ fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeR
     let facet = id(n + 2);
     let as_of = date(LOAN_DAY);
     let receipt = serde_json::from_value(json!({
-        "id": id(n + 3),
+        "id": id::<RecordId>(n + 3),
         "source": lender(),
         "adapter_version": "synthetic/1",
         "parser_version": "1",
@@ -1238,9 +1238,9 @@ fn loan_world(reports: &[(u32, &str, BalanceKindV1)]) -> DomainState {
         account(M),
         NativeAccountMappingV1 {
             account_id: account(M),
-            unit_id: UnitId(id(1).0),
+            unit_id: id::<UnitId>(1),
             account_class: AccountClass::Liability,
-            path: format!("fixture/{}", account(M).0),
+            path: format!("fixture/{}", account(M).uuid()),
         },
     );
 
@@ -1290,7 +1290,7 @@ fn loan_position(state: &DomainState) -> PositionResponseV1 {
 }
 
 /// An assertion's observation, kind, amount and as-of value.
-type Listed = (RecordId, BalanceKindV1, Amount, TemporalValue);
+type Listed = (ObservationId, BalanceKindV1, Amount, TemporalValue);
 
 fn listed(response: &PositionResponseV1) -> Vec<Listed> {
     response
@@ -1412,9 +1412,9 @@ fn owned_world() -> DomainState {
             account(n),
             NativeAccountMappingV1 {
                 account_id: account(n),
-                unit_id: UnitId(id(1).0),
+                unit_id: id::<UnitId>(1),
                 account_class: AccountClass::Asset,
-                path: format!("fixture/{}", account(n).0),
+                path: format!("fixture/{}", account(n).uuid()),
             },
         );
         let opening = usd(spec["opening"].as_str().unwrap());
@@ -1564,7 +1564,7 @@ fn cur_024_3_half_owned_asset_counts_half() {
     let response = position(&state, &[C, H]);
     assert_eq!(response.aggregate, exact("210000.00"));
     // H's amount rests on its observation; C's rests on its anchor.
-    assert_eq!(response.selected_basis, vec![house.id]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(house.id)]);
     assert_eq!(response.manual_assertions, vec![listing(&house)]);
     let explanation = PositionEngine::explain(&state, &basis(&state), component(H)).unwrap();
     let edges: Vec<_> = explanation
@@ -1572,7 +1572,7 @@ fn cur_024_3_half_owned_asset_counts_half() {
         .iter()
         .map(|e| (e.from, e.to, e.relationship.as_str()))
         .collect();
-    assert!(edges.contains(&(component(H), house.id, "selected")));
+    assert!(edges.contains(&(RecordId::from(component(H)), house.id.into(), "selected")));
     assert!(response.ownership_effects.is_empty());
 }
 
@@ -1587,7 +1587,7 @@ fn cur_024_3_unknown_ownership_not_counted() {
         omitted: vec![AggregateOmissionV1 {
             component: component(H),
             amount: SourceValue::Known(usd("400000.00").normalized().unwrap()),
-            evidence: vec![unknown.id],
+            evidence: vec![unknown.id.into()],
             reason: "unknown_ownership".into(),
         }],
         obstructions: vec!["unknown_ownership".into()],
@@ -1596,7 +1596,7 @@ fn cur_024_3_unknown_ownership_not_counted() {
     // The owner does not know the share, so H is left out even though its
     // catalog share is known. Its observation is still selected.
     let response = position(&state, &[C, H]);
-    assert_eq!(response.selected_basis, vec![unknown.id]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(unknown.id)]);
     assert_eq!(response.aggregate, omitted);
 
     // A known perimeter that gives H a share does not count it either.
@@ -1826,7 +1826,7 @@ fn bound(state: &DomainState, n: u32) -> SourceFacetBindingV1 {
 fn payment_world() -> DomainState {
     let mut state = monetary_state();
     let euros = UnitDefinition {
-        id: UnitId(id(EUR).0),
+        id: id::<UnitId>(EUR),
         exponent: 2,
         native_code: "EUR".into(),
         kind: UnitKind::Currency,
@@ -1851,7 +1851,7 @@ fn payment_world() -> DomainState {
             "UnresolvedEquity" => investments::control(ControlRoleV1::UnresolvedEquity),
             other => panic!("unknown kind {other}"),
         };
-        let mut request = investments::account(n, UnitId(id(1).0), origin);
+        let mut request = investments::account(n, id::<UnitId>(1), origin);
         if spec["kind"] == "Liability" {
             request.catalog.account_class = AccountClass::Liability;
             request.catalog.normal_sign = NormalSign::Credit;
@@ -1867,15 +1867,15 @@ fn payment_world() -> DomainState {
     }
     requests.push(investments::account(
         EURO,
-        UnitId(id(EUR).0),
+        id::<UnitId>(EUR),
         AccountOriginV1::External,
     ));
     requests.push(investments::account(
         SAVINGS,
-        UnitId(id(1).0),
+        id::<UnitId>(1),
         AccountOriginV1::External,
     ));
-    let mut closed = investments::account(CLOSED_LOAN, UnitId(id(1).0), AccountOriginV1::External);
+    let mut closed = investments::account(CLOSED_LOAN, id::<UnitId>(1), AccountOriginV1::External);
     closed.catalog.account_class = AccountClass::Liability;
     closed.catalog.normal_sign = NormalSign::Credit;
     closed.catalog.lifecycle = Lifecycle::Closed;
@@ -1886,7 +1886,7 @@ fn payment_world() -> DomainState {
     }
     // Frozen entries name each account by its native path.
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     state
 }
@@ -2025,12 +2025,12 @@ fn loan_payment(
     let mut adopted = interpretation();
     adopted.evidence = std::iter::once(&cash)
         .chain(&lender)
-        .map(|b| b.observation)
+        .map(|b| b.observation.into())
         .collect();
     let leg =
         |k: u32, on: u32, movement: Amount, sources: Vec<SourceFacetBindingV1>| AdoptedLegV1 {
             leg: FinancialLegV1 {
-                id: LegId(id(n + k).0),
+                id: id::<LegId>(n + k),
                 event_id: id(n + 1),
                 account_id: account(on),
                 movement,
@@ -2093,11 +2093,11 @@ fn loan_payment(
         portions,
         unresolved_account: None,
         terms: RecognitionTermsV1 {
-            recognition_id: RecognitionId(id(n + 4).0),
+            recognition_id: id::<RecognitionId>(n + 4),
             lineage: id(n + 5),
             postings,
             bookkeeping_date: day.clone(),
-            date_policy: PolicyReferenceV1 {
+            date_policy: DatePolicyReferenceV1 {
                 id: id(103),
                 version: 1,
             },
@@ -2257,7 +2257,7 @@ fn cur_024_1_known_payment_decomposed() {
     assert_eq!(record.cash.source, bound(&state, PAID));
     // With no lender row, the owner's adoption is the principal's authority.
     let principal = record.principal_leg.as_ref().unwrap();
-    assert_eq!(principal.leg_id, LegId(id(PAYMENT + 3).0));
+    assert_eq!(principal.leg_id, id::<LegId>(PAYMENT + 3));
     assert_eq!(principal.source, None);
     let classes: Vec<_> = record
         .portions
@@ -2416,7 +2416,7 @@ fn cur_024_loan_payment_refusals() {
             r.portions[0].account = account(CLOSED_LOAN);
         }),
         // A reused ID, and a schema version other than 1.
-        mutated(&|r| r.id = component(MORTGAGE)),
+        mutated(&|r| r.id = LoanPaymentId::new(component(MORTGAGE).uuid()).unwrap()),
         mutated(&|r| r.schema_version = 2),
     ] {
         refuses(&state, &bad);
@@ -2594,12 +2594,12 @@ fn cur_024_loan_payment_replay() {
     // segment replacement of M whose closure includes it.
     let original = request.terms.recognition_id;
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        paid.records.get(&RecordId(original.0))
+        paid.records.get(&RecordId::from(original))
     else {
         panic!("the payment's recognition")
     };
     let mut again = recognition.clone();
-    again.id = RecognitionId(id(1700).0);
+    again.id = id::<RecognitionId>(1700);
     for (k, posting) in again.postings.iter_mut().enumerate() {
         posting.id = id(1701 + u32::try_from(k).unwrap());
     }
@@ -2999,13 +2999,13 @@ fn cur_024_unresolved_account_refusals() {
     let mut euros = state.clone();
     let request = investments::account(
         EURO_UNRESOLVED,
-        UnitId(id(EUR).0),
+        id::<UnitId>(EUR),
         investments::control(ControlRoleV1::UnresolvedEquity),
     );
     let plan = CatalogEngine::set(&euros, &request).unwrap();
     investments::commit_metadata(&mut euros, &plan);
     for mapping in euros.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let n = 1240;
     row(
@@ -3067,7 +3067,7 @@ fn resolution(
     let original = paid.terms.recognition_id;
     let mut released = state.clone();
     let Some(AuthoritativeRecordV1::Recognition(r)) =
-        released.records.get_mut(&RecordId(original.0))
+        released.records.get_mut(&RecordId::from(original))
     else {
         panic!("the paid recognition")
     };
@@ -3315,7 +3315,7 @@ fn cur_024_loan_payment_resolution_refusals() {
     let mut again = valid.clone();
     again.0.active_recognition = valid.1.terms.recognition_id;
     let replacement = &mut again.0.replacement[0];
-    replacement.id = RecognitionId(id(1460).0);
+    replacement.id = id::<RecognitionId>(1460);
     for (posting, n) in replacement.postings.iter_mut().zip(1461..) {
         posting.id = id(n);
     }

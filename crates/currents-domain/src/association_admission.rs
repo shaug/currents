@@ -57,7 +57,7 @@ fn add(map: &mut BTreeMap<UnitId, Amount>, amount: Amount) -> Result<(), EngineE
 /// its shares twice, so a leg in a security unit refuses it (#142).
 fn bank_lines(
     state: &DomainState,
-    heads: &BTreeMap<RecordId, AssociationRevisionV1>,
+    heads: &BTreeMap<AssociationId, AssociationRevisionV1>,
     request: &AssociationRequestV1,
 ) -> Result<(), EngineError> {
     let revision = &request.revision;
@@ -150,7 +150,7 @@ pub(crate) fn initial(
             ),
     )?;
     let revision = &request.revision;
-    let mut families = BTreeMap::<RecordId, Vec<AssociationRevisionV1>>::new();
+    let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
     for record in state.records.values() {
         if let AuthoritativeRecordV1::AssociationRevision(existing) = record {
             families
@@ -206,7 +206,7 @@ pub(crate) fn initial(
         return Err(invalid());
     }
     for id in &revision.retired_recognitions {
-        let Some(AuthoritativeRecordV1::Recognition(original)) = state.records.get(&RecordId(id.0))
+        let Some(AuthoritativeRecordV1::Recognition(original)) = state.records.get(&(*id).into())
         else {
             return Err(invalid());
         };
@@ -252,18 +252,20 @@ pub(crate) fn initial(
             return Err(invalid());
         }
     }
+    // Record, lineage and posting IDs share one space: each new one is
+    // distinct from the others and from every record's.
     let mut ids = BTreeSet::new();
-    let mut insert = |id: RecordId| -> Result<(), EngineError> {
-        if id.0.is_nil() || !ids.insert(id) || state.records.contains_key(&id) {
+    let mut insert = |id: uuid::Uuid| -> Result<(), EngineError> {
+        if !ids.insert(id) || state.names_record(id) {
             Err(invalid())
         } else {
             Ok(())
         }
     };
-    insert(revision.id)?;
+    insert(revision.id.uuid())?;
     let mut event_legs = BTreeSet::new();
     for event in &request.events {
-        insert(event.id)?;
+        insert(event.id.uuid())?;
         if event.interpretation != SourceValue::Known(revision.interpretation.clone())
             || event.legs.is_empty()
         {
@@ -288,7 +290,7 @@ pub(crate) fn initial(
     let mut seen_edges = BTreeSet::new();
     let mut capacity = BTreeMap::<String, (Amount, Amount)>::new();
     for leg in &request.legs {
-        insert(RecordId(leg.id.0))?;
+        insert(leg.id.uuid())?;
         if !revision.legs.contains(&leg.id)
             || !leg.allocations.is_empty()
             || leg.interpretation != SourceValue::Known(revision.interpretation.clone())
@@ -432,8 +434,8 @@ pub(crate) fn initial(
         })
         .collect();
     for recognition in &request.recognitions {
-        insert(RecordId(recognition.id.0))?;
-        insert(recognition.lineage)?;
+        insert(recognition.id.uuid())?;
+        insert(recognition.lineage.uuid())?;
         if retained_lineages.contains(&recognition.lineage)
             || !recognition_ids.insert(recognition.id)
             || !revision.recognitions.contains(&recognition.id)
@@ -474,7 +476,7 @@ pub(crate) fn initial(
             return Err(invalid());
         }
         for posting in &recognition.postings {
-            insert(posting.id)?;
+            insert(posting.id.uuid())?;
             if posting.effective != leg.effective || posting.posting != leg.posting {
                 return Err(invalid());
             }
@@ -527,7 +529,11 @@ pub(crate) fn initial(
         crate::correction::remapped(state, &questions, &request.remapping, &revision.legs)?
             .ok_or_else(|| crate::dependents::organized(&questions))?;
     for record in &organization {
-        insert(crate::correction::record_id(record).ok_or_else(invalid)?)?;
+        insert(
+            crate::correction::record_id(record)
+                .ok_or_else(invalid)?
+                .uuid(),
+        )?;
     }
     let accounting = if revision.retired_recognitions.is_empty() {
         AccountingIntent::Recognitions(request.recognitions.clone())
@@ -587,7 +593,7 @@ pub(crate) fn initial(
     }
     Ok(DecisionPlan {
         records,
-        invalidations: revision.legs.iter().map(|l| RecordId(l.0)).collect(),
+        invalidations: revision.legs.iter().map(|l| RecordId::from(*l)).collect(),
         accounting,
     })
 }

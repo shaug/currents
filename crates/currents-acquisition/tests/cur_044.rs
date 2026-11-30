@@ -2,8 +2,8 @@
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_types::*;
 use serde_json::Value;
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 fn context(rows: usize, generation: u128) -> ImportContextV1 {
     ImportContextV1 {
@@ -38,7 +38,7 @@ fn profile(format: ImportFormatV1) -> ParserProfileV1 {
         format,
         parser_version: "1".into(),
         unit: UnitDefinition {
-            id: UnitId(id(2).0),
+            id: id(2),
             exponent: 2,
             native_code: "USD".into(),
             kind: UnitKind::Currency,

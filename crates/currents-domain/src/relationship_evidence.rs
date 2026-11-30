@@ -37,8 +37,8 @@ impl RelationshipEvidenceEngine {
         batch: ValidatedRelationshipCaptureV1,
     ) -> Result<DecisionPlan, EngineError> {
         let batch = batch.0;
-        if state.records.contains_key(&batch.receipt.id)
-            || state.records.contains_key(&batch.capture.id)
+        if state.records.contains_key(&batch.receipt.id.into())
+            || state.records.contains_key(&batch.capture.id.into())
         {
             return Err(EngineError::invalid());
         }
@@ -63,14 +63,11 @@ pub(crate) fn validate_metadata(
         return Err(EngineError::version());
     }
     RelationshipSourceRowV1::validate_all(&c.rows)?;
-    if c.id.0.is_nil()
-        || c.receipt_id.0.is_nil()
-        || c.id == c.receipt_id
+    if RecordId::from(c.id) == c.receipt_id.into()
         || c.receipt_id != r.id
         || c.source != r.source
         || c.source.source != "synthetic"
         || c.source.device_id.is_some()
-        || c.source.connection_id.0.is_nil()
         || r.adapter_version != "synthetic-relationships/1"
         || r.parser_version != "1"
         || r.requested_coverage != r.reported_coverage

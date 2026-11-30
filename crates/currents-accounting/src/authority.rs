@@ -28,33 +28,41 @@ pub fn verify_native_checkpoint(head: &NativeHead, text: &str) -> Result<(), Eng
 /// Private trusted storage component. It exposes neither native commands nor SQL.
 pub struct AuthorityTransaction<'a> {
     inner: CurrentsAuthorityTransaction<'a>,
-    command: CommandId,
+    /// The command the transaction writes. An audit writes none.
+    command: Option<CommandId>,
 }
 impl AtomicStore {
     pub async fn begin_authority(
         &self,
         command: CommandId,
     ) -> Result<AuthorityTransaction<'_>, AtomicFailure> {
+        self.begin(Some(command)).await
+    }
+    /// A transaction that only reads the authority tip and native head.
+    pub async fn begin_audit(&self) -> Result<AuthorityTransaction<'_>, AtomicFailure> {
+        self.begin(None).await
+    }
+    async fn begin(
+        &self,
+        command: Option<CommandId>,
+    ) -> Result<AuthorityTransaction<'_>, AtomicFailure> {
         self.store
             .currents_begin_authority(None)
             .await
             .map(|inner| AuthorityTransaction { inner, command })
-            .map_err(|e| {
-                if e.may_have_applied() {
-                    AtomicFailure::Unknown(command)
-                } else {
-                    AtomicFailure::RolledBack(crate::atomic::unavailable_or(
-                        e.is_transient(),
-                        EngineError::invalid(),
-                    ))
-                }
+            .map_err(|e| match command {
+                Some(command) if e.may_have_applied() => AtomicFailure::Unknown(command),
+                _ => AtomicFailure::RolledBack(crate::atomic::unavailable_or(
+                    e.is_transient(),
+                    EngineError::invalid(),
+                )),
             })
     }
 }
 impl AuthorityTransaction<'_> {
     pub async fn command(&mut self, command: CommandId) -> Result<Option<Vec<u8>>, EngineError> {
         self.inner
-            .command(command.0.as_bytes())
+            .command(command.uuid().as_bytes())
             .await
             .map_err(|_| EngineError::invalid())
     }
@@ -278,26 +286,30 @@ impl AuthorityTransaction<'_> {
         if control.test_fault.load(std::sync::atomic::Ordering::SeqCst) == 4 {
             control.test_pause().await;
         }
-        let command = self.command;
+        let failed = self.failed();
         self.commit().await?;
         #[cfg(feature = "synthetic-test-fixtures")]
         if control.test_fault.load(std::sync::atomic::Ordering::SeqCst) == 4 {
-            return Err(AtomicFailure::Unknown(command));
+            return Err(failed);
         }
-        let _ = (control, command);
+        let _ = (control, failed);
         Ok(())
     }
     pub async fn commit(self) -> Result<(), AtomicFailure> {
-        self.inner
-            .commit()
-            .await
-            .map_err(|_| AtomicFailure::Unknown(self.command))
+        let failed = self.failed();
+        self.inner.commit().await.map_err(|_| failed)
     }
     pub async fn rollback(self) -> Result<(), AtomicFailure> {
-        self.inner
-            .rollback()
-            .await
-            .map_err(|_| AtomicFailure::Unknown(self.command))
+        let failed = self.failed();
+        self.inner.rollback().await.map_err(|_| failed)
+    }
+    /// A failure to finish leaves a command's outcome unknown. An audit
+    /// wrote nothing.
+    fn failed(&self) -> AtomicFailure {
+        self.command.map_or_else(
+            || AtomicFailure::RolledBack(EngineError::invalid()),
+            AtomicFailure::Unknown,
+        )
     }
 }
 
@@ -332,7 +344,8 @@ mod tests {
         )
         .await
         .unwrap();
-        let command = CommandId("00000000-0000-0000-0000-000000000001".parse().unwrap());
+        let command =
+            CommandId::new("00000000-0000-0000-0000-000000000001".parse().unwrap()).unwrap();
         let genesis = adapter.begin_authority(command).await.unwrap();
         let empty = genesis.checkpoint().to_owned();
         verify_native_checkpoint(&genesis.native_head(), &empty).unwrap();
@@ -385,7 +398,7 @@ mod tests {
             &[0; 32],
             &[1; 32],
             b"synthetic authority",
-            command.0.as_bytes(),
+            command.uuid().as_bytes(),
         )
         .await
         .unwrap();

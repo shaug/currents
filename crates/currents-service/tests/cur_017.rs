@@ -70,9 +70,9 @@ fn claim(state: &DomainState, n: u32) -> ReconciliationClaimV1 {
     };
     claim.id = fixture::id(n);
     claim.kind = ReconciliationKindV1::Activity;
-    claim.basis.dataset_id = DatasetId(support::id(1000).0);
+    claim.basis.dataset_id = support::id::<DatasetId>(1000);
     claim.basis.through_commit = state.through;
-    claim.scope = vec![AccountId(fixture::id(ACCOUNT_A).0)];
+    claim.scope = vec![fixture::id::<AccountId>(ACCOUNT_A)];
     claim.cutoffs = DateScope {
         start: civil("2026-10-01"),
         end: civil("2026-10-31"),
@@ -109,7 +109,7 @@ fn prepared(state: &DomainState, decision_plan: DecisionPlan, command: u32) -> P
     PreparedCommit {
         evidence: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(fixture::id(command).0),
+            command_id: fixture::id::<CommandId>(command),
             digest: DIGEST,
             state: CommandState::Committed,
             commit: None,
@@ -136,15 +136,15 @@ async fn cur_017_storage_checks_dependency_kinds() {
     let path = dir.path().join("dependency-kinds.db");
     let (f, state, recognition) = purchase_on_a(&path).await;
     f.service.close().await.unwrap();
-    let r = RecordId(recognition.0);
+    let r = RecordId::from(recognition);
     let observation = csv_binding(200).observation;
 
     let mut as_evidence = claim(&state, 4001);
     as_evidence.evidence_dependencies = vec![r];
     let mut as_decision = claim(&state, 4002);
-    as_decision.decision_dependencies = vec![r];
+    as_decision.decision_dependencies = vec![DecisionId::new(recognition.uuid()).unwrap()];
     let mut observation_as_accounting = claim(&state, 4003);
-    observation_as_accounting.accounting_dependencies = vec![observation];
+    observation_as_accounting.accounting_dependencies = vec![observation.into()];
     for (n, refused) in [
         (52_000, as_evidence),
         (52_010, as_decision),
@@ -218,7 +218,7 @@ async fn cur_017_identity_correction_keeps_claims_current() {
     // R's counter posting falls on a date inside it.
     let mut recorded = Vec::new();
     for (n, on) in [(52_000, ACCOUNT_A), (52_010, EXPENSE)] {
-        let on = AccountId(fixture::id(on).0);
+        let on = fixture::id::<AccountId>(on);
         let request = claims::request(&state, on, "2026-10-01", "2026-10-31");
         let (claim, prepared) = claims::recorded(&state, &request, n);
         let store = open(&path).await;
@@ -231,18 +231,19 @@ async fn cur_017_identity_correction_keeps_claims_current() {
     }
     let claimed = state;
     let (named, dated) = (recorded[0].id, recorded[1].id);
-    let AuthoritativeRecordV1::Recognition(original) = &claimed.records[&RecordId(recognition.0)]
+    let AuthoritativeRecordV1::Recognition(original) =
+        &claimed.records[&RecordId::from(recognition)]
     else {
         panic!("R is retained");
     };
     // A claim names the legs it compared, never a recognition.
-    let leg = RecordId(original.leg_ids[0].0);
+    let leg = RecordId::from(original.leg_ids[0]);
     assert_eq!(recorded[0].accounting_dependencies, vec![leg]);
     assert!(recorded[1].accounting_dependencies.is_empty());
 
     // An identity-only correction of R: the same purchase with fresh IDs.
     let mut replacement = original.clone();
-    replacement.id = RecognitionId(fixture::id(9400).0);
+    replacement.id = fixture::id::<RecognitionId>(9400);
     for (ordinal, posting) in replacement.postings.iter_mut().enumerate() {
         posting.id = fixture::id(9401 + u32::try_from(ordinal).unwrap());
     }
@@ -254,8 +255,8 @@ async fn cur_017_identity_correction_keeps_claims_current() {
     };
     let revision = fixture::id(55_010);
     let plan = CorrectionEngine::correct_durable(&claimed, revision, &request).unwrap();
-    assert!(!plan.invalidations.contains(&named));
-    assert!(!plan.invalidations.contains(&dated));
+    assert!(!plan.invalidations.contains(&named.into()));
+    assert!(!plan.invalidations.contains(&dated.into()));
     let store = open(&path).await;
     let receipt =
         synthetic_commit_verified_correction(store.writer(), prepared(&claimed, plan, 55_011))
@@ -275,8 +276,8 @@ async fn cur_017_identity_correction_keeps_claims_current() {
         );
         assert_eq!(replayed.claim_status(key), claimed.claim_status(key));
         assert_eq!(
-            serde_json::to_vec(&replayed.records[&key]).unwrap(),
-            serde_json::to_vec(&claimed.records[&key]).unwrap()
+            serde_json::to_vec(&replayed.records[&key.into()]).unwrap(),
+            serde_json::to_vec(&claimed.records[&key.into()]).unwrap()
         );
     }
 }

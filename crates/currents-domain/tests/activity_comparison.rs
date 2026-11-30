@@ -2,11 +2,11 @@
 use currents_domain::reconciliation::{
     ActivityDifferenceV1, ActivityLineV1, EvidenceLineIdV1, compare_activity_allocations,
 };
-use currents_types::{AccountId, Amount, DateBasis, RecordId, TemporalValue, UnitId};
+use currents_types::{AccountId, Amount, DateBasis, Id, TemporalValue, UnitId};
 use serde_json::json;
 
-fn id(n: &str) -> RecordId {
-    RecordId(format!("00000000-0000-0000-0000-{n:0>12}").parse().unwrap())
+fn id<T: Id>(n: &str) -> T {
+    T::new(format!("00000000-0000-0000-0000-{n:0>12}").parse().unwrap()).unwrap()
 }
 
 fn date(day: &str) -> TemporalValue {
@@ -19,14 +19,14 @@ fn exact_line_comparison_does_not_net_or_substitute() {
     let TemporalValue::Date { civil, .. } = day else {
         unreachable!()
     };
-    let account = AccountId(id("10").0);
+    let account = id::<AccountId>("10");
     let line = |n, coefficient, scale| ActivityLineV1 {
         identity: EvidenceLineIdV1 {
             observation: id("20"),
             facet: id(n),
         },
         account,
-        amount: Amount::new(coefficient, scale, UnitId(id("30").0)).unwrap(),
+        amount: Amount::new(coefficient, scale, id::<UnitId>("30")).unwrap(),
         effective: day.clone(),
         posting: day.clone(),
     };

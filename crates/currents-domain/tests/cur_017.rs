@@ -111,7 +111,7 @@ fn civil(day: &str) -> Date {
 }
 
 fn account(n: u32) -> AccountId {
-    AccountId(id(n).0)
+    id::<AccountId>(n)
 }
 
 fn basis(value: &str) -> DateBasis {
@@ -176,7 +176,7 @@ impl World {
         savings.account_id = account(ACCOUNT_B);
         index.accounts.insert(savings.account_id, savings);
         for mapping in index.accounts.values_mut() {
-            mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+            mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
         }
         Self {
             state,
@@ -285,7 +285,7 @@ impl World {
         self.next += 10;
         let allocation = allocation(line, value);
         let leg = FinancialLegV1 {
-            id: LegId(id(n).0),
+            id: id::<LegId>(n),
             event_id: id(n + 1),
             account_id: account(on),
             movement: amount(value),
@@ -303,7 +303,7 @@ impl World {
             posting: date(posting),
         };
         let recognition = RecognitionV1 {
-            id: RecognitionId(id(n + 2).0),
+            id: id::<RecognitionId>(n + 2),
             lineage: id(n + 3),
             postings: vec![
                 posting_on(n + 4, on, value),
@@ -318,7 +318,7 @@ impl World {
                 basis: DateBasis::Effective,
             },
             bookkeeping_date: date(posting),
-            date_policy: PolicyReferenceV1 {
+            date_policy: DatePolicyReferenceV1 {
                 id: id(103),
                 version: 1,
             },
@@ -399,7 +399,7 @@ fn import_receipt(n: u32, from: SourceIdentityV1, coverage: &Value) -> ImportRec
 
 fn read_basis(state: &DomainState) -> ReadBasis {
     serde_json::from_value(json!({
-        "dataset_id": id(100),
+        "dataset_id": id::<RecordId>(100),
         "through_commit": state.through,
         "effective_scope": {"start": null, "end": null, "basis": "Effective"},
         "evaluation_instant": "2026-12-01T00:00:00Z",
@@ -458,7 +458,7 @@ fn cur_017_1_offsetting_omissions() {
     assert_eq!(claim.kind, ReconciliationKindV1::Activity);
     assert_eq!(claim.basis, request.basis);
     assert_eq!(claim.scope, request.scope.accounts);
-    assert_eq!(claim.unit, UnitId(id(1).0));
+    assert_eq!(claim.unit, id::<UnitId>(1));
     assert_eq!(claim.cutoffs, request.cutoffs);
     let mut evidence = request.evidence.clone();
     evidence.sort();
@@ -493,7 +493,7 @@ fn cur_017_1_complete_coverage_is_proposed() {
     // The claim names the three legs it compared, and no recognition.
     let mut legs: Vec<_> = ["debit", "deposit", "reversal"]
         .iter()
-        .map(|name| RecordId(world.leg_of(name).0))
+        .map(|name| RecordId::from(world.leg_of(name)))
         .collect();
     legs.sort();
     assert_eq!(claim.accounting_dependencies, legs);
@@ -506,22 +506,22 @@ fn cur_017_activity_explicit_exclusion() {
     let reversal = world.line("reversal").observation;
 
     let mut request = world.request();
-    request.exclusions = vec![reversal, deposit];
+    request.exclusions = vec![reversal.into(), deposit.into()];
     let claim = world.evaluate(&request);
     assert_eq!(claim.status, ReconciliationStatus::Proposed);
     assert!(claim.reasons.is_empty());
-    let mut both = vec![deposit, reversal];
+    let mut both: Vec<RecordId> = vec![deposit.into(), reversal.into()];
     both.sort();
     assert_eq!(claim.exclusions, both);
 
-    request.exclusions = vec![deposit];
+    request.exclusions = vec![deposit.into()];
     let claim = world.evaluate(&request);
     assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
     assert_eq!(
         claim.reasons,
         vec![ClaimReasonV1::MissingAllocation(world.line("reversal"))]
     );
-    assert_eq!(claim.exclusions, vec![deposit]);
+    assert_eq!(claim.exclusions, vec![RecordId::from(deposit)]);
 
     // An exclusion must name a source line or a recognized leg.
     request.exclusions = vec![id(9999)];
@@ -546,10 +546,10 @@ fn cur_017_activity_explicit_exclusion() {
     let claim = world.evaluate(&request);
     assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
     assert_eq!(claim.reasons, vec![ClaimReasonV1::UnsupportedLeg(leg)]);
-    request.exclusions = vec![RecordId(leg.0)];
+    request.exclusions = vec![RecordId::from(leg)];
     let claim = world.evaluate(&request);
     assert_eq!(claim.status, ReconciliationStatus::Proposed);
-    assert_eq!(claim.exclusions, vec![RecordId(leg.0)]);
+    assert_eq!(claim.exclusions, vec![RecordId::from(leg)]);
 }
 
 #[test]
@@ -627,7 +627,7 @@ fn cur_017_activity_scope_and_basis() {
     assert!(
         claim
             .accounting_dependencies
-            .contains(&RecordId(late_leg.0))
+            .contains(&RecordId::from(late_leg))
     );
 
     // A named line without a civil date cannot be placed in the interval.
@@ -638,7 +638,7 @@ fn cur_017_activity_scope_and_basis() {
         serde_json::from_value(json!({"kind":"Unknown","original_text":"sometime"})).unwrap(),
     );
     let mut request = world.request();
-    request.evidence.push(unknown.observation);
+    request.evidence.push(unknown.observation.into());
     let claim = world.evaluate(&request);
     assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
     assert_eq!(claim.reasons, vec![ClaimReasonV1::MissingDateMapping]);
@@ -666,7 +666,7 @@ fn cur_017_activity_digest_ignores_posting_ids() {
         })
         .unwrap();
     let mut replacement = original.clone();
-    replacement.id = RecognitionId(id(7000).0);
+    replacement.id = id::<RecognitionId>(7000);
     for (i, posting) in replacement.postings.iter_mut().enumerate() {
         posting.id = id(7001 + i as u32);
     }
@@ -763,7 +763,7 @@ fn proposed(
     records.push(AuthoritativeRecordV1::FrozenAccountingManifest(
         AccountingAdapter::manifest(id(n), &batch).unwrap(),
     ));
-    let command_id = CommandId(id(n + 1).0);
+    let command_id = id::<CommandId>(n + 1);
     let command_digest = Digest([9; 32]);
     let adopted: Vec<RecordId> = plan
         .records
@@ -866,7 +866,7 @@ fn only_disposition(plan: &DecisionPlan) -> ReconciliationDispositionV1 {
     d.clone()
 }
 
-fn lifecycle(state: &DomainState, claim: RecordId) -> ReconciliationStatus {
+fn lifecycle(state: &DomainState, claim: ClaimId) -> ReconciliationStatus {
     ReconciliationEngine::lifecycle(state, claim).unwrap()
 }
 
@@ -928,7 +928,7 @@ fn cur_017_record_and_replay_claim() {
         DecisionKind::Reconciliation
     );
     let recorded = admit(&world.state, &good).unwrap();
-    assert_eq!(recorded.records[&k.id], plan.records[0]);
+    assert_eq!(recorded.records[&RecordId::from(k.id)], plan.records[0]);
     assert_eq!(lifecycle(&recorded, k.id), ReconciliationStatus::Proposed);
     let index = |s: &DomainState| s.accounting.as_ref().unwrap().recognitions.clone();
     assert_eq!(index(&recorded), index(&world.state));
@@ -952,7 +952,7 @@ fn cur_017_record_and_replay_claim() {
     refused(&world.state, &forged(&|c| c.differences.push(amount(1))));
     refused(
         &world.state,
-        &forged(&|c| c.exclusions.push(world.line("deposit").observation)),
+        &forged(&|c| c.exclusions.push(world.line("deposit").observation.into())),
     );
     refused(
         &world.state,
@@ -972,7 +972,7 @@ fn cur_017_record_and_replay_claim() {
     seal(&mut twice.0);
     refused(&world.state, &twice);
     let mut invalidating = plan.clone();
-    invalidating.invalidations = vec![k.id];
+    invalidating.invalidations = vec![k.id.into()];
     refused(
         &world.state,
         &proposed(&world.state, &invalidating, DecisionKind::Reconciliation),
@@ -1011,7 +1011,10 @@ fn cur_017_confirm_rechecks_digest() {
         lifecycle(&world.state, k.id),
         ReconciliationStatus::ConfirmedForScope
     );
-    assert_eq!(bytes(&world.state, k.id), bytes(&at_claim, k.id));
+    assert_eq!(
+        bytes(&world.state, k.id.into()),
+        bytes(&at_claim, k.id.into())
+    );
     // A confirmed claim is not confirmed or disputed again.
     assert!(ReconciliationEngine::confirm(&world.state, k.id, k.dependency_digest).is_err());
     assert!(
@@ -1056,7 +1059,10 @@ fn cur_017_partial_claim_cannot_be_confirmed() {
         lifecycle(&world.state, claim.id),
         ReconciliationStatus::Disputed
     );
-    assert_eq!(bytes(&world.state, claim.id), bytes(&at_claim, claim.id));
+    assert_eq!(
+        bytes(&world.state, claim.id.into()),
+        bytes(&at_claim, claim.id.into())
+    );
     assert!(ReconciliationEngine::dispute(&world.state, claim.id, digest, reason).is_err());
 }
 
@@ -1064,7 +1070,7 @@ fn cur_017_partial_claim_cannot_be_confirmed() {
 fn cur_017_supersession() {
     let mut world = World::complete();
     let k = world.record(&world.request());
-    let original = bytes(&world.state, k.id);
+    let original = bytes(&world.state, k.id.into());
 
     // A December claim on A leaves K unchanged.
     let mut december = world.request();
@@ -1091,7 +1097,7 @@ fn cur_017_supersession() {
         ReconciliationStatus::Proposed
     );
     assert_eq!(lifecycle(&world.state, other.id), other.status);
-    assert_eq!(bytes(&world.state, k.id), original);
+    assert_eq!(bytes(&world.state, k.id.into()), original);
     // A superseded claim is not confirmed or disputed.
     assert!(ReconciliationEngine::confirm(&world.state, k.id, k.dependency_digest).is_err());
     assert!(
@@ -1107,7 +1113,7 @@ fn cur_017_original_confirmation_reproducible() {
     let plan = ReconciliationEngine::record(&world.state, &world.request()).unwrap();
     let k = only_claim(&plan);
     commits.push(world.commit(&plan));
-    let original = bytes(&world.state, k.id);
+    let original = bytes(&world.state, k.id.into());
     let plan = ReconciliationEngine::confirm(&world.state, k.id, k.dependency_digest).unwrap();
     let confirmation = only_disposition(&plan);
     commits.push(world.commit(&plan));
@@ -1124,18 +1130,18 @@ fn cur_017_original_confirmation_reproducible() {
         ReconciliationStatus::ConfirmedForScope
     );
     let Some(AuthoritativeRecordV1::ReconciliationDisposition(replayed)) =
-        state.records.get(&confirmation.id)
+        state.records.get(&RecordId::from(confirmation.id))
     else {
         panic!("the confirmation is replayed")
     };
     assert_eq!(replayed.dependency_digest, k.dependency_digest);
-    assert_eq!(bytes(&state, k.id), original);
+    assert_eq!(bytes(&state, k.id.into()), original);
 
     state = admit(&state, &commits[2]).unwrap();
     assert_eq!(lifecycle(&state, k.id), ReconciliationStatus::Superseded);
-    assert_eq!(bytes(&state, k.id), original);
+    assert_eq!(bytes(&state, k.id.into()), original);
     assert_eq!(
-        state.records[&confirmation.id],
+        state.records[&RecordId::from(confirmation.id)],
         AuthoritativeRecordV1::ReconciliationDisposition(confirmation)
     );
     assert_eq!(state.records, world.state.records);
@@ -1184,7 +1190,7 @@ fn cur_017_replay_rejects_forged_confirmation() {
 // confirmed. A claim stops applying from the commit that changes an input in
 // its scope.
 
-fn applicability(state: &DomainState, claim: RecordId) -> ClaimApplicabilityV1 {
+fn applicability(state: &DomainState, claim: ClaimId) -> ClaimApplicabilityV1 {
     ReconciliationEngine::applicability(state, claim).unwrap()
 }
 
@@ -1277,14 +1283,17 @@ fn cur_017_3_backdated_posting_invalidates() {
 
     // A new 25 USD purchase on A posted 2026-11-12, from a line K never named.
     let plan = world.adoption(3500, ACCOUNT_A, -25, "2026-11-12");
-    assert!(!plan.invalidations.contains(&k.id));
+    assert!(!plan.invalidations.contains(&RecordId::from(k.id)));
     world.commit_as(&plan, DecisionKind::Interpretation);
     assert_eq!(
         applicability(&world.state, k.id),
         invalidated(InvalidationReasonV1::ScopeActivity)
     );
     // The claim record and its confirmation keep their contents.
-    assert_eq!(bytes(&world.state, k.id), bytes(&at_confirmation, k.id));
+    assert_eq!(
+        bytes(&world.state, k.id.into()),
+        bytes(&at_confirmation, k.id.into())
+    );
     assert_eq!(
         lifecycle(&world.state, k.id),
         ReconciliationStatus::ConfirmedForScope
@@ -1326,7 +1335,7 @@ fn cur_017_3_cosmetic_tag_keeps_claim() {
     let (mut world, k) = World::confirmed();
     // An organization tag on a leg K compared.
     let leg = world.leg_of("debit");
-    assert!(k.accounting_dependencies.contains(&RecordId(leg.0)));
+    assert!(k.accounting_dependencies.contains(&RecordId::from(leg)));
     let tag = OrganizationRecordV1 {
         id: id(3600),
         version: 1,
@@ -1416,7 +1425,7 @@ fn cur_017_input_changes_invalidate() {
 fn cur_017_replay_rejects_claim_invalidation_elsewhere() {
     let (mut world, k) = World::confirmed();
     let mut plan = world.adoption(3500, ACCOUNT_A, -25, "2026-11-12");
-    plan.invalidations.push(k.id);
+    plan.invalidations.push(k.id.into());
     refused(
         &world.state,
         &proposed(&world.state, &plan, DecisionKind::Interpretation),
@@ -1501,7 +1510,10 @@ fn cur_017_later_partial_import_invalidates() {
         applicability(&at_record, k.id),
         ClaimApplicabilityV1::Current
     );
-    assert_eq!(bytes(&world.state, k.id), bytes(&at_record, k.id));
+    assert_eq!(
+        bytes(&world.state, k.id.into()),
+        bytes(&at_record, k.id.into())
+    );
     let error = ReconciliationEngine::confirm(&world.state, k.id, k.dependency_digest).unwrap_err();
     assert_eq!(error.class, ErrorClass::StaleBasis);
 
@@ -1633,7 +1645,7 @@ fn cur_017_retry_after_partial() {
 
     // A claim that also names the newer receipt.
     let mut request = world.request();
-    request.evidence.push(newer.id);
+    request.evidence.push(newer.id.into());
     let claim = world.record(&request);
     assert_eq!(claim.status, ReconciliationStatus::Proposed);
     assert_eq!(claim.reasons, vec![]);
@@ -1859,11 +1871,11 @@ fn cur_017_balance_agreement_proposed() {
     assert_eq!(claim.matched_allocations, vec![allocation(s2, 960)]);
     assert_eq!(claim.kind, ReconciliationKindV1::Balance);
     assert_eq!(claim.comparison_version, 1);
-    assert_eq!(claim.unit, UnitId(id(1).0));
+    assert_eq!(claim.unit, id::<UnitId>(1));
     assert_eq!(claim.cutoffs, request.cutoffs);
     assert_eq!(claim.evidence_dependencies, vec![id(S2)]);
     // The claim names the anchor's segment and the debit's leg.
-    let mut accounting = vec![id(SEGMENT), RecordId(world.leg_of("debit").0)];
+    let mut accounting = vec![id(SEGMENT), RecordId::from(world.leg_of("debit"))];
     accounting.sort();
     assert_eq!(claim.accounting_dependencies, accounting);
     assert_eq!(world.evaluate(&request), claim);
@@ -1933,7 +1945,7 @@ fn cur_017_balance_boundary_and_unit() {
         unreachable!()
     };
     product.product.facets[0].amount =
-        SourceValue::Known(Amount::new(960, 0, UnitId(id(2).0)).unwrap());
+        SourceValue::Known(Amount::new(960, 0, id::<UnitId>(2)).unwrap());
     let claim = world.evaluate(&world.balance_request("2026-11-30", &[S2]));
     assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
     assert_eq!(claim.reasons, vec![ClaimReasonV1::IncompatibleUnits]);
@@ -2018,7 +2030,7 @@ fn cur_017_balance_kind_product() {
     reparsed.id = id(S2 + 5);
     reparsed.balance_kinds[0].kind = BalanceKindV1::Posted;
     world.state.records.insert(
-        reparsed.id,
+        reparsed.id.into(),
         AuthoritativeRecordV1::AddressedParseProduct(reparsed),
     );
     assert!(
@@ -2094,7 +2106,7 @@ const PRE_SPLIT: u32 = 1;
 const POST_SPLIT: u32 = 2;
 
 fn x(quantity: i128) -> Amount {
-    Amount::new(quantity, 0, UnitId(id(SECURITY_X).0)).unwrap()
+    Amount::new(quantity, 0, id::<UnitId>(SECURITY_X)).unwrap()
 }
 
 /// `quantity` X under corporate-action basis `basis` at the end of `day`.
@@ -2125,8 +2137,8 @@ fn cur_017_4_holdings_value_match_fails() {
     let journal = [position(100, POST_SPLIT, "2026-11-30")];
     assert_eq!(
         compare_holdings(&source, &journal).unwrap(),
-        vec![HoldingDifferenceV1::IncompatibleBasis(UnitId(
-            id(SECURITY_X).0
+        vec![HoldingDifferenceV1::IncompatibleBasis(id::<UnitId>(
+            SECURITY_X
         ))]
     );
 }
@@ -2140,8 +2152,8 @@ fn cur_017_holdings_exact_match() {
     let journal = [position(100, PRE_SPLIT, "2026-11-29")];
     assert_eq!(
         compare_holdings(&source, &journal).unwrap(),
-        vec![HoldingDifferenceV1::IncompatibleBoundary(UnitId(
-            id(SECURITY_X).0
+        vec![HoldingDifferenceV1::IncompatibleBoundary(id::<UnitId>(
+            SECURITY_X
         ))]
     );
 }
@@ -2251,7 +2263,7 @@ fn cur_017_relationship_settled() {
     let (_, original) = association_fixtures::transfer_request();
     let revised = association_fixtures::revised_transfer(&original, id(1701));
     world.state.records.insert(
-        revised.revision.id,
+        revised.revision.id.into(),
         AuthoritativeRecordV1::AssociationRevision(revised.revision.clone()),
     );
     assert_eq!(
