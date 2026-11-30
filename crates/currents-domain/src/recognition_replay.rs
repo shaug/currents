@@ -111,7 +111,7 @@ pub(crate) fn validate_transition(
         .iter()
         .any(|id| {
             matches!(
-                transition.next().records.get(id),
+                transition.next().records().get(id),
                 Some(AuthoritativeRecordV1::ReconciliationClaim(_))
             )
         })
@@ -127,9 +127,7 @@ pub(crate) fn validate_transition(
                 let (prior, next) = transition
                     .both()
                     .ok_or_else(|| EngineError::refused("records"))?;
-                let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-                    next.records.get(&revision.component_id.into())
-                else {
+                let Some(root) = next.records().find(revision.component_id) else {
                     return Err(EngineError::refused("records").naming(revision.component_id));
                 };
                 // Independent plans share the prior prefix. Their combined
@@ -137,15 +135,16 @@ pub(crate) fn validate_transition(
                 CatalogEngine::current(next, revision.component_id)?;
                 // Only a creation request declares overlaps, and no two
                 // totals in the combined projection list one part.
-                let overlaps = if prior.records.contains_key(&revision.component_id.into()) {
+                let overlaps = if prior.records().contains_key(&revision.component_id.into()) {
                     vec![]
                 } else {
                     root.overlapping_components.clone()
                 };
                 for part in &overlaps {
-                    let listed = next.records.values().filter(|r| {
-                        matches!(r, AuthoritativeRecordV1::AccountComponent(t) if t.overlapping_components.contains(part))
-                    });
+                    let listed = next
+                        .records()
+                        .of::<AccountComponentV1>()
+                        .filter(|t| t.overlapping_components.contains(part));
                     if listed.count() != 1 {
                         return Err(EngineError::refused("records").naming(revision.component_id));
                     }
@@ -261,7 +260,7 @@ pub(crate) fn validate_transition(
             // prefix. Two revisions of one family version share an ID, so the
             // projection must keep exactly this one.
             AuthoritativeRecordV1::DatasetPolicyRevision(revision) => {
-                if transition.next().records.get(&revision.id.into()) != Some(record) {
+                if transition.next().records().get(&revision.id.into()) != Some(record) {
                     return Err(EngineError::refused("records").naming(revision.id));
                 }
                 Some(PolicyEngine::set(
@@ -270,26 +269,24 @@ pub(crate) fn validate_transition(
                 )?)
             }
             AuthoritativeRecordV1::RelationshipParseRevision(p) => {
-                let Some(AuthoritativeRecordV1::ImportReceipt(r)) =
-                    transition.next().records.get(&p.receipt_id.into()).cloned()
-                else {
+                let Some(r) = transition.next().records().find(p.receipt_id).cloned() else {
                     return Err(EngineError::refused("records").naming(p.receipt_id));
                 };
                 Some(crate::relationship_parse::plan(transition.prior(), p, &r)?)
             }
             AuthoritativeRecordV1::RelationshipCapture(capture) => {
-                let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = transition
+                let Some(receipt) = transition
                     .next()
-                    .records
-                    .get(&capture.receipt_id.into())
+                    .records()
+                    .find(capture.receipt_id)
                     .cloned()
                 else {
                     return Err(EngineError::refused("records").naming(capture.receipt_id));
                 };
                 crate::relationship_evidence::validate_metadata(capture, &receipt)?;
                 let prior = transition.prior();
-                if prior.records.contains_key(&capture.id.into())
-                    || prior.records.contains_key(&receipt.id.into())
+                if prior.records().contains_key(&capture.id.into())
+                    || prior.records().contains_key(&receipt.id.into())
                 {
                     return Err(EngineError::refused("records").naming(capture.id));
                 }
@@ -323,14 +320,10 @@ pub(crate) fn validate_transition(
                 let mut legs = Vec::new();
                 let mut events = Vec::new();
                 for id in &revision.legs {
-                    let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                        next.records.get(&(*id).into())
-                    else {
+                    let Some(leg) = next.records().find(*id) else {
                         return Err(EngineError::refused("records").naming(*id));
                     };
-                    let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-                        next.records.get(&leg.event_id.into())
-                    else {
+                    let Some(event) = next.records().find(leg.event_id) else {
                         return Err(EngineError::refused("records").naming(leg.event_id));
                     };
                     if !events.contains(event) {
@@ -340,9 +333,7 @@ pub(crate) fn validate_transition(
                 }
                 let mut recognitions = Vec::new();
                 for id in &revision.recognitions {
-                    let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-                        next.records.get(&(*id).into())
-                    else {
+                    let Some(recognition) = next.records().find(*id) else {
                         return Err(EngineError::refused("records").naming(*id));
                     };
                     recognitions.push(recognition.clone());
@@ -372,8 +363,6 @@ pub(crate) fn validate_transition(
         }
     }
     let next = transition.next();
-    // One lookup serves every recognition's account roles below.
-    let lookup = crate::lookup::Lookup::new(next);
     for record in &commit.records {
         let requires_owner = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(_)
@@ -410,7 +399,7 @@ pub(crate) fn validate_transition(
                 !r.evidence_allocations.is_empty()
                     || !r.leg_ids.is_empty()
                     || crate::investments::quantity::holds_quantity(next, r)?
-                    || crate::investments::basis::moves_basis(&lookup, r)?
+                    || crate::investments::basis::moves_basis(next, r)?
             }
             _ => false,
         };

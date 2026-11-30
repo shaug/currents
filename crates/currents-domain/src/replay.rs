@@ -35,14 +35,14 @@ fn apply_with(
     }
     if commit.seq.0
         != state
-            .through
+            .through()
             .0
             .checked_add(1)
             .ok_or_else(|| EngineError::refused("seq"))?
     {
         return Err(EngineError::refused("seq"));
     }
-    if commit.previous_digest != state.domain_digest {
+    if commit.previous_digest != state.domain_digest() {
         return Err(EngineError::refused("previous_digest"));
     }
     if commit.command_result.commit != Some(commit.seq)
@@ -177,7 +177,7 @@ fn apply_with(
         return Err(error);
     }
     delta.turn_to_next(state);
-    finish(state, commit);
+    state.advance(commit);
     Ok(delta.fresh())
 }
 
@@ -188,15 +188,17 @@ fn apply_copied(
     written: Vec<(RecordId, AuthoritativeRecordV1)>,
     trail: Option<&crate::audit_trail::AuditTrail>,
 ) -> Result<(), EngineError> {
-    let mut records = state.records.clone();
+    let mut records = state.records().clone();
     records.extend(written);
     crate::organization::validate(state, &records, &commit.records)?;
-    crate::proposals::validate(&state.records, &records, &commit.records)?;
+    crate::proposals::validate(state.records(), &records, &commit.records)?;
     crate::rules::validate(state, &records, &commit.records)?;
     let mut projection = state.clone();
-    projection.records = records;
-    projection.dataset_policies =
-        crate::policy_history::PolicyHistory::project(state, &commit.records)?;
+    *projection.records_mut() = records;
+    projection.replace_dataset_policies(crate::policy_history::PolicyHistory::project(
+        state,
+        &commit.records,
+    )?);
     crate::recognition_replay::validate_transition(
         &mut crate::recognition_replay::Transition::Separate {
             prior: state,
@@ -205,27 +207,9 @@ fn apply_copied(
         commit,
         trail,
     )?;
-    state.records = projection.records;
-    state.dataset_policies = projection.dataset_policies;
-    finish(state, commit);
+    projection.advance(commit);
+    *state = projection;
     Ok(())
-}
-
-/// Advance a state that holds the commit's records past the commit.
-fn finish(state: &mut DomainState, commit: &DomainCommitV1) {
-    state.through = commit.seq;
-    state.domain_digest = commit.digest;
-    state
-        .invalidated
-        .extend(commit.command_result.effects.invalidations.iter().copied());
-    for record in &commit.records {
-        if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
-            state
-                .receipt_commits
-                .entry(receipt.id)
-                .or_insert(commit.seq);
-        }
-    }
 }
 
 /// The records one commit wrote over the prior projection, so one state
@@ -241,13 +225,13 @@ impl Delta {
     fn write(
         state: &mut DomainState,
         records: Vec<(RecordId, AuthoritativeRecordV1)>,
-        mut policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
+        policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
     ) -> Self {
         let other = records
             .into_iter()
-            .map(|(id, record)| (id, state.records.insert(id, record)))
+            .map(|(id, record)| (id, state.records_mut().insert(id, record)))
             .collect();
-        std::mem::swap(&mut state.dataset_policies, &mut policies);
+        let policies = state.replace_dataset_policies(policies);
         Self {
             other,
             policies,
@@ -261,9 +245,9 @@ impl Delta {
     pub(crate) fn turn_to_next(&mut self, state: &mut DomainState) {
         if !self.at_next {
             for (id, slot) in &mut self.other {
-                swap(&mut state.records, *id, slot);
+                swap(state.records_mut(), *id, slot);
             }
-            std::mem::swap(&mut state.dataset_policies, &mut self.policies);
+            self.swap_policies(state);
             self.at_next = true;
         }
     }
@@ -272,18 +256,19 @@ impl Delta {
     pub(crate) fn turn_to_prior(&mut self, state: &mut DomainState) {
         if self.at_next {
             for (id, slot) in self.other.iter_mut().rev() {
-                swap(&mut state.records, *id, slot);
+                swap(state.records_mut(), *id, slot);
             }
-            std::mem::swap(&mut state.dataset_policies, &mut self.policies);
+            self.swap_policies(state);
             self.at_next = false;
         }
     }
 }
-fn swap(
-    records: &mut BTreeMap<RecordId, AuthoritativeRecordV1>,
-    id: RecordId,
-    slot: &mut Option<AuthoritativeRecordV1>,
-) {
+impl Delta {
+    fn swap_policies(&mut self, state: &mut DomainState) {
+        self.policies = state.replace_dataset_policies(std::mem::take(&mut self.policies));
+    }
+}
+fn swap(records: &mut Records, id: RecordId, slot: &mut Option<AuthoritativeRecordV1>) {
     *slot = match slot.take() {
         Some(record) => records.insert(id, record),
         None => records.remove(&id),

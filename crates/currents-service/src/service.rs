@@ -270,8 +270,8 @@ impl Service {
             .as_ref()
             .ok_or_else(|| error(ErrorClass::IncompleteBasis))?;
         if meta.closing
-            || projection.through != prefix.through
-            || projection.domain_digest != prefix.domain_digest
+            || projection.through() != prefix.through
+            || projection.domain_digest() != prefix.domain_digest
         {
             return Err(error(ErrorClass::IncompleteBasis));
         }
@@ -319,7 +319,7 @@ impl Service {
             .lock()
             .map_err(|_| error(ErrorClass::IntegrityFailure))?;
         Ok(match (&meta.prefix, &meta.projection) {
-            (Some(prefix), Some(projection)) if projection.through != prefix.through => {
+            (Some(prefix), Some(projection)) if projection.through() != prefix.through => {
                 Some((prefix.clone(), projection.clone()))
             }
             _ => None,

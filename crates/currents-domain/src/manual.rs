@@ -10,10 +10,7 @@ pub struct ManualEngine;
 
 /// Every manual observation the state holds, in ID order.
 pub(crate) fn observations(state: &DomainState) -> impl Iterator<Item = &ManualObservationV1> {
-    state.records.values().filter_map(|record| match record {
-        AuthoritativeRecordV1::ManualObservation(observation) => Some(observation),
-        _ => None,
-    })
+    state.records().of::<ManualObservationV1>()
 }
 
 /// The request a committed observation records.
@@ -66,9 +63,7 @@ impl ManualEngine {
         request: &ManualPositionV1,
     ) -> Result<DecisionPlan, EngineError> {
         crate::catalog::version(request.schema_version)?;
-        let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records.get(&request.component.into())
-        else {
+        let Some(root) = state.records().find(request.component) else {
             return Err(EngineError::refused("component").naming(request.component));
         };
         let current = CatalogEngine::current(state, root.id)?;
@@ -77,7 +72,7 @@ impl ManualEngine {
             return Err(EngineError::refused("as_of"));
         };
         let mut evidence = BTreeSet::new();
-        if state.records.contains_key(&request.id.into()) {
+        if state.records().contains_key(&request.id.into()) {
             return Err(EngineError::refused("id").naming(request.id));
         }
         // The catalog declares only assets and liabilities external.
@@ -99,7 +94,7 @@ impl ManualEngine {
         if !request.evidence.iter().all(|id| {
             evidence.insert(*id)
                 && matches!(
-                    state.records.get(id),
+                    state.records().get(id),
                     Some(
                         AuthoritativeRecordV1::ImportReceipt(_)
                             | AuthoritativeRecordV1::ObservationVersion(_)
@@ -118,10 +113,10 @@ impl ManualEngine {
         // A revision names the current observation of the same component, so
         // a revision chain never forks.
         if let Some(prior) = request.prior_observation {
-            let same = matches!(
-                state.records.get(&prior.into()),
-                Some(AuthoritativeRecordV1::ManualObservation(o)) if o.component == request.component
-            );
+            let same = state
+                .records()
+                .find(prior)
+                .is_some_and(|o| o.component == request.component);
             if !same || observations(state).any(|o| o.prior_observation == Some(prior)) {
                 return Err(EngineError::refused("prior_observation").naming(prior));
             }
@@ -156,10 +151,7 @@ pub(crate) fn readmit(
     next: &DomainState,
     observation: &ManualObservationV1,
 ) -> Result<DecisionPlan, EngineError> {
-    let held = matches!(
-        next.records.get(&observation.id.into()),
-        Some(AuthoritativeRecordV1::ManualObservation(o)) if o == observation
-    );
+    let held = next.records().find(observation.id) == Some(observation);
     let forks = observation.prior_observation.is_some_and(|replaced| {
         observations(next)
             .filter(|o| o.prior_observation == Some(replaced))

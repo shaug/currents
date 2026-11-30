@@ -17,7 +17,7 @@ pub(crate) fn retained_relationships(
         connection_id: id(900),
         device_id: None,
     };
-    projection.records.insert(
+    projection.records_mut().insert(
         id(n),
         AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
             id: id(n),
@@ -41,7 +41,7 @@ pub(crate) fn retained_relationships(
         raw,
         rows,
     };
-    projection.records.insert(
+    projection.records_mut().insert(
         capture.id.into(),
         AuthoritativeRecordV1::RelationshipCapture(capture),
     );
@@ -66,7 +66,7 @@ pub(crate) fn transfer_request() -> (DomainState, AssociationRequestV1) {
         }
         let plan = CatalogEngine::set(&projection, &request).unwrap();
         apply(&mut projection, &plan);
-        let index = projection.accounting.as_mut().unwrap();
+        let index = projection.accounting_mut().unwrap();
         index.accounts.insert(
             request.catalog.account_id,
             NativeAccountMappingV1 {
@@ -222,7 +222,7 @@ pub(crate) fn payroll_request() -> (DomainState, AssociationRequestV1) {
         });
         let plan = CatalogEngine::set(&projection, &catalog_request).unwrap();
         apply(&mut projection, &plan);
-        projection.accounting.as_mut().unwrap().accounts.insert(
+        projection.accounting_mut().unwrap().accounts.insert(
             catalog_request.catalog.account_id,
             NativeAccountMappingV1 {
                 account_id: catalog_request.catalog.account_id,

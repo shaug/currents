@@ -17,10 +17,7 @@ pub fn id<T: Id>(n: u128) -> T {
 }
 
 pub fn initial_state(empty_native_head: NativeHead) -> DomainState {
-    DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty_native_head)),
-        ..DomainState::default()
-    }
+    DomainState::new(AccountingIndexV1::empty(empty_native_head))
 }
 
 fn date(text: &str) -> TemporalValue {

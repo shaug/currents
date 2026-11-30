@@ -16,10 +16,7 @@ impl CommitmentEngine {
         commitment: &CommitmentV1,
     ) -> Result<DecisionPlan, EngineError> {
         self.calendar.expand(commitment, commitment.start.0, 1)?;
-        let mut datasets = state.records.values().filter_map(|r| match r {
-            AuthoritativeRecordV1::Dataset(d) => Some(d),
-            _ => None,
-        });
+        let mut datasets = state.records().of::<DatasetDefinitionV1>();
         let confirmed = datasets.next().is_some_and(|d| {
             d.household_timezone == SourceValue::Known(commitment.calendar_data.timezone.clone())
         });
@@ -32,16 +29,9 @@ impl CommitmentEngine {
             .chain(commitment.exceptions.iter().flat_map(|e| &e.legs))
         {
             let account = state
-                .records
-                .values()
-                .find_map(|r| match r {
-                    AuthoritativeRecordV1::AccountComponent(a)
-                        if a.account_id == leg.account_id =>
-                    {
-                        Some(a)
-                    }
-                    _ => None,
-                })
+                .records()
+                .of::<AccountComponentV1>()
+                .find(|a| a.account_id == leg.account_id)
                 .ok_or_else(EngineError::invalid)?;
             for amount in [
                 &leg.amounts.nominal,
@@ -56,7 +46,7 @@ impl CommitmentEngine {
             }
         }
         let id = RecordId::from(commitment.id);
-        let prior = match state.records.get(&id) {
+        let prior = match state.records().get(&id) {
             Some(AuthoritativeRecordV1::Commitment(c)) => Some(c),
             Some(_) => return Err(EngineError::invalid()),
             None => None,

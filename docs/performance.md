@@ -185,8 +185,8 @@ Three changes made replay linear:
   established. A commit that writes only new IDs and only adds evidence,
   posted adoptions, trades, exchanges and their recognitions is checked
   against that trail instead of against every earlier adoption; any other
-  commit gets the full audit. The trail also keeps the lookup tables that
-  such commits never change, so plans stop scanning every record. Domain
+  commit gets the full audit. Plans read records through the state's
+  per-kind indexes (#270), so they stop scanning every record. Domain
   tests replay every admitted commit both ways and require the same state,
   the same error and the same trail ([replay](replay.md)).
 

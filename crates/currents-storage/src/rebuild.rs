@@ -24,7 +24,7 @@ impl FrozenCommit {
         state: &mut DomainState,
         commit: &DomainCommitV1,
     ) -> Result<(), EngineError> {
-        let index = state.accounting.as_mut().ok_or_else(EngineError::invalid)?;
+        let index = state.accounting_mut().ok_or_else(EngineError::invalid)?;
         self.advance_index(index, commit)
     }
     fn advance_index(
@@ -63,7 +63,7 @@ impl HistoryReader {
             .await?;
         let batch = AccountingAdapter::from_manifest(manifest, &instructions)?;
         let mut declared = BTreeMap::new();
-        if let Some(index) = &prior.accounting {
+        if let Some(index) = prior.accounting() {
             for operation in &batch.operations {
                 let FrozenNativeOperationV1::Entry(entry) = operation else {
                     continue;
@@ -72,18 +72,17 @@ impl HistoryReader {
                 if index.date_policies.contains_key(&key) || declared.contains_key(&key) {
                     continue;
                 }
-                if let Some(policy) = prior.records.values().find_map(|record| match record {
-                    AuthoritativeRecordV1::DateConversionPolicy(p) if (p.id, p.version) == key => {
-                        Some(p)
-                    }
-                    _ => None,
-                }) {
+                if let Some(policy) = prior
+                    .records()
+                    .of::<DateConversionPolicyV1>()
+                    .find(|p| (p.id, p.version) == key)
+                {
                     declared.insert(key, policy.clone());
                 }
             }
         }
         Ok(FrozenCommit {
-            prior_through: prior.through,
+            prior_through: prior.through(),
             instructions,
             batch,
             declared,
@@ -98,7 +97,10 @@ impl HistoryReader {
         commit: &DomainCommitV1,
     ) -> Result<AccountingIndexV1, EngineError> {
         let frozen = self.frozen(state, commit).await?;
-        let mut index = state.accounting.clone().ok_or_else(EngineError::invalid)?;
+        let mut index = state
+            .accounting()
+            .cloned()
+            .ok_or_else(EngineError::invalid)?;
         frozen.advance_index(&mut index, commit)?;
         Ok(index)
     }
@@ -115,7 +117,10 @@ impl HistoryReader {
     ) -> Result<AccountingIndexV1, EngineError> {
         let frozen = self.frozen(state, commit).await?;
         // Independently validate frozen semantics/ownership before writing any authority.
-        let mut index = state.accounting.clone().ok_or_else(EngineError::invalid)?;
+        let mut index = state
+            .accounting()
+            .cloned()
+            .ok_or_else(EngineError::invalid)?;
         frozen.advance_index(&mut index, commit)?;
         self.write_frozen(destination, &frozen, commit, hashes)
             .await?;

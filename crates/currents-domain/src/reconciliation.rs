@@ -180,7 +180,7 @@ impl ReconciliationEngine {
         state: &DomainState,
         request: &ReconciliationRequestV1,
     ) -> Result<ReconciliationClaimV1, EngineError> {
-        if request.basis.through_commit != state.through {
+        if request.basis.through_commit != state.through() {
             return Err(dependencies::stale());
         }
         match request.kind {
@@ -264,33 +264,39 @@ impl ReconciliationEngine {
     ) -> Result<ReconciliationStatus, EngineError> {
         let recorded = Self::claim(state, claim)?;
         let association = association_root(state, recorded);
+        // The first later claim for the same scope supersedes this one. A
+        // second disposition before it refuses the read.
+        let superseding = state
+            .records()
+            .entries::<ReconciliationClaimV1>()
+            .find(|(_, other)| {
+                other.id != recorded.id
+                    && other.kind == recorded.kind
+                    && other.scope == recorded.scope
+                    && other.unit == recorded.unit
+                    && other.cutoffs == recorded.cutoffs
+                    && other.basis.through_commit > recorded.basis.through_commit
+                    && association_root(state, other) == association
+            })
+            .map(|(id, _)| id);
         let mut decided = None;
-        for record in state.records.values() {
-            match record {
-                AuthoritativeRecordV1::ReconciliationClaim(other)
-                    if other.id != recorded.id
-                        && other.kind == recorded.kind
-                        && other.scope == recorded.scope
-                        && other.unit == recorded.unit
-                        && other.cutoffs == recorded.cutoffs
-                        && other.basis.through_commit > recorded.basis.through_commit
-                        && association_root(state, other) == association =>
-                {
-                    return Ok(ReconciliationStatus::Superseded);
-                }
-                AuthoritativeRecordV1::ReconciliationDisposition(d) if d.claim == claim => {
-                    if decided.is_some() {
-                        return Err(EngineError::refused("claim").naming(claim));
-                    }
-                    decided = Some(match d.disposition {
-                        ClaimDispositionV1::ConfirmedForScope => {
-                            ReconciliationStatus::ConfirmedForScope
-                        }
-                        ClaimDispositionV1::Disputed => ReconciliationStatus::Disputed,
-                    });
-                }
-                _ => {}
+        for (id, d) in state.records().entries::<ReconciliationDispositionV1>() {
+            if superseding.is_some_and(|first| first < id) {
+                break;
             }
+            if d.claim != claim {
+                continue;
+            }
+            if decided.is_some() {
+                return Err(EngineError::refused("claim").naming(claim));
+            }
+            decided = Some(match d.disposition {
+                ClaimDispositionV1::ConfirmedForScope => ReconciliationStatus::ConfirmedForScope,
+                ClaimDispositionV1::Disputed => ReconciliationStatus::Disputed,
+            });
+        }
+        if superseding.is_some() {
+            return Ok(ReconciliationStatus::Superseded);
         }
         Ok(decided.unwrap_or(recorded.status))
     }
@@ -338,10 +344,11 @@ impl ReconciliationEngine {
     }
 
     fn claim(state: &DomainState, id: ClaimId) -> Result<&ReconciliationClaimV1, EngineError> {
-        match state.records.get(&id.into()) {
-            Some(AuthoritativeRecordV1::ReconciliationClaim(claim)) if claim.id == id => Ok(claim),
-            _ => Err(EngineError::refused("claim").naming(id)),
-        }
+        state
+            .records()
+            .find(id)
+            .filter(|claim| claim.id == id)
+            .ok_or_else(|| EngineError::refused("claim").naming(id))
     }
 }
 
@@ -431,7 +438,7 @@ impl<'a> Statement<'a> {
             balances: Vec::new(),
         };
         for id in evidence {
-            match state.records.get(id) {
+            match state.records().get(id) {
                 Some(AuthoritativeRecordV1::ImportReceipt(_)) => {}
                 Some(AuthoritativeRecordV1::ObservationVersion(o)) => {
                     // A claim compares current evidence only, so a later
@@ -881,7 +888,7 @@ fn holdings(
     }
     let mut lines = Vec::new();
     for id in &evidence {
-        match state.records.get(id) {
+        match state.records().get(id) {
             Some(AuthoritativeRecordV1::ImportReceipt(_)) => {}
             Some(AuthoritativeRecordV1::ObservationVersion(o)) => {
                 if RecordId::from(dependencies::current_version(state, o.id)?) != *id {
@@ -1063,8 +1070,7 @@ fn relationship(
         .collect();
     let mut unit = None;
     for id in &revision.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*id).into())
-        else {
+        let Some(leg) = state.records().find(*id) else {
             return Err(incomplete());
         };
         let movement = leg.movement.normalized()?;
@@ -1146,7 +1152,7 @@ fn association_root(state: &DomainState, claim: &ReconciliationClaimV1) -> Optio
     claim
         .accounting_dependencies
         .iter()
-        .find_map(|id| match state.records.get(id) {
+        .find_map(|id| match state.records().get(id) {
             Some(AuthoritativeRecordV1::AssociationRevision(r)) => Some(r.root),
             _ => None,
         })
@@ -1168,13 +1174,7 @@ pub(crate) fn facets(
     observation: ObservationId,
 ) -> Result<Vec<(&MovementFacetV1, BalanceKindV1)>, EngineError> {
     let mut facets = BTreeMap::<FacetId, (&MovementFacetV1, BalanceKindV1)>::new();
-    for record in state.records.values() {
-        let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {
-            continue;
-        };
-        if product.product.source_version_id != observation {
-            continue;
-        }
+    for product in state.records().parse_products(observation) {
         product.validate()?;
         for facet in &product.product.facets {
             let kind = product.balance_kind(facet.lineage_key);

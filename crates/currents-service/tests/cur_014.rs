@@ -92,8 +92,8 @@ impl CommandPlanner for Planner {
     ) -> Result<QueryResponseV1, EngineError> {
         // Narrow synthetic current-history projection, not C09 position selection.
         if !matches!(query.kind, QueryKindV1::QueryHistory)
-            || query.basis.through_commit != self.state.through
-            || self.state.accounting.as_ref().map(|a| &a.prefix) != Some(prefix)
+            || query.basis.through_commit != self.state.through()
+            || self.state.accounting().map(|a| &a.prefix) != Some(prefix)
             || query.basis.effective_scope.start.is_some()
             || query.basis.effective_scope.end.is_some()
             || !query.records.is_empty()
@@ -105,11 +105,11 @@ impl CommandPlanner for Planner {
         }
         RecognitionEngine::audit(&self.state)?;
         let mut items = Vec::new();
-        for record in self.state.records.values() {
+        for record in self.state.records().values() {
             if let AuthoritativeRecordV1::Recognition(recognition) = record {
                 for leg_id in &recognition.leg_ids {
                     let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                        self.state.records.get(&RecordId::from(*leg_id))
+                        self.state.records().get(&RecordId::from(*leg_id))
                     else {
                         return Err(EngineError::invalid());
                     };
@@ -157,10 +157,7 @@ async fn open(path: &Path) -> EncryptedStore {
 }
 async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
     let tip = store.writer().audited_prefix().await.unwrap();
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty)),
-        ..DomainState::default()
-    };
+    let mut state = DomainState::new(AccountingIndexV1::empty(empty));
     for commit in store.history().read_prefix(tip.through).await.unwrap() {
         let mut bytes = vec![];
         for r in &commit.records {
@@ -178,7 +175,7 @@ async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
         let mut projection = state.clone();
         currents_domain::ReplayEngine::apply(&mut projection, &commit).unwrap();
         AccountingAdapter::advance_index(&mut state, &commit, &bytes).unwrap();
-        projection.accounting = state.accounting;
+        projection.set_accounting(state.accounting().cloned().unwrap());
         RecognitionEngine::audit(&projection).unwrap();
         state = projection;
     }
@@ -224,17 +221,17 @@ async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState 
     .unwrap();
     support::recover_service(&f.service).await;
     let verified = f.service.verified_projection().unwrap();
-    assert_eq!(verified.records, state.records);
-    assert_eq!(verified.dataset_policies, state.dataset_policies);
-    assert_eq!(verified.domain_digest, state.domain_digest);
-    assert_eq!(verified.through, state.through);
+    assert_eq!(verified.records(), state.records());
+    assert_eq!(verified.dataset_policies(), state.dataset_policies());
+    assert_eq!(verified.domain_digest(), state.domain_digest());
+    assert_eq!(verified.through(), state.through());
     assert_eq!(
-        verified.accounting.as_ref().unwrap().prefix,
-        state.accounting.as_ref().unwrap().prefix
+        verified.accounting().unwrap().prefix,
+        state.accounting().unwrap().prefix
     );
     assert_eq!(
-        verified.accounting.as_ref().unwrap().recognitions,
-        state.accounting.as_ref().unwrap().recognitions
+        verified.accounting().unwrap().recognitions,
+        state.accounting().unwrap().recognitions
     );
     verified
 }
@@ -252,7 +249,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     let store = open(path).await;
     let mut fixture = data::monetary_state();
     let mut records = Vec::new();
-    for (_, r) in std::mem::take(&mut fixture.records) {
+    for (_, r) in std::mem::take(fixture.records_mut()) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
                 d.id = support::id::<DatasetId>(1000);
@@ -278,10 +275,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
         })
         .flatten()
         .collect();
-    let native_state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty.clone())),
-        ..DomainState::default()
-    };
+    let native_state = DomainState::new(AccountingIndexV1::empty(empty.clone()));
     let batch = AccountingAdapter::freeze(
         &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
             accounts: vec![],
@@ -423,7 +417,7 @@ async fn import_stage(f: &mut Fixture, path: &Path, empty: &NativeHead, n: u32) 
         "import must not recognize money"
     );
     let state = reopen(f, path, empty.clone()).await;
-    assert!(state.records.contains_key(&data::id(n + 2)));
+    assert!(state.records().contains_key(&data::id(n + 2)));
     // Retry old expected_head after reopen without another approval.
     assert_eq!(
         f.service.submit(f.ctx(), body, f.auth(None)).await.unwrap(),
@@ -526,7 +520,7 @@ async fn cur_014_1_slice_end_to_end() {
     assert!(f.service.query(f.ctx(), unauthorized).await.is_err());
     import_stage(&mut f, &path, &empty, 220).await;
     let state = refresh(&mut f, &path, empty.clone()).await;
-    assert_eq!(state.accounting.as_ref().unwrap().recognitions.len(), 1);
+    assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
     f.service.close().await.unwrap();
     let store = open(&path).await;
     let tip = store.writer().audited_prefix().await.unwrap();
@@ -678,7 +672,7 @@ async fn cur_014_2_slice_fault() {
             }
         );
         assert_eq!(
-            state.accounting.as_ref().unwrap().recognitions.len(),
+            state.accounting().unwrap().recognitions.len(),
             usize::from(phase == "after")
         );
         if phase == "before" {
@@ -820,7 +814,7 @@ async fn cur_014_2_import_rejection_and_cancel() {
     assert_eq!(f.prefix().await, before);
     // This service keeps the canceled outcome; a reopened one may run it again.
     let state = reopen(&mut f, &path, empty.clone()).await;
-    assert!(!state.records.contains_key(&first.receipt.id.into()));
+    assert!(!state.records().contains_key(&first.receipt.id.into()));
     install_capture(&mut f, &path, empty.clone(), first).await;
     let approval = f.approve(&body).await;
     assert_eq!(
@@ -845,8 +839,8 @@ async fn cur_014_2_import_rejection_and_cancel() {
     install_capture(&mut f, &path, empty.clone(), reparse).await;
     submit(&mut f, 502, OperationV1::PublishImport(request)).await;
     let state = refresh(&mut f, &path, empty).await;
-    assert!(state.records.contains_key(&data::id(202)));
-    assert!(state.records.contains_key(&data::id(20_200)));
-    assert!(state.records.contains_key(&data::id(10_200)));
+    assert!(state.records().contains_key(&data::id(202)));
+    assert!(state.records().contains_key(&data::id(20_200)));
+    assert!(state.records().contains_key(&data::id(10_200)));
     f.service.close().await.unwrap();
 }

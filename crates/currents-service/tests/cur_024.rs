@@ -216,15 +216,15 @@ async fn commit_from_two_clients(
 type Replayed = (
     CommitSeq,
     Digest,
-    std::collections::BTreeMap<RecordId, AuthoritativeRecordV1>,
+    Records,
     std::collections::BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,
 );
 fn replayed(state: &DomainState) -> Replayed {
-    let index = state.accounting.as_ref().unwrap();
+    let index = state.accounting().unwrap();
     (
-        state.through,
-        state.domain_digest,
-        state.records.clone(),
+        state.through(),
+        state.domain_digest(),
+        state.records().clone(),
         index.recognitions.clone(),
     )
 }
@@ -257,12 +257,13 @@ async fn cur_024_wire_commands() {
 
     let live = f.service.verified_projection().unwrap();
     let Some(AuthoritativeRecordV1::ManualObservation(observation)) =
-        live.records.get(&fixture::id(OBSERVATION))
+        live.records().get(&fixture::id(OBSERVATION))
     else {
         panic!("the observation")
     };
     assert_eq!(observation.component, fixture::id(H + 1));
-    let Some(AuthoritativeRecordV1::LoanPayment(record)) = live.records.get(&fixture::id(PAYMENT))
+    let Some(AuthoritativeRecordV1::LoanPayment(record)) =
+        live.records().get(&fixture::id(PAYMENT))
     else {
         panic!("the payment")
     };
@@ -274,7 +275,7 @@ async fn cur_024_wire_commands() {
     );
     // The payment's one native entry posts to C, M, F and U and never to I.
     let entries =
-        &live.accounting.as_ref().unwrap().recognitions[&fixture::id::<RecognitionId>(RECOGNITION)];
+        &live.accounting().unwrap().recognitions[&fixture::id::<RecognitionId>(RECOGNITION)];
     let mut posted: Vec<AccountId> = entries
         .iter()
         .flat_map(|e| e.postings.iter().map(|p| p.original.account_id))
@@ -289,15 +290,15 @@ async fn cur_024_wire_commands() {
     f.service.close().await.unwrap();
     let store = open(&dir.path().join("cur024.db")).await;
     let witness = open(&dir.path().join("witness.db")).await;
-    let rebuilt = replay::replay_through(&store.history(), live.through, &witness).await;
+    let rebuilt = replay::replay_through(&store.history(), live.through(), &witness).await;
     witness.close().await.unwrap();
     store.close().await.unwrap();
     assert_eq!(replayed(&rebuilt), replayed(&live));
     assert_eq!(
-        rebuilt.accounting.as_ref().unwrap().prefix.native_head,
-        live.accounting.as_ref().unwrap().prefix.native_head
+        rebuilt.accounting().unwrap().prefix.native_head,
+        live.accounting().unwrap().prefix.native_head
     );
-    assert_ne!(live.accounting.as_ref().unwrap().prefix.native_head, empty);
+    assert_ne!(live.accounting().unwrap().prefix.native_head, empty);
 }
 
 #[tokio::test]

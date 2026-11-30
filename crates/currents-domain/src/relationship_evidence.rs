@@ -37,8 +37,8 @@ impl RelationshipEvidenceEngine {
         batch: ValidatedRelationshipCaptureV1,
     ) -> Result<DecisionPlan, EngineError> {
         let batch = batch.0;
-        if state.records.contains_key(&batch.receipt.id.into())
-            || state.records.contains_key(&batch.capture.id.into())
+        if state.records().contains_key(&batch.receipt.id.into())
+            || state.records().contains_key(&batch.capture.id.into())
         {
             return Err(EngineError::refused("capture.id").naming(batch.capture.id));
         }

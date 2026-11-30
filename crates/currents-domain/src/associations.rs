@@ -124,27 +124,20 @@ impl IdentityEngine {
         binding: &CapturedFacetBindingV1,
         unit: UnitId,
     ) -> Result<ResolvedCapturedFacetV1, EngineError> {
-        let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records.get(&binding.capture.into())
-        else {
+        let Some(capture) = state.records().find(binding.capture) else {
             return Err(unresolved(binding));
         };
         if capture.id != binding.capture || capture.schema_version != 1 {
             return Err(unresolved(binding));
         }
         let mut versions = BTreeMap::<String, RelationshipSourceRowV1>::new();
-        for record in state.records.values() {
-            let AuthoritativeRecordV1::RelationshipCapture(candidate) = record else {
-                continue;
-            };
+        for candidate in state.records().of::<RelationshipCaptureV1>() {
             if candidate.source != capture.source {
                 continue;
             }
             RelationshipSourceRowV1::validate_all("rows", &candidate.rows)
                 .map_err(|e| e.naming(candidate.id))?;
-            let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-                state.records.get(&candidate.receipt_id.into())
-            else {
+            let Some(receipt) = state.records().find(candidate.receipt_id) else {
                 return Err(unresolved(binding).naming(candidate.receipt_id));
             };
             if candidate.schema_version != 1
@@ -209,14 +202,10 @@ impl IdentityEngine {
         binding: &CapturedFacetBindingV1,
         unit: UnitId,
     ) -> Result<ResolvedCapturedFacetV1, EngineError> {
-        let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records.get(&binding.capture.into())
-        else {
+        let Some(capture) = state.records().find(binding.capture) else {
             return Err(unresolved(binding));
         };
-        let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-            state.records.get(&capture.receipt_id.into())
-        else {
+        let Some(receipt) = state.records().find(capture.receipt_id) else {
             return Err(unresolved(binding).naming(capture.receipt_id));
         };
         if capture.id != binding.capture {
@@ -252,10 +241,8 @@ pub(crate) fn current_heads(
     state: &DomainState,
 ) -> Result<BTreeMap<AssociationId, AssociationRevisionV1>, EngineError> {
     let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
-    for record in state.records.values() {
-        if let AuthoritativeRecordV1::AssociationRevision(r) = record {
-            families.entry(r.root).or_default().push(r.clone());
-        }
+    for r in state.records().of::<AssociationRevisionV1>() {
+        families.entry(r.root).or_default().push(r.clone());
     }
     let mut heads = BTreeMap::new();
     for (root, revisions) in families {
@@ -298,31 +285,22 @@ impl IdentityEngine {
     /// this final audit must not reinterpret old evidence using the latest parser.
     pub fn audit(state: &DomainState) -> Result<(), EngineError> {
         let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
-        let mut reemissions = Vec::new();
-        for (id, record) in &state.records {
-            match record {
-                AuthoritativeRecordV1::AssociationRevision(revision) => {
-                    if *id != RecordId::from(revision.id) {
-                        return Err(conflict("id").naming(revision.id));
-                    }
-                    families
-                        .entry(revision.root)
-                        .or_default()
-                        .push(revision.clone());
-                }
-                AuthoritativeRecordV1::SegmentReemission(link) => reemissions.push(link),
-                _ => {}
+        for (id, revision) in state.records().entries::<AssociationRevisionV1>() {
+            if id != RecordId::from(revision.id) {
+                return Err(conflict("id").naming(revision.id));
             }
+            families
+                .entry(revision.root)
+                .or_default()
+                .push(revision.clone());
         }
+        let reemissions: Vec<_> = state.records().of::<SegmentReemissionV1>().collect();
         if families.is_empty() && reemissions.is_empty() {
             return Ok(());
         }
-        let index = state
-            .accounting
-            .as_ref()
-            .ok_or_else(|| conflict("revision"))?;
-        if index.prefix.through != state.through
-            || index.prefix.domain_digest != state.domain_digest
+        let index = state.accounting().ok_or_else(|| conflict("revision"))?;
+        if index.prefix.through != state.through()
+            || index.prefix.domain_digest != state.domain_digest()
         {
             return Err(conflict("revision"));
         }
@@ -330,14 +308,10 @@ impl IdentityEngine {
         // One family revision retires the original and names the re-emission,
         // which the family accepts as current only with identical economics.
         for link in reemissions {
-            let (
-                Some(AuthoritativeRecordV1::Recognition(original)),
-                Some(AuthoritativeRecordV1::Recognition(again)),
-            ) = (
-                state.records.get(&link.original.into()),
-                state.records.get(&link.replacement.into()),
-            )
-            else {
+            let (Some(original), Some(again)) = (
+                state.records().find(link.original),
+                state.records().find(link.replacement),
+            ) else {
                 return Err(conflict("original").naming(link.original));
             };
             if !index.reversed.contains(&original.id)
@@ -381,7 +355,7 @@ impl IdentityEngine {
                 if !active.insert(*id)
                     || index.reversed.contains(id)
                     || index.recognitions.get(id).is_none_or(Vec::is_empty)
-                    || !matches!(state.records.get(&(*id).into()),Some(AuthoritativeRecordV1::Recognition(r)) if r.id == *id)
+                    || state.records().find(*id).is_none_or(|r| r.id != *id)
                 {
                     return Err(conflict("revision.recognitions").naming(*id));
                 }

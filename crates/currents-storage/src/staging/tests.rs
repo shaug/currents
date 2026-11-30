@@ -51,10 +51,7 @@ async fn empty_state(store: &EncryptedStore) -> DomainState {
         .begin_authority(id::<CommandId>(1))
         .await
         .unwrap();
-    let state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(tx.native_head())),
-        ..DomainState::default()
-    };
+    let state = DomainState::new(AccountingIndexV1::empty(tx.native_head()));
     tx.rollback().await.unwrap();
     state
 }
@@ -94,7 +91,7 @@ fn import(prior: &DomainState, n: u128, bytes: &[u8]) -> PreparedCommit {
         }],
         frozen_batch: AccountingAdapter::freeze(&decision_plan.accounting, prior).unwrap(),
         decision_plan,
-        prior_head: prior.through,
+        prior_head: prior.through(),
         result: CommandResultV1 {
             command_id: id::<CommandId>(100 + n),
             digest: Digest([n as u8; 32]),
@@ -208,9 +205,7 @@ async fn advance(store: &EncryptedStore, mut prior: DomainState, seq: CommitSeq)
         .verify_retained_accounting(&prior, &commit)
         .await
         .unwrap();
-    prior.accounting = Some(index);
-    prior.through = commit.seq;
-    prior.domain_digest = commit.digest;
+    prior.set_accounting(index);
     prior
 }
 

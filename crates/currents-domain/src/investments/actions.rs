@@ -11,30 +11,21 @@ use super::quantity::{
 };
 use crate::catalog::{incomplete, version};
 use crate::dependents::{self, Change, Dependents};
-use crate::lookup::Lookup;
-use crate::recognition::{RecognitionEngine, fact_in, restore};
+use crate::recognition::{RecognitionEngine, fact, restore};
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Each corporate action no split correction retires.
 pub(crate) fn actions(state: &DomainState) -> impl Iterator<Item = &CorporateActionV1> {
     let retired: BTreeSet<CorporateActionId> = state
-        .records
-        .values()
-        .filter_map(|record| match record {
-            AuthoritativeRecordV1::SplitCorrection(c) => Some(c.retired_action),
-            _ => None,
-        })
+        .records()
+        .of::<SplitCorrectionV1>()
+        .map(|c| c.retired_action)
         .collect();
     state
-        .records
-        .values()
-        .filter_map(move |record| match record {
-            AuthoritativeRecordV1::CorporateAction(action) if !retired.contains(&action.id) => {
-                Some(action)
-            }
-            _ => None,
-        })
+        .records()
+        .of::<CorporateActionV1>()
+        .filter(move |action| !retired.contains(&action.id))
 }
 
 /// The effective day of each committed split of `security`.
@@ -111,7 +102,7 @@ fn held_before(
     effective: Date,
     retired: Option<Date>,
 ) -> Result<Amount, EngineError> {
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let index = state.accounting().ok_or_else(incomplete)?;
     let mut held = Amount::new(0, 0, unit)?;
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) {
@@ -183,14 +174,15 @@ fn by_position<'a, T>(
 /// `ReinvestmentV1` names. Corrections refuse both halves, so the link
 /// always names a dividend that matches its buy.
 pub(crate) fn reinvested(state: &DomainState, recognition: RecognitionId) -> bool {
-    state.records.values().any(|record| {
-        let AuthoritativeRecordV1::Reinvestment(link) = record else {
-            return false;
-        };
-        let income = matches!(state.records.get(&link.adoption.into()),
-            Some(AuthoritativeRecordV1::ActivityAdoption(a)) if a.recognition() == Some(recognition));
-        let buy = matches!(state.records.get(&link.trade.into()),
-            Some(AuthoritativeRecordV1::Trade(t)) if t.recognition == recognition);
+    state.records().of::<ReinvestmentV1>().any(|link| {
+        let income = state
+            .records()
+            .find(link.adoption)
+            .is_some_and(|a| a.recognition() == Some(recognition));
+        let buy = state
+            .records()
+            .find(link.trade)
+            .is_some_and(|t| t.recognition == recognition);
         income || buy
     })
 }
@@ -207,7 +199,6 @@ impl InvestmentEngine {
         request: &ReinvestmentRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let lookup = Lookup::new(state);
         let dividend = &request.dividend;
         let purchase = &request.purchase;
         let adopted = RecognitionEngine::adopt(state, dividend)?;
@@ -259,7 +250,7 @@ impl InvestmentEngine {
             .into_iter()
             .flat_map(|leg| &leg.sources)
         {
-            if !facts.insert(fact_in(&lookup, source)?) {
+            if !facts.insert(fact(state, source)?) {
                 return Err(EngineError::refused("purchase.quantity"));
             }
         }
@@ -349,14 +340,13 @@ impl InvestmentEngine {
         retired: Option<Date>,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let lookup = Lookup::new(state);
         let security = Self::current(state, request.security)?;
         let interpretation = &request.interpretation;
         owner_interpretation(state, interpretation)?;
         let TemporalValue::Date { civil, .. } = request.effective else {
             return Err(EngineError::refused("effective"));
         };
-        if state.records.contains_key(&request.id.into()) {
+        if state.records().contains_key(&request.id.into()) {
             return Err(EngineError::refused("id").naming(request.id));
         }
         let mut ids = BTreeSet::from([request.id.uuid()]);
@@ -400,7 +390,7 @@ impl InvestmentEngine {
         {
             return Err(EngineError::refused("terms"));
         }
-        let exponent = lookup.unit(security.unit_id)?.exponent;
+        let exponent = crate::catalog::unit(state, security.unit_id)?.exponent;
         let adjustments = by_position("terms.adjustments", &requested.adjustments, |a| a.position)?;
         let cash_in_lieu = by_position("terms.cash_in_lieu", &requested.cash_in_lieu, |c| {
             c.position
@@ -413,10 +403,7 @@ impl InvestmentEngine {
         let mut recognitions = Vec::new();
         let mut records = Vec::new();
         let mut facts = BTreeSet::new();
-        for found in state.records.values() {
-            let AuthoritativeRecordV1::Position(position) = found else {
-                continue;
-            };
+        for position in state.records().of::<PositionV1>() {
             if position.security != request.security {
                 continue;
             }
@@ -437,7 +424,7 @@ impl InvestmentEngine {
                     (Slot::QuantityControl, (change.checked_neg()?, on, on)),
                 ]);
                 let r = entry(
-                    &lookup,
+                    state,
                     position,
                     None,
                     &[],
@@ -467,7 +454,7 @@ impl InvestmentEngine {
                     return Err(EngineError::refused("terms.cash_in_lieu").naming(position.id));
                 }
                 let fact = known_leg(
-                    &lookup,
+                    state,
                     event.id,
                     interpretation,
                     &paid.cash,
@@ -489,7 +476,7 @@ impl InvestmentEngine {
                     ),
                 ]);
                 let r = entry(
-                    &lookup,
+                    state,
                     position,
                     Some(&paid.cash),
                     &[&paid.cash],
@@ -561,11 +548,9 @@ impl InvestmentEngine {
         request: &SplitCorrectionRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+        let index = state.accounting().ok_or_else(incomplete)?;
         let corrected = &request.corrected;
-        let Some(AuthoritativeRecordV1::CorporateAction(old)) =
-            state.records.get(&request.action.into())
-        else {
+        let Some(old) = state.records().find(request.action) else {
             return Err(EngineError::refused("action").naming(request.action));
         };
         // Only the latest live split of the security is corrected here.
@@ -585,7 +570,7 @@ impl InvestmentEngine {
                 return Err(EngineError::version());
             }
         }
-        let fresh = |id: RecordId| !state.records.contains_key(&id);
+        let fresh = |id: RecordId| !state.records().contains_key(&id);
         if !live {
             return Err(EngineError::refused("action").naming(request.action));
         }
@@ -618,23 +603,17 @@ impl InvestmentEngine {
             return Err(EngineError::refused("action").naming(request.action));
         }
         let mut earlier: BTreeSet<CorporateActionId> = state
-            .records
-            .values()
-            .filter_map(|record| match record {
-                AuthoritativeRecordV1::SplitCorrection(c) => Some(c.retired_action),
-                _ => None,
-            })
+            .records()
+            .of::<SplitCorrectionV1>()
+            .map(|c| c.retired_action)
             .collect();
         earlier.insert(old.id);
         let paid: Vec<RecognitionId> = state
-            .records
-            .values()
-            .filter_map(|record| match record {
-                AuthoritativeRecordV1::CorporateAction(CorporateActionV1 {
-                    id,
-                    terms: CorporateActionTermsV1::Split(split),
-                    ..
-                }) if earlier.contains(id) => {
+            .records()
+            .of::<CorporateActionV1>()
+            .filter(|action| earlier.contains(&action.id))
+            .filter_map(|action| match &action.terms {
+                CorporateActionTermsV1::Split(split) => {
                     Some(split.cash_in_lieu.iter().map(|c| c.recognition))
                 }
                 _ => None,
@@ -645,7 +624,7 @@ impl InvestmentEngine {
         // split days and basis numbers ignore it, while the freshness checks
         // still refuse a new record that reuses either ID.
         let mut released = state.clone();
-        released.records.insert(
+        released.records_mut().insert(
             request.id.into(),
             AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
                 id: request.id,
@@ -659,14 +638,13 @@ impl InvestmentEngine {
         );
         for id in paid {
             if let Some(AuthoritativeRecordV1::Recognition(r)) =
-                released.records.get_mut(&id.into())
+                released.records_mut().get_mut(&id.into())
             {
                 r.evidence_allocations.clear();
             }
         }
         released
-            .accounting
-            .as_mut()
+            .accounting_mut()
             .ok_or_else(incomplete)?
             .reversed
             .extend(retired.iter().copied());
@@ -682,10 +660,8 @@ impl InvestmentEngine {
         let from = old_day.min(day(&corrected.effective)?);
         let mut bases: Vec<&DisposalBasisV1> = Vec::new();
         let mut moved: Vec<&LotTransferV1> = Vec::new();
-        for record in state.records.values() {
-            if let AuthoritativeRecordV1::Position(p) = record
-                && p.security == old.security
-            {
+        for p in state.records().of::<PositionV1>() {
+            if p.security == old.security {
                 let reached = super::basis::dependent(state, p.id, from)?;
                 for basis in reached.bases {
                     if !bases.iter().any(|b| b.id == basis.id) {
@@ -742,8 +718,7 @@ impl InvestmentEngine {
         }
         let mut invalidations = Vec::new();
         for id in &retired {
-            let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&(*id).into())
-            else {
+            let Some(r) = state.records().find(*id) else {
                 return Err(incomplete());
             };
             invalidations.push(RecordId::from(*id));
@@ -788,20 +763,16 @@ pub(crate) fn readmit_reinvestment(
     next: &DomainState,
     link: &ReinvestmentV1,
 ) -> Result<DecisionPlan, EngineError> {
-    if prior.records.contains_key(&link.adoption.into()) {
+    if prior.records().contains_key(&link.adoption.into()) {
         return Err(EngineError::refused("adoption").naming(link.adoption));
     }
-    if prior.records.contains_key(&link.trade.into()) {
+    if prior.records().contains_key(&link.trade.into()) {
         return Err(EngineError::refused("trade").naming(link.trade));
     }
-    let (
-        Some(AuthoritativeRecordV1::ActivityAdoption(adoption)),
-        Some(AuthoritativeRecordV1::Trade(trade)),
-    ) = (
-        next.records.get(&link.adoption.into()),
-        next.records.get(&link.trade.into()),
-    )
-    else {
+    let (Some(adoption), Some(trade)) = (
+        next.records().find(link.adoption),
+        next.records().find(link.trade),
+    ) else {
         return Err(EngineError::refused("adoption").naming(link.adoption));
     };
     let request = ReinvestmentRequestV1 {
@@ -832,7 +803,7 @@ pub(crate) fn action_request(
     action: &CorporateActionV1,
 ) -> Result<CorporateActionRequestV1, EngineError> {
     let terms = |id: RecognitionId| {
-        let Some(AuthoritativeRecordV1::Recognition(r)) = next.records.get(&id.into()) else {
+        let Some(r) = next.records().find(id) else {
             return Err(incomplete());
         };
         Ok(RecognitionTermsV1 {
@@ -865,14 +836,10 @@ pub(crate) fn action_request(
     }
     let mut cash_in_lieu = Vec::new();
     for paid in &split.cash_in_lieu {
-        let (
-            Some(AuthoritativeRecordV1::FinancialEvent(event)),
-            Some(AuthoritativeRecordV1::FinancialLeg(leg)),
-        ) = (
-            next.records.get(&paid.event_id.into()),
-            next.records.get(&paid.cash.leg_id.into()),
-        )
-        else {
+        let (Some(event), Some(leg)) = (
+            next.records().find(paid.event_id),
+            next.records().find(paid.cash.leg_id),
+        ) else {
             return Err(incomplete());
         };
         cash_in_lieu.push(CashInLieuRequestV1 {
@@ -908,9 +875,7 @@ pub(crate) fn replayed_correction(
     next: &DomainState,
     correction: &SplitCorrectionV1,
 ) -> Result<DecisionPlan, EngineError> {
-    let Some(AuthoritativeRecordV1::CorporateAction(action)) =
-        next.records.get(&correction.replacement_action.into())
-    else {
+    let Some(action) = next.records().find(correction.replacement_action) else {
         return Err(
             EngineError::refused("replacement_action").naming(correction.replacement_action)
         );

@@ -38,9 +38,9 @@ pub fn state() -> DomainState {
     dataset.unit_catalog = id(101);
     dataset.ownership_perimeter = vec![];
     state
-        .records
+        .records_mut()
         .insert(id(100), AuthoritativeRecordV1::Dataset(dataset));
-    state.records.insert(
+    state.records_mut().insert(
         id(101),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(101),
@@ -85,11 +85,12 @@ pub fn apply(state: &mut DomainState, plan: &DecisionPlan) {
     for record in &plan.records {
         let value = serde_json::to_value(record).unwrap();
         let id = serde_json::from_value(value["value"]["id"].clone()).unwrap();
-        state.records.insert(id, record.clone());
+        state.records_mut().insert(id, record.clone());
     }
-    state.through.0 += 1;
-    if let Some(index) = &mut state.accounting {
-        index.prefix.through = state.through;
+    let through = CommitSeq(state.through().0 + 1);
+    state.set_through(through);
+    if let Some(index) = state.accounting_mut() {
+        index.prefix.through = through;
     }
 }
 
@@ -129,7 +130,7 @@ pub fn evidence(
         tombstone_of: None,
         content_digest: Digest([0; 32]),
     };
-    state.records.insert(
+    state.records_mut().insert(
         id(n),
         AuthoritativeRecordV1::ObservationVersion(observation),
     );
@@ -139,7 +140,7 @@ pub fn evidence(
         facet: id(900),
         amount: amount(value),
     };
-    state.records.insert(
+    state.records_mut().insert(
         id(n + 1),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
@@ -177,12 +178,13 @@ pub fn activity_state() -> DomainState {
     .unwrap();
     policy.id = id(104);
     let record = AuthoritativeRecordV1::DatasetPolicy(policy);
-    state.dataset_policies = currents_domain::policy_history::PolicyHistory::project(
+    let policies = currents_domain::policy_history::PolicyHistory::project(
         &state,
         std::slice::from_ref(&record),
     )
     .unwrap();
-    state.records.insert(id(104), record);
+    state.replace_dataset_policies(policies);
+    state.records_mut().insert(id(104), record);
     state
 }
 
@@ -267,7 +269,7 @@ pub fn monetary_state() -> DomainState {
         conversion: DateConversionV1::CivilOnly,
         bookkeeping: BookkeepingFallbackV1::RequirePosting,
     };
-    state.records.insert(
+    state.records_mut().insert(
         id(103),
         AuthoritativeRecordV1::DateConversionPolicy(policy.clone()),
     );
@@ -275,10 +277,10 @@ pub fn monetary_state() -> DomainState {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     });
-    index.prefix.through = state.through;
+    index.prefix.through = state.through();
     index.calendar_declared = true;
     index.date_policies.insert((id(103), 1), policy);
-    for record in state.records.values() {
+    for record in state.records().values() {
         match record {
             AuthoritativeRecordV1::UnitCatalog(c) => {
                 for unit in &c.units {
@@ -299,7 +301,7 @@ pub fn monetary_state() -> DomainState {
             _ => {}
         }
     }
-    state.accounting = Some(index);
+    state.set_accounting(index);
     state
 }
 
@@ -448,13 +450,13 @@ impl TermsMut for ActivityRequestV1 {
 pub fn balance_evidence(state: &mut DomainState, n: u32, value: i128) -> SourceFacetBindingV1 {
     let binding = evidence(state, n, value, None);
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(n))
+        state.records_mut().get_mut(&id(n))
     else {
         panic!("balance observation")
     };
     observation.semantic_kind = ObservationKind::Balance;
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&id(n + 1))
+        state.records_mut().get_mut(&id(n + 1))
     else {
         panic!("balance product")
     };

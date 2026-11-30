@@ -40,23 +40,23 @@ fn recognition(n: u32) -> RecognitionId {
 type Snapshot = (
     CommitSeq,
     Digest,
-    BTreeMap<RecordId, AuthoritativeRecordV1>,
+    Records,
     BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,
     BTreeSet<RecognitionId>,
 );
 fn snapshot(state: &DomainState) -> Snapshot {
-    let index = state.accounting.as_ref().unwrap();
+    let index = state.accounting().unwrap();
     (
-        state.through,
-        state.domain_digest,
-        state.records.clone(),
+        state.through(),
+        state.domain_digest(),
+        state.records().clone(),
         index.recognitions.clone(),
         index.reversed.clone(),
     )
 }
 /// Native balances: every frozen posting of every recognition still active.
 fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
-    let index = state.accounting.as_ref().unwrap();
+    let index = state.accounting().unwrap();
     let mut totals = BTreeMap::new();
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) {
@@ -140,7 +140,7 @@ fn holding(state: &DomainState, claims: Vec<AuthoritativeRecordV1>) -> DomainSta
         let AuthoritativeRecordV1::ReconciliationClaim(claim) = &record else {
             panic!("claims only")
         };
-        state.records.insert(claim.id.into(), record);
+        state.records_mut().insert(claim.id.into(), record);
     }
     state
 }
@@ -180,14 +180,14 @@ fn dated(
 ) -> SourceFacetBindingV1 {
     let binding = evidence(state, n, value, None);
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(n))
+        state.records_mut().get_mut(&id(n))
     else {
         panic!("observation missing")
     };
     observation.temporal = date(day);
     observation.semantic_kind = kind;
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&id(n + 1))
+        state.records_mut().get_mut(&id(n + 1))
     else {
         panic!("parse product missing")
     };
@@ -481,8 +481,8 @@ fn cur_016_replacement_rejects_bad_drafts() {
     });
     // Backfill whose movement evidence is not retained.
     refuse(&|state, _| {
-        state.records.remove(&id(3100));
-        state.records.remove(&id(3101));
+        state.records_mut().remove(&id(3100));
+        state.records_mut().remove(&id(3101));
     });
     // Approved accounts must be exactly the accounts the plan touches.
     refuse(&|_, request| {
@@ -500,11 +500,11 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
     let replaced = admit(&state, &good).unwrap();
     for kept in [id(OLD_SEGMENT), id(OLD_OPENING), id(700)] {
         assert_eq!(
-            serde_json::to_vec(&replaced.records[&kept]).unwrap(),
-            serde_json::to_vec(&state.records[&kept]).unwrap()
+            serde_json::to_vec(&replaced.records()[&kept]).unwrap(),
+            serde_json::to_vec(&state.records()[&kept]).unwrap()
         );
     }
-    let index = replaced.accounting.as_ref().unwrap();
+    let index = replaced.accounting().unwrap();
     assert!(index.reversed.contains(&recognition(OLD_OPENING)));
     let totals = balances(&replaced);
     assert_eq!(totals[&account(10)], amount(3300));
@@ -562,7 +562,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     external.ownership.account_id = account(60);
     let plan = CatalogEngine::set(&state, &external).unwrap();
     apply(&mut state, &plan);
-    let index = state.accounting.as_mut().unwrap();
+    let index = state.accounting_mut().unwrap();
     let mut mapping = index.accounts[&account(10)].clone();
     mapping.account_id = account(60);
     mapping.path = format!("Currents:A{}", id::<RecordId>(60).uuid().simple());
@@ -632,7 +632,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
             serde_json::to_value(&dependent).unwrap()["value"]["id"].clone(),
         )
         .unwrap();
-        state.records.insert(key, dependent);
+        state.records_mut().insert(key, dependent);
         let before = snapshot(&state);
         assert!(SegmentEngine::replace(&state, &request).is_err());
         assert_eq!(snapshot(&state), before);
@@ -676,7 +676,7 @@ fn declare_as(
     }
     let plan = CatalogEngine::set(state, &request).unwrap();
     apply(state, &plan);
-    state.accounting.as_mut().unwrap().accounts.insert(
+    state.accounting_mut().unwrap().accounts.insert(
         account(n),
         NativeAccountMappingV1 {
             account_id: account(n),
@@ -725,7 +725,7 @@ fn cross_account(state: &mut DomainState, opening: i128) -> SegmentReplacementV1
 }
 /// Native postings on account `n` by value date, from active recognitions.
 fn dated_postings(state: &DomainState, n: u32) -> Vec<(String, Amount)> {
-    let index = state.accounting.as_ref().unwrap();
+    let index = state.accounting().unwrap();
     let mut postings: Vec<_> = index
         .recognitions
         .iter()
@@ -797,9 +797,8 @@ fn cur_016_1_cross_account_backfill() {
         ]
     );
     let replaced = admit(&state, &planned(&state, &plan)).unwrap();
-    let index = replaced.accounting.as_ref().unwrap();
-    let [original] =
-        state.accounting.as_ref().unwrap().recognitions[&recognition(RECEIPT)].as_slice()
+    let index = replaced.accounting().unwrap();
+    let [original] = state.accounting().unwrap().recognitions[&recognition(RECEIPT)].as_slice()
     else {
         panic!("one native receipt entry")
     };
@@ -852,12 +851,12 @@ fn cur_016_1_post_cutoff_activity_untouched() {
 
     let request = cross_account(&mut state, 4300);
     let replaced = admit(&state, &planned(&state, &ready(&state, &request))).unwrap();
-    let index = replaced.accounting.as_ref().unwrap();
+    let index = replaced.accounting().unwrap();
     for id in kept {
         assert!(index.recognitions.contains_key(&id) && !index.reversed.contains(&id));
         assert_eq!(
-            replaced.records[&RecordId::from(id)],
-            state.records[&RecordId::from(id)]
+            replaced.records()[&RecordId::from(id)],
+            state.records()[&RecordId::from(id)]
         );
     }
 
@@ -893,7 +892,8 @@ fn cur_016_1_post_cutoff_activity_untouched() {
 
 /// The movement binding that `dated` made for evidence `n`.
 fn binding_of(state: &DomainState, n: u32) -> SourceFacetBindingV1 {
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) = state.records.get(&id(n + 1))
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
+        state.records().get(&id(n + 1))
     else {
         panic!("parse product missing")
     };
@@ -1061,10 +1061,10 @@ fn cur_016_1_cross_account_replay() {
     let request = cross_account(&mut state, 4300);
     let plan = ready(&state, &request);
     let good = planned(&state, &plan);
-    let family_bytes = serde_json::to_vec(&state.records[&id(FAMILY)]).unwrap();
+    let family_bytes = serde_json::to_vec(&state.records()[&id(FAMILY)]).unwrap();
     let replaced = admit(&state, &good).unwrap();
     assert_eq!(
-        serde_json::to_vec(&replaced.records[&id(FAMILY)]).unwrap(),
+        serde_json::to_vec(&replaced.records()[&id(FAMILY)]).unwrap(),
         family_bytes
     );
     IdentityEngine::audit(&replaced).unwrap();
@@ -1109,7 +1109,7 @@ fn cur_016_1_cross_account_replay() {
         }
     }
     let other = rebound(other);
-    let index = replaced.accounting.as_ref().unwrap();
+    let index = replaced.accounting().unwrap();
     assert!(AccountingAdapter::verify_correspondence(&good.commit, &other, index).is_err());
     rejected(
         &state,
@@ -1168,7 +1168,7 @@ fn cur_016_claims_outside_change_stay_current() {
     assert!(replaced.claim_invalidated(id(K1)));
     for kept in [K2, K3] {
         assert!(!replaced.claim_invalidated(id(kept)));
-        assert_eq!(replaced.records[&id(kept)], state.records[&id(kept)]);
+        assert_eq!(replaced.records()[&id(kept)], state.records()[&id(kept)]);
     }
 }
 
@@ -1230,17 +1230,10 @@ fn cur_016_identity_correction_and_claims() {
             &invalidating(&state, records, invalidations, good.batch.clone()),
         );
     }
-    assert!(
-        corrected
-            .accounting
-            .as_ref()
-            .unwrap()
-            .reversed
-            .contains(&bought)
-    );
+    assert!(corrected.accounting().unwrap().reversed.contains(&bought));
     assert!(!corrected.claim_invalidated(id(K1)));
     assert!(corrected.claim_invalidated(id(4004)));
-    assert_eq!(corrected.records[&id(4004)], state.records[&id(4004)]);
+    assert_eq!(corrected.records()[&id(4004)], state.records()[&id(4004)]);
 }
 
 #[test]
@@ -1251,10 +1244,10 @@ fn cur_016_organization_on_stable_leg_survives() {
     let plan = ready(&state, &request);
     assert!(!plan.invalidations.contains(&id(N1)));
     let replaced = admit(&state, &planned(&state, &plan)).unwrap();
-    assert!(!replaced.invalidated.contains(&id(N1)));
+    assert!(!replaced.invalidated().contains(&id(N1)));
     assert_eq!(
-        serde_json::to_vec(&replaced.records[&id(N1)]).unwrap(),
-        serde_json::to_vec(&state.records[&id(N1)]).unwrap()
+        serde_json::to_vec(&replaced.records()[&id(N1)]).unwrap(),
+        serde_json::to_vec(&state.records()[&id(N1)]).unwrap()
     );
     // The leg N1 targets is in the family's new revision.
     assert!(revision(&plan).legs.contains(&id::<LegId>(C_LEG)));
@@ -1434,7 +1427,7 @@ fn reinterpretation(
     base: u32,
     counters: &[(u32, i128)],
 ) -> currents_types::CorrectionV1 {
-    let AuthoritativeRecordV1::Recognition(prior) = &state.records[&id(original)] else {
+    let AuthoritativeRecordV1::Recognition(prior) = &state.records()[&id(original)] else {
         panic!("recognition {original} missing")
     };
     let mut replacement = prior.clone();
@@ -1520,7 +1513,7 @@ fn cur_016_reinterpret_deposit_as_income() {
     else {
         panic!("one reversal, then one replacement")
     };
-    let [frozen] = state.accounting.as_ref().unwrap().recognitions[&original].as_slice() else {
+    let [frozen] = state.accounting().unwrap().recognitions[&original].as_slice() else {
         panic!("one native entry")
     };
     assert_eq!(reversal.recognition_id, original);
@@ -1554,26 +1547,12 @@ fn cur_016_reinterpret_deposit_as_income() {
     assert_eq!(balance(&corrected, WAGES), amount(-3300));
     // The earlier prefix still shows the unresolved-equity recognition as
     // active, and the old adoption, leg and recognition stay byte-identical.
-    assert!(
-        !state
-            .accounting
-            .as_ref()
-            .unwrap()
-            .reversed
-            .contains(&original)
-    );
-    assert!(
-        corrected
-            .accounting
-            .as_ref()
-            .unwrap()
-            .reversed
-            .contains(&original)
-    );
+    assert!(!state.accounting().unwrap().reversed.contains(&original));
+    assert!(corrected.accounting().unwrap().reversed.contains(&original));
     for key in [id(DEPOSIT + 10), id(DEPOSIT + 11), id(DEPOSIT + 13)] {
         assert_eq!(
-            serde_json::to_vec(&corrected.records[&key]).unwrap(),
-            serde_json::to_vec(&state.records[&key]).unwrap()
+            serde_json::to_vec(&corrected.records()[&key]).unwrap(),
+            serde_json::to_vec(&state.records()[&key]).unwrap()
         );
     }
 
@@ -1745,11 +1724,11 @@ fn cur_016_reinterpretation_keeps_organization() {
     let plan = reinterpret(&state, 8200, &request, None).unwrap();
     assert!(!plan.invalidations.contains(&id(8601)));
     let corrected = admit(&state, &planned(&state, &plan)).unwrap();
-    assert!(!corrected.invalidated.contains(&id(8601)));
+    assert!(!corrected.invalidated().contains(&id(8601)));
     for key in [id(8601), RecordId::from(leg)] {
         assert_eq!(
-            serde_json::to_vec(&corrected.records[&key]).unwrap(),
-            serde_json::to_vec(&state.records[&key]).unwrap()
+            serde_json::to_vec(&corrected.records()[&key]).unwrap(),
+            serde_json::to_vec(&state.records()[&key]).unwrap()
         );
     }
 }
@@ -1773,7 +1752,7 @@ fn cur_016_4_20001_operations_fail_visibly() {
     let mut state = anchored();
     let request = many_backfills(&mut state, 19_999);
     let before = snapshot(&state);
-    let heads = state.accounting.as_ref().unwrap().prefix.clone();
+    let heads = state.accounting().unwrap().prefix.clone();
     assert_eq!(
         SegmentEngine::replace(&state, &request).unwrap(),
         SegmentPreviewV1::TooLarge {
@@ -1782,7 +1761,7 @@ fn cur_016_4_20001_operations_fail_visibly() {
         }
     );
     assert_eq!(snapshot(&state), before);
-    assert_eq!(state.accounting.as_ref().unwrap().prefix, heads);
+    assert_eq!(state.accounting().unwrap().prefix, heads);
 
     // One movement fewer fits the closure limit, so the preview goes on to
     // check the drafts and refuses the first one, moved to another account.
@@ -1919,8 +1898,8 @@ fn reversal_and_entry(batch: &AccountingBatchV1) -> (&FrozenEntryV1, &FrozenEntr
 fn old_purchase_kept(before: &DomainState, after: &DomainState) {
     for n in [OLD_ADOPTION, OLD_CARD_LEG, CARD_PURCHASE + 12, OLD_PURCHASE] {
         assert_eq!(
-            serde_json::to_vec(&after.records[&id(n)]).unwrap(),
-            serde_json::to_vec(&before.records[&id(n)]).unwrap()
+            serde_json::to_vec(&after.records()[&id(n)]).unwrap(),
+            serde_json::to_vec(&before.records()[&id(n)]).unwrap()
         );
     }
 }
@@ -1938,7 +1917,8 @@ fn cur_016_leg_provider_revision() {
         "2026-11-03",
         ObservationKind::Movement,
     );
-    let Some(AuthoritativeRecordV1::ObservationVersion(version)) = state.records.get_mut(&id(8700))
+    let Some(AuthoritativeRecordV1::ObservationVersion(version)) =
+        state.records_mut().get_mut(&id(8700))
     else {
         panic!("revised version missing")
     };
@@ -1965,8 +1945,7 @@ fn cur_016_leg_provider_revision() {
     // recognition binds the revised facet.
     let good = planned(&state, &plan);
     let (reversal, added) = reversal_and_entry(&good.batch);
-    let [frozen] =
-        state.accounting.as_ref().unwrap().recognitions[&recognition(OLD_PURCHASE)].as_slice()
+    let [frozen] = state.accounting().unwrap().recognitions[&recognition(OLD_PURCHASE)].as_slice()
     else {
         panic!("one native entry")
     };
@@ -1977,7 +1956,8 @@ fn cur_016_leg_provider_revision() {
     }
     assert_eq!(on_account(added, CARD), amount(-94));
     let corrected = admit(&state, &good).unwrap();
-    let AuthoritativeRecordV1::ActivityAdoption(new) = &corrected.records[&id(NEW_ADOPTION)] else {
+    let AuthoritativeRecordV1::ActivityAdoption(new) = &corrected.records()[&id(NEW_ADOPTION)]
+    else {
         panic!("the new adoption is retained")
     };
     assert_eq!(new.facets[0].source, revised);
@@ -1988,8 +1968,8 @@ fn cur_016_leg_provider_revision() {
     assert_eq!(balance(&state, CARD), amount(-96));
     old_purchase_kept(&state, &corrected);
     assert_eq!(
-        corrected.records[&id(CARD_PURCHASE)],
-        state.records[&id(CARD_PURCHASE)]
+        corrected.records()[&id(CARD_PURCHASE)],
+        state.records()[&id(CARD_PURCHASE)]
     );
 
     // The old version cannot carry the revised amount.
@@ -2071,7 +2051,8 @@ fn cur_016_leg_split() {
     assert_eq!(balance(&corrected, EXPENSE), amount(60));
     assert_eq!(balance(&corrected, EXPENSE_B), amount(36));
     // Both new legs bind the one facet, whose bound total stays 96.
-    let AuthoritativeRecordV1::ActivityAdoption(new) = &corrected.records[&id(NEW_ADOPTION)] else {
+    let AuthoritativeRecordV1::ActivityAdoption(new) = &corrected.records()[&id(NEW_ADOPTION)]
+    else {
         panic!("the new adoption is retained")
     };
     assert_eq!(new.legs.len(), 2);
@@ -2088,7 +2069,7 @@ fn cur_016_leg_split() {
 
     // The split recognition is the live tip: its legs stay while a
     // reinterpretation swaps the two expense accounts.
-    let AuthoritativeRecordV1::Recognition(split) = &corrected.records[&id(NEW_ADOPTION + 3)]
+    let AuthoritativeRecordV1::Recognition(split) = &corrected.records()[&id(NEW_ADOPTION + 3)]
     else {
         panic!("the split recognition is retained")
     };
@@ -2136,7 +2117,7 @@ fn cur_016_leg_split_asks_organization_remap() {
     assert_eq!(snapshot(&state), before);
 
     // One successor version on a replacement leg makes the plan ready.
-    let AuthoritativeRecordV1::Organization(prior) = &state.records[&id(NOTE)] else {
+    let AuthoritativeRecordV1::Organization(prior) = &state.records()[&id(NOTE)] else {
         panic!("note missing")
     };
     let successor = OrganizationRecordV1 {
@@ -2155,11 +2136,11 @@ fn cur_016_leg_split_asks_organization_remap() {
     let good = planned(&state, &plan);
     let corrected = admit(&state, &good).unwrap();
     assert_eq!(
-        serde_json::to_vec(&corrected.records[&id(NOTE)]).unwrap(),
-        serde_json::to_vec(&state.records[&id(NOTE)]).unwrap()
+        serde_json::to_vec(&corrected.records()[&id(NOTE)]).unwrap(),
+        serde_json::to_vec(&state.records()[&id(NOTE)]).unwrap()
     );
     assert_eq!(
-        corrected.records[&id(8602)],
+        corrected.records()[&id(8602)],
         AuthoritativeRecordV1::Organization(successor.clone())
     );
     // Replay refuses the commit without the successor.
@@ -2261,7 +2242,8 @@ fn cur_016_leg_pending_date_correction() {
     let corrected = admit(&state, &good).unwrap();
     // The authorization stays consumed, now by the replacement.
     assert!(RecognitionEngine::pending(&corrected).unwrap().is_empty());
-    let AuthoritativeRecordV1::ActivityAdoption(new) = &corrected.records[&id(NEW_ADOPTION)] else {
+    let AuthoritativeRecordV1::ActivityAdoption(new) = &corrected.records()[&id(NEW_ADOPTION)]
+    else {
         panic!("the new adoption is retained")
     };
     assert_eq!(new.prior_pending(), Some(id(AUTHORIZATION)));
@@ -2276,7 +2258,8 @@ fn cur_016_leg_pending_date_correction() {
         vec![("2026-11-03".to_string(), amount(-96))]
     );
     old_purchase_kept(&state, &corrected);
-    let AuthoritativeRecordV1::ActivityAdoption(old) = &corrected.records[&id(OLD_ADOPTION)] else {
+    let AuthoritativeRecordV1::ActivityAdoption(old) = &corrected.records()[&id(OLD_ADOPTION)]
+    else {
         panic!("the old adoption is retained")
     };
     assert_eq!(old.prior_pending(), Some(id(AUTHORIZATION)));

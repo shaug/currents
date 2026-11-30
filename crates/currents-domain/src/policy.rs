@@ -11,18 +11,12 @@ use std::collections::BTreeSet;
 pub struct PolicyEngine;
 
 fn revisions(state: &DomainState) -> impl Iterator<Item = &DatasetPolicyRevisionV1> {
-    state.records.values().filter_map(|record| match record {
-        AuthoritativeRecordV1::DatasetPolicyRevision(revision) => Some(revision),
-        _ => None,
-    })
+    state.records().of::<DatasetPolicyRevisionV1>()
 }
 
 /// The one dataset the state holds.
 pub(crate) fn dataset(state: &DomainState) -> Result<&DatasetDefinitionV1, EngineError> {
-    let mut found = state.records.values().filter_map(|record| match record {
-        AuthoritativeRecordV1::Dataset(dataset) => Some(dataset),
-        _ => None,
-    });
+    let mut found = state.records().of::<DatasetDefinitionV1>();
     let dataset = found.next().ok_or_else(incomplete)?;
     if let Some(second) = found.next() {
         return Err(EngineError::refused("id").naming(second.id));
@@ -33,28 +27,24 @@ pub(crate) fn dataset(state: &DomainState) -> Result<&DatasetDefinitionV1, Engin
 /// Every connection an import receipt or an account alias names.
 fn connections(state: &DomainState) -> BTreeSet<ConnectionId> {
     let mut found = BTreeSet::new();
-    for record in state.records.values() {
-        match record {
-            AuthoritativeRecordV1::ImportReceipt(receipt) => {
-                found.insert(receipt.source.connection_id);
-            }
-            AuthoritativeRecordV1::AccountAlias(alias) => {
-                found.insert(alias.alias.source.connection_id);
-            }
-            AuthoritativeRecordV1::AccountComponent(component) => {
-                found.extend(component.aliases.iter().map(|a| a.source.connection_id));
-            }
-            AuthoritativeRecordV1::AccountCatalogRevision(revision) => {
-                found.extend(
-                    revision
-                        .catalog
-                        .aliases
-                        .iter()
-                        .map(|a| a.source.connection_id),
-                );
-            }
-            _ => {}
-        }
+    let records = state.records();
+    for receipt in records.of::<ImportReceiptV1>() {
+        found.insert(receipt.source.connection_id);
+    }
+    for alias in records.of::<AccountAliasV1>() {
+        found.insert(alias.alias.source.connection_id);
+    }
+    for component in records.of::<AccountComponentV1>() {
+        found.extend(component.aliases.iter().map(|a| a.source.connection_id));
+    }
+    for revision in records.of::<AccountCatalogRevisionV1>() {
+        found.extend(
+            revision
+                .catalog
+                .aliases
+                .iter()
+                .map(|a| a.source.connection_id),
+        );
     }
     found
 }
@@ -63,9 +53,7 @@ fn connections(state: &DomainState) -> BTreeSet<ConnectionId> {
 /// whose manual observations a freshness threshold can label (ruling G3 on
 /// #33).
 fn manual_component(state: &DomainState, source: ComponentId) -> Result<bool, EngineError> {
-    let Some(AuthoritativeRecordV1::AccountComponent(component)) =
-        state.records.get(&source.into())
-    else {
+    let Some(component) = state.records().find(source) else {
         return Ok(false);
     };
     let current = CatalogEngine::current(state, component.id)?;
@@ -78,12 +66,9 @@ fn manual_component(state: &DomainState, source: ComponentId) -> Result<bool, En
 
 fn declared_accounts(state: &DomainState) -> BTreeSet<AccountId> {
     state
-        .records
-        .values()
-        .filter_map(|record| match record {
-            AuthoritativeRecordV1::AccountComponent(component) => Some(component.account_id),
-            _ => None,
-        })
+        .records()
+        .of::<AccountComponentV1>()
+        .map(|component| component.account_id)
         .collect()
 }
 
@@ -103,7 +88,7 @@ fn adopted<'a, T>(
     let Some(change) = change else {
         return Ok(None);
     };
-    if change.basis.dataset_id != dataset || change.basis.through_commit > state.through {
+    if change.basis.dataset_id != dataset || change.basis.through_commit > state.through() {
         return Err(EngineError::refused(field));
     }
     Ok(match &change.value {
@@ -162,10 +147,7 @@ impl PolicyEngine {
         state: &DomainState,
         request: &SetDatasetPolicyV1,
     ) -> Result<DecisionPlan, EngineError> {
-        if !matches!(
-            state.records.get(&request.policy_id.into()),
-            Some(AuthoritativeRecordV1::DatasetPolicy(_))
-        ) {
+        if state.records().find(request.policy_id).is_none() {
             return Err(EngineError::refused("policy_id").naming(request.policy_id));
         }
         // A dataset has one revision family, and each revision follows the
@@ -293,13 +275,10 @@ impl PolicyEngine {
             let AuthoritativeRecordV1::DatasetPolicyRevision(revision) = &record else {
                 return Err(EngineError::refused("policy_id"));
             };
-            after.records.insert(revision.id.into(), record);
+            after.records_mut().insert(revision.id.into(), record);
         }
         let mut changed = Vec::new();
-        for record in state.records.values() {
-            let AuthoritativeRecordV1::AccountComponent(component) = record else {
-                continue;
-            };
+        for component in state.records().of::<AccountComponentV1>() {
             let scope = AccountScope {
                 accounts: vec![],
                 components: vec![component.id],

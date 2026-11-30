@@ -1,0 +1,468 @@
+//! The in-memory projection of an accepted prefix. It deliberately has no
+//! wire or history serialization.
+use crate::*;
+use std::collections::{BTreeMap, BTreeSet, btree_map};
+use std::sync::OnceLock;
+
+/// One kind of [`AuthoritativeRecordV1`] and the identifier that names its
+/// records.
+pub trait RecordKind: 'static {
+    /// The identifier that names a record of this kind.
+    type Id: KindId<Record = Self>;
+    /// The variant's name, as [`AuthoritativeRecordV1::kind`] gives it.
+    const KIND: &'static str;
+    /// The record as this kind, or `None` when it is another kind.
+    fn of(record: &AuthoritativeRecordV1) -> Option<&Self>;
+}
+/// An identifier that names records of exactly one kind.
+pub trait KindId: Id + Into<RecordId> {
+    type Record: RecordKind<Id = Self>;
+}
+macro_rules! kinds { ($($variant:ident($ty:ty, $id:ty)),+ $(,)?) => { $(
+    impl RecordKind for $ty {
+        type Id = $id;
+        const KIND: &'static str = stringify!($variant);
+        fn of(record: &AuthoritativeRecordV1) -> Option<&Self> {
+            match record {
+                AuthoritativeRecordV1::$variant(value) => Some(value),
+                _ => None,
+            }
+        }
+    }
+    impl KindId for $id {
+        type Record = $ty;
+    }
+)+ }; }
+// An occurrence match has no ID, so no state holds one.
+kinds!(
+    DateConversionPolicy(DateConversionPolicyV1, DatePolicyId),
+    FrozenAccountingManifest(FrozenAccountingManifestV1, ManifestId),
+    Dataset(DatasetDefinitionV1, DatasetId),
+    DatasetPolicy(DatasetPolicyV1, DatasetPolicyId),
+    UnitCatalog(UnitCatalogV1, UnitCatalogId),
+    AccountComponent(AccountComponentV1, ComponentId),
+    AccountAlias(AccountAliasV1, AccountAliasId),
+    OwnershipPerimeter(OwnershipPerimeterV1, PerimeterId),
+    ImportReceipt(ImportReceiptV1, ReceiptId),
+    ObservationVersion(ObservationVersionV1, ObservationId),
+    AddressedParseProduct(AddressedParseProductV1, ParseProductId),
+    FinancialEvent(FinancialEventV1, EventId),
+    FinancialLeg(FinancialLegV1, LegId),
+    Decision(DecisionEnvelopeV1, DecisionId),
+    Recognition(RecognitionV1, RecognitionId),
+    RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1, CorrectionRevisionId),
+    AccountingSegment(AccountingSegmentV1, SegmentId),
+    SegmentReemission(SegmentReemissionV1, ReemissionId),
+    ReconciliationClaim(ReconciliationClaimV1, ClaimId),
+    ReconciliationDisposition(ReconciliationDispositionV1, ClaimDispositionId),
+    Organization(OrganizationRecordV1, OrganizationId),
+    Review(ReviewRecordV1, ReviewId),
+    Commitment(CommitmentV1, CommitmentId),
+    Scenario(ScenarioV1, ScenarioId),
+    ForecastRun(ForecastRunV1, ForecastRunId),
+    AccountCatalogRevision(AccountCatalogRevisionV1, CatalogRevisionId),
+    ActivityAdoption(ActivityAdoptionV1, AdoptionId),
+    PendingExpiry(PendingExpiryV1, ExpiryId),
+    AssociationRevision(AssociationRevisionV1, AssociationId),
+    RelationshipCapture(RelationshipCaptureV1, CaptureId),
+    RelationshipParseRevision(RelationshipParseRevisionV1, RelationshipParseId),
+    Security(SecurityV1, SecurityId),
+    Position(PositionV1, PositionId),
+    Trade(TradeV1, TradeId),
+    DatasetPolicyRevision(DatasetPolicyRevisionV1, PolicyRevisionId),
+    HoldingsSnapshot(HoldingsSnapshotV1, SnapshotId),
+    OrganizationAssignment(OrganizationAssignmentV1, AssignmentId),
+    Reinvestment(ReinvestmentV1, ReinvestmentId),
+    CorporateAction(CorporateActionV1, CorporateActionId),
+    OrganizationProposal(OrganizationProposalV1, ProposalId),
+    RuleDefinition(RuleDefinitionV1, RuleId),
+    ManualObservation(ManualObservationV1, ManualObservationId),
+    FxExchange(FxExchangeV1, FxExchangeId),
+    RuleGrant(RuleGrantV1, RuleGrantId),
+    FxRates(FxRatesV1, FxRatesId),
+    DisposalBasis(DisposalBasisV1, DisposalBasisId),
+    LoanPayment(LoanPaymentRecordV1, LoanPaymentId),
+    LotTransfer(LotTransferV1, LotTransferId),
+    SplitCorrection(SplitCorrectionV1, SplitCorrectionId),
+);
+
+/// Records by ID, with the IDs of each kind, the parse products of each
+/// observation version and the adoptions with an opening. Every read keeps ID order, so the records of one
+/// kind come in the order a scan of every record gives them.
+///
+/// `insert` and `remove` keep the index current. A record borrowed for
+/// change may change its kind, so `get_mut` and `values_mut` drop the index
+/// and the next read builds it again, which costs one pass over the records.
+/// Replay writes only through `insert` and `remove`; the planners that edit a
+/// record in place do so on a copy of the whole state, which already costs a
+/// pass.
+#[derive(Clone, Debug, Default)]
+pub struct Records {
+    all: BTreeMap<RecordId, AuthoritativeRecordV1>,
+    index: OnceLock<Index>,
+}
+#[derive(Clone, Debug, Default)]
+struct Index {
+    kinds: BTreeMap<&'static str, BTreeSet<RecordId>>,
+    parsed: BTreeMap<ObservationId, BTreeSet<RecordId>>,
+    openings: BTreeSet<RecordId>,
+}
+fn parsed_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
+    match record {
+        AuthoritativeRecordV1::AddressedParseProduct(p) => Some(p.product.source_version_id),
+        _ => None,
+    }
+}
+fn opens(record: &AuthoritativeRecordV1) -> bool {
+    matches!(record, AuthoritativeRecordV1::ActivityAdoption(a) if a.opening().is_some())
+}
+fn drop_id<K: Ord>(index: &mut BTreeMap<K, BTreeSet<RecordId>>, key: K, id: RecordId) {
+    if let btree_map::Entry::Occupied(mut ids) = index.entry(key) {
+        ids.get_mut().remove(&id);
+        if ids.get().is_empty() {
+            ids.remove();
+        }
+    }
+}
+impl Index {
+    fn add(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
+        self.kinds.entry(record.kind()).or_default().insert(id);
+        if let Some(version) = parsed_version(record) {
+            self.parsed.entry(version).or_default().insert(id);
+        }
+        if opens(record) {
+            self.openings.insert(id);
+        }
+    }
+    fn remove(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
+        drop_id(&mut self.kinds, record.kind(), id);
+        if let Some(version) = parsed_version(record) {
+            drop_id(&mut self.parsed, version, id);
+        }
+        self.openings.remove(&id);
+    }
+}
+/// Two record sets are equal when they hold the same records; the indexes
+/// follow from those.
+impl PartialEq for Records {
+    fn eq(&self, other: &Self) -> bool {
+        self.all == other.all
+    }
+}
+impl Eq for Records {}
+impl Records {
+    pub fn get(&self, id: &RecordId) -> Option<&AuthoritativeRecordV1> {
+        self.all.get(id)
+    }
+    pub fn contains_key(&self, id: &RecordId) -> bool {
+        self.all.contains_key(id)
+    }
+    pub fn len(&self) -> usize {
+        self.all.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.all.is_empty()
+    }
+    pub fn keys(&self) -> btree_map::Keys<'_, RecordId, AuthoritativeRecordV1> {
+        self.all.keys()
+    }
+    pub fn values(&self) -> btree_map::Values<'_, RecordId, AuthoritativeRecordV1> {
+        self.all.values()
+    }
+    pub fn iter(&self) -> btree_map::Iter<'_, RecordId, AuthoritativeRecordV1> {
+        self.all.iter()
+    }
+    /// The record `id` names, when it is of the kind its identifier names.
+    pub fn find<I: KindId>(&self, id: I) -> Option<&I::Record> {
+        self.all.get(&id.into()).and_then(I::Record::of)
+    }
+    fn index(&self) -> &Index {
+        self.index.get_or_init(|| {
+            let mut index = Index::default();
+            for (id, record) in &self.all {
+                index.add(*id, record);
+            }
+            index
+        })
+    }
+    /// Every record of kind `K`, in ID order.
+    pub fn of<K: RecordKind>(&self) -> impl DoubleEndedIterator<Item = &K> + Clone {
+        self.entries::<K>().map(|(_, record)| record)
+    }
+    /// Every record of kind `K` with the ID it is stored under, in ID order.
+    pub fn entries<K: RecordKind>(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (RecordId, &K)> + Clone {
+        self.index()
+            .kinds
+            .get(K::KIND)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| Some((*id, self.all.get(id).and_then(K::of)?)))
+    }
+    /// Every record of the named kinds with its ID, in ID order across them.
+    /// Name each kind by its [`RecordKind::KIND`].
+    pub fn of_kinds(
+        &self,
+        kinds: &[&str],
+    ) -> impl Iterator<Item = (RecordId, &AuthoritativeRecordV1)> {
+        let index = self.index();
+        let ids: BTreeSet<RecordId> = kinds
+            .iter()
+            .filter_map(|kind| index.kinds.get(kind))
+            .flatten()
+            .copied()
+            .collect();
+        ids.into_iter()
+            .filter_map(|id| Some((id, self.all.get(&id)?)))
+    }
+    /// The parse products of one observation version, in ID order.
+    pub fn parse_products(
+        &self,
+        version: ObservationId,
+    ) -> impl DoubleEndedIterator<Item = &AddressedParseProductV1> + Clone {
+        self.index()
+            .parsed
+            .get(&version)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.all.get(id).and_then(AddressedParseProductV1::of))
+    }
+    /// Every activity adoption with an opening, in ID order.
+    pub fn openings(&self) -> impl DoubleEndedIterator<Item = &ActivityAdoptionV1> + Clone {
+        self.index()
+            .openings
+            .iter()
+            .filter_map(|id| self.all.get(id).and_then(ActivityAdoptionV1::of))
+    }
+    /// Store `record` under `id` and return the record it replaces.
+    pub fn insert(
+        &mut self,
+        id: RecordId,
+        record: AuthoritativeRecordV1,
+    ) -> Option<AuthoritativeRecordV1> {
+        let prior = self.all.insert(id, record);
+        if let Some(index) = self.index.get_mut() {
+            if let Some(prior) = &prior {
+                index.remove(id, prior);
+            }
+            if let Some(record) = self.all.get(&id) {
+                index.add(id, record);
+            }
+        }
+        prior
+    }
+    pub fn remove(&mut self, id: &RecordId) -> Option<AuthoritativeRecordV1> {
+        let prior = self.all.remove(id)?;
+        if let Some(index) = self.index.get_mut() {
+            index.remove(*id, &prior);
+        }
+        Some(prior)
+    }
+    pub fn get_mut(&mut self, id: &RecordId) -> Option<&mut AuthoritativeRecordV1> {
+        self.index.take();
+        self.all.get_mut(id)
+    }
+    pub fn values_mut(&mut self) -> btree_map::ValuesMut<'_, RecordId, AuthoritativeRecordV1> {
+        self.index.take();
+        self.all.values_mut()
+    }
+    /// Keep only the records `keep` accepts.
+    pub fn retain(&mut self, mut keep: impl FnMut(&RecordId, &AuthoritativeRecordV1) -> bool) {
+        let dropped: Vec<RecordId> = self
+            .all
+            .iter()
+            .filter(|(id, record)| !keep(id, record))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in dropped {
+            self.remove(&id);
+        }
+    }
+}
+impl std::ops::Index<&RecordId> for Records {
+    type Output = AuthoritativeRecordV1;
+    fn index(&self, id: &RecordId) -> &AuthoritativeRecordV1 {
+        &self.all[id]
+    }
+}
+impl Extend<(RecordId, AuthoritativeRecordV1)> for Records {
+    fn extend<T: IntoIterator<Item = (RecordId, AuthoritativeRecordV1)>>(&mut self, records: T) {
+        for (id, record) in records {
+            self.insert(id, record);
+        }
+    }
+}
+impl FromIterator<(RecordId, AuthoritativeRecordV1)> for Records {
+    fn from_iter<T: IntoIterator<Item = (RecordId, AuthoritativeRecordV1)>>(records: T) -> Self {
+        let mut all = Self::default();
+        all.extend(records);
+        all
+    }
+}
+impl IntoIterator for Records {
+    type Item = (RecordId, AuthoritativeRecordV1);
+    type IntoIter = btree_map::IntoIter<RecordId, AuthoritativeRecordV1>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.all.into_iter()
+    }
+}
+impl<'a> IntoIterator for &'a Records {
+    type Item = (&'a RecordId, &'a AuthoritativeRecordV1);
+    type IntoIter = btree_map::Iter<'a, RecordId, AuthoritativeRecordV1>;
+    fn into_iter(self) -> Self::IntoIter {
+        self.all.iter()
+    }
+}
+
+/// A nonauthoritative in-memory replay index.
+#[derive(Clone, Debug, Default)]
+pub struct DomainState {
+    /// Exact accepted ordered prefix, not a hash of the lossy latest-ID index.
+    domain_digest: Digest,
+    /// Reconstructed exact-version governing policies at this processed prefix.
+    dataset_policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
+    accounting: Option<AccountingIndexV1>,
+    records: Records,
+    through: CommitSeq,
+    /// Every record a committed result invalidated through this prefix.
+    invalidated: BTreeSet<RecordId>,
+    /// The commit that first recorded each import receipt through this
+    /// prefix. Receipts compare in this order, never by their received time.
+    receipt_commits: BTreeMap<ReceiptId, CommitSeq>,
+}
+impl DomainState {
+    /// A state with no records at `accounting`'s prefix.
+    pub fn new(accounting: AccountingIndexV1) -> Self {
+        let mut state = Self::default();
+        state.set_accounting(accounting);
+        state
+    }
+    pub fn domain_digest(&self) -> Digest {
+        self.domain_digest
+    }
+    pub fn through(&self) -> CommitSeq {
+        self.through
+    }
+    pub fn dataset_policies(&self) -> &BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1> {
+        &self.dataset_policies
+    }
+    pub fn accounting(&self) -> Option<&AccountingIndexV1> {
+        self.accounting.as_ref()
+    }
+    pub fn accounting_mut(&mut self) -> Option<&mut AccountingIndexV1> {
+        self.accounting.as_mut()
+    }
+    pub fn records(&self) -> &Records {
+        &self.records
+    }
+    pub fn records_mut(&mut self) -> &mut Records {
+        &mut self.records
+    }
+    pub fn invalidated(&self) -> &BTreeSet<RecordId> {
+        &self.invalidated
+    }
+    pub fn receipt_commits(&self) -> &BTreeMap<ReceiptId, CommitSeq> {
+        &self.receipt_commits
+    }
+    /// Install `index` and move the head to the prefix it describes.
+    pub fn set_accounting(&mut self, index: AccountingIndexV1) {
+        self.through = index.prefix.through;
+        self.domain_digest = index.prefix.domain_digest;
+        self.accounting = Some(index);
+    }
+    /// Move the accounting index with `advance`, which may read this
+    /// state's records, and then move the head to the index's prefix.
+    pub fn advance_accounting<T>(
+        &mut self,
+        advance: impl FnOnce(Option<&mut AccountingIndexV1>, &Records) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let moved = advance(self.accounting.as_mut(), &self.records)?;
+        if let Some(index) = &self.accounting {
+            self.through = index.prefix.through;
+            self.domain_digest = index.prefix.domain_digest;
+        }
+        Ok(moved)
+    }
+    /// Install `policies` and return the ones they replace.
+    pub fn replace_dataset_policies(
+        &mut self,
+        policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
+    ) -> BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1> {
+        std::mem::replace(&mut self.dataset_policies, policies)
+    }
+    /// Move the head past `commit`, whose records this state already holds:
+    /// take its sequence and digest, its invalidations, and the commit of
+    /// each receipt it records first.
+    pub fn advance(&mut self, commit: &DomainCommitV1) {
+        self.through = commit.seq;
+        self.domain_digest = commit.digest;
+        self.invalidated
+            .extend(commit.command_result.effects.invalidations.iter().copied());
+        for record in &commit.records {
+            if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
+                self.receipt_commits.entry(receipt.id).or_insert(commit.seq);
+            }
+        }
+    }
+    /// Whether some record's ID is `uuid`. Record, lineage, posting and facet
+    /// IDs share one UUID space, so a new ID of any kind names no record.
+    pub fn names_record(&self, uuid: uuid::Uuid) -> bool {
+        RecordId::new(uuid).is_ok_and(|id| self.records.contains_key(&id))
+    }
+    /// The lifecycle status a claim's record holds at this prefix.
+    pub fn claim_status(&self, id: ClaimId) -> Option<ReconciliationStatus> {
+        self.records.find(id).map(|claim| claim.status)
+    }
+    /// A claim is invalidated from the commit whose result lists it.
+    pub fn claim_invalidated(&self, id: ClaimId) -> bool {
+        self.claim_status(id).is_some() && self.invalidated.contains(&id.into())
+    }
+    /// The latest version of the owner's `field` assignment that holds `leg`
+    /// at this prefix, including one that adopts a proposal or clears the
+    /// value.
+    pub fn owner_assignment(
+        &self,
+        leg: LegId,
+        field: OrganizationFieldV1,
+    ) -> Option<&OrganizationAssignmentV1> {
+        let assignments = self.records.of::<OrganizationAssignmentV1>();
+        let superseded: BTreeSet<AssignmentId> =
+            assignments.clone().filter_map(|a| a.supersedes).collect();
+        assignments.into_iter().find(|a| {
+            a.field == field
+                && a.source.is_owner()
+                && a.legs.contains(&leg)
+                && !superseded.contains(&a.id)
+        })
+    }
+    /// The owner's current value of `field` on `leg` at this prefix: the
+    /// latest owner assignment that holds the leg, unless it clears the value.
+    pub fn owner_value(&self, leg: LegId, field: OrganizationFieldV1) -> Option<OwnerValueV1> {
+        let current = self.owner_assignment(leg, field)?;
+        Some(OwnerValueV1 {
+            record: current.id,
+            version: current.version,
+            value: current.value.clone()?,
+        })
+    }
+}
+/// Hand-built states for tests, which move parts of the head that only a
+/// commit moves otherwise.
+#[cfg(feature = "synthetic-test-fixtures")]
+impl DomainState {
+    pub fn set_through(&mut self, through: CommitSeq) {
+        self.through = through;
+    }
+    pub fn clear_accounting(&mut self) {
+        self.accounting = None;
+    }
+    pub fn dataset_policies_mut(
+        &mut self,
+    ) -> &mut BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1> {
+        &mut self.dataset_policies
+    }
+    pub fn receipt_commits_mut(&mut self) -> &mut BTreeMap<ReceiptId, CommitSeq> {
+        &mut self.receipt_commits
+    }
+}

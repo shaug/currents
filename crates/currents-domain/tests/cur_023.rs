@@ -81,10 +81,18 @@ fn exchanged(state: &DomainState, request: &FxRequestV1) -> DomainState {
 
 /// The engine refuses `request` with no plan, and `state` is unchanged.
 fn refused(state: &DomainState, request: &FxRequestV1) {
-    let before = (state.through, state.domain_digest, state.records.clone());
+    let before = (
+        state.through(),
+        state.domain_digest(),
+        state.records().clone(),
+    );
     assert!(FxEngine::recognize(state, request).is_err());
     assert_eq!(
-        (state.through, state.domain_digest, state.records.clone()),
+        (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone()
+        ),
         before
     );
 }
@@ -254,7 +262,8 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
         }),
     };
     apply(state, &plan);
-    state.receipt_commits.insert(id(n + 3), state.through);
+    let through = state.through();
+    state.receipt_commits_mut().insert(id(n + 3), through);
 }
 
 /// The USD aggregate over `accounts` on 2026-11-15: its known subtotal and
@@ -262,7 +271,7 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
 fn aggregate(state: &DomainState, accounts: &[u32]) -> (Amount, Vec<(ComponentId, String)>) {
     let basis: ReadBasis = serde_json::from_value(json!({
         "dataset_id": id::<RecordId>(100),
-        "through_commit": state.through,
+        "through_commit": state.through(),
         "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"},
         "evaluation_instant": "2026-11-27T00:00:00Z",
         "query_semantics_version": 1,
@@ -439,7 +448,7 @@ fn cur_023_exchange_role_rules() {
         native_code: "PTS".into(),
         kind: UnitKind::Analytical,
     };
-    state.records.insert(
+    state.records_mut().insert(
         id(7051),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(7051),
@@ -568,7 +577,7 @@ fn cur_023_replay_readmits_only_the_exact_exchange() {
     let (state, rows) = exchanging();
     let plan = FxEngine::recognize(&state, &usd_for_eur(&state, &rows)).unwrap();
     let next = admit(&state, &planned(&state, &plan)).unwrap();
-    assert!(next.records.contains_key(&id(7300)));
+    assert!(next.records().contains_key(&id(7300)));
 
     let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
     let changed = |change: &dyn Fn(&mut FxExchangeV1)| changed(&state, &plan, change);
@@ -603,7 +612,7 @@ fn cur_023_replay_readmits_only_the_exact_exchange() {
 /// postings from `n + 1`.
 fn reissued(state: &DomainState, original: RecognitionId, n: u32) -> CorrectionV1 {
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        state.records.get(&RecordId::from(original))
+        state.records().get(&RecordId::from(original))
     else {
         panic!("a recognition")
     };
@@ -789,9 +798,9 @@ fn cur_023_rates_publish_and_replay() {
 
     // Replay readmits the commit.
     let next = admit(&state, &planned(&state, &plan)).unwrap();
-    assert_eq!(next.through.0, state.through.0 + 1);
+    assert_eq!(next.through().0, state.through().0 + 1);
     assert_eq!(
-        next.records.get(&id(8090)),
+        next.records().get(&id(8090)),
         Some(&AuthoritativeRecordV1::FxRates(record.clone()))
     );
 
@@ -830,10 +839,18 @@ fn cur_023_rate_rows_refused() {
         let mut rows = original.clone();
         change(&mut rows);
         let bytes = serde_json::to_vec(&rows).unwrap();
-        let before = (state.through, state.domain_digest, state.records.clone());
+        let before = (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone(),
+        );
         let error = rates_plan(&state, &bytes, 8000, extra).err().unwrap();
         assert_eq!(
-            (state.through, state.domain_digest, state.records.clone()),
+            (
+                state.through(),
+                state.domain_digest(),
+                state.records().clone()
+            ),
             before
         );
         error.class
@@ -1274,7 +1291,7 @@ fn valuing(v: &str) -> DomainState {
     let plan =
         InvestmentEngine::declare_position(&state, &investments::position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let cash = include_str!("../../../fixtures/fx/valuation-cash.csv");
@@ -1855,7 +1872,7 @@ fn eur_rate(state: &DomainState, rate: &str, day: &str, n: u32) -> DomainState {
 fn change<T>(state: &DomainState, value: SourceValue<T>) -> Option<PolicyChangeV1<T>> {
     let basis = serde_json::from_value(json!({
         "dataset_id": id::<RecordId>(100),
-        "through_commit": state.through,
+        "through_commit": state.through(),
         "effective_scope": {"start": null, "end": null, "basis": "Effective"},
         "evaluation_instant": "2026-11-27T00:00:00Z",
         "query_semantics_version": 1,
@@ -1922,7 +1939,7 @@ fn position(state: &DomainState, accounts: &[u32]) -> PositionResponseV1 {
         accounts: vec![],
         components: accounts.iter().map(|n| component(*n)).collect(),
     };
-    PositionEngine::query(state, &on_30th(state.through), &scope).unwrap()
+    PositionEngine::query(state, &on_30th(state.through()), &scope).unwrap()
 }
 
 const HOUSEHOLD: &[u32] = &[A, S, E];
@@ -2122,7 +2139,7 @@ fn cur_023_4_future_rate_cannot_answer_old_basis() {
         accounts: vec![],
         components: HOUSEHOLD.iter().map(|n| component(*n)).collect(),
     };
-    let refused = PositionEngine::query(&after, &on_30th(before.through), &scope).unwrap_err();
+    let refused = PositionEngine::query(&after, &on_30th(before.through()), &scope).unwrap_err();
     assert_eq!(refused.class, ErrorClass::StaleBasis);
 }
 
@@ -2291,7 +2308,7 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
 fn cur_023_explanation_names_the_rate() {
     let state = household(world(), eur_cents(10_000));
     let explain = |state: &DomainState| {
-        PositionEngine::explain(state, &on_30th(state.through), component(E)).unwrap()
+        PositionEngine::explain(state, &on_30th(state.through()), component(E)).unwrap()
     };
     let converts = |explanation: &ExplanationV1, rate: RecordId| {
         explanation.edges.iter().any(|e| {
@@ -2364,7 +2381,7 @@ fn holding_world(open: bool) -> DomainState {
     let plan =
         InvestmentEngine::declare_position(&state, &investments::position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let opening = include_str!("../../../fixtures/fx/holdings-q-2026-10-31.json");

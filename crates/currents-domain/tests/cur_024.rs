@@ -209,13 +209,21 @@ fn policy() -> AuthoritativeRecordV1 {
 
 /// `observe` refuses `request` with no plan, and `state` keeps its head.
 fn refuses(state: &DomainState, request: &ManualPositionV1) {
-    let before = (state.through, state.domain_digest, state.records.clone());
+    let before = (
+        state.through(),
+        state.domain_digest(),
+        state.records().clone(),
+    );
     assert!(
         ManualEngine::observe(state, request).is_err(),
         "accepted {request:?}"
     );
     assert_eq!(
-        (state.through, state.domain_digest, state.records.clone()),
+        (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone()
+        ),
         before
     );
 }
@@ -318,7 +326,7 @@ fn wider_world() -> DomainState {
         state = admission::admitted(&state, &plan);
     }
     evidence(&mut state, SOURCE, 1, None);
-    state.records.insert(
+    state.records_mut().insert(
         id(LEG),
         AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
             id: id::<LegId>(LEG),
@@ -338,7 +346,7 @@ fn wider_world() -> DomainState {
 fn basis(state: &DomainState) -> ReadBasis {
     serde_json::from_value(json!({
         "dataset_id": id::<RecordId>(100),
-        "through_commit": state.through,
+        "through_commit": state.through(),
         "effective_scope": {"start": null, "end": "2026-11-28", "basis": "Effective"},
         "evaluation_instant": "2026-11-28T12:00:00Z",
         "query_semantics_version": 1,
@@ -420,7 +428,7 @@ fn cur_024_manual_observation_recorded() {
     refused(&state, mutated(&|o| o.ownership_share = share(1, 1)));
     state = admission::admitted(&state, &plan);
     assert_eq!(
-        state.records.get(&id(900)),
+        state.records().get(&id(900)),
         Some(&AuthoritativeRecordV1::ManualObservation(o))
     );
 
@@ -719,13 +727,13 @@ fn open(state: &mut DomainState, n: u32, opening: Amount, cutoff: &str, ids: (u3
     let mut balance = balance_evidence(state, observed, 0);
     balance.amount = opening;
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(observed))
+        state.records_mut().get_mut(&id(observed))
     else {
         panic!("balance observation")
     };
     observation.temporal = date(cutoff);
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&id(observed + 1))
+        state.records_mut().get_mut(&id(observed + 1))
     else {
         panic!("balance product")
     };
@@ -791,7 +799,7 @@ fn checking_world() -> DomainState {
 /// Each account's total over the postings of every recognition, normalized.
 fn journal(state: &DomainState) -> BTreeMap<AccountId, Amount> {
     let mut totals = BTreeMap::new();
-    for record in state.records.values() {
+    for record in state.records().values() {
         let AuthoritativeRecordV1::Recognition(recognition) = record else {
             continue;
         };
@@ -858,7 +866,7 @@ fn cur_024_2_manual_age_stays_at_as_of() {
     // revision that labels it.
     let revision = log
         .state
-        .records
+        .records()
         .values()
         .find_map(|r| match r {
             AuthoritativeRecordV1::DatasetPolicyRevision(r) => Some(r.id),
@@ -892,7 +900,13 @@ fn cur_024_2_manual_age_stays_at_as_of() {
 
     // Reading again, or reading a state replayed from the same history,
     // gives the same answer, and no read moves the head.
-    let head = |state: &DomainState| (state.through, state.domain_digest, state.records.clone());
+    let head = |state: &DomainState| {
+        (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone(),
+        )
+    };
     let before = head(&log.state);
     assert_eq!(at(&log.state, "2026-11-28T12:00:00Z"), fresh);
     let replayed = log.replayed();
@@ -985,7 +999,7 @@ fn cur_024_4_manual_liability_sign() {
     let before = journal(&state);
     let recognitions = |state: &DomainState| {
         state
-            .records
+            .records()
             .values()
             .filter(|r| matches!(r, AuthoritativeRecordV1::Recognition(_)))
             .count()
@@ -1016,7 +1030,7 @@ fn cur_024_4_manual_liability_sign() {
     let after = journal(&state);
     assert_eq!(after, before);
     let mut checked = 0;
-    for record in state.records.values() {
+    for record in state.records().values() {
         let AuthoritativeRecordV1::AccountComponent(c) = record else {
             continue;
         };
@@ -1145,10 +1159,11 @@ fn publish(state: &mut DomainState, records: Vec<AuthoritativeRecordV1>) {
     apply(state, &plan);
     for record in &plan.records {
         if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
+            let through = state.through();
             state
-                .receipt_commits
+                .receipt_commits_mut()
                 .entry(receipt.id)
-                .or_insert(state.through);
+                .or_insert(through);
         }
     }
 }
@@ -1172,7 +1187,7 @@ fn loan_world(reports: &[(u32, &str, BalanceKindV1)]) -> DomainState {
     }];
     let plan = CatalogEngine::set(&state, &request).unwrap();
     apply(&mut state, &plan);
-    state.accounting.as_mut().unwrap().accounts.insert(
+    state.accounting_mut().unwrap().accounts.insert(
         account(M),
         NativeAccountMappingV1 {
             account_id: account(M),
@@ -1346,7 +1361,7 @@ fn owned_world() -> DomainState {
         let n = named(spec["name"].as_str().unwrap());
         let plan = CatalogEngine::set(&state, &declared(spec, &spec["share"])).unwrap();
         apply(&mut state, &plan);
-        state.accounting.as_mut().unwrap().accounts.insert(
+        state.accounting_mut().unwrap().accounts.insert(
             account(n),
             NativeAccountMappingV1 {
                 account_id: account(n),
@@ -1693,7 +1708,7 @@ fn row(
         facet: id(n + 2),
         amount,
     };
-    state.records.insert(
+    state.records_mut().insert(
         id(n),
         AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
             id: id(n),
@@ -1712,7 +1727,7 @@ fn row(
             content_digest: Digest([0; 32]),
         }),
     );
-    state.records.insert(
+    state.records_mut().insert(
         id(n + 1),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
@@ -1743,7 +1758,8 @@ fn row(
 
 /// The binding of row `n` as `state` holds it.
 fn bound(state: &DomainState, n: u32) -> SourceFacetBindingV1 {
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) = state.records.get(&id(n + 1))
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
+        state.records().get(&id(n + 1))
     else {
         panic!("row {n}")
     };
@@ -1769,7 +1785,7 @@ fn payment_world() -> DomainState {
         native_code: "EUR".into(),
         kind: UnitKind::Currency,
     };
-    state.records.insert(
+    state.records_mut().insert(
         id(730),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(730),
@@ -1777,7 +1793,7 @@ fn payment_world() -> DomainState {
             units: vec![euros.clone()],
         }),
     );
-    let index = state.accounting.as_mut().unwrap();
+    let index = state.accounting_mut().unwrap();
     index.units.insert(euros.id, euros);
     let mut requests = Vec::new();
     for spec in payments()["accounts"].as_array().unwrap() {
@@ -1823,7 +1839,7 @@ fn payment_world() -> DomainState {
         investments::commit_metadata(&mut state, &plan);
     }
     // Frozen entries name each account by its native path.
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     state
@@ -2209,13 +2225,21 @@ fn cur_024_loan_payment_refusals() {
     let valid = fixture_payment(&state);
     LoanEngine::recognize(&state, &valid).unwrap();
     let refuses = |state: &DomainState, request: &LoanPaymentV1| {
-        let before = (state.through, state.domain_digest, state.records.clone());
+        let before = (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone(),
+        );
         assert!(
             LoanEngine::recognize(state, request).is_err(),
             "accepted {request:?}"
         );
         assert_eq!(
-            (state.through, state.domain_digest, state.records.clone()),
+            (
+                state.through(),
+                state.domain_digest(),
+                state.records().clone()
+            ),
             before
         );
     };
@@ -2505,7 +2529,7 @@ fn cur_024_loan_payment_replay() {
     // segment replacement of M whose closure includes it.
     let original = request.terms.recognition_id;
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        paid.records.get(&RecordId::from(original))
+        paid.records().get(&RecordId::from(original))
     else {
         panic!("the payment's recognition")
     };
@@ -2524,7 +2548,7 @@ fn cur_024_loan_payment_replay() {
         id: id(104),
         version: 1,
     };
-    let head = (paid.through, paid.domain_digest);
+    let head = (paid.through(), paid.domain_digest());
     // Each refusal says no rule exists yet, rather than that the request is
     // malformed.
     let unsupported = |error: EngineError| assert_eq!(error.class, ErrorClass::UnsupportedVersion);
@@ -2567,7 +2591,7 @@ fn cur_024_loan_payment_replay() {
         Err(error) => unsupported(error),
         Ok(preview) => panic!("a segment replacement was not refused: {preview:?}"),
     }
-    assert_eq!((paid.through, paid.domain_digest), head);
+    assert_eq!((paid.through(), paid.domain_digest()), head);
 }
 
 /// The fixture's unknown-split payment from C, as request `PAYMENT`. Its
@@ -2706,13 +2730,14 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     let utc = DateConversionV1::Instants(InstantConversionV1::FixedOffset(FixedOffsetV1 {
         offset: "+00:00".into(),
     }));
-    let index = state.accounting.as_mut().unwrap();
+    let index = state.accounting_mut().unwrap();
     index
         .date_policies
         .get_mut(&(id(103), 1))
         .unwrap()
         .conversion = utc.clone();
-    let Some(AuthoritativeRecordV1::DateConversionPolicy(policy)) = state.records.get_mut(&id(103))
+    let Some(AuthoritativeRecordV1::DateConversionPolicy(policy)) =
+        state.records_mut().get_mut(&id(103))
     else {
         panic!("the date policy")
     };
@@ -2746,10 +2771,18 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     let mut whole = unresolved_payment(&state, Some("1000.00"));
     assert_eq!(whole.terms.postings[2].amount.coefficient, 0);
     whole.terms.postings.pop();
-    let before = (state.through, state.domain_digest, state.records.clone());
+    let before = (
+        state.through(),
+        state.domain_digest(),
+        state.records().clone(),
+    );
     assert!(LoanEngine::recognize(&state, &whole).is_err());
     assert_eq!(
-        (state.through, state.domain_digest, state.records.clone()),
+        (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone()
+        ),
         before
     );
 }
@@ -2892,13 +2925,21 @@ fn cur_024_unresolved_account_refusals() {
             r.terms.postings[1].amount = usd("1000.00");
         }),
     ] {
-        let before = (state.through, state.domain_digest, state.records.clone());
+        let before = (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone(),
+        );
         assert!(
             LoanEngine::recognize(&state, &bad).is_err(),
             "accepted {bad:?}"
         );
         assert_eq!(
-            (state.through, state.domain_digest, state.records.clone()),
+            (
+                state.through(),
+                state.domain_digest(),
+                state.records().clone()
+            ),
             before
         );
     }
@@ -2915,7 +2956,7 @@ fn cur_024_unresolved_account_refusals() {
     );
     let plan = CatalogEngine::set(&euros, &request).unwrap();
     investments::commit_metadata(&mut euros, &plan);
-    for mapping in euros.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in euros.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let n = 1240;
@@ -2930,13 +2971,21 @@ fn cur_024_unresolved_account_refusals() {
     bad.unresolved_account = Some(account(EURO_UNRESOLVED));
     bad.terms.postings[1].account_id = account(EURO_UNRESOLVED);
     bad.terms.postings[1].amount = decimal("1000.00", EUR);
-    let before = (euros.through, euros.domain_digest, euros.records.clone());
+    let before = (
+        euros.through(),
+        euros.domain_digest(),
+        euros.records().clone(),
+    );
     assert!(
         LoanEngine::recognize(&euros, &bad).is_err(),
         "accepted {bad:?}"
     );
     assert_eq!(
-        (euros.through, euros.domain_digest, euros.records.clone()),
+        (
+            euros.through(),
+            euros.domain_digest(),
+            euros.records().clone()
+        ),
         before
     );
 }
@@ -2978,7 +3027,7 @@ fn resolution(
     let original = paid.terms.recognition_id;
     let mut released = state.clone();
     let Some(AuthoritativeRecordV1::Recognition(r)) =
-        released.records.get_mut(&RecordId::from(original))
+        released.records_mut().get_mut(&RecordId::from(original))
     else {
         panic!("the paid recognition")
     };
@@ -3086,9 +3135,9 @@ fn cur_024_1_unresolved_portion_resolved() {
     // After replay M owes 9,300.00, U holds the second payment alone, and I
     // and F hold the first payment's interest and fee. The retired payment
     // record stays as it was.
-    let retired = state.records.get(&id(PAYMENT)).cloned();
+    let retired = state.records().get(&id(PAYMENT)).cloned();
     state = admission::admitted(&state, &plan);
-    assert_eq!(state.records.get(&id(PAYMENT)).cloned(), retired);
+    assert_eq!(state.records().get(&id(PAYMENT)).cloned(), retired);
     assert_eq!(anchored(&state, "M"), normal("-9300.00"));
     assert_eq!(anchored(&state, "C"), normal("10000.00"));
     assert_eq!(
@@ -3143,14 +3192,22 @@ fn cur_024_loan_payment_resolution_refusals() {
     resolve(&state, RESOLUTION, &valid).unwrap();
 
     let refused = |correction: &(CorrectionV1, LoanPaymentV1)| {
-        let before = (state.through, state.domain_digest, state.records.clone());
+        let before = (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone(),
+        );
         assert!(
             resolve(&state, RESOLUTION, correction).is_err(),
             "accepted {:?}",
             correction.1
         );
         assert_eq!(
-            (state.through, state.domain_digest, state.records.clone()),
+            (
+                state.through(),
+                state.domain_digest(),
+                state.records().clone()
+            ),
             before
         );
     };

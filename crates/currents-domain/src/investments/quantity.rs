@@ -2,7 +2,6 @@
 //! identifiers and explicit local mappings identify a security; a display
 //! symbol never does.
 use crate::catalog::{CatalogEngine, incomplete, known_time, version};
-use crate::lookup::Lookup;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -39,10 +38,7 @@ fn identifiers(security: &SecurityV1) -> impl Iterator<Item = &SecuritySourceIdV
 }
 
 fn revisions(state: &DomainState) -> impl Iterator<Item = &SecurityV1> {
-    state.records.values().filter_map(|record| match record {
-        AuthoritativeRecordV1::Security(security) => Some(security),
-        _ => None,
-    })
+    state.records().of::<SecurityV1>()
 }
 
 /// The root of every declared security.
@@ -68,7 +64,7 @@ fn extends(old: &SecurityV1, new: &SecurityV1) -> bool {
 /// of its identifiers.
 fn validate(state: &DomainState, security: &SecurityV1) -> Result<(), EngineError> {
     version(security.schema_version)?;
-    if state.records.contains_key(&security.id.into()) {
+    if state.records().contains_key(&security.id.into()) {
         return Err(EngineError::refused("id").naming(security.id));
     }
     if security.source_identifiers.is_empty()
@@ -129,10 +125,10 @@ pub(crate) fn account(
     state: &DomainState,
     account: AccountId,
 ) -> Result<(AccountComponentV1, AccountCatalogRevisionV1), EngineError> {
-    let mut found = state.records.values().filter_map(|record| match record {
-        AuthoritativeRecordV1::AccountComponent(c) if c.account_id == account => Some(c),
-        _ => None,
-    });
+    let mut found = state
+        .records()
+        .of::<AccountComponentV1>()
+        .filter(|c| c.account_id == account);
     let component = found.next().ok_or_else(incomplete)?;
     if let Some(second) = found.next() {
         return Err(EngineError::refused("account_id").naming(second.id));
@@ -147,13 +143,12 @@ pub(crate) fn declaration_in(
     next: &DomainState,
     security: &SecurityV1,
 ) -> Result<SecurityDeclarationV1, EngineError> {
-    let mut found = next.records.values().filter_map(|record| match record {
-        AuthoritativeRecordV1::UnitCatalog(catalog) => catalog
+    let mut found = next.records().of::<UnitCatalogV1>().filter_map(|catalog| {
+        catalog
             .units
             .iter()
             .find(|unit| unit.id == security.unit_id)
-            .map(|unit| (catalog.id, unit)),
-        _ => None,
+            .map(|unit| (catalog.id, unit))
     });
     let (unit_catalog, unit) = found.next().ok_or_else(incomplete)?;
     if let Some((second, _)) = found.next() {
@@ -191,16 +186,15 @@ impl InvestmentEngine {
             return Err(EngineError::refused("security.unit_id"));
         }
         if RecordId::from(request.unit_catalog) == security.id.into()
-            || state.records.contains_key(&request.unit_catalog.into())
+            || state.records().contains_key(&request.unit_catalog.into())
         {
             return Err(EngineError::refused("unit_catalog").naming(request.unit_catalog));
         }
-        for record in state.records.values() {
-            if let AuthoritativeRecordV1::UnitCatalog(catalog) = record
-                && catalog
-                    .units
-                    .iter()
-                    .any(|old| old.id == unit.id || old.native_code == unit.native_code)
+        for catalog in state.records().of::<UnitCatalogV1>() {
+            if catalog
+                .units
+                .iter()
+                .any(|old| old.id == unit.id || old.native_code == unit.native_code)
             {
                 return Err(EngineError::refused("unit").naming(catalog.id));
             }
@@ -311,7 +305,7 @@ impl InvestmentEngine {
         position: &PositionV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(position.schema_version)?;
-        if state.records.contains_key(&position.id.into()) {
+        if state.records().contains_key(&position.id.into()) {
             return Err(EngineError::refused("id").naming(position.id));
         }
         if position.quantity_account == position.carrying_account {
@@ -332,14 +326,12 @@ impl InvestmentEngine {
         {
             return Err(EngineError::refused("carrying_account"));
         }
-        for record in state.records.values() {
-            if let AuthoritativeRecordV1::Position(other) = record {
-                if other.quantity_account == position.quantity_account {
-                    return Err(EngineError::refused("quantity_account").naming(other.id));
-                }
-                if other.carrying_account == position.carrying_account {
-                    return Err(EngineError::refused("carrying_account").naming(other.id));
-                }
+        for other in state.records().of::<PositionV1>() {
+            if other.quantity_account == position.quantity_account {
+                return Err(EngineError::refused("quantity_account").naming(other.id));
+            }
+            if other.carrying_account == position.carrying_account {
+                return Err(EngineError::refused("carrying_account").naming(other.id));
             }
         }
         Ok(DecisionPlan {
@@ -417,7 +409,7 @@ pub(crate) fn posted(
     unit: UnitId,
     through: Date,
 ) -> Result<Amount, EngineError> {
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let index = state.accounting().ok_or_else(incomplete)?;
     let mut total = Amount::new(0, 0, unit)?;
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) {
@@ -440,7 +432,7 @@ pub(crate) fn posting(
     account: AccountId,
     through: Date,
 ) -> Result<BTreeSet<RecordId>, EngineError> {
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let index = state.accounting().ok_or_else(incomplete)?;
     let mut found = BTreeSet::new();
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) {
@@ -481,7 +473,7 @@ pub(crate) fn released(state: &DomainState, retired: AdoptionId) -> DomainState 
     if let Some(AuthoritativeRecordV1::ActivityAdoption(ActivityAdoptionV1 {
         status: ActivityStatusV1::Posted(posted),
         ..
-    })) = released.records.get_mut(&retired.into())
+    })) = released.records_mut().get_mut(&retired.into())
     {
         posted.kind = ActivityKindV1::Movement(MovementActivityV1 {
             prior_pending: None,
@@ -525,8 +517,8 @@ fn side<'a>(
 
 /// The unit of `amount`, which must fit the unit's exponent. The engine
 /// never rounds.
-pub(crate) fn exact(lookup: &Lookup, amount: &Amount) -> Result<UnitDefinition, EngineError> {
-    let unit = lookup.unit(amount.unit_id)?;
+pub(crate) fn exact(state: &DomainState, amount: &Amount) -> Result<UnitDefinition, EngineError> {
+    let unit = crate::catalog::unit(state, amount.unit_id)?;
     amount.checked_rescale(unit.exponent)?;
     Ok(unit)
 }
@@ -534,25 +526,33 @@ pub(crate) fn exact(lookup: &Lookup, amount: &Amount) -> Result<UnitDefinition, 
 /// Whether an adoption, an opening's inclusion map, a recognition or the
 /// current revision of an association family already binds the fact
 /// `(root, facet)`.
-fn owned(lookup: &Lookup, fact: (ObservationId, FacetId)) -> Result<bool, EngineError> {
+fn owned(state: &DomainState, fact: (ObservationId, FacetId)) -> Result<bool, EngineError> {
     // A transfer family owns each source line it matched to a leg (#142).
-    for head in crate::associations::current_heads(lookup.state)?.values() {
+    for head in crate::associations::current_heads(state)?.values() {
         for edge in &head.allocations {
-            if edge.source.facet == fact.1 && lookup.root(edge.source.observation)?.0 == fact.0 {
+            if edge.source.facet == fact.1
+                && crate::recognition::source_root(state, edge.source.observation)?.0 == fact.0
+            {
                 return Ok(true);
             }
         }
     }
-    bound(lookup, fact)
+    bound(state, fact)
 }
 
 /// Whether an adoption, an opening's inclusion map or a recognition already
 /// binds the fact `(root, facet)`.
-pub(crate) fn bound(lookup: &Lookup, fact: (ObservationId, FacetId)) -> Result<bool, EngineError> {
+pub(crate) fn bound(
+    state: &DomainState,
+    fact: (ObservationId, FacetId),
+) -> Result<bool, EngineError> {
     let binds = |observation: ObservationId, facet: FacetId| -> Result<bool, EngineError> {
-        Ok(facet == fact.1 && lookup.root(observation)?.0 == fact.0)
+        Ok(facet == fact.1 && crate::recognition::source_root(state, observation)?.0 == fact.0)
     };
-    for record in lookup.state.records.values() {
+    for (_, record) in state
+        .records()
+        .of_kinds(&[ActivityAdoptionV1::KIND, RecognitionV1::KIND])
+    {
         match record {
             AuthoritativeRecordV1::ActivityAdoption(a) => {
                 let opening = a.opening().into_iter().flat_map(|o| &o.included_activity);
@@ -579,7 +579,7 @@ pub(crate) fn bound(lookup: &Lookup, fact: (ObservationId, FacetId)) -> Result<b
 /// moves an open external account in a unit of `kind` by exactly its one
 /// movement source, and binds a fact nothing else binds. Returns that fact.
 pub(crate) fn known_leg(
-    lookup: &Lookup,
+    state: &DomainState,
     event: EventId,
     interpretation: &InterpretationV1,
     item: &AdoptedLegV1,
@@ -615,8 +615,8 @@ pub(crate) fn known_leg(
     if !known_time(&leg.posting) {
         return Err(EngineError::refused("posting").naming(leg.id));
     }
-    let unit = exact(lookup, &leg.movement)?;
-    let (component, catalog) = account(lookup.state, leg.account_id)?;
+    let unit = exact(state, &leg.movement)?;
+    let (component, catalog) = account(state, leg.account_id)?;
     if unit.kind != kind {
         return Err(EngineError::refused("movement").naming(leg.id));
     }
@@ -626,11 +626,11 @@ pub(crate) fn known_leg(
     {
         return Err(EngineError::refused("account_id").naming(leg.id));
     }
-    let (fact, _) = crate::recognition::facet_of(lookup, source, true)?;
-    if lookup.root(source.observation)?.1 != ObservationKind::Movement {
+    let (fact, _) = crate::recognition::facet_of(state, source, true)?;
+    if crate::recognition::source_root(state, source.observation)?.1 != ObservationKind::Movement {
         return Err(EngineError::refused("sources").naming(source.observation));
     }
-    if owned(lookup, fact)? {
+    if owned(state, fact)? {
         return Err(EngineError {
             class: ErrorClass::DuplicateRecognition,
             ..EngineError::refused("sources").naming(source.observation)
@@ -737,7 +737,7 @@ pub(crate) fn day(value: &TemporalValue) -> Result<Date, EngineError> {
 /// it against the position's slots. `cash`, among `legs`, is the leg whose
 /// account is the cash slot.
 pub(crate) fn entry(
-    lookup: &Lookup,
+    state: &DomainState,
     position: &PositionV1,
     cash: Option<&AdoptedLegV1>,
     legs: &[&AdoptedLegV1],
@@ -745,8 +745,8 @@ pub(crate) fn entry(
     required: &Expected,
     ids: &mut BTreeSet<Uuid>,
 ) -> Result<RecognitionV1, EngineError> {
-    let slot = |account_id| slot(lookup.state, position, cash, account_id);
-    slotted_entry(lookup, slot, legs, terms, required, ids)
+    let slot = |account_id| slot(state, position, cash, account_id);
+    slotted_entry(state, slot, legs, terms, required, ids)
 }
 
 /// The recognition `terms` posts, whose postings must fill exactly the
@@ -757,14 +757,13 @@ pub(crate) fn entry(
 /// it and to the state. The terms meet the rules of every recognition, and
 /// no posting is at or before a supported opening's cutoff.
 pub(crate) fn slotted_entry<K: Copy + Ord>(
-    lookup: &Lookup,
+    state: &DomainState,
     slot: impl Fn(AccountId) -> Result<K, EngineError>,
     legs: &[&AdoptedLegV1],
     terms: &RecognitionTermsV1,
     required: &BTreeMap<K, (Amount, &TemporalValue, &TemporalValue)>,
     ids: &mut BTreeSet<Uuid>,
 ) -> Result<RecognitionV1, EngineError> {
-    let state = lookup.state;
     // A posting in another unit than its account's is a wrong request, even
     // when its unit is unknown.
     for posting in &terms.postings {
@@ -773,12 +772,12 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
         }
     }
     crate::recognition::entry(
-        lookup,
+        state,
         terms,
         true,
         ("terms.postings", "terms.postings.account_id"),
     )?;
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let index = state.accounting().ok_or_else(incomplete)?;
     // Every identity is new, and no other recognition holds the lineage or
     // a posting ID.
     let fresh = [
@@ -797,7 +796,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
             return Err(EngineError::refused(field));
         }
     }
-    let taken = lookup.recognitions().iter().any(|r| {
+    let taken = state.records().of::<RecognitionV1>().any(|r| {
         r.lineage == terms.lineage || r.postings.iter().any(|p| ids.contains(&p.id.uuid()))
     }) || index.recognitions.contains_key(&terms.recognition_id)
         || index.recognitions.values().flatten().any(|entry| {
@@ -882,7 +881,7 @@ pub(crate) fn owner_interpretation(
     }
     for id in &interpretation.evidence {
         if !matches!(
-            state.records.get(id),
+            state.records().get(id),
             Some(
                 AuthoritativeRecordV1::ObservationVersion(_)
                     | AuthoritativeRecordV1::ImportReceipt(_)
@@ -907,17 +906,14 @@ impl InvestmentEngine {
         state: &DomainState,
         request: &TradeRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let lookup = Lookup::new(state);
         version(request.schema_version)?;
-        let Some(AuthoritativeRecordV1::Position(position)) =
-            state.records.get(&request.position.into())
-        else {
+        let Some(position) = state.records().find(request.position) else {
             return Err(incomplete());
         };
         let security = Self::current(state, position.security)?;
         let (carrying, _) = account(state, position.carrying_account)?;
         let policy = state
-            .dataset_policies
+            .dataset_policies()
             .get(&(
                 request.governing_policy.id,
                 request.governing_policy.version,
@@ -946,13 +942,13 @@ impl InvestmentEngine {
         let event = request.event.id;
         let mut facts = BTreeSet::new();
         if let Some(cash) = cash {
-            let fact = known_leg(&lookup, event, interpretation, cash, UnitKind::Currency)?;
+            let fact = known_leg(state, event, interpretation, cash, UnitKind::Currency)?;
             if cash.leg.movement.unit_id != carrying.unit_id || !facts.insert(fact) {
                 return Err(EngineError::refused("cash"));
             }
         }
         if let Some(quantity) = quantity {
-            let fact = known_leg(&lookup, event, interpretation, quantity, UnitKind::Security)?;
+            let fact = known_leg(state, event, interpretation, quantity, UnitKind::Security)?;
             if quantity.leg.account_id != position.quantity_account
                 || quantity.leg.movement.unit_id != security.unit_id
                 || !facts.insert(fact)
@@ -966,7 +962,7 @@ impl InvestmentEngine {
         if request.fee.unit_id() != carrying.unit_id {
             return Err(EngineError::refused("fee"));
         }
-        exact(&lookup, &request.fee.amount())?;
+        exact(state, &request.fee.amount())?;
 
         let mut ids = BTreeSet::new();
         let fresh = [("id", request.id.uuid()), ("event.id", event.uuid())]
@@ -979,7 +975,7 @@ impl InvestmentEngine {
         }
         let required = expected(request, cash, quantity)?;
         let recognition = entry(
-            &lookup,
+            state,
             position,
             cash,
             &known,
@@ -1032,11 +1028,11 @@ impl InvestmentEngine {
         position: PositionId,
         through: Date,
     ) -> Result<PositionHoldingsV1, EngineError> {
-        let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-        if index.prefix.through != state.through {
+        let index = state.accounting().ok_or_else(incomplete)?;
+        if index.prefix.through != state.through() {
             return Err(incomplete());
         }
-        let Some(AuthoritativeRecordV1::Position(p)) = state.records.get(&position.into()) else {
+        let Some(p) = state.records().find(position) else {
             return Err(incomplete());
         };
         let security = Self::current(state, p.security)?;
@@ -1059,9 +1055,7 @@ impl InvestmentEngine {
         if let Some(segment) = crate::segments::active(state, component.id)?
             && !index.reversed.contains(&segment.opening)
         {
-            let Some(AuthoritativeRecordV1::Recognition(r)) =
-                state.records.get(&segment.opening.into())
-            else {
+            let Some(r) = state.records().find(segment.opening) else {
                 return Err(incomplete());
             };
             let posted: Vec<&PostingV1> = r
@@ -1083,16 +1077,11 @@ impl InvestmentEngine {
         }
         let mut missing_quantity = Vec::new();
         let mut missing_cash = Vec::new();
-        for record in state.records.values() {
-            let AuthoritativeRecordV1::Trade(trade) = record else {
-                continue;
-            };
+        for trade in state.records().of::<TradeV1>() {
             if trade.position != position || index.reversed.contains(&trade.recognition) {
                 continue;
             }
-            let Some(AuthoritativeRecordV1::Recognition(r)) =
-                state.records.get(&trade.recognition.into())
-            else {
+            let Some(r) = state.records().find(trade.recognition) else {
                 return Err(incomplete());
             };
             let mut by_then = false;
@@ -1118,8 +1107,7 @@ impl InvestmentEngine {
                 if index.reversed.contains(id) {
                     continue;
                 }
-                let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&(*id).into())
-                else {
+                let Some(r) = state.records().find(*id) else {
                     return Err(incomplete());
                 };
                 for posting in r

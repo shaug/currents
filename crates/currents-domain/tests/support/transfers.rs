@@ -151,7 +151,7 @@ pub(crate) fn reemission(
     base: u32,
 ) -> currents_domain::segments::ReemissionV1 {
     use fixture::id;
-    let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&id(original)) else {
+    let Some(AuthoritativeRecordV1::Recognition(r)) = state.records().get(&id(original)) else {
         panic!("recognition {original} missing")
     };
     let mut replacement = r.clone();

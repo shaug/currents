@@ -5,7 +5,6 @@
 //! revalidating every earlier adoption. Any other commit, and any new record
 //! the record cannot clear, gets the full audit, so every result, error
 //! included, is the one the full audit gives.
-use crate::lookup::{Lookup, LookupSeed};
 use crate::recognition::{Fact, RecognitionEngine, audit_adoption, facet_of};
 use currents_types::*;
 use std::collections::BTreeSet;
@@ -38,8 +37,6 @@ pub struct AuditTrail {
     allocations: BTreeSet<Fact>,
     /// An allocation's observation has no valid source root.
     allocation_failed: bool,
-    /// The lookup tables of the prefix.
-    seed: LookupSeed,
 }
 
 fn declarations(index: &AccountingIndexV1) -> (bool, usize, usize, usize, usize) {
@@ -56,37 +53,30 @@ impl AuditTrail {
     /// Audit `state` in full, as `RecognitionEngine::audit` and
     /// `IdentityEngine::audit` do, and record what the audits established.
     pub fn verified(state: &DomainState) -> Result<Self, EngineError> {
-        let lookup = Lookup::new(state);
-        let (adoptions, owned) = RecognitionEngine::audit_detail(&lookup)?;
+        let (adoptions, owned) = RecognitionEngine::audit_detail(state)?;
         crate::associations::IdentityEngine::audit(state)?;
         let mut trail = Self {
-            at: Some((state.through, state.domain_digest)),
+            at: Some((state.through(), state.domain_digest())),
             owned,
-            seed: LookupSeed::of(state),
             ..Self::default()
         };
-        for record in state.records.values() {
+        for record in state.records().values() {
             match record {
                 AuthoritativeRecordV1::RecognitionCorrectionRevision(_) => trail.corrected = true,
                 AuthoritativeRecordV1::AssociationRevision(_)
                 | AuthoritativeRecordV1::SegmentReemission(_) => trail.associated = true,
-                AuthoritativeRecordV1::Recognition(r) => trail.add_recognition(&lookup, r),
+                AuthoritativeRecordV1::Recognition(r) => trail.add_recognition(state, r),
                 _ => {}
             }
         }
         for adoption in &adoptions {
             if let Some(id) = adoption.recognition()
-                && let Some(AuthoritativeRecordV1::Recognition(r)) =
-                    state.records.get(&RecordId::from(id))
+                && let Some(r) = state.records().find(id)
             {
                 trail.adopted_lineages.insert(r.lineage);
             }
         }
-        trail.declarations = state
-            .accounting
-            .as_ref()
-            .map(declarations)
-            .unwrap_or_default();
+        trail.declarations = state.accounting().map(declarations).unwrap_or_default();
         Ok(trail)
     }
 
@@ -107,12 +97,7 @@ impl AuditTrail {
 
     /// The trail describes `state`, which holds no correction revision.
     pub(crate) fn simple_at(&self, state: &DomainState) -> bool {
-        !self.corrected && self.at == Some((state.through, state.domain_digest))
-    }
-
-    /// A lookup of `state`, the prefix the trail describes.
-    pub(crate) fn lookup<'a>(&'a self, state: &'a DomainState) -> Lookup<'a> {
-        Lookup::seeded(state, &self.seed)
+        !self.corrected && self.at == Some((state.through(), state.domain_digest()))
     }
 
     pub(crate) fn applied(&mut self, commit: &DomainCommitV1, fresh: bool) {
@@ -124,13 +109,13 @@ impl AuditTrail {
     /// recognition would find nothing. `roots` are the facets' fact roots.
     pub(crate) fn clear_of(
         &self,
-        lookup: &Lookup,
+        state: &DomainState,
         request: &ActivityRequestV1,
         recognition: Option<&RecognitionV1>,
         facets: &[AdoptedFacetV1],
         roots: &[Result<ObservationId, EngineError>],
     ) -> bool {
-        self.simple_at(lookup.state)
+        self.simple_at(state)
             && !request.event.legs.iter().any(|l| self.legs.contains(l))
             && recognition.is_none_or(|r| {
                 !self.recognitions.contains(&r.id)
@@ -148,7 +133,7 @@ impl AuditTrail {
 
     /// The prefix's adoptions own none of the adoption's legs, recognition
     /// or facts, and it repeats no leg, so it adds only new owners.
-    pub(crate) fn owns_none_of(&self, lookup: &Lookup, adoption: &ActivityAdoptionV1) -> bool {
+    pub(crate) fn owns_none_of(&self, state: &DomainState, adoption: &ActivityAdoptionV1) -> bool {
         let mut legs = BTreeSet::new();
         adoption
             .legs
@@ -158,18 +143,18 @@ impl AuditTrail {
                 .recognition()
                 .is_none_or(|r| !self.owned.recognitions.contains(&r))
             && adoption.facets.iter().all(|facet| {
-                facet_of(lookup, &facet.source, false)
+                facet_of(state, &facet.source, false)
                     .is_ok_and(|(fact, _)| !self.owned.facts.contains(&fact))
             })
     }
 
-    fn add_recognition(&mut self, lookup: &Lookup, r: &RecognitionV1) {
+    fn add_recognition(&mut self, state: &DomainState, r: &RecognitionV1) {
         self.recognitions.insert(r.id);
         self.legs.extend(r.leg_ids.iter().copied());
         self.lineages.insert(r.lineage);
         self.postings.extend(r.postings.iter().map(|p| p.id));
         for allocation in &r.evidence_allocations {
-            match lookup.root(allocation.observation) {
+            match crate::recognition::source_root(state, allocation.observation) {
                 Ok((root, _)) => {
                     self.allocations.insert((root, allocation.facet));
                 }
@@ -185,7 +170,7 @@ impl AuditTrail {
         let Some(prior) = commit.seq.0.checked_sub(1) else {
             return false;
         };
-        let Some(index) = &state.accounting else {
+        let Some(index) = state.accounting() else {
             return false;
         };
         // The commit wrote only new IDs over a prefix the trail describes,
@@ -195,8 +180,8 @@ impl AuditTrail {
             || self.fresh != Some(commit.seq)
             || self.corrected
             || declarations(index) != self.declarations
-            || index.prefix.through != state.through
-            || index.prefix.domain_digest != state.domain_digest
+            || index.prefix.through != state.through()
+            || index.prefix.domain_digest != state.domain_digest()
         {
             return false;
         }
@@ -213,7 +198,6 @@ impl AuditTrail {
             .collect();
         let mut recognitions = Vec::new();
         let mut adoptions = Vec::new();
-        let mut products = Vec::new();
         for record in &commit.records {
             match record {
                 AuthoritativeRecordV1::ImportReceipt(_)
@@ -224,10 +208,7 @@ impl AuditTrail {
                 | AuthoritativeRecordV1::Trade(_)
                 | AuthoritativeRecordV1::FxExchange(_) => {}
                 AuthoritativeRecordV1::AddressedParseProduct(p)
-                    if versions.contains(&p.product.source_version_id) =>
-                {
-                    products.push(p);
-                }
+                    if versions.contains(&p.product.source_version_id) => {}
                 AuthoritativeRecordV1::Recognition(r) => recognitions.push(r),
                 AuthoritativeRecordV1::ActivityAdoption(a) => adoptions.push(a),
                 _ => return false,
@@ -241,11 +222,6 @@ impl AuditTrail {
         {
             return false;
         }
-        // The new products join the tables, which then describe `state`.
-        for product in products {
-            self.seed.add_product(product);
-        }
-        let lookup = Lookup::seeded(state, &self.seed);
         let mut owned = crate::recognition::Ownership::default();
         let mut lineages = Vec::new();
         for a in adoptions {
@@ -270,7 +246,7 @@ impl AuditTrail {
                         .count()
                         == 1
             };
-            if audit_adoption(&lookup, RecordId::from(a.id), a, false, sole).is_err() {
+            if audit_adoption(state, RecordId::from(a.id), a, false, sole).is_err() {
                 return false;
             }
             for leg in &a.legs {
@@ -283,7 +259,7 @@ impl AuditTrail {
             }
             let mut facts = BTreeSet::new();
             for facet in &a.facets {
-                match facet_of(&lookup, &facet.source, false) {
+                match facet_of(state, &facet.source, false) {
                     Ok((fact, _)) if !self.owned.facts.contains(&fact) => {
                         facts.insert(fact);
                     }
@@ -303,11 +279,8 @@ impl AuditTrail {
         self.owned.recognitions.append(&mut owned.recognitions);
         self.owned.facts.append(&mut owned.facts);
         self.adopted_lineages.extend(lineages);
-        drop(lookup);
-        // Roots follow observation records only, so this lookup scans nothing.
-        let roots = Lookup::new(state);
         for r in recognitions {
-            self.add_recognition(&roots, r);
+            self.add_recognition(state, r);
         }
         self.at = Some((commit.seq, commit.digest));
         self.fresh = None;

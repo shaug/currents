@@ -248,7 +248,7 @@ async fn cur_011_4() {
     }
     for product in &products {
         assert_eq!(
-            projection.records.get(&product.id.into()),
+            projection.records().get(&product.id.into()),
             Some(&AuthoritativeRecordV1::AddressedParseProduct(
                 product.clone()
             )),
@@ -281,9 +281,9 @@ async fn cur_011_4() {
                 ErrorClass::InvalidReference
             }
         );
-        assert_eq!(unchanged.records, prefix.records);
-        assert_eq!(unchanged.through, prefix.through);
-        assert_eq!(unchanged.domain_digest, prefix.domain_digest);
+        assert_eq!(unchanged.records(), prefix.records());
+        assert_eq!(unchanged.through(), prefix.through());
+        assert_eq!(unchanged.domain_digest(), prefix.domain_digest());
     }
     let destination_path = dir.path().join("destination.db");
     let destination = open(&destination_path).await;
@@ -328,10 +328,10 @@ async fn cur_011_2() {
     let mut second = DomainState::default();
     currents_domain::ReplayEngine::apply(&mut first, &commit).unwrap();
     currents_domain::ReplayEngine::apply(&mut second, &commit).unwrap();
-    assert_eq!(first.through, commit.seq);
-    assert_eq!(first.records, second.records);
+    assert_eq!(first.through(), commit.seq);
+    assert_eq!(first.records(), second.records());
     assert_eq!(
-        first.records.get(&fixture::id(900)),
+        first.records().get(&fixture::id(900)),
         Some(&commit.records[0])
     );
     let mut unsupported = commit.clone();
@@ -343,8 +343,8 @@ async fn cur_011_2() {
             .class,
         ErrorClass::UnsupportedVersion
     );
-    assert_eq!(untouched.through, CommitSeq(0));
-    assert!(untouched.records.is_empty());
+    assert_eq!(untouched.through(), CommitSeq(0));
+    assert!(untouched.records().is_empty());
     source.close().await.unwrap();
 }
 

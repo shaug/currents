@@ -508,7 +508,7 @@ fn cur_022_3_fee_and_unknown_cost_read() {
         &rows,
         &[(8200, Buy, "plain-buy"), (8240, Sell, "fee-sale")],
     );
-    let index = moved.accounting.as_mut().unwrap();
+    let index = moved.accounting_mut().unwrap();
     let entries = index.recognitions[&id::<RecognitionId>(8204)].clone();
     index
         .recognitions
@@ -534,8 +534,8 @@ fn cur_022_basis_read_writes_nothing() {
     BasisEngine::allocate(&state, id::<LegId>(8243), LotSelectionV1::Fifo).unwrap();
     BasisEngine::unrealized(&state, id(P), unit_id(1), on).unwrap();
     assert_eq!(
-        (state.through, state.domain_digest, &state.records),
-        (before.through, before.domain_digest, &before.records)
+        (state.through(), state.domain_digest(), state.records()),
+        (before.through(), before.domain_digest(), before.records())
     );
     // Only a live sale's quantity leg names a disposal.
     let buy_leg = id::<LegId>(8203);
@@ -583,7 +583,7 @@ fn adopted(state: &DomainState, request: &DisposalBasisRequestV1) -> DomainState
 
 /// The disposal basis record `n`.
 fn basis_record(state: &DomainState, n: u32) -> DisposalBasisV1 {
-    let Some(AuthoritativeRecordV1::DisposalBasis(basis)) = state.records.get(&id(n)) else {
+    let Some(AuthoritativeRecordV1::DisposalBasis(basis)) = state.records().get(&id(n)) else {
         panic!("a disposal basis")
     };
     basis.clone()
@@ -981,7 +981,7 @@ fn cur_022_adoption_order_and_refusals() {
 /// postings from `n + 1`.
 fn reissued(state: &DomainState, original: RecognitionId, n: u32) -> CorrectionV1 {
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        state.records.get(&RecordId::from(original))
+        state.records().get(&RecordId::from(original))
     else {
         panic!("a recognition")
     };
@@ -1410,7 +1410,7 @@ fn with_p2(state: &DomainState, others: &[CatalogRequestV1]) -> DomainState {
     }
     let plan = InvestmentEngine::declare_position(&state, &position(P2, SECA, Q2, K2)).unwrap();
     commit_metadata(&mut state, &plan);
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     state
@@ -1719,7 +1719,7 @@ fn revised(
     amount: Amount,
 ) -> SourceFacetBindingV1 {
     let Some(AuthoritativeRecordV1::ObservationVersion(prior)) =
-        state.records.get(&RecordId::from(binding.observation))
+        state.records().get(&RecordId::from(binding.observation))
     else {
         panic!("an imported row")
     };
@@ -1727,7 +1727,7 @@ fn revised(
     observation.id = id(n);
     observation.prior_version = Some(prior.id);
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get(&RecordId::from(binding.parse_product))
+        state.records().get(&RecordId::from(binding.parse_product))
     else {
         panic!("its parse product")
     };
@@ -1735,11 +1735,11 @@ fn revised(
     product.id = id(n + 1);
     product.product.source_version_id = id(n);
     product.product.facets[0].amount = SourceValue::Known(amount);
-    state.records.insert(
+    state.records_mut().insert(
         observation.id.into(),
         AuthoritativeRecordV1::ObservationVersion(observation),
     );
-    state.records.insert(
+    state.records_mut().insert(
         product.id.into(),
         AuthoritativeRecordV1::AddressedParseProduct(product),
     );
@@ -1873,7 +1873,7 @@ fn claimed_on(state: &DomainState, account: u32, end: &str) -> DomainState {
     };
     claim.status = ReconciliationStatus::Proposed;
     let mut state = state.clone();
-    state.records.insert(
+    state.records_mut().insert(
         claim.id.into(),
         AuthoritativeRecordV1::ReconciliationClaim(claim),
     );
@@ -2178,7 +2178,7 @@ fn reinvested() -> (DomainState, Rows) {
     commit_metadata(&mut state, &plan);
     let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let rows = Rows {
@@ -2231,10 +2231,18 @@ fn cur_022_trade_correction_refusals() {
     let state = adopted(&fractional(), &fractional_adoption());
     let buy = (&rows.cash["fifo-buy-1"], &rows.quantity["fifo-buy-1"]);
     let refused = |state: &DomainState, retired: RecognitionId, request: &TradeRequestV1| {
-        let before = (state.through, state.domain_digest, state.records.clone());
+        let before = (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone(),
+        );
         assert!(replace_trade(state, retired, request).is_err());
         assert_eq!(
-            (state.through, state.domain_digest, state.records.clone()),
+            (
+                state.through(),
+                state.domain_digest(),
+                state.records().clone()
+            ),
             before
         );
     };
@@ -2387,7 +2395,7 @@ fn cur_022_4_correction_keeps_earlier_cash_in_lieu() {
     };
     assert_eq!(retired_allocations, &[id::<RecognitionId>(9021)]);
     let next = admit(&both, &planned(&both, &plan)).unwrap();
-    let reversed = &next.accounting.as_ref().unwrap().reversed;
+    let reversed = &next.accounting().unwrap().reversed;
     assert!(!reversed.contains(&id::<RecognitionId>(9001)));
     assert!(reversed.contains(&id::<RecognitionId>(9021)));
     // The moved sale previews the same basis after the adopted cash in lieu.
@@ -2901,7 +2909,7 @@ fn cur_022_4_split_correction_reverses_gain() {
             (retired(9021), true, "2026-04-01".into()),
         ]
     );
-    let Some(AuthoritativeRecordV1::Recognition(adjustment)) = next.records.get(&id(8701)) else {
+    let Some(AuthoritativeRecordV1::Recognition(adjustment)) = next.records().get(&id(8701)) else {
         panic!("the new adjustment")
     };
     assert_eq!(adjustment.postings[0].amount, shares(&o["adjustment"]));
@@ -2992,10 +3000,18 @@ fn cur_022_4_split_correction_reverses_gain() {
 fn cur_022_split_correction_refusals() {
     let state = split_sold();
     let refused = |state: &DomainState, action: u32, corrected: CorporateActionRequestV1| {
-        let before = (state.through, state.domain_digest, state.records.clone());
+        let before = (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone(),
+        );
         assert!(correct_split(state, action, corrected).is_err());
         assert_eq!(
-            (state.through, state.domain_digest, state.records.clone()),
+            (
+                state.through(),
+                state.domain_digest(),
+                state.records().clone()
+            ),
             before
         );
     };
@@ -3315,7 +3331,7 @@ fn cur_022_backfill_rebuilds_cohorts() {
     // Q's segment still anchors no journal balance.
     let basis: ReadBasis = serde_json::from_value(serde_json::json!({
         "dataset_id": id::<RecordId>(100),
-        "through_commit": next.through,
+        "through_commit": next.through(),
         "effective_scope": {"start":null,"end":"2026-04-01","basis":"Effective"},
         "evaluation_instant": "2026-12-01T00:00:00Z",
         "query_semantics_version": 1,

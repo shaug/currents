@@ -221,10 +221,7 @@ impl Generator {
         let mut generator = Self {
             store,
             path: path.to_path_buf(),
-            state: DomainState {
-                accounting: Some(AccountingIndexV1::empty(empty.clone())),
-                ..DomainState::default()
-            },
+            state: DomainState::new(AccountingIndexV1::empty(empty.clone())),
             next_id: 0,
             records: 0,
             commits: 0,
@@ -234,7 +231,7 @@ impl Generator {
         };
         let mut template = fixture::monetary_state();
         let mut records = Vec::new();
-        for (_, record) in std::mem::take(&mut template.records) {
+        for (_, record) in std::mem::take(template.records_mut()) {
             match record {
                 AuthoritativeRecordV1::Dataset(mut d) => {
                     d.id = dataset();
@@ -327,7 +324,8 @@ impl Generator {
         AccountingAdapter::advance_index(&mut native, &commit, instructions)
             .map_err(fail("advance index"))?;
         ReplayEngine::apply(&mut self.state, &commit).map_err(fail("apply commit"))?;
-        self.state.accounting = native.accounting;
+        self.state
+            .set_accounting(native.accounting().cloned().ok_or("missing index")?);
         self.commits += 1;
         self.records += commit.records.len() + commit.decisions.len();
         for record in &commit.records {
@@ -387,7 +385,7 @@ impl Generator {
         };
         let decision = DecisionEnvelopeV1 {
             id: self.id(),
-            commit: CommitSeq(self.state.through.0 + 1),
+            commit: CommitSeq(self.state.through().0 + 1),
             item_position: u32::try_from(plan.records.len() + 1).map_err(fail("position"))?,
             decision_type,
             schema_version: 1,
@@ -415,7 +413,7 @@ impl Generator {
                     evidence,
                     decision_plan: plan,
                     frozen_batch: frozen,
-                    prior_head: self.state.through,
+                    prior_head: self.state.through(),
                     result,
                     decisions: vec![decision],
                     manifest_id,
@@ -634,7 +632,7 @@ impl Generator {
         }
         let accounts = self
             .state
-            .records
+            .records()
             .values()
             .filter(|r| matches!(r, AuthoritativeRecordV1::AccountComponent(_)))
             .count();
@@ -1217,7 +1215,7 @@ async fn generate(out: &Path, sizes: &[usize]) -> Fallible<()> {
                 "snapshot size={size} path={} through={} last_day={} commits={} records={} \
                  generate_s={:.1} activities={:?} kinds={:?}",
                 target_path.display(),
-                generator.state.through.0,
+                generator.state.through().0,
                 day.text(),
                 generator.commits,
                 generator.records,
@@ -1437,10 +1435,7 @@ async fn phases(source: &Path) -> Fallible<()> {
         .audited_prefix()
         .await
         .map_err(fail("empty"))?;
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty.native_head)),
-        ..DomainState::default()
-    };
+    let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
     let total = usize::try_from(through.0).map_err(fail("count"))?;
     let mut hashes = EvidenceHashes::new();
     let mut trail = AuditTrail::verified(&state).map_err(fail("audit"))?;

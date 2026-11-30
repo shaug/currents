@@ -36,10 +36,8 @@ fn digest(bytes: &[u8]) -> Digest {
 type DatePolicies<'a> = BTreeMap<(DatePolicyId, u32), Vec<&'a DateConversionPolicyV1>>;
 fn date_policies(state: &DomainState) -> DatePolicies<'_> {
     let mut policies = DatePolicies::new();
-    for record in state.records.values() {
-        if let AuthoritativeRecordV1::DateConversionPolicy(p) = record {
-            policies.entry((p.id, p.version)).or_default().push(p);
-        }
+    for p in state.records().of::<DateConversionPolicyV1>() {
+        policies.entry((p.id, p.version)).or_default().push(p);
     }
     policies
 }
@@ -49,8 +47,9 @@ impl AccountingAdapter {
         state: &DomainState,
     ) -> Result<AccountingBatchV1, EngineError> {
         bounded_size(intent)?;
-        let index = state.accounting.as_ref().ok_or_else(EngineError::invalid)?;
-        if index.prefix.through != state.through || index.prefix.native_head.semantics_version != 1
+        let index = state.accounting().ok_or_else(EngineError::invalid)?;
+        if index.prefix.through != state.through()
+            || index.prefix.native_head.semantics_version != 1
         {
             return Err(EngineError::invalid());
         }
@@ -130,7 +129,7 @@ impl AccountingAdapter {
         if recognitions.is_empty() || recognitions.len() > 20_000 {
             return Err(EngineError::invalid());
         }
-        let index = state.accounting.as_ref().ok_or_else(EngineError::invalid)?;
+        let index = state.accounting().ok_or_else(EngineError::invalid)?;
         let mut ids = BTreeSet::new();
         let mut postings: BTreeSet<_> = index
             .recognitions
@@ -141,16 +140,13 @@ impl AccountingAdapter {
         let mut legs = BTreeSet::new();
         let policies = date_policies(state);
         let mut lineages: BTreeSet<_> = state
-            .records
-            .values()
-            .filter_map(|record| match record {
-                AuthoritativeRecordV1::Recognition(r) => Some(r.lineage),
-                _ => None,
-            })
+            .records()
+            .of::<RecognitionV1>()
+            .map(|r| r.lineage)
             .collect();
         for r in recognitions {
             if !ids.insert(r.id)
-                || state.records.contains_key(&r.id.into())
+                || state.records().contains_key(&r.id.into())
                 || !lineages.insert(r.lineage)
                 || r.postings.iter().any(|p| !postings.insert(p.id))
                 || r.leg_ids.iter().any(|id| !legs.insert(*id))
@@ -173,7 +169,7 @@ impl AccountingAdapter {
         if corrections.is_empty() || corrections.len() > 20_000 {
             return Err(EngineError::invalid());
         }
-        let index = state.accounting.as_ref().ok_or_else(EngineError::invalid)?;
+        let index = state.accounting().ok_or_else(EngineError::invalid)?;
         let mut originals = BTreeSet::new();
         let mut replacements = BTreeSet::new();
         let mut posting_ids: BTreeSet<_> = index
@@ -195,7 +191,7 @@ impl AccountingAdapter {
             for replacement in &correction.replacement {
                 if !replacements.insert(replacement.id)
                     || index.recognitions.contains_key(&replacement.id)
-                    || state.records.contains_key(&replacement.id.into())
+                    || state.records().contains_key(&replacement.id.into())
                     || replacement
                         .postings
                         .iter()
@@ -248,7 +244,7 @@ impl AccountingAdapter {
         state: &DomainState,
         policies: &DatePolicies,
     ) -> Result<FrozenEntryV1, EngineError> {
-        let index = state.accounting.as_ref().ok_or_else(EngineError::invalid)?;
+        let index = state.accounting().ok_or_else(EngineError::invalid)?;
         if !index.calendar_declared || index.recognitions.contains_key(&r.id) {
             return Err(EngineError::invalid());
         }
@@ -712,30 +708,19 @@ impl AccountingAdapter {
         commit: &DomainCommitV1,
         bytes: &[u8],
     ) -> Result<(), EngineError> {
-        let DomainState {
-            accounting,
-            records,
-            through,
-            domain_digest,
-            ..
-        } = state;
-        let index = accounting.as_mut().ok_or_else(EngineError::invalid)?;
-        // A date policy the index lacks may still be a record of the prior
-        // prefix.
-        let declared = |wanted: &DateConversionPolicyV1| {
-            records.values().find_map(|v| match v {
-                AuthoritativeRecordV1::DateConversionPolicy(p)
-                    if p.id == wanted.id && p.version == wanted.version =>
-                {
-                    Some(p.clone())
-                }
-                _ => None,
-            })
-        };
-        Self::advance_in_place(index, *through, commit, bytes, declared, |_| Ok(()))?;
-        *through = commit.seq;
-        *domain_digest = commit.digest;
-        Ok(())
+        let through = state.through();
+        state.advance_accounting(|index, records| {
+            let index = index.ok_or_else(EngineError::invalid)?;
+            // A date policy the index lacks may still be a record of the
+            // prior prefix.
+            let declared = |wanted: &DateConversionPolicyV1| {
+                records
+                    .of::<DateConversionPolicyV1>()
+                    .find(|p| p.id == wanted.id && p.version == wanted.version)
+                    .cloned()
+            };
+            Self::advance_in_place(index, through, commit, bytes, declared, |_| Ok(()))
+        })
     }
     /// Move `index`, which ends at `prior_through`, over `commit` in place,
     /// with the checks of `advance_index`, then run `check` on the moved

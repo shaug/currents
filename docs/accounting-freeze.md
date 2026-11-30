@@ -2,7 +2,7 @@
 
 This synthetic private adapter freezes typed intents, not authorization or adoption.
 `freeze(&AccountingIntent, &DomainState)` uses the committed C05 index at exactly
-`DomainState.through`. The index is nonauthoritative and rebuilt from ordered
+`DomainState::through()`. The index is nonauthoritative and rebuilt from ordered
 versioned frozen manifests and their verified content bytes. It pins the prior
 native checkpoint v1. Metadata declarations and financial entries never share
 a batch; declarations must already be committed.

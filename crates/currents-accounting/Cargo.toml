@@ -22,6 +22,8 @@ sqlx.workspace = true
 serde_json_canonicalizer.workspace = true
 
 [dev-dependencies]
+# Hand-built states move parts of the head directly.
+currents-types = { workspace = true, features = ["synthetic-test-fixtures"] }
 currents-storage = { workspace = true, features = ["synthetic-test-fixtures"] }
 tokio.workspace = true
 tempfile.workspace = true

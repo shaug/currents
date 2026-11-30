@@ -14,6 +14,8 @@ serde_json.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+# Hand-built states move parts of the head directly.
+currents-types = { workspace = true, features = ["synthetic-test-fixtures"] }
 # Freeze and replay segment plans through the real C05 adapter in tests.
 currents-accounting.workspace = true
 # SQLCipher feature unification for the accounting dependency graph.

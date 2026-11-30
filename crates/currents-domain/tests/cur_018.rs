@@ -46,7 +46,7 @@ fn scope(start: Option<&str>, end: Option<&str>) -> DateScope {
 fn basis(state: &DomainState) -> ReadBasis {
     serde_json::from_value(json!({
         "dataset_id": id::<RecordId>(100),
-        "through_commit": state.through,
+        "through_commit": state.through(),
         "effective_scope": {"start":null,"end":null,"basis":"Effective"},
         "evaluation_instant": "2026-11-27T00:00:00Z",
         "query_semantics_version": 1,
@@ -106,12 +106,20 @@ fn threshold(source: u32, seconds: u64) -> FreshnessThresholdV1 {
 /// The engine refuses `request` with no plan, and `state` keeps its head.
 /// Returns the field the refusal names.
 fn refuses(state: &DomainState, request: &SetDatasetPolicyV1) -> Option<String> {
-    let before = (state.through, state.domain_digest, state.records.clone());
+    let before = (
+        state.through(),
+        state.domain_digest(),
+        state.records().clone(),
+    );
     let Err(error) = PolicyEngine::set(state, request) else {
         panic!("accepted {request:?}")
     };
     assert_eq!(
-        (state.through, state.domain_digest, state.records.clone()),
+        (
+            state.through(),
+            state.domain_digest(),
+            state.records().clone()
+        ),
         before
     );
     error.field.map(|field| field.as_str().to_owned())
@@ -174,7 +182,7 @@ fn checking(n: u32, connection: u32, name: &str) -> CatalogRequestV1 {
 /// form, so the starting state holds it beside the dataset's USD.
 fn world() -> DomainState {
     let mut genesis = state();
-    genesis.records.insert(
+    genesis.records_mut().insert(
         id(730),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(730),
@@ -199,8 +207,8 @@ fn world() -> DomainState {
 #[test]
 fn cur_018_policy_revision_round_trip() {
     let mut state = world();
-    let policies = state.dataset_policies.clone();
-    let p = state.records.get(&id(P)).cloned();
+    let policies = state.dataset_policies().clone();
+    let p = state.records().get(&id(P)).cloned();
     let ownership = vec![share(A, 1, 1), share(B, 1, 2)];
     let order = vec![id(S2), id(S1)];
     let thresholds = vec![threshold(S1, 86_400)];
@@ -224,12 +232,12 @@ fn cur_018_policy_revision_round_trip() {
 
     state = admitted(&state, &plan);
     assert_eq!(
-        state.records.get(&RecordId::from(recorded.id)),
+        state.records().get(&RecordId::from(recorded.id)),
         Some(&AuthoritativeRecordV1::DatasetPolicyRevision(recorded))
     );
     // The bootstrap policy record and its history index are unchanged.
-    assert_eq!(state.dataset_policies, policies);
-    assert_eq!(state.records.get(&id(P)).cloned(), p);
+    assert_eq!(state.dataset_policies(), &policies);
+    assert_eq!(state.records().get(&id(P)).cloned(), p);
 
     let governing = PolicyEngine::governing(&state, day("2026-11-05")).unwrap();
     assert_eq!(
@@ -554,10 +562,11 @@ fn publish(state: &mut DomainState, records: Vec<AuthoritativeRecordV1>) {
     apply(state, &plan);
     for record in &plan.records {
         if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
+            let through = state.through();
             state
-                .receipt_commits
+                .receipt_commits_mut()
                 .entry(receipt.id)
-                .or_insert(state.through);
+                .or_insert(through);
         }
     }
 }
@@ -1076,11 +1085,11 @@ fn cur_018_query_refuses_stale_basis() {
     };
     // A basis that names an earlier commit.
     let mut earlier = read_basis(&state, "2026-11-06");
-    earlier.through_commit = CommitSeq(state.through.0 - 1);
+    earlier.through_commit = CommitSeq(state.through().0 - 1);
     stale(PositionEngine::query(&state, &earlier, &only(CHECKING)));
     // A state whose accounting index lags it.
     let mut lagging = state.clone();
-    lagging.accounting.as_mut().unwrap().prefix.through = CommitSeq(state.through.0 - 1);
+    lagging.accounting_mut().unwrap().prefix.through = CommitSeq(state.through().0 - 1);
     stale(PositionEngine::query(
         &lagging,
         &read_basis(&lagging, "2026-11-06"),
@@ -1429,7 +1438,7 @@ fn cur_018_liability_subtracts() {
 fn carded() -> DomainState {
     let mut state = household(500);
     add_account(&mut state, CARD, AccountClass::Liability, 1, "D");
-    state.accounting.as_mut().unwrap().accounts.insert(
+    state.accounting_mut().unwrap().accounts.insert(
         account(CARD),
         NativeAccountMappingV1 {
             account_id: account(CARD),
@@ -1991,7 +2000,7 @@ fn cur_018_discrepancy_only_for_comparable_balances() {
         claim,
         &ReconciliationEngine::evaluate(&state, &request).unwrap()
     );
-    assert!(!state.records.contains_key(&RecordId::from(claim.id)));
+    assert!(!state.records().contains_key(&RecordId::from(claim.id)));
     // Neither balance moves.
     assert_eq!(
         response.anchored_balance[0].amount,
@@ -2411,7 +2420,7 @@ fn cur_018_2_unknown_amount_is_indeterminate() {
         panic!("one receiving leg")
     };
     let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-        state.records.get_mut(&RecordId::from(receiving))
+        state.records_mut().get_mut(&RecordId::from(receiving))
     else {
         panic!("the receiving leg")
     };
@@ -3010,7 +3019,7 @@ fn canary(report: &Report) -> Vec<AuthoritativeRecordV1> {
 /// commit holds several independent plans.
 fn basis_world(s2_as_of: &str) -> DomainState {
     let mut state = monetary_state();
-    assert_eq!(state.through, CommitSeq(4));
+    assert_eq!(state.through(), CommitSeq(4));
     let opening = supported_opening(&mut state);
     let current = CatalogEngine::current(&state, id(CHECKING + 1)).unwrap();
     let mut a = catalog();
@@ -3050,7 +3059,7 @@ fn basis_world(s2_as_of: &str) -> DomainState {
         records.extend(canary(&report));
     }
     publish(&mut state, records);
-    assert_eq!(state.through, CommitSeq(6));
+    assert_eq!(state.through(), CommitSeq(6));
     state
 }
 
@@ -3144,7 +3153,7 @@ fn summary(explanation: &ExplanationV1, node: RecordId) -> &str {
 /// The ID of the only policy revision in `state`.
 fn policy_revision(state: &DomainState) -> RecordId {
     let ids: Vec<RecordId> = state
-        .records
+        .records()
         .values()
         .filter_map(|r| match r {
             AuthoritativeRecordV1::DatasetPolicyRevision(r) => Some(r.id.into()),
@@ -3206,7 +3215,7 @@ fn cur_018_4_explanation_names_selection_inputs() {
     let response = PositionEngine::query(&state, &read, &components_of(&[CHECKING])).unwrap();
     assert!(codes(&response).contains(&"conflict"));
     let explanation = PositionEngine::explain(&state, &read, id(CHECKING + 1)).unwrap();
-    let Some(AuthoritativeRecordV1::AccountingSegment(segment)) = state.records.get(&id(707))
+    let Some(AuthoritativeRecordV1::AccountingSegment(segment)) = state.records().get(&id(707))
     else {
         panic!("A's segment")
     };
@@ -3255,7 +3264,7 @@ fn cur_018_4_refuses_another_commit() {
         &mut state,
         Report::posted(2030, S1, 1300, "2026-11-15").records(),
     );
-    assert_eq!(state.through, CommitSeq(7));
+    assert_eq!(state.through(), CommitSeq(7));
     let query = PositionEngine::query(&state, &read, &components_of(&[CHECKING]));
     assert_eq!(query.unwrap_err().class, ErrorClass::StaleBasis);
     let explanation = PositionEngine::explain(&state, &read, id(CHECKING + 1));
@@ -3266,7 +3275,7 @@ fn cur_018_4_refuses_another_commit() {
 fn cur_018_4_lagging_index_refused() {
     let mut state = basis_world("2026-11-14");
     let read = b0(&state);
-    state.accounting.as_mut().unwrap().prefix.through = CommitSeq(5);
+    state.accounting_mut().unwrap().prefix.through = CommitSeq(5);
     let query = PositionEngine::query(&state, &read, &components_of(&[CHECKING]));
     assert_eq!(query.unwrap_err().class, ErrorClass::StaleBasis);
     let explanation = PositionEngine::explain(&state, &read, id(CHECKING + 1));

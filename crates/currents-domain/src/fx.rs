@@ -10,7 +10,6 @@ use crate::investments::holdings::{Rows, new_rows};
 use crate::investments::quantity::{
     account, fresh_id, known_leg, owner_interpretation, slotted_entry,
 };
-use crate::lookup::Lookup;
 use currents_types::rounding::half_even;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,9 +36,10 @@ enum Slot {
 /// Whether an exchange record names `recognition`. Corrections and segment
 /// replacements refuse such a recognition, as they refuse trades.
 pub(crate) fn exchanges(state: &DomainState, recognition: &RecognitionV1) -> bool {
-    state.records.values().any(|record| {
-        matches!(record, AuthoritativeRecordV1::FxExchange(x) if x.recognition == recognition.id)
-    })
+    state
+        .records()
+        .of::<FxExchangeV1>()
+        .any(|x| x.recognition == recognition.id)
 }
 
 /// `exact` rounded half to even to a multiple of `increment`, a positive
@@ -141,19 +141,14 @@ pub(crate) fn request(
     next: &DomainState,
     exchange: &FxExchangeV1,
 ) -> Result<FxRequestV1, EngineError> {
-    let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-        next.records.get(&exchange.event_id.into())
-    else {
+    let Some(event) = next.records().find(exchange.event_id) else {
         return Err(incomplete());
     };
-    let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        next.records.get(&exchange.recognition.into())
-    else {
+    let Some(recognition) = next.records().find(exchange.recognition) else {
         return Err(incomplete());
     };
     let side = |facet: &AdoptedFacetV1| {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = next.records.get(&facet.leg_id.into())
-        else {
+        let Some(leg) = next.records().find(facet.leg_id) else {
             return Err(incomplete());
         };
         Ok(AdoptedLegV1 {
@@ -230,10 +225,9 @@ impl FxEngine {
         state: &DomainState,
         request: &FxRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let lookup = Lookup::new(state);
         version(request.schema_version)?;
         let policy = state
-            .dataset_policies
+            .dataset_policies()
             .get(&(
                 request.governing_policy.id,
                 request.governing_policy.version,
@@ -254,15 +248,9 @@ impl FxEngine {
         if event.legs != [source.leg.id, destination.leg.id] {
             return Err(EngineError::refused("event.legs").naming(event.id));
         }
-        let from = known_leg(
-            &lookup,
-            event.id,
-            interpretation,
-            source,
-            UnitKind::Currency,
-        )?;
+        let from = known_leg(state, event.id, interpretation, source, UnitKind::Currency)?;
         let to = known_leg(
-            &lookup,
+            state,
             event.id,
             interpretation,
             destination,
@@ -313,7 +301,7 @@ impl FxEngine {
                 // The increment is a positive multiple of the destination
                 // unit's smallest step.
                 let increment = terms.increment;
-                let unit = lookup.unit(received.unit_id())?;
+                let unit = crate::catalog::unit(state, received.unit_id())?;
                 if increment.unit_id() != received.unit_id() || increment.signum() <= 0 {
                     return Err(EngineError::refused("basis.increment"));
                 }
@@ -398,7 +386,7 @@ impl FxEngine {
             },
         };
         let recognition = slotted_entry(
-            &lookup,
+            state,
             slot,
             &[source, destination],
             &request.terms,
@@ -465,7 +453,7 @@ pub(crate) fn rates(
     draft: &FxRatesV1,
 ) -> Result<FxRatesV1, EngineError> {
     version(draft.schema_version)?;
-    if state.records.contains_key(&draft.id.into()) {
+    if state.records().contains_key(&draft.id.into()) {
         return Err(EngineError::refused("id").naming(draft.id));
     }
     if draft.rates.is_empty() || rows.len() != draft.rates.len() {
@@ -575,11 +563,8 @@ impl FxEngine {
         on: Date,
     ) -> Result<Option<FxRateV1>, EngineError> {
         let mut latest: Option<((Date, Option<CommitSeq>), &FxRateV1)> = None;
-        for record in state.records.values() {
-            let AuthoritativeRecordV1::FxRates(published) = record else {
-                continue;
-            };
-            let commit = state.receipt_commits.get(&published.receipt).copied();
+        for published in state.records().of::<FxRatesV1>() {
+            let commit = state.receipt_commits().get(&published.receipt).copied();
             for rate in &published.rates {
                 let TemporalValue::Date { civil, .. } = &rate.observed else {
                     return Err(EngineError::refused("rates.observed").naming(rate.observation));

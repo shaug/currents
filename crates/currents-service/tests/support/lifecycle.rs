@@ -202,8 +202,8 @@ impl CommandPlanner for Planner {
                 return Err(EngineError::invalid());
             }
             let mut state = closure::initial_state(prefix.native_head.clone());
-            state.through = prefix.through;
-            state.accounting.as_mut().unwrap().prefix = prefix.clone();
+            state.set_through(prefix.through);
+            state.accounting_mut().unwrap().prefix = prefix.clone();
             let accounting = AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "synthetic review".into(),
             });

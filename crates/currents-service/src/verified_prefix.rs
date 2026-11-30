@@ -37,10 +37,7 @@ async fn rehydrate(
     {
         return Err(invalid());
     }
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(genesis.native_head.clone())),
-        ..DomainState::default()
-    };
+    let mut state = DomainState::new(AccountingIndexV1::empty(genesis.native_head.clone()));
     let mut trail = currents_domain::audit_trail::AuditTrail::verified(&state)?;
     let mut next = Some(first);
     while let Some(commit) = next {
@@ -99,13 +96,13 @@ pub(crate) async fn advance(
     mut state: DomainState,
     wanted: &AccountingPrefixV1,
 ) -> Result<DomainState, EngineError> {
-    if wanted.through.0 <= state.through.0 {
+    if wanted.through.0 <= state.through().0 {
         return Err(EngineError::invalid());
     }
     let source = writer.retained_history();
     // The projection's digest is its last commit's digest, which links the next.
     let mut stream = source
-        .stream_after(state.through, state.domain_digest, wanted.through)
+        .stream_after(state.through(), state.domain_digest(), wanted.through)
         .await?;
     // The projection passed its audits when it was verified, so a full
     // audit of it starts the trail.
@@ -117,9 +114,9 @@ pub(crate) async fn advance(
 }
 
 fn exact(state: DomainState, wanted: &AccountingPrefixV1) -> Result<DomainState, EngineError> {
-    if state.through != wanted.through
-        || state.domain_digest != wanted.domain_digest
-        || state.accounting.as_ref().map(|index| &index.prefix) != Some(wanted)
+    if state.through() != wanted.through
+        || state.domain_digest() != wanted.domain_digest
+        || state.accounting().map(|index| &index.prefix) != Some(wanted)
     {
         return Err(EngineError::invalid());
     }

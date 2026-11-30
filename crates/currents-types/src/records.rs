@@ -1,6 +1,6 @@
 //! Foundational record shapes. Domain validation and replay belong to their owners.
 use crate::{schema::Schema, *};
-use std::collections::{BTreeMap, BTreeSet};
+
 choices!(UnitKind {
     Currency,
     Security,
@@ -860,71 +860,6 @@ dto!(CorrectionV1 { active_recognition:RecognitionId, replacement:Vec<Recognitio
 dto!(NoEffectV1 { reason: String });
 tagged!(AccountingIntent { MetadataDeclaration(MetadataDeclarationV1), Recognitions(Vec<RecognitionV1>), Corrections(Vec<CorrectionV1>), NoEffect(NoEffectV1) });
 dto!(DecisionPlan { records:Vec<AuthoritativeRecordV1>, invalidations:Vec<RecordId>, accounting:AccountingIntent });
-/// A nonauthoritative in-memory replay index. It deliberately has no wire/history serialization.
-#[derive(Clone, Debug, Default)]
-pub struct DomainState {
-    /// Exact accepted ordered prefix, not a hash of the lossy latest-ID index.
-    pub domain_digest: Digest,
-    /// Reconstructed exact-version governing policies at this processed prefix.
-    pub dataset_policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
-    pub accounting: Option<AccountingIndexV1>,
-    pub records: BTreeMap<RecordId, AuthoritativeRecordV1>,
-    pub through: CommitSeq,
-    /// Every record a committed result invalidated through this prefix.
-    pub invalidated: BTreeSet<RecordId>,
-    /// The commit that first recorded each import receipt through this
-    /// prefix. Receipts compare in this order, never by their received time.
-    pub receipt_commits: BTreeMap<ReceiptId, CommitSeq>,
-}
-impl DomainState {
-    /// Whether some record's ID is `uuid`. Record, lineage, posting and facet
-    /// IDs share one UUID space, so a new ID of any kind names no record.
-    pub fn names_record(&self, uuid: uuid::Uuid) -> bool {
-        RecordId::new(uuid).is_ok_and(|id| self.records.contains_key(&id))
-    }
-    /// The lifecycle status a claim's record holds at this prefix.
-    pub fn claim_status(&self, id: ClaimId) -> Option<ReconciliationStatus> {
-        match self.records.get(&id.into()) {
-            Some(AuthoritativeRecordV1::ReconciliationClaim(claim)) => Some(claim.status),
-            _ => None,
-        }
-    }
-    /// A claim is invalidated from the commit whose result lists it.
-    pub fn claim_invalidated(&self, id: ClaimId) -> bool {
-        self.claim_status(id).is_some() && self.invalidated.contains(&id.into())
-    }
-    /// The latest version of the owner's `field` assignment that holds `leg`
-    /// at this prefix, including one that adopts a proposal or clears the
-    /// value.
-    pub fn owner_assignment(
-        &self,
-        leg: LegId,
-        field: OrganizationFieldV1,
-    ) -> Option<&OrganizationAssignmentV1> {
-        let assignments = self.records.values().filter_map(|record| match record {
-            AuthoritativeRecordV1::OrganizationAssignment(a) => Some(a),
-            _ => None,
-        });
-        let superseded: BTreeSet<AssignmentId> =
-            assignments.clone().filter_map(|a| a.supersedes).collect();
-        assignments.into_iter().find(|a| {
-            a.field == field
-                && a.source.is_owner()
-                && a.legs.contains(&leg)
-                && !superseded.contains(&a.id)
-        })
-    }
-    /// The owner's current value of `field` on `leg` at this prefix: the
-    /// latest owner assignment that holds the leg, unless it clears the value.
-    pub fn owner_value(&self, leg: LegId, field: OrganizationFieldV1) -> Option<OwnerValueV1> {
-        let current = self.owner_assignment(leg, field)?;
-        Some(OwnerValueV1 {
-            record: current.id,
-            version: current.version,
-            value: current.value.clone()?,
-        })
-    }
-}
 /// A leg's current owner value: the assignment version that holds it and the
 /// value it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]

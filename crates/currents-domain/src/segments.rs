@@ -4,8 +4,7 @@ use crate::{
     catalog::{incomplete, journal_sign},
     dependents::{self, Change, Dependents, OrganizationQuestionV1},
     investments::replay::trade_request,
-    lookup::Lookup,
-    recognition::{adopt_drafts, fact_in, restore},
+    recognition::{adopt_drafts, fact, restore},
 };
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,14 +15,12 @@ fn civil(value: &TemporalValue) -> Result<Date, EngineError> {
     }
 }
 fn source_time(
-    lookup: &Lookup,
+    state: &DomainState,
     binding: &SourceFacetBindingV1,
     kind: ObservationKind,
 ) -> Result<Date, EngineError> {
-    fact_in(lookup, binding)?;
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) =
-        lookup.state.records.get(&binding.parse_product.into())
-    else {
+    fact(state, binding)?;
+    let Some(p) = state.records().find(binding.parse_product) else {
         return Err(incomplete());
     };
     let f = p
@@ -45,10 +42,9 @@ type Basis<'s, 'r> = (
 );
 /// The supported opening terms that initial adoption and replacement share.
 fn opening_basis<'s, 'r>(
-    lookup: &Lookup<'s>,
+    state: &'s DomainState,
     request: &'r ActivityRequestV1,
 ) -> Result<Option<Basis<'s, 'r>>, EngineError> {
-    let state = lookup.state;
     let Some(PostedActivityV1 {
         terms,
         kind: ActivityKindV1::Opening(opening),
@@ -63,9 +59,7 @@ fn opening_basis<'s, 'r>(
         return Err(EngineError::refused("status.kind.included_activity"));
     }
     let leg = &request.legs[0];
-    let Some(AuthoritativeRecordV1::AccountComponent(c)) =
-        state.records.get(&opening.component_id.into())
-    else {
+    let Some(c) = state.records().find(opening.component_id) else {
         return Err(incomplete());
     };
     if c.id != opening.component_id {
@@ -78,7 +72,7 @@ fn opening_basis<'s, 'r>(
         return Err(EngineError::refused("status.kind.amount").naming(c.id));
     }
     if !matches!(c.opening_boundary, SourceValue::Unknown)
-        || lookup.current(c.id)?.origin != AccountOriginV1::External
+        || crate::catalog::CatalogEngine::current(state, c.id)?.origin != AccountOriginV1::External
     {
         return Err(EngineError::refused("status.kind.component_id").naming(c.id));
     }
@@ -96,13 +90,13 @@ fn opening_basis<'s, 'r>(
     let cutoff = civil(&opening.cutoff)?;
     // A security quantity opens from the holding a snapshot lists for its
     // position on the cutoff; every other account from a balance.
-    let evidence = if lookup.unit(c.unit_id)?.kind == UnitKind::Security {
+    let evidence = if crate::catalog::unit(state, c.unit_id)?.kind == UnitKind::Security {
         crate::investments::holdings::opening_evidence(state, c, &opening.evidence, cutoff)?;
         ObservationKind::Holding
     } else {
         ObservationKind::Balance
     };
-    if source_time(lookup, &opening.evidence, evidence)? != cutoff {
+    if source_time(state, &opening.evidence, evidence)? != cutoff {
         return Err(EngineError::refused("status.kind.evidence"));
     }
     if civil(&leg.leg.effective)? != cutoff {
@@ -122,8 +116,8 @@ fn opening_basis<'s, 'r>(
     let mut facts = BTreeSet::new();
     for source in &opening.included_activity {
         if source.amount.unit_id != c.unit_id
-            || source_time(lookup, source, ObservationKind::Movement)? > cutoff
-            || !facts.insert(fact_in(lookup, source)?)
+            || source_time(state, source, ObservationKind::Movement)? > cutoff
+            || !facts.insert(fact(state, source)?)
         {
             return Err(EngineError::refused("status.kind.included_activity"));
         }
@@ -131,38 +125,36 @@ fn opening_basis<'s, 'r>(
     Ok(Some((c, terms, opening, cutoff)))
 }
 pub(crate) fn initial(
-    lookup: &Lookup,
+    state: &DomainState,
     request: &ActivityRequestV1,
     admission: bool,
 ) -> Result<Option<AccountingSegmentV1>, EngineError> {
-    let state = lookup.state;
-    let Some((c, terms, opening, _)) = opening_basis(lookup, request)? else {
+    let Some((c, terms, opening, _)) = opening_basis(state, request)? else {
         return Ok(None);
     };
     if admission
-        && state.records.values().any(|r| match r {
-            AuthoritativeRecordV1::AccountingSegment(s) => s.component == c.id,
-            AuthoritativeRecordV1::Recognition(r) => {
-                r.postings.iter().any(|p| p.account_id == c.account_id)
-            }
-            _ => false,
-        })
+        && (state
+            .records()
+            .of::<AccountingSegmentV1>()
+            .any(|s| s.component == c.id)
+            || state
+                .records()
+                .of::<RecognitionV1>()
+                .any(|r| r.postings.iter().any(|p| p.account_id == c.account_id)))
     {
         return Err(incomplete());
     }
     // Like a trade's quantity, a new quantity opening dated before the
     // security's latest split is refused. A split after a retained opening
     // already counted its quantity.
-    if admission && lookup.unit(c.unit_id)?.kind == UnitKind::Security {
+    if admission && crate::catalog::unit(state, c.unit_id)?.kind == UnitKind::Security {
         let position = crate::investments::holdings::position_of(state, c.account_id)?;
         crate::investments::actions::after_splits(state, position.security, &opening.cutoff)?;
     }
     if !admission {
         // Retained history must still hold one linear chain per component.
         active(state, c.id)?;
-        let Some(AuthoritativeRecordV1::AccountingSegment(anchor)) =
-            state.records.get(&opening.segment_id.into())
-        else {
+        let Some(anchor) = state.records().find(opening.segment_id) else {
             return Err(incomplete());
         };
         if anchor.component != c.id || anchor.opening != terms.recognition_id {
@@ -171,12 +163,10 @@ pub(crate) fn initial(
         if let Some(prior) = anchor.prior_segment {
             // Replay admitted this successor by deriving its whole plan again.
             // The native index proves that the opening it replaced is reversed.
-            let Some(AuthoritativeRecordV1::AccountingSegment(prior)) =
-                state.records.get(&prior.into())
-            else {
+            let Some(prior) = state.records().find(prior) else {
                 return Err(incomplete());
             };
-            let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+            let index = state.accounting().ok_or_else(incomplete)?;
             if anchor.replacement_closure.first() != Some(&prior.opening)
                 || !index.reversed.contains(&prior.opening)
             {
@@ -204,14 +194,11 @@ pub(crate) fn active(
 ) -> Result<Option<&AccountingSegmentV1>, EngineError> {
     let mut segments = BTreeMap::new();
     let mut named = BTreeSet::new();
-    for (id, record) in &state.records {
-        let AuthoritativeRecordV1::AccountingSegment(s) = record else {
-            continue;
-        };
+    for (id, s) in state.records().entries::<AccountingSegmentV1>() {
         if s.component != component {
             continue;
         }
-        if RecordId::from(s.id) != *id {
+        if RecordId::from(s.id) != id {
             return Err(EngineError::refused("id").naming(s.id));
         }
         if s.prior_segment == Some(s.id)
@@ -245,14 +232,14 @@ pub(crate) fn active(
 /// Activity at/before a supported opening needs explicit reconciliation, not a
 /// second monetary entry. The exact included facts are also ownership checked.
 pub(crate) fn activity_boundary(
-    lookup: &Lookup,
+    state: &DomainState,
     request: &ActivityRequestV1,
 ) -> Result<(), EngineError> {
     if request.opening().is_some() {
         return Ok(());
     }
-    movement_boundary_in(
-        lookup,
+    movement_boundary(
+        state,
         request
             .terms()
             .into_iter()
@@ -272,20 +259,11 @@ pub(crate) fn movement_boundary<'a>(
     state: &DomainState,
     movements: impl Iterator<Item = (AccountId, &'a TemporalValue)> + Clone,
 ) -> Result<(), EngineError> {
-    movement_boundary_in(&Lookup::new(state), movements)
-}
-fn movement_boundary_in<'a>(
-    lookup: &Lookup,
-    movements: impl Iterator<Item = (AccountId, &'a TemporalValue)> + Clone,
-) -> Result<(), EngineError> {
-    let state = lookup.state;
-    for a in lookup.openings() {
+    for a in state.records().openings() {
         let Some(opening) = a.opening() else {
             continue;
         };
-        let Some(AuthoritativeRecordV1::AccountComponent(c)) =
-            state.records.get(&opening.component_id.into())
-        else {
+        let Some(c) = state.records().find(opening.component_id) else {
             return Err(incomplete());
         };
         let cutoff = civil(&opening.cutoff)?;
@@ -379,10 +357,14 @@ pub enum SegmentPreviewV1 {
         limit: usize,
     },
 }
-fn clearing(lookup: &Lookup, account: AccountId) -> Result<bool, EngineError> {
-    let component = lookup.components(account).first().ok_or_else(incomplete)?;
+fn clearing(state: &DomainState, account: AccountId) -> Result<bool, EngineError> {
+    let component = state
+        .records()
+        .of::<AccountComponentV1>()
+        .find(|c| c.account_id == account)
+        .ok_or_else(incomplete)?;
     Ok(matches!(
-        lookup.current(component.id)?.origin,
+        crate::catalog::CatalogEngine::current(state, component.id)?.origin,
         AccountOriginV1::Internal(control) if control.role == ControlRoleV1::Clearing
     ))
 }
@@ -407,9 +389,12 @@ fn join_evidence<K>(
     {
         return Err(EngineError::refused("backfill.transfers").naming(join.revision));
     }
-    let source = |capture: CaptureId| match state.records.get(&capture.into()) {
-        Some(AuthoritativeRecordV1::RelationshipCapture(c)) => Ok(&c.source),
-        _ => Err(EngineError::refused("backfill.transfers").naming(capture)),
+    let source = |capture: CaptureId| {
+        state
+            .records()
+            .find(capture)
+            .map(|c| &c.source)
+            .ok_or_else(|| EngineError::refused("backfill.transfers").naming(capture))
     };
     let joined_source = source(join.source.capture)?;
     for edge in &head.captured_allocations {
@@ -496,12 +481,9 @@ impl SegmentEngine {
         state: &DomainState,
         request: &SegmentReplacementV1,
     ) -> Result<SegmentPreviewV1, EngineError> {
-        // Every draft is planned against this one prefix, so its lookups are
-        // shared rather than repeated per draft.
-        let lookup = Lookup::new(state);
-        let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-        if index.prefix.through != state.through
-            || index.prefix.domain_digest != state.domain_digest
+        let index = state.accounting().ok_or_else(incomplete)?;
+        if index.prefix.through != state.through()
+            || index.prefix.domain_digest != state.domain_digest()
             || index.prefix.native_head.semantics_version != 1
         {
             return Err(EngineError::refused("prior_segment").naming(request.prior_segment));
@@ -519,8 +501,7 @@ impl SegmentEngine {
             // dividend is refused as corrections refuse it. No ticket replaces
             // a currency exchange or a loan payment yet.
             for again in &backfill.reemissions {
-                if let Some(AuthoritativeRecordV1::Recognition(original)) =
-                    state.records.get(&again.original.into())
+                if let Some(original) = state.records().find(again.original)
                     && (crate::investments::quantity::holds_quantity(state, original)?
                         || crate::investments::actions::reinvested(state, original.id)
                         || crate::fx::exchanges(state, original)
@@ -531,28 +512,20 @@ impl SegmentEngine {
                 }
             }
         }
-        let Some(AuthoritativeRecordV1::AccountingSegment(prior)) =
-            state.records.get(&request.prior_segment.into())
-        else {
+        let Some(prior) = state.records().find(request.prior_segment) else {
             return Err(incomplete());
         };
         // A replaced segment is no longer active, so it cannot be replaced again.
         if active(state, prior.component)? != Some(prior) {
             return Err(EngineError::refused("prior_segment").naming(prior.id));
         }
-        let Some(AuthoritativeRecordV1::AccountComponent(c)) =
-            state.records.get(&prior.component.into())
-        else {
+        let Some(c) = state.records().find(prior.component) else {
             return Err(incomplete());
         };
-        let mut owners = state.records.values().filter_map(|r| match r {
-            AuthoritativeRecordV1::ActivityAdoption(a)
-                if a.recognition() == Some(prior.opening) =>
-            {
-                Some(a)
-            }
-            _ => None,
-        });
+        let mut owners = state
+            .records()
+            .of::<ActivityAdoptionV1>()
+            .filter(|a| a.recognition() == Some(prior.opening));
         let (Some(old), None) = (owners.next(), owners.next()) else {
             return Err(EngineError::refused("prior_segment").naming(prior.id));
         };
@@ -560,9 +533,7 @@ impl SegmentEngine {
             return Err(EngineError::refused("prior_segment").naming(prior.id));
         };
         let old_cutoff = civil(&old_basis.cutoff)?;
-        let Some(AuthoritativeRecordV1::Recognition(old_opening)) =
-            state.records.get(&prior.opening.into())
-        else {
+        let Some(old_opening) = state.records().find(prior.opening) else {
             return Err(incomplete());
         };
         if index.reversed.contains(&prior.opening)
@@ -572,7 +543,7 @@ impl SegmentEngine {
         }
         // A quantity account's backfill is trades, and it reorders the lots
         // that disposal bases and lot transfers read.
-        if lookup.unit(c.unit_id)?.kind == UnitKind::Security {
+        if crate::catalog::unit(state, c.unit_id)?.kind == UnitKind::Security {
             let retired = Retired {
                 prior,
                 component: c,
@@ -581,7 +552,7 @@ impl SegmentEngine {
                 cutoff: old_cutoff,
                 opening: old_opening,
             };
-            return replace_quantity(&lookup, request, &retired);
+            return replace_quantity(state, request, &retired);
         }
         let SegmentBackfillV1::Movements(backfill) = &request.backfill else {
             return Err(EngineError::refused("backfill"));
@@ -602,7 +573,7 @@ impl SegmentEngine {
                 limit: MAX_CLOSURE_OPERATIONS,
             });
         }
-        let Some((component, _, basis, new_cutoff)) = opening_basis(&lookup, &request.opening)?
+        let Some((component, _, basis, new_cutoff)) = opening_basis(state, &request.opening)?
         else {
             return Err(EngineError::refused("opening"));
         };
@@ -614,7 +585,7 @@ impl SegmentEngine {
         if new_cutoff > old_cutoff {
             return Err(EngineError::refused("opening.status.kind.cutoff"));
         }
-        if state.records.contains_key(&basis.segment_id.into()) {
+        if state.records().contains_key(&basis.segment_id.into()) {
             return Err(
                 EngineError::refused("opening.status.kind.segment_id").naming(basis.segment_id)
             );
@@ -647,7 +618,7 @@ impl SegmentEngine {
                 within(civil(day)?)?;
             }
             for source in draft.legs.iter().flat_map(|l| &l.sources) {
-                within(source_time(&lookup, source, ObservationKind::Movement)?)?;
+                within(source_time(state, source, ObservationKind::Movement)?)?;
             }
         }
         only_opening(index, prior.opening, c.account_id, old_cutoff)?;
@@ -698,9 +669,7 @@ impl SegmentEngine {
         let mut originals = Vec::new();
         let mut reissues = Vec::new();
         for again in &backfill.reemissions {
-            let Some(AuthoritativeRecordV1::Recognition(original)) =
-                state.records.get(&again.original.into())
-            else {
+            let Some(original) = state.records().find(again.original) else {
                 return Err(incomplete());
             };
             // Activity on the account after the old cutoff keeps its IDs.
@@ -730,11 +699,11 @@ impl SegmentEngine {
                 .iter()
                 .flat_map(|d| d.legs.iter().flat_map(|l| &l.sources)),
         ) {
-            let count = moved.entry(fact_in(&lookup, source)?).or_default();
+            let count = moved.entry(fact(state, source)?).or_default();
             *count = count.saturating_add(1);
         }
         for source in &old_basis.included_activity {
-            let key = fact_in(&lookup, source)?;
+            let key = fact(state, source)?;
             if moved.get(&key) != Some(&1) {
                 return Err(EngineError::refused("backfill.movements"));
             }
@@ -751,7 +720,7 @@ impl SegmentEngine {
             }))
             .collect();
         let taken: BTreeSet<uuid::Uuid> = state
-            .records
+            .records()
             .keys()
             .map(|id| id.uuid())
             .chain(index.recognitions.keys().map(|id| id.uuid()))
@@ -768,7 +737,7 @@ impl SegmentEngine {
             return Err(EngineError::refused("backfill.reemissions"));
         }
         let drafts = adopt_drafts(
-            &lookup,
+            state,
             std::iter::once(&request.opening).chain(&backfill.movements),
             old.id,
             &added,
@@ -779,7 +748,7 @@ impl SegmentEngine {
         for (_, recognition) in &drafts {
             let mut cleared = false;
             for p in &recognition.postings {
-                cleared |= clearing(&lookup, p.account_id)?;
+                cleared |= clearing(state, p.account_id)?;
             }
             let join = joined
                 .iter()
@@ -788,7 +757,7 @@ impl SegmentEngine {
                 (None, _) if !cleared => {}
                 (Some((join, leg, head)), [anchor, counter])
                     if anchor.account_id == c.account_id
-                        && clearing(&lookup, counter.account_id)?
+                        && clearing(state, counter.account_id)?
                         && originals.iter().any(|r| {
                             head.recognitions.contains(&r.id)
                                 && r.postings
@@ -975,12 +944,11 @@ struct Retired<'s> {
 /// bases in disposal order, then lot transfers by departure (ruling G4 on
 /// #31). The owner adopts fresh previews afterwards.
 fn replace_quantity(
-    lookup: &Lookup,
+    state: &DomainState,
     request: &SegmentReplacementV1,
     old: &Retired,
 ) -> Result<SegmentPreviewV1, EngineError> {
-    let state = lookup.state;
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    let index = state.accounting().ok_or_else(incomplete)?;
     let (prior, c) = (old.prior, old.component);
     // Only trades move a security quantity.
     let SegmentBackfillV1::Trades(requested) = &request.backfill else {
@@ -989,7 +957,7 @@ fn replace_quantity(
     if requested.len() > 4096 {
         return Err(EngineError::refused("backfill"));
     }
-    let Some((component, _, basis, new_cutoff)) = opening_basis(lookup, &request.opening)? else {
+    let Some((component, _, basis, new_cutoff)) = opening_basis(state, &request.opening)? else {
         return Err(EngineError::refused("opening"));
     };
     if component.id != c.id {
@@ -998,7 +966,7 @@ fn replace_quantity(
     if new_cutoff > old.cutoff {
         return Err(EngineError::refused("opening.status.kind.cutoff"));
     }
-    if state.records.contains_key(&basis.segment_id.into()) {
+    if state.records().contains_key(&basis.segment_id.into()) {
         return Err(EngineError::refused("opening.status.kind.segment_id").naming(basis.segment_id));
     }
     // Like an initial opening, a new cutoff before the security's latest
@@ -1042,7 +1010,7 @@ fn replace_quantity(
             return Err(EngineError::refused("backfill"));
         }
         for source in &quantity.sources {
-            if !within(source_time(lookup, source, ObservationKind::Movement)?) {
+            if !within(source_time(state, source, ObservationKind::Movement)?) {
                 return Err(EngineError::refused("backfill"));
             }
         }
@@ -1075,11 +1043,11 @@ fn replace_quantity(
         })
     });
     for source in basis.included_activity.iter().chain(sources.flatten()) {
-        let count = moved.entry(fact_in(lookup, source)?).or_default();
+        let count = moved.entry(fact(state, source)?).or_default();
         *count = count.saturating_add(1);
     }
     for source in &old.basis.included_activity {
-        if !moved.contains_key(&fact_in(lookup, source)?) {
+        if !moved.contains_key(&fact(state, source)?) {
             return Err(EngineError::refused("backfill"));
         }
     }
@@ -1087,7 +1055,7 @@ fn replace_quantity(
         return Err(EngineError::refused("backfill"));
     }
     let [(opening_records, opening)] = adopt_drafts(
-        lookup,
+        state,
         std::iter::once(&request.opening),
         old.adoption.id,
         &added,
@@ -1099,7 +1067,7 @@ fn replace_quantity(
         touched.extend(r.postings.iter().map(|p| p.account_id));
     }
     for id in &allocations {
-        let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&(*id).into()) else {
+        let Some(r) = state.records().find(*id) else {
             return Err(incomplete());
         };
         touched.extend(r.postings.iter().map(|p| p.account_id));
@@ -1193,16 +1161,13 @@ pub(crate) fn replayed(
 ) -> Result<DecisionPlan, EngineError> {
     let mut owners = BTreeMap::<RecognitionId, Vec<&ActivityAdoptionV1>>::new();
     let mut traded = BTreeMap::<RecognitionId, Vec<&TradeV1>>::new();
-    for record in next.records.values() {
-        match record {
-            AuthoritativeRecordV1::ActivityAdoption(a) => {
-                if let Some(id) = a.recognition() {
-                    owners.entry(id).or_default().push(a);
-                }
-            }
-            AuthoritativeRecordV1::Trade(t) => traded.entry(t.recognition).or_default().push(t),
-            _ => {}
+    for a in next.records().of::<ActivityAdoptionV1>() {
+        if let Some(id) = a.recognition() {
+            owners.entry(id).or_default().push(a);
         }
+    }
+    for t in next.records().of::<TradeV1>() {
+        traded.entry(t.recognition).or_default().push(t);
     }
     let draft = |id: RecognitionId, field: &'static str| match owners.get(&id).map(Vec::as_slice) {
         Some([owner]) => restore(next, owner),
@@ -1243,9 +1208,7 @@ pub(crate) fn replayed(
                 });
             }
             AuthoritativeRecordV1::SegmentReemission(link) => {
-                let Some(AuthoritativeRecordV1::Recognition(again)) =
-                    next.records.get(&link.replacement.into())
-                else {
+                let Some(again) = next.records().find(link.replacement) else {
                     return Err(EngineError::refused("replacement").naming(link.id));
                 };
                 reemissions.push(ReemissionV1 {
@@ -1257,12 +1220,10 @@ pub(crate) fn replayed(
             _ => {}
         }
     }
-    let Some(AuthoritativeRecordV1::AccountComponent(component)) =
-        prior.records.get(&successor.component.into())
-    else {
+    let Some(component) = prior.records().find(successor.component) else {
         return Err(incomplete());
     };
-    let backfill = if Lookup::new(prior).unit(component.unit_id)?.kind == UnitKind::Security {
+    let backfill = if crate::catalog::unit(prior, component.unit_id)?.kind == UnitKind::Security {
         if !movements.is_empty() {
             return Err(EngineError::refused("included_activity").naming(successor.id));
         }

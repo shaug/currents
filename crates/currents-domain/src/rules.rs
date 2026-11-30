@@ -82,9 +82,9 @@ impl RuleEvaluator {
     /// version and changes no accounting.
     pub fn grant(state: &DomainState, grant: &RuleGrantV1) -> Result<DecisionPlan, EngineError> {
         let record = AuthoritativeRecordV1::RuleGrant(grant.clone());
-        let mut next = state.records.clone();
+        let mut next = state.records().clone();
         next.insert(grant.id.into(), record.clone());
-        granted(&state.records, &next, grant)?;
+        granted(state.records(), &next, grant)?;
         Ok(no_effect(vec![record], "Rule grant"))
     }
 
@@ -121,7 +121,7 @@ struct Visit {
 /// correction retired.
 fn visit(
     state: &DomainState,
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    records: &Records,
     resolver: &Resolver,
     rule: &RuleDefinitionV1,
     family: RuleId,
@@ -131,10 +131,7 @@ fn visit(
     // A correction retired these legs; no value can be set on them.
     let retired = crate::dependents::retired_legs(state);
     let mut visits = Vec::new();
-    for record in records.values() {
-        let AuthoritativeRecordV1::FinancialLeg(leg) = record else {
-            continue;
-        };
+    for leg in records.of::<FinancialLegV1>() {
         if retired.contains(&leg.id) {
             continue;
         }
@@ -183,7 +180,7 @@ fn visit(
 }
 
 fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1, EngineError> {
-    let records = &state.records;
+    let records = state.records();
     definition(records, rule)?;
     let defined = AuthoritativeRecordV1::RuleDefinition(rule.clone());
     let mut next = records.clone();
@@ -221,7 +218,7 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
 }
 
 fn adopt(state: &DomainState, rule: RuleId) -> Result<RuleAdoptionV1, EngineError> {
-    let records = &state.records;
+    let records = state.records();
     let resolver = Resolver::new(records);
     let latest = match resolver.rules.family(rule) {
         Some(family) if family == rule => resolver.rules.latest(rule),
@@ -305,7 +302,7 @@ fn assignment_id(
 /// `next` and its assignments. It changes no accounting.
 fn planned(
     state: &DomainState,
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    next: &Records,
     records: Vec<AuthoritativeRecordV1>,
     reason: &str,
 ) -> Result<DecisionPlan, EngineError> {
@@ -331,15 +328,8 @@ fn no_effect(records: Vec<AuthoritativeRecordV1>, reason: &str) -> DecisionPlan 
 
 /// The grants whose latest version is not revoked and names `version` of
 /// `rule`, in record ID order.
-fn active(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    rule: RuleId,
-    version: u32,
-) -> Vec<&RuleGrantV1> {
-    let grants = records.values().filter_map(|record| match record {
-        AuthoritativeRecordV1::RuleGrant(g) => Some(g),
-        _ => None,
-    });
+fn active(records: &Records, rule: RuleId, version: u32) -> Vec<&RuleGrantV1> {
+    let grants = records.of::<RuleGrantV1>();
     let superseded: BTreeSet<RuleGrantId> = grants.clone().filter_map(|g| g.supersedes).collect();
     grants
         .filter(|g| {
@@ -401,22 +391,19 @@ fn distinct<T: PartialEq>(items: &[T]) -> bool {
 ///   another predicate or priority is a new rule.
 /// - Its value is the first version of a definition of the field's kind.
 /// - Its predicate names each field once, with a known value.
-fn definition(
-    records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    rule: &RuleDefinitionV1,
-) -> Result<(), EngineError> {
+fn definition(records: &Records, rule: &RuleDefinitionV1) -> Result<(), EngineError> {
     if records.contains_key(&rule.id.into()) {
         return Err(EngineError::refused("id").naming(rule.id));
     }
     match rule.supersedes {
         None if rule.version == 1 => {}
         Some(prior) => {
-            let Some(AuthoritativeRecordV1::RuleDefinition(p)) = records.get(&prior.into()) else {
+            let Some(p) = records.find(prior) else {
                 return Err(EngineError::refused("supersedes").naming(prior));
             };
-            let forked = records.values().any(|record| {
-                matches!(record, AuthoritativeRecordV1::RuleDefinition(o) if o.supersedes == Some(prior))
-            });
+            let forked = records
+                .of::<RuleDefinitionV1>()
+                .any(|o| o.supersedes == Some(prior));
             if forked {
                 return Err(EngineError::refused("supersedes").naming(prior));
             }
@@ -458,11 +445,7 @@ fn definition(
 /// - A revision is the next version of a grant version that no other record
 ///   supersedes and that is not revoked. It revokes the grant and keeps every
 ///   other field.
-fn granted(
-    prior: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    grant: &RuleGrantV1,
-) -> Result<(), EngineError> {
+fn granted(prior: &Records, next: &Records, grant: &RuleGrantV1) -> Result<(), EngineError> {
     if prior.contains_key(&grant.id.into()) {
         return Err(EngineError::refused("id").naming(grant.id));
     }
@@ -498,14 +481,12 @@ fn granted(
             }
         }
         Some(supersedes) => {
-            let Some(AuthoritativeRecordV1::RuleGrant(p)) = next.get(&supersedes.into()) else {
+            let Some(p) = next.find(supersedes) else {
                 return Err(EngineError::refused("supersedes").naming(supersedes));
             };
             let successors = next
-                .values()
-                .filter(|record| {
-                    matches!(record, AuthoritativeRecordV1::RuleGrant(o) if o.supersedes == Some(supersedes))
-                })
+                .of::<RuleGrantV1>()
+                .filter(|o| o.supersedes == Some(supersedes))
                 .count();
             let revocation = RuleGrantV1 {
                 id: grant.id,
@@ -542,10 +523,10 @@ fn granted(
 /// - Each record's ID is fresh.
 pub(crate) fn validate(
     state: &DomainState,
-    next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
+    next: &Records,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
-    let prior = &state.records;
+    let prior = state.records();
     let mut ruled = Vec::new();
     let mut ids = Vec::new();
     for record in records {
@@ -573,9 +554,9 @@ pub(crate) fn validate(
         Some(AuthoritativeRecordV1::RuleDefinition(rule)) => {
             // The prefix with the commit's other records.
             let mut base = state.clone();
-            base.records = next.clone();
+            *base.records_mut() = next.clone();
             for id in &ids {
-                base.records.remove(id);
+                base.records_mut().remove(id);
             }
             if propose(&base, rule)?.plan.records != ruled {
                 return Err(EngineError::refused("id").naming(rule.id));
@@ -614,26 +595,21 @@ pub(crate) struct RuleIndex<'a> {
 }
 
 impl<'a> RuleIndex<'a> {
-    pub(crate) fn new(records: &'a BTreeMap<RecordId, AuthoritativeRecordV1>) -> Self {
+    pub(crate) fn new(records: &'a Records) -> Self {
         let definitions: BTreeMap<RuleId, &RuleDefinitionV1> = records
-            .values()
-            .filter_map(|record| match record {
-                AuthoritativeRecordV1::RuleDefinition(r) => Some((r.id, r)),
-                _ => None,
-            })
+            .of::<RuleDefinitionV1>()
+            .map(|r| (r.id, r))
             .collect();
-        let mut superseded = BTreeSet::<RecordId>::new();
-        for record in records.values() {
-            match record {
-                AuthoritativeRecordV1::RuleDefinition(r) => {
-                    superseded.extend(r.supersedes.map(RecordId::from));
-                }
-                AuthoritativeRecordV1::OrganizationAssignment(a) => {
-                    superseded.extend(a.supersedes.map(RecordId::from));
-                }
-                _ => {}
-            }
-        }
+        let assignments = records.of::<OrganizationAssignmentV1>();
+        let superseded: BTreeSet<RecordId> = definitions
+            .values()
+            .filter_map(|r| r.supersedes.map(RecordId::from))
+            .chain(
+                assignments
+                    .clone()
+                    .filter_map(|a| a.supersedes.map(RecordId::from)),
+            )
+            .collect();
         let mut index = Self {
             latest: BTreeMap::new(),
             families: BTreeMap::new(),
@@ -659,9 +635,8 @@ impl<'a> RuleIndex<'a> {
                 index.latest.insert(at.id, rule);
             }
         }
-        for record in records.values() {
-            if let AuthoritativeRecordV1::OrganizationAssignment(a) = record
-                && let OrganizationSourceV1::Rule(source) = &a.source
+        for a in assignments {
+            if let OrganizationSourceV1::Rule(source) = &a.source
                 && !superseded.contains(&a.id.into())
             {
                 for leg in &a.legs {

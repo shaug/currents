@@ -156,9 +156,7 @@ fn convert(
     let Some(rate) = FxEngine::rate(state, amount.unit_id(), currency, rates.day)? else {
         return Ok(None);
     };
-    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get(&rate.observation.into())
-    else {
+    let Some(observation) = state.records().find(rate.observation) else {
         return Err(incomplete());
     };
     let boundary = Boundary::of(&rate.observed)
@@ -208,10 +206,11 @@ fn holding<'s>(
     root: &AccountComponentV1,
     found: Found,
 ) -> Result<(Found, Option<Holding<'s>>), EngineError> {
-    let Some(position) = state.records.values().find_map(|record| match record {
-        AuthoritativeRecordV1::Position(p) if p.quantity_account == root.account_id => Some(p),
-        _ => None,
-    }) else {
+    let Some(position) = state
+        .records()
+        .of::<PositionV1>()
+        .find(|p| p.quantity_account == root.account_id)
+    else {
         return Ok((found, None));
     };
     let read = InvestmentEngine::holdings(state, position.id, day)?;
@@ -479,9 +478,7 @@ fn lines<'a>(
         );
     let mut found = Vec::new();
     for (observation, facet) in allocated {
-        let Some(AuthoritativeRecordV1::ObservationVersion(version)) =
-            state.records.get(&observation.into())
-        else {
+        let Some(version) = state.records().find(observation) else {
             return Err(incomplete());
         };
         let date = facets(state, observation)?
@@ -495,9 +492,7 @@ fn lines<'a>(
         });
     }
     for edge in head.captured_allocations.iter().filter(|e| e.leg == leg.id) {
-        let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records.get(&edge.source.capture.into())
-        else {
+        let Some(capture) = state.records().find(edge.source.capture) else {
             return Err(incomplete());
         };
         let row = IdentityEngine::retained_facet(state, &edge.source, leg.movement.unit_id)?;
@@ -527,10 +522,7 @@ fn covered(
     as_of: Boundary,
 ) -> bool {
     let posted = Boundary::of(&leg.posting);
-    state.records.values().any(|record| {
-        let AuthoritativeRecordV1::ImportReceipt(receipt) = record else {
-            return false;
-        };
+    state.records().of::<ImportReceiptV1>().any(|receipt| {
         &receipt.source == source
             && receipt.reported_coverage.iter().any(|c| {
                 c.status == CoverageStatus::Complete
@@ -629,10 +621,7 @@ fn opened(
             return Ok(Member::Included);
         }
     }
-    let Some(AuthoritativeRecordV1::ObservationVersion(balance)) = state
-        .records
-        .get(&anchor.opening.evidence.observation.into())
-    else {
+    let Some(balance) = state.records().find(anchor.opening.evidence.observation) else {
         return Err(incomplete());
     };
     Ok(
@@ -691,8 +680,7 @@ fn moving_legs<'s>(
 ) -> Result<Vec<&'s FinancialLegV1>, EngineError> {
     let mut found = Vec::new();
     for id in &head.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*id).into())
-        else {
+        let Some(leg) = state.records().find(*id) else {
             return Err(incomplete());
         };
         if !fee(state, head, leg)? {
@@ -926,9 +914,7 @@ pub(crate) fn aggregate(
     let mut components = Vec::new();
     let mut held = Vec::new();
     for (component, found) in found {
-        let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records.get(&component.into())
-        else {
+        let Some(root) = state.records().find(component) else {
             return Err(EngineError::refused("component").naming(component));
         };
         let (found, holding) = holding(state, day, root, found)?;

@@ -12,18 +12,15 @@ pub(super) async fn replay_through(
 ) -> DomainState {
     let empty = destination.writer().audited_prefix().await.unwrap();
     assert_eq!(empty.through, CommitSeq(0));
-    let mut state = DomainState {
-        accounting: Some(AccountingIndexV1::empty(empty.native_head)),
-        ..DomainState::default()
-    };
+    let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
     let mut stream = source.stream_prefix(through).await.unwrap();
     while let Some(commit) = stream.next().await.unwrap() {
         state = replay_commit(source, &state, &commit, destination).await;
     }
-    assert_eq!(state.through, through);
+    assert_eq!(state.through(), through);
     assert_eq!(
         &destination.writer().audited_prefix().await.unwrap(),
-        &state.accounting.as_ref().unwrap().prefix
+        &state.accounting().unwrap().prefix
     );
     state
 }
@@ -38,7 +35,7 @@ pub(super) async fn replay_commit(
 ) -> DomainState {
     let mut next = state.clone();
     currents_domain::ReplayEngine::apply(&mut next, commit).unwrap();
-    next.accounting = Some(
+    next.set_accounting(
         source
             .rebuild_commit(destination, state, commit, &mut EvidenceHashes::new())
             .await

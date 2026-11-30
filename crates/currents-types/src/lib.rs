@@ -7,6 +7,7 @@ pub mod measure;
 pub mod records;
 pub mod rounding;
 pub mod schema;
+pub mod state;
 pub mod time;
 pub mod walk;
 pub use amount::*;
@@ -14,6 +15,7 @@ pub use errors::*;
 pub use ids::*;
 pub use measure::*;
 pub use records::*;
+pub use state::*;
 pub use time::*;
 pub use walk::{Walk, Walker};
 

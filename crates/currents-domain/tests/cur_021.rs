@@ -306,7 +306,7 @@ fn cur_021_replay_readmits_declarations() {
         Some(joined)
     );
     assert!(matches!(
-        state.records.get(&id(6200)),
+        state.records().get(&id(6200)),
         Some(AuthoritativeRecordV1::Position(_))
     ));
 
@@ -391,7 +391,7 @@ fn expect(entries: &[(u32, i128, u32)]) -> BTreeMap<AccountId, Amount> {
 /// postings from `n + 1`.
 fn reissued(state: &DomainState, original: RecognitionId, n: u32) -> CorrectionV1 {
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        state.records.get(&RecordId::from(original))
+        state.records().get(&RecordId::from(original))
     else {
         panic!("a recognition")
     };
@@ -731,7 +731,7 @@ fn held() -> DomainState {
         let plan = InvestmentEngine::declare_position(&state, &p).unwrap();
         commit_metadata(&mut state, &plan);
     }
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let header = "original_id,amount,unit,effective,description\n";
@@ -893,7 +893,7 @@ fn cur_021_snapshot_keeps_unmapped_positions() {
     assert_eq!((unmapped.security, unmapped.quantity), (None, None));
     // The unmapped position is retained as holding evidence.
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        next.records.get(&RecordId::from(unmapped.observation))
+        next.records().get(&RecordId::from(unmapped.observation))
     else {
         panic!("a retained observation")
     };
@@ -1008,7 +1008,7 @@ fn cur_021_snapshot_replay() {
     ] {
         next = published(&next, name, n).1;
     }
-    assert_eq!(next.through.0, state.through.0 + 4);
+    assert_eq!(next.through().0, state.through().0 + 4);
 
     // A commit whose absence names SECA, which the snapshot lists.
     let plan = snapshot_plan(&next, "holdings-x-complete-2026-12-31.json", 7400);
@@ -1085,7 +1085,7 @@ fn acting_from(mut state: DomainState) -> (DomainState, ActionRows) {
         let plan = InvestmentEngine::declare_position(&state, &p).unwrap();
         commit_metadata(&mut state, &plan);
     }
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let fixture = |name: &str| {
@@ -1347,7 +1347,7 @@ fn cur_021_reinvested_dividend_corrections_refused() {
     // A segment replacement of B whose closure re-emits the dividend.
     // B opens on 2026-11-01 before any activity posts to it.
     let mut state = world();
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let opening = supported_opening(&mut state);
@@ -1482,8 +1482,7 @@ fn cur_021_family_remap_refuses_reinvested_dividend() {
     .unwrap();
     commit_metadata(&mut state, &plan);
     let mapping = state
-        .accounting
-        .as_mut()
+        .accounting_mut()
         .unwrap()
         .accounts
         .get_mut(&account_id(TU))
@@ -1697,7 +1696,7 @@ fn cur_021_unsupported_corporate_action_stays_unresolved() {
     // The merger row is retained evidence, and P reports the action.
     let row = rows.quantity["merger"].observation;
     assert!(matches!(
-        next.records.get(&RecordId::from(row)),
+        next.records().get(&RecordId::from(row)),
         Some(AuthoritativeRecordV1::ObservationVersion(_))
     ));
     let holdings = holdings_of(&next, P, "2026-11-30");
@@ -1730,7 +1729,7 @@ fn cur_021_actions_replay() {
     next = committed(&next, &plan);
     let plan = InvestmentEngine::act(&next, &merger(&rows)).unwrap();
     next = committed(&next, &plan);
-    assert_eq!(next.through.0, state.through.0 + 4);
+    assert_eq!(next.through().0, state.through().0 + 4);
     assert_eq!(
         holdings_of(&next, P, "2026-11-30").quantity,
         Quantity::from(tenths(128))
@@ -1966,7 +1965,7 @@ fn held_with_secc() -> DomainState {
     }
     let plan = InvestmentEngine::declare_position(&state, &position(PC, SECC, QC, KC)).unwrap();
     commit_metadata(&mut state, &plan);
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let csv = "original_id,amount,unit,effective,description\n\
@@ -2046,7 +2045,7 @@ fn opening_world() -> DomainState {
     }
     let plan = InvestmentEngine::declare_position(&state, &position(PY, SECA, QY, KY)).unwrap();
     commit_metadata(&mut state, &plan);
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     state
@@ -2133,7 +2132,7 @@ fn cur_021_quantity_opening_from_holdings() {
     );
     // The opening is not a purchase.
     let trades = next
-        .records
+        .records()
         .values()
         .filter(|r| matches!(r, AuthoritativeRecordV1::Trade(_)));
     assert_eq!(trades.count(), 0);
@@ -2214,7 +2213,7 @@ fn cur_021_quantity_opening_refusals() {
     // the quantity with no leg; the holdings read reports it instead.
     let basis: ReadBasis = serde_json::from_value(serde_json::json!({
         "dataset_id": id::<RecordId>(100),
-        "through_commit": state.through,
+        "through_commit": state.through(),
         "effective_scope": {"start":null,"end":"2026-11-30","basis":"Effective"},
         "evaluation_instant": "2026-12-01T00:00:00Z",
         "query_semantics_version": 1,
@@ -2275,7 +2274,7 @@ fn cur_021_quantity_opening_replay() {
         panic!("an entry")
     };
     let path = |account: u32| {
-        state.accounting.as_ref().unwrap().accounts[&account_id(account)]
+        state.accounting().unwrap().accounts[&account_id(account)]
             .path
             .clone()
     };
@@ -2337,7 +2336,7 @@ fn transferring() -> DomainState {
     }
     let plan = InvestmentEngine::declare_position(&state, &position(PY, SECA, QY, KY)).unwrap();
     commit_metadata(&mut state, &plan);
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
+    for mapping in state.accounting_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     traded(&state, &buy_of(&state, &rows))
@@ -2357,7 +2356,7 @@ fn moves(
 
 /// What live recognitions post to `account`, in `unit`, on or before `day`.
 fn balance_through(state: &DomainState, account: u32, day: &str, unit: u32) -> Amount {
-    let index = state.accounting.as_ref().unwrap();
+    let index = state.accounting().unwrap();
     let mut total = Amount::new(0, 0, unit_id(unit)).unwrap();
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) {
@@ -2378,7 +2377,7 @@ fn balance_through(state: &DomainState, account: u32, day: &str, unit: u32) -> A
 
 fn trades(state: &DomainState) -> usize {
     state
-        .records
+        .records()
         .values()
         .filter(|r| matches!(r, AuthoritativeRecordV1::Trade(_)))
         .count()
@@ -2418,7 +2417,7 @@ fn cur_021_transfer_keeps_security_identity() {
         expect(&[(Q, -10, SECA_UNIT), (QY, 10, SECA_UNIT)])
     );
     assert_eq!(trades(&after), trades(&state));
-    let AuthoritativeRecordV1::Recognition(departure) = &after.records[&id(7110)] else {
+    let AuthoritativeRecordV1::Recognition(departure) = &after.records()[&id(7110)] else {
         panic!("the departure's recognition")
     };
     let [from, to] = departure.postings.as_slice() else {
@@ -2559,8 +2558,7 @@ fn cur_021_transfer_refuses_mixed_units() {
     .unwrap();
     commit_metadata(&mut state, &plan);
     let mapping = state
-        .accounting
-        .as_mut()
+        .accounting_mut()
         .unwrap()
         .accounts
         .get_mut(&account_id(QN))
@@ -2720,7 +2718,7 @@ fn holdings_request(
         exclusions: vec![],
         basis: serde_json::from_value(serde_json::json!({
             "dataset_id": id::<DatasetId>(100),
-            "through_commit": state.through,
+            "through_commit": state.through(),
             "effective_scope": {"start": null, "end": null, "basis": "Effective"},
             "evaluation_instant": "2026-12-01T00:00:00Z",
             "query_semantics_version": 1,

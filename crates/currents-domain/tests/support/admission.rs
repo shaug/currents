@@ -20,16 +20,16 @@ pub fn indexed(mut state: DomainState) -> DomainState {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     });
-    index.prefix.through = state.through;
-    index.prefix.domain_digest = state.domain_digest;
-    for record in state.records.values() {
+    index.prefix.through = state.through();
+    index.prefix.domain_digest = state.domain_digest();
+    for record in state.records().values() {
         if let AuthoritativeRecordV1::UnitCatalog(catalog) = record {
             for unit in &catalog.units {
                 index.units.insert(unit.id, unit.clone());
             }
         }
     }
-    state.accounting = Some(index);
+    state.set_accounting(index);
     state
 }
 
@@ -77,19 +77,13 @@ pub fn commit(
     invalidations: &[RecordId],
     batch: &AccountingBatchV1,
 ) -> DomainCommitV1 {
-    let seq = CommitSeq(state.through.0 + 1);
+    let seq = CommitSeq(state.through().0 + 1);
     let n = u32::try_from(seq.0).unwrap();
     let manifest = AccountingAdapter::manifest(id(7_000_000 + n), batch).unwrap();
     records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
     // A commit with no native operations leaves the native head where it was.
     let native_head_after = if batch.operations.is_empty() {
-        state
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone()
+        state.accounting().unwrap().prefix.native_head.clone()
     } else {
         NativeHead {
             semantics_version: 1,
@@ -98,7 +92,7 @@ pub fn commit(
     };
     let mut commit = DomainCommitV1 {
         seq,
-        previous_digest: state.domain_digest,
+        previous_digest: state.domain_digest(),
         records,
         decisions: vec![],
         native_head_after,
@@ -238,10 +232,11 @@ fn admit_in_full(state: &DomainState, c: &Candidate) -> Result<DomainState, Engi
     let mut native = state.clone();
     AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
     let index = native
-        .accounting
+        .accounting()
+        .cloned()
         .ok_or_else(|| EngineError::refused("accounting"))?;
     AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
-    projection.accounting = Some(index);
+    projection.set_accounting(index);
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;
     Ok(projection)
@@ -257,11 +252,10 @@ fn admit_traced(
     let mut projection = state.clone();
     ReplayEngine::apply_traced(&mut projection, &c.commit, trail)?;
     let index = projection
-        .accounting
-        .as_mut()
+        .accounting_mut()
         .ok_or_else(|| EngineError::refused("accounting"))?;
     let declared = |wanted: &DateConversionPolicyV1| {
-        state.records.values().find_map(|record| match record {
+        state.records().values().find_map(|record| match record {
             AuthoritativeRecordV1::DateConversionPolicy(p)
                 if p.id == wanted.id && p.version == wanted.version =>
             {
@@ -272,7 +266,7 @@ fn admit_traced(
     };
     AccountingAdapter::advance_in_place(
         index,
-        state.through,
+        state.through(),
         &c.commit,
         &c.bytes,
         declared,
@@ -317,10 +311,10 @@ pub fn refused_commit(state: &DomainState, commit: &impl std::borrow::Borrow<Dom
         "replayed {:?}",
         commit.records
     );
-    assert_eq!(copy.through, state.through);
-    assert_eq!(copy.domain_digest, state.domain_digest);
-    assert_eq!(copy.records, state.records);
-    assert_eq!(copy.dataset_policies, state.dataset_policies);
+    assert_eq!(copy.through(), state.through());
+    assert_eq!(copy.domain_digest(), state.domain_digest());
+    assert_eq!(copy.records(), state.records());
+    assert_eq!(copy.dataset_policies(), state.dataset_policies());
 }
 
 /// Domain replay refuses a commit after `state` that holds only `records`
