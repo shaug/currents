@@ -4,7 +4,7 @@ use currents_domain::correction::CorrectionEngine;
 use currents_domain::reconciliation::{ClaimApplicabilityV1, ReconciliationEngine};
 use currents_protocol::OperationV1;
 use currents_service as service_api;
-use currents_storage::{CommitControl, CommitFailure, PreparedCommit};
+use currents_storage::{CommitControl, CommitFailure, EvidenceHashes, PreparedCommit};
 use currents_types::*;
 use std::path::Path;
 use std::sync::Arc;
@@ -195,7 +195,7 @@ async fn replay_through(
         currents_domain::ReplayEngine::apply(&mut next, &commit).unwrap();
         next.accounting = Some(
             source
-                .rebuild_commit(destination, &state, &commit)
+                .rebuild_commit(destination, &state, &commit, &mut EvidenceHashes::new())
                 .await
                 .unwrap(),
         );

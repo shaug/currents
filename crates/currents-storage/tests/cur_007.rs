@@ -4,7 +4,7 @@
 mod fixtures;
 use currents_accounting::{AccountingAdapter, AtomicStore, ClosureControl, test_fixtures};
 use currents_cipher::{CipherProfileV1, DatasetKey};
-use currents_storage::{EncryptedStore, HistoryAppend};
+use currents_storage::{EncryptedStore, EvidenceHashes, HistoryAppend};
 use currents_types::*;
 fn same_commit(a: &DomainCommitV1, b: &DomainCommitV1) {
     assert_eq!(a.digest, b.digest);
@@ -647,7 +647,12 @@ async fn cur_015_initial_multidate_batch_is_atomic_and_replayable() {
     let prior = fixtures::initial_state(metadata.preconditions.native_head.clone());
     let rebuilt = store
         .history()
-        .rebuild_commit(&destination, &prior, &metadata_commit)
+        .rebuild_commit(
+            &destination,
+            &prior,
+            &metadata_commit,
+            &mut EvidenceHashes::new(),
+        )
         .await
         .unwrap();
     let mut replayed = prior;
@@ -655,7 +660,7 @@ async fn cur_015_initial_multidate_batch_is_atomic_and_replayable() {
     replayed.through = metadata_commit.seq;
     let final_index = store
         .history()
-        .rebuild_commit(&destination, &replayed, &commit)
+        .rebuild_commit(&destination, &replayed, &commit, &mut EvidenceHashes::new())
         .await
         .unwrap();
     assert_eq!(final_index.prefix.native_head, commit.native_head_after);

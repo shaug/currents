@@ -34,7 +34,7 @@ use currents_service::{
     ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ResultAccess, Service,
     ServiceProfile,
 };
-use currents_storage::{CommitControl, EncryptedStore, PreparedCommit};
+use currents_storage::{CommitControl, EncryptedStore, EvidenceHashes, PreparedCommit};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
@@ -1381,12 +1381,11 @@ const LOOP_PHASES: [&str; 6] = [
     "identity_audit",
 ];
 
-/// The work of `recover_into`, one phase at a time: the source prefix
-/// audit and evidence pass, then per commit the history read, the
-/// projection clone, domain replay, native rebuild into the destination and
-/// the whole-projection audits, then the destination audit and the source
-/// recheck. Retained relationship content is not re-verified here; the
-/// generated history holds none.
+/// The work of `recover_into`, one phase at a time: per commit the history
+/// read, the projection clone, domain replay, native rebuild into the
+/// destination and the whole-projection audits, then the destination audit
+/// and the closing source check. Retained relationship content is not
+/// re-verified here; the generated history holds none.
 async fn phases(source: &Path) -> Fallible<()> {
     let started = Instant::now();
     let store = EncryptedStore::open(source, source_key(), CipherProfileV1)
@@ -1399,17 +1398,8 @@ async fn phases(source: &Path) -> Fallible<()> {
         .await
         .map_err(fail("open destination"))?;
     let all = Instant::now();
-    let started = Instant::now();
-    let before_prefix = store
-        .writer()
-        .audited_prefix()
-        .await
-        .map_err(fail("prefix"))?;
-    let prefix_audit = started.elapsed();
     let history = store.history();
-    let started = Instant::now();
-    let before = history.replay_evidence().await.map_err(fail("evidence"))?;
-    let evidence = started.elapsed();
+    let through = history.head().await.map_err(fail("head"))?;
     let empty = destination
         .writer()
         .audited_prefix()
@@ -1419,10 +1409,11 @@ async fn phases(source: &Path) -> Fallible<()> {
         accounting: Some(AccountingIndexV1::empty(empty.native_head)),
         ..DomainState::default()
     };
-    let total = usize::try_from(before.through.0).map_err(fail("count"))?;
+    let total = usize::try_from(through.0).map_err(fail("count"))?;
+    let mut hashes = EvidenceHashes::new();
     let mut spent = [[Duration::ZERO; 10]; LOOP_PHASES.len()];
     let mut stream = history
-        .stream_prefix(before.through)
+        .stream_prefix(through)
         .await
         .map_err(fail("stream"))?;
     let mut n = 0usize;
@@ -1442,7 +1433,7 @@ async fn phases(source: &Path) -> Fallible<()> {
         ReplayEngine::apply(&mut projection, &commit).map_err(fail("apply"))?;
         mark(2);
         let next = history
-            .rebuild_commit(&destination, &state, &commit)
+            .rebuild_commit(&destination, &state, &commit, &mut hashes)
             .await
             .map_err(fail("rebuild"))?;
         projection.accounting = Some(next);
@@ -1463,37 +1454,39 @@ async fn phases(source: &Path) -> Fallible<()> {
         .map_err(fail("destination audit"))?;
     let destination_audit = started.elapsed();
     let started = Instant::now();
-    let recheck = history.replay_evidence().await.map_err(fail("recheck"))?;
-    let recheck_evidence = started.elapsed();
-    let started = Instant::now();
-    let after_prefix = store
+    let (prefix, closing) = store
         .writer()
-        .audited_prefix()
+        .audited_evidence()
         .await
-        .map_err(fail("prefix"))?;
-    let recheck_prefix = started.elapsed();
+        .map_err(fail("closing"))?;
+    let closing_check = started.elapsed();
     let elapsed = all.elapsed();
-    if !before.matches(&after) || recheck != before || after_prefix != before_prefix {
+    if closing.through != through
+        || prefix.through != through
+        || [
+            closing.domain_hash,
+            closing.posting_hash,
+            closing.identity_map_hash,
+        ] != hashes.digests()
+        || !closing.matches(&after)
+    {
         return Err("phase replay diverged".into());
     }
     destination.close().await.map_err(fail("close"))?;
     store.close().await.map_err(fail("close"))?;
     remove_store(&target);
     let mut line = format!(
-        "phases commits={n} open_s={} total_s={} prefix_audit_s={} evidence_s={}",
+        "phases commits={n} open_s={} total_s={}",
         seconds(open),
-        seconds(elapsed),
-        seconds(prefix_audit),
-        seconds(evidence)
+        seconds(elapsed)
     );
     for (name, tenths) in LOOP_PHASES.iter().zip(&spent) {
         line.push_str(&format!(" {name}_s={}", seconds(tenths.iter().sum())));
     }
     line.push_str(&format!(
-        " destination_audit_s={} recheck_evidence_s={} recheck_prefix_s={}",
+        " destination_audit_s={} closing_s={}",
         seconds(destination_audit),
-        seconds(recheck_evidence),
-        seconds(recheck_prefix)
+        seconds(closing_check)
     ));
     println!("{line}");
     // Mean milliseconds per commit in each tenth of the history.
