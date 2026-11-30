@@ -595,36 +595,36 @@ pub(crate) fn known_leg(
         amount: source.amount,
     };
     if leg.event_id != event {
-        return Err(EngineError::refused("leg.event_id").naming(leg.id));
+        return Err(EngineError::refused("event_id").naming(leg.id));
     }
     if leg.unresolved_residual != SourceValue::Absent {
-        return Err(EngineError::refused("leg.unresolved_residual").naming(leg.id));
+        return Err(EngineError::refused("unresolved_residual").naming(leg.id));
     }
     if leg.interpretation != SourceValue::Known(interpretation.clone()) {
-        return Err(EngineError::refused("leg.interpretation").naming(leg.id));
+        return Err(EngineError::refused("interpretation").naming(leg.id));
     }
     if leg.allocations != [allocation] {
-        return Err(EngineError::refused("leg.allocations").naming(leg.id));
+        return Err(EngineError::refused("allocations").naming(leg.id));
     }
     if leg.movement.coefficient == 0 || leg.movement.normalized()? != source.amount.normalized()? {
-        return Err(EngineError::refused("leg.movement").naming(leg.id));
+        return Err(EngineError::refused("movement").naming(leg.id));
     }
     if !known_time(&leg.effective) {
-        return Err(EngineError::refused("leg.effective").naming(leg.id));
+        return Err(EngineError::refused("effective").naming(leg.id));
     }
     if !known_time(&leg.posting) {
-        return Err(EngineError::refused("leg.posting").naming(leg.id));
+        return Err(EngineError::refused("posting").naming(leg.id));
     }
     let unit = exact(lookup, &leg.movement)?;
     let (component, catalog) = account(lookup.state, leg.account_id)?;
     if unit.kind != kind {
-        return Err(EngineError::refused("leg.movement").naming(leg.id));
+        return Err(EngineError::refused("movement").naming(leg.id));
     }
     if component.unit_id != unit.id
         || catalog.origin != AccountOriginV1::External
         || catalog.catalog.lifecycle != Lifecycle::Open
     {
-        return Err(EngineError::refused("leg.account_id").naming(leg.id));
+        return Err(EngineError::refused("account_id").naming(leg.id));
     }
     let (fact, _) = crate::recognition::facet_of(lookup, source, true)?;
     if lookup.root(source.observation)?.1 != ObservationKind::Movement {
