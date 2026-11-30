@@ -463,7 +463,7 @@ impl Generator {
             origin,
             overlaps: vec![],
         };
-        let plan = CatalogEngine::set_complete(&self.state, &request).map_err(fail("catalog"))?;
+        let plan = CatalogEngine::set(&self.state, &request).map_err(fail("catalog"))?;
         self.commit(plan, vec![], DecisionKind::Catalog, Day::first()?)
             .await?;
         Ok(account)
