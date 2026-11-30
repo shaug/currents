@@ -233,6 +233,19 @@ impl AuthorityTransaction<'_> {
             .await
             .map_err(|_| EngineError::invalid())
     }
+    /// For each ID, how many of `kinds` define it at or before commit
+    /// `through`, in one statement.
+    pub async fn definition_kind_counts(
+        &mut self,
+        ids: &[&str],
+        kinds: &[&str],
+        through: i64,
+    ) -> Result<Vec<i64>, EngineError> {
+        self.inner
+            .definition_kind_counts(ids, kinds, through)
+            .await
+            .map_err(|_| EngineError::invalid())
+    }
     pub async fn dataset_commit(
         &mut self,
         id: &str,

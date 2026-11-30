@@ -66,15 +66,17 @@ silently repaired. The attestation includes a length-prefixed hash of ordered
 object type/name/table/SQL and a separate migration source hash.
 `fixtures/storage/schema-v1.json` records the complete inventory from a freshly
 initialized SQLCipher file, including native and authority objects. Its schema
-SHA-256 is `0ae8c365d1e6321ae752b30b177805008813b104becc67a38978846ad3b9ae05`.
+SHA-256 is `bbadeb721ee266f07a0effe2c7f711d6763bfbcfa09a57f785188aab21462912`.
 Changes to either schema require regenerating and reviewing this evidence.
 
 Authority definitions, references and content references have covering indexes
 beginning with `(seq, position)`. The audit's metadata count, enumeration and
 membership queries that filter on this pair use these indexes rather than
-scanning those tables across the full history. The private query-plan regression
-explains the same SQL constants used by the reader. `cargo xtask qualify generated-drift` executes both
-this regression and the inventory comparison, in addition to `duplicate_bytes`.
+scanning those tables across the full history. The definitions' primary key is
+`(id, kind, version)`, so a command effect that names a record by ID alone is one
+search of that key. The private query-plan regressions explain the same SQL
+constants used by the reader. `cargo xtask qualify generated-drift` executes
+these regressions and the inventory comparison, in addition to `duplicate_bytes`.
 The inventory assertion compares every object and its recomputed fingerprint with
 the checked-in evidence and the runtime attestation, including a full reopen.
 

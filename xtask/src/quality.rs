@@ -486,13 +486,14 @@ fn generated() -> Result<Value> {
     for name in [
         "reviewed_inventory_matches_opened_schema",
         "history_commit_queries_search_by_commit",
+        "history_effect_records_search_by_id",
     ] {
         if !schema_verification.contains(&format!("test schema::tests::{name} ... ok")) {
             return Err(format!("schema evidence assertion did not execute: {name}"));
         }
     }
-    if !schema_verification.contains("2 passed; 0 failed; 0 ignored") {
-        return Err("schema evidence assertions did not both pass".into());
+    if !schema_verification.contains("3 passed; 0 failed; 0 ignored") {
+        return Err("schema evidence assertions did not all pass".into());
     }
     Ok(json!({
         "header_migration": "No public generated header; CUR008 migration is bound by exact opened schema attestation and the reviewed inventory.",
