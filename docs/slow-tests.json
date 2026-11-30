@@ -7,11 +7,6 @@
       "reason": "Took 460s at most in three CI runs (Linux, macOS, MSRV) on PR #151 at 9e0b556, 2026-11-27, down from 552s on main. It cancels and then commits a 1,200-operation replacement and rebuilds the store; Linux spends most of the rest on per-record SQL checks."
     },
     {
-      "test": "currents-storage/cur_008 prefix_visibility",
-      "limit_seconds": 530,
-      "reason": "Baseline: took 264s at most in nine CI runs (Linux, macOS, MSRV) on 2026-11-26, before the time check existed."
-    },
-    {
       "test": "currents-service/cur_025 cur_025_service_durable_revisions_and_no_recognition",
       "limit_seconds": 510,
       "reason": "Baseline: took 253s at most in nine CI runs (Linux, macOS, MSRV) on 2026-11-26, before the time check existed."
