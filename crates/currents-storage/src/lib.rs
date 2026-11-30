@@ -15,7 +15,7 @@ pub use history::{ContentStream, HistoryReader, HistoryStream};
 pub use staging::StagedBatchHandle;
 
 mod audit;
-pub use audit::{ReplayEvidence, ReplayReport};
+pub use audit::{EvidenceHashes, ReplayEvidence, ReplayReport};
 
 mod rebuild;
 
