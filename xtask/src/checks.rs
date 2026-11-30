@@ -1485,8 +1485,21 @@ fn ticket(name: &str) -> Result<Value> {
         if !text.contains("4 passed; 0 failed; 0 ignored") {
             return Err("CUR008 incomplete qualification".into());
         }
+        let native = cargo(&[
+            "test",
+            "--locked",
+            "-p",
+            "currents-accounting",
+            "--lib",
+            "authority::tests::native_head_mapping",
+            "--",
+            "--exact",
+        ])?;
+        if !native.contains("1 passed; 0 failed; 0 ignored") {
+            return Err("CUR008 native head mapping did not run".into());
+        }
         return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes()),"scope":"synthetic encrypted authority; not C05 financial freeze or C10 lifecycle","checkpoint_limit":"A coherent rewrite requires an independent saved checkpoint to detect."}),
+            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes()),"native_output_sha256":sha(native.as_bytes()),"scope":"synthetic encrypted authority; not C05 financial freeze or C10 lifecycle","checkpoint_limit":"A coherent rewrite requires an independent saved checkpoint to detect."}),
         );
     }
     if name == "CUR-005" {
