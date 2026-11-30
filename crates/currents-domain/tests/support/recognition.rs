@@ -359,24 +359,31 @@ pub fn posted(binding: SourceFacetBindingV1, n: u32, counter: u32) -> ActivityRe
     request
 }
 
-pub fn supported_opening(state: &mut DomainState) -> ActivityRequestV1 {
-    let balance = evidence(state, 250, 3300, None);
+/// Observation `n` reporting one balance of `value`, of unknown kind, parsed
+/// by product `n + 1`.
+pub fn balance_evidence(state: &mut DomainState, n: u32, value: i128) -> SourceFacetBindingV1 {
+    let binding = evidence(state, n, value, None);
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(250))
+        state.records.get_mut(&id(n))
     else {
-        panic!()
+        panic!("balance observation")
     };
     observation.semantic_kind = ObservationKind::Balance;
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&id(251))
+        state.records.get_mut(&id(n + 1))
     else {
-        panic!()
+        panic!("balance product")
     };
     product.product.facets[0].kind = ObservationKind::Balance;
     product.balance_kinds = vec![BalanceFacetKindV1 {
-        facet: product.product.facets[0].lineage_key,
+        facet: binding.facet,
         kind: BalanceKindV1::Unknown,
     }];
+    binding
+}
+
+pub fn supported_opening(state: &mut DomainState) -> ActivityRequestV1 {
+    let balance = balance_evidence(state, 250, 3300);
     let included = evidence(state, 260, -96, None);
     let mut request = posted(balance.clone(), 700, 50);
     request.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {

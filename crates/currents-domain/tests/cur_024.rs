@@ -779,14 +779,13 @@ fn anchor_checking(state: &mut DomainState) {
 /// `ids` names the observation, the adoption and the segment.
 fn open(state: &mut DomainState, n: u32, opening: Amount, cutoff: &str, ids: (u32, u32, u32)) {
     let (observed, adopted, segment) = ids;
-    let mut balance = evidence(state, observed, 0, None);
+    let mut balance = balance_evidence(state, observed, 0);
     balance.amount = opening;
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
         state.records.get_mut(&id(observed))
     else {
         panic!("balance observation")
     };
-    observation.semantic_kind = ObservationKind::Balance;
     observation.temporal = date(cutoff);
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
         state.records.get_mut(&id(observed + 1))
@@ -794,13 +793,8 @@ fn open(state: &mut DomainState, n: u32, opening: Amount, cutoff: &str, ids: (u3
         panic!("balance product")
     };
     let facet = &mut product.product.facets[0];
-    facet.kind = ObservationKind::Balance;
     facet.amount = SourceValue::Known(opening);
     facet.temporal = date(cutoff);
-    product.balance_kinds = vec![BalanceFacetKindV1 {
-        facet: product.product.facets[0].lineage_key,
-        kind: BalanceKindV1::Unknown,
-    }];
     let mut request = posted(balance.clone(), adopted, 50);
     for item in &mut request.legs {
         item.leg.account_id = account(n);
@@ -1253,23 +1247,7 @@ fn loan_world(reports: &[(u32, &str, BalanceKindV1)]) -> DomainState {
         },
     );
 
-    let balance = evidence(&mut state, 5000, 9450, None);
-    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(5000))
-    else {
-        panic!("opening observation")
-    };
-    observation.semantic_kind = ObservationKind::Balance;
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&id(5001))
-    else {
-        panic!("opening product")
-    };
-    product.product.facets[0].kind = ObservationKind::Balance;
-    product.balance_kinds = vec![BalanceFacetKindV1 {
-        facet: product.product.facets[0].lineage_key,
-        kind: BalanceKindV1::Unknown,
-    }];
+    let balance = balance_evidence(&mut state, 5000, 9450);
     // The amount owed credits M, balanced against opening equity.
     let mut opening = posted(balance.clone(), 5100, 50);
     for item in &mut opening.legs {

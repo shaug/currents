@@ -1501,23 +1501,7 @@ fn carded() -> DomainState {
 /// The balance evidence binds no alias, so it is never a selected
 /// assertion.
 fn card_opening(state: &mut DomainState, owed: i128, posted_to_card: i128) -> ActivityRequestV1 {
-    let balance = evidence(state, 5000, owed, None);
-    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(5000))
-    else {
-        panic!()
-    };
-    observation.semantic_kind = ObservationKind::Balance;
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&id(5001))
-    else {
-        panic!()
-    };
-    product.product.facets[0].kind = ObservationKind::Balance;
-    product.balance_kinds = vec![BalanceFacetKindV1 {
-        facet: product.product.facets[0].lineage_key,
-        kind: BalanceKindV1::Unknown,
-    }];
+    let balance = balance_evidence(state, 5000, owed);
     let mut opening = posted(balance.clone(), 5100, 50);
     on_account(&mut opening, account(CARD));
     opening.legs[0].leg.movement = amount(posted_to_card);
