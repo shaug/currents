@@ -21,7 +21,7 @@
 //! phase. `open` only opens the store, for sizes too large to replay.
 //!
 //! All data is synthetic and every store uses the public fixture key.
-use currents_accounting::{AccountingAdapter, ClosureControl};
+use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::{
@@ -34,7 +34,7 @@ use currents_service::{
     ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ResultAccess, Service,
     ServiceProfile,
 };
-use currents_storage::{CommitControl, EncryptedStore, HistoryAppend, PreparedCommit};
+use currents_storage::{CommitControl, EncryptedStore, PreparedCommit};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
@@ -260,38 +260,30 @@ impl Generator {
             })
             .flatten()
             .collect();
-        let batch = AccountingAdapter::freeze(
-            &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
-                accounts: vec![],
-                units,
-            }),
-            &generator.state,
-        )
-        .map_err(fail("freeze genesis"))?;
+        let intent = AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
+            accounts: vec![],
+            units,
+        });
+        let batch =
+            AccountingAdapter::freeze(&intent, &generator.state).map_err(fail("freeze genesis"))?;
         let instructions =
             AccountingAdapter::instruction_bytes(&batch).map_err(fail("genesis bytes"))?;
-        let staged = vec![
-            generator
-                .store
-                .stage(&instructions)
-                .await
-                .map_err(fail("stage genesis"))?,
-        ];
-        let manifest = generator.id();
-        records.push(AuthoritativeRecordV1::FrozenAccountingManifest(
-            AccountingAdapter::manifest(manifest, &batch).map_err(fail("genesis manifest"))?,
-        ));
+        let manifest_id = generator.id();
         let command = CommandId(generator.id().0);
         generator
             .store
             .writer()
-            .append_closure(
-                HistoryAppend {
+            .commit(
+                &generator.state,
+                PreparedCommit {
+                    evidence: vec![],
+                    decision_plan: DecisionPlan {
+                        records,
+                        invalidations: vec![],
+                        accounting: intent,
+                    },
+                    frozen_batch: batch,
                     prior_head: CommitSeq(0),
-                    records,
-                    decisions: vec![],
-                    staged,
-                    native: None,
                     result: CommandResultV1 {
                         command_id: command,
                         digest: Digest([13; 32]),
@@ -305,12 +297,13 @@ impl Generator {
                         },
                         health: vec![],
                     },
+                    decisions: vec![],
+                    manifest_id,
+                    control: Arc::new(CommitControl::default()),
                 },
-                AccountingAdapter::prepare_closure(&batch).map_err(fail("genesis closure"))?,
-                &ClosureControl::default(),
             )
             .await
-            .map_err(fail("append genesis"))?;
+            .map_err(fail("commit genesis"))?;
         generator.advance(command, &instructions).await?;
         Ok(generator)
     }
