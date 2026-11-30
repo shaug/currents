@@ -88,47 +88,27 @@ impl Rng {
     }
 }
 
-/// A civil day, counted from 2016-01-01.
+/// A civil day and its position, counted from 2016-01-01.
 #[derive(Clone, Copy)]
 struct Day {
-    year: i32,
-    month: u32,
-    day: u32,
+    date: Date,
     index: u32,
 }
 impl Day {
-    fn first() -> Self {
-        Self {
-            year: 2016,
-            month: 1,
-            day: 1,
+    fn first() -> Fallible<Self> {
+        Ok(Self {
+            date: Date::from_ordinal_date(2016, 1).map_err(fail("first day"))?,
             index: 0,
-        }
+        })
     }
-    fn next(self) -> Self {
-        let leap = self.year % 4 == 0 && (self.year % 100 != 0 || self.year % 400 == 0);
-        let days = match self.month {
-            2 if leap => 29,
-            2 => 28,
-            4 | 6 | 9 | 11 => 30,
-            _ => 31,
-        };
-        let (year, month, day) = if self.day < days {
-            (self.year, self.month, self.day + 1)
-        } else if self.month < 12 {
-            (self.year, self.month + 1, 1)
-        } else {
-            (self.year + 1, 1, 1)
-        };
-        Self {
-            year,
-            month,
-            day,
+    fn next(self) -> Fallible<Self> {
+        Ok(Self {
+            date: self.date.next_day().ok_or("no next day")?,
             index: self.index + 1,
-        }
+        })
     }
     fn text(self) -> String {
-        format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
+        self.date.to_string()
     }
     fn instant(self, time: &str) -> Fallible<RecordedInstant> {
         serde_json::from_str(&format!("\"{}T{time}Z\"", self.text())).map_err(fail("instant"))
@@ -484,7 +464,7 @@ impl Generator {
             overlaps: vec![],
         };
         let plan = CatalogEngine::set_complete(&self.state, &request).map_err(fail("catalog"))?;
-        self.commit(plan, vec![], DecisionKind::Catalog, Day::first())
+        self.commit(plan, vec![], DecisionKind::Catalog, Day::first()?)
             .await?;
         Ok(account)
     }
@@ -621,7 +601,7 @@ impl Generator {
             };
             let plan = InvestmentEngine::declare_security(&self.state, &declaration)
                 .map_err(fail("security"))?;
-            self.commit(plan, vec![], DecisionKind::Catalog, Day::first())
+            self.commit(plan, vec![], DecisionKind::Catalog, Day::first()?)
                 .await?;
             let quantity = self
                 .account(&unit, AccountClass::Asset, external.clone(), code)
@@ -644,7 +624,7 @@ impl Generator {
                 },
             )
             .map_err(fail("position"))?;
-            self.commit(plan, vec![], DecisionKind::Catalog, Day::first())
+            self.commit(plan, vec![], DecisionKind::Catalog, Day::first()?)
                 .await?;
             securities.push(Security {
                 unit,
@@ -1069,7 +1049,7 @@ fn activities(day: Day, household: &Household, rng: &mut Rng) -> Vec<Activity> {
             });
         }
     }
-    if day.day == 1 {
+    if day.date.day() == 1 {
         list.push(Activity {
             kind: Kind::Spending,
             rows: vec![usd_row(household.checking[0], -210_000)],
@@ -1096,7 +1076,7 @@ fn activities(day: Day, household: &Household, rng: &mut Rng) -> Vec<Activity> {
             });
         }
     }
-    if day.day == 15 {
+    if day.date.day() == 15 {
         for (n, security) in household.securities.iter().enumerate() {
             let shares = 1 + rng.below(5) as i64;
             let price = 10_000 + i64::from(day.index) * 3 + 1_000 * n as i64;
@@ -1115,7 +1095,7 @@ fn activities(day: Day, household: &Household, rng: &mut Rng) -> Vec<Activity> {
             });
         }
     }
-    if day.day == 5 || day.day == 20 {
+    if day.date.day() == 5 || day.date.day() == 20 {
         let dollars = 100 * (1 + rng.below(5) as i64);
         list.push(Activity {
             kind: Kind::Exchange,
@@ -1160,7 +1140,7 @@ async fn generate(out: &Path, sizes: &[usize]) -> Fallible<()> {
         units.insert(security.unit.native_code.clone(), security.unit.clone());
     }
     let mut rng = Rng(263);
-    let mut day = Day::first();
+    let mut day = Day::first()?;
     let mut original = 0u64;
     let mut pending: Vec<usize> = sizes.to_vec();
     pending.sort_unstable();
@@ -1205,12 +1185,12 @@ async fn generate(out: &Path, sizes: &[usize]) -> Fallible<()> {
             }
             *generator.activities.entry(activity.kind).or_default() += 1;
         }
-        if day.day == 1 && day.month == 1 {
+        if day.date.ordinal() == 1 {
             let elapsed = lap.elapsed();
             let commits = generator.commits - lap_commits;
             println!(
                 "year={} commits={} records={} per_commit_ms={:.2}",
-                day.year,
+                day.date.year(),
                 generator.commits,
                 generator.records,
                 elapsed.as_secs_f64() * 1000.0 / commits.max(1) as f64
@@ -1237,7 +1217,7 @@ async fn generate(out: &Path, sizes: &[usize]) -> Fallible<()> {
             );
             pending.remove(0);
         }
-        day = day.next();
+        day = day.next()?;
     }
     generator.store.close().await.map_err(fail("close"))?;
     remove_store(&working);
