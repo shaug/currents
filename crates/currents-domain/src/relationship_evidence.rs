@@ -73,8 +73,6 @@ pub(crate) fn validate_metadata(
         || r.requested_coverage != r.reported_coverage
         || r.requested_coverage.len() > 16
         || r.result != ImportResult::Complete
-        || !r.complete
-        || r.truncated
         || r.cursor != SourceValue::Absent
         || r.contents != vec![c.raw.clone()]
         || c.raw.media_type != RELATIONSHIP_SOURCE_MEDIA

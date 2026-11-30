@@ -2,6 +2,7 @@
 //! synthetic identities and exact public interfaces.
 use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
+use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
     catalog::CatalogEngine,
     correction::CorrectionEngine,
@@ -205,8 +206,6 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
         "received_time": "2026-11-11T00:00:00Z",
         "result": "Complete",
         "cursor": {"state": "Absent"},
-        "truncated": false,
-        "complete": true,
         "contents": []
     }))
     .unwrap();
@@ -398,7 +397,7 @@ fn ordinary(state: &DomainState, binding: &SourceFacetBindingV1, n: u32) -> Acti
     let day = investments::row_date(state, binding);
     request.legs[0].leg.effective = day.clone();
     request.legs[0].leg.posting = day.clone();
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.bookkeeping_date = day.clone();
     for posting in &mut terms.postings {
         posting.effective = day.clone();
@@ -444,7 +443,7 @@ fn cur_023_exchange_role_rules() {
     // against an expense account.
     let row = &rows.usd["refund"];
     let mut to_xu = ordinary(&state, row, 7500);
-    to_xu.financial.as_mut().unwrap().postings[1].account_id = account_id(XU);
+    to_xu.terms_mut().postings[1].account_id = account_id(XU);
     assert!(RecognitionEngine::adopt(&state, &to_xu).is_err());
     assert!(RecognitionEngine::adopt(&state, &ordinary(&state, row, 7500)).is_ok());
 
@@ -614,15 +613,16 @@ fn cur_023_corrections_refuse_exchanges() {
     let replacement = SegmentReplacementV1 {
         prior_segment: id(707),
         opening,
-        backfill: vec![],
-        trades: vec![],
         approved_accounts: vec![account_id(A)],
-        transfers: vec![],
-        reemissions: vec![ReemissionV1 {
-            id: id(7860),
-            original,
-            replacement: again.replacement[0].clone(),
-        }],
+        backfill: SegmentBackfillV1::Movements(MovementBackfillV1 {
+            movements: vec![],
+            transfers: vec![],
+            reemissions: vec![ReemissionV1 {
+                id: id(7860),
+                original,
+                replacement: again.replacement[0].clone(),
+            }],
+        }),
     };
     unsupported(SegmentEngine::replace(&state, &replacement).map(|_| ()));
 }
@@ -1239,7 +1239,7 @@ fn valuing(v: &str) -> DomainState {
     let state = admit(&state, &planned(&state, &plan)).unwrap();
     let mut deposit = posted(eur_rows[v].clone(), 9300, IE);
     deposit.legs[0].leg.account_id = account_id(V);
-    deposit.financial.as_mut().unwrap().postings[0].account_id = account_id(V);
+    deposit.terms_mut().postings[0].account_id = account_id(V);
     let plan = RecognitionEngine::adopt(&state, &deposit).unwrap();
     let state = admit(&state, &planned(&state, &plan)).unwrap();
     let buy = trade(
@@ -2458,7 +2458,7 @@ fn cur_023_holdings_unknown_quantity() {
     let mut merger = action_on(
         8700,
         SECA,
-        CorporateActionTermsV1::Unsupported("merger".into()),
+        CorporateActionRequestTermsV1::Unsupported("merger".into()),
         "2026-11-25",
     );
     merger.interpretation = owner(vec![id(7551)]);

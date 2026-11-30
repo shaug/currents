@@ -188,8 +188,6 @@ pub(super) async fn bootstrap_genesis(
             received_time: serde_json::from_str("\"2026-11-01T12:00:00Z\"").unwrap(),
             result: ImportResult::Complete,
             cursor: SourceValue::Absent,
-            truncated: false,
-            complete: true,
             contents: vec![ContentReferenceV1 {
                 digest,
                 byte_count: CommitSeq(bytes.len() as u64),
