@@ -170,8 +170,11 @@ fn recognition(n: u128, amount: i128, scale: u8) -> RecognitionV1 {
 fn cur_009_1() {
     let s = declared();
     assert!(
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(recognition(10, 1, 3)), &s)
-            .is_err()
+        AccountingAdapter::freeze(
+            &AccountingIntent::Recognitions(vec![recognition(10, 1, 3)]),
+            &s
+        )
+        .is_err()
     );
     assert!(
         numbers::native_amount(
@@ -214,8 +217,11 @@ fn cur_009_1() {
         p.amount.unit_id = id(9);
     }
     assert!(
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(share.clone()), &securities)
-            .is_err()
+        AccountingAdapter::freeze(
+            &AccountingIntent::Recognitions(vec![share.clone()]),
+            &securities
+        )
+        .is_err()
     );
     apply(
         &mut securities,
@@ -226,8 +232,11 @@ fn cur_009_1() {
         },
     );
     assert!(
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(share.clone()), &securities)
-            .is_ok()
+        AccountingAdapter::freeze(
+            &AccountingIntent::Recognitions(vec![share.clone()]),
+            &securities
+        )
+        .is_ok()
     );
     let mut overflow = share.clone();
     overflow.postings = (0..4)
@@ -239,7 +248,8 @@ fn cur_009_1() {
         })
         .collect();
     assert!(
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(overflow), &securities).is_err()
+        AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![overflow]), &securities)
+            .is_err()
     );
 
     // Net zero and every signed prefix fit, but native gross totals overflow.
@@ -247,7 +257,7 @@ fn cur_009_1() {
     boundary.postings[0].amount.coefficient = i128::MAX;
     boundary.postings[1].amount.coefficient = -i128::MAX;
     let mut frozen = AccountingAdapter::freeze(
-        &AccountingIntent::Recognition(boundary.clone()),
+        &AccountingIntent::Recognitions(vec![boundary.clone()]),
         &securities,
     )
     .unwrap();
@@ -258,7 +268,8 @@ fn cur_009_1() {
     }
     boundary.postings.extend(extra.clone());
     assert!(
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(boundary), &securities,).is_err()
+        AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![boundary]), &securities,)
+            .is_err()
     );
     let FrozenNativeOperationV1::Entry(entry) = &mut frozen.operations[0] else {
         panic!("financial entry expected")
@@ -292,7 +303,7 @@ fn cur_009_1() {
 fn cur_009_2() {
     let mut s = declared();
     let r = recognition(10, 100, 2);
-    let b = AccountingAdapter::freeze(&AccountingIntent::Recognition(r), &s).unwrap();
+    let b = AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![r]), &s).unwrap();
     let entry = b
         .operations
         .iter()
@@ -322,7 +333,7 @@ fn cur_009_2() {
     }
     assert!(
         AccountingAdapter::freeze(
-            &AccountingIntent::Recognition(instant_recognition.clone()),
+            &AccountingIntent::Recognitions(vec![instant_recognition.clone()]),
             &s
         )
         .is_err()
@@ -339,20 +350,23 @@ fn cur_009_2() {
         explicit.id.into(),
         AuthoritativeRecordV1::DateConversionPolicy(explicit),
     );
-    let frozen =
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(instant_recognition), &s).unwrap();
+    let frozen = AccountingAdapter::freeze(
+        &AccountingIntent::Recognitions(vec![instant_recognition]),
+        &s,
+    )
+    .unwrap();
     let FrozenNativeOperationV1::Entry(e) = &frozen.operations[0] else {
         panic!()
     };
     assert_eq!(e.value_date, "2024-06-30");
     assert_eq!(e.postings[0].original.effective, instant);
     // A reversal uses the original frozen policy, not this newly changed policy cache.
-    let correction = AccountingIntent::Correction(CorrectionV1 {
+    let correction = AccountingIntent::Corrections(vec![CorrectionV1 {
         active_recognition: id(10),
         replacement: vec![],
         remapping: vec![],
         reason: "Synthetic correction".into(),
-    });
+    }]);
     let reversed = AccountingAdapter::freeze(&correction, &s).unwrap();
     let FrozenNativeOperationV1::Entry(e) = &reversed.operations[0] else {
         panic!("missing reversal")
@@ -364,7 +378,7 @@ fn cur_009_2() {
     for p in &mut r.postings {
         p.effective = unknown();
     }
-    let b = AccountingAdapter::freeze(&AccountingIntent::Recognition(r), &s).unwrap();
+    let b = AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![r]), &s).unwrap();
     let FrozenNativeOperationV1::Entry(e) = &b.operations[0] else {
         panic!("missing entry")
     };
@@ -398,7 +412,7 @@ fn cur_009_3() {
     stale.through = CommitSeq(99);
     assert!(
         AccountingAdapter::freeze(
-            &AccountingIntent::Recognition(recognition(10, 1, 2)),
+            &AccountingIntent::Recognitions(vec![recognition(10, 1, 2)]),
             &stale
         )
         .is_err()
@@ -407,7 +421,7 @@ fn cur_009_3() {
     wrong_role.records.remove(&id(900));
     assert!(
         AccountingAdapter::freeze(
-            &AccountingIntent::Recognition(recognition(10, 1, 2)),
+            &AccountingIntent::Recognitions(vec![recognition(10, 1, 2)]),
             &wrong_role
         )
         .is_err()
@@ -420,13 +434,15 @@ fn cur_009_3() {
             p
         })
         .collect();
-    assert!(AccountingAdapter::freeze(&AccountingIntent::Recognition(too_many), &s).is_err());
+    assert!(
+        AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![too_many]), &s).is_err()
+    );
     let mut r = recognition(10, 1, 2);
     r.bookkeeping_date = date("0000-01-01");
     for p in &mut r.postings {
         p.posting = date("0000-01-01");
     }
-    assert!(AccountingAdapter::freeze(&AccountingIntent::Recognition(r), &s).is_err());
+    assert!(AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![r]), &s).is_err());
     let same = unit(9, "ABCDEFGHIJKLMNOP", 18);
     let other = unit(10, "ABCDEFGHIJKLMNOP", 18);
     assert!(
@@ -538,8 +554,11 @@ async fn cur_009_4() {
             commit.native_head_after
         );
     }
-    let b = AccountingAdapter::freeze(&AccountingIntent::Recognition(recognition(10, 100, 2)), &s)
-        .unwrap();
+    let b = AccountingAdapter::freeze(
+        &AccountingIntent::Recognitions(vec![recognition(10, 100, 2)]),
+        &s,
+    )
+    .unwrap();
     let encoded = serde_json_canonicalizer::to_vec(&b).unwrap();
     let replay: AccountingBatchV1 = serde_json::from_slice(&encoded).unwrap();
     let manifest = AccountingAdapter::manifest(id(999), &b).unwrap();
@@ -582,17 +601,19 @@ async fn cur_009_4() {
     );
     assert!(AccountingAdapter::validate_limits(&corrupted).is_err());
     let mut r = recognition(11, 0, 0);
-    assert!(AccountingAdapter::freeze(&AccountingIntent::Recognition(r.clone()), &s).is_err());
+    assert!(
+        AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![r.clone()]), &s).is_err()
+    );
     r.postings.clear();
-    assert!(AccountingAdapter::freeze(&AccountingIntent::Recognition(r), &s).is_err());
+    assert!(AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![r]), &s).is_err());
     persist(&store, &mut s, &b, vec![]).await;
     let reverse = AccountingAdapter::freeze(
-        &AccountingIntent::Correction(CorrectionV1 {
+        &AccountingIntent::Corrections(vec![CorrectionV1 {
             active_recognition: id(10),
             replacement: vec![],
             remapping: vec![],
             reason: "Synthetic".into(),
-        }),
+        }]),
         &s,
     )
     .unwrap();
@@ -656,9 +677,11 @@ async fn cur_009_4() {
 fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
     let mut s = declared();
     for n in [10, 11] {
-        let batch =
-            AccountingAdapter::freeze(&AccountingIntent::Recognition(recognition(n, 100, 2)), &s)
-                .unwrap();
+        let batch = AccountingAdapter::freeze(
+            &AccountingIntent::Recognitions(vec![recognition(n, 100, 2)]),
+            &s,
+        )
+        .unwrap();
         apply(
             &mut s,
             &batch,
@@ -677,15 +700,7 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
             reason: "Synthetic explicit source revision".into(),
         })
         .collect();
-    let intent = |items: &[CorrectionV1]| -> AccountingIntent {
-        serde_json::from_value(serde_json::json!({"kind":"Corrections", "value":items})).unwrap()
-    };
-    assert_eq!(
-        AccountingAdapter::freeze(&AccountingIntent::Correction(corrections[0].clone()), &s)
-            .unwrap(),
-        AccountingAdapter::freeze(&intent(&corrections[..1]), &s).unwrap(),
-        "legacy single-correction canonical batch must be unchanged"
-    );
+    let intent = |items: &[CorrectionV1]| AccountingIntent::Corrections(items.to_vec());
     let before = s.clone();
     let batch = AccountingAdapter::freeze(&intent(&corrections), &s).unwrap();
     assert_eq!(batch.operations.len(), 4);
@@ -754,14 +769,7 @@ fn cur_015_initial_recognition_set_preserves_each_effective_date() {
     for posting in &mut second.postings {
         posting.effective = date("2024-07-01");
     }
-    let intent = |items: &[RecognitionV1]| -> AccountingIntent {
-        serde_json::from_value(serde_json::json!({"kind":"Recognitions", "value":items})).unwrap()
-    };
-    assert_eq!(
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(first.clone()), &s).unwrap(),
-        AccountingAdapter::freeze(&intent(std::slice::from_ref(&first)), &s).unwrap(),
-        "legacy single-recognition canonical batch must be unchanged"
-    );
+    let intent = |items: &[RecognitionV1]| AccountingIntent::Recognitions(items.to_vec());
     let batch = AccountingAdapter::freeze(&intent(&[first.clone(), second.clone()]), &s).unwrap();
     assert_eq!(batch.operations.len(), 2);
     let dates: Vec<_> = batch
@@ -790,7 +798,7 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     let mut s = declared();
     let old = recognition(10, 100, 2);
     let initial =
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(old.clone()), &s).unwrap();
+        AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![old.clone()]), &s).unwrap();
     apply(
         &mut s,
         &initial,
@@ -837,8 +845,11 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
         command_result: result(s.through.0 + 1),
         digest: Digest([0; 32]),
     };
-    let omitted =
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(replacement.clone()), &s).unwrap();
+    let omitted = AccountingAdapter::freeze(
+        &AccountingIntent::Recognitions(vec![replacement.clone()]),
+        &s,
+    )
+    .unwrap();
     assert!(
         AccountingAdapter::verify_correspondence(
             &commit,

@@ -33,13 +33,12 @@ CUR-008 structural reference clarification (new foundational contract): `Decisio
 ## C03: Protocol, preview and service, owners CUR-002, CUR-010
 
 The implemented synthetic C03 lifecycle and private trusted-host/planning seams
-are specified in [serialized commands](../serialized-commands.md). Service consumes
-the existing protocol DTOs through service→protocol→types; it has no direct
-accounting, SQLx or native dependency. Public wire DTOs are unchanged. The
-service's `DomainPlanner` (`crates/currents-service/src/planner.rs`) routes each
-supported operation to its domain engine, whose owner defines its financial
-meaning. Signed-host authority and production activation remain with their
-named owners.
+are specified in [serialized commands](../serialized-commands.md). Service
+consumes the existing protocol DTOs through service→protocol→types; it has no
+direct accounting, SQLx or native dependency. The service's `DomainPlanner`
+(`crates/currents-service/src/planner.rs`) routes each supported operation to
+its domain engine, whose owner defines its financial meaning. Signed-host
+authority and production activation remain with their named owners.
 
 `CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
@@ -61,7 +60,7 @@ CUR-006 implementation details and qualification limits are in [encrypted storag
 
 ## C05: Accounting adapter, owner CUR-009
 
-Versioned C05 wire instructions, bounded content manifests, exact date-role definitions and source-prefix-bound nonauthoritative indexes are specified in [accounting freeze](../accounting-freeze.md). Native checkpoint codec v1 is unchanged. C04 executes only validated opaque operations. Large instructions are encrypted content references, never oversized inline records.
+Versioned C05 wire instructions, bounded content manifests, exact date-role definitions and source-prefix-bound nonauthoritative indexes are specified in [accounting freeze](../accounting-freeze.md). C04 executes only validated opaque operations. Large instructions are encrypted content references, never oversized inline records.
 
 Files: `crates/currents-accounting/src/{batch,numbers,catalog,dates,templates}.rs`.
 
@@ -125,7 +124,7 @@ content closure as ordinary imports; no wire bytes or provider authority leak
 through this trusted in-process seam. C06 checks original bytes before projection
 activation.
 
-The additive `RelationshipParseRevisionV1` retains an exact original capture,
+`RelationshipParseRevisionV1` retains an exact original capture,
 explicit optional prior parse, content-addressed correction profile and derived
 row. `RelationshipSourceParser::correct` supports only the bounded synthetic
 `amount-correction/1` profile: exact facet, expected prior amount and explicit new
@@ -163,8 +162,8 @@ existing C08 posted single-leg survivor and reverses all other approved original
 It refuses while the current version of an organization record, or a current
 owner assignment that holds a value, targets a redundant leg; the error's
 `affected_scope` names each such record and then its leg. The owner moves or
-releases that organization with an ordinary C10 change first, so the request
-shape is unchanged. Same-family transfer/payroll remaps replace the entire current revision with fresh
+releases that organization with an ordinary C10 change first. Same-family
+transfer/payroll remaps replace the entire current revision with fresh
 identities; historical legs and evidence are never overwritten. A remap
 retires every leg of the prior revision, so it asks the C08 leg correction's
 organization question about them. `AssociationRequestV1.remapping`
@@ -204,7 +203,7 @@ Financial terms separately identify recognition and lineage, postings, bookkeepi
 
 ### CUR-016 bounded correction checkpoint
 
-`CorrectionEngine::correct` previews an identity-only, one-for-one replacement against a validated prefix; it is not a write route. The private durable test path additionally emits a version-1 `RecognitionCorrectionRevisionV1` naming a previously adopted standalone recognition and its fresh replacement in the same commit. It declares `UnchangedStableLegs`; the old adoption, recognition, historical dates, amounts, postings and ownership stay unchanged. Replay re-admits exactly one revision and one replacement against the prior prefix, and C05 binds the whole reversal and replacement to the frozen native closure. Existing records and command tags are unchanged. A reader that does not recognize the new record cannot silently consume it.
+`CorrectionEngine::correct` previews an identity-only, one-for-one replacement against a validated prefix; it is not a write route. The private durable test path additionally emits a version-1 `RecognitionCorrectionRevisionV1` naming a previously adopted standalone recognition and its fresh replacement in the same commit. It declares `UnchangedStableLegs`; the old adoption, recognition, historical dates, amounts, postings and ownership stay unchanged. Replay re-admits exactly one revision and one replacement against the prior prefix, and C05 binds the whole reversal and replacement to the frozen native closure.
 
 The feature-gated synthetic host path rehydrates the exact prior from the same
 Writer's audited retained history, then re-admits and re-freezes the proposed
@@ -236,16 +235,16 @@ policy version.
 The plan holds a version-2 `RecognitionCorrectionRevisionV1` whose
 `ReinterpretedStableLegs` disposition records the governing policy, the
 unresolved account and `changed_accounts`: every account whose net change is
-nonzero on some date, in ID order. Its accounting intent is one `Correction`,
-so C05 reverses the original once at its own dates and adds the replacement.
-The old adoption, legs and recognition stay byte-identical. Replay derives the
-plan again from the revision, and the chain audit checks each reinterpreted
-link with the rules for retained history. A later identity correction or
-reinterpretation starts from the live tip. Claims and organization follow the
-dependent invalidation checkpoint. Corrections that change amounts, dates or
-leg splits follow the leg correction checkpoint. Transfer, payroll and duplicate
-families stay with CUR-015 association remaps, and openings with segment
-replacement. There is no command route.
+nonzero on some date, in ID order. Its accounting intent is `Corrections` with
+one correction, so C05 reverses the original once at its own dates and adds the
+replacement. The old adoption, legs and recognition stay byte-identical. Replay
+derives the plan again from the revision, and the chain audit checks each
+reinterpreted link with the rules for retained history. A later identity
+correction or reinterpretation starts from the live tip. Claims and organization
+follow the dependent invalidation checkpoint. Corrections that change amounts,
+dates or leg splits follow the leg correction checkpoint. Transfer, payroll and
+duplicate families stay with CUR-015 association remaps, and openings with
+segment replacement. There is no command route.
 
 ### CUR-016 leg correction checkpoint
 
@@ -291,15 +290,16 @@ retired leg is refused, and so are records with allocations. The old records
 stay byte-identical.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
-both adoptions, then the new event, legs, adoption and recognition, then the
+`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names both
+adoptions, then the new event, legs, adoption and recognition, then the
 organization records of each answer in request order. The planner and replay
-check those records with C10's rules. Its accounting intent is one `Correction`, so C05
-reverses the original once at its own dates and adds the replacement at its
-dates. The plan invalidates the original recognition, its legs and the claims
-the change reaches; the old adoption, event and legs also retire for the
-dependent check. The old adoption, event, legs and recognition stay
-byte-identical, so replay through an earlier commit still shows them active.
+check those records with C10's rules. Its accounting intent is `Corrections`
+with one correction, so C05 reverses the original once at its own dates and adds
+the replacement at its dates. The plan invalidates the original recognition, its
+legs and the claims the change reaches; the old adoption, event and legs also
+retire for the dependent check. The old adoption, event, legs and recognition
+stay byte-identical, so replay through an earlier commit still shows them
+active.
 
 Replay derives the whole commit again from the prior prefix and the commit's
 own records. An adoption is retired once a `ReplacedLegs` revision names it
@@ -341,15 +341,15 @@ approved accounts must equal the accounts the plan touches.
 
 `SegmentPreviewV1` is `Ready(Box<DecisionPlan>)`, `UnresolvedResidual(Amount)`,
 `NeedsOrganizationDecision` (see the dependent invalidation checkpoint),
-`TooLarge { operations, limit }` or `TooManyRecords { records, limit }` (see
-the large closure checkpoint).
-The residual is the new opening plus backfill on the account, minus the old
-opening; the preview reports it and returns no plan. A ready plan holds each
-draft's event, legs, adoption and recognition, then a successor
-`AccountingSegmentV1` naming the prior segment, the new opening, the backfill
-in order and the retired opening as its only closure. Its accounting intent is
-one `Correction` that reverses the old opening once with its original dates,
-then adds the new opening and each backfill with their own dates.
+`TooLarge { operations, limit }` or `TooManyRecords { records, limit }` (see the
+large closure checkpoint). The residual is the new opening plus backfill on the
+account, minus the old opening; the preview reports it and returns no plan. A
+ready plan holds each draft's event, legs, adoption and recognition, then a
+successor `AccountingSegmentV1` naming the prior segment, the new opening, the
+backfill in order and the retired opening as its only closure. Its accounting
+intent is `Corrections` with one correction that reverses the old opening once
+with its original dates, then adds the new opening and each backfill with their
+own dates.
 
 Replay re-admits a successor segment only by deriving the same plan again from
 the prior prefix; the commit holds exactly that plan, then its frozen
@@ -968,9 +968,7 @@ revisions committed by then.
 Replay re-admits a revision only when `PolicyEngine::set` at the prior state
 yields the same record, so a stale prior version, a second revision on the
 same prior version and a share above one are refused. Storage checks that
-`policy_id` names a `DatasetPolicy` record. `DatasetPolicyV1` records,
-`PolicyHistory` and the exact `(id, version)` policy a recognition or
-adoption names are unchanged.
+`policy_id` names a `DatasetPolicy` record.
 
 `affected` compares each component's position response at `basis`
 (`PositionEngine::query` for that component alone) without and with the
@@ -2126,28 +2124,26 @@ quantity side is missing or falls outside the window, reinvested dividends,
 security transfers and corporate actions as backfill.
 
 A ready plan holds the new opening's records, each trade's event, legs,
-`TradeV1` and recognition, then the successor segment, whose
-`included_activity` lists the trades' recognitions. In the same commit it
-reverses, at their own dates, every live allocation that read the position's
-lots on or after the new cutoff (ruling G4 on #31): each `DisposalBasisV1` in
-disposal order, then each `LotTransferV1` out of the position by departure,
-with the receiving position's own allocations from the arrival. The
-successor's `replacement_closure` lists the old opening, then the reversed
-basis recognitions, then the reversed lot transfer recognitions. The
-accounting intent is one `Correction` when nothing depends on the lots, and
-otherwise `Corrections`: the old opening's reversal with the new opening and
-each trade as its replacements, then one reversal with no replacement per
-allocation. The approved accounts must equal every account those entries
-touch. The plan invalidates the prior segment, the old opening and its legs,
-each reversed allocation recognition, each reversed lot transfer and the
-claims the change reaches. Each reversed record stays byte-identical; the
-owner adopts fresh previews, and the engine never adopts on the owner's
-behalf. The operation limit counts the old opening's entries, the new
-opening, each trade and each reversed allocation's entries; the record limit
-counts every record. Replay restores each trade's request with its records
-and derives the whole commit again. The new opening cohort keeps an `Unknown`
-cost and acquisition date, and the backfilled buys become known-cost lots in
-FIFO order. A new cutoff before a live split stays refused; a follow-up
+`TradeV1` and recognition, then the successor segment, whose `included_activity`
+lists the trades' recognitions. In the same commit it reverses, at their own
+dates, every live allocation that read the position's lots on or after the new
+cutoff (ruling G4 on #31): each `DisposalBasisV1` in disposal order, then each
+`LotTransferV1` out of the position by departure, with the receiving position's
+own allocations from the arrival. The successor's `replacement_closure` lists
+the old opening, then the reversed basis recognitions, then the reversed lot
+transfer recognitions. The accounting intent is `Corrections`: the old opening's
+reversal with the new opening and each trade as its replacements, then one
+reversal with no replacement per allocation, if any. The approved accounts must
+equal every account those entries touch. The plan invalidates the prior segment,
+the old opening and its legs, each reversed allocation recognition, each
+reversed lot transfer and the claims the change reaches. Each reversed record
+stays byte-identical; the owner adopts fresh previews, and the engine never
+adopts on the owner's behalf. The operation limit counts the old opening's
+entries, the new opening, each trade and each reversed allocation's entries; the
+record limit counts every record. Replay restores each trade's request with its
+records and derives the whole commit again. The new opening cohort keeps an
+`Unknown` cost and acquisition date, and the backfilled buys become known-cost
+lots in FIFO order. A new cutoff before a live split stays refused; a follow-up
 handles it if a journey needs it.
 
 The opening's segment anchors no CUR-018 position balance or balance claim for
@@ -2384,22 +2380,21 @@ account's segment replacement backfills new trades and reverses the same
 dependent allocations (see the CUR-021 quantity openings checkpoint).
 
 The plan holds a version-4 `RecognitionCorrectionRevisionV1` whose
-`ReplacedTrade` disposition names both trades, then the new trade's event,
-legs, `TradeV1` and recognition. In the same commit it reverses, at its own
-dates, the recognition of every live `DisposalBasisV1` of the position whose
-sale or cash in lieu is dated on or after the earlier of the two trades' first
-posting dates (ruling G4 on #31), and lists each in `retired_allocations` in
-disposal order: by day, cash in lieu before that day's sales, then record ID.
-The accounting intent is one `Correction` when no basis depends on the trade,
-and otherwise `Corrections`: the trade's reversal and replacement, then one
-reversal with no replacement per listed basis. C05 checks those entries in
-that order. A reversed basis is no longer current: its disposal previews FIFO
-again and may be adopted again; the engine never adopts it on its own. The
-plan invalidates the old recognition, its legs, each reversed basis
-recognition and the claims the net posting change reaches, which includes the
-reversed allocations. The old trade, its event and legs, and each reversed
-basis stay byte-identical, so replay through an earlier commit still shows the
-adopted result.
+`ReplacedTrade` disposition names both trades, then the new trade's event, legs,
+`TradeV1` and recognition. In the same commit it reverses, at its own dates, the
+recognition of every live `DisposalBasisV1` of the position whose sale or cash
+in lieu is dated on or after the earlier of the two trades' first posting dates
+(ruling G4 on #31), and lists each in `retired_allocations` in disposal order:
+by day, cash in lieu before that day's sales, then record ID. The accounting
+intent is `Corrections`: the trade's reversal and replacement, then one reversal
+with no replacement per listed basis, if any. C05 checks those entries in that
+order. A reversed basis is no longer current: its disposal previews FIFO again
+and may be adopted again; the engine never adopts it on its own. The plan
+invalidates the old recognition, its legs, each reversed basis recognition and
+the claims the net posting change reaches, which includes the reversed
+allocations. The old trade, its event and legs, and each reversed basis stay
+byte-identical, so replay through an earlier commit still shows the adopted
+result.
 
 Replay derives the whole commit again from the prior prefix and the commit's
 own records. The chain audit follows each trade correction as one edge from
@@ -2794,14 +2789,14 @@ portions to sum exactly to the payment, so the new amounts sum exactly to the
 unresolved portion, and the new record has no `unresolved` entry.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
-the retired and the new payment record, then the new payment's records. Its
-accounting intent is one `Correction`, so C05 reverses the original once at
-its own dates and adds the replacement at its dates: the unresolved amount
-leaves the `UnresolvedEquity` account, the principal reduces the loan, and
-interest and fees reach their expense accounts. The plan invalidates the
-original recognition, its legs and the claims the change reaches. The old
-payment, event, legs and recognition stay byte-identical.
+`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names the
+retired and the new payment record, then the new payment's records. Its
+accounting intent is `Corrections` with one correction, so C05 reverses the
+original once at its own dates and adds the replacement at its dates: the
+unresolved amount leaves the `UnresolvedEquity` account, the principal reduces
+the loan, and interest and fees reach their expense accounts. The plan
+invalidates the original recognition, its legs and the claims the change
+reaches. The old payment, event, legs and recognition stay byte-identical.
 
 The planner refuses a payment with no `unresolved` entry (`UnsupportedVersion`),
 a resolved payment, a reversed recognition, any `remapping`, organization
@@ -2820,22 +2815,22 @@ OperationV1::RecordManualPosition(ManualPositionV1)
 OperationV1::RecordLoanPayment(LoanPaymentV1)
 ```
 
-An owner records a manual observation or a loan payment through the C03
-service with one of these two tags (ruling G1 on #33). Each tag holds the
-domain request unchanged, so the caller supplies every identity, and the
-command keeps the service's authorization, preview, approval, retry and
-stale-head rules. The service's `DomainPlanner` prepares an observation with
-`ManualEngine::observe` and a payment with `LoanEngine::recognize` at the
-verified prefix. An observation posts nothing, so its approval scope names its component's account as an
-`Interpretation` decision. A payment's approval scope names every account its
-recognition posts to as a `Recognition` decision. An engine refusal returns no
-preview.
+An owner records a manual observation or a loan payment through the C03 service
+with one of these two tags (ruling G1 on #33). Each tag holds the domain request
+unchanged, so the caller supplies every identity, and the command keeps the
+service's authorization, preview, approval, retry and stale-head rules. The
+service's `DomainPlanner` prepares an observation with `ManualEngine::observe`
+and a payment with `LoanEngine::recognize` at the verified prefix. An
+observation posts nothing, so its approval scope names its component's account
+as an `Interpretation` decision. A payment's approval scope names every account
+its recognition posts to as a `Recognition` decision. An engine refusal returns
+no preview.
 
-Golden vectors for both tags are in `fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
+Golden vectors for both tags are in
+`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
 their command digests recorded in the CUR-024 contract test. Two clients that
-send the same bytes get the same preview and the same result. The native and
-CLI clients (#47, #48) send these bytes; this route adds no transport (ruling
-G2).
+send the same bytes get the same preview and the same result. The native and CLI
+clients (#47, #48) send these bytes; this route adds no transport (ruling G2).
 
 <a id="c12"></a>
 

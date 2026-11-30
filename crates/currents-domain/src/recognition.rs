@@ -823,7 +823,7 @@ impl RecognitionEngine {
             records: draft.records,
             invalidations: vec![RecordId::from(request.event.id)],
             accounting: match draft.recognition {
-                Some(r) => AccountingIntent::Recognition(r),
+                Some(r) => AccountingIntent::Recognitions(vec![r]),
                 None => AccountingIntent::NoEffect(NoEffectV1 {
                     reason: "Explicit pending exposure; no native money".into(),
                 }),

@@ -211,9 +211,12 @@ impl InvestmentEngine {
         let purchase = &request.purchase;
         let adopted = RecognitionEngine::adopt(state, dividend)?;
         let bought = Self::recognize(state, purchase)?;
-        let (AccountingIntent::Recognition(income), AccountingIntent::Recognition(buy)) =
+        let (AccountingIntent::Recognitions(income), AccountingIntent::Recognitions(buy)) =
             (&adopted.accounting, &bought.accounting)
         else {
+            return Err(invalid());
+        };
+        let ([income], [buy]) = (income.as_slice(), buy.as_slice()) else {
             return Err(invalid());
         };
         let [received] = dividend.legs.as_slice() else {

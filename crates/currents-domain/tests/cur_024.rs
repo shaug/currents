@@ -2212,9 +2212,7 @@ fn payment_record(plan: &DecisionPlan) -> LoanPaymentRecordV1 {
 /// Each posting of `plan`'s activity recognition as an account number and
 /// its normalized amount.
 fn posted_by(plan: &DecisionPlan) -> Vec<(u32, Amount)> {
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("a recognition")
-    };
+    let recognition = only_recognition(plan);
     recognition
         .postings
         .iter()
@@ -2236,9 +2234,7 @@ fn cur_024_1_known_payment_decomposed() {
             (F, normal("50.00")),
         ]
     );
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("a recognition")
-    };
+    let recognition = only_recognition(&plan);
     assert_eq!(recognition.kind, RecognitionKind::Activity);
     assert!(plan.invalidations.is_empty());
 
@@ -3079,7 +3075,7 @@ fn resolution(
         panic!("the paid recognition")
     };
     r.evidence_allocations.clear();
-    let AccountingIntent::Recognition(replacement) = LoanEngine::recognize(&released, &payment)
+    let AccountingIntent::Recognitions(replacement) = LoanEngine::recognize(&released, &payment)
         .unwrap()
         .accounting
     else {
@@ -3087,7 +3083,7 @@ fn resolution(
     };
     let correction = CorrectionV1 {
         active_recognition: original,
-        replacement: vec![replacement],
+        replacement,
         remapping: vec![],
         reason: "Synthetic resolution of the payment's split".into(),
     };
@@ -3156,7 +3152,7 @@ fn cur_024_1_unresolved_portion_resolved() {
     );
     assert_eq!(
         plan.accounting,
-        AccountingIntent::Correction(correction.0.clone())
+        AccountingIntent::Corrections(vec![correction.0.clone()])
     );
     let record = payment_record(&plan);
     assert_eq!(record.unresolved, None);

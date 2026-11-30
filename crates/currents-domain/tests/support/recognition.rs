@@ -6,6 +6,17 @@ pub fn id<T: Id>(n: u32) -> T {
     T::new(uuid::Uuid::parse_str(&format!("00000000-0000-0000-0000-{n:012}")).unwrap()).unwrap()
 }
 
+/// The one recognition a plan's accounting intent holds.
+pub fn only_recognition(plan: &DecisionPlan) -> &RecognitionV1 {
+    match &plan.accounting {
+        AccountingIntent::Recognitions(recognitions) => match recognitions.as_slice() {
+            [recognition] => recognition,
+            _ => panic!("one recognition"),
+        },
+        _ => panic!("one recognition"),
+    }
+}
+
 pub fn date(day: &str) -> TemporalValue {
     serde_json::from_value(json!({"kind":"Date","civil":day,"original_text":day})).unwrap()
 }
