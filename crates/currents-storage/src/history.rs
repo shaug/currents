@@ -100,6 +100,9 @@ fn closure_manifest(
     }
     Ok(manifest)
 }
+fn staged_tokens(input: &HistoryAppend) -> Vec<uuid::Uuid> {
+    input.staged.iter().map(|staged| staged.token).collect()
+}
 fn closure_retry_matches(
     input: &HistoryAppend,
     previous: &DomainCommitV1,
@@ -112,6 +115,8 @@ fn closure_retry_matches(
     Ok(())
 }
 /// Storage-ready typed inputs only. C05 freezing and C03 command lifecycle are separate.
+/// An append spends its staged handles: their staging rows are discarded when
+/// the call returns, whatever its outcome.
 pub struct HistoryAppend {
     pub prior_head: CommitSeq,
     pub records: Vec<AuthoritativeRecordV1>,
@@ -122,6 +127,18 @@ pub struct HistoryAppend {
 }
 impl Writer {
     pub async fn append(&self, input: HistoryAppend) -> Result<DomainCommitV1, CommitFailure> {
+        let tokens = staged_tokens(&input);
+        let outcome = self.append_once(input).await;
+        self.discard_staging(&tokens).await;
+        outcome
+    }
+    /// A moved handle can never publish again, so its staging rows are dead
+    /// once the append returns. Cleanup cannot change the append's outcome; the
+    /// next open removes rows a failed cleanup leaves behind.
+    async fn discard_staging(&self, tokens: &[uuid::Uuid]) {
+        let _ = staging::discard(&self.pool, &self.rejection, tokens).await;
+    }
+    async fn append_once(&self, input: HistoryAppend) -> Result<DomainCommitV1, CommitFailure> {
         if input
             .records
             .iter()
@@ -171,11 +188,27 @@ impl Writer {
             .transpose()
     }
     /// C04 closure execution; C05 supplies the opaque validated instructions.
+    /// The instruction bytes are staged here and discarded with the input's
+    /// own staged handles.
     pub async fn append_closure(
+        &self,
+        input: HistoryAppend,
+        batch: currents_accounting::PreparedNativeOperations,
+        control: &currents_accounting::ClosureControl,
+    ) -> Result<DomainCommitV1, CommitFailure> {
+        let mut tokens = staged_tokens(&input);
+        let outcome = self
+            .append_closure_once(input, batch, control, &mut tokens)
+            .await;
+        self.discard_staging(&tokens).await;
+        outcome
+    }
+    async fn append_closure_once(
         &self,
         mut input: HistoryAppend,
         batch: currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
+        tokens: &mut Vec<uuid::Uuid>,
     ) -> Result<DomainCommitV1, CommitFailure> {
         control.claim().map_err(failed)?;
         let result = async {
@@ -206,6 +239,7 @@ impl Writer {
             let staged = staging::stage(&self.pool, &self.rejection, batch.instruction_bytes())
                 .await
                 .map_err(failed)?;
+            tokens.push(staged.token);
             input.staged.push(staged);
             self.append_inner(input, Some((&batch, control))).await
         }
