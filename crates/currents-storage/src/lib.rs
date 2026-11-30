@@ -18,6 +18,7 @@ mod audit;
 pub use audit::{EvidenceHashes, ReplayEvidence, ReplayReport};
 
 mod rebuild;
+pub use rebuild::FrozenCommit;
 
 mod forensic;
 pub use forensic::{ForensicStore, ReadOnlyStore};

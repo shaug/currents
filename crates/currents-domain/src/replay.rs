@@ -1,5 +1,6 @@
 //! Deterministic typed domain projection. No clocks, entropy, network or storage.
 use currents_types::*;
+use std::collections::BTreeMap;
 pub struct ReplayEngine;
 impl ReplayEngine {
     /// Applies an already authenticated commit without reinterpreting its decisions.
@@ -25,7 +26,7 @@ impl ReplayEngine {
         {
             return Err(EngineError::refused("command_result"));
         }
-        let mut records = state.records.clone();
+        let mut written = Vec::new();
         for record in commit.records.iter().cloned().chain(
             commit
                 .decisions
@@ -124,32 +125,137 @@ impl ReplayEngine {
                 | AuthoritativeRecordV1::ForecastRun(_) => {}
             }
             if let Some(id) = record.id() {
-                records.insert(id, record);
+                written.push((id, record));
             }
         }
-        crate::organization::validate(state, &records, &commit.records)?;
-        crate::proposals::validate(&state.records, &records, &commit.records)?;
-        crate::rules::validate(state, &records, &commit.records)?;
-        let mut projection = state.clone();
-        projection.records = records;
-        projection.dataset_policies =
-            crate::policy_history::PolicyHistory::project(state, &commit.records)?;
-        crate::recognition_replay::validate_transition(state, &projection, commit)?;
-        state.records = projection.records;
-        state.dataset_policies = projection.dataset_policies;
-        state.through = commit.seq;
-        state.domain_digest = commit.digest;
-        state
-            .invalidated
-            .extend(commit.command_result.effects.invalidations.iter().copied());
-        for record in &commit.records {
-            if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
-                state
-                    .receipt_commits
-                    .entry(receipt.id)
-                    .or_insert(commit.seq);
-            }
+        if commit
+            .records
+            .iter()
+            .any(crate::recognition_replay::needs_both)
+        {
+            return apply_copied(state, commit, written);
         }
+        // Organization, proposal and rule records need both projections, so
+        // their checks have nothing to do here. The commit's records go into
+        // the one state, and `Delta` turns it back for each prior check.
+        let policies = crate::policy_history::PolicyHistory::project(state, &commit.records)?;
+        let mut delta = Delta::write(state, written, policies);
+        let checked = crate::recognition_replay::validate_transition(
+            &mut crate::recognition_replay::Transition::Turning {
+                state,
+                delta: &mut delta,
+            },
+            commit,
+        );
+        if let Err(error) = checked {
+            delta.turn_to_prior(state);
+            return Err(error);
+        }
+        delta.turn_to_next(state);
+        finish(state, commit);
         Ok(())
     }
+}
+
+/// Apply a commit whose checks read both projections at once, on a copy.
+fn apply_copied(
+    state: &mut DomainState,
+    commit: &DomainCommitV1,
+    written: Vec<(RecordId, AuthoritativeRecordV1)>,
+) -> Result<(), EngineError> {
+    let mut records = state.records.clone();
+    records.extend(written);
+    crate::organization::validate(state, &records, &commit.records)?;
+    crate::proposals::validate(&state.records, &records, &commit.records)?;
+    crate::rules::validate(state, &records, &commit.records)?;
+    let mut projection = state.clone();
+    projection.records = records;
+    projection.dataset_policies =
+        crate::policy_history::PolicyHistory::project(state, &commit.records)?;
+    crate::recognition_replay::validate_transition(
+        &mut crate::recognition_replay::Transition::Separate {
+            prior: state,
+            next: &projection,
+        },
+        commit,
+    )?;
+    state.records = projection.records;
+    state.dataset_policies = projection.dataset_policies;
+    finish(state, commit);
+    Ok(())
+}
+
+/// Advance a state that holds the commit's records past the commit.
+fn finish(state: &mut DomainState, commit: &DomainCommitV1) {
+    state.through = commit.seq;
+    state.domain_digest = commit.digest;
+    state
+        .invalidated
+        .extend(commit.command_result.effects.invalidations.iter().copied());
+    for record in &commit.records {
+        if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
+            state
+                .receipt_commits
+                .entry(receipt.id)
+                .or_insert(commit.seq);
+        }
+    }
+}
+
+/// The records one commit wrote over the prior projection, so one state
+/// can turn between the prior and next projections. Each entry holds the
+/// value the other side has under that ID, or `None` when it has none.
+pub(crate) struct Delta {
+    other: Vec<(RecordId, Option<AuthoritativeRecordV1>)>,
+    policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
+    at_next: bool,
+}
+impl Delta {
+    /// Write `records` in order and install the next policies.
+    fn write(
+        state: &mut DomainState,
+        records: Vec<(RecordId, AuthoritativeRecordV1)>,
+        mut policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
+    ) -> Self {
+        let other = records
+            .into_iter()
+            .map(|(id, record)| (id, state.records.insert(id, record)))
+            .collect();
+        std::mem::swap(&mut state.dataset_policies, &mut policies);
+        Self {
+            other,
+            policies,
+            at_next: true,
+        }
+    }
+    pub(crate) fn turn_to_next(&mut self, state: &mut DomainState) {
+        if !self.at_next {
+            for (id, slot) in &mut self.other {
+                swap(&mut state.records, *id, slot);
+            }
+            std::mem::swap(&mut state.dataset_policies, &mut self.policies);
+            self.at_next = true;
+        }
+    }
+    /// Undo the writes in reverse order, so an ID the commit wrote twice
+    /// gets back its prior value.
+    pub(crate) fn turn_to_prior(&mut self, state: &mut DomainState) {
+        if self.at_next {
+            for (id, slot) in self.other.iter_mut().rev() {
+                swap(&mut state.records, *id, slot);
+            }
+            std::mem::swap(&mut state.dataset_policies, &mut self.policies);
+            self.at_next = false;
+        }
+    }
+}
+fn swap(
+    records: &mut BTreeMap<RecordId, AuthoritativeRecordV1>,
+    id: RecordId,
+    slot: &mut Option<AuthoritativeRecordV1>,
+) {
+    *slot = match slot.take() {
+        Some(record) => records.insert(id, record),
+        None => records.remove(&id),
+    };
 }
