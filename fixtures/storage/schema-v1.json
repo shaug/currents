@@ -1,5 +1,5 @@
 {
-  "schema_sha256": "35f38eef2ff6c2305a1bdd2a936913134df9c6f1e6a4fc7ec7d5e9d3716ce5b5",
+  "schema_sha256": "0ae8c365d1e6321ae752b30b177805008813b104becc67a38978846ad3b9ae05",
   "objects": [
     [
       "index",
@@ -407,7 +407,7 @@
       "table",
       "currents_items",
       "currents_items",
-      "CREATE TABLE currents_items (\n seq INTEGER NOT NULL REFERENCES currents_commits(seq), position INTEGER NOT NULL CHECK(position>=0),\n kind TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest)=32), canonical BLOB NOT NULL CHECK(length(canonical)<=1048576),\n PRIMARY KEY(seq,position)\n) STRICT"
+      "CREATE TABLE currents_items (\n seq INTEGER NOT NULL REFERENCES currents_commits(seq), position INTEGER NOT NULL CHECK(position>=0),\n kind TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest)=32),\n PRIMARY KEY(seq,position)\n) STRICT"
     ],
     [
       "table",

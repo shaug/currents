@@ -14,7 +14,14 @@ pub trait Id: Copy + Ord + std::hash::Hash + std::fmt::Debug {
     fn new(uuid: Uuid) -> Result<Self, EngineError>;
     fn uuid(self) -> Uuid;
 }
-macro_rules! ids { ($($(#[$doc:meta])* $name:ident),+ $(,)?) => { $(
+macro_rules! ids {
+    ($($(#[$doc:meta])* $name:ident),+ $(,)?) => { $(
+    ids!(@id $(#[$doc])* $name);
+    impl crate::walk::Walk for $name {
+        fn walk(&self, _: &mut dyn crate::walk::Walker) {}
+    }
+    )+ };
+    (@id $(#[$doc:meta])* $name:ident) => {
     $(#[$doc])*
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct $name(Uuid);
@@ -56,14 +63,15 @@ macro_rules! ids { ($($(#[$doc:meta])* $name:ident),+ $(,)?) => { $(
             serde_json::json!({"type":"string","format":"uuid","not":{"const":Uuid::nil()}})
         }
     }
-)+ }; }
+    };
+}
+ids!(@id AccountId);
 ids!(
     DatasetId,
     InstanceId,
     CommandId,
     /// A record of any kind.
     RecordId,
-    AccountId,
     UnitId,
     LegId,
     RecognitionId,
