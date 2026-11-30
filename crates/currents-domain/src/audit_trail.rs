@@ -71,8 +71,7 @@ impl AuditTrail {
         }
         for adoption in &adoptions {
             if let Some(id) = adoption.recognition()
-                && let Some(AuthoritativeRecordV1::Recognition(r)) =
-                    state.records().get(&RecordId::from(id))
+                && let Some(r) = state.records().find(id)
             {
                 trail.adopted_lineages.insert(r.lineage);
             }

@@ -1076,21 +1076,19 @@ fn preview(
 /// or a cash in lieu's cash leg.
 fn disposal_leg(state: &DomainState, disposal: &DisposalV1) -> Result<LegId, EngineError> {
     match disposal {
-        DisposalV1::Sale(trade) => match state.records().get(&(*trade).into()) {
-            Some(AuthoritativeRecordV1::Trade(trade)) => match &trade.quantity {
+        DisposalV1::Sale(trade) => {
+            let trade = state.records().find(*trade).ok_or_else(incomplete)?;
+            match &trade.quantity {
                 SourceValue::Known(quantity) => Ok(quantity.leg_id),
                 _ => Err(EngineError::refused("disposal").naming(trade.id)),
-            },
-            _ => Err(incomplete()),
-        },
-        DisposalV1::CashInLieu(event) => match state.records().get(&(*event).into()) {
-            Some(AuthoritativeRecordV1::FinancialEvent(_)) => {
-                cash_in_lieu(state, |paid| paid.event_id == *event)
-                    .map(|(_, paid)| paid.cash.leg_id)
-                    .ok_or_else(|| EngineError::refused("disposal").naming(*event))
             }
-            _ => Err(incomplete()),
-        },
+        }
+        DisposalV1::CashInLieu(event) => {
+            state.records().find(*event).ok_or_else(incomplete)?;
+            cash_in_lieu(state, |paid| paid.event_id == *event)
+                .map(|(_, paid)| paid.cash.leg_id)
+                .ok_or_else(|| EngineError::refused("disposal").naming(*event))
+        }
     }
 }
 
