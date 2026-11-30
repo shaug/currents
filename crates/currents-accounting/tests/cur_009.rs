@@ -75,11 +75,27 @@ fn metadata(state: &DomainState) -> AccountingBatchV1 {
     .unwrap()
 }
 fn apply(state: &mut DomainState, batch: &AccountingBatchV1, native: NativeHead) {
+    let commit = frozen_commit(state, batch, native, vec![]);
+    AccountingAdapter::advance_index(
+        state,
+        &commit,
+        &AccountingAdapter::instruction_bytes(batch).unwrap(),
+    )
+    .unwrap();
+}
+/// The next commit of `state`: `records`, then the batch's manifest.
+fn frozen_commit(
+    state: &DomainState,
+    batch: &AccountingBatchV1,
+    native: NativeHead,
+    mut records: Vec<AuthoritativeRecordV1>,
+) -> DomainCommitV1 {
     let manifest = AccountingAdapter::manifest(id(700 + state.through().0 as u128), batch).unwrap();
+    records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
     let mut commit = DomainCommitV1 {
         seq: CommitSeq(state.through().0 + 1),
         previous_digest: state.accounting().unwrap().prefix.domain_digest,
-        records: vec![AuthoritativeRecordV1::FrozenAccountingManifest(manifest)],
+        records,
         decisions: vec![],
         native_head_after: native,
         command_result: CommandResultV1 {
@@ -100,12 +116,7 @@ fn apply(state: &mut DomainState, batch: &AccountingBatchV1, native: NativeHead)
     use sha2::{Digest as _, Sha256};
     commit.digest =
         Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&commit).unwrap()).into());
-    AccountingAdapter::advance_index(
-        state,
-        &commit,
-        &AccountingAdapter::instruction_bytes(batch).unwrap(),
-    )
-    .unwrap();
+    commit
 }
 fn declared() -> DomainState {
     let mut s = state();
@@ -885,4 +896,105 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
             .is_err(),
         "unclaimed extra reversal must not pass"
     );
+}
+/// Rebind a batch whose operations a test changed.
+fn rebound(mut batch: AccountingBatchV1) -> AccountingBatchV1 {
+    batch.decision_digest = AccountingAdapter::prebinding_digest(&batch).unwrap();
+    for operation in &mut batch.operations {
+        if let FrozenNativeOperationV1::Entry(entry) = operation {
+            entry.generated_document = batch.decision_digest;
+        }
+    }
+    batch
+}
+/// The accounting index and head that a failed advance must leave as they were.
+fn snapshot(state: &DomainState) -> String {
+    format!(
+        "{:?} {:?} {:?}",
+        state.accounting(),
+        state.through(),
+        state.domain_digest()
+    )
+}
+#[test]
+fn failed_index_advance_leaves_the_index_unchanged() {
+    let native = NativeHead {
+        semantics_version: 1,
+        checkpoint: Digest([5; 32]),
+    };
+    // A declaration whose last account names an unknown unit fails after the
+    // calendar, the unit and the first account are in the index.
+    let mut s = state();
+    let mut batch = metadata(&s);
+    let Some(FrozenNativeOperationV1::Account(last)) = batch.operations.last_mut() else {
+        panic!("a declaration ends with its accounts")
+    };
+    last.unit_id = id(77);
+    let batch = rebound(batch);
+    let commit = frozen_commit(&s, &batch, native.clone(), vec![]);
+    let before = snapshot(&s);
+    let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
+    assert!(AccountingAdapter::advance_index(&mut s, &commit, &bytes).is_err());
+    assert_eq!(snapshot(&s), before);
+
+    // An entry with an unknown date policy fails after the entry before it
+    // is in the index.
+    let mut s = declared();
+    let mut batch = AccountingAdapter::freeze(
+        &AccountingIntent::Recognitions(vec![recognition(10, 1, 2), recognition(11, 1, 2)]),
+        &s,
+    )
+    .unwrap();
+    let Some(FrozenNativeOperationV1::Entry(last)) = batch.operations.last_mut() else {
+        panic!("a recognition batch holds entries")
+    };
+    last.date_policy.version = 2;
+    let batch = rebound(batch);
+    let commit = frozen_commit(&s, &batch, native.clone(), vec![]);
+    let before = snapshot(&s);
+    let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
+    assert!(AccountingAdapter::advance_index(&mut s, &commit, &bytes).is_err());
+    assert_eq!(snapshot(&s), before);
+
+    // A check that fails after every step leaves the entry, the declared
+    // date policy and the prefix out of the index.
+    let mut s = declared();
+    let batch = AccountingAdapter::freeze(
+        &AccountingIntent::Recognitions(vec![recognition(10, 1, 2)]),
+        &s,
+    )
+    .unwrap();
+    let next_policy = DateConversionPolicyV1 {
+        version: 2,
+        ..policy()
+    };
+    let commit = frozen_commit(
+        &s,
+        &batch,
+        native,
+        vec![AuthoritativeRecordV1::DateConversionPolicy(next_policy)],
+    );
+    let before = snapshot(&s);
+    let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
+    let through = s.through();
+    let mut checked = false;
+    assert!(
+        AccountingAdapter::advance_in_place(
+            s.accounting_mut().unwrap(),
+            through,
+            &commit,
+            &bytes,
+            |wanted| (wanted == &policy()).then(policy),
+            |moved| {
+                assert_eq!(moved.prefix.through, commit.seq);
+                assert!(moved.recognitions.contains_key(&id(10)));
+                assert!(moved.date_policies.contains_key(&(id(900), 2)));
+                checked = true;
+                Err(EngineError::invalid())
+            },
+        )
+        .is_err()
+    );
+    assert!(checked, "the check must run on the moved index");
+    assert_eq!(snapshot(&s), before);
 }

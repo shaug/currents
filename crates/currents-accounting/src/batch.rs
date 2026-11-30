@@ -713,14 +713,53 @@ impl AccountingAdapter {
         commit: &DomainCommitV1,
         bytes: &[u8],
     ) -> Result<(), EngineError> {
-        let mut index = state
-            .accounting()
-            .cloned()
-            .ok_or_else(EngineError::invalid)?;
-        if state.through() != index.prefix.through
+        let through = state.through();
+        state.advance_accounting(|index, records| {
+            let index = index.ok_or_else(EngineError::invalid)?;
+            // A date policy the index lacks may still be a record of the
+            // prior prefix.
+            let declared = |wanted: &DateConversionPolicyV1| {
+                records
+                    .of::<DateConversionPolicyV1>()
+                    .find(|p| p.id == wanted.id && p.version == wanted.version)
+                    .cloned()
+            };
+            Self::advance_in_place(index, through, commit, bytes, declared, |_| Ok(()))
+        })
+    }
+    /// Move `index`, which ends at `prior_through`, over `commit` in place,
+    /// with the checks of `advance_index`, then run `check` on the moved
+    /// index. `declared` gives the prior prefix's record with the ID and
+    /// version of a date policy the index lacks. On error the index is
+    /// unchanged.
+    pub fn advance_in_place(
+        index: &mut AccountingIndexV1,
+        prior_through: CommitSeq,
+        commit: &DomainCommitV1,
+        bytes: &[u8],
+        declared: impl Fn(&DateConversionPolicyV1) -> Option<DateConversionPolicyV1>,
+        check: impl FnOnce(&AccountingIndexV1) -> Result<(), EngineError>,
+    ) -> Result<(), EngineError> {
+        let prefix = index.prefix.clone();
+        let mut undo = IndexUndo::default();
+        let result = Self::advance_steps(index, prior_through, commit, bytes, declared, &mut undo)
+            .and_then(|()| check(index));
+        if result.is_err() {
+            undo.revert(index, prefix);
+        }
+        result
+    }
+    fn advance_steps(
+        index: &mut AccountingIndexV1,
+        prior_through: CommitSeq,
+        commit: &DomainCommitV1,
+        bytes: &[u8],
+        declared: impl Fn(&DateConversionPolicyV1) -> Option<DateConversionPolicyV1>,
+        undo: &mut IndexUndo,
+    ) -> Result<(), EngineError> {
+        if prior_through != index.prefix.through
             || commit.seq.0
-                != state
-                    .through()
+                != prior_through
                     .0
                     .checked_add(1)
                     .ok_or_else(EngineError::invalid)?
@@ -756,11 +795,15 @@ impl AccountingAdapter {
                         return Err(EngineError::invalid());
                     }
                     index.calendar_declared = true;
+                    undo.calendar = true;
                 }
                 FrozenNativeOperationV1::Policy(_) => {}
                 FrozenNativeOperationV1::Unit(v) => {
                     catalog::check_unit(&v, &index.units)?;
-                    index.units.insert(v.id, v);
+                    let id = v.id;
+                    if index.units.insert(id, v).is_none() {
+                        undo.units.push(id);
+                    }
                 }
                 FrozenNativeOperationV1::Account(v) => {
                     if !index.units.contains_key(&v.unit_id)
@@ -771,24 +814,20 @@ impl AccountingAdapter {
                     {
                         return Err(EngineError::invalid());
                     }
-                    index.accounts.insert(v.account_id, v);
+                    let id = v.account_id;
+                    if index.accounts.insert(id, v).is_none() {
+                        undo.accounts.push(id);
+                    }
                 }
                 FrozenNativeOperationV1::Entry(e) => {
-                    let declared = index
+                    let known = match index
                         .date_policies
                         .get(&(e.date_policy.id, e.date_policy.version))
-                        .or_else(|| {
-                            state.records().values().find_map(|v| match v {
-                                AuthoritativeRecordV1::DateConversionPolicy(p)
-                                    if p.id == e.date_policy.id
-                                        && p.version == e.date_policy.version =>
-                                {
-                                    Some(p)
-                                }
-                                _ => None,
-                            })
-                        });
-                    if declared != Some(&e.date_policy) {
+                    {
+                        Some(p) => p == &e.date_policy,
+                        None => declared(&e.date_policy).as_ref() == Some(&e.date_policy),
+                    };
+                    if !known {
                         return Err(EngineError::invalid());
                     }
                     for p in &e.postings {
@@ -830,12 +869,16 @@ impl AccountingAdapter {
                         if !index.reversed.insert(e.recognition_id) {
                             return Err(EngineError::invalid());
                         }
-                    } else if index
-                        .recognitions
-                        .insert(e.recognition_id, vec![e])
-                        .is_some()
-                    {
-                        return Err(EngineError::invalid());
+                        undo.reversed.push(e.recognition_id);
+                    } else {
+                        let id = e.recognition_id;
+                        let std::collections::btree_map::Entry::Vacant(slot) =
+                            index.recognitions.entry(id)
+                        else {
+                            return Err(EngineError::invalid());
+                        };
+                        slot.insert(vec![e]);
+                        undo.recognitions.push(id);
                     }
                 }
             }
@@ -850,7 +893,13 @@ impl AccountingAdapter {
                 {
                     return Err(EngineError::invalid());
                 }
-                index.date_policies.insert((p.id, p.version), p.clone());
+                if index
+                    .date_policies
+                    .insert((p.id, p.version), p.clone())
+                    .is_none()
+                {
+                    undo.date_policies.push((p.id, p.version));
+                }
             }
         }
         index.prefix = AccountingPrefixV1 {
@@ -858,7 +907,41 @@ impl AccountingAdapter {
             domain_digest: commit.digest,
             native_head: commit.native_head_after.clone(),
         };
-        state.set_accounting(index);
         Ok(())
+    }
+}
+
+/// The keys one in-place advance added, so a failed advance can remove them.
+/// Every other change replaces a value with an equal one.
+#[derive(Default)]
+struct IndexUndo {
+    calendar: bool,
+    units: Vec<UnitId>,
+    accounts: Vec<AccountId>,
+    recognitions: Vec<RecognitionId>,
+    reversed: Vec<RecognitionId>,
+    date_policies: Vec<(DatePolicyId, u32)>,
+}
+impl IndexUndo {
+    fn revert(self, index: &mut AccountingIndexV1, prefix: AccountingPrefixV1) {
+        if self.calendar {
+            index.calendar_declared = false;
+        }
+        for id in self.units {
+            index.units.remove(&id);
+        }
+        for id in self.accounts {
+            index.accounts.remove(&id);
+        }
+        for id in self.recognitions {
+            index.recognitions.remove(&id);
+        }
+        for id in self.reversed {
+            index.reversed.remove(&id);
+        }
+        for key in self.date_policies {
+            index.date_policies.remove(&key);
+        }
+        index.prefix = prefix;
     }
 }

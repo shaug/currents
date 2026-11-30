@@ -1407,9 +1407,8 @@ async fn replay(source: &Path) -> Fallible<()> {
 
 /// Per-commit replay phases, each timed by tenth of the history so the
 /// output shows which phase's cost per commit grows with history size.
-const LOOP_PHASES: [&str; 6] = [
+const LOOP_PHASES: [&str; 5] = [
     "read",
-    "clone",
     "apply",
     "rebuild",
     "recognition_audit",
@@ -1417,8 +1416,8 @@ const LOOP_PHASES: [&str; 6] = [
 ];
 
 /// The work of `recover_into`, one phase at a time: per commit the history
-/// read, the projection clone, domain replay, native rebuild into the
-/// destination and the whole-projection audits, then the destination audit
+/// read, domain replay, the accounting index and native rebuild into the
+/// destination, and the whole-projection audits, then the destination audit
 /// and the closing source check. Retained relationship content is not
 /// re-verified here; the generated history holds none.
 async fn phases(source: &Path) -> Fallible<()> {
@@ -1460,21 +1459,25 @@ async fn phases(source: &Path) -> Fallible<()> {
             break;
         };
         mark(0);
-        let mut projection = state.clone();
-        mark(1);
-        ReplayEngine::apply(&mut projection, &commit).map_err(fail("apply"))?;
+        // The same steps as recovery's replay step, in its order.
+        let frozen = history.frozen(&state, &commit).await;
         mark(2);
-        let next = history
-            .rebuild_commit(&destination, &state, &commit, &mut hashes)
+        ReplayEngine::apply(&mut state, &commit).map_err(fail("apply"))?;
+        mark(1);
+        let frozen = frozen.map_err(fail("frozen"))?;
+        frozen
+            .advance(&mut state, &commit)
+            .map_err(fail("advance"))?;
+        mark(2);
+        RecognitionEngine::audit(&state).map_err(fail("recognition audit"))?;
+        mark(3);
+        IdentityEngine::audit(&state).map_err(fail("identity audit"))?;
+        mark(4);
+        history
+            .write_frozen(&destination, &frozen, &commit, &mut hashes)
             .await
             .map_err(fail("rebuild"))?;
-        projection.set_accounting(next);
-        mark(3);
-        RecognitionEngine::audit(&projection).map_err(fail("recognition audit"))?;
-        mark(4);
-        IdentityEngine::audit(&projection).map_err(fail("identity audit"))?;
-        mark(5);
-        state = projection;
+        mark(2);
         n += 1;
     }
     drop(stream);

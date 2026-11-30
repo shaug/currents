@@ -1,6 +1,6 @@
 //! Verified projections rebuilt from the same writer's retained history,
 //! without a replay destination.
-use currents_storage::{HistoryReader, Writer};
+use currents_storage::Writer;
 use currents_types::*;
 
 /// Bounded synthetic pre-write proof for corrections.
@@ -40,7 +40,7 @@ async fn rehydrate(
     let mut state = DomainState::new(AccountingIndexV1::empty(genesis.native_head.clone()));
     let mut next = Some(first);
     while let Some(commit) = next {
-        state = apply_retained(&source, &state, &commit).await?;
+        crate::replay::replay_step(&source, &mut state, &commit).await?;
         next = stream.next().await?;
     }
     exact(state, wanted)
@@ -104,25 +104,9 @@ pub(crate) async fn advance(
         .stream_after(state.through(), state.domain_digest(), wanted.through)
         .await?;
     while let Some(commit) = stream.next().await? {
-        state = apply_retained(&source, &state, &commit).await?;
+        crate::replay::replay_step(&source, &mut state, &commit).await?;
     }
     exact(state, wanted)
-}
-
-/// One commit of verified replay without a destination: the retained content,
-/// domain records and accounting index are checked exactly as recovery does.
-async fn apply_retained(
-    source: &HistoryReader,
-    state: &DomainState,
-    commit: &DomainCommitV1,
-) -> Result<DomainState, EngineError> {
-    crate::replay::verify_retained_relationships(source, commit).await?;
-    let mut projection = state.clone();
-    currents_domain::ReplayEngine::apply(&mut projection, commit)?;
-    projection.set_accounting(source.verify_retained_accounting(state, commit).await?);
-    currents_domain::recognition::RecognitionEngine::audit(&projection)?;
-    currents_domain::associations::IdentityEngine::audit(&projection)?;
-    Ok(projection)
 }
 
 fn exact(state: DomainState, wanted: &AccountingPrefixV1) -> Result<DomainState, EngineError> {

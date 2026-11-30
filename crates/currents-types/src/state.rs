@@ -331,6 +331,19 @@ impl DomainState {
         self.domain_digest = index.prefix.domain_digest;
         self.accounting = Some(index);
     }
+    /// Move the accounting index with `advance`, which may read this
+    /// state's records, and then move the head to the index's prefix.
+    pub fn advance_accounting<T>(
+        &mut self,
+        advance: impl FnOnce(Option<&mut AccountingIndexV1>, &Records) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let moved = advance(self.accounting.as_mut(), &self.records)?;
+        if let Some(index) = &self.accounting {
+            self.through = index.prefix.through;
+            self.domain_digest = index.prefix.domain_digest;
+        }
+        Ok(moved)
+    }
     /// Install `policies` and return the ones they replace.
     pub fn replace_dataset_policies(
         &mut self,
