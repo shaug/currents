@@ -519,7 +519,6 @@ const CUR_017_SUITES: &Suites = &[
             "cur_017_anchor_invalidates_activity_claim",
             "cur_017_4_holdings_value_match_fails",
             "cur_017_holdings_exact_match",
-            "cur_017_holdings_claim_without_journal_quantities",
             "cur_017_relationship_settled",
             "cur_017_relationship_residual_is_partial",
         ],
@@ -661,6 +660,9 @@ const CUR_021_SUITES: &Suites = &[
             "cur_021_transfer_partial_arrivals",
             "cur_021_transfer_refuses_mixed_units",
             "cur_021_transfer_owns_arrival_row",
+            "cur_021_holdings_claim_supported",
+            "cur_021_holdings_claim_quantity_mismatch",
+            "cur_021_holdings_claim_security_without_journal_quantity",
         ],
     ),
     (

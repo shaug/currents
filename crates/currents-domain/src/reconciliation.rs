@@ -4,6 +4,8 @@
 use crate::activity_predicate::ActivityPredicateV1;
 use crate::catalog::{incomplete, journal_sign};
 use crate::dependencies::{self, ClaimInputs, ClaimScope};
+use crate::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
+use crate::investments::{actions, quantity::security_of};
 use currents_types::{
     AccountId, AccountScope, AccountingIntent, Amount, AuthoritativeRecordV1, BalanceKindV1,
     ClaimDispositionV1, ClaimReasonV1, Date, DateBasis, DecisionKind, DecisionPlan, Digest,
@@ -147,7 +149,8 @@ pub enum ClaimApplicabilityV1 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InvalidationReasonV1 {
     /// A live recognized leg in the claim's accounts and dates was added or
-    /// removed.
+    /// removed, or for a Holdings claim, a recognition or corporate action
+    /// its journal quantity reads.
     ScopeActivity,
     /// A named observation has a later explicit revision.
     EvidenceRevision,
@@ -825,10 +828,17 @@ fn balance(
     Ok(claim)
 }
 
-/// Holdings agreement against state. The source side is the holding facets
-/// of the named observations. The journal records no security quantities
-/// until CUR-021, so the claim is always `PartiallySupported`; the typed
-/// comparison it will use is `crate::holdings::compare_holdings`.
+/// Holdings agreement: the holding facets of the named observations against
+/// the journal quantity of the position whose quantity account the claim
+/// names, compared by `crate::holdings::compare_holdings`. Each source
+/// holding states a known quantity in a security's unit at the end of its
+/// civil date; one as of another day than the boundary is not compared. The
+/// journal side is what `InvestmentEngine::holdings` reads through the
+/// boundary, and both sides take the security's quantity basis there. As in
+/// the household aggregate, that quantity is known only with a live opening
+/// of the account by then, no trade by then of unknown quantity and no
+/// unsupported corporate action in effect by then; otherwise the claim
+/// compares nothing.
 fn holdings(
     state: &DomainState,
     request: &ReconciliationRequestV1,
@@ -843,7 +853,7 @@ fn holdings(
     if !request.exclusions.is_empty() {
         return Err(EngineError::invalid());
     }
-    let mut named_holding = false;
+    let mut lines = Vec::new();
     for id in &evidence {
         match state.records.get(id) {
             Some(AuthoritativeRecordV1::ImportReceipt(_)) => {}
@@ -852,19 +862,104 @@ fn holdings(
                     return Err(dependencies::stale());
                 }
                 for (facet, _) in facets(state, *id)? {
+                    let TemporalValue::Date { civil, .. } = facet.temporal else {
+                        return Err(EngineError::invalid());
+                    };
                     if facet.kind != ObservationKind::Holding {
                         return Err(EngineError::invalid());
                     }
-                    named_holding = true;
+                    let SourceValue::Known(quantity) = facet.amount else {
+                        return Err(incomplete());
+                    };
+                    let line = EvidenceLineIdV1 {
+                        observation: *id,
+                        facet: facet.lineage_key,
+                    };
+                    lines.push((line, quantity, civil));
                 }
             }
             _ => return Err(EngineError::invalid()),
         }
     }
-    if !named_holding {
+    if lines.is_empty() {
         return Err(EngineError::invalid());
     }
     let inputs = ClaimInputs::read(state, &scope)?;
+    let (read, accounting) = dependencies::quantity_read(state, &scope)?;
+
+    let mut reasons = Vec::new();
+    let mut differences = Vec::new();
+    let mut matched_allocations = Vec::new();
+    // A holding as of another day is not compared.
+    let named = lines.len();
+    lines.retain(|(_, _, day)| *day == scope.end);
+    if lines.len() < named {
+        reasons.push(ClaimReasonV1::IncompatibleBoundary);
+    }
+    if read.opening.is_none() {
+        reasons.push(ClaimReasonV1::UnknownOpening);
+    } else if !read.missing_quantity.is_empty() || !read.unresolved.is_empty() {
+        reasons.push(ClaimReasonV1::JournalQuantityUnavailable);
+    } else if !lines.is_empty() {
+        let mut source = Vec::new();
+        for (_, quantity, day) in &lines {
+            let security = security_of(state, quantity.unit_id)?;
+            source.push(HoldingPositionV1 {
+                quantity: *quantity,
+                basis: actions::basis(state, security, *day)?,
+                boundary: *day,
+            });
+        }
+        // An omission asserts nothing, so the position's security is compared
+        // only when a holding lists it.
+        let listed = source
+            .iter()
+            .any(|p| p.quantity.unit_id == read.quantity.unit_id);
+        let journal: Vec<_> = listed
+            .then_some(HoldingPositionV1 {
+                quantity: read.quantity,
+                basis: read.basis,
+                boundary: scope.end,
+            })
+            .into_iter()
+            .collect();
+        let mut unmatched = BTreeSet::new();
+        for difference in compare_holdings(&source, &journal)? {
+            // Both sides are at the boundary, under the security's basis
+            // there, so only quantities can differ.
+            let HoldingDifferenceV1::Quantity(mismatch) = difference else {
+                return Err(EngineError::invalid());
+            };
+            unmatched.insert(mismatch.source.unit_id);
+            let difference = mismatch
+                .source
+                .checked_add(&mismatch.journal.checked_neg()?)?
+                .normalized()?;
+            differences.push(difference);
+            reasons.push(ClaimReasonV1::QuantityMismatch(mismatch));
+        }
+        matched_allocations = lines
+            .iter()
+            .filter(|(_, quantity, _)| !unmatched.contains(&quantity.unit_id))
+            .map(|(line, quantity, _)| EvidenceAllocationV1 {
+                observation: line.observation,
+                facet: line.facet,
+                amount: *quantity,
+            })
+            .collect();
+    }
+
+    let (status, reason) = if reasons.is_empty() {
+        (
+            ReconciliationStatus::Proposed,
+            "The source holdings equal the journal quantities at the boundary.",
+        )
+    } else {
+        (
+            ReconciliationStatus::PartiallySupported,
+            "Holdings agreement is partial for the listed reasons.",
+        )
+    };
     let mut claim = ReconciliationClaimV1 {
         id: RecordId(uuid::Uuid::nil()),
         kind: ReconciliationKindV1::Holdings,
@@ -876,13 +971,13 @@ fn holdings(
         dependency_digest: inputs.digest(&scope, HOLDINGS_COMPARISON_VERSION)?,
         evidence_dependencies: evidence,
         decision_dependencies: vec![],
-        accounting_dependencies: vec![],
-        matched_allocations: vec![],
-        differences: vec![],
+        accounting_dependencies: accounting,
+        matched_allocations,
+        differences,
         exclusions: vec![],
-        status: ReconciliationStatus::PartiallySupported,
-        reasons: vec![ClaimReasonV1::JournalQuantityUnavailable],
-        reason: "The journal records no security quantities to compare.".into(),
+        status,
+        reasons,
+        reason: reason.into(),
     };
     claim.id = claim_id(&claim)?;
     Ok(claim)

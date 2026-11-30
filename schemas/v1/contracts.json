@@ -10017,6 +10017,75 @@
                           "UnsupportedLeg"
                         ],
                         "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "QuantityMismatch": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "journal": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              },
+                              "source": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "coefficient": {
+                                    "maxLength": 40,
+                                    "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                    "type": "string"
+                                  },
+                                  "scale": {
+                                    "maximum": 18,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "unit_id": {
+                                    "format": "uuid",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "coefficient",
+                                  "scale",
+                                  "unit_id"
+                                ],
+                                "type": "object"
+                              }
+                            },
+                            "required": [
+                              "source",
+                              "journal"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "QuantityMismatch"
+                        ],
+                        "type": "object"
                       }
                     ]
                   },
@@ -48177,6 +48246,75 @@
                                 "UnsupportedLeg"
                               ],
                               "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "QuantityMismatch": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "journal": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "coefficient": {
+                                          "maxLength": 40,
+                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                          "type": "string"
+                                        },
+                                        "scale": {
+                                          "maximum": 18,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "unit_id": {
+                                          "format": "uuid",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "coefficient",
+                                        "scale",
+                                        "unit_id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "source": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "coefficient": {
+                                          "maxLength": 40,
+                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                          "type": "string"
+                                        },
+                                        "scale": {
+                                          "maximum": 18,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "unit_id": {
+                                          "format": "uuid",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "coefficient",
+                                        "scale",
+                                        "unit_id"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "journal"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "QuantityMismatch"
+                              ],
+                              "type": "object"
                             }
                           ]
                         },
@@ -67676,6 +67814,75 @@
                               },
                               "required": [
                                 "UnsupportedLeg"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "QuantityMismatch": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "journal": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "coefficient": {
+                                          "maxLength": 40,
+                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                          "type": "string"
+                                        },
+                                        "scale": {
+                                          "maximum": 18,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "unit_id": {
+                                          "format": "uuid",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "coefficient",
+                                        "scale",
+                                        "unit_id"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "source": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "coefficient": {
+                                          "maxLength": 40,
+                                          "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                          "type": "string"
+                                        },
+                                        "scale": {
+                                          "maximum": 18,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "unit_id": {
+                                          "format": "uuid",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "coefficient",
+                                        "scale",
+                                        "unit_id"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "source",
+                                    "journal"
+                                  ],
+                                  "type": "object"
+                                }
+                              },
+                              "required": [
+                                "QuantityMismatch"
                               ],
                               "type": "object"
                             }
@@ -88300,6 +88507,75 @@
                                   },
                                   "required": [
                                     "UnsupportedLeg"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "QuantityMismatch": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "journal": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "source": {
+                                          "additionalProperties": false,
+                                          "properties": {
+                                            "coefficient": {
+                                              "maxLength": 40,
+                                              "pattern": "^-?(0|[1-9][0-9]{0,38})$",
+                                              "type": "string"
+                                            },
+                                            "scale": {
+                                              "maximum": 18,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "unit_id": {
+                                              "format": "uuid",
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": [
+                                            "coefficient",
+                                            "scale",
+                                            "unit_id"
+                                          ],
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "source",
+                                        "journal"
+                                      ],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "QuantityMismatch"
                                   ],
                                   "type": "object"
                                 }

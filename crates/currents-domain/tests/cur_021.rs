@@ -17,9 +17,11 @@ use currents_domain::{
     },
     position::PositionEngine,
     recognition::RecognitionEngine,
+    reconciliation::{ClaimApplicabilityV1, InvalidationReasonV1, ReconciliationEngine},
     segments::{ReemissionV1, SegmentEngine, SegmentReplacementV1},
 };
 use currents_types::*;
+use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
@@ -2593,4 +2595,311 @@ fn cur_021_transfer_owns_arrival_row() {
     );
     // The family owns the row, so the buy has no plan.
     assert!(InvestmentEngine::recognize(&after, &buy).is_err());
+}
+
+// Holdings claims compare what a source reports a position's quantity
+// account held with the journal quantity there at the claim's boundary. In
+// `holding_y()`, QY opens with 25 SECA on 2026-10-31 and PY buys 5 more on
+// 2026-11-05, so PY holds 30 SECA from then. SECB is declared and held by
+// no position.
+
+fn holding_y() -> DomainState {
+    let (mut state, evidence) = y_snapshot();
+    let plan = InvestmentEngine::declare_security(&state, &secb()).unwrap();
+    commit_metadata(&mut state, &plan);
+    let mut state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY));
+    let rows = qy_rows(&mut state, &[("buy-y", 5, "2026-11-05")], 8400);
+    let buy = quantity_buy(&state, 8500, PY, (QY, QUANTITY_CONTROL), &rows["buy-y"]);
+    traded(&state, &buy)
+}
+
+/// A partial `SyntheticHoldings` file as of `as_of` whose scope is
+/// `account` and that lists each `(identifier, quantity)` of `positions`.
+fn holdings_on(account: u32, as_of: &str, positions: &[(&str, &str)]) -> Vec<u8> {
+    let positions: Vec<_> = positions
+        .iter()
+        .map(|(identifier, quantity)| {
+            serde_json::json!({"source": BROKER, "identifier": identifier, "quantity": quantity})
+        })
+        .collect();
+    serde_json::to_vec(&serde_json::json!({
+        "as_of": as_of,
+        "scope": [account_id(account)],
+        "completeness": "Partial",
+        "positions": positions,
+        "prices": []
+    }))
+    .unwrap()
+}
+
+/// `bytes` published after `state` as receipt `n`, with the observation of
+/// each holding it lists. The host names SECA and SECB.
+fn reported(state: &DomainState, bytes: Vec<u8>, n: u32) -> (DomainState, Vec<RecordId>) {
+    let securities = [
+        (SECA, "SYN-0001", seca().unit),
+        (SECB, "SYN-0002", secb().unit),
+    ];
+    let batch = holdings_batch_of(bytes, n, n, usd(), &securities);
+    let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
+    let plan = EvidenceEngine::publish_holdings(state, batch).unwrap();
+    let observations = snapshot_of(&plan)
+        .holdings
+        .iter()
+        .map(|h| h.observation)
+        .collect();
+    (committed(state, &plan), observations)
+}
+
+/// A Holdings request at `state` on `account`, with boundary `end`, naming
+/// `evidence`.
+fn holdings_request(
+    state: &DomainState,
+    account: u32,
+    end: &str,
+    evidence: Vec<RecordId>,
+) -> ReconciliationRequestV1 {
+    ReconciliationRequestV1 {
+        kind: ReconciliationKindV1::Holdings,
+        scope: AccountScope {
+            accounts: vec![account_id(account)],
+            components: vec![],
+        },
+        cutoffs: DateScope {
+            start: None,
+            end: Some(civil(end)),
+            basis: DateBasis::Effective,
+        },
+        evidence,
+        exclusions: vec![],
+        basis: serde_json::from_value(serde_json::json!({
+            "dataset_id": id(100),
+            "through_commit": state.through,
+            "effective_scope": {"start": null, "end": null, "basis": "Effective"},
+            "evaluation_instant": "2026-12-01T00:00:00Z",
+            "query_semantics_version": 1,
+            "selection_policy_version": 1,
+            "unit_catalog_version": 1
+        }))
+        .unwrap(),
+    }
+}
+
+/// The claim `request` records after `state`, committed with its owner's
+/// `Reconciliation` decision and admitted by replay.
+fn claimed(
+    state: &DomainState,
+    request: &ReconciliationRequestV1,
+) -> (ReconciliationClaimV1, DomainState) {
+    let plan = ReconciliationEngine::record(state, request).unwrap();
+    let [AuthoritativeRecordV1::ReconciliationClaim(claim)] = plan.records.as_slice() else {
+        panic!("one claim")
+    };
+    let mut c = planned(state, &plan);
+    let commit = &mut c.commit;
+    let n = 9900 + u32::try_from(commit.seq.0).unwrap();
+    commit.decisions.push(DecisionEnvelopeV1 {
+        id: id(n),
+        commit: commit.seq,
+        item_position: u32::try_from(commit.records.len()).unwrap() + 1,
+        decision_type: DecisionKind::Reconciliation,
+        schema_version: 1,
+        actor: id(102),
+        authority: AuthorityKind::Owner,
+        grant_id: None,
+        command_id: commit.command_result.command_id,
+        command_digest: commit.command_result.digest,
+        references: vec![],
+        recorded_time: serde_json::from_value(serde_json::json!("2026-12-01T00:00:00Z")).unwrap(),
+        adopted_result: vec![claim.id],
+        policy: PolicyReferenceV1 {
+            id: id(104),
+            version: 1,
+        },
+        corrections: vec![],
+        supersedes: vec![],
+    });
+    commit.digest = Digest([0; 32]);
+    commit.digest =
+        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&*commit).unwrap()).into());
+    (claim.clone(), admit(state, &c).unwrap())
+}
+
+fn applicability(state: &DomainState, claim: RecordId) -> ClaimApplicabilityV1 {
+    ReconciliationEngine::applicability(state, claim).unwrap()
+}
+
+#[test]
+fn cur_021_holdings_claim_supported() {
+    let bytes = holdings_on(QY, "2026-11-30", &[("SYN-0001", "30")]);
+    let (state, evidence) = reported(&holding_y(), bytes, 7100);
+    let request = holdings_request(&state, QY, "2026-11-30", evidence.clone());
+    let (claim, state) = claimed(&state, &request);
+    assert_eq!(claim.status, ReconciliationStatus::Proposed);
+    assert!(claim.reasons.is_empty());
+    assert!(claim.differences.is_empty());
+    assert_eq!(claim.unit, unit_id(SECA_UNIT));
+    assert_eq!(
+        claim.matched_allocations,
+        vec![EvidenceAllocationV1 {
+            observation: evidence[0],
+            facet: id(7103),
+            amount: units(30, SECA_UNIT),
+        }]
+    );
+    // It names the opening's and the buy's recognitions, which it read.
+    let opening = holdings_of(&state, PY, "2026-11-30").opening.unwrap();
+    let mut read = vec![RecordId(opening.recognition.0), id(8504)];
+    read.sort();
+    assert_eq!(claim.accounting_dependencies, read);
+    assert_eq!(
+        applicability(&state, claim.id),
+        ClaimApplicabilityV1::Current
+    );
+
+    // A later buy by the boundary changes the journal quantity.
+    let mut bought = state.clone();
+    let rows = qy_rows(&mut bought, &[("more", 2, "2026-11-20")], 8800);
+    let buy = quantity_buy(&bought, 8900, PY, (QY, QUANTITY_CONTROL), &rows["more"]);
+    let bought = traded(&bought, &buy);
+    assert_eq!(
+        applicability(&bought, claim.id),
+        ClaimApplicabilityV1::Invalidated(vec![InvalidationReasonV1::ScopeActivity])
+    );
+
+    // A buy by then whose quantity is missing leaves the journal quantity
+    // unknown, so nothing is compared.
+    let mut unknown = state.clone();
+    let csv = "original_id,amount,unit,effective,description\n\
+               cash-only,-200.00,USD,2026-11-20,synthetic buy of SECA\n";
+    let rows = import(&mut unknown, csv, usd(), 8800);
+    let mut cash_only = trade(
+        &unknown,
+        8900,
+        TradeSideV1::Buy,
+        Some(&rows["cash-only"]),
+        None,
+        0,
+    );
+    cash_only.position = id(PY);
+    cash_only.terms.postings[1].account_id = account_id(KY);
+    let unknown = traded(&unknown, &cash_only);
+    assert_eq!(
+        applicability(&unknown, claim.id),
+        ClaimApplicabilityV1::Invalidated(vec![InvalidationReasonV1::ScopeActivity])
+    );
+    let request = holdings_request(&unknown, QY, "2026-11-30", evidence.clone());
+    let (partial, _) = claimed(&unknown, &request);
+    assert_eq!(partial.status, ReconciliationStatus::PartiallySupported);
+    assert_eq!(
+        partial.reasons,
+        vec![ClaimReasonV1::JournalQuantityUnavailable]
+    );
+    assert!(partial.differences.is_empty());
+    assert!(partial.matched_allocations.is_empty());
+
+    // So does an unsupported corporate action in effect by then.
+    let mut merged = state.clone();
+    let rows = qy_rows(&mut merged, &[("merger", -30, "2026-11-25")], 8800);
+    let mut merger = action_on(
+        8950,
+        SECA,
+        CorporateActionTermsV1::Unsupported("merger".into()),
+        "2026-11-25",
+    );
+    merger.interpretation = owner(vec![rows["merger"].observation]);
+    let merged = committed(&merged, &InvestmentEngine::act(&merged, &merger).unwrap());
+    assert_eq!(
+        applicability(&merged, claim.id),
+        ClaimApplicabilityV1::Invalidated(vec![InvalidationReasonV1::ScopeActivity])
+    );
+    let request = holdings_request(&merged, QY, "2026-11-30", evidence);
+    let (partial, _) = claimed(&merged, &request);
+    assert_eq!(
+        partial.reasons,
+        vec![ClaimReasonV1::JournalQuantityUnavailable]
+    );
+    assert!(partial.accounting_dependencies.contains(&id(8950)));
+}
+
+#[test]
+fn cur_021_holdings_claim_quantity_mismatch() {
+    let bytes = holdings_on(QY, "2026-11-30", &[("SYN-0001", "12")]);
+    let (state, evidence) = reported(&holding_y(), bytes, 7100);
+    let request = holdings_request(&state, QY, "2026-11-30", evidence.clone());
+    let (claim, _) = claimed(&state, &request);
+    assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
+    assert_eq!(
+        claim.reasons,
+        vec![ClaimReasonV1::QuantityMismatch(QuantityMismatchV1 {
+            source: units(12, SECA_UNIT),
+            journal: units(30, SECA_UNIT),
+        })]
+    );
+    assert_eq!(claim.differences, vec![units(-18, SECA_UNIT)]);
+    assert!(claim.matched_allocations.is_empty());
+
+    // A source as of another day compares no quantity.
+    let request = holdings_request(&state, QY, "2026-12-01", evidence.clone());
+    let claim = ReconciliationEngine::evaluate(&state, &request).unwrap();
+    assert_eq!(claim.reasons, vec![ClaimReasonV1::IncompatibleBoundary]);
+    assert!(claim.differences.is_empty());
+
+    // Before the opening's cutoff the journal holds no quantity to compare.
+    let bytes = holdings_on(QY, "2026-10-30", &[("SYN-0001", "25")]);
+    let (state, earlier) = reported(&state, bytes, 7200);
+    let request = holdings_request(&state, QY, "2026-10-30", earlier);
+    let claim = ReconciliationEngine::evaluate(&state, &request).unwrap();
+    assert_eq!(claim.reasons, vec![ClaimReasonV1::UnknownOpening]);
+    assert!(claim.differences.is_empty());
+
+    // The claim reads the quantity account of one position, by effective
+    // date.
+    let request = holdings_request(&state, B, "2026-11-30", evidence.clone());
+    let error = ReconciliationEngine::evaluate(&state, &request).unwrap_err();
+    assert_eq!(error.class, ErrorClass::InvalidReference);
+    let mut request = holdings_request(&state, QY, "2026-11-30", evidence);
+    request.cutoffs.basis = DateBasis::Posting;
+    let error = ReconciliationEngine::evaluate(&state, &request).unwrap_err();
+    assert_eq!(error.class, ErrorClass::InvalidReference);
+}
+
+#[test]
+fn cur_021_holdings_claim_security_without_journal_quantity() {
+    // The source lists SECB on QY, whose position holds SECA. SECB compares
+    // with zero; the partial source asserts nothing about SECA.
+    let bytes = holdings_on(QY, "2026-11-30", &[("SYN-0002", "3")]);
+    let (state, evidence) = reported(&holding_y(), bytes, 7100);
+    let request = holdings_request(&state, QY, "2026-11-30", evidence);
+    let (claim, state) = claimed(&state, &request);
+    assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
+    assert_eq!(
+        claim.reasons,
+        vec![ClaimReasonV1::QuantityMismatch(QuantityMismatchV1 {
+            source: units(3, SECB_UNIT),
+            journal: units(0, SECB_UNIT),
+        })]
+    );
+    assert_eq!(claim.differences, vec![units(3, SECB_UNIT)]);
+
+    // A holding as of another day is not compared.
+    let bytes = holdings_on(QY, "2026-12-01", &[("SYN-0002", "3")]);
+    let (state, evidence) = reported(&state, bytes, 7200);
+    let request = holdings_request(&state, QY, "2026-11-30", evidence);
+    let claim = ReconciliationEngine::evaluate(&state, &request).unwrap();
+    assert_eq!(claim.status, ReconciliationStatus::PartiallySupported);
+    assert_eq!(claim.reasons, vec![ClaimReasonV1::IncompatibleBoundary]);
+    assert!(claim.differences.is_empty());
+    assert!(claim.matched_allocations.is_empty());
+
+    // A holding whose identifier names no security has no known quantity,
+    // and a movement is not a holding.
+    let bytes = holdings_on(QY, "2026-11-30", &[("SYN-0009", "3")]);
+    let (mut state, unmapped) = reported(&state, bytes, 7300);
+    let request = holdings_request(&state, QY, "2026-11-30", unmapped);
+    let error = ReconciliationEngine::evaluate(&state, &request).unwrap_err();
+    assert_eq!(error.class, ErrorClass::IncompleteBasis);
+    let rows = qy_rows(&mut state, &[("moved", 1, "2026-11-30")], 8800);
+    let request = holdings_request(&state, QY, "2026-11-30", vec![rows["moved"].observation]);
+    let error = ReconciliationEngine::evaluate(&state, &request).unwrap_err();
+    assert_eq!(error.class, ErrorClass::InvalidReference);
 }
