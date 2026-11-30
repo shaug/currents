@@ -234,6 +234,24 @@ fn captured_facets_have_exact_typed_identity_and_explicit_revision_order() {
     );
 }
 
+/// A transfer recognition with an unknown date policy or bookkeeping date is
+/// a wrong request, which the owner corrects.
+#[test]
+fn transfer_recognition_dates_are_corrected_input() {
+    use currents_domain::associations::IdentityEngine;
+    let (state, request) = transfer_request();
+    let mut unknown_policy = request.clone();
+    unknown_policy.recognitions[0].date_policy.id = id(999);
+    let mut unknown_day = request;
+    unknown_day.recognitions[0].bookkeeping_date = TemporalValue::Unknown {
+        original_text: "someday".into(),
+    };
+    for wrong in [unknown_policy, unknown_day] {
+        let error = IdentityEngine::associate(&state, &wrong).unwrap_err();
+        assert_eq!(error.class, ErrorClass::InvalidReference);
+    }
+}
+
 #[test]
 fn cur_015_1_complete_transfer_preserves_dates_and_separate_fee() {
     use currents_domain::associations::IdentityEngine;

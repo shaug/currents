@@ -716,6 +716,13 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     ids: &mut BTreeSet<RecordId>,
 ) -> Result<RecognitionV1, EngineError> {
     let state = lookup.state;
+    // A posting in another unit than its account's is a wrong request, even
+    // when its unit is unknown.
+    for posting in &terms.postings {
+        if posting.amount.unit_id != account(state, posting.account_id)?.0.unit_id {
+            return Err(invalid());
+        }
+    }
     crate::recognition::entry(lookup, terms, true)?;
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     if terms.unresolved_account.is_some() || terms.opening.is_some() {

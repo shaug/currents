@@ -350,6 +350,17 @@ fn buy_of(state: &DomainState, rows: &Rows) -> TradeRequestV1 {
     )
 }
 
+/// A trade posting in a unit its account does not hold is a wrong request,
+/// which the owner corrects, even when that unit is unknown.
+#[test]
+fn trade_posting_in_another_unit_is_corrected_input() {
+    let (state, rows) = trading();
+    let mut buy = buy_of(&state, &rows);
+    buy.terms.postings[0].amount.unit_id = UnitId(id(9_999).0);
+    let error = InvestmentEngine::recognize(&state, &buy).unwrap_err();
+    assert_eq!(error.class, ErrorClass::InvalidReference);
+}
+
 /// Each account whose balance differs between `before` and `after`, with
 /// its change.
 fn changes(before: &DomainState, after: &DomainState) -> BTreeMap<AccountId, Amount> {
