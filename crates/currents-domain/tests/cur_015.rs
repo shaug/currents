@@ -5,6 +5,9 @@ use currents_types::*;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 #[path = "support/associations.rs"]
 mod association_fixtures;
 use association_fixtures::*;
@@ -231,6 +234,24 @@ fn captured_facets_have_exact_typed_identity_and_explicit_revision_order() {
     );
 }
 
+/// A transfer recognition with an unknown date policy or bookkeeping date is
+/// a wrong request, which the owner corrects.
+#[test]
+fn transfer_recognition_dates_are_corrected_input() {
+    use currents_domain::associations::IdentityEngine;
+    let (state, request) = transfer_request();
+    let mut unknown_policy = request.clone();
+    unknown_policy.recognitions[0].date_policy.id = id(999);
+    let mut unknown_day = request;
+    unknown_day.recognitions[0].bookkeeping_date = TemporalValue::Unknown {
+        original_text: "someday".into(),
+    };
+    for wrong in [unknown_policy, unknown_day] {
+        let error = IdentityEngine::associate(&state, &wrong).unwrap_err();
+        assert_eq!(error.class, ErrorClass::InvalidReference);
+    }
+}
+
 #[test]
 fn cur_015_1_complete_transfer_preserves_dates_and_separate_fee() {
     use currents_domain::associations::IdentityEngine;
@@ -341,36 +362,9 @@ fn cur_015_2_payroll_requires_distinct_facets_and_explicit_withholding_choice() 
 fn complete_association_replay_rejects_balanced_wrong_role_atomically() {
     let (state, request) = transfer_request();
     let plan = currents_domain::associations::IdentityEngine::associate(&state, &request).unwrap();
-    let seq = CommitSeq(state.through.0 + 1);
-    let commit = DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records: plan.records,
-        decisions: vec![],
-        native_head_after: state
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([8; 32]),
-        command_result: CommandResultV1 {
-            command_id: fixture::id::<CommandId>(9999),
-            digest: Digest([9; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    };
-    let mut positive = state.clone();
-    currents_domain::ReplayEngine::apply(&mut positive, &commit).unwrap();
+    let candidate = admission::planned(&state, &plan);
+    admission::admit(&state, &candidate).unwrap();
+    let commit = candidate.commit;
     let mut bad = commit.clone();
     let Some(AuthoritativeRecordV1::Recognition(recognition)) = bad
         .records
@@ -606,44 +600,10 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
             request.revision.clone()
         )]
     );
-    let seq = CommitSeq(projection.through.0 + 1);
-    let commit = DomainCommitV1 {
-        seq,
-        previous_digest: projection.domain_digest,
-        records: plan.records.clone(),
-        decisions: vec![],
-        native_head_after: projection
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([42; 32]),
-        command_result: CommandResultV1 {
-            command_id: id::<CommandId>(9999),
-            digest: Digest([1; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    };
-    let mut replayed = projection.clone();
-    currents_domain::ReplayEngine::apply(&mut replayed, &commit).unwrap();
-    for id in &request.revision.retired_recognitions {
-        replayed.accounting.as_mut().unwrap().reversed.insert(*id);
-    }
-    replayed.accounting.as_mut().unwrap().prefix.through = replayed.through;
-    replayed.accounting.as_mut().unwrap().prefix.domain_digest = replayed.domain_digest;
-    IdentityEngine::audit(&replayed).unwrap();
-    RecognitionEngine::audit(&replayed).unwrap(); // old adoptions still fully audited, never skipped
-    let mut corrupt = commit;
+    // Admission audits every old adoption again; none is skipped.
+    let candidate = admission::planned(&projection, &plan);
+    admission::admit(&projection, &candidate).unwrap();
+    let mut corrupt = candidate.commit;
     let AuthoritativeRecordV1::AssociationRevision(r) = &mut corrupt.records[0] else {
         panic!()
     };

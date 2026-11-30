@@ -3,7 +3,6 @@
 use currents_accounting::AccountingAdapter;
 use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
-    ReplayEngine,
     associations::IdentityEngine,
     catalog::CatalogEngine,
     correction::{CorrectionEngine, CorrectionPreviewV1},
@@ -23,12 +22,15 @@ use currents_domain::{
     segments::{ReemissionV1, SegmentEngine, SegmentReplacementV1},
 };
 use currents_types::*;
-use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
+use admission::*;
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -269,49 +271,11 @@ fn cur_021_ordinary_adoption_refuses_security_postings() {
     assert!(matches!(&plan.accounting, AccountingIntent::Recognitions(r) if r.len() == 1));
 }
 
-/// A committed commit after `state` that holds `records`.
-fn commit(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainCommitV1 {
-    let seq = CommitSeq(state.through.0 + 1);
-    DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records,
-        decisions: vec![],
-        native_head_after: NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([0; 32]),
-        },
-        digest: Digest([u8::try_from(seq.0).unwrap(); 32]),
-        command_result: CommandResultV1 {
-            command_id: id::<CommandId>(9000 + u32::try_from(seq.0).unwrap()),
-            digest: Digest([88; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    }
-}
-
-/// Replay refuses `records` after `state` and keeps the prior head.
-fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    let mut copy = state.clone();
-    assert!(ReplayEngine::apply(&mut copy, &commit(state, records)).is_err());
-    assert_eq!(copy.through, state.through);
-    assert_eq!(copy.domain_digest, state.domain_digest);
-    assert_eq!(copy.records, state.records);
-}
-
 #[test]
 fn cur_021_replay_readmits_declarations() {
     let mut state = monetary_state();
     let replay = |state: &mut DomainState, plan: DecisionPlan| {
-        ReplayEngine::apply(state, &commit(state, plan.records)).unwrap();
+        *state = admitted(state, &plan);
     };
     let plan = InvestmentEngine::declare_security(&state, &seca()).unwrap();
     replay(&mut state, plan);
@@ -367,7 +331,7 @@ fn cur_021_replay_readmits_declarations() {
         vec![AuthoritativeRecordV1::Position(position(6201, SECB, 10, K))],
     );
     // The declaration itself still replays at this head.
-    ReplayEngine::apply(&mut state.clone(), &commit(&state, plan.records)).unwrap();
+    admitted(&state, &plan);
 }
 
 /// The buy of 10 SECA for 1,000 USD on 2026-11-03, as trade 8200.
@@ -380,6 +344,17 @@ fn buy_of(state: &DomainState, rows: &Rows) -> TradeRequestV1 {
         Some(&rows.quantity["buy"]),
         0,
     )
+}
+
+/// A trade posting in a unit its account does not hold is a wrong request,
+/// which the owner corrects, even when that unit is unknown.
+#[test]
+fn trade_posting_in_another_unit_is_corrected_input() {
+    let (state, rows) = trading();
+    let mut buy = buy_of(&state, &rows);
+    buy.terms.postings[0].amount.unit_id = id::<UnitId>(9_999);
+    let error = InvestmentEngine::recognize(&state, &buy).unwrap_err();
+    assert_eq!(error.class, ErrorClass::InvalidReference);
 }
 
 /// Each account whose balance differs between `before` and `after`, with
@@ -2737,33 +2712,7 @@ fn claimed(
     let [AuthoritativeRecordV1::ReconciliationClaim(claim)] = plan.records.as_slice() else {
         panic!("one claim")
     };
-    let mut c = planned(state, &plan);
-    let commit = &mut c.commit;
-    let n = 9900 + u32::try_from(commit.seq.0).unwrap();
-    commit.decisions.push(DecisionEnvelopeV1 {
-        id: id(n),
-        commit: commit.seq,
-        item_position: u32::try_from(commit.records.len()).unwrap() + 1,
-        decision_type: DecisionKind::Reconciliation,
-        schema_version: 1,
-        actor: id(102),
-        authority: AuthorityKind::Owner,
-        grant_id: None,
-        command_id: commit.command_result.command_id,
-        command_digest: commit.command_result.digest,
-        references: vec![],
-        recorded_time: serde_json::from_value(serde_json::json!("2026-12-01T00:00:00Z")).unwrap(),
-        adopted_result: vec![claim.id.into()],
-        policy: PolicyReferenceV1 {
-            id: id(104),
-            version: 1,
-        },
-        corrections: vec![],
-        supersedes: vec![],
-    });
-    commit.digest = Digest([0; 32]);
-    commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&*commit).unwrap()).into());
+    let c = decided(state, &plan, DecisionKind::Reconciliation);
     (claim.clone(), admit(state, &c).unwrap())
 }
 
