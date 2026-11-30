@@ -504,7 +504,7 @@ pub(crate) fn rates(
         let expected = FxRateV1 {
             observation: observation.id,
             base: base.id,
-            rate: decimal(&row.rate, &quoted)?,
+            rate: decimal("rate", &row.rate, &quoted)?,
             observed: observed.clone(),
             venue: row.venue.clone(),
             precision: row.precision,

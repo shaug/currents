@@ -455,11 +455,16 @@ fn file_ids(file: Digest, position: usize) -> Result<Vec<String>, EngineError> {
 }
 
 /// `text` as an exact amount in `unit`: an optional minus sign, digits with
-/// no leading zero, and a fraction no longer than the unit's exponent.
-pub(crate) fn decimal(text: &str, unit: &UnitDefinition) -> Result<Amount, EngineError> {
+/// no leading zero, and a fraction no longer than the unit's exponent. A
+/// malformed `text` is refused as the input in `field`.
+pub(crate) fn decimal(
+    field: &'static str,
+    text: &str,
+    unit: &UnitDefinition,
+) -> Result<Amount, EngineError> {
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     let mut parts = unsigned.split('.');
-    let whole = parts.next().ok_or_else(|| EngineError::refused("amount"))?;
+    let whole = parts.next().ok_or_else(|| EngineError::refused(field))?;
     let fraction = parts.next();
     if text.len() > 58
         || whole.is_empty()
@@ -468,17 +473,17 @@ pub(crate) fn decimal(text: &str, unit: &UnitDefinition) -> Result<Amount, Engin
         || parts.next().is_some()
         || fraction.is_some_and(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()))
     {
-        return Err(EngineError::refused("amount"));
+        return Err(EngineError::refused(field));
     }
     let scale =
-        u8::try_from(fraction.map_or(0, str::len)).map_err(|_| EngineError::refused("amount"))?;
+        u8::try_from(fraction.map_or(0, str::len)).map_err(|_| EngineError::refused(field))?;
     if scale > unit.exponent {
         return Err(EngineError::precision());
     }
     Amount::new(
         text.replace('.', "")
             .parse()
-            .map_err(|_| EngineError::refused("amount"))?,
+            .map_err(|_| EngineError::refused(field))?,
         scale,
         unit.id,
     )
@@ -497,7 +502,7 @@ fn snapshot_file(
     let total = source
         .market_value
         .as_deref()
-        .map(|text| decimal(text, &batch.unit))
+        .map(|text| decimal("market_value", text, &batch.unit))
         .transpose()?;
     let as_of = matches!(&snapshot.as_of,
         TemporalValue::Date { original_text, .. } if *original_text == source.as_of);
@@ -657,7 +662,7 @@ fn validate_row(
         .ok_or_else(|| EngineError::refused("observations").naming(observation.id))?
         .value;
     if let SourceValue::Known(text) = amount {
-        let parsed = decimal(text, unit)?;
+        let parsed = decimal("amount", text, unit)?;
         if facet.amount != SourceValue::Known(parsed) {
             return Err(EngineError::refused("products").naming(observation.id));
         }

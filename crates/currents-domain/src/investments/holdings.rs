@@ -111,14 +111,18 @@ pub(crate) fn derive(
         let (security, quantity) = match InvestmentEngine::resolve(state, &identifier)? {
             Some(security) => (
                 Some(security.root),
-                Some(decimal(&row.quantity, &unit(state, security.unit_id)?)?),
+                Some(decimal(
+                    "quantity",
+                    &row.quantity,
+                    &unit(state, security.unit_id)?,
+                )?),
             ),
             None => (None, None),
         };
         let market_value = row
             .market_value
             .as_deref()
-            .map(|text| decimal(text, &currency))
+            .map(|text| decimal("market_value", text, &currency))
             .transpose()?;
         let expected = SnapshotHoldingV1 {
             observation: observation.id,
@@ -160,7 +164,7 @@ pub(crate) fn derive(
             observation: observation.id,
             security: InvestmentEngine::resolve(state, &identifier)?.map(|s| s.root),
             venue: row.venue.clone(),
-            price: decimal(&row.price, &quoted)?,
+            price: decimal("price", &row.price, &quoted)?,
             observed: observed.clone(),
             precision: row.precision,
             basis: row.basis,
