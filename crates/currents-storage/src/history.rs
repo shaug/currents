@@ -170,10 +170,26 @@ impl Writer {
     #[cfg(any(test, feature = "synthetic-test-fixtures"))]
     async fn synthetic_append_intent(
         &self,
-        mut input: HistoryAppend,
+        input: HistoryAppend,
         intent: &AccountingIntent,
     ) -> Result<DomainCommitV1, CommitFailure> {
-        use currents_accounting::{AccountingAdapter, ClosureControl};
+        let (input, closure) = self.synthetic_frozen(input, intent).await?;
+        self.append_closure(
+            input,
+            closure,
+            &currents_accounting::ClosureControl::default(),
+        )
+        .await
+    }
+    /// Adds the manifest of `intent` frozen at `input.prior_head` to `input`,
+    /// and returns the closure that executes it.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    pub(crate) async fn synthetic_frozen(
+        &self,
+        mut input: HistoryAppend,
+        intent: &AccountingIntent,
+    ) -> Result<(HistoryAppend, currents_accounting::PreparedNativeOperations), CommitFailure> {
+        use currents_accounting::AccountingAdapter;
         let prefix = self
             .synthetic_prefix(input.prior_head)
             .await
@@ -202,8 +218,7 @@ impl Writer {
                 AccountingAdapter::manifest(RecordId(id), &batch).map_err(failed)?,
             ));
         let closure = AccountingAdapter::prepare_closure(&batch).map_err(failed)?;
-        self.append_closure(input, closure, &ClosureControl::default())
-            .await
+        Ok((input, closure))
     }
     /// The accounting prefix after commit `through`, or the current tip when
     /// that commit does not exist.

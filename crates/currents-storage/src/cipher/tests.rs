@@ -2,8 +2,8 @@
 //! opening or already open.
 use super::*;
 use currents_types::{
-    CommandId, CommandResultV1, CommandState, CommitSeq, Digest, EffectsV1, ErrorClass,
-    SafeNextAction,
+    AccountingIntent, CommandId, CommandResultV1, CommandState, CommitSeq, Digest, EffectsV1,
+    ErrorClass, NoEffectV1, SafeNextAction,
 };
 use sqlx::Executor;
 use std::time::Duration;
@@ -224,6 +224,15 @@ fn a_held_write_lock_is_retryable_not_damage() {
         let store = EncryptedStore::open(&path, key(), CipherProfileV1)
             .await
             .unwrap();
+        // Freeze the append before the lock is held, so its own start meets it.
+        let intent = AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "synthetic".into(),
+        });
+        let (append, closure) = store
+            .writer()
+            .synthetic_frozen(empty_append(), &intent)
+            .await
+            .unwrap();
         let pool = store.pool.pool().clone();
         let mut held = vec![];
         while held.len() < pool.options().get_max_connections() as usize {
@@ -243,7 +252,7 @@ fn a_held_write_lock_is_retryable_not_damage() {
         );
         match store
             .writer()
-            .synthetic_append_records(empty_append())
+            .append_closure(append, closure, &Default::default())
             .await
         {
             Err(crate::CommitFailure::DefinitelyRolledBack(error)) => assert_eq!(error, busy),
@@ -262,8 +271,7 @@ fn a_held_write_lock_is_retryable_not_damage() {
     });
 }
 
-/// A history append with nothing in it, so only storage can fail it before
-/// its transaction begins.
+/// A history append with no records of its own, so only storage can fail it.
 fn empty_append() -> crate::HistoryAppend {
     crate::HistoryAppend {
         prior_head: CommitSeq(0),

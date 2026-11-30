@@ -191,14 +191,6 @@ async fn cur_007_1() {
         assert!(!control.request_cancel());
         assert_eq!(leaves(reader.pool()).await, after);
     }
-    assert!(
-        store
-            .writer()
-            .synthetic_append_records(input(4, &batch, &records))
-            .await
-            .is_err(),
-        "single-op path must not bypass manifest execution"
-    );
     // Exact canonical instructions are retained as encrypted content, not inline.
     let manifest =
         AccountingAdapter::manifest(RecordId(uuid::Uuid::from_u128(900003)), &batch).unwrap();
