@@ -144,3 +144,5 @@ choices!(ForecastVariantV1 {
 });
 dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<String>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<String>, matching_conflicts:Vec<RecordId> });
 dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, calendar_data:ForecastCalendarDataV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });
+dto!(ScenarioV1 { id:ScenarioId, version:u32, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<String> });
+dto!(ForecastPointV1 { account_id:AccountId, at:TemporalValue, amount:SourceValue<Amount>, uncertainty:Vec<String> });

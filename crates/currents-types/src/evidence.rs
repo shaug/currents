@@ -1,4 +1,5 @@
-//! C07 in-process synthetic import values. These are not wire or durable schemas.
+//! Source evidence: receipts, observation versions and parse products, and the
+//! C07 in-process synthetic import values, which are not wire or durable schemas.
 use crate::*;
 
 /// Explicit profiles only; no content guessing or live provider formats.
@@ -218,3 +219,114 @@ pub struct ImportCaptureMetadataV1 {
     pub parser_version: String,
     pub unit: UnitDefinition,
 }
+choices!(CoverageStatus {
+    Complete,
+    Partial,
+    Unknown
+});
+choices!(ObservationKind {
+    Movement,
+    Balance,
+    Holding,
+    Valuation,
+    Identity,
+    Tombstone
+});
+choices!(RelationshipKind {
+    Lifecycle,
+    Transfer,
+    Payroll,
+    Duplicate,
+    Overlap
+});
+// How a retrieval ended: complete, partial, cut short by the source, or
+// failed. Only a complete receipt is evidence of complete retrieval.
+choices!(ImportResult {
+    Complete,
+    Partial,
+    Truncated,
+    Failed
+});
+dto!(CoverageV1 {
+    scope: DateScope,
+    status: CoverageStatus
+});
+dto!(SourceIdentityV1 { source:String, connection_id:ConnectionId, device_id:Option<DeviceId> });
+dto!(SourceAliasV1 {
+    source: SourceIdentityV1,
+    original_id: String
+});
+dto!(ContentReferenceV1 {
+    digest: Digest,
+    byte_count: CommitSeq,
+    media_type: String
+});
+dto!(ImportReceiptV1 { id:ReceiptId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, contents:Vec<ContentReferenceV1> });
+dto!(ReportedFieldV1 { name:String, value:SourceValue<String> });
+dto!(ObservationVersionV1 { id:ObservationId, source:SourceIdentityV1, original_ids:Vec<String>, sanitized_representation:String, reported_fields:Vec<ReportedFieldV1>, temporal:TemporalValue, semantic_kind:ObservationKind, prior_version:Option<ObservationId>, tombstone_of:Option<ObservationId>, content_digest:Digest });
+dto!(MovementFacetV1 { lineage_key:FacetId, kind:ObservationKind, amount:SourceValue<Amount>, temporal:TemporalValue });
+dto!(ParseProductV1 { source_version_id:ObservationId, parser_id:String, parser_version:String, facets:Vec<MovementFacetV1> });
+// What a source-reported balance measures (technical design section 6).
+// Only balances of the same kind compare. A lender's payoff quote and its
+// accrued-interest figure are their own kinds, never a posted balance.
+choices!(BalanceKindV1 {
+    Posted,
+    Available,
+    Statement,
+    Payoff,
+    AccruedInterest,
+    Unknown
+});
+dto!(BalanceFacetKindV1 {
+    facet: FacetId,
+    kind: BalanceKindV1
+});
+// Addressable immutable product. `balance_kinds` holds one kind for each
+// balance facet, in facet ID order.
+dto!(AddressedParseProductV1 {
+    id: ParseProductId,
+    schema_version: u32,
+    product: ParseProductV1,
+    balance_kinds: Vec<BalanceFacetKindV1>
+});
+impl AddressedParseProductV1 {
+    pub fn validate(&self) -> Result<(), EngineError> {
+        if self.schema_version != 1 {
+            return Err(EngineError::version());
+        }
+        if RecordId::from(self.id) == self.product.source_version_id.into()
+            || self
+                .product
+                .facets
+                .iter()
+                .any(|facet| facet.lineage_key.uuid() == self.id.uuid())
+        {
+            return Err(EngineError::refused("id").naming(self.id));
+        }
+        let mut balances: Vec<FacetId> = self
+            .product
+            .facets
+            .iter()
+            .filter(|facet| facet.kind == ObservationKind::Balance)
+            .map(|facet| facet.lineage_key)
+            .collect();
+        balances.sort();
+        let named: Vec<FacetId> = self.balance_kinds.iter().map(|k| k.facet).collect();
+        if named != balances || !named.windows(2).all(|pair| pair[0] < pair[1]) {
+            return Err(EngineError::refused("balance_kinds").naming(self.id));
+        }
+        Ok(())
+    }
+    /// The kind of balance `facet` reports.
+    pub fn balance_kind(&self, facet: FacetId) -> BalanceKindV1 {
+        self.balance_kinds
+            .iter()
+            .find(|k| k.facet == facet)
+            .map_or(BalanceKindV1::Unknown, |k| k.kind)
+    }
+}
+dto!(EvidenceAllocationV1 {
+    observation: ObservationId,
+    facet: FacetId,
+    amount: Amount
+});
