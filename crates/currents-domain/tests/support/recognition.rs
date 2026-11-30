@@ -404,18 +404,11 @@ impl KindMut for ActivityAdoptionV1 {
     }
 }
 /// The movements, transfers and re-emissions of a replacement that backfills
-/// movements. Each method panics on a trade backfill.
+/// movements. Panics on a trade backfill.
 pub trait MovementsOf {
-    fn movements(&self) -> &MovementBackfillV1;
     fn movements_mut(&mut self) -> &mut MovementBackfillV1;
 }
 impl MovementsOf for SegmentReplacementV1 {
-    fn movements(&self) -> &MovementBackfillV1 {
-        match &self.backfill {
-            SegmentBackfillV1::Movements(backfill) => backfill,
-            SegmentBackfillV1::Trades(_) => panic!("a trade backfill"),
-        }
-    }
     fn movements_mut(&mut self) -> &mut MovementBackfillV1 {
         match &mut self.backfill {
             SegmentBackfillV1::Movements(backfill) => backfill,

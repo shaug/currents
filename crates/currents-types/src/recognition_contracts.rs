@@ -114,9 +114,6 @@ impl ActivityRequestV1 {
     pub fn prior_pending(&self) -> Option<RecordId> {
         self.posted().and_then(|p| p.kind.prior_pending())
     }
-    pub fn unresolved_account(&self) -> Option<AccountId> {
-        self.posted().and_then(|p| p.kind.unresolved_account())
-    }
     pub fn opening(&self) -> Option<&OpeningBasisV1> {
         self.posted().and_then(|p| p.kind.opening())
     }
@@ -136,9 +133,6 @@ impl ActivityAdoptionV1 {
     }
     pub fn prior_pending(&self) -> Option<RecordId> {
         self.posted().and_then(|p| p.kind.prior_pending())
-    }
-    pub fn unresolved_account(&self) -> Option<AccountId> {
-        self.posted().and_then(|p| p.kind.unresolved_account())
     }
     pub fn opening(&self) -> Option<&OpeningBasisV1> {
         self.posted().and_then(|p| p.kind.opening())
