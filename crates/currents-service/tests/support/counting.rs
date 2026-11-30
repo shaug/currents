@@ -1,11 +1,10 @@
 //! A planner that counts plan preparations, for the tests that show a refusal
-//! came before any. The test must name the financial service support module
-//! `support_financial`.
+//! came before any.
 use currents_types::{AccountingPrefixV1, EngineError};
 
 /// Counts plan preparations, so a test can show a refusal came before any.
 pub(super) struct Counting {
-    pub(super) inner: super::support_financial::RelationshipPlanner,
+    pub(super) inner: currents_service::DomainPlanner,
     pub(super) prepared: std::sync::atomic::AtomicUsize,
 }
 

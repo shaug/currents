@@ -1,0 +1,247 @@
+//! The command planner that routes each supported `OperationV1` to its domain
+//! engine. It plans from typed state only; host authority and activation stay
+//! with their owners.
+use crate::{CommandPlan, CommandPlanner, ImportEvidence};
+use currents_domain::catalog::CatalogEngine;
+use currents_domain::policy::PolicyEngine;
+use currents_domain::position::PositionEngine;
+use currents_protocol::{
+    ApprovalScopeV1, CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, QueryResponseV1,
+    QueryV1,
+};
+use currents_storage::Writer;
+use currents_types::*;
+
+/// Plans commands and answers queries from one verified state. Install a new
+/// planner when the state changes.
+pub struct DomainPlanner {
+    state: DomainState,
+    evidence: Option<ImportEvidence>,
+}
+
+impl DomainPlanner {
+    /// `state` is the verified state at the prefix the service plans against.
+    /// `evidence` is the capture a `PublishImport` command must match.
+    pub fn new(state: DomainState, evidence: Option<ImportEvidence>) -> Self {
+        Self { state, evidence }
+    }
+}
+
+impl CommandPlanner for DomainPlanner {
+    fn prepare(
+        &self,
+        body: &CommandBodyV1,
+        prefix: &AccountingPrefixV1,
+    ) -> Result<CommandPlan, EngineError> {
+        if self.state.accounting.as_ref().map(|v| &v.prefix) != Some(prefix) {
+            return Err(EngineError::invalid());
+        }
+        let mut accounts = Vec::new();
+        let decision_plan = match &body.operation {
+            OperationV1::PublishImport(request) => {
+                let evidence = self.evidence.as_ref().ok_or_else(EngineError::invalid)?;
+                if *request != evidence.request() {
+                    return Err(EngineError::invalid());
+                }
+                evidence.plan(&self.state)?
+            }
+            OperationV1::SetAccountCatalogComplete(request) => {
+                CatalogEngine::set_complete(&self.state, request)?
+            }
+            OperationV1::AssociateLegsComplete(request) => {
+                currents_domain::associations::IdentityEngine::associate(&self.state, request)?
+            }
+            OperationV1::AdoptActivity(request) => {
+                currents_domain::recognition::RecognitionEngine::adopt(&self.state, request)?
+            }
+            OperationV1::ExpirePending(request) => {
+                currents_domain::expiry::PendingExpiryEngine::expire(&self.state, request)?
+            }
+            // An observation posts nothing, so the preview names the observed
+            // component's account.
+            OperationV1::RecordManualPositionComplete(request) => {
+                let plan = currents_domain::manual::ManualEngine::observe(&self.state, request)?;
+                accounts.push(
+                    CatalogEngine::current(&self.state, request.component)?
+                        .catalog
+                        .account_id,
+                );
+                plan
+            }
+            OperationV1::RecordLoanPaymentComplete(request) => {
+                currents_domain::loans::LoanEngine::recognize(&self.state, request)?
+            }
+            // A policy revision changes no accounting. The preview names the
+            // account of each component whose position changes at a basis
+            // the request's changes adopt (ruling G8 on #27).
+            OperationV1::SetDatasetPolicy(request) => {
+                for basis in adopted_bases(request) {
+                    for component in PolicyEngine::affected(&self.state, request, basis)? {
+                        accounts.push(
+                            CatalogEngine::current(&self.state, component)?
+                                .catalog
+                                .account_id,
+                        );
+                    }
+                }
+                PolicyEngine::set(&self.state, request)?
+            }
+            _ => return Err(EngineError::version()),
+        };
+        let frozen_batch = Writer::freeze(&decision_plan.accounting, &self.state)?;
+        let records = decision_plan
+            .records
+            .iter()
+            .map(record_id)
+            .collect::<Result<_, _>>()?;
+        let mut amounts = Vec::new();
+        for op in &frozen_batch.operations {
+            match op {
+                FrozenNativeOperationV1::Account(a) => accounts.push(a.account_id),
+                FrozenNativeOperationV1::Entry(e) => {
+                    for p in &e.postings {
+                        accounts.push(p.original.account_id);
+                        amounts.push(p.original.amount);
+                    }
+                }
+                _ => {}
+            }
+        }
+        // Metadata-only changes still disclose the affected financial account.
+        for record in &decision_plan.records {
+            match record {
+                AuthoritativeRecordV1::AccountCatalogRevision(r) => accounts.push(r.account_id),
+                AuthoritativeRecordV1::FinancialLeg(leg) => accounts.push(leg.account_id),
+                AuthoritativeRecordV1::PendingExpiry(expiry) => {
+                    let Some(AuthoritativeRecordV1::ActivityAdoption(pending)) =
+                        self.state.records.get(&expiry.pending_adoption)
+                    else {
+                        return Err(EngineError::invalid());
+                    };
+                    for leg in &pending.legs {
+                        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
+                            self.state.records.get(&RecordId(leg.0))
+                        else {
+                            return Err(EngineError::invalid());
+                        };
+                        accounts.push(leg.account_id);
+                    }
+                }
+                _ => {}
+            }
+        }
+        accounts.sort();
+        accounts.dedup();
+        let policy = self
+            .state
+            .dataset_policies
+            .values()
+            .next()
+            .ok_or_else(EngineError::invalid)?;
+        let invalidations = decision_plan.invalidations.clone();
+        Ok(CommandPlan {
+            import: self.evidence.clone(),
+            decision_plan,
+            frozen_batch,
+            effects: EffectsV1 {
+                records,
+                accounts: accounts.clone(),
+                amounts,
+                invalidations,
+            },
+            warnings: vec![],
+            approval_scope: ApprovalScopeV1 {
+                accounts,
+                operation: match &body.operation {
+                    OperationV1::SetAccountCatalogComplete(_) => DecisionKind::Catalog,
+                    OperationV1::AdoptActivity(_) | OperationV1::RecordLoanPaymentComplete(_) => {
+                        DecisionKind::Recognition
+                    }
+                    OperationV1::SetDatasetPolicy(_) => DecisionKind::Policy,
+                    _ => DecisionKind::Interpretation,
+                },
+                fields: vec![match &body.operation {
+                    OperationV1::SetDatasetPolicy(_) => "dataset-policy".into(),
+                    _ => "relationship-source".into(),
+                }],
+            },
+            decision_id: derived_id(body.command_id, 200_000),
+            manifest_id: derived_id(body.command_id, 300_000),
+            policy: PolicyReferenceV1 {
+                id: policy.id,
+                version: policy.version,
+            },
+        })
+    }
+
+    /// Position queries and explanations answer from the planner's state.
+    /// The position engine refuses a basis other than its commit.
+    fn query(
+        &self,
+        query: &QueryV1,
+        _: &AccountingPrefixV1,
+    ) -> Result<QueryResponseV1, EngineError> {
+        let output = match query.kind {
+            QueryKindV1::QueryPosition => QueryOutputV1::Position(PositionEngine::query(
+                &self.state,
+                &query.basis,
+                &AccountScope {
+                    accounts: query.accounts.clone(),
+                    components: query.records.clone(),
+                },
+            )?),
+            QueryKindV1::Explain => {
+                let ([component], []) = (query.records.as_slice(), query.accounts.as_slice())
+                else {
+                    return Err(EngineError::invalid());
+                };
+                QueryOutputV1::Explanation(PositionEngine::explain(
+                    &self.state,
+                    &query.basis,
+                    *component,
+                )?)
+            }
+            _ => return Err(EngineError::version()),
+        };
+        Ok(QueryResponseV1 {
+            processed_head: self.state.through,
+            basis: query.basis.clone(),
+            health: vec![Health::Healthy],
+            output,
+        })
+    }
+}
+
+/// The `id` field of a planned record, which the preview's effects list.
+fn record_id(record: &AuthoritativeRecordV1) -> Result<RecordId, EngineError> {
+    let value = serde_json::to_value(record).map_err(|_| EngineError::invalid())?;
+    serde_json::from_value(value["value"]["id"].clone()).map_err(|_| EngineError::invalid())
+}
+
+/// A record ID derived from the command's, so a retried command plans the
+/// same decision and manifest IDs.
+fn derived_id(command: CommandId, offset: u128) -> RecordId {
+    RecordId(uuid::Uuid::from_u128(
+        command.0.as_u128().wrapping_add(offset),
+    ))
+}
+
+/// Each distinct basis a policy request's changes adopt.
+fn adopted_bases(request: &SetDatasetPolicyV1) -> Vec<&ReadBasis> {
+    let mut bases: Vec<&ReadBasis> = Vec::new();
+    for basis in [
+        request.ownership_perimeter.as_ref().map(|c| &c.basis),
+        request.source_priority.as_ref().map(|c| &c.basis),
+        request.freshness_thresholds.as_ref().map(|c| &c.basis),
+        request.timezone.as_ref().map(|c| &c.basis),
+        request.reporting_currency.as_ref().map(|c| &c.basis),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !bases.contains(&basis) {
+            bases.push(basis);
+        }
+    }
+    bases
+}

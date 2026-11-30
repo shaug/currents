@@ -18,6 +18,9 @@ pub use replay::ReplayCoordinator;
 mod import;
 pub use import::ImportEvidence;
 
+mod planner;
+pub use planner::DomainPlanner;
+
 mod correction_preflight;
 #[cfg(feature = "synthetic-test-fixtures")]
 #[doc(hidden)]

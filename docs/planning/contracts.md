@@ -35,9 +35,11 @@ CUR-008 structural reference clarification (new foundational contract): `Decisio
 The implemented synthetic C03 lifecycle and private trusted-host/planning seams
 are specified in [serialized commands](../serialized-commands.md). Service consumes
 the existing protocol DTOs through service→protocol→types; it has no direct
-accounting, SQLx or native dependency. Public wire DTOs are unchanged. Actual
-financial planners, signed-host authority and production activation remain with
-their named owners.
+accounting, SQLx or native dependency. Public wire DTOs are unchanged. The
+service's `DomainPlanner` (`crates/currents-service/src/planner.rs`) routes each
+supported operation to its domain engine, whose owner defines its financial
+meaning. Signed-host authority and production activation remain with their
+named owners.
 
 `CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalogComplete(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-024 adds `RecordManualPositionComplete(RecordManualPositionV1)` and `RecordLoanPaymentComplete(RecordLoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
@@ -952,16 +954,14 @@ whose response changes (ruling G8 on #27). It refuses what `set` refuses,
 and what the query refuses, such as a basis that names another commit. A
 revision whose effective dates exclude the requested date changes nothing.
 
-The service's synthetic test planner
-(`crates/currents-service/tests/support/financial_service.rs`) dispatches
-`SetDatasetPolicy` to `PolicyEngine::set`. Its preview's effects list the
+The service's `DomainPlanner` dispatches `SetDatasetPolicy` to
+`PolicyEngine::set`. Its preview's effects list the
 revision ID and the accounts of the components `affected` gives at each
 distinct basis the request's changes adopt. The approval scope covers those
 accounts as a `Policy` decision. The plan lists no invalidations: positions
 are computed, never stored, and reconciliation claims read no policy field
 (the CUR-017 claim applicability checkpoint). The command keeps the
-service's authorization, approval, retry and stale-head rules. There is no
-production planner.
+service's authorization, approval, retry and stale-head rules.
 
 ### CUR-018 position selection checkpoint
 
@@ -1467,13 +1467,11 @@ revision's first effective date. A manual observation's summary names its as-of 
 an observation's sanitized representation, a source's original text or a
 manual observation's method.
 
-The service's synthetic test planner
-(`crates/currents-service/tests/support/financial_service.rs`) answers
-`QueryPosition` and `Explain` through `PositionEngine`. `QueryPosition`
+The service's `DomainPlanner` answers `QueryPosition` and `Explain` through
+`PositionEngine`. `QueryPosition`
 reads the accounts and components the query names; `Explain` reads the one
 component it names. The response's `processed_head` is the state's commit,
-and `Service::query` refuses a basis other than its head. There is no
-production query dispatch.
+and `Service::query` refuses a basis other than its head.
 
 <a id="c10"></a>
 
@@ -2800,10 +2798,9 @@ An owner records a manual observation or a loan payment through the C03
 service with one of these two tags (ruling G1 on #33). Each tag holds the
 domain request unchanged, so the caller supplies every identity, and the
 command keeps the service's authorization, preview, approval, retry and
-stale-head rules. The synthetic test planner prepares an observation with
+stale-head rules. The service's `DomainPlanner` prepares an observation with
 `ManualEngine::observe` and a payment with `LoanEngine::recognize` at the
-verified prefix; there is no production planner yet. An observation posts
-nothing, so its approval scope names its component's account as an
+verified prefix. An observation posts nothing, so its approval scope names its component's account as an
 `Interpretation` decision. A payment's approval scope names every account its
 recognition posts to as a `Recognition` decision. An engine refusal returns no
 preview.
