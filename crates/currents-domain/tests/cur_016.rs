@@ -96,7 +96,7 @@ fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError>
     let mut native = state.clone();
     AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
     let index = native.accounting.ok_or_else(EngineError::invalid)?;
-    AccountingAdapter::verify_correspondence(&c.commit, Some(&c.batch), &index)?;
+    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
     projection.accounting = Some(index);
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;
@@ -624,9 +624,7 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
     // itself refuses each one, and so does the whole replay.
     let native = |batch: AccountingBatchV1| {
         let batch = rebound(batch);
-        assert!(
-            AccountingAdapter::verify_correspondence(&good.commit, Some(&batch), index).is_err()
-        );
+        assert!(AccountingAdapter::verify_correspondence(&good.commit, &batch, index).is_err());
         refused(
             &state,
             &candidate(&state, plan.records.clone(), &plan.invalidations, batch),
@@ -1201,7 +1199,7 @@ fn cur_016_1_cross_account_replay() {
     }
     let other = rebound(other);
     let index = replaced.accounting.as_ref().unwrap();
-    assert!(AccountingAdapter::verify_correspondence(&good.commit, Some(&other), index).is_err());
+    assert!(AccountingAdapter::verify_correspondence(&good.commit, &other, index).is_err());
     refused(
         &state,
         &candidate(&state, plan.records.clone(), &plan.invalidations, other),

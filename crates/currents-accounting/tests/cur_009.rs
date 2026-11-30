@@ -469,14 +469,13 @@ async fn persist(
     records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
     let committed = store
         .writer()
-        .append_closure(
+        .synthetic_append(
             currents_storage::HistoryAppend {
                 prior_head: state.through,
                 records,
                 decisions: vec![],
                 result: result(state.through.0 + 1),
                 staged: vec![],
-                native: None,
             },
             AccountingAdapter::prepare_closure(batch).unwrap(),
             &currents_accounting::ClosureControl::default(),
@@ -499,13 +498,12 @@ async fn cur_009_4() {
     .unwrap();
     let empty = store
         .writer()
-        .append(currents_storage::HistoryAppend {
+        .synthetic_append_records(currents_storage::HistoryAppend {
             prior_head: CommitSeq(0),
             records: vec![],
             decisions: vec![],
             result: result(1),
             staged: vec![],
-            native: None,
         })
         .await
         .unwrap();
@@ -638,10 +636,11 @@ async fn cur_009_4() {
                 }
                 let frozen = AccountingAdapter::from_manifest(m, &bytes).unwrap();
                 for op in AccountingAdapter::prepare_operations(&frozen).unwrap() {
-                    let tx = replay_store
-                        .begin_authority(CommandId(id(90_000).0), Some(&op))
+                    let mut tx = replay_store
+                        .begin_authority(CommandId(id(90_000).0))
                         .await
                         .unwrap();
+                    tx.apply_native(&op).await.unwrap();
                     assert_eq!(tx.native_head(), commit.native_head_after);
                     tx.commit().await.unwrap();
                 }
@@ -852,12 +851,8 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     let omitted =
         AccountingAdapter::freeze(&AccountingIntent::Recognition(replacement.clone()), &s).unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(
-            &commit,
-            Some(&omitted),
-            s.accounting.as_ref().unwrap()
-        )
-        .is_err(),
+        AccountingAdapter::verify_correspondence(&commit, &omitted, s.accounting.as_ref().unwrap())
+            .is_err(),
         "balanced replacement without required reversal must not be accepted"
     );
     let correct = AccountingAdapter::freeze(
@@ -871,24 +866,16 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     )
     .unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(
-            &commit,
-            Some(&correct),
-            s.accounting.as_ref().unwrap()
-        )
-        .is_ok()
+        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting.as_ref().unwrap())
+            .is_ok()
     );
     let AuthoritativeRecordV1::AssociationRevision(v) = &mut commit.records[1] else {
         panic!()
     };
     v.retired_recognitions.clear();
     assert!(
-        AccountingAdapter::verify_correspondence(
-            &commit,
-            Some(&correct),
-            s.accounting.as_ref().unwrap()
-        )
-        .is_err(),
+        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting.as_ref().unwrap())
+            .is_err(),
         "unclaimed extra reversal must not pass"
     );
 }

@@ -62,7 +62,7 @@ async fn append(
     data: &[u8],
     complete: bool,
 ) -> DomainCommitV1 {
-    append_with_native(store, n, prior, data, complete, None).await
+    append_with_native(store, n, prior, data, complete, false).await
 }
 async fn append_with_native(
     store: &EncryptedStore,
@@ -70,7 +70,7 @@ async fn append_with_native(
     prior: u64,
     data: &[u8],
     complete: bool,
-    native: Option<currents_accounting::PreparedNativeOperation>,
+    native: bool,
 ) -> DomainCommitV1 {
     let staged = store.stage(data).await.unwrap();
     let record = receipt(n, staged.digest(), data.len(), complete);
@@ -114,7 +114,7 @@ async fn append_with_native(
     let decision = DecisionEnvelopeV1 {
         id: id(n + 2000),
         commit: CommitSeq(prior + 1),
-        item_position: 3,
+        item_position: 4,
         decision_type: DecisionKind::Review,
         schema_version: 1,
         actor: id(800),
@@ -132,33 +132,26 @@ async fn append_with_native(
         corrections: vec![],
         supersedes: vec![],
     };
-    store
-        .writer()
-        .append(HistoryAppend {
-            prior_head: CommitSeq(prior),
-            records: vec![record, policy, observation],
-            decisions: vec![decision],
-            result: command(n),
-            staged: vec![staged],
-            native,
-        })
-        .await
-        .unwrap()
+    let input = HistoryAppend {
+        prior_head: CommitSeq(prior),
+        records: vec![record, policy, observation],
+        decisions: vec![decision],
+        result: command(n),
+        staged: vec![staged],
+    };
+    let writer = store.writer();
+    if native {
+        writer.synthetic_append_native(input).await.unwrap()
+    } else {
+        writer.synthetic_append_records(input).await.unwrap()
+    }
 }
 async fn assert_native_prefix_visibility() {
     let dir = tempfile::tempdir().unwrap();
     let store = open(&dir.path().join("native-prefix.db")).await;
     let first = append(&store, 1, 0, b"first", true).await;
     let mut pinned = store.history().stream_prefix(first.seq).await.unwrap();
-    let second = append_with_native(
-        &store,
-        2,
-        1,
-        b"second",
-        true,
-        Some(currents_accounting::test_fixtures::currency_declaration()),
-    )
-    .await;
+    let second = append_with_native(&store, 2, 1, b"second", true, true).await;
     assert_ne!(first.native_head_after, second.native_head_after);
 
     // C was pinned before the native-changing publication of C+1.
@@ -215,13 +208,12 @@ async fn prefix_visibility() {
     assert!(
         store
             .writer()
-            .append(HistoryAppend {
+            .synthetic_append_records(HistoryAppend {
                 prior_head: CommitSeq(2),
                 records: vec![invalid],
                 decisions: vec![],
                 result: command(3),
                 staged: vec![],
-                native: None
             })
             .await
             .is_err()
@@ -234,13 +226,12 @@ async fn prefix_visibility() {
     assert!(
         store
             .writer()
-            .append(HistoryAppend {
+            .synthetic_append_records(HistoryAppend {
                 prior_head: CommitSeq(2),
                 records: vec![AuthoritativeRecordV1::ObservationVersion(wrong)],
                 decisions: vec![],
                 result: command(4),
                 staged: vec![],
-                native: None
             })
             .await
             .is_err()
@@ -285,13 +276,12 @@ async fn prefix_visibility() {
     ] {
         let err = store
             .writer()
-            .append(HistoryAppend {
+            .synthetic_append_records(HistoryAppend {
                 prior_head: CommitSeq(2),
                 records: vec![unsupported],
                 decisions: vec![],
                 result: command(5),
                 staged: vec![],
-                native: None,
             })
             .await
             .unwrap_err();
@@ -313,13 +303,12 @@ async fn prefix_visibility() {
     assert!(
         store
             .writer()
-            .append(HistoryAppend {
+            .synthetic_append_records(HistoryAppend {
                 prior_head: CommitSeq(2),
                 records: vec![],
                 decisions: vec![decision],
                 result: command(6),
                 staged: vec![],
-                native: None
             })
             .await
             .is_err()
@@ -425,13 +414,12 @@ async fn staging_failure() {
     assert!(
         store
             .writer()
-            .append(HistoryAppend {
+            .synthetic_append_records(HistoryAppend {
                 prior_head: CommitSeq(0),
                 records: vec![record],
                 decisions: vec![],
                 result: command(7),
                 staged: vec![corrupt],
-                native: None
             })
             .await
             .is_err()

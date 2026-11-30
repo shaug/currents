@@ -232,13 +232,12 @@ pub(super) async fn bootstrap_genesis(
     ));
     store
         .writer()
-        .append_closure(
+        .synthetic_append(
             HistoryAppend {
                 prior_head: CommitSeq(0),
                 records,
                 decisions: vec![],
                 staged,
-                native: None,
                 result: CommandResultV1 {
                     command_id: CommandId(support::id(100_001).0),
                     digest: Digest([13; 32]),

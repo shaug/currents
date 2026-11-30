@@ -24,7 +24,6 @@ fn input(n: u128, batch: &AccountingBatchV1, records: &[AuthoritativeRecordV1]) 
         records,
         decisions: vec![],
         staged: vec![],
-        native: None,
         result: CommandResultV1 {
             command_id: CommandId(uuid::Uuid::from_u128(n)),
             digest: Digest([n as u8; 32]),
@@ -65,7 +64,7 @@ async fn append(
 ) -> Result<DomainCommitV1, currents_storage::CommitFailure> {
     store
         .writer()
-        .append_closure(
+        .synthetic_append(
             input(n, batch, records),
             AccountingAdapter::prepare_closure(batch).unwrap(),
             control,
@@ -78,7 +77,7 @@ async fn seed(store: &EncryptedStore, path: &std::path::Path) -> DomainState {
         .await
         .unwrap();
     let tx = native
-        .begin_authority(CommandId(uuid::Uuid::from_u128(999999)), None)
+        .begin_authority(CommandId(uuid::Uuid::from_u128(999999)))
         .await
         .unwrap();
     let mut state = fixtures::initial_state(tx.native_head());
@@ -150,7 +149,7 @@ async fn cur_007_1() {
     assert!(
         store
             .writer()
-            .append_closure(
+            .synthetic_append(
                 changed,
                 AccountingAdapter::prepare_closure(&batch).unwrap(),
                 &ClosureControl::default()
@@ -181,7 +180,7 @@ async fn cur_007_1() {
         assert!(
             store
                 .writer()
-                .append_closure(
+                .synthetic_append(
                     bad,
                     AccountingAdapter::prepare_closure(&batch).unwrap(),
                     &control
@@ -195,7 +194,7 @@ async fn cur_007_1() {
     assert!(
         store
             .writer()
-            .append(input(4, &batch, &records))
+            .synthetic_append_records(input(4, &batch, &records))
             .await
             .is_err(),
         "single-op path must not bypass manifest execution"
@@ -230,7 +229,7 @@ async fn cur_007_1() {
         .await
         .unwrap();
     let mut tx = native
-        .begin_authority(CommandId(uuid::Uuid::from_u128(999997)), None)
+        .begin_authority(CommandId(uuid::Uuid::from_u128(999997)))
         .await
         .unwrap();
     for operation in AccountingAdapter::prepare_operations(&batch).unwrap() {
@@ -352,7 +351,7 @@ async fn cur_007_2() {
     assert!(matches!(
         store
             .writer()
-            .append_closure(
+            .synthetic_append(
                 invalid,
                 AccountingAdapter::prepare_closure(&batch).unwrap(),
                 &control
@@ -402,7 +401,7 @@ async fn cur_007_3() {
             .await
             .unwrap();
         let mut tx = native
-            .begin_authority(CommandId(uuid::Uuid::from_u128(1)), None)
+            .begin_authority(CommandId(uuid::Uuid::from_u128(1)))
             .await
             .unwrap();
         for operation in test_fixtures::closure_metadata() {
@@ -415,7 +414,7 @@ async fn cur_007_3() {
         let logical = batch.operation_count().unwrap();
         let control = ClosureControl::default();
         let mut tx = native
-            .begin_authority(CommandId(uuid::Uuid::from_u128(2)), None)
+            .begin_authority(CommandId(uuid::Uuid::from_u128(2)))
             .await
             .unwrap();
         let result = tx.apply_closure(&batch, &control).await;
@@ -571,7 +570,7 @@ async fn cur_015_initial_multidate_batch_is_atomic_and_replayable() {
         .await
         .unwrap();
     let tx = native
-        .begin_authority(CommandId(uuid::Uuid::from_u128(999999)), None)
+        .begin_authority(CommandId(uuid::Uuid::from_u128(999999)))
         .await
         .unwrap();
     let mut state = fixtures::initial_state(tx.native_head());
@@ -722,7 +721,6 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
         records,
         decisions: vec![],
         staged: vec![],
-        native: None,
         result: CommandResultV1 {
             command_id: CommandId(id(n).0),
             digest: Digest([7; 32]),
@@ -739,7 +737,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
     };
     let first = store
         .writer()
-        .append(append_record(
+        .synthetic_append_records(append_record(
             7100,
             state.through.0,
             vec![
@@ -756,7 +754,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
     revision.prior_revision = Some(root.id);
     let second = store
         .writer()
-        .append(append_record(
+        .synthetic_append_records(append_record(
             7101,
             first.seq.0,
             vec![AuthoritativeRecordV1::AssociationRevision(revision.clone())],
@@ -768,7 +766,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
     assert!(
         store
             .writer()
-            .append(append_record(
+            .synthetic_append_records(append_record(
                 7102,
                 second.seq.0,
                 vec![AuthoritativeRecordV1::AssociationRevision(fork)]
@@ -872,7 +870,7 @@ async fn cur_015_replay_checks_retained_capture_bytes_before_activation() {
         value.staged = vec![staged];
         store
             .writer()
-            .append_closure(
+            .synthetic_append(
                 value,
                 AccountingAdapter::prepare_closure(&batch).unwrap(),
                 &ClosureControl::default(),
@@ -953,7 +951,7 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
         value.staged = vec![staged];
         let first = store
             .writer()
-            .append_closure(
+            .synthetic_append(
                 value,
                 AccountingAdapter::prepare_closure(&batch).unwrap(),
                 &ClosureControl::default(),
@@ -1013,7 +1011,7 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
         value.staged = vec![store.stage(&bytes).await.unwrap()];
         store
             .writer()
-            .append_closure(
+            .synthetic_append(
                 value,
                 AccountingAdapter::prepare_closure(&batch).unwrap(),
                 &ClosureControl::default(),

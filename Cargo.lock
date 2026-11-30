@@ -387,6 +387,7 @@ dependencies = [
  "currents-cipher",
  "currents-domain",
  "currents-service",
+ "currents-storage",
  "currents-types",
  "serde",
  "serde_json",

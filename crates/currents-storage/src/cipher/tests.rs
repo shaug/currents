@@ -241,7 +241,11 @@ fn a_held_write_lock_is_retryable_not_damage() {
             store.writer().audited_prefix().await.err(),
             Some(busy.clone())
         );
-        match store.writer().append(empty_append()).await {
+        match store
+            .writer()
+            .synthetic_append_records(empty_append())
+            .await
+        {
             Err(crate::CommitFailure::DefinitelyRolledBack(error)) => assert_eq!(error, busy),
             Err(crate::CommitFailure::OutcomeUnknown(_)) => panic!("a busy begin never applies"),
             Ok(_) => panic!("the write lock is held"),
@@ -279,6 +283,5 @@ fn empty_append() -> crate::HistoryAppend {
             health: vec![],
         },
         staged: vec![],
-        native: None,
     }
 }

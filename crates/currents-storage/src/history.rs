@@ -1,6 +1,6 @@
 //! Ordered immutable history, with bounded prefix iteration and independent checkpoints.
 use crate::{CommitFailure, StagedBatchHandle, Writer, schema, staging};
-use currents_accounting::{AtomicFailure, PreparedNativeOperation, verify_native_checkpoint};
+use currents_accounting::{AtomicFailure, verify_native_checkpoint};
 use currents_cipher::{CipherPool, Rejection};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
@@ -123,37 +123,130 @@ pub struct HistoryAppend {
     pub decisions: Vec<DecisionEnvelopeV1>,
     pub result: CommandResultV1,
     pub staged: Vec<StagedBatchHandle>,
-    pub native: Option<PreparedNativeOperation>,
 }
 impl Writer {
-    pub async fn append(&self, input: HistoryAppend) -> Result<DomainCommitV1, CommitFailure> {
-        let tokens = staged_tokens(&input);
-        let outcome = self.append_once(input).await;
-        self.discard_staging(&tokens).await;
-        outcome
+    /// Test support: appends a commit and its frozen closure without the plan,
+    /// freeze and evidence checks `commit` makes, so tests can build history
+    /// that `commit` would refuse. Production code commits through `commit`.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub async fn synthetic_append(
+        &self,
+        input: HistoryAppend,
+        batch: currents_accounting::PreparedNativeOperations,
+        control: &currents_accounting::ClosureControl,
+    ) -> Result<DomainCommitV1, CommitFailure> {
+        self.append_closure(input, batch, control).await
+    }
+    /// Test support: appends `input` as a commit with no accounting effect. It
+    /// adds the manifest of an empty frozen batch at `input.prior_head`, so a
+    /// retry of the same input carries the same manifest.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    #[doc(hidden)]
+    pub async fn synthetic_append_records(
+        &self,
+        input: HistoryAppend,
+    ) -> Result<DomainCommitV1, CommitFailure> {
+        let intent = AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "synthetic".into(),
+        });
+        self.synthetic_append_intent(input, &intent).await
+    }
+    /// Test support: like `synthetic_append_records`, but the commit declares
+    /// the native calendar and policy, so a rejected append has a native
+    /// effect to roll back.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    #[doc(hidden)]
+    pub async fn synthetic_append_native(
+        &self,
+        input: HistoryAppend,
+    ) -> Result<DomainCommitV1, CommitFailure> {
+        let intent = AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
+            accounts: vec![],
+            units: vec![],
+        });
+        self.synthetic_append_intent(input, &intent).await
+    }
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    async fn synthetic_append_intent(
+        &self,
+        mut input: HistoryAppend,
+        intent: &AccountingIntent,
+    ) -> Result<DomainCommitV1, CommitFailure> {
+        use currents_accounting::{AccountingAdapter, ClosureControl};
+        let prefix = self
+            .synthetic_prefix(input.prior_head)
+            .await
+            .map_err(failed)?;
+        let mut index = AccountingIndexV1::empty(prefix.native_head.clone());
+        index.prefix = prefix.clone();
+        let state = DomainState {
+            through: prefix.through,
+            domain_digest: prefix.domain_digest,
+            accounting: Some(index),
+            ..DomainState::default()
+        };
+        let batch = Self::freeze(intent, &state).map_err(failed)?;
+        let seed = hash(
+            &[
+                b"synthetic manifest".as_slice(),
+                input.result.command_id.0.as_bytes(),
+            ]
+            .concat(),
+        );
+        let id =
+            uuid::Uuid::from_slice(&seed.0[..16]).map_err(|_| failed(EngineError::invalid()))?;
+        input
+            .records
+            .push(AuthoritativeRecordV1::FrozenAccountingManifest(
+                AccountingAdapter::manifest(RecordId(id), &batch).map_err(failed)?,
+            ));
+        let closure = AccountingAdapter::prepare_closure(&batch).map_err(failed)?;
+        self.append_closure(input, closure, &ClosureControl::default())
+            .await
+    }
+    /// The accounting prefix after commit `through`, or the current tip when
+    /// that commit does not exist.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    async fn synthetic_prefix(
+        &self,
+        through: CommitSeq,
+    ) -> Result<AccountingPrefixV1, EngineError> {
+        let read = |seq: u64| async move {
+            let bytes: Option<Vec<u8>> =
+                sqlx::query_scalar("SELECT canonical FROM currents_commits WHERE seq=?")
+                    .bind(i64::try_from(seq).map_err(|_| EngineError::invalid())?)
+                    .fetch_optional(&self.pool)
+                    .await
+                    .map_err(|error| schema::pool_failure(&self.rejection, error))?;
+            bytes
+                .map(|bytes| {
+                    serde_json::from_slice::<DomainCommitV1>(&bytes).map_err(|_| schema::failure())
+                })
+                .transpose()
+        };
+        if through.0 > 0 {
+            return match read(through.0).await? {
+                Some(commit) => Ok(AccountingPrefixV1 {
+                    through: commit.seq,
+                    domain_digest: commit.digest,
+                    native_head: commit.native_head_after,
+                }),
+                None => self.audited_prefix().await,
+            };
+        }
+        // Every commit's manifest names the prefix it starts from, so the
+        // first one holds the empty prefix with the native genesis head.
+        match read(1).await? {
+            Some(first) => Ok(closure_manifest(&first.records)?.preconditions.clone()),
+            None => self.audited_prefix().await,
+        }
     }
     /// A moved handle can never publish again, so its staging rows are dead
     /// once the append returns. Cleanup cannot change the append's outcome; the
     /// next open removes rows a failed cleanup leaves behind.
     async fn discard_staging(&self, tokens: &[uuid::Uuid]) {
         let _ = staging::discard(&self.pool, &self.rejection, tokens).await;
-    }
-    async fn append_once(&self, input: HistoryAppend) -> Result<DomainCommitV1, CommitFailure> {
-        if input
-            .records
-            .iter()
-            .any(|record| matches!(record, AuthoritativeRecordV1::FrozenAccountingManifest(_)))
-        {
-            return Err(failed(EngineError::invalid()));
-        }
-        if let Some(previous) = self
-            .command_result(input.result.command_id, input.result.digest)
-            .await
-            .map_err(failed)?
-        {
-            return Ok(previous);
-        }
-        self.append_inner(input, None).await
     }
     /// Lookup is evidence of a committed result only. Absence is not proof that
     /// admitted work settled; callers must await it or reopen/audit after a crash.
@@ -190,7 +283,7 @@ impl Writer {
     /// C04 closure execution; C05 supplies the opaque validated instructions.
     /// The instruction bytes are staged here and discarded with the input's
     /// own staged handles.
-    pub async fn append_closure(
+    pub(crate) async fn append_closure(
         &self,
         input: HistoryAppend,
         batch: currents_accounting::PreparedNativeOperations,
@@ -224,9 +317,6 @@ impl Writer {
             {
                 return Err(failed(EngineError::invalid()));
             }
-            if input.native.is_some() {
-                return Err(failed(EngineError::invalid()));
-            }
             if let Some(previous) = self
                 .command_result(input.result.command_id, input.result.digest)
                 .await
@@ -241,7 +331,7 @@ impl Writer {
                 .map_err(failed)?;
             tokens.push(staged.token);
             input.staged.push(staged);
-            self.append_inner(input, Some((&batch, control))).await
+            self.append_inner(input, &batch, control).await
         }
         .await;
         control.settle();
@@ -250,10 +340,8 @@ impl Writer {
     async fn append_inner(
         &self,
         input: HistoryAppend,
-        closure: Option<(
-            &currents_accounting::PreparedNativeOperations,
-            &currents_accounting::ClosureControl,
-        )>,
+        batch: &currents_accounting::PreparedNativeOperations,
+        control: &currents_accounting::ClosureControl,
     ) -> Result<DomainCommitV1, CommitFailure> {
         if !item_counts_within_limits(&input.records, &input.decisions) {
             return Err(failed(EngineError::invalid()));
@@ -265,7 +353,7 @@ impl Writer {
         }
         let mut tx = self
             .accounting
-            .begin_authority(input.result.command_id, None)
+            .begin_authority(input.result.command_id)
             .await
             .map_err(|error| match error {
                 AtomicFailure::RolledBack(error) => failed(schema::checked(&self.rejection, error)),
@@ -279,9 +367,7 @@ impl Writer {
                     checked_command(&bytes, input.result.command_id, input.result.digest);
                 tx.rollback().await.map_err(atomic)?;
                 let previous = previous.map_err(failed)?;
-                if closure.is_some() {
-                    closure_retry_matches(&input, &previous).map_err(failed)?;
-                }
+                closure_retry_matches(&input, &previous).map_err(failed)?;
                 return Ok(previous);
             }
             Err(error) => {
@@ -299,23 +385,18 @@ impl Writer {
             if prior != input.prior_head {
                 return Err(EngineError::invalid());
             }
-            if let Some(operation) = &input.native {
-                tx.apply_native(operation).await?;
+            let manifest = closure_manifest(&input.records)?;
+            let prefix = AccountingPrefixV1 {
+                through: prior,
+                domain_digest: previous
+                    .as_ref()
+                    .map_or(Digest::default(), |commit| commit.digest),
+                native_head: tx.native_head(),
+            };
+            if manifest.preconditions != prefix {
+                return Err(EngineError::invalid());
             }
-            if let Some((batch, control)) = closure {
-                let manifest = closure_manifest(&input.records)?;
-                let prefix = AccountingPrefixV1 {
-                    through: prior,
-                    domain_digest: previous
-                        .as_ref()
-                        .map_or(Digest::default(), |commit| commit.digest),
-                    native_head: tx.native_head(),
-                };
-                if manifest.preconditions != prefix {
-                    return Err(EngineError::invalid());
-                }
-                tx.apply_closure(batch, control).await?;
-            }
+            tx.apply_closure(batch, control).await?;
             let next = CommitSeq(prior.0.checked_add(1).ok_or_else(EngineError::invalid)?);
             let number = seq(next)?;
             let mut result = input.result.clone();
@@ -467,20 +548,14 @@ impl Writer {
                         .await?;
                 }
             }
-            if let Some((_, control)) = closure {
-                control.before_commit().await?;
-                control.submit_commit()?;
-            }
+            control.before_commit().await?;
+            control.submit_commit()?;
             Ok::<_, EngineError>(commit)
         }
         .await;
         match work {
             Ok(commit) => {
-                if let Some((_, control)) = closure {
-                    tx.commit_controlled(control).await.map_err(atomic)?;
-                } else {
-                    tx.commit().await.map_err(atomic)?;
-                }
+                tx.commit_controlled(control).await.map_err(atomic)?;
                 Ok(commit)
             }
             Err(e) => {

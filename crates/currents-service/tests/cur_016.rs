@@ -447,9 +447,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
                     .insert(0, bad_batch.operations[0].clone());
             }
         }
-        assert!(
-            AccountingAdapter::verify_correspondence(&stored, Some(&bad_batch), old_index).is_err()
-        );
+        assert!(AccountingAdapter::verify_correspondence(&stored, &bad_batch, old_index).is_err());
     }
     for malformed in 0..8 {
         let mut candidate = stored.clone();
