@@ -263,7 +263,7 @@ fn cur_021_ordinary_adoption_refuses_security_postings() {
     // An ordinary 96 USD purchase on B still adopts.
     let purchase = evidence(&mut state, 400, -96, None);
     let plan = RecognitionEngine::adopt(&state, &posted(purchase, 500, 30)).unwrap();
-    assert!(matches!(plan.accounting, AccountingIntent::Recognition(_)));
+    assert!(matches!(&plan.accounting, AccountingIntent::Recognitions(r) if r.len() == 1));
 }
 
 /// A committed commit after `state` that holds `records`.
@@ -2085,7 +2085,10 @@ fn cur_021_quantity_opening_from_holdings() {
     let plan =
         RecognitionEngine::adopt(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY))
             .unwrap();
-    let AccountingIntent::Recognition(opening) = &plan.accounting else {
+    let AccountingIntent::Recognitions(recognitions) = &plan.accounting else {
+        panic!("one recognition")
+    };
+    let [opening] = recognitions.as_slice() else {
         panic!("one recognition")
     };
     assert_eq!(opening.kind, RecognitionKind::Opening);

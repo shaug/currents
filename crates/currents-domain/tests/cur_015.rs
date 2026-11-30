@@ -554,7 +554,10 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
         let source = evidence(&mut projection, n, -96, None);
         let request = posted(source.clone(), n + 100, 30);
         let plan = RecognitionEngine::adopt(&projection, &request).unwrap();
-        let AccountingIntent::Recognition(recognition) = &plan.accounting else {
+        let AccountingIntent::Recognitions(recognitions) = &plan.accounting else {
+            panic!()
+        };
+        let [recognition] = recognitions.as_slice() else {
             panic!()
         };
         apply(&mut projection, &plan);

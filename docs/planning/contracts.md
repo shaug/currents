@@ -33,13 +33,12 @@ CUR-008 structural reference clarification (new foundational contract): `Decisio
 ## C03: Protocol, preview and service, owners CUR-002, CUR-010
 
 The implemented synthetic C03 lifecycle and private trusted-host/planning seams
-are specified in [serialized commands](../serialized-commands.md). Service consumes
-the existing protocol DTOs through service→protocol→types; it has no direct
-accounting, SQLx or native dependency. Public wire DTOs are unchanged. The
-service's `DomainPlanner` (`crates/currents-service/src/planner.rs`) routes each
-supported operation to its domain engine, whose owner defines its financial
-meaning. Signed-host authority and production activation remain with their
-named owners.
+are specified in [serialized commands](../serialized-commands.md). Service
+consumes the existing protocol DTOs through service→protocol→types; it has no
+direct accounting, SQLx or native dependency. The service's `DomainPlanner`
+(`crates/currents-service/src/planner.rs`) routes each supported operation to
+its domain engine, whose owner defines its financial meaning. Signed-host
+authority and production activation remain with their named owners.
 
 `CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
@@ -61,7 +60,7 @@ CUR-006 implementation details and qualification limits are in [encrypted storag
 
 ## C05: Accounting adapter, owner CUR-009
 
-Versioned C05 wire instructions, bounded content manifests, exact date-role definitions and source-prefix-bound nonauthoritative indexes are specified in [accounting freeze](../accounting-freeze.md). Native checkpoint codec v1 is unchanged. C04 executes only validated opaque operations. Large instructions are encrypted content references, never oversized inline records.
+Versioned C05 wire instructions, bounded content manifests, exact date-role definitions and source-prefix-bound nonauthoritative indexes are specified in [accounting freeze](../accounting-freeze.md). C04 executes only validated opaque operations. Large instructions are encrypted content references, never oversized inline records.
 
 Files: `crates/currents-accounting/src/{batch,numbers,catalog,dates,templates}.rs`.
 
@@ -125,7 +124,7 @@ content closure as ordinary imports; no wire bytes or provider authority leak
 through this trusted in-process seam. C06 checks original bytes before projection
 activation.
 
-The additive `RelationshipParseRevisionV1` retains an exact original capture,
+`RelationshipParseRevisionV1` retains an exact original capture,
 explicit optional prior parse, content-addressed correction profile and derived
 row. `RelationshipSourceParser::correct` supports only the bounded synthetic
 `amount-correction/1` profile: exact facet, expected prior amount and explicit new
@@ -163,8 +162,8 @@ existing C08 posted single-leg survivor and reverses all other approved original
 It refuses while the current version of an organization record, or a current
 owner assignment that holds a value, targets a redundant leg; the error's
 `affected_scope` names each such record and then its leg. The owner moves or
-releases that organization with an ordinary C10 change first, so the request
-shape is unchanged. Same-family transfer/payroll remaps replace the entire current revision with fresh
+releases that organization with an ordinary C10 change first. Same-family
+transfer/payroll remaps replace the entire current revision with fresh
 identities; historical legs and evidence are never overwritten. A remap
 retires every leg of the prior revision, so it asks the C08 leg correction's
 organization question about them. `AssociationRequestV1.remapping`
@@ -204,7 +203,7 @@ Financial terms separately identify recognition and lineage, postings, bookkeepi
 
 ### CUR-016 bounded correction checkpoint
 
-`CorrectionEngine::correct` previews an identity-only, one-for-one replacement against a validated prefix; it is not a write route. The private durable test path additionally emits a version-1 `RecognitionCorrectionRevisionV1` naming a previously adopted standalone recognition and its fresh replacement in the same commit. It declares `UnchangedStableLegs`; the old adoption, recognition, historical dates, amounts, postings and ownership stay unchanged. Replay re-admits exactly one revision and one replacement against the prior prefix, and C05 binds the whole reversal and replacement to the frozen native closure. Existing records and command tags are unchanged. A reader that does not recognize the new record cannot silently consume it.
+`CorrectionEngine::correct` previews an identity-only, one-for-one replacement against a validated prefix; it is not a write route. The private durable test path additionally emits a version-1 `RecognitionCorrectionRevisionV1` naming a previously adopted standalone recognition and its fresh replacement in the same commit. It declares `UnchangedStableLegs`; the old adoption, recognition, historical dates, amounts, postings and ownership stay unchanged. Replay re-admits exactly one revision and one replacement against the prior prefix, and C05 binds the whole reversal and replacement to the frozen native closure.
 
 The feature-gated synthetic host path rehydrates the exact prior from the same
 Writer's audited retained history, then re-admits and re-freezes the proposed
@@ -935,9 +934,7 @@ revisions committed by then.
 Replay re-admits a revision only when `PolicyEngine::set` at the prior state
 yields the same record, so a stale prior version, a second revision on the
 same prior version and a share above one are refused. Storage checks that
-`policy_id` names a `DatasetPolicy` record. `DatasetPolicyV1` records,
-`PolicyHistory` and the exact `(id, version)` policy a recognition or
-adoption names are unchanged.
+`policy_id` names a `DatasetPolicy` record.
 
 `affected` compares each component's position response at `basis`
 (`PositionEngine::query` for that component alone) without and with the
@@ -2786,22 +2783,22 @@ OperationV1::RecordManualPosition(ManualPositionV1)
 OperationV1::RecordLoanPayment(LoanPaymentV1)
 ```
 
-An owner records a manual observation or a loan payment through the C03
-service with one of these two tags (ruling G1 on #33). Each tag holds the
-domain request unchanged, so the caller supplies every identity, and the
-command keeps the service's authorization, preview, approval, retry and
-stale-head rules. The service's `DomainPlanner` prepares an observation with
-`ManualEngine::observe` and a payment with `LoanEngine::recognize` at the
-verified prefix. An observation posts nothing, so its approval scope names its component's account as an
-`Interpretation` decision. A payment's approval scope names every account its
-recognition posts to as a `Recognition` decision. An engine refusal returns no
-preview.
+An owner records a manual observation or a loan payment through the C03 service
+with one of these two tags (ruling G1 on #33). Each tag holds the domain request
+unchanged, so the caller supplies every identity, and the command keeps the
+service's authorization, preview, approval, retry and stale-head rules. The
+service's `DomainPlanner` prepares an observation with `ManualEngine::observe`
+and a payment with `LoanEngine::recognize` at the verified prefix. An
+observation posts nothing, so its approval scope names its component's account
+as an `Interpretation` decision. A payment's approval scope names every account
+its recognition posts to as a `Recognition` decision. An engine refusal returns
+no preview.
 
-Golden vectors for both tags are in `fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
+Golden vectors for both tags are in
+`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
 their command digests recorded in the CUR-024 contract test. Two clients that
-send the same bytes get the same preview and the same result. The native and
-CLI clients (#47, #48) send these bytes; this route adds no transport (ruling
-G2).
+send the same bytes get the same preview and the same result. The native and CLI
+clients (#47, #48) send these bytes; this route adds no transport (ruling G2).
 
 <a id="c12"></a>
 
