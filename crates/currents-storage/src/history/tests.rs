@@ -197,8 +197,7 @@ async fn repeated_digest_still_checks_later_receipt_size() {
         .await
         .unwrap();
     let item = canonical(&commit.records[64]).unwrap();
-    sqlx::query("UPDATE currents_items SET canonical=?,digest=? WHERE seq=1 AND position=64")
-        .bind(&item)
+    sqlx::query("UPDATE currents_items SET digest=? WHERE seq=1 AND position=64")
         .bind(hash(&item).0.as_slice())
         .execute(pool.pool())
         .await

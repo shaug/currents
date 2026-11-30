@@ -32,10 +32,10 @@ index 50e4b1b..386eead 100644
  mod currents;
 diff --git a/src/store/sql/write/authority.rs b/src/store/sql/write/authority.rs
 new file mode 100644
-index 0000000..776eb51
+index 0000000..d917e63
 --- /dev/null
 +++ b/src/store/sql/write/authority.rs
-@@ -0,0 +1,332 @@
+@@ -0,0 +1,329 @@
 +//! Currents-only named authority composition. Never exposes SQL or a transaction.
 +use super::*;
 +use crate::store::Sqlite;
@@ -162,19 +162,15 @@ index 0000000..776eb51
 +        position: i64,
 +        kind: &str,
 +        digest: &[u8],
-+        canonical: &[u8],
 +    ) -> Result<(), StoreError> {
-+        sqlx::query(
-+            "INSERT INTO currents_items(seq,position,kind,digest,canonical) VALUES(?,?,?,?,?)",
-+        )
-+        .bind(seq)
-+        .bind(position)
-+        .bind(kind)
-+        .bind(digest)
-+        .bind(canonical)
-+        .execute(&mut *self.session.tx)
-+        .await
-+        .map_err(|e| self.session.fail(e))?;
++        sqlx::query("INSERT INTO currents_items(seq,position,kind,digest) VALUES(?,?,?,?)")
++            .bind(seq)
++            .bind(position)
++            .bind(kind)
++            .bind(digest)
++            .execute(&mut *self.session.tx)
++            .await
++            .map_err(|e| self.session.fail(e))?;
 +        Ok(())
 +    }
 +    /// Insert definition.
@@ -253,12 +249,13 @@ index 0000000..776eb51
 +        }
 +        Ok(found)
 +    }
-+    /// Read the canonical dataset declaration inside this transaction.
++    /// Read the canonical commit that declares a dataset, and the
++    /// declaration's position in it, inside this transaction.
 +    ///
 +    /// # Errors
 +    /// Returns a database failure without exposing arbitrary SQL.
-+    pub async fn dataset_record(&mut self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
-+        sqlx::query_scalar("SELECT i.canonical FROM currents_definitions d JOIN currents_items i ON i.seq=d.seq AND i.position=d.position WHERE d.kind='Dataset' AND d.id=? AND d.version=0").bind(id).fetch_optional(&mut *self.session.tx).await.map_err(|e|self.session.fail(e))
++    pub async fn dataset_commit(&mut self, id: &str) -> Result<Option<(Vec<u8>, i64)>, StoreError> {
++        sqlx::query_as("SELECT c.canonical, d.position FROM currents_definitions d JOIN currents_commits c ON c.seq=d.seq WHERE d.kind='Dataset' AND d.id=? AND d.version=0").bind(id).fetch_optional(&mut *self.session.tx).await.map_err(|e|self.session.fail(e))
 +    }
 +    /// Insert reference.
 +    ///

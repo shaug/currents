@@ -189,10 +189,9 @@ impl AuthorityTransaction<'_> {
         position: i64,
         kind: &str,
         digest: &[u8],
-        canonical: &[u8],
     ) -> Result<(), EngineError> {
         self.inner
-            .insert_item(seq, position, kind, digest, canonical)
+            .insert_item(seq, position, kind, digest)
             .await
             .map_err(|_| EngineError::invalid())
     }
@@ -230,9 +229,12 @@ impl AuthorityTransaction<'_> {
             .await
             .map_err(|_| EngineError::invalid())
     }
-    pub async fn dataset_record(&mut self, id: &str) -> Result<Option<Vec<u8>>, EngineError> {
+    pub async fn dataset_commit(
+        &mut self,
+        id: &str,
+    ) -> Result<Option<(Vec<u8>, i64)>, EngineError> {
         self.inner
-            .dataset_record(id)
+            .dataset_commit(id)
             .await
             .map_err(|_| EngineError::invalid())
     }
