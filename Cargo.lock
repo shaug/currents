@@ -267,8 +267,6 @@ dependencies = [
  "currents-storage",
  "currents-types",
  "doubleentry",
- "num-bigint",
- "num-traits",
  "serde",
  "serde_json",
  "serde_json_canonicalizer",

@@ -37,14 +37,14 @@ choices!(TradeSideV1 { Buy, Sell });
 // external currency account and `quantity` moves the position's quantity
 // account. `fee` is in the cash side's unit and is zero when there is none.
 // `terms` carries the recognition's identities, postings and dates.
-dto!(TradeRequestV1 { schema_version:u32, id:TradeId, position:PositionId, side:TradeSideV1, event:FinancialEventV1, cash:SourceValue<AdoptedLegV1>, quantity:SourceValue<AdoptedLegV1>, fee:Amount, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(TradeRequestV1 { schema_version:u32, id:TradeId, position:PositionId, side:TradeSideV1, event:FinancialEventV1, cash:SourceValue<AdoptedLegV1>, quantity:SourceValue<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 // One recognized trade: its position and side, each side's leg and source
 // or its explicit absence, the fee and the recognition of the known sides.
-dto!(TradeV1 { id:TradeId, schema_version:u32, position:PositionId, side:TradeSideV1, event_id:EventId, cash:SourceValue<AdoptedFacetV1>, quantity:SourceValue<AdoptedFacetV1>, fee:Amount, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(TradeV1 { id:TradeId, schema_version:u32, position:PositionId, side:TradeSideV1, event_id:EventId, cash:SourceValue<AdoptedFacetV1>, quantity:SourceValue<AdoptedFacetV1>, fee:Money, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 // One position a holdings snapshot lists: its observation, and the security
 // its identifier names with the quantity in that security's unit, or none
 // when the identifier names no declared security.
-dto!(SnapshotHoldingV1 { observation:ObservationId, security:Option<SecurityId>, quantity:Option<Amount>, market_value:Option<Amount> });
+dto!(SnapshotHoldingV1 { observation:ObservationId, security:Option<SecurityId>, quantity:Option<Quantity>, market_value:Option<Money> });
 // A complete snapshot's assertion that a position in its scope holds none
 // of its security. Each later assertion for the position is the next
 // version and names the snapshot that holds the one before.
@@ -53,10 +53,10 @@ dto!(HoldingAbsenceV1 { position:PositionId, security:SecurityId, version:u32, p
 // identifier names or none, the venue that quotes it, the price of one unit
 // of quantity on quantity basis `basis` in the snapshot's currency, the day
 // observed and the decimal places the source quotes it to.
-dto!(SnapshotPriceV1 { observation:ObservationId, security:Option<SecurityId>, venue:String, price:Amount, observed:TemporalValue, precision:u8, basis:u32 });
+dto!(SnapshotPriceV1 { observation:ObservationId, security:Option<SecurityId>, venue:String, price:Price, observed:TemporalValue, precision:u8, basis:u32 });
 // A source's holdings for an account scope as of one day, and the prices it
 // reports. It records no quantity change.
-dto!(HoldingsSnapshotV1 { id:SnapshotId, schema_version:u32, receipt:ReceiptId, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings:Vec<SnapshotHoldingV1>, market_value:Option<Amount>, absences:Vec<HoldingAbsenceV1>, prices:Vec<SnapshotPriceV1> });
+dto!(HoldingsSnapshotV1 { id:SnapshotId, schema_version:u32, receipt:ReceiptId, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings:Vec<SnapshotHoldingV1>, market_value:Option<Money>, absences:Vec<HoldingAbsenceV1>, prices:Vec<SnapshotPriceV1> });
 // A reinvested dividend: the ordinary posted adoption of the dividend row
 // against an income account, and the buy of the position's security that
 // the dividend pays for. They plan and commit together.
@@ -93,7 +93,7 @@ dto!(CashInLieuV1 {
     position: PositionId,
     event_id: EventId,
     cash: AdoptedFacetV1,
-    fraction: Amount,
+    fraction: Quantity,
     recognition: RecognitionId
 });
 // A recorded split: its terms, each position's quantity change and each
@@ -126,7 +126,7 @@ dto!(CashInLieuRequestV1 {
     position: PositionId,
     event: FinancialEventV1,
     cash: AdoptedLegV1,
-    fraction: Amount,
+    fraction: Quantity,
     terms: RecognitionTermsV1
 });
 // A split to record: its terms, each position's quantity change and each
@@ -166,7 +166,7 @@ dto!(SplitCorrectionV1 { id:SplitCorrectionId, schema_version:u32, retired_actio
 // quantity taken, in the security's unit.
 dto!(SelectedLotV1 {
     lot: RecognitionId,
-    quantity: Amount
+    quantity: Quantity
 });
 /// How a sale selects the lots it consumes. `Fifo` takes lots by acquisition
 /// date and then by stable ID, with each lot of unknown acquisition date
@@ -209,26 +209,26 @@ impl RemainderV1 {
 // unknown cost, and the rounding remainder of a partly consumed lot.
 dto!(LotShareV1 {
     lot: RecognitionId,
-    quantity: Amount,
-    cost: SourceValue<Amount>,
+    quantity: Quantity,
+    cost: SourceValue<Money>,
     remainder: RemainderV1
 });
 // A disposal whose lots all have a known cost: the cost, the gross gain
 // (gross proceeds minus cost), the trade's fees and the net result (gross
 // gain minus fees).
 dto!(KnownDisposalV1 {
-    carrying_cost: Amount,
-    gross_gain: Amount,
-    fees: Amount,
-    net_result: Amount
+    carrying_cost: Money,
+    gross_gain: Money,
+    fees: Money,
+    net_result: Money
 });
 // A disposal that takes lots of known and unknown cost: the quantity and
 // cost the known lots cover, and the quantity of unknown cost. It has no
 // gain.
 dto!(PartialDisposalV1 {
-    quantity: Amount,
-    carrying_cost: Amount,
-    unknown_quantity: Amount
+    quantity: Quantity,
+    carrying_cost: Money,
+    unknown_quantity: Quantity
 });
 // The basis result an adoption records.
 tagged!(DisposalResultV1 {

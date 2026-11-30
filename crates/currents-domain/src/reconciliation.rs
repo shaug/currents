@@ -11,9 +11,9 @@ use currents_types::{
     BalanceKindV1, ClaimDispositionV1, ClaimId, ClaimReasonV1, Date, DateBasis, DateScope,
     DecisionKind, DecisionPlan, Digest, DomainCommitV1, DomainState, EngineError,
     EvidenceAllocationV1, FacetAllocationModeV1, FacetId, Id, MovementFacetV1, NoEffectV1,
-    ObservationId, ObservationKind, ReadBasis, ReconciliationClaimV1, ReconciliationDispositionV1,
-    ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus, RecordId,
-    RelationshipKind, SourceValue, TemporalValue,
+    ObservationId, ObservationKind, Quantity, ReadBasis, ReconciliationClaimV1,
+    ReconciliationDispositionV1, ReconciliationKindV1, ReconciliationRequestV1,
+    ReconciliationStatus, RecordId, RelationshipKind, SourceValue, TemporalValue,
 };
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -931,7 +931,7 @@ fn holdings(
         for (_, quantity, day) in &lines {
             let security = security_of(state, quantity.unit_id)?;
             source.push(HoldingPositionV1 {
-                quantity: *quantity,
+                quantity: Quantity::from(*quantity),
                 basis: actions::basis(state, security, *day)?,
                 boundary: *day,
             });
@@ -940,7 +940,7 @@ fn holdings(
         // only when a holding lists it.
         let listed = source
             .iter()
-            .any(|p| p.quantity.unit_id == read.quantity.unit_id);
+            .any(|p| p.quantity.unit_id() == read.quantity.unit_id());
         let journal: Vec<_> = listed
             .then_some(HoldingPositionV1 {
                 quantity: read.quantity,
@@ -956,12 +956,9 @@ fn holdings(
             let HoldingDifferenceV1::Quantity(mismatch) = difference else {
                 return Err(EngineError::refused("evidence"));
             };
-            unmatched.insert(mismatch.source.unit_id);
-            let difference = mismatch
-                .source
-                .checked_add(&mismatch.journal.checked_neg()?)?
-                .normalized()?;
-            differences.push(difference);
+            unmatched.insert(mismatch.source.unit_id());
+            let difference = mismatch.source.checked_sub(&mismatch.journal)?;
+            differences.push(difference.normalized()?.amount());
             reasons.push(ClaimReasonV1::QuantityMismatch(mismatch));
         }
         matched_allocations = lines

@@ -319,9 +319,18 @@ fn cur_023_2_quote_direction() {
     let exchange = record(&plan);
     let status = validated(exchange);
     assert_eq!(status.quote, quote());
-    assert_eq!(status.exact, eur_cents(9000).normalized().unwrap());
-    assert_eq!(exchange.posted, eur_cents(9000).normalized().unwrap());
-    assert_eq!(status.remainder, eur_cents(0).normalized().unwrap());
+    assert_eq!(
+        status.exact,
+        Money::from(eur_cents(9000).normalized().unwrap())
+    );
+    assert_eq!(
+        exchange.posted,
+        Money::from(eur_cents(9000).normalized().unwrap())
+    );
+    assert_eq!(
+        status.remainder,
+        Money::from(eur_cents(0).normalized().unwrap())
+    );
     assert_eq!(exchange.recognition, request.terms.recognition_id);
 }
 
@@ -330,8 +339,10 @@ fn cur_023_2_reciprocal_quote_refused() {
     let (state, rows) = exchanging();
     // 1.111111 USD per EUR is the reciprocal direction for USD to EUR.
     let mut reciprocal = usd_for_eur(&state, &rows);
-    rate(&mut reciprocal).quote.price = money(1_111_111, 6, 1);
-    rate(&mut reciprocal).quote.per = unit_id(EUR);
+    rate(&mut reciprocal).quote.rate = Rate {
+        per: unit_id(EUR),
+        price: Money::from(money(1_111_111, 6, 1)),
+    };
     refused(&state, &reciprocal);
     // 0.9 EUR per USD with a destination of 111.11 EUR, the source divided
     // by the quote.
@@ -349,7 +360,7 @@ fn cur_023_2_inconsistent_amount_refused() {
         &rows.usd["exchange"],
         &rows.eur["off-by-cent"],
     );
-    assert_eq!(rate(&mut request).increment, eur_cents(1));
+    assert_eq!(rate(&mut request).increment, Money::from(eur_cents(1)));
     assert_eq!(request.destination.leg.movement, eur_cents(9001));
     refused(&state, &request);
 }
@@ -362,12 +373,18 @@ fn cur_023_2_quantization_within_increment() {
     let ready = exchange(&state, 7300, paid, &rows.eur["half-cent"]);
     let plan = FxEngine::recognize(&state, &ready).unwrap();
     let exchange_record = record(&plan);
-    assert_eq!(validated(exchange_record).exact, money(90_045, 3, EUR));
+    assert_eq!(
+        validated(exchange_record).exact,
+        Money::from(money(90_045, 3, EUR))
+    );
     assert_eq!(
         exchange_record.posted,
-        eur_cents(9004).normalized().unwrap()
+        Money::from(eur_cents(9004).normalized().unwrap())
     );
-    assert_eq!(validated(exchange_record).remainder, money(5, 3, EUR));
+    assert_eq!(
+        validated(exchange_record).remainder,
+        Money::from(money(5, 3, EUR))
+    );
     admit(&state, &planned(&state, &plan)).unwrap();
     refused(
         &state,
@@ -376,20 +393,20 @@ fn cur_023_2_quantization_within_increment() {
 
     // 100.00 USD at 0.9123 is 91.23 EUR; a 0.05 EUR increment gives 91.25.
     let mut nickel = exchange(&state, 7300, &rows.usd["nickel"], &rows.eur["nickel"]);
-    rate(&mut nickel).quote.price = money(9123, 4, EUR);
-    rate(&mut nickel).increment = eur_cents(5);
+    rate(&mut nickel).quote.rate.price = Money::from(money(9123, 4, EUR));
+    rate(&mut nickel).increment = Money::from(eur_cents(5));
     let plan = FxEngine::recognize(&state, &nickel).unwrap();
     let exchange_record = record(&plan);
     let status = validated(exchange_record);
-    assert_eq!(status.exact, eur_cents(9123));
-    assert_eq!(exchange_record.posted, eur_cents(9125));
-    assert_eq!(status.remainder, eur_cents(-2));
-    assert_eq!(status.increment, eur_cents(5));
+    assert_eq!(status.exact, Money::from(eur_cents(9123)));
+    assert_eq!(exchange_record.posted, Money::from(eur_cents(9125)));
+    assert_eq!(status.remainder, Money::from(eur_cents(-2)));
+    assert_eq!(status.increment, Money::from(eur_cents(5)));
     admit(&state, &planned(&state, &plan)).unwrap();
 
     // An increment finer than the cent is refused.
     let mut fine = usd_for_eur(&state, &rows);
-    rate(&mut fine).increment = money(1, 3, EUR);
+    rate(&mut fine).increment = Money::from(money(1, 3, EUR));
     refused(&state, &fine);
 }
 
@@ -557,15 +574,15 @@ fn cur_023_replay_readmits_only_the_exact_exchange() {
     let changed = |change: &dyn Fn(&mut FxExchangeV1)| changed(&state, &plan, change);
     rejected(
         &state,
-        &changed(&|x| validated_mut(x).quote.price = money(91, 2, EUR)),
+        &changed(&|x| validated_mut(x).quote.rate.price = Money::from(money(91, 2, EUR))),
     );
     rejected(
         &state,
-        &changed(&|x| validated_mut(x).exact = eur_cents(9001)),
+        &changed(&|x| validated_mut(x).exact = Money::from(eur_cents(9001))),
     );
     rejected(
         &state,
-        &changed(&|x| validated_mut(x).remainder = eur_cents(1)),
+        &changed(&|x| validated_mut(x).remainder = Money::from(eur_cents(1))),
     );
 
     // A frozen entry that holds only one currency's postings.
@@ -750,8 +767,8 @@ fn cur_023_rates_publish_and_replay() {
         .iter()
         .map(|r| {
             (
-                r.base,
-                r.rate,
+                r.rate.per,
+                r.rate.price.amount(),
                 r.observed.clone(),
                 r.venue.as_str(),
                 r.precision,
@@ -789,7 +806,10 @@ fn cur_023_rates_publish_and_replay() {
         }
         candidate(&state, records, batch.clone())
     };
-    rejected(&state, &changed(&|r| r.rate = money(111, 2, 1)));
+    rejected(
+        &state,
+        &changed(&|r| r.rate.price = Money::from(money(111, 2, 1))),
+    );
     rejected(&state, &changed(&|r| r.observed = date("2026-11-11")));
     rejected(&state, &changed(&|r| r.venue = "other-bank".into()));
     // The same receipt cannot publish again.
@@ -879,7 +899,7 @@ fn cur_023_rate_lookup_rules() {
     let lookup = |state: &DomainState, base: u32, quote: u32, day: &str| {
         FxEngine::rate(state, unit_id(base), unit_id(quote), civil(day))
             .unwrap()
-            .map(|r| r.rate)
+            .map(|r| r.rate.price.amount())
     };
     // The exchange quoted 0.9 EUR per USD, which is not a rate.
     assert_eq!(lookup(&state, 1, EUR, "2026-11-30"), None);
@@ -979,10 +999,10 @@ fn cur_023_3_source_fee_charged_once() {
     let exchange = record(&plan);
     assert_eq!(exchange.schema_version, 1);
     assert_eq!(exchange.fees, request.fees);
-    assert_eq!(exchange.posted, norm(eur_cents(9000)));
+    assert_eq!(exchange.posted, Money::from(norm(eur_cents(9000))));
     let status = validated(exchange);
-    assert_eq!(status.exact, norm(eur_cents(9000)));
-    assert_eq!(status.remainder, norm(eur_cents(0)));
+    assert_eq!(status.exact, Money::from(norm(eur_cents(9000))));
+    assert_eq!(status.remainder, Money::from(norm(eur_cents(0))));
 }
 
 #[test]
@@ -993,8 +1013,11 @@ fn cur_023_3_destination_fee_charged_once() {
     let plan = ready(&state, &request, &cents);
     let exchange = record(&plan);
     assert_eq!(exchange.fees, request.fees);
-    assert_eq!(exchange.posted, norm(eur_cents(9000)));
-    assert_eq!(validated(exchange).exact, norm(eur_cents(9000)));
+    assert_eq!(exchange.posted, Money::from(norm(eur_cents(9000))));
+    assert_eq!(
+        validated(exchange).exact,
+        Money::from(norm(eur_cents(9000)))
+    );
 }
 
 #[test]
@@ -1062,12 +1085,12 @@ fn cur_023_3_no_rounding_plug() {
     // A zero fee, and a fee at least as large as its row.
     for cents in [0, 10200, 10300] {
         let mut wrong = source_only.clone();
-        wrong.fees[0].amount = usd_cents(cents);
+        wrong.fees[0].amount = Money::from(usd_cents(cents));
         refused(&state, &wrong);
     }
     for cents in [8900, 9000] {
         let mut large = destination_only.clone();
-        large.fees[0].amount = eur_cents(cents);
+        large.fees[0].amount = Money::from(eur_cents(cents));
         refused(&state, &large);
     }
     // A fee account that is not an expense account, or is one in the other
@@ -1106,7 +1129,7 @@ fn cur_023_2_mismatch_kept_unresolved() {
     let mut exchange = record(&ready(&state, &request, &cents)).clone();
     assert_eq!(exchange.schema_version, 1);
     assert!(exchange.fees.is_empty());
-    assert_eq!(exchange.posted, norm(eur_cents(9100)));
+    assert_eq!(exchange.posted, Money::from(norm(eur_cents(9100))));
     // The record claims no validated rate.
     let wire = serde_json::to_value(&exchange).unwrap();
     for key in ["quote", "increment", "exact", "remainder"] {
@@ -1115,8 +1138,8 @@ fn cur_023_2_mismatch_kept_unresolved() {
     let status = unresolved(&mut exchange);
     let stated = FxStatedQuoteV1 {
         quote: quote(),
-        implied: norm(eur_cents(9000)),
-        difference: norm(eur_cents(100)),
+        implied: Money::from(norm(eur_cents(9000))),
+        difference: Money::from(norm(eur_cents(100))),
     };
     assert_eq!(status.stated, Some(stated.clone()));
     assert_eq!(
@@ -1156,8 +1179,10 @@ fn cur_023_unresolved_needs_owner_choice() {
         refused(&state, &request);
     }
     let mut reciprocal = quote();
-    reciprocal.price = money(1_111_111, 6, 1);
-    reciprocal.per = unit_id(EUR);
+    reciprocal.rate = Rate {
+        per: unit_id(EUR),
+        price: Money::from(money(1_111_111, 6, 1)),
+    };
     refused(&state, &mismatch(&state, &rows, Some(reciprocal)));
 
     // Replay derives the status again and refuses a record whose status,
@@ -1167,22 +1192,22 @@ fn cur_023_unresolved_needs_owner_choice() {
     let stated = |x: &mut FxExchangeV1| unresolved(x).stated.as_mut().unwrap().clone();
     let difference = |x: &mut FxExchangeV1| {
         unresolved(x).stated = Some(FxStatedQuoteV1 {
-            difference: eur_cents(0),
+            difference: Money::from(eur_cents(0)),
             ..stated(x)
         });
     };
     let implied = |x: &mut FxExchangeV1| {
         unresolved(x).stated = Some(FxStatedQuoteV1 {
-            implied: eur_cents(9100),
+            implied: Money::from(eur_cents(9100)),
             ..stated(x)
         });
     };
     let validated_status = |x: &mut FxExchangeV1| {
         *x.status = FxStatusV1::Validated(FxValidatedV1 {
             quote: quote(),
-            increment: eur_cents(1),
-            exact: eur_cents(9000),
-            remainder: eur_cents(-100),
+            increment: Money::from(eur_cents(1)),
+            exact: Money::from(eur_cents(9000)),
+            remainder: Money::from(eur_cents(-100)),
         });
     };
     for change in [
@@ -1197,7 +1222,7 @@ fn cur_023_unresolved_needs_owner_choice() {
     let plan = FxEngine::recognize(&state, &fees).unwrap();
     admit(&state, &planned(&state, &plan)).unwrap();
     let dropped = |x: &mut FxExchangeV1| x.fees.truncate(1);
-    let smaller = |x: &mut FxExchangeV1| x.fees[0].amount = usd_cents(100);
+    let smaller = |x: &mut FxExchangeV1| x.fees[0].amount = Money::from(usd_cents(100));
     let moved = |x: &mut FxExchangeV1| x.fees[1].side = FxSideV1::Source;
     for change in [&dropped as &dyn Fn(&mut FxExchangeV1), &smaller, &moved] {
         rejected(&state, &changed(&state, &plan, change));
@@ -1306,8 +1331,8 @@ fn valued(state: &DomainState, accounts: &[u32]) -> AccountValuationV1 {
 /// at the rate observed as `rate` on 2026-11-29.
 fn converted(value: Amount, remainder: Amount, rate: u32) -> Option<ConvertedValueV1> {
     Some(ConvertedValueV1 {
-        value,
-        remainder,
+        value: Money::from(value),
+        remainder: Money::from(remainder),
         rate: id(rate),
         observed: civil("2026-11-29"),
     })
@@ -1316,8 +1341,8 @@ fn converted(value: Amount, remainder: Amount, rate: u32) -> Option<ConvertedVal
 /// `converted` with its amounts normalized.
 fn norm_converted(converted: Option<&ConvertedValueV1>) -> Option<ConvertedValueV1> {
     converted.map(|x| ConvertedValueV1 {
-        value: norm(x.value),
-        remainder: norm(x.remainder),
+        value: x.value.normalized().unwrap(),
+        remainder: x.remainder.normalized().unwrap(),
         ..x.clone()
     })
 }
@@ -1328,7 +1353,7 @@ fn cash_of(valuation: &AccountValuationV1) -> Vec<CashValueV1> {
         .cash
         .iter()
         .map(|c| CashValueV1 {
-            balance: norm(c.balance),
+            balance: c.balance.normalized().unwrap(),
             converted: norm_converted(c.converted.as_ref()),
             ..c.clone()
         })
@@ -1339,7 +1364,7 @@ fn cash_of(valuation: &AccountValuationV1) -> Vec<CashValueV1> {
 fn cash(account: u32, balance: Amount, converted: Option<ConvertedValueV1>) -> CashValueV1 {
     CashValueV1 {
         account: account_id(account),
-        balance: norm(balance),
+        balance: Money::from(norm(balance)),
         converted,
     }
 }
@@ -1360,7 +1385,7 @@ fn cur_023_valuation_converts_other_currency_cash() {
             ),
         ]
     );
-    assert_eq!(valuation.known, norm(usd_cents(111_000)));
+    assert_eq!(valuation.known, Money::from(norm(usd_cents(111_000))));
     assert!(valuation.unconverted.is_empty());
 
     // 100.01 EUR at 1.1234 is 112.351234 USD, rounded half to even to
@@ -1372,7 +1397,7 @@ fn cur_023_valuation_converts_other_currency_cash() {
     let valuation = valued(&state, &[U, V]);
     let rounded = converted(norm(usd_cents(11_235)), money(1234, 6, 1), RATE);
     assert_eq!(cash_of(&valuation)[1], cash(V, eur_cents(10_001), rounded));
-    assert_eq!(valuation.known, norm(usd_cents(111_235)));
+    assert_eq!(valuation.known, Money::from(norm(usd_cents(111_235))));
 
     // An internal account is still refused.
     for internal in [XU, K] {
@@ -1407,7 +1432,7 @@ fn cur_023_valuation_missing_rate_leaves_cash_unknown() {
         );
         assert_eq!(valuation.unconverted, vec![account_id(V)]);
         assert!(valuation.unknown.is_empty());
-        assert_eq!(valuation.known, norm(usd_cents(100_000)));
+        assert_eq!(valuation.known, Money::from(norm(usd_cents(100_000))));
     }
 }
 
@@ -1422,13 +1447,13 @@ fn seca_value(valuation: &AccountValuationV1) -> HoldingValueV1 {
         panic!("one position")
     };
     assert_eq!(
-        (p.position, norm(p.quantity), p.basis),
+        (p.position, norm(p.quantity.amount()), p.basis),
         (id(P), whole(10), 1)
     );
     match &p.value {
         HoldingValueV1::Computed(c) => HoldingValueV1::Computed(Box::new(ComputedValueV1 {
-            value: norm(c.value),
-            remainder: norm(c.remainder),
+            value: c.value.normalized().unwrap(),
+            remainder: c.remainder.normalized().unwrap(),
             converted: norm_converted(c.converted.as_ref()),
             ..(**c).clone()
         })),
@@ -1439,8 +1464,8 @@ fn seca_value(valuation: &AccountValuationV1) -> HoldingValueV1 {
 /// SECA valued at 200.00 EUR from the EUR price, converted to 220.00 USD.
 fn from_eur_price() -> HoldingValueV1 {
     HoldingValueV1::Computed(Box::new(ComputedValueV1 {
-        value: norm(eur_cents(20_000)),
-        remainder: norm(eur_cents(0)),
+        value: Money::from(norm(eur_cents(20_000))),
+        remainder: Money::from(norm(eur_cents(0))),
         price: id(EUR_PRICE),
         observed: civil("2026-11-28"),
         converted: converted(norm(usd_cents(22_000)), norm(usd_cents(0)), RATE),
@@ -1454,7 +1479,7 @@ fn cur_023_valuation_converts_price_in_other_currency() {
     let valuation = valued(&state, &[Q]);
     // 10 SECA at 20.00 EUR is 200.00 EUR, which converts to 220.00 USD.
     assert_eq!(seca_value(&valuation), from_eur_price());
-    assert_eq!(valuation.known, norm(usd_cents(22_000)));
+    assert_eq!(valuation.known, Money::from(norm(usd_cents(22_000))));
     assert!(valuation.unknown.is_empty());
 }
 
@@ -1472,7 +1497,7 @@ fn cur_023_valuation_price_without_rate_is_unknown() {
     };
     assert_eq!(seca_value(&valuation), HoldingValueV1::Unknown(missing));
     assert_eq!(valuation.unknown, vec![id(P)]);
-    assert_eq!(valuation.known, norm(usd_cents(0)));
+    assert_eq!(valuation.known, Money::from(norm(usd_cents(0))));
 }
 
 #[test]
@@ -1490,15 +1515,15 @@ fn cur_023_valuation_price_choice() {
     let usd_day = priced(&state, "prices-usd-2026-11-28.json", usd, 9700);
     let both = priced(&usd_day, "prices-eur-2026-11-28.json", eur(), 9500);
     let usd_price = HoldingValueV1::Computed(Box::new(ComputedValueV1 {
-        value: norm(usd_cents(21_000)),
-        remainder: norm(usd_cents(0)),
+        value: Money::from(norm(usd_cents(21_000))),
+        remainder: Money::from(norm(usd_cents(0))),
         price: id(9701),
         observed: civil("2026-11-28"),
         converted: None,
     }));
     let valuation = valued(&both, &[Q]);
     assert_eq!(seca_value(&valuation), usd_price);
-    assert_eq!(valuation.known, norm(usd_cents(21_000)));
+    assert_eq!(valuation.known, Money::from(norm(usd_cents(21_000))));
 }
 
 #[test]
@@ -1507,12 +1532,12 @@ fn cur_023_allocation_uses_converted_values() {
     let state = priced(&state, "prices-eur-2026-11-28.json", eur(), 9500);
     let valuation = valued(&state, &[U, V, Q]);
     // 1,000.00 USD on U, 110.00 USD from V and 220.00 USD from SECA.
-    assert_eq!(valuation.known, norm(usd_cents(133_000)));
+    assert_eq!(valuation.known, Money::from(norm(usd_cents(133_000))));
     let allocation = ValuationEngine::allocation(&valuation).unwrap();
     // 220 of 1,330 is 16.54 percent, in hundredths of a percent.
     let share = ShareV1 {
         security: id(SECA),
-        value: usd_cents(22_000),
+        value: Money::from(usd_cents(22_000)),
         share: 1654,
     };
     assert_eq!(allocation.shares, vec![share]);
@@ -1947,13 +1972,16 @@ fn conversion(
 ) -> ConversionV1 {
     ConversionV1 {
         component: component(E),
-        amount: eu,
+        amount: Money::from(eu),
         observation: id(n + 1),
-        rate,
+        rate: Rate {
+            per: eu.unit_id,
+            price: Money::from(rate),
+        },
         observed: date(day),
         status,
         threshold_seconds: CommitSeq(threshold),
-        converted,
+        converted: converted.map(Money::from),
     }
 }
 
@@ -2135,7 +2163,7 @@ fn cur_023_converted_share_is_exact() {
     assert_eq!(exact(&response.aggregate), money(13_050_055, 4, 1));
     assert_eq!(
         response.conversions[0].converted,
-        Some(money(110_011, 3, 1))
+        Some(Money::from(money(110_011, 3, 1)))
     );
 
     // 100.01 EUR at 1.100000000000000001 needs a scale of 20.
@@ -2170,7 +2198,11 @@ fn cur_023_liability_in_other_currency_subtracts() {
     };
     assert_eq!(
         (card.component, card.amount, card.converted),
-        (component(C), money(50, 0, EUR), Some(money(55, 0, 1)))
+        (
+            component(C),
+            Money::from(money(50, 0, EUR)),
+            Some(Money::from(money(55, 0, 1)))
+        )
     );
 }
 
@@ -2371,10 +2403,10 @@ fn valuations(response: &PositionResponseV1) -> Vec<HoldingValuationV1> {
         .valuations
         .iter()
         .map(|v| HoldingValuationV1 {
-            quantity: norm(v.quantity),
-            value: v.value.map(norm),
-            remainder: v.remainder.map(norm),
-            reported: v.reported.map(norm),
+            quantity: v.quantity.normalized().unwrap(),
+            value: v.value.map(|m| m.normalized().unwrap()),
+            remainder: v.remainder.map(|m| m.normalized().unwrap()),
+            reported: v.reported.map(|m| m.normalized().unwrap()),
             ..v.clone()
         })
         .collect()
@@ -2391,12 +2423,12 @@ fn q_valued(
     HoldingValuationV1 {
         component: component(Q),
         position: id(P),
-        quantity: whole(quantity),
+        quantity: Quantity::from(whole(quantity)),
         source: HoldingQuantitySourceV1::Recognized,
         price: price.map(id),
-        value: value.map(norm),
-        remainder: value.map(|v| Amount::new(0, 0, v.unit_id).unwrap()),
-        reported: Some(norm(usd_cents(reported))),
+        value: value.map(norm).map(Money::from),
+        remainder: value.map(|v| Money::zero(v.unit_id)),
+        reported: Some(Money::from(norm(usd_cents(reported)))),
     }
 }
 
@@ -2501,8 +2533,8 @@ fn norm_conversions(response: &PositionResponseV1) -> Vec<ConversionV1> {
         .conversions
         .iter()
         .map(|c| ConversionV1 {
-            amount: norm(c.amount),
-            converted: c.converted.map(norm),
+            amount: c.amount.normalized().unwrap(),
+            converted: c.converted.map(|m| m.normalized().unwrap()),
             ..c.clone()
         })
         .collect()
@@ -2514,9 +2546,12 @@ fn cur_023_holdings_priced_in_other_currency() {
     let state = priced(&state, "prices-eur-2026-11-28.json", eur(), 9500);
     let conversion = |day: &str, status, converted| ConversionV1 {
         component: component(Q),
-        amount: norm(eur_cents(20_000)),
+        amount: Money::from(norm(eur_cents(20_000))),
         observation: id(8001),
-        rate: money(110, 2, 1),
+        rate: Rate {
+            per: unit_id(EUR),
+            price: Money::from(money(110, 2, 1)),
+        },
         observed: date(day),
         status,
         threshold_seconds: CommitSeq(WEEK),
@@ -2535,7 +2570,11 @@ fn cur_023_holdings_priced_in_other_currency() {
     let converted = Some(norm(usd_cents(22_000)));
     assert_eq!(
         norm_conversions(&response),
-        vec![conversion("2026-11-29", FreshnessStatus::Fresh, converted)]
+        vec![conversion(
+            "2026-11-29",
+            FreshnessStatus::Fresh,
+            converted.map(Money::from)
+        )]
     );
 
     // A rate older than the 7-day threshold converts nothing.

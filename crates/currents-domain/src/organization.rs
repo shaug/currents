@@ -8,6 +8,7 @@
 //! engine and replay both apply it, so replay accepts exactly what the engine
 //! can plan.
 use crate::reconciliation::derived_id;
+use currents_types::rounding::largest_remainder;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -381,10 +382,8 @@ fn leg_amount(
     Ok((record.movement, unit.exponent))
 }
 
-/// `amount` split by `ratios`, in category order. Each share rounds toward
-/// zero at scale `exponent`; the remainder goes one smallest unit at a time
-/// to the largest fractional remainders, and a stable sort leaves ties in
-/// category order.
+/// `amount` split by `ratios`, in category order, by largest remainder at
+/// scale `exponent`. A tie goes to the earlier category.
 fn by_ratio(
     amount: Amount,
     exponent: u8,
@@ -397,37 +396,8 @@ fn by_ratio(
         .coefficient
         .checked_abs()
         .ok_or_else(|| EngineError::refused(field))?;
-    let weights = ratios
-        .iter()
-        .try_fold(0i128, |sum, r| sum.checked_add(i128::from(r.weight)))
-        .ok_or_else(|| EngineError::refused(field))?;
-    // Each share's whole smallest units and its fraction over `weights`.
-    let mut shares = Vec::with_capacity(ratios.len());
-    for ratio in &ratios {
-        let exact = magnitude
-            .checked_mul(i128::from(ratio.weight))
-            .ok_or_else(|| EngineError::refused(field))?;
-        let whole = exact
-            .checked_div(weights)
-            .ok_or_else(|| EngineError::refused(field))?;
-        let fraction = exact
-            .checked_rem(weights)
-            .ok_or_else(|| EngineError::refused(field))?;
-        shares.push((whole, fraction));
-    }
-    let allotted = shares
-        .iter()
-        .try_fold(0i128, |sum, (whole, _)| sum.checked_add(*whole))
-        .ok_or_else(|| EngineError::refused(field))?;
-    let left = magnitude
-        .checked_sub(allotted)
-        .ok_or_else(|| EngineError::refused(field))?;
-    let mut order: Vec<usize> = (0..shares.len()).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(shares.get(i).map(|s| s.1)));
-    let extra: BTreeSet<usize> = order
-        .into_iter()
-        .take(usize::try_from(left).map_err(|_| EngineError::refused(field))?)
-        .collect();
+    let weights: Vec<i128> = ratios.iter().map(|r| i128::from(r.weight)).collect();
+    let split = largest_remainder(magnitude, &weights).map_err(|_| EngineError::refused(field))?;
     let signed = |units: i128| -> Result<Amount, EngineError> {
         let coefficient = units
             .checked_mul(sign)
@@ -435,14 +405,7 @@ fn by_ratio(
         Amount::new(coefficient, exponent, amount.unit_id)?.normalized()
     };
     let mut portions = Vec::with_capacity(ratios.len());
-    for (i, (ratio, (whole, _))) in ratios.iter().zip(shares).enumerate() {
-        let units = if extra.contains(&i) {
-            whole
-                .checked_add(1)
-                .ok_or_else(|| EngineError::refused(field))?
-        } else {
-            whole
-        };
+    for (ratio, units) in ratios.iter().zip(split.shares) {
         portions.push(CategoryPortionV1 {
             category: ratio.category,
             amount: signed(units)?,
@@ -451,7 +414,7 @@ fn by_ratio(
     Ok(CategorySplitV1 {
         portions,
         ratios,
-        remainder: signed(left)?,
+        remainder: signed(split.remainder)?,
         rule: SplitRuleV1::LargestRemainder,
     })
 }

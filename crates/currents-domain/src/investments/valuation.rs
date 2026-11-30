@@ -10,6 +10,7 @@ use super::holdings::snapshots;
 use super::quantity::{account, day, posted};
 use crate::catalog::{incomplete, unit};
 use crate::fx::FxEngine;
+use currents_types::rounding::half_even;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,7 +22,7 @@ pub struct ValuationEngine;
 pub struct ReportedValueV1 {
     pub snapshot: SnapshotId,
     pub as_of: Date,
-    pub value: Amount,
+    pub value: Money,
 }
 
 /// An amount in another currency times a dated rate, rounded half to even
@@ -29,8 +30,8 @@ pub struct ReportedValueV1 {
 /// value. `rate` is the rate's observation and `observed` its day.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ConvertedValueV1 {
-    pub value: Amount,
-    pub remainder: Amount,
+    pub value: Money,
+    pub remainder: Money,
     pub rate: ObservationId,
     pub observed: Date,
 }
@@ -41,8 +42,8 @@ pub struct ConvertedValueV1 {
 /// also has `converted`, that rounded value in the valuation currency.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComputedValueV1 {
-    pub value: Amount,
-    pub remainder: Amount,
+    pub value: Money,
+    pub remainder: Money,
     pub price: ObservationId,
     pub observed: Date,
     pub converted: Option<ConvertedValueV1>,
@@ -50,7 +51,7 @@ pub struct ComputedValueV1 {
 
 impl ComputedValueV1 {
     /// The value in the valuation currency.
-    pub fn valued(&self) -> Amount {
+    pub fn valued(&self) -> Money {
         self.converted.as_ref().map_or(self.value, |c| c.value)
     }
 }
@@ -84,7 +85,7 @@ pub enum HoldingValueV1 {
 pub struct PositionValueV1 {
     pub position: PositionId,
     pub security: SecurityId,
-    pub quantity: Amount,
+    pub quantity: Quantity,
     pub basis: u32,
     pub value: HoldingValueV1,
     pub reported: Option<ReportedValueV1>,
@@ -96,7 +97,7 @@ pub struct PositionValueV1 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CashValueV1 {
     pub account: AccountId,
-    pub balance: Amount,
+    pub balance: Money,
     pub converted: Option<ConvertedValueV1>,
 }
 
@@ -111,7 +112,7 @@ pub struct AccountValuationV1 {
     pub currency: UnitId,
     pub cash: Vec<CashValueV1>,
     pub positions: Vec<PositionValueV1>,
-    pub known: Amount,
+    pub known: Money,
     pub unknown: Vec<PositionId>,
     pub unconverted: Vec<AccountId>,
     pub source_total: Option<ReportedValueV1>,
@@ -122,7 +123,7 @@ pub struct AccountValuationV1 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShareV1 {
     pub security: SecurityId,
-    pub value: Amount,
+    pub value: Money,
     pub share: i128,
 }
 
@@ -134,62 +135,21 @@ pub struct AllocationV1 {
     pub unknown: Vec<SecurityId>,
 }
 
-/// `numerator / denominator` rounded half to even; `denominator` is
-/// positive.
-pub(crate) fn half_even(numerator: i128, denominator: i128) -> Result<i128, EngineError> {
-    let precision = EngineError::precision;
-    let quotient = numerator.checked_div(denominator).ok_or_else(precision)?;
-    let rest = numerator.checked_rem(denominator).ok_or_else(precision)?;
-    let twice = rest
-        .checked_abs()
-        .and_then(|r| r.checked_mul(2))
-        .ok_or_else(precision)?;
-    let odd = quotient.checked_rem(2).ok_or_else(precision)? != 0;
-    if twice > denominator || (twice == denominator && odd) {
-        quotient
-            .checked_add(numerator.signum())
-            .ok_or_else(precision)
-    } else {
-        Ok(quotient)
-    }
-}
-
-/// `amount` times `factor` in `currency`, rounded half to even to its
-/// exponent, and the exact product minus that value.
-fn rounded(
-    amount: Amount,
-    factor: Amount,
-    currency: &UnitDefinition,
-) -> Result<(Amount, Amount), EngineError> {
-    let precision = EngineError::precision;
-    let scale = amount
-        .scale
-        .checked_add(factor.scale)
-        .ok_or_else(precision)?;
-    let product = amount
-        .coefficient
-        .checked_mul(factor.coefficient)
-        .ok_or_else(precision)?;
-    let exact = Amount::new(product, scale, currency.id)?;
-    let value = match scale.checked_sub(currency.exponent) {
-        None | Some(0) => exact.checked_rescale(currency.exponent)?,
-        Some(extra) => {
-            let divisor = 10i128.checked_pow(extra.into()).ok_or_else(precision)?;
-            Amount::new(half_even(product, divisor)?, currency.exponent, currency.id)?
-        }
-    };
-    let remainder = exact.checked_add(&value.checked_neg()?)?.normalized()?;
-    Ok((value, remainder))
+/// `exact` rounded half to even to `exponent`, and `exact` minus that value.
+fn rounded(exact: Money, exponent: u8) -> Result<(Money, Money), EngineError> {
+    let value = exact.round_half_even(exponent)?;
+    Ok((value, exact.checked_sub(&value)?.normalized()?))
 }
 
 /// `quantity` times `price` in the price's currency, rounded half to even to
 /// its exponent, and the exact product minus that value.
 pub(crate) fn priced(
     state: &DomainState,
-    quantity: Amount,
+    quantity: Quantity,
     price: &SnapshotPriceV1,
-) -> Result<(Amount, Amount), EngineError> {
-    rounded(quantity, price.price, &unit(state, price.price.unit_id)?)
+) -> Result<(Money, Money), EngineError> {
+    let currency = unit(state, price.price.unit_id())?;
+    rounded(quantity.times(&price.price)?, currency.exponent)
 }
 
 /// A price and the day it was observed.
@@ -208,7 +168,7 @@ pub(crate) fn prices(
         for price in &snapshot.prices {
             let observed = day(&price.observed)?;
             if observed <= on {
-                let local = price.price.unit_id == currency;
+                let local = price.price.unit_id() == currency;
                 prices.push(((observed, local, commit), price));
             }
         }
@@ -242,17 +202,17 @@ pub(crate) fn latest<'a, 's>(
 /// or none without one.
 fn converted(
     state: &DomainState,
-    amount: Amount,
+    amount: Money,
     currency: &UnitDefinition,
     on: Date,
 ) -> Result<Option<ConvertedValueV1>, EngineError> {
-    let Some(rate) = FxEngine::rate(state, amount.unit_id, currency.id, on)? else {
+    let Some(rate) = FxEngine::rate(state, amount.unit_id(), currency.id, on)? else {
         return Ok(None);
     };
     let TemporalValue::Date { civil, .. } = rate.observed else {
         return Err(EngineError::refused("currency"));
     };
-    let (value, remainder) = rounded(amount, rate.rate, currency)?;
+    let (value, remainder) = rounded(amount.convert(&rate.rate)?, currency.exponent)?;
     Ok(Some(ConvertedValueV1 {
         value,
         remainder,
@@ -266,13 +226,13 @@ fn converted(
 /// is the price's day.
 fn computed(
     state: &DomainState,
-    quantity: Amount,
+    quantity: Quantity,
     price: &SnapshotPriceV1,
     currency: &UnitDefinition,
     (on, observed): (Date, Date),
 ) -> Result<HoldingValueV1, EngineError> {
     let (value, remainder) = priced(state, quantity, price)?;
-    let converted = if value.unit_id == currency.id {
+    let converted = if value.unit_id() == currency.id {
         None
     } else {
         let Some(converted) = converted(state, value, currency, on)? else {
@@ -373,7 +333,7 @@ impl ValuationEngine {
                 positions.push(p);
             }
         }
-        let mut known = Amount::new(0, 0, currency.id)?;
+        let mut known = Money::zero(currency.id);
         let mut cash = Vec::new();
         let mut unconverted = Vec::new();
         for &id in &scope {
@@ -386,8 +346,8 @@ impl ValuationEngine {
             {
                 return Err(EngineError::refused("accounts").naming(component.id));
             }
-            let balance = posted(state, id, component.unit_id, on)?;
-            let converted = if balance.unit_id == currency.id {
+            let balance = Money::from(posted(state, id, component.unit_id, on)?);
+            let converted = if balance.unit_id() == currency.id {
                 known = known.checked_add(&balance)?;
                 None
             } else {
@@ -431,7 +391,7 @@ impl ValuationEngine {
                 unknown.push(p.id);
             }
             let reported = holdings.snapshot.and_then(|s| {
-                let value = s.market_value.filter(|m| m.unit_id == currency.id)?;
+                let value = s.market_value.filter(|m| m.unit_id() == currency.id)?;
                 Some(ReportedValueV1 {
                     snapshot: s.snapshot,
                     as_of: s.as_of,
@@ -449,7 +409,7 @@ impl ValuationEngine {
         }
         let source_total = totals(state, &scope, Some(on))?
             .into_iter()
-            .rfind(|total| total.value.unit_id == currency.id);
+            .rfind(|total| total.value.unit_id() == currency.id);
         Ok(AccountValuationV1 {
             on,
             currency: currency.id,
@@ -468,12 +428,12 @@ impl ValuationEngine {
     /// security with a position of unknown value. A known subtotal that is
     /// not positive has no shares and is refused.
     pub fn allocation(valuation: &AccountValuationV1) -> Result<AllocationV1, EngineError> {
-        let mut values: BTreeMap<SecurityId, Amount> = BTreeMap::new();
+        let mut values: BTreeMap<SecurityId, Money> = BTreeMap::new();
         let mut unknown = BTreeSet::new();
         for position in &valuation.positions {
             match &position.value {
                 HoldingValueV1::Computed(computed) => {
-                    let zero = Amount::new(0, 0, valuation.currency)?;
+                    let zero = Money::zero(valuation.currency);
                     let total = values.entry(position.security).or_insert(zero);
                     *total = total.checked_add(&computed.valued())?;
                 }
@@ -482,14 +442,15 @@ impl ValuationEngine {
                 }
             }
         }
-        if valuation.known.coefficient <= 0 {
+        if valuation.known.signum() <= 0 {
             return Err(EngineError::refused("known"));
         }
+        let known = valuation.known.amount();
         let mut shares = Vec::new();
         for (security, value) in values {
-            let scale = value.scale.max(valuation.known.scale);
-            let part = value.checked_rescale(scale)?.coefficient;
-            let whole = valuation.known.checked_rescale(scale)?.coefficient;
+            let scale = value.amount().scale.max(known.scale);
+            let part = value.amount().checked_rescale(scale)?.coefficient;
+            let whole = known.checked_rescale(scale)?.coefficient;
             let hundredths = part
                 .checked_mul(10_000)
                 .ok_or_else(EngineError::precision)?;

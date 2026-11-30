@@ -85,11 +85,6 @@
     "reason": "Resolves and builds a fixture crate without SQLCipher to check that the build is rejected."
   },
   {
-    "path": "crates/currents-storage/tests/cur_008.rs",
-    "function": "prefix_visibility",
-    "reason": "Runs the currents-accounting `native_head_mapping` unit test as part of the CUR-008 assertion. It rebuilds that crate's tests and is the slowest CI test."
-  },
-  {
     "path": "crates/currents-types/tests/cur_001.rs",
     "function": "cur_001_3",
     "reason": "Resolves a fixture that requires a newer Rust to check the MSRV gate's failure."
