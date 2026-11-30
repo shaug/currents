@@ -10,7 +10,7 @@ async fn missing_cancel_lookup_refreshes_authentication_before_changing_admissio
         let body = f.body(80);
         // Admit real work, but keep it queued while the cancellation is tested.
         let serial = f.service.inner.serial.lock().await;
-        let task = f.spawn(&body);
+        let task = f.spawn(&body).await;
         wait_pending(
             &f.service,
             f.ctx(),
