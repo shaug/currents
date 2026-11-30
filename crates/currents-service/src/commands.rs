@@ -65,7 +65,7 @@ pub trait CommandPlanner: Send + Sync {
 pub struct ApprovalChallenge {
     pub dataset_id: DatasetId,
     pub instance_id: InstanceId,
-    pub client: RecordId,
+    pub client: ClientId,
     pub session: SessionId,
     pub grant_id: GrantId,
     pub command_id: CommandId,
@@ -77,7 +77,7 @@ pub struct ApprovalChallenge {
 pub enum ResultAccess<'a> {
     Committed(&'a DomainCommitV1),
     Admitted {
-        actor: RecordId,
+        actor: ClientId,
         grant_id: GrantId,
         preview: &'a PreviewV1,
     },

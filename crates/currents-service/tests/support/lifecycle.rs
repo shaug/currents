@@ -154,7 +154,7 @@ impl HostGrants for Host {
             return Err(unauthorized());
         }
         let shared = self.shared_grant.load(Ordering::SeqCst);
-        let holder = |actor: RecordId| shared || actor == ctx.authenticated_client;
+        let holder = |actor: ClientId| shared || actor == ctx.authenticated_client;
         match access {
             ResultAccess::Committed(c)
                 if !c

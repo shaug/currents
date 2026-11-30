@@ -77,7 +77,7 @@ tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1)
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
 /// Host-supplied context. There is intentionally no Deserialize implementation.
 pub struct RequestContext {
-    pub authenticated_client: RecordId,
+    pub authenticated_client: ClientId,
     pub session: SessionId,
     pub grant_id: GrantId,
     pub instance_id: InstanceId,

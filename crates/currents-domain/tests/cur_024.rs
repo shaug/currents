@@ -1293,7 +1293,7 @@ fn loan_position(state: &DomainState) -> PositionResponseV1 {
 }
 
 /// An assertion's observation, kind, amount and as-of value.
-type Listed = (RecordId, BalanceKindV1, Amount, TemporalValue);
+type Listed = (ObservationId, BalanceKindV1, Amount, TemporalValue);
 
 fn listed(response: &PositionResponseV1) -> Vec<Listed> {
     response

@@ -364,7 +364,7 @@ fn balances(
                 }
                 let reading = readings.entry(*component).or_default();
                 reading.assertions.push(PositionAssertionV1 {
-                    id: observation.id.into(),
+                    id: observation.id,
                     component: *component,
                     amount,
                     kind,
@@ -452,7 +452,7 @@ fn journal(
     };
     Ok(Some(AnchoredBalanceV1 {
         component,
-        opening: segment.opening.into(),
+        opening: segment.opening,
         amount: match (amount, unmapped) {
             (Some(amount), false) => SourceValue::Known(amount.normalized()?),
             _ => SourceValue::Unknown,

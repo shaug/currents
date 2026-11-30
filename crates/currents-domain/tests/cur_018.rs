@@ -764,7 +764,7 @@ fn codes(response: &PositionResponseV1) -> Vec<&str> {
 }
 
 fn listed(response: &PositionResponseV1) -> Vec<RecordId> {
-    let mut ids: Vec<RecordId> = response.assertions.iter().map(|a| a.id).collect();
+    let mut ids: Vec<RecordId> = response.assertions.iter().map(|a| a.id.into()).collect();
     ids.sort();
     ids
 }
@@ -850,7 +850,7 @@ fn precedence_case(name: &str, reversed: bool) -> Vec<PositionResponseV1> {
         let selected = response
             .assertions
             .iter()
-            .find(|a| response.selected_basis.contains(&a.id));
+            .find(|a| response.selected_basis.contains(&a.id.into()));
         let expected = match (q["conflict"].as_bool().unwrap(), selected) {
             (true, _) => indeterminate(&response, "conflict"),
             (false, Some(assertion)) => AggregateV1::Exact(assertion.amount),
@@ -868,7 +868,7 @@ fn indeterminate(response: &PositionResponseV1, reason: &str) -> AggregateV1 {
     let selected: Vec<&PositionAssertionV1> = response
         .assertions
         .iter()
-        .filter(|a| response.selected_basis.contains(&a.id))
+        .filter(|a| response.selected_basis.contains(&a.id.into()))
         .collect();
     AggregateV1::Indeterminate {
         components: vec![AggregateComponentV1 {
@@ -876,7 +876,7 @@ fn indeterminate(response: &PositionResponseV1, reason: &str) -> AggregateV1 {
             amount: selected
                 .first()
                 .map_or(SourceValue::Unknown, |a| SourceValue::Known(a.amount)),
-            evidence: selected.iter().map(|a| a.id).collect(),
+            evidence: selected.iter().map(|a| a.id.into()).collect(),
         }],
         obstructions: vec![reason.into()],
     }
@@ -901,7 +901,7 @@ fn cur_018_1_older_as_of_received_later_does_not_replace_newer() {
             (older, amount(1000), date("2026-11-03")),
         ]
     );
-    assert_eq!(response.selected_basis, vec![newer]);
+    assert_eq!(response.selected_basis, vec![RecordId::from(newer)]);
 }
 
 #[test]
@@ -1049,7 +1049,7 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
     assert_eq!(anchored.component, id(CHECKING + 1));
     assert_eq!(
         anchored.opening,
-        RecordId::from(opening.financial.as_ref().unwrap().recognition_id)
+        opening.financial.as_ref().unwrap().recognition_id
     );
     assert_eq!(anchored.amount, SourceValue::Known(amount(3200)));
     assert_eq!(anchored.through, date("2026-11-06"));
@@ -1828,7 +1828,7 @@ fn label(response: &PositionResponseV1) -> (FreshnessStatus, u64) {
     let selected = response
         .assertions
         .iter()
-        .find(|a| a.id == freshness.source)
+        .find(|a| RecordId::from(a.id) == freshness.source)
         .unwrap();
     assert_eq!(freshness.as_of, selected.as_of);
     (freshness.status, freshness.threshold_seconds.0)
@@ -3145,7 +3145,7 @@ fn facts(response: &PositionResponseV1, component: u32) -> Facts {
         .filter(|a| a.component == component)
         .cloned()
         .collect();
-    let mine = |source: &RecordId| assertions.iter().any(|a| a.id == *source);
+    let mine = |source: &RecordId| assertions.iter().any(|a| RecordId::from(a.id) == *source);
     let on = |movements: &[AccountMovementV1]| -> Vec<AccountMovementV1> {
         movements
             .iter()

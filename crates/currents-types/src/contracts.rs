@@ -105,7 +105,7 @@ dto!(MaintenanceV1 { basis:ReadBasis, destination_handle:Option<RecordId>, targe
 dto!(AccountScope { accounts:Vec<AccountId>, components:Vec<ComponentId> });
 dto!(AccountMovementV1 { account:AccountId, component:ComponentId, amount:Amount, effective:TemporalValue, posting:TemporalValue, evidence:Vec<RecordId> });
 dto!(PositionAssertionV1 {
-    id: RecordId,
+    id: ObservationId,
     component: ComponentId,
     amount: Amount,
     kind: BalanceKindV1,
@@ -117,7 +117,7 @@ dto!(PositionAssertionV1 {
 // component: its amount in the source's convention, its as-of date, its
 // method and the owner's stated share.
 dto!(ManualAssertionV1 { id:ManualObservationId, component:ComponentId, amount:Amount, as_of:TemporalValue, method:String, ownership_share:SourceValue<OwnershipShareV1> });
-dto!(AnchoredBalanceV1 { component:ComponentId, opening:RecordId, amount:SourceValue<Amount>, through:TemporalValue, dependencies:Vec<RecordId> });
+dto!(AnchoredBalanceV1 { component:ComponentId, opening:RecognitionId, amount:SourceValue<Amount>, through:TemporalValue, dependencies:Vec<RecordId> });
 choices!(FreshnessStatus {
     Fresh,
     Stale,

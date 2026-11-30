@@ -84,7 +84,37 @@ impl ReplayEngine {
                 // `organization::validate`, `proposals::validate` and
                 // `rules::validate` check organization records, assignments,
                 // proposals, rules and grants below.
-                _ => {}
+                AuthoritativeRecordV1::Organization(_)
+                | AuthoritativeRecordV1::OrganizationAssignment(_)
+                | AuthoritativeRecordV1::OrganizationProposal(_)
+                | AuthoritativeRecordV1::RuleDefinition(_)
+                | AuthoritativeRecordV1::RuleGrant(_) => {}
+                // These kinds carry no version beyond the record format.
+                AuthoritativeRecordV1::DateConversionPolicy(_)
+                | AuthoritativeRecordV1::DatasetPolicy(_)
+                | AuthoritativeRecordV1::DatasetPolicyRevision(_)
+                | AuthoritativeRecordV1::UnitCatalog(_)
+                | AuthoritativeRecordV1::AccountComponent(_)
+                | AuthoritativeRecordV1::AccountAlias(_)
+                | AuthoritativeRecordV1::OwnershipPerimeter(_)
+                | AuthoritativeRecordV1::ImportReceipt(_)
+                | AuthoritativeRecordV1::ObservationVersion(_)
+                | AuthoritativeRecordV1::FinancialEvent(_)
+                | AuthoritativeRecordV1::FinancialLeg(_)
+                | AuthoritativeRecordV1::Recognition(_)
+                | AuthoritativeRecordV1::AccountCatalogRevision(_)
+                | AuthoritativeRecordV1::ActivityAdoption(_)
+                | AuthoritativeRecordV1::PendingExpiry(_)
+                | AuthoritativeRecordV1::AssociationRevision(_)
+                | AuthoritativeRecordV1::RelationshipCapture(_)
+                | AuthoritativeRecordV1::RelationshipParseRevision(_)
+                | AuthoritativeRecordV1::AccountingSegment(_)
+                | AuthoritativeRecordV1::ReconciliationClaim(_)
+                | AuthoritativeRecordV1::ReconciliationDisposition(_)
+                | AuthoritativeRecordV1::Review(_)
+                | AuthoritativeRecordV1::Commitment(_)
+                | AuthoritativeRecordV1::Scenario(_)
+                | AuthoritativeRecordV1::ForecastRun(_) => {}
             }
             if let Some(id) = record.id() {
                 records.insert(id, record);

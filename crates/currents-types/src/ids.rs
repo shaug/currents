@@ -130,6 +130,8 @@ ids!(
     ConnectionId,
     /// A source device.
     DeviceId,
+    /// An authenticated client of the service.
+    ClientId,
 );
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommitSeq(pub u64);
