@@ -11,8 +11,11 @@ impl PolicyHistory {
         records: &[AuthoritativeRecordV1],
     ) -> Result<BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>, EngineError> {
         for ((id, version), policy) in &state.dataset_policies {
-            if *id != policy.id || *version != policy.version {
-                return Err(EngineError::invalid());
+            if *id != policy.id {
+                return Err(EngineError::refused("id").naming(policy.id));
+            }
+            if *version != policy.version {
+                return Err(EngineError::refused("version").naming(policy.id));
             }
             if *version == 0 {
                 return Err(EngineError::version());
@@ -26,7 +29,7 @@ impl PolicyHistory {
                 }
                 let key = (policy.id, policy.version);
                 if prospective.get(&key).is_some_and(|old| old != policy) {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("id").naming(policy.id));
                 }
                 prospective.insert(key, policy.clone());
             }

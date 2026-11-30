@@ -8,37 +8,58 @@ pub struct ValidatedRelationshipParseV1(RelationshipParseBatchV1);
 impl ValidatedRelationshipParseV1 {
     pub fn new(batch: RelationshipParseBatchV1) -> Result<Self, EngineError> {
         metadata(&batch.revision, &batch.receipt)?;
+        let id = batch.revision.id;
         if batch.contents.len() != 1 {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents").naming(id));
         }
         let c = &batch.contents[0];
         let p = &batch.revision.profile;
-        if c.bytes.len() > 1_048_576
-            || c.digest != p.digest
-            || c.bytes.len() as u64 != p.byte_count.0
-            || Digest(Sha256::digest(&c.bytes).into()) != c.digest
-            || !crate::evidence::safe(&c.bytes)
-        {
-            return Err(EngineError::invalid());
+        if c.bytes.len() > 1_048_576 {
+            return Err(EngineError::refused("contents").naming(id));
         }
-        let decoded: RelationshipCorrectionProfileV1 =
-            serde_json::from_slice(&c.bytes).map_err(|_| EngineError::invalid())?;
+        if c.digest != p.digest {
+            return Err(EngineError::refused("profile.digest").naming(id));
+        }
+        if c.bytes.len() as u64 != p.byte_count.0 {
+            return Err(EngineError::refused("profile.byte_count").naming(id));
+        }
+        if Digest(Sha256::digest(&c.bytes).into()) != c.digest {
+            return Err(EngineError::refused("profile.digest").naming(id));
+        }
+        if !crate::evidence::safe(&c.bytes) {
+            return Err(EngineError::refused("contents").naming(id));
+        }
+        let decoded: RelationshipCorrectionProfileV1 = serde_json::from_slice(&c.bytes)
+            .map_err(|_| EngineError::refused("correction").naming(id))?;
         if decoded != batch.revision.correction {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("correction").naming(id));
         }
         Ok(Self(batch))
     }
 }
 fn metadata(p: &RelationshipParseRevisionV1, r: &ImportReceiptV1) -> Result<(), EngineError> {
-    RelationshipSourceRowV1::validate_all(std::slice::from_ref(&p.row))?;
-    if p.schema_version != 1
-        || p.correction.schema_version != 1
-        || RecordId::from(p.id) == p.receipt_id.into()
-        || RecordId::from(p.id) == p.capture.into()
-        || RecordId::from(p.receipt_id) == p.capture.into()
-        || p.receipt_id != r.id
-        || p.prior_parse == Some(p.id)
-        || r.source.source != "synthetic"
+    RelationshipSourceRowV1::validate_all("row", std::slice::from_ref(&p.row))
+        .map_err(|e| e.naming(p.id))?;
+    if p.schema_version != 1 {
+        return Err(EngineError::refused("schema_version").naming(p.id));
+    }
+    if p.correction.schema_version != 1 {
+        return Err(EngineError::refused("correction.schema_version").naming(p.id));
+    }
+    if RecordId::from(p.id) == p.receipt_id.into() {
+        return Err(EngineError::refused("receipt_id").naming(p.id));
+    }
+    if RecordId::from(p.id) == p.capture.into() || RecordId::from(p.receipt_id) == p.capture.into()
+    {
+        return Err(EngineError::refused("capture").naming(p.id));
+    }
+    if p.receipt_id != r.id {
+        return Err(EngineError::refused("receipt_id").naming(p.id));
+    }
+    if p.prior_parse == Some(p.id) {
+        return Err(EngineError::refused("prior_parse").naming(p.id));
+    }
+    if r.source.source != "synthetic"
         || r.source.device_id.is_some()
         || r.adapter_version != "synthetic-relationships/1"
         || r.parser_version != RELATIONSHIP_CORRECTION_PARSER
@@ -46,25 +67,28 @@ fn metadata(p: &RelationshipParseRevisionV1, r: &ImportReceiptV1) -> Result<(), 
         || r.requested_coverage.len() > 16
         || r.result != ImportResult::Complete
         || r.cursor != SourceValue::Absent
-        || r.contents != vec![p.profile.clone()]
+    {
+        return Err(EngineError::refused("receipt_id").naming(r.id));
+    }
+    if r.contents != vec![p.profile.clone()]
         || p.profile.media_type != RELATIONSHIP_CORRECTION_MEDIA
         || p.profile.byte_count.0 > 1_048_576
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("profile").naming(p.id));
     }
     Ok(())
 }
 fn capture(state: &DomainState, id: CaptureId) -> Result<&RelationshipCaptureV1, EngineError> {
     let Some(AuthoritativeRecordV1::RelationshipCapture(c)) = state.records.get(&id.into()) else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("capture").naming(id));
     };
     let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&c.receipt_id.into())
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("capture").naming(c.receipt_id));
     };
     crate::relationship_evidence::validate_metadata(c, r)?;
     if c.id != id {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("capture").naming(id));
     }
     Ok(c)
 }
@@ -82,24 +106,28 @@ pub(crate) fn validate(
         .find(|r| {
             r.source_record == p.row.source_record && r.source_revision == p.row.source_revision
         })
-        .ok_or_else(EngineError::invalid)?;
+        .ok_or_else(|| EngineError::refused("row").naming(p.id))?;
     let mut chain = vec![];
     let mut seen = BTreeSet::new();
     let mut current = p;
     let mut current_receipt = receipt;
     loop {
         if !seen.insert(current.id) || seen.len() > 1024 {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("prior_parse").naming(current.id));
         }
         metadata(current, current_receipt)?;
         // One exact original root per parse chain. Equivalent recaptures cannot
         // create separate financial capacity: current selection is source-wide.
-        if current.capture != p.capture
-            || current_receipt.source != root.source
-            || current.row.source_record != base.source_record
+        if current.capture != p.capture {
+            return Err(EngineError::refused("capture").naming(current.id));
+        }
+        if current_receipt.source != root.source {
+            return Err(EngineError::refused("receipt_id").naming(current.id));
+        }
+        if current.row.source_record != base.source_record
             || current.row.source_revision != base.source_revision
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("row").naming(current.id));
         }
         chain.push(current);
         let Some(id) = current.prior_parse else {
@@ -108,24 +136,27 @@ pub(crate) fn validate(
         let Some(AuthoritativeRecordV1::RelationshipParseRevision(prior)) =
             state.records.get(&id.into())
         else {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("prior_parse").naming(id));
         };
         let Some(AuthoritativeRecordV1::ImportReceipt(r)) =
             state.records.get(&prior.receipt_id.into())
         else {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("receipt_id").naming(prior.receipt_id));
         };
         if prior.id != id {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("prior_parse").naming(id));
         }
         current = prior;
         current_receipt = r;
     }
     let mut expected = base.clone();
     for revision in chain.into_iter().rev() {
-        expected = revision.correction.apply(&expected)?;
+        expected = revision
+            .correction
+            .apply("correction", &expected)
+            .map_err(|e| e.naming(revision.id))?;
         if expected != revision.row {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("row").naming(revision.id));
         }
     }
     Ok(())
@@ -141,24 +172,26 @@ pub fn retained_row(
         .find(|r| {
             r.source_record == binding.source_record && r.source_revision == binding.source_revision
         })
-        .ok_or_else(EngineError::invalid)?;
+        .ok_or_else(|| EngineError::refused("source_record"))?;
     let Some(id) = binding.parse_revision else {
         return Ok(base.clone());
     };
     let Some(AuthoritativeRecordV1::RelationshipParseRevision(p)) = state.records.get(&id.into())
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("parse_revision").naming(id));
     };
     let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&p.receipt_id.into())
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("parse_revision").naming(p.receipt_id));
     };
-    if p.id != id
-        || p.capture != c.id
-        || p.row.source_record != binding.source_record
-        || p.row.source_revision != binding.source_revision
-    {
-        return Err(EngineError::invalid());
+    if p.id != id || p.capture != c.id {
+        return Err(EngineError::refused("parse_revision").naming(id));
+    }
+    if p.row.source_record != binding.source_record {
+        return Err(EngineError::refused("source_record").naming(id));
+    }
+    if p.row.source_revision != binding.source_revision {
+        return Err(EngineError::refused("source_revision").naming(id));
     }
     validate(state, p, r)?;
     Ok(p.row.clone())
@@ -182,47 +215,46 @@ pub(crate) fn require_current(
         }
         let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&p.receipt_id.into())
         else {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("parse_revision").naming(p.receipt_id));
         };
         validate(state, p, r)?;
         revisions.insert(p.id, p);
         if revisions.len() > 1024 {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("parse_revision").naming(p.id));
         }
     }
     if revisions.is_empty() {
-        return if binding.parse_revision.is_none() {
-            Ok(())
-        } else {
-            Err(EngineError::invalid())
+        return match binding.parse_revision {
+            None => Ok(()),
+            Some(id) => Err(EngineError::refused("parse_revision").naming(id)),
         };
     }
     let mut heads: BTreeSet<_> = revisions.keys().copied().collect();
     for p in revisions.values() {
         if let Some(prior) = p.prior_parse {
             if !revisions.contains_key(&prior) {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("prior_parse").naming(prior));
             }
             heads.remove(&prior);
         }
     }
     if heads.len() != 1 || !binding.parse_revision.is_some_and(|id| heads.contains(&id)) {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("parse_revision"));
     }
     // Unique head alone is insufficient if an unrelated root/cycle is retained.
     let mut seen = BTreeSet::new();
     let mut cursor = binding.parse_revision;
     while let Some(id) = cursor {
         if !seen.insert(id) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("parse_revision").naming(id));
         }
         cursor = revisions
             .get(&id)
-            .ok_or_else(EngineError::invalid)?
+            .ok_or_else(|| EngineError::refused("parse_revision").naming(id))?
             .prior_parse;
     }
     if seen.len() != revisions.len() {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("parse_revision"));
     }
     Ok(())
 }
@@ -240,8 +272,11 @@ pub(crate) fn plan(
     p: &RelationshipParseRevisionV1,
     r: &ImportReceiptV1,
 ) -> Result<DecisionPlan, EngineError> {
-    if state.records.contains_key(&p.id.into()) || state.records.contains_key(&r.id.into()) {
-        return Err(EngineError::invalid());
+    if state.records.contains_key(&p.id.into()) {
+        return Err(EngineError::refused("id").naming(p.id));
+    }
+    if state.records.contains_key(&r.id.into()) {
+        return Err(EngineError::refused("receipt_id").naming(r.id));
     }
     validate(state, p, r)?;
     Ok(DecisionPlan {

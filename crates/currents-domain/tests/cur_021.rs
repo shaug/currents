@@ -1527,9 +1527,10 @@ fn cur_021_family_remap_refuses_reinvested_dividend() {
     remap.revision.retired_recognitions = vec![recognition];
     let mut payroll = remap.clone();
     payroll.revision.kind = RelationshipKind::Payroll;
+    // The refusal names the revision whose kind differs from its family's.
     let kept = EngineError {
         class: ErrorClass::AllocationConflict,
-        ..EngineError::invalid()
+        ..EngineError::refused("revision.kind").naming(remap.revision.id)
     };
     for state in [&ordinary, &reinvested] {
         assert_eq!(IdentityEngine::associate(state, &remap), Err(kept.clone()));

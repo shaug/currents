@@ -333,7 +333,7 @@ impl AddressedParseProductV1 {
                 .iter()
                 .any(|facet| facet.lineage_key.uuid() == self.id.uuid())
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("id").naming(self.id));
         }
         let mut balances: Vec<FacetId> = self
             .product
@@ -345,7 +345,7 @@ impl AddressedParseProductV1 {
         balances.sort();
         let named: Vec<FacetId> = self.balance_kinds.iter().map(|k| k.facet).collect();
         if named != balances || !named.windows(2).all(|pair| pair[0] < pair[1]) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("balance_kinds").naming(self.id));
         }
         Ok(())
     }

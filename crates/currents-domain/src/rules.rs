@@ -61,10 +61,6 @@ pub struct RuleAdoptionV1 {
     pub proposals: Vec<HeldLegV1>,
 }
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 fn tier_of(scope: &RuleScopeV1) -> OrganizationTierV1 {
     match scope {
         RuleScopeV1::Account(_) => OrganizationTierV1::AccountRule,
@@ -158,7 +154,9 @@ fn visit(
             ResolvedFieldV1::Conflict { tier, sources } => {
                 (*tier, sources.contains(&rule.id.into()), true)
             }
-            ResolvedFieldV1::Unknown => return Err(invalid()),
+            ResolvedFieldV1::Unknown => {
+                return Err(EngineError::refused("field").naming(rule.id));
+            }
         };
         let standing = if holder < tier {
             Standing::Holds
@@ -192,7 +190,10 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
     next.insert(rule.id.into(), defined.clone());
     let resolver = Resolver::new(&next);
     let source = RuleSourceV1 {
-        rule: resolver.rules.family(rule.id).ok_or_else(invalid)?,
+        rule: resolver
+            .rules
+            .family(rule.id)
+            .ok_or_else(|| EngineError::refused("id").naming(rule.id))?,
         version: rule.version,
         grant: None,
     };
@@ -226,7 +227,7 @@ fn adopt(state: &DomainState, rule: RuleId) -> Result<RuleAdoptionV1, EngineErro
         Some(family) if family == rule => resolver.rules.latest(rule),
         _ => None,
     }
-    .ok_or_else(invalid)?;
+    .ok_or_else(|| EngineError::refused("rule_id").naming(rule))?;
     let grants = active(records, rule, latest.version);
     let mut plan = Vec::new();
     let mut adopted = Vec::new();
@@ -295,7 +296,8 @@ fn assignment_id(
     leg: LegId,
     source: &RuleSourceV1,
 ) -> Result<AssignmentId, EngineError> {
-    let bytes = serde_json::to_vec(&(field, leg, source)).map_err(|_| invalid())?;
+    let bytes = serde_json::to_vec(&(field, leg, source))
+        .map_err(|_| EngineError::refused("field").naming(leg))?;
     derived_id(b"currents/rule-assignment/v1\0", &bytes)
 }
 
@@ -404,31 +406,43 @@ fn definition(
     rule: &RuleDefinitionV1,
 ) -> Result<(), EngineError> {
     if records.contains_key(&rule.id.into()) {
-        return Err(invalid());
+        return Err(EngineError::refused("id").naming(rule.id));
     }
     match rule.supersedes {
         None if rule.version == 1 => {}
         Some(prior) => {
             let Some(AuthoritativeRecordV1::RuleDefinition(p)) = records.get(&prior.into()) else {
-                return Err(invalid());
+                return Err(EngineError::refused("supersedes").naming(prior));
             };
             let forked = records.values().any(|record| {
                 matches!(record, AuthoritativeRecordV1::RuleDefinition(o) if o.supersedes == Some(prior))
             });
-            if forked
-                || p.scope != rule.scope
-                || p.priority != rule.priority
-                || p.predicate != rule.predicate
-                || p.field != rule.field
-                || p.version.checked_add(1) != Some(rule.version)
-            {
-                return Err(invalid());
+            if forked {
+                return Err(EngineError::refused("supersedes").naming(prior));
+            }
+            if p.scope != rule.scope {
+                return Err(EngineError::refused("scope").naming(prior));
+            }
+            if p.priority != rule.priority {
+                return Err(EngineError::refused("priority").naming(prior));
+            }
+            if p.predicate != rule.predicate {
+                return Err(EngineError::refused("predicate").naming(prior));
+            }
+            if p.field != rule.field {
+                return Err(EngineError::refused("field").naming(prior));
+            }
+            if p.version.checked_add(1) != Some(rule.version) {
+                return Err(EngineError::refused("version").naming(prior));
             }
         }
-        None => return Err(invalid()),
+        None => return Err(EngineError::refused("version").naming(rule.id)),
     }
-    if !exact(&rule.predicate) || !first_version(records, rule.adopted_value, kind_of(rule.field)) {
-        return Err(invalid());
+    if !exact(&rule.predicate) {
+        return Err(EngineError::refused("predicate").naming(rule.id));
+    }
+    if !first_version(records, rule.adopted_value, kind_of(rule.field)) {
+        return Err(EngineError::refused("adopted_value").naming(rule.adopted_value));
     }
     Ok(())
 }
@@ -450,25 +464,42 @@ fn granted(
     grant: &RuleGrantV1,
 ) -> Result<(), EngineError> {
     if prior.contains_key(&grant.id.into()) {
-        return Err(invalid());
+        return Err(EngineError::refused("id").naming(grant.id));
     }
-    let valid = match grant.supersedes {
+    match grant.supersedes {
         None => {
             let rules = RuleIndex::new(next);
-            grant.version == 1
-                && !grant.revoked
-                && grant.grant_id == GrantId::from(grant.id)
-                && rules.family(grant.rule_id) == Some(grant.rule_id)
-                && rules
-                    .versions
-                    .contains_key(&(grant.rule_id, grant.rule_version))
-                && distinct(&grant.accounts)
-                && distinct(&grant.operation_kinds)
-                && exact(&grant.conditions)
+            if grant.version != 1 {
+                return Err(EngineError::refused("version").naming(grant.id));
+            }
+            if grant.revoked {
+                return Err(EngineError::refused("revoked").naming(grant.id));
+            }
+            if grant.grant_id != GrantId::from(grant.id) {
+                return Err(EngineError::refused("grant_id").naming(grant.id));
+            }
+            if rules.family(grant.rule_id) != Some(grant.rule_id) {
+                return Err(EngineError::refused("rule_id").naming(grant.id));
+            }
+            if !rules
+                .versions
+                .contains_key(&(grant.rule_id, grant.rule_version))
+            {
+                return Err(EngineError::refused("rule_version").naming(grant.id));
+            }
+            if !distinct(&grant.accounts) {
+                return Err(EngineError::refused("accounts").naming(grant.id));
+            }
+            if !distinct(&grant.operation_kinds) {
+                return Err(EngineError::refused("operation_kinds").naming(grant.id));
+            }
+            if !exact(&grant.conditions) {
+                return Err(EngineError::refused("conditions").naming(grant.id));
+            }
         }
         Some(supersedes) => {
             let Some(AuthoritativeRecordV1::RuleGrant(p)) = next.get(&supersedes.into()) else {
-                return Err(invalid());
+                return Err(EngineError::refused("supersedes").naming(supersedes));
             };
             let successors = next
                 .values()
@@ -478,16 +509,21 @@ fn granted(
                 .count();
             let revocation = RuleGrantV1 {
                 id: grant.id,
-                version: p.version.checked_add(1).ok_or_else(invalid)?,
+                version: p
+                    .version
+                    .checked_add(1)
+                    .ok_or_else(|| EngineError::refused("version").naming(grant.id))?,
                 supersedes: Some(p.id),
                 revoked: true,
                 ..p.clone()
             };
-            successors == 1 && !p.revoked && *grant == revocation
+            if successors != 1 || p.revoked {
+                return Err(EngineError::refused("supersedes").naming(supersedes));
+            }
+            if *grant != revocation {
+                return Err(EngineError::refused("revoked").naming(grant.id));
+            }
         }
-    };
-    if !valid {
-        return Err(invalid());
     }
     Ok(())
 }
@@ -524,7 +560,7 @@ pub(crate) fn validate(
             _ => continue,
         };
         if prior.contains_key(&id) || ids.contains(&id) {
-            return Err(invalid());
+            return Err(EngineError::refused("id").naming(id));
         }
         ids.push(id);
         match record {
@@ -542,7 +578,7 @@ pub(crate) fn validate(
                 base.records.remove(id);
             }
             if propose(&base, rule)?.plan.records != ruled {
-                return Err(invalid());
+                return Err(EngineError::refused("id").naming(rule.id));
             }
             Ok(())
         }
@@ -559,9 +595,9 @@ pub(crate) fn validate(
                 planned @ ..,
                 AuthoritativeRecordV1::FrozenAccountingManifest(_),
             ] if adopt(state, *rule)?.plan.records == planned => Ok(()),
-            _ => Err(invalid()),
+            _ => Err(EngineError::refused("records")),
         },
-        Some(_) => Err(invalid()),
+        Some(_) => Err(EngineError::refused("source")),
     }
 }
 
@@ -708,14 +744,17 @@ pub(crate) fn tier(
     for (rule, latest) in rules {
         if let Some(a) = resolver.rules.adopted(*rule, leg, field) {
             let OrganizationSourceV1::Rule(source) = &a.source else {
-                return Err(invalid());
+                return Err(EngineError::refused("source").naming(a.id));
             };
             let version = resolver
                 .rules
                 .versions
                 .get(&(*rule, source.version))
-                .ok_or_else(invalid)?;
-            let value = a.value.clone().ok_or_else(invalid)?;
+                .ok_or_else(|| EngineError::refused("source").naming(a.id))?;
+            let value = a
+                .value
+                .clone()
+                .ok_or_else(|| EngineError::refused("value").naming(a.id))?;
             candidates.push((latest.priority, value, vec![a.id.into(), (*version).into()]));
         } else if matched(record, &observations, latest) {
             let value = adoptable(field, latest.adopted_value);

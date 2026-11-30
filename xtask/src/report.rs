@@ -70,6 +70,7 @@ pub fn build(
         root.join(".gitleaks.toml"),
         root.join("deny.toml"),
         root.join("clippy.toml"),
+        root.join("crates/currents-domain/clippy.toml"),
         root.join("docs/lint-allowlist.json"),
         root.join("docs/slow-tests.json"),
         root.join("docs/nested-cargo-tests.json"),

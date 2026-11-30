@@ -10,10 +10,6 @@ use std::collections::BTreeSet;
 
 pub struct PolicyEngine;
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 fn revisions(state: &DomainState) -> impl Iterator<Item = &DatasetPolicyRevisionV1> {
     state.records.values().filter_map(|record| match record {
         AuthoritativeRecordV1::DatasetPolicyRevision(revision) => Some(revision),
@@ -28,8 +24,8 @@ pub(crate) fn dataset(state: &DomainState) -> Result<&DatasetDefinitionV1, Engin
         _ => None,
     });
     let dataset = found.next().ok_or_else(incomplete)?;
-    if found.next().is_some() {
-        return Err(invalid());
+    if let Some(second) = found.next() {
+        return Err(EngineError::refused("id").naming(second.id));
     }
     Ok(dataset)
 }
@@ -101,13 +97,14 @@ fn distinct<T: Ord>(items: impl Iterator<Item = T>) -> bool {
 fn adopted<'a, T>(
     state: &DomainState,
     dataset: DatasetId,
+    field: &'static str,
     change: &'a Option<PolicyChangeV1<T>>,
 ) -> Result<Option<&'a T>, EngineError> {
     let Some(change) = change else {
         return Ok(None);
     };
     if change.basis.dataset_id != dataset || change.basis.through_commit > state.through {
-        return Err(invalid());
+        return Err(EngineError::refused(field));
     }
     Ok(match &change.value {
         SourceValue::Known(value) => Some(value),
@@ -122,7 +119,8 @@ fn contains(scope: &DateScope, day: Date) -> bool {
 /// A revision's ID derives from its family and version, so one family
 /// version names one record and replay derives the ID again.
 fn revision_id(policy_id: DatasetPolicyId, version: u32) -> Result<PolicyRevisionId, EngineError> {
-    let bytes = serde_json::to_vec(&(policy_id, version)).map_err(|_| invalid())?;
+    let bytes =
+        serde_json::to_vec(&(policy_id, version)).map_err(|_| EngineError::refused("policy_id"))?;
     derived_id(b"currents/dataset-policy-revision/v1\0", &bytes)
 }
 
@@ -168,29 +166,31 @@ impl PolicyEngine {
             state.records.get(&request.policy_id.into()),
             Some(AuthoritativeRecordV1::DatasetPolicy(_))
         ) {
-            return Err(invalid());
+            return Err(EngineError::refused("policy_id").naming(request.policy_id));
         }
         // A dataset has one revision family, and each revision follows the
         // family's latest.
         let mut latest = None;
         for revision in revisions(state) {
             if revision.policy_id != request.policy_id {
-                return Err(invalid());
+                return Err(EngineError::refused("policy_id").naming(revision.id));
             }
             latest = latest.max(Some(revision.version));
         }
         if request.prior_version != latest {
-            return Err(invalid());
+            return Err(EngineError::refused("prior_version"));
         }
         let version = match latest {
             None => 1,
-            Some(latest) => latest.checked_add(1).ok_or_else(invalid)?,
+            Some(latest) => latest
+                .checked_add(1)
+                .ok_or_else(|| EngineError::refused("prior_version"))?,
         };
         let scope = &request.effective_scope;
         if scope.basis != DateBasis::Effective
             || matches!((scope.start, scope.end), (Some(start), Some(end)) if start > end)
         {
-            return Err(invalid());
+            return Err(EngineError::refused("effective_scope"));
         }
         if request.ownership_perimeter.is_none()
             && request.source_priority.is_none()
@@ -198,10 +198,15 @@ impl PolicyEngine {
             && request.timezone.is_none()
             && request.reporting_currency.is_none()
         {
-            return Err(invalid());
+            return Err(EngineError::refused("reporting_currency"));
         }
         let dataset = dataset(state)?.id;
-        if let Some(entries) = adopted(state, dataset, &request.ownership_perimeter)? {
+        if let Some(entries) = adopted(
+            state,
+            dataset,
+            "ownership_perimeter.basis",
+            &request.ownership_perimeter,
+        )? {
             let accounts = declared_accounts(state);
             if !distinct(entries.iter().map(|e| e.account_id))
                 || entries.iter().any(|e| {
@@ -210,18 +215,27 @@ impl PolicyEngine {
                         || e.numerator > e.denominator
                 })
             {
-                return Err(invalid());
+                return Err(EngineError::refused("ownership_perimeter.value"));
             }
         }
         let connections = connections(state);
-        if let Some(order) = adopted(state, dataset, &request.source_priority)?
-            && (!distinct(order.iter()) || order.iter().any(|s| !connections.contains(s)))
+        if let Some(order) = adopted(
+            state,
+            dataset,
+            "source_priority.basis",
+            &request.source_priority,
+        )? && (!distinct(order.iter()) || order.iter().any(|s| !connections.contains(s)))
         {
-            return Err(invalid());
+            return Err(EngineError::refused("source_priority.value"));
         }
-        if let Some(thresholds) = adopted(state, dataset, &request.freshness_thresholds)? {
+        if let Some(thresholds) = adopted(
+            state,
+            dataset,
+            "freshness_thresholds.basis",
+            &request.freshness_thresholds,
+        )? {
             if !distinct(thresholds.iter().map(|t| t.source)) {
-                return Err(invalid());
+                return Err(EngineError::refused("freshness_thresholds.value.source"));
             }
             for threshold in thresholds {
                 let known = match threshold.source {
@@ -229,15 +243,19 @@ impl PolicyEngine {
                     FreshnessSourceV1::Component(c) => manual_component(state, c)?,
                 };
                 if threshold.seconds.0 == 0 || !known {
-                    return Err(invalid());
+                    return Err(EngineError::refused("freshness_thresholds.value"));
                 }
             }
         }
-        adopted(state, dataset, &request.timezone)?;
-        if let Some(currency) = adopted(state, dataset, &request.reporting_currency)?
-            && unit(state, *currency)?.kind != UnitKind::Currency
+        adopted(state, dataset, "timezone.basis", &request.timezone)?;
+        if let Some(currency) = adopted(
+            state,
+            dataset,
+            "reporting_currency.basis",
+            &request.reporting_currency,
+        )? && unit(state, *currency)?.kind != UnitKind::Currency
         {
-            return Err(invalid());
+            return Err(EngineError::refused("reporting_currency.value"));
         }
         let revision = DatasetPolicyRevisionV1 {
             id: revision_id(request.policy_id, version)?,
@@ -273,7 +291,7 @@ impl PolicyEngine {
         let mut after = state.clone();
         for record in Self::set(state, request)?.records {
             let AuthoritativeRecordV1::DatasetPolicyRevision(revision) = &record else {
-                return Err(invalid());
+                return Err(EngineError::refused("policy_id"));
             };
             after.records.insert(revision.id.into(), record);
         }
@@ -303,7 +321,7 @@ impl PolicyEngine {
             .collect();
         in_effect.sort_by_key(|revision| std::cmp::Reverse(revision.version));
         if !distinct(in_effect.iter().map(|r| r.version)) {
-            return Err(invalid());
+            return Err(EngineError::refused("version"));
         }
         Ok(GoverningPolicyV1 {
             ownership_perimeter: setting(&in_effect, |r| &r.ownership_perimeter),

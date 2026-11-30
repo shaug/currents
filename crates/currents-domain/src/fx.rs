@@ -17,10 +17,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct FxEngine;
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 /// Where an exchange posting goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Slot {
@@ -70,14 +66,17 @@ fn quantize(exact: Amount, increment: Amount) -> Result<Amount, EngineError> {
 /// The quoting source and quote time are known, the price is positive and
 /// its direction is destination per source.
 fn check_quote(quote: &FxQuoteV1, source: UnitId, destination: UnitId) -> Result<(), EngineError> {
-    if quote.per != source
-        || quote.price.unit_id != destination
-        || quote.price.coefficient <= 0
-        || !known_time(&quote.quoted_at)
-        || quote.source.trim().is_empty()
-        || quote.source.len() > 128
-    {
-        return Err(invalid());
+    if quote.per != source {
+        return Err(EngineError::refused("basis.quote.per"));
+    }
+    if quote.price.unit_id != destination || quote.price.coefficient <= 0 {
+        return Err(EngineError::refused("basis.quote.price"));
+    }
+    if !known_time(&quote.quoted_at) {
+        return Err(EngineError::refused("basis.quote.quoted_at"));
+    }
+    if quote.source.trim().is_empty() || quote.source.len() > 128 {
+        return Err(EngineError::refused("basis.quote.source"));
     }
     Ok(())
 }
@@ -85,6 +84,7 @@ fn check_quote(quote: &FxQuoteV1, source: UnitId, destination: UnitId) -> Result
 /// `account_id` is an internal account with `role` in `unit`.
 fn check_role(
     state: &DomainState,
+    field: &'static str,
     account_id: AccountId,
     role: ControlRoleV1,
     unit: UnitId,
@@ -92,7 +92,7 @@ fn check_role(
     let (component, catalog) = account(state, account_id)?;
     match catalog.origin {
         AccountOriginV1::Internal(c) if c.role == role && component.unit_id == unit => Ok(()),
-        _ => Err(invalid()),
+        _ => Err(EngineError::refused(field)),
     }
 }
 
@@ -106,13 +106,13 @@ fn fee(
     row: Amount,
 ) -> Result<Option<Amount>, EngineError> {
     if fees.len() > 2 || (fees.len() == 2 && fees[0].side != FxSideV1::Source) {
-        return Err(invalid());
+        return Err(EngineError::refused("fees"));
     }
     let mut found = fees.iter().filter(|f| f.side == side);
     let fee = match (found.next(), found.next()) {
         (None, _) => return Ok(None),
         (Some(fee), None) => fee,
-        (Some(_), Some(_)) => return Err(invalid()),
+        (Some(_), Some(_)) => return Err(EngineError::refused("fees")),
     };
     let size = if row.coefficient < 0 {
         row.checked_neg()?
@@ -123,9 +123,15 @@ fn fee(
         || fee.amount.coefficient <= 0
         || size.checked_add(&fee.amount.checked_neg()?)?.coefficient <= 0
     {
-        return Err(invalid());
+        return Err(EngineError::refused("fees"));
     }
-    check_role(state, fee.account, ControlRoleV1::ExpenseFlow, row.unit_id)?;
+    check_role(
+        state,
+        "fees",
+        fee.account,
+        ControlRoleV1::ExpenseFlow,
+        row.unit_id,
+    )?;
     Ok(Some(fee.amount))
 }
 
@@ -133,7 +139,7 @@ fn fee(
 /// most 256 bytes.
 fn check_explanation(explanation: &str) -> Result<(), EngineError> {
     if explanation.trim().is_empty() || explanation.len() > 256 {
-        return Err(invalid());
+        return Err(EngineError::refused("basis.explanation"));
     }
     Ok(())
 }
@@ -179,7 +185,7 @@ pub(crate) fn request(
             .map(|p| p.account_id);
         match (found.next(), found.next()) {
             (Some(control), None) => Ok(control),
-            _ => Err(invalid()),
+            _ => Err(EngineError::refused("recognition").naming(exchange.recognition)),
         }
     };
     let source = side(&exchange.source)?;
@@ -252,10 +258,11 @@ impl FxEngine {
         owner_interpretation(state, interpretation)?;
         let (source, destination) = (&request.source, &request.destination);
         let event = &request.event;
-        if event.interpretation != SourceValue::Known(interpretation.clone())
-            || event.legs != [source.leg.id, destination.leg.id]
-        {
-            return Err(invalid());
+        if event.interpretation != SourceValue::Known(interpretation.clone()) {
+            return Err(EngineError::refused("event.interpretation").naming(event.id));
+        }
+        if event.legs != [source.leg.id, destination.leg.id] {
+            return Err(EngineError::refused("event.legs").naming(event.id));
         }
         let from = known_leg(
             &lookup,
@@ -272,17 +279,29 @@ impl FxEngine {
             UnitKind::Currency,
         )?;
         let (paid, received) = (source.leg.movement, destination.leg.movement);
-        if from == to
-            || paid.unit_id == received.unit_id
-            || paid.coefficient >= 0
-            || received.coefficient <= 0
-        {
-            return Err(invalid());
+        if from == to {
+            return Err(EngineError::refused("destination").naming(destination.leg.id));
+        }
+        if paid.unit_id == received.unit_id {
+            return Err(EngineError::refused("destination.leg.movement").naming(destination.leg.id));
+        }
+        if paid.coefficient >= 0 {
+            return Err(EngineError::refused("source.leg.movement").naming(source.leg.id));
+        }
+        if received.coefficient <= 0 {
+            return Err(EngineError::refused("destination.leg.movement").naming(destination.leg.id));
         }
         let control = ControlRoleV1::ExchangeControl;
-        check_role(state, request.source_control, control, paid.unit_id)?;
         check_role(
             state,
+            "source_control",
+            request.source_control,
+            control,
+            paid.unit_id,
+        )?;
+        check_role(
+            state,
+            "destination_control",
             request.destination_control,
             control,
             received.unit_id,
@@ -304,12 +323,14 @@ impl FxEngine {
                 let increment = terms.increment;
                 let unit = lookup.unit(received.unit_id)?;
                 if increment.unit_id != received.unit_id || increment.coefficient <= 0 {
-                    return Err(invalid());
+                    return Err(EngineError::refused("basis.increment"));
                 }
                 increment.checked_rescale(unit.exponent)?;
                 let exact = product(outflow.checked_neg()?, terms.quote.price)?;
                 if quantize(exact, increment)? != posted {
-                    return Err(invalid());
+                    return Err(
+                        EngineError::refused("destination.leg.movement").naming(destination.leg.id)
+                    );
                 }
                 let remainder = exact.checked_add(&posted.checked_neg()?)?.normalized()?;
                 FxStatusV1::Validated(FxValidatedV1 {
@@ -343,10 +364,15 @@ impl FxEngine {
         };
 
         let mut ids = BTreeSet::new();
-        let legs = [source, destination].map(|l| l.leg.id.uuid());
-        for id in [request.id.uuid(), event.id.uuid()].into_iter().chain(legs) {
-            if !fresh_id(state, &mut ids, id) {
-                return Err(invalid());
+        let fresh = [
+            ("id", RecordId::from(request.id)),
+            ("event.id", event.id.into()),
+            ("source.leg.id", source.leg.id.into()),
+            ("destination.leg.id", destination.leg.id.into()),
+        ];
+        for (field, id) in fresh {
+            if !fresh_id(state, &mut ids, id.uuid()) {
+                return Err(EngineError::refused(field).naming(id));
             }
         }
         let (se, sp) = (&source.leg.effective, &source.leg.posting);
@@ -371,7 +397,7 @@ impl FxEngine {
             a => match request.fees.iter().find(|f| f.account == a).map(|f| f.side) {
                 Some(FxSideV1::Source) => Ok(Slot::SourceFee),
                 Some(FxSideV1::Destination) => Ok(Slot::DestinationFee),
-                None => Err(invalid()),
+                None => Err(EngineError::refused("fees")),
             },
         };
         let recognition = slotted_entry(
@@ -417,10 +443,15 @@ impl FxEngine {
 pub(crate) const RATES_ONLY: &str = "FX rate evidence only; no conversion.";
 
 /// `id` is a declared currency whose native code is `code`.
-fn currency(state: &DomainState, id: UnitId, code: &str) -> Result<UnitDefinition, EngineError> {
+fn currency(
+    state: &DomainState,
+    field: &'static str,
+    id: UnitId,
+    code: &str,
+) -> Result<UnitDefinition, EngineError> {
     let unit = unit(state, id)?;
     if unit.kind != UnitKind::Currency || unit.native_code != code {
-        return Err(invalid());
+        return Err(EngineError::refused(field));
     }
     Ok(unit)
 }
@@ -437,21 +468,30 @@ pub(crate) fn rates(
     draft: &FxRatesV1,
 ) -> Result<FxRatesV1, EngineError> {
     version(draft.schema_version)?;
-    if state.records.contains_key(&draft.id.into())
-        || draft.rates.is_empty()
-        || rows.len() != draft.rates.len()
-    {
-        return Err(invalid());
+    if state.records.contains_key(&draft.id.into()) {
+        return Err(EngineError::refused("id").naming(draft.id));
+    }
+    if draft.rates.is_empty() || rows.len() != draft.rates.len() {
+        return Err(EngineError::refused("rates").naming(draft.id));
     }
     let mut pairs = BTreeSet::new();
     for rate in &draft.rates {
-        let (observation, facet) = rows.get(&rate.observation).ok_or_else(invalid)?;
+        let (observation, facet) = rows
+            .get(&rate.observation)
+            .ok_or_else(|| EngineError::refused("rates.observation").naming(rate.observation))?;
         let row: SyntheticRateRowV1 =
-            serde_json::from_str(&observation.sanitized_representation).map_err(|_| invalid())?;
-        let base = currency(state, rate.base, &row.base)?;
-        let quote = currency(state, rate.rate.unit_id, &row.quote)?;
-        if base.id == quote.id || row.precision > 18 || row.venue.trim().is_empty() {
-            return Err(invalid());
+            serde_json::from_str(&observation.sanitized_representation)
+                .map_err(|_| EngineError::refused("rates.observation").naming(rate.observation))?;
+        let base = currency(state, "rates.base", rate.base, &row.base)?;
+        let quote = currency(state, "rates.rate", rate.rate.unit_id, &row.quote)?;
+        if base.id == quote.id {
+            return Err(EngineError::refused("rates.base").naming(rate.observation));
+        }
+        if row.precision > 18 {
+            return Err(EngineError::refused("rates.precision").naming(rate.observation));
+        }
+        if row.venue.trim().is_empty() {
+            return Err(EngineError::refused("rates.venue").naming(rate.observation));
         }
         let quoted = UnitDefinition {
             exponent: row.precision,
@@ -464,28 +504,36 @@ pub(crate) fn rates(
             original_text,
         } = &observed
         else {
-            return Err(invalid());
+            return Err(EngineError::refused("rates.observed").naming(rate.observation));
         };
         let expected = FxRateV1 {
             observation: observation.id,
             base: base.id,
-            rate: decimal(&row.rate, &quoted)?,
+            rate: decimal("rate", &row.rate, &quoted)?,
             observed: observed.clone(),
             venue: row.venue.clone(),
             precision: row.precision,
         };
-        if *original_text != row.observed
-            || civil.to_string() != row.observed
-            || expected.rate.coefficient <= 0
-            || observation.semantic_kind != ObservationKind::Valuation
+        if *original_text != row.observed || civil.to_string() != row.observed {
+            return Err(EngineError::refused("rates.observed").naming(rate.observation));
+        }
+        if expected.rate.coefficient <= 0 {
+            return Err(EngineError::refused("rates.rate").naming(rate.observation));
+        }
+        if observation.semantic_kind != ObservationKind::Valuation
             || observation.reported_fields != row.reported_fields()
             || facet.kind != ObservationKind::Valuation
-            || facet.temporal != observed
-            || facet.amount != SourceValue::Known(expected.rate)
-            || *rate != expected
-            || !pairs.insert((base.id, quoted.id, *civil))
         {
-            return Err(invalid());
+            return Err(EngineError::refused("rates.observation").naming(rate.observation));
+        }
+        if facet.temporal != observed {
+            return Err(EngineError::refused("rates.observed").naming(rate.observation));
+        }
+        if facet.amount != SourceValue::Known(expected.rate) || *rate != expected {
+            return Err(EngineError::refused("rates.rate").naming(rate.observation));
+        }
+        if !pairs.insert((base.id, quoted.id, *civil)) {
+            return Err(EngineError::refused("rates.base").naming(rate.observation));
         }
     }
     Ok(draft.clone())
@@ -529,7 +577,7 @@ impl FxEngine {
             let commit = state.receipt_commits.get(&published.receipt).copied();
             for rate in &published.rates {
                 let TemporalValue::Date { civil, .. } = &rate.observed else {
-                    return Err(invalid());
+                    return Err(EngineError::refused("rates.observed").naming(rate.observation));
                 };
                 let key = (*civil, commit);
                 if rate.base == base

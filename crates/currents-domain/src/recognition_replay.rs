@@ -87,12 +87,13 @@ pub(crate) fn validate_transition(
             AuthoritativeRecordV1::FrozenAccountingManifest(_),
         ] = commit.records.as_slice()
         else {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("records"));
         };
-        if records != plan.records.as_slice()
-            || commit.command_result.effects.invalidations != plan.invalidations
-        {
-            return Err(EngineError::invalid());
+        if records != plan.records.as_slice() {
+            return Err(EngineError::refused("records"));
+        }
+        if commit.command_result.effects.invalidations != plan.invalidations {
+            return Err(EngineError::refused("command_result.effects.invalidations"));
         }
         return Ok(());
     }
@@ -111,7 +112,7 @@ pub(crate) fn validate_transition(
             )
         })
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("command_result.effects.invalidations"));
     }
     let mut emitted = Vec::new();
     for record in &commit.records {
@@ -119,11 +120,13 @@ pub(crate) fn validate_transition(
         // value before it plans against the prior one.
         let plan = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(revision) => {
-                let (prior, next) = transition.both().ok_or_else(EngineError::invalid)?;
+                let (prior, next) = transition
+                    .both()
+                    .ok_or_else(|| EngineError::refused("records"))?;
                 let Some(AuthoritativeRecordV1::AccountComponent(root)) =
                     next.records.get(&revision.component_id.into())
                 else {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(revision.component_id));
                 };
                 // Independent plans share the prior prefix. Their combined
                 // projection must still have one chain and unambiguous aliases.
@@ -140,7 +143,7 @@ pub(crate) fn validate_transition(
                         matches!(r, AuthoritativeRecordV1::AccountComponent(t) if t.overlapping_components.contains(part))
                     });
                     if listed.count() != 1 {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("records").naming(revision.component_id));
                     }
                 }
                 Some(CatalogEngine::set(
@@ -207,17 +210,23 @@ pub(crate) fn validate_transition(
                 )?)
             }
             AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => {
-                let (prior, next) = transition.both().ok_or_else(EngineError::invalid)?;
+                let (prior, next) = transition
+                    .both()
+                    .ok_or_else(|| EngineError::refused("records"))?;
                 Some(crate::investments::holdings::readmit(
                     prior, next, snapshot,
                 )?)
             }
             AuthoritativeRecordV1::FxRates(rates) => {
-                let (prior, next) = transition.both().ok_or_else(EngineError::invalid)?;
+                let (prior, next) = transition
+                    .both()
+                    .ok_or_else(|| EngineError::refused("records"))?;
                 Some(crate::fx::readmit_rates(prior, next, rates)?)
             }
             AuthoritativeRecordV1::Reinvestment(link) => {
-                let (prior, next) = transition.both().ok_or_else(EngineError::invalid)?;
+                let (prior, next) = transition
+                    .both()
+                    .ok_or_else(|| EngineError::refused("records"))?;
                 Some(crate::investments::actions::readmit_reinvestment(
                     prior, next, link,
                 )?)
@@ -228,7 +237,9 @@ pub(crate) fn validate_transition(
                 Some(InvestmentEngine::act(transition.prior(), &request)?)
             }
             AuthoritativeRecordV1::ManualObservation(observation) => {
-                let (prior, next) = transition.both().ok_or_else(EngineError::invalid)?;
+                let (prior, next) = transition
+                    .both()
+                    .ok_or_else(|| EngineError::refused("records"))?;
                 Some(crate::manual::readmit(prior, next, observation)?)
             }
             AuthoritativeRecordV1::LoanPayment(payment) => {
@@ -243,7 +254,7 @@ pub(crate) fn validate_transition(
             // projection must keep exactly this one.
             AuthoritativeRecordV1::DatasetPolicyRevision(revision) => {
                 if transition.next().records.get(&revision.id.into()) != Some(record) {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(revision.id));
                 }
                 Some(PolicyEngine::set(
                     transition.prior(),
@@ -254,7 +265,7 @@ pub(crate) fn validate_transition(
                 let Some(AuthoritativeRecordV1::ImportReceipt(r)) =
                     transition.next().records.get(&p.receipt_id.into()).cloned()
                 else {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(p.receipt_id));
                 };
                 Some(crate::relationship_parse::plan(transition.prior(), p, &r)?)
             }
@@ -265,14 +276,14 @@ pub(crate) fn validate_transition(
                     .get(&capture.receipt_id.into())
                     .cloned()
                 else {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(capture.receipt_id));
                 };
                 crate::relationship_evidence::validate_metadata(capture, &receipt)?;
                 let prior = transition.prior();
                 if prior.records.contains_key(&capture.id.into())
                     || prior.records.contains_key(&receipt.id.into())
                 {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(capture.id));
                 }
                 Some(DecisionPlan {
                     records: vec![
@@ -307,12 +318,12 @@ pub(crate) fn validate_transition(
                     let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
                         next.records.get(&(*id).into())
                     else {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("records").naming(*id));
                     };
                     let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
                         next.records.get(&leg.event_id.into())
                     else {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("records").naming(leg.event_id));
                     };
                     if !events.contains(event) {
                         events.push(event.clone());
@@ -324,7 +335,7 @@ pub(crate) fn validate_transition(
                     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
                         next.records.get(&(*id).into())
                     else {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("records").naming(*id));
                     };
                     recognitions.push(recognition.clone());
                 }
@@ -346,7 +357,7 @@ pub(crate) fn validate_transition(
         if let Some(plan) = plan {
             for expected in plan.records {
                 if !commit.records.contains(&expected) || emitted.contains(&expected) {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records"));
                 }
                 emitted.push(expected);
             }

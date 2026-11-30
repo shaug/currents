@@ -161,7 +161,8 @@ fn convert(
     else {
         return Err(incomplete());
     };
-    let boundary = Boundary::of(&rate.observed).ok_or_else(EngineError::invalid)?;
+    let boundary = Boundary::of(&rate.observed)
+        .ok_or_else(|| EngineError::refused("observed").naming(rate.observation))?;
     let label = freshness(
         rates.thresholds,
         FreshnessSourceV1::Connection(observation.source.connection_id),
@@ -803,11 +804,14 @@ fn transfers(
     Ok(Some((low, high)))
 }
 
-fn share_of((numerator, denominator): (i128, i128)) -> Result<OwnershipShareV1, EngineError> {
+fn share_of(
+    field: &'static str,
+    (numerator, denominator): (i128, i128),
+) -> Result<OwnershipShareV1, EngineError> {
     let side = |n: i128| {
         u64::try_from(n)
             .map(CommitSeq)
-            .map_err(|_| EngineError::invalid())
+            .map_err(|_| EngineError::refused(field))
     };
     Ok(OwnershipShareV1 {
         numerator: side(numerator)?,
@@ -883,8 +887,8 @@ fn ownership_effects(
                     sending: from.component,
                     receiving: to.component,
                     amount: amount.normalized()?,
-                    sending_share: share_of(from.share)?,
-                    receiving_share: share_of(to.share)?,
+                    sending_share: share_of("sending_share", from.share)?,
+                    receiving_share: share_of("receiving_share", to.share)?,
                     household_change: change,
                 });
             }
@@ -931,7 +935,7 @@ pub(crate) fn aggregate(
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
             state.records.get(&component.into())
         else {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("component").naming(component));
         };
         let (found, holding) = holding(state, day, root, found)?;
         // An owner who states that the share is not known leaves the

@@ -1923,6 +1923,15 @@ fn cur_017_balance_kind_product() {
         ErrorClass::InvalidReference,
     );
     invalid(&|p| p.schema_version = 2, ErrorClass::UnsupportedVersion);
+    // A refused kind list names the field and the product.
+    let mut unkinded = product.clone();
+    unkinded.balance_kinds.clear();
+    let refused = unkinded.validate().unwrap_err();
+    assert_eq!(
+        refused.field.as_ref().map(|f| f.as_str()),
+        Some("balance_kinds")
+    );
+    assert_eq!(refused.affected_scope, vec![RecordId::from(product.id)]);
 
     // Products that disagree about a balance's kind are refused.
     let mut reparsed = product.clone();

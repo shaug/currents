@@ -38,6 +38,7 @@ impl AtomicStore {
         store.open().await.map_err(|_| EngineError {
             class: ErrorClass::IntegrityFailure,
             affected_scope: vec![],
+            field: None,
             next_action: SafeNextAction::Recover,
         })?;
         Ok(Self { store })

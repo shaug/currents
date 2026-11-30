@@ -58,7 +58,7 @@ impl<'a> ClaimScope<'a> {
                 | ReconciliationKindV1::Holdings,
                 ..,
             ) => {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("cutoffs"));
             }
             _ => return Err(EngineError::version()),
         };
@@ -66,7 +66,9 @@ impl<'a> ClaimScope<'a> {
             kind,
             account: *account,
             start,
-            end: cutoffs.end.ok_or_else(EngineError::invalid)?,
+            end: cutoffs
+                .end
+                .ok_or_else(|| EngineError::refused("cutoffs.end"))?,
             basis: cutoffs.basis,
             evidence,
         })
@@ -215,7 +217,7 @@ pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, Eng
                 return Err(incomplete());
             };
             if leg.id != *id {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("leg_ids").naming(*id));
             }
             legs.insert(*id, leg);
         }
@@ -227,6 +229,7 @@ pub(crate) fn stale() -> EngineError {
     EngineError {
         class: ErrorClass::StaleBasis,
         affected_scope: vec![],
+        field: None,
         next_action: SafeNextAction::RefreshBasis,
     }
 }
@@ -327,7 +330,7 @@ pub(crate) fn current_version(
             return Ok(current);
         };
         if next.next().is_some() || !seen.insert(successor) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("evidence").naming(current));
         }
         current = successor;
     }
@@ -345,7 +348,7 @@ pub(crate) fn quantity_read(
     scope: &ClaimScope<'_>,
 ) -> Result<(PositionHoldingsV1, Vec<RecordId>), EngineError> {
     if scope.basis != DateBasis::Effective {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("cutoffs.basis"));
     }
     let position = crate::investments::holdings::position_of(state, scope.account)?;
     let read = InvestmentEngine::holdings(state, position.id, scope.end)?;
@@ -372,7 +375,7 @@ pub(crate) fn catalog(
             AuthoritativeRecordV1::AccountComponent(c) if c.account_id == account => Some(c.id),
             _ => None,
         })
-        .ok_or_else(EngineError::invalid)?;
+        .ok_or_else(|| EngineError::refused("scope"))?;
     Ok(CatalogEngine::current(state, component)?.catalog)
 }
 
@@ -470,7 +473,7 @@ impl ClaimInputs {
         if let Some(anchor) = &self.anchor {
             inputs["anchor"] = json!({"segment": anchor.segment, "opening": anchor.opening});
         }
-        let bytes = serde_json::to_vec(&inputs).map_err(|_| EngineError::invalid())?;
+        let bytes = serde_json::to_vec(&inputs).map_err(|_| EngineError::refused("scope"))?;
         let mut hash = Sha256::new();
         hash.update(match scope.kind {
             ReconciliationKindV1::Activity => {
@@ -558,11 +561,11 @@ pub(crate) fn association(
 ) -> Result<AssociationRevisionV1, EngineError> {
     let Some(AuthoritativeRecordV1::AssociationRevision(revision)) = state.records.get(&named)
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("evidence").naming(named));
     };
     crate::associations::current_heads(state)?
         .remove(&revision.root)
-        .ok_or_else(EngineError::invalid)
+        .ok_or_else(|| EngineError::refused("evidence").naming(named))
 }
 
 /// A Relationship claim's dependency digest: the association's root, the
@@ -578,7 +581,7 @@ pub(crate) fn relationship_digest(
         "root": revision.root,
         "revision": revision.id,
     });
-    let bytes = serde_json::to_vec(&inputs).map_err(|_| EngineError::invalid())?;
+    let bytes = serde_json::to_vec(&inputs).map_err(|_| EngineError::refused("evidence"))?;
     let mut hash = Sha256::new();
     hash.update(b"currents/reconciliation-dependencies/relationship/v1\0");
     hash.update(&bytes);

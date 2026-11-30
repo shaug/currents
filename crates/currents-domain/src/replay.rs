@@ -14,12 +14,17 @@ impl ReplayEngine {
                 .through
                 .0
                 .checked_add(1)
-                .ok_or_else(EngineError::invalid)?
-            || commit.previous_digest != state.domain_digest
-            || commit.command_result.commit != Some(commit.seq)
+                .ok_or_else(|| EngineError::refused("seq"))?
+        {
+            return Err(EngineError::refused("seq"));
+        }
+        if commit.previous_digest != state.domain_digest {
+            return Err(EngineError::refused("previous_digest"));
+        }
+        if commit.command_result.commit != Some(commit.seq)
             || commit.command_result.state != CommandState::Committed
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("command_result"));
         }
         let mut written = Vec::new();
         for record in commit.records.iter().cloned().chain(
@@ -52,11 +57,13 @@ impl ReplayEngine {
                 }
                 AuthoritativeRecordV1::Decision(v) => {
                     version_one(v.schema_version)?;
-                    if v.commit != commit.seq
-                        || v.command_id != commit.command_result.command_id
+                    if v.commit != commit.seq {
+                        return Err(EngineError::refused("decisions").naming(v.id));
+                    }
+                    if v.command_id != commit.command_result.command_id
                         || v.command_digest != commit.command_result.digest
                     {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("decisions").naming(v.id));
                     }
                 }
                 AuthoritativeRecordV1::RecognitionCorrectionRevision(v) => {

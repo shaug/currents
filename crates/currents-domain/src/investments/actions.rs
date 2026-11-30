@@ -16,10 +16,6 @@ use crate::recognition::{RecognitionEngine, fact_in, restore};
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 /// Each corporate action no split correction retires.
 pub(crate) fn actions(state: &DomainState) -> impl Iterator<Item = &CorporateActionV1> {
     let retired: BTreeSet<CorporateActionId> = state
@@ -66,7 +62,7 @@ pub(crate) fn basis(
     u32::try_from(splits)
         .ok()
         .and_then(|n| n.checked_add(1))
-        .ok_or_else(invalid)
+        .ok_or_else(|| EngineError::refused("security").naming(security))
 }
 
 /// Each unsupported corporate action on `security` effective by `through`.
@@ -98,7 +94,7 @@ pub(crate) fn after_splits(
         return Ok(());
     };
     if day(effective)? < latest {
-        return Err(invalid());
+        return Err(EngineError::refused("effective"));
     }
     Ok(())
 }
@@ -131,12 +127,12 @@ fn held_before(
                 && on >= retired
             {
                 if on <= effective {
-                    return Err(invalid());
+                    return Err(EngineError::refused("effective").naming(*id));
                 }
                 continue;
             }
             if on >= effective {
-                return Err(invalid());
+                return Err(EngineError::refused("effective").naming(*id));
             }
             held = held.checked_add(&posting.amount)?;
         }
@@ -152,7 +148,10 @@ fn ratio(held: Amount, split: &SplitV1, exponent: u8) -> Result<(Amount, Amount)
     let exact = (exponent..=18)
         .find_map(|scale| held.checked_ratio(n, d, scale).ok())
         .ok_or_else(EngineError::precision)?;
-    let places = exact.scale.checked_sub(exponent).ok_or_else(invalid)?;
+    let places = exact
+        .scale
+        .checked_sub(exponent)
+        .ok_or_else(|| EngineError::refused("terms"))?;
     let divisor = 10i128
         .checked_pow(u32::from(places))
         .ok_or_else(EngineError::precision)?;
@@ -164,14 +163,16 @@ fn ratio(held: Amount, split: &SplitV1, exponent: u8) -> Result<(Amount, Amount)
 }
 
 /// Each item of `items` by its position; a position named twice is refused.
-fn by_position<T>(
-    items: &[T],
+fn by_position<'a, T>(
+    field: &'static str,
+    items: &'a [T],
     position: impl Fn(&T) -> PositionId,
-) -> Result<BTreeMap<PositionId, &T>, EngineError> {
+) -> Result<BTreeMap<PositionId, &'a T>, EngineError> {
     let mut found = BTreeMap::new();
     for item in items {
-        if found.insert(position(item), item).is_some() {
-            return Err(invalid());
+        let id = position(item);
+        if found.insert(id, item).is_some() {
+            return Err(EngineError::refused(field).naming(id));
         }
     }
     Ok(found)
@@ -214,31 +215,35 @@ impl InvestmentEngine {
         let (AccountingIntent::Recognitions(income), AccountingIntent::Recognitions(buy)) =
             (&adopted.accounting, &bought.accounting)
         else {
-            return Err(invalid());
+            return Err(EngineError::refused("dividend"));
         };
         let ([income], [buy]) = (income.as_slice(), buy.as_slice()) else {
-            return Err(invalid());
+            return Err(EngineError::refused("dividend"));
         };
         let [received] = dividend.legs.as_slice() else {
-            return Err(invalid());
+            return Err(EngineError::refused("dividend.legs"));
         };
         let (SourceValue::Known(paid), SourceValue::Known(quantity)) =
             (&purchase.cash, &purchase.quantity)
         else {
-            return Err(invalid());
+            return Err(EngineError::refused("purchase.cash"));
         };
         let movement = received.leg.movement;
-        if purchase.side != TradeSideV1::Buy
-            || movement.coefficient <= 0
-            || paid.leg.account_id != received.leg.account_id
+        if purchase.side != TradeSideV1::Buy {
+            return Err(EngineError::refused("purchase.side"));
+        }
+        if movement.coefficient <= 0 {
+            return Err(EngineError::refused("dividend.legs"));
+        }
+        if paid.leg.account_id != received.leg.account_id
             || paid.leg.movement.normalized()? != movement.checked_neg()?.normalized()?
             || paid.leg.effective != received.leg.effective
         {
-            return Err(invalid());
+            return Err(EngineError::refused("purchase.cash"));
         }
         // The dividend posts the cash it received against one income account.
         let [cash, earned] = income.postings.as_slice() else {
-            return Err(invalid());
+            return Err(EngineError::refused("dividend.status.terms"));
         };
         let income_role = matches!(account(state, earned.account_id)?.1.origin,
             AccountOriginV1::Internal(control) if control.role == ControlRoleV1::IncomeFlow);
@@ -246,7 +251,7 @@ impl InvestmentEngine {
             || cash.amount.normalized()? != movement.normalized()?
             || !income_role
         {
-            return Err(invalid());
+            return Err(EngineError::refused("dividend.status.terms"));
         }
         // The pair binds three distinct facts and uses each identity once.
         let mut facts = BTreeSet::new();
@@ -255,16 +260,16 @@ impl InvestmentEngine {
             .flat_map(|leg| &leg.sources)
         {
             if !facts.insert(fact_in(&lookup, source)?) {
-                return Err(invalid());
+                return Err(EngineError::refused("purchase.quantity"));
             }
         }
         let mut ids = BTreeSet::new();
         let identities = [
-            request.id.uuid(),
-            dividend.adoption_id.uuid(),
-            dividend.event.id.uuid(),
-            purchase.id.uuid(),
-            purchase.event.id.uuid(),
+            ("id", request.id.uuid()),
+            ("dividend.adoption_id", dividend.adoption_id.uuid()),
+            ("dividend.event.id", dividend.event.id.uuid()),
+            ("purchase.id", purchase.id.uuid()),
+            ("purchase.event.id", purchase.event.id.uuid()),
         ]
         .into_iter()
         .chain(
@@ -272,17 +277,28 @@ impl InvestmentEngine {
                 .event
                 .legs
                 .iter()
-                .chain(&purchase.event.legs)
-                .map(|id| id.uuid()),
+                .map(|id| ("dividend.event.legs", id.uuid())),
         )
-        .chain([income, buy].into_iter().flat_map(|r| {
-            [r.id.uuid(), r.lineage.uuid()]
+        .chain(
+            purchase
+                .event
+                .legs
+                .iter()
+                .map(|id| ("purchase.event.legs", id.uuid())),
+        )
+        .chain(
+            [("dividend.status.terms", income), ("purchase.terms", buy)]
                 .into_iter()
-                .chain(r.postings.iter().map(|p| p.id.uuid()))
-        }));
-        for id in identities {
+                .flat_map(|(field, r)| {
+                    [r.id.uuid(), r.lineage.uuid()]
+                        .into_iter()
+                        .chain(r.postings.iter().map(|p| p.id.uuid()))
+                        .map(move |id| (field, id))
+                }),
+        );
+        for (field, id) in identities {
             if !fresh_id(state, &mut ids, id) {
-                return Err(invalid());
+                return Err(EngineError::refused(field));
             }
         }
         let mut records = adopted.records.clone();
@@ -338,10 +354,10 @@ impl InvestmentEngine {
         let interpretation = &request.interpretation;
         owner_interpretation(state, interpretation)?;
         let TemporalValue::Date { civil, .. } = request.effective else {
-            return Err(invalid());
+            return Err(EngineError::refused("effective"));
         };
         if state.records.contains_key(&request.id.into()) {
-            return Err(invalid());
+            return Err(EngineError::refused("id").naming(request.id));
         }
         let mut ids = BTreeSet::from([request.id.uuid()]);
         let record = |terms| CorporateActionV1 {
@@ -355,9 +371,11 @@ impl InvestmentEngine {
         let requested = match &request.terms {
             CorporateActionRequestTermsV1::Split(requested) => requested,
             CorporateActionRequestTermsV1::Unsupported(kind) => {
-                if kind.trim().is_empty() || kind.len() > 256 || interpretation.evidence.is_empty()
-                {
-                    return Err(invalid());
+                if kind.trim().is_empty() || kind.len() > 256 {
+                    return Err(EngineError::refused("terms"));
+                }
+                if interpretation.evidence.is_empty() {
+                    return Err(EngineError::refused("interpretation.evidence"));
                 }
                 let record = record(CorporateActionTermsV1::Unsupported(kind.clone()));
                 return Ok(DecisionPlan {
@@ -371,18 +389,22 @@ impl InvestmentEngine {
         };
         let split = &requested.split;
         let prior = split_days(state, request.security)?;
-        if split.numerator <= 0
-            || split.denominator <= 0
-            || split.numerator == split.denominator
-            || prior.iter().any(|d| *d >= civil)
-            || split.prior_basis != basis(state, request.security, civil)?
+        if split.numerator <= 0 || split.denominator <= 0 || split.numerator == split.denominator {
+            return Err(EngineError::refused("terms"));
+        }
+        if prior.iter().any(|d| *d >= civil) {
+            return Err(EngineError::refused("effective"));
+        }
+        if split.prior_basis != basis(state, request.security, civil)?
             || Some(split.resulting_basis) != split.prior_basis.checked_add(1)
         {
-            return Err(invalid());
+            return Err(EngineError::refused("terms"));
         }
         let exponent = lookup.unit(security.unit_id)?.exponent;
-        let adjustments = by_position(&requested.adjustments, |a| a.position)?;
-        let cash_in_lieu = by_position(&requested.cash_in_lieu, |c| c.position)?;
+        let adjustments = by_position("terms.adjustments", &requested.adjustments, |a| a.position)?;
+        let cash_in_lieu = by_position("terms.cash_in_lieu", &requested.cash_in_lieu, |c| {
+            c.position
+        })?;
         let mut action = SplitActionV1 {
             split: split.clone(),
             adjustments: vec![],
@@ -400,13 +422,15 @@ impl InvestmentEngine {
             }
             let held = held_before(state, position, security.unit_id, civil, retired)?;
             if held.coefficient < 0 {
-                return Err(invalid());
+                return Err(EngineError::refused("effective").naming(position.id));
             }
             let (exact, kept) = ratio(held, split, exponent)?;
             let change = kept.checked_add(&held.checked_neg()?)?.normalized()?;
             let fraction = exact.checked_add(&kept.checked_neg()?)?.normalized()?;
             if change.coefficient != 0 {
-                let adjustment = adjustments.get(&position.id).ok_or_else(invalid)?;
+                let adjustment = adjustments
+                    .get(&position.id)
+                    .ok_or_else(|| EngineError::refused("terms.adjustments").naming(position.id))?;
                 let on = &request.effective;
                 let required = Expected::from([
                     (Slot::Quantity, (change, on, on)),
@@ -428,7 +452,9 @@ impl InvestmentEngine {
                 recognitions.push(r);
             }
             if fraction.coefficient != 0 {
-                let paid = cash_in_lieu.get(&position.id).ok_or_else(invalid)?;
+                let paid = cash_in_lieu.get(&position.id).ok_or_else(|| {
+                    EngineError::refused("terms.cash_in_lieu").naming(position.id)
+                })?;
                 let (carrying, _) = account(state, position.carrying_account)?;
                 let leg = &paid.cash.leg;
                 let event = &paid.event;
@@ -438,7 +464,7 @@ impl InvestmentEngine {
                     || leg.movement.unit_id != carrying.unit_id
                     || leg.movement.coefficient <= 0
                 {
-                    return Err(invalid());
+                    return Err(EngineError::refused("terms.cash_in_lieu").naming(position.id));
                 }
                 let fact = known_leg(
                     &lookup,
@@ -448,11 +474,11 @@ impl InvestmentEngine {
                     UnitKind::Currency,
                 )?;
                 if !facts.insert(fact) {
-                    return Err(invalid());
+                    return Err(EngineError::refused("terms.cash_in_lieu").naming(position.id));
                 }
                 for id in [event.id.uuid(), leg.id.uuid()] {
                     if !fresh_id(state, &mut ids, id) {
-                        return Err(invalid());
+                        return Err(EngineError::refused("terms.cash_in_lieu").naming(position.id));
                     }
                 }
                 let required = Expected::from([
@@ -487,10 +513,11 @@ impl InvestmentEngine {
             }
         }
         // Every adjustment and cash in lieu belongs to a position that needs it.
-        if action.adjustments.len() != adjustments.len()
-            || action.cash_in_lieu.len() != cash_in_lieu.len()
-        {
-            return Err(invalid());
+        if action.adjustments.len() != adjustments.len() {
+            return Err(EngineError::refused("terms.adjustments"));
+        }
+        if action.cash_in_lieu.len() != cash_in_lieu.len() {
+            return Err(EngineError::refused("terms.cash_in_lieu"));
         }
         records.extend(
             recognitions
@@ -539,7 +566,7 @@ impl InvestmentEngine {
         let Some(AuthoritativeRecordV1::CorporateAction(old)) =
             state.records.get(&request.action.into())
         else {
-            return Err(invalid());
+            return Err(EngineError::refused("action").naming(request.action));
         };
         // Only the latest live split of the security is corrected here.
         let CorporateActionTermsV1::Split(old_split) = &old.terms else {
@@ -559,15 +586,23 @@ impl InvestmentEngine {
             }
         }
         let fresh = |id: RecordId| !state.records.contains_key(&id);
-        if !live
-            || !fresh(request.id.into())
-            || !fresh(corrected.id.into())
-            || RecordId::from(request.id) == corrected.id.into()
-            || request.reason.trim().is_empty()
-            || corrected.security != old.security
-            || !matches!(corrected.terms, CorporateActionRequestTermsV1::Split(_))
-        {
-            return Err(invalid());
+        if !live {
+            return Err(EngineError::refused("action").naming(request.action));
+        }
+        if !fresh(request.id.into()) {
+            return Err(EngineError::refused("id").naming(request.id));
+        }
+        if !fresh(corrected.id.into()) || RecordId::from(request.id) == corrected.id.into() {
+            return Err(EngineError::refused("corrected.id").naming(corrected.id));
+        }
+        if request.reason.trim().is_empty() {
+            return Err(EngineError::refused("reason"));
+        }
+        if corrected.security != old.security {
+            return Err(EngineError::refused("corrected.security"));
+        }
+        if !matches!(corrected.terms, CorporateActionRequestTermsV1::Split(_)) {
+            return Err(EngineError::refused("corrected.terms"));
         }
         let retired: Vec<RecognitionId> = old_split
             .adjustments
@@ -580,7 +615,7 @@ impl InvestmentEngine {
         // earlier split correction already released the cash rows of the
         // action it retired.
         if retired.iter().any(|id| index.reversed.contains(id)) {
-            return Err(invalid());
+            return Err(EngineError::refused("action").naming(request.action));
         }
         let mut earlier: BTreeSet<CorporateActionId> = state
             .records
@@ -639,7 +674,7 @@ impl InvestmentEngine {
         let added = match planned.accounting {
             AccountingIntent::Recognitions(added) => added,
             AccountingIntent::NoEffect(_) => vec![],
-            _ => return Err(invalid()),
+            _ => return Err(EngineError::refused("corrected")),
         };
         // A change to the split can change every allocation of a disposal or
         // lot transfer of the security's positions on or after the earlier of
@@ -687,7 +722,7 @@ impl InvestmentEngine {
             .map(|id| reverse(*id, added.take().unwrap_or_default()))
             .collect();
         if added.is_some_and(|rest| !rest.is_empty()) {
-            return Err(invalid());
+            return Err(EngineError::refused("corrected"));
         }
         corrections.extend(allocations.iter().map(|id| reverse(*id, vec![])));
         // The retired action, its cash in lieu events and legs, and each
@@ -753,10 +788,11 @@ pub(crate) fn readmit_reinvestment(
     next: &DomainState,
     link: &ReinvestmentV1,
 ) -> Result<DecisionPlan, EngineError> {
-    if prior.records.contains_key(&link.adoption.into())
-        || prior.records.contains_key(&link.trade.into())
-    {
-        return Err(invalid());
+    if prior.records.contains_key(&link.adoption.into()) {
+        return Err(EngineError::refused("adoption").naming(link.adoption));
+    }
+    if prior.records.contains_key(&link.trade.into()) {
+        return Err(EngineError::refused("trade").naming(link.trade));
     }
     let (
         Some(AuthoritativeRecordV1::ActivityAdoption(adoption)),
@@ -766,7 +802,7 @@ pub(crate) fn readmit_reinvestment(
         next.records.get(&link.trade.into()),
     )
     else {
-        return Err(invalid());
+        return Err(EngineError::refused("adoption").naming(link.adoption));
     };
     let request = ReinvestmentRequestV1 {
         schema_version: link.schema_version,
@@ -777,7 +813,7 @@ pub(crate) fn readmit_reinvestment(
     let plan = InvestmentEngine::reinvest(prior, &request)?;
     let record = AuthoritativeRecordV1::Reinvestment(link.clone());
     if plan.records.last() != Some(&record) {
-        return Err(invalid());
+        return Err(EngineError::refused("id").naming(link.id));
     }
     Ok(DecisionPlan {
         records: vec![record],
@@ -875,7 +911,9 @@ pub(crate) fn replayed_correction(
     let Some(AuthoritativeRecordV1::CorporateAction(action)) =
         next.records.get(&correction.replacement_action.into())
     else {
-        return Err(invalid());
+        return Err(
+            EngineError::refused("replacement_action").naming(correction.replacement_action)
+        );
     };
     let request = SplitCorrectionRequestV1 {
         schema_version: correction.schema_version,

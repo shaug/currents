@@ -64,6 +64,7 @@ impl HostGrants for ScopedHost {
             return Err(EngineError {
                 class: ErrorClass::Unauthorized,
                 affected_scope: vec![],
+                field: None,
                 next_action: SafeNextAction::Authenticate,
             });
         }
