@@ -78,12 +78,17 @@ this regression and the inventory comparison, in addition to `duplicate_bytes`.
 The inventory assertion compares every object and its recomputed fingerprint with
 the checked-in evidence and the runtime attestation, including a full reopen.
 
-To regenerate evidence after an intentional schema change, run from the
-repository root
-`CURRENTS_SCHEMA_INVENTORY_OUTPUT="$PWD/target/currents-schema-v1.json" cargo test
---locked -p currents-storage --lib
-schema::tests::reviewed_inventory_matches_opened_schema -- --exact`. Review the emitted inventory and fingerprint before replacing the
-fixture and expected runtime fingerprint, then rerun without the output variable.
+To regenerate evidence after an intentional schema change, run this from the
+repository root:
+
+```sh
+CURRENTS_SCHEMA_INVENTORY_OUTPUT="$PWD/target/currents-schema-v1.json" \
+  cargo test --locked -p currents-storage --lib \
+  schema::tests::reviewed_inventory_matches_opened_schema -- --exact
+```
+
+Review the emitted inventory and fingerprint before replacing the fixture and
+expected runtime fingerprint, then rerun without the output variable.
 Generation does not suppress drift failures or update the expected fingerprint.
 The output file contains schema definitions only, from a synthetic dataset.
 

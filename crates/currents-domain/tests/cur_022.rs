@@ -605,12 +605,7 @@ fn cur_022_1_sale_posts_basis_and_gain() {
     ];
     let request = adoption(9000, 8240, "2026-03-02", &postings);
     let plan = BasisEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognitions(recognitions) = &plan.accounting else {
-        panic!("one recognition")
-    };
-    let [recognition] = recognitions.as_slice() else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let posted: Vec<(AccountId, Amount, TemporalValue)> = recognition
         .postings
         .iter()
@@ -1545,12 +1540,7 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
 
     let request = explicit_adoption(selection.clone());
     let plan = BasisEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognitions(recognitions) = &plan.accounting else {
-        panic!("one recognition")
-    };
-    let [recognition] = recognitions.as_slice() else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let posted: Vec<(AccountId, Amount)> = recognition
         .postings
         .iter()
@@ -2527,12 +2517,7 @@ fn cur_022_transfer_keeps_acquisition_dates() {
     let cost = usd(&o["moved_cost"]);
     let request = lot_transfer(9100, LotSelectionV1::Fifo, Some(cost));
     let plan = BasisEngine::transfer(&state, &request).unwrap();
-    let AccountingIntent::Recognitions(recognitions) = &plan.accounting else {
-        panic!("one recognition")
-    };
-    let [recognition] = recognitions.as_slice() else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let posted: Vec<(AccountId, Amount, &TemporalValue)> = recognition
         .postings
         .iter()

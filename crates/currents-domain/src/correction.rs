@@ -305,9 +305,7 @@ impl CorrectionEngine {
         plan.invalidations
             .extend(reached.transfers.iter().map(|t| t.id));
         plan.invalidations.extend(claims);
-        if !allocations.is_empty() {
-            plan.accounting = AccountingIntent::Corrections(corrections);
-        }
+        plan.accounting = AccountingIntent::Corrections(corrections);
         Ok(plan)
     }
     /// Plan the owner's resolution of a loan payment's unresolved portion

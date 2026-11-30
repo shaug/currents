@@ -2212,12 +2212,7 @@ fn payment_record(plan: &DecisionPlan) -> LoanPaymentRecordV1 {
 /// Each posting of `plan`'s activity recognition as an account number and
 /// its normalized amount.
 fn posted_by(plan: &DecisionPlan) -> Vec<(u32, Amount)> {
-    let AccountingIntent::Recognitions(recognitions) = &plan.accounting else {
-        panic!("a recognition")
-    };
-    let [recognition] = recognitions.as_slice() else {
-        panic!("a recognition")
-    };
+    let recognition = only_recognition(plan);
     recognition
         .postings
         .iter()
@@ -2239,12 +2234,7 @@ fn cur_024_1_known_payment_decomposed() {
             (F, normal("50.00")),
         ]
     );
-    let AccountingIntent::Recognitions(recognitions) = &plan.accounting else {
-        panic!("a recognition")
-    };
-    let [recognition] = recognitions.as_slice() else {
-        panic!("a recognition")
-    };
+    let recognition = only_recognition(&plan);
     assert_eq!(recognition.kind, RecognitionKind::Activity);
     assert!(plan.invalidations.is_empty());
 

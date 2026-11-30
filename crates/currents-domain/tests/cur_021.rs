@@ -2085,12 +2085,7 @@ fn cur_021_quantity_opening_from_holdings() {
     let plan =
         RecognitionEngine::adopt(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY))
             .unwrap();
-    let AccountingIntent::Recognitions(recognitions) = &plan.accounting else {
-        panic!("one recognition")
-    };
-    let [opening] = recognitions.as_slice() else {
-        panic!("one recognition")
-    };
+    let opening = only_recognition(&plan);
     assert_eq!(opening.kind, RecognitionKind::Opening);
     let posted: BTreeMap<_, _> = opening
         .postings
