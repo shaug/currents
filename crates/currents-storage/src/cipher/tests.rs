@@ -2,8 +2,8 @@
 //! opening or already open.
 use super::*;
 use currents_types::{
-    CommandId, CommandResultV1, CommandState, CommitSeq, Digest, EffectsV1, ErrorClass,
-    SafeNextAction,
+    AccountingIntent, CommandId, CommandResultV1, CommandState, CommitSeq, Digest, EffectsV1,
+    ErrorClass, NoEffectV1, SafeNextAction,
 };
 use sqlx::Executor;
 use std::time::Duration;
@@ -147,7 +147,7 @@ fn a_rejected_later_connection_stays_damage() {
         // So do a command lookup and staging: their timeout is damage too.
         let error = store
             .writer()
-            .command_record(CommandId(uuid::Uuid::from_u128(1)))
+            .command_record(CommandId::new(uuid::Uuid::from_u128(1)).unwrap())
             .await
             .expect_err("a damaged file must not be read");
         assert_eq!(error.class, ErrorClass::IntegrityFailure);
@@ -197,7 +197,7 @@ fn a_full_pool_is_retryable_not_damage() {
         while held.len() < pool.options().get_max_connections() as usize {
             held.push(pool.acquire().await.unwrap());
         }
-        let command = CommandId(uuid::Uuid::from_u128(1));
+        let command = CommandId::new(uuid::Uuid::from_u128(1)).unwrap();
         assert_eq!(
             store.writer().command_record(command).await.err(),
             Some(EngineError::unavailable())
@@ -224,6 +224,15 @@ fn a_held_write_lock_is_retryable_not_damage() {
         let store = EncryptedStore::open(&path, key(), CipherProfileV1)
             .await
             .unwrap();
+        // Freeze the append before the lock is held, so its own start meets it.
+        let intent = AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "synthetic".into(),
+        });
+        let (append, closure) = store
+            .writer()
+            .synthetic_frozen(empty_append(), &intent)
+            .await
+            .unwrap();
         let pool = store.pool.pool().clone();
         let mut held = vec![];
         while held.len() < pool.options().get_max_connections() as usize {
@@ -241,7 +250,11 @@ fn a_held_write_lock_is_retryable_not_damage() {
             store.writer().audited_prefix().await.err(),
             Some(busy.clone())
         );
-        match store.writer().append(empty_append()).await {
+        match store
+            .writer()
+            .append_closure(append, closure, &Default::default())
+            .await
+        {
             Err(crate::CommitFailure::DefinitelyRolledBack(error)) => assert_eq!(error, busy),
             Err(crate::CommitFailure::OutcomeUnknown(_)) => panic!("a busy begin never applies"),
             Ok(_) => panic!("the write lock is held"),
@@ -258,15 +271,14 @@ fn a_held_write_lock_is_retryable_not_damage() {
     });
 }
 
-/// A history append with nothing in it, so only storage can fail it before
-/// its transaction begins.
+/// A history append with no records of its own, so only storage can fail it.
 fn empty_append() -> crate::HistoryAppend {
     crate::HistoryAppend {
         prior_head: CommitSeq(0),
         records: vec![],
         decisions: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(uuid::Uuid::from_u128(2)),
+            command_id: CommandId::new(uuid::Uuid::from_u128(2)).unwrap(),
             digest: Digest([2; 32]),
             state: CommandState::Committed,
             commit: None,
@@ -279,6 +291,5 @@ fn empty_append() -> crate::HistoryAppend {
             health: vec![],
         },
         staged: vec![],
-        native: None,
     }
 }

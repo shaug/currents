@@ -16,7 +16,7 @@ pub(crate) enum Phase {
 }
 pub(crate) struct Admission {
     pub digest: Digest,
-    pub actor: RecordId,
+    pub actor: ClientId,
     pub grant_id: GrantId,
     pub preview: currents_protocol::PreviewV1,
     pub control: Arc<CommitControl>,

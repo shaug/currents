@@ -1,6 +1,6 @@
 {
   "batch": {
-    "decision_digest": "31bf80d2c10e13b3ac5b700b2f55705dadb78b8ddf631cc45e241169e3a5d109",
+    "decision_digest": "3eb79d3a62aea3bb75f30d564fb063d242b48a874eec66ebe0b6b8a08989a6cb",
     "native_semantics": 1,
     "operations": [
       {
@@ -15,7 +15,7 @@
             "id": "00000000-0000-0000-0000-000000000384",
             "version": 1
           },
-          "generated_document": "31bf80d2c10e13b3ac5b700b2f55705dadb78b8ddf631cc45e241169e3a5d109",
+          "generated_document": "3eb79d3a62aea3bb75f30d564fb063d242b48a874eec66ebe0b6b8a08989a6cb",
           "key": "recognition/00000000-0000-0000-0000-00000000000a",
           "postings": [
             {
@@ -84,7 +84,7 @@
       }
     ],
     "preconditions": {
-      "domain_digest": "b97fdcd60a459525bf8dda92c2266412251d8133f8e51d6b1172ed3b7a74fdcc",
+      "domain_digest": "6e79c43d70928c3a57e0fada9e9931ba39d37a99d50ad4dd55bcad36cac8dfa0",
       "native_head": {
         "checkpoint": "074d4d878e944c2047670688911e473bd7c855f8a283357d80e1386fb567f9a0",
         "semantics_version": 1
@@ -98,16 +98,16 @@
     "schema_version": 1
   },
   "manifest": {
-    "decision_digest": "31bf80d2c10e13b3ac5b700b2f55705dadb78b8ddf631cc45e241169e3a5d109",
+    "decision_digest": "3eb79d3a62aea3bb75f30d564fb063d242b48a874eec66ebe0b6b8a08989a6cb",
     "id": "00000000-0000-0000-0000-0000000003e7",
     "instructions": {
       "byte_count": "1549",
-      "digest": "1d5756c5ae8a6290d11842fd47bde943f7ea08c62a9c06a1682bf78dfa6078ab",
+      "digest": "5afe3b2bb4c1937b8f80d22257d1fd5ffed9f179386960c730d7540a5f987ec4",
       "media_type": "application/vnd.currents.frozen-operations-v1+json"
     },
     "native_semantics": 1,
     "preconditions": {
-      "domain_digest": "b97fdcd60a459525bf8dda92c2266412251d8133f8e51d6b1172ed3b7a74fdcc",
+      "domain_digest": "6e79c43d70928c3a57e0fada9e9931ba39d37a99d50ad4dd55bcad36cac8dfa0",
       "native_head": {
         "checkpoint": "074d4d878e944c2047670688911e473bd7c855f8a283357d80e1386fb567f9a0",
         "semantics_version": 1

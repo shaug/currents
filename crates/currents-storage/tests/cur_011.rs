@@ -21,15 +21,14 @@ async fn metadata(store: &EncryptedStore) -> DomainCommitV1 {
     ));
     store
         .writer()
-        .append_closure(
+        .synthetic_append(
             HistoryAppend {
                 prior_head: CommitSeq(0),
                 records,
                 decisions: vec![],
                 staged: vec![],
-                native: None,
                 result: CommandResultV1 {
-                    command_id: CommandId(fixture::id(90001).0),
+                    command_id: fixture::id::<CommandId>(90001),
                     digest: Digest([1; 32]),
                     state: CommandState::Committed,
                     commit: None,
@@ -249,7 +248,7 @@ async fn cur_011_4() {
     }
     for product in &products {
         assert_eq!(
-            projection.records.get(&product.id),
+            projection.records.get(&product.id.into()),
             Some(&AuthoritativeRecordV1::AddressedParseProduct(
                 product.clone()
             )),
@@ -267,7 +266,8 @@ async fn cur_011_4() {
                 if invalid_version {
                     product.schema_version = 3;
                 } else {
-                    product.id = product.product.source_version_id;
+                    product.id =
+                        ParseProductId::new(product.product.source_version_id.uuid()).unwrap();
                 }
             }
         }
@@ -359,15 +359,14 @@ async fn append_batch(
     ));
     store
         .writer()
-        .append_closure(
+        .synthetic_append(
             HistoryAppend {
                 prior_head: batch.preconditions.through,
                 records,
                 decisions: vec![],
                 staged: vec![],
-                native: None,
                 result: CommandResultV1 {
-                    command_id: CommandId(fixture::id(90001 + n).0),
+                    command_id: fixture::id::<CommandId>(90001 + n),
                     digest: Digest([n as u8; 32]),
                     state: CommandState::Committed,
                     commit: None,
@@ -561,7 +560,7 @@ async fn append_import_history(
         profile_id: "synthetic".into(),
         parser_version: "1".into(),
         unit: UnitDefinition {
-            id: UnitId(fixture::id(1).0),
+            id: fixture::id::<UnitId>(1),
             exponent: 2,
             native_code: "USD".into(),
             kind: UnitKind::Currency,
@@ -637,33 +636,31 @@ async fn append_import_history(
     let mut result = source.history().read_prefix(CommitSeq(2)).await.unwrap()[1]
         .command_result
         .clone();
-    result.command_id = CommandId(fixture::id(71005).0);
+    result.command_id = fixture::id::<CommandId>(71005);
     result.digest = Digest([73; 32]);
     result.commit = None;
     let prior_native = source.writer().audited_prefix().await.unwrap().native_head;
     let commit = source
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: CommitSeq(2),
             records,
             decisions: vec![],
             staged: vec![raw, staged_metadata],
-            native: None,
             result: result.clone(),
         })
         .await
         .unwrap();
     assert_eq!(commit.native_head_after, prior_native);
-    result.command_id = CommandId(fixture::id(71006).0);
+    result.command_id = fixture::id::<CommandId>(71006);
     result.digest = Digest([74; 32]);
     let commit = source
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: CommitSeq(3),
             records: vec![AuthoritativeRecordV1::AddressedParseProduct(second.clone())],
             decisions: vec![],
             staged: vec![],
-            native: None,
             result,
         })
         .await

@@ -58,11 +58,16 @@ impl Schema for ForecastMonthsV1 {
 }
 dto!(PlanningEmptyV1 {});
 dto!(PlanningAmountsV1 { nominal:SourceValue<Amount>, low:SourceValue<Amount>, base:SourceValue<Amount>, high:SourceValue<Amount> });
+// A holiday calendar no record kind defines yet, by ID and version.
+dto!(CalendarReferenceV1 {
+    id: CalendarId,
+    version: u32
+});
 dto!(SettlementRangeV1 {
     earliest: CivilDateV1,
     latest: CivilDateV1
 });
-tagged!(SettlementRuleV1 { SameDay(PlanningEmptyV1), NextWeekday(PlanningEmptyV1), PreviousWeekday(PlanningEmptyV1), HolidayCalendar(PolicyReferenceV1), Range(SettlementRangeV1) });
+tagged!(SettlementRuleV1 { SameDay(PlanningEmptyV1), NextWeekday(PlanningEmptyV1), PreviousWeekday(PlanningEmptyV1), HolidayCalendar(CalendarReferenceV1), Range(SettlementRangeV1) });
 choices!(CommitmentKindV1 {
     Expense,
     Income,
@@ -81,7 +86,7 @@ choices!(RecurrenceCadenceV1 {
 tagged!(RecurrenceDayV1 { Day(u8), LastDay(PlanningEmptyV1) });
 dto!(RecurrenceV1 { cadence:RecurrenceCadenceV1, interval:u32, month:Option<u8>, day:Option<RecurrenceDayV1> });
 dto!(PlannedLegV1 {
-    id: RecordId,
+    id: PlannedLegId,
     account_id: AccountId,
     amounts: PlanningAmountsV1,
     settlement: SettlementRuleV1
@@ -108,7 +113,7 @@ choices!(StartingInclusionV1 {
 });
 dto!(OccurrenceMatchV1 {
     occurrence: OccurrenceKeyV1,
-    planned_leg: RecordId,
+    planned_leg: PlannedLegId,
     economic_leg: LegId,
     allocation_version: u32,
     amount: Amount,
@@ -119,8 +124,12 @@ dto!(CommitmentVersionV1 {
     id: CommitmentId,
     version: u32
 });
-dto!(ForecastRequestV1 { basis:ReadBasis, start:CivilDateV1, months:ForecastMonthsV1, commitment_versions:Vec<CommitmentVersionV1>, assumption_versions:Vec<PolicyReferenceV1>, scenario:RecordId });
-dto!(ForecastAssumptionV1 { id:RecordId, version:u32, account:AccountId, category:Option<RecordId>, dates:DateScope, exclusions:Vec<LegId>, amounts:PlanningAmountsV1, provenance:InterpretationV1 });
+dto!(AssumptionVersionV1 {
+    id: AssumptionId,
+    version: u32
+});
+dto!(ForecastRequestV1 { basis:ReadBasis, start:CivilDateV1, months:ForecastMonthsV1, commitment_versions:Vec<CommitmentVersionV1>, assumption_versions:Vec<AssumptionVersionV1>, scenario:ScenarioId });
+dto!(ForecastAssumptionV1 { id:AssumptionId, version:u32, account:AccountId, category:Option<OrganizationId>, dates:DateScope, exclusions:Vec<LegId>, amounts:PlanningAmountsV1, provenance:InterpretationV1 });
 dto!(ForecastStartingPositionV1 { account:AccountId, as_of:CivilDateV1, amount:SourceValue<Amount>, selected_basis:Vec<RecordId>, inclusion_map:Vec<OccurrenceMatchV1> });
 dto!(ExpandedForecastInputsV1 { commitments:Vec<CommitmentV1>, occurrences:Vec<OccurrenceV1>, assumptions:Vec<ForecastAssumptionV1>, starting_positions:Vec<ForecastStartingPositionV1>, matches:Vec<OccurrenceMatchV1> });
 // Referenced timezone bytes are retained evidence, not an ambient host timezone database.
@@ -134,4 +143,4 @@ choices!(ForecastVariantV1 {
     OwnerDefined
 });
 dto!(ForecastOutputV1 { variant:ForecastVariantV1, daily_balances:Vec<ForecastDailyBalanceV1>, minimum_balances:Vec<ForecastMinimumV1>, coverage:Vec<CoverageV1>, unknown_accounts:Vec<AccountId>, omitted_accounts:Vec<AccountId>, starting_position_uncertainty:Vec<String>, inclusion_maps:Vec<OccurrenceMatchV1>, assumptions:Vec<String>, matching_conflicts:Vec<RecordId> });
-dto!(ForecastRunV1 { id:RecordId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, calendar_data:ForecastCalendarDataV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });
+dto!(ForecastRunV1 { id:ForecastRunId, request:ForecastRequestV1, expanded_inputs:ExpandedForecastInputsV1, calendar_data:ForecastCalendarDataV1, algorithm_version:u32, outputs:Vec<ForecastOutputV1> });

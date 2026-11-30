@@ -121,13 +121,13 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
     let retired = revision.retired_recognitions[0];
     let retained = revision.recognitions[0];
     let request_for = |id: RecognitionId| {
-        let key = RecordId(id.0);
+        let key = RecordId::from(id);
         let Some(AuthoritativeRecordV1::Recognition(original)) = old.records.get(&key) else {
             panic!("the original recognition must be authoritative before retirement");
         };
         assert_eq!(deduped.records.get(&key), old.records.get(&key));
         let mut replacement = original.clone();
-        replacement.id = RecognitionId(fixture::id(9300).0);
+        replacement.id = fixture::id::<RecognitionId>(9300);
         for (ordinal, posting) in replacement.postings.iter_mut().enumerate() {
             posting.id = fixture::id(9400 + u32::try_from(ordinal).unwrap());
         }
@@ -220,7 +220,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
                 supersedes: Some(fixture::id(9603)),
             }))
     });
-    reject(|r| r.replacement[0].postings[0].account_id = AccountId(fixture::id(9601).0));
+    reject(|r| r.replacement[0].postings[0].account_id = fixture::id::<AccountId>(9601));
     reject(|r| r.replacement[0].postings[0].amount.coefficient += 1);
     reject(|r| r.replacement[0].postings[0].effective = fixture::date("2026-10-01"));
     reject(|r| r.replacement[0].lineage = fixture::id(9602));
@@ -262,13 +262,13 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     let unrelated_id = unrelated.financial.as_ref().unwrap().recognition_id;
     submit(&mut f, 30220, OperationV1::AdoptActivity(unrelated)).await;
     let old_basis = refresh_financial(&mut f, None).await;
-    let original_key = RecordId(original_id.0);
+    let original_key = RecordId::from(original_id);
     let Some(AuthoritativeRecordV1::Recognition(original)) = old_basis.records.get(&original_key)
     else {
         panic!("expected a committed original recognition");
     };
     let mut replacement = original.clone();
-    replacement.id = RecognitionId(fixture::id(9300).0);
+    replacement.id = fixture::id::<RecognitionId>(9300);
     for (ordinal, posting) in replacement.postings.iter_mut().enumerate() {
         posting.id = fixture::id(9400 + u32::try_from(ordinal).unwrap());
     }
@@ -332,12 +332,12 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     let prepare = |control| PreparedCommit {
         evidence: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(fixture::id(9500).0),
+            command_id: fixture::id::<CommandId>(9500),
             digest: Digest([49; 32]),
             state: CommandState::Committed,
             commit: None,
             effects: EffectsV1 {
-                records: vec![revision_id, RecordId(replacement.id.0)],
+                records: vec![revision_id.into(), RecordId::from(replacement.id)],
                 accounts: vec![],
                 amounts: vec![],
                 invalidations: plan.invalidations.clone(),
@@ -366,7 +366,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     assert_eq!(writer.audited_prefix().await.unwrap(), trusted_tip);
     assert!(
         writer
-            .command_result(CommandId(fixture::id(9500).0), Digest([49; 32]))
+            .command_result(fixture::id::<CommandId>(9500), Digest([49; 32]))
             .await
             .unwrap()
             .is_none()
@@ -406,7 +406,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     assert!(
         source
             .writer()
-            .command_result(CommandId(fixture::id(9500).0), Digest([49; 32]))
+            .command_result(fixture::id::<CommandId>(9500), Digest([49; 32]))
             .await
             .unwrap()
             .is_none()
@@ -454,9 +454,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
                     .insert(0, bad_batch.operations[0].clone());
             }
         }
-        assert!(
-            AccountingAdapter::verify_correspondence(&stored, Some(&bad_batch), old_index).is_err()
-        );
+        assert!(AccountingAdapter::verify_correspondence(&stored, &bad_batch, old_index).is_err());
     }
     for malformed in 0..8 {
         let mut candidate = stored.clone();
@@ -530,15 +528,15 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     assert_eq!(report.through, commit.commit);
     assert_eq!(report.native_head, commit.native_head);
     let current = refresh_financial(&mut f, None).await;
-    for key in [activity.adoption_id, original_key] {
+    for key in [RecordId::from(activity.adoption_id), original_key] {
         assert_eq!(current.records.get(&key), old_basis.records.get(&key));
     }
     assert_eq!(
-        current.records.get(&RecordId(replacement.id.0)),
+        current.records.get(&RecordId::from(replacement.id)),
         Some(&AuthoritativeRecordV1::Recognition(replacement.clone()))
     );
     assert!(matches!(
-        current.records.get(&revision_id),
+        current.records.get(&revision_id.into()),
         Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(revision))
             if revision.prior_recognition == original_id
                 && revision.replacement_recognition == replacement.id
@@ -566,7 +564,7 @@ const EXPENSE: u32 = 30;
 const DIGEST: Digest = Digest([77; 32]);
 
 fn account(n: u32) -> AccountId {
-    AccountId(fixture::id(n).0)
+    fixture::id::<AccountId>(n)
 }
 
 /// The binding of evidence retained at genesis as observation `n`.
@@ -686,7 +684,7 @@ fn segment_commit(
     currents_storage::PreparedCommit {
         evidence: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(fixture::id(command).0),
+            command_id: fixture::id::<CommandId>(command),
             digest: DIGEST,
             state: CommandState::Committed,
             commit: None,
@@ -836,7 +834,7 @@ fn replayed(state: &DomainState) -> Replayed {
 }
 
 /// The segment on `component` that no successor names.
-fn active_segment(state: &DomainState, component: RecordId) -> Option<&AccountingSegmentV1> {
+fn active_segment(state: &DomainState, component: ComponentId) -> Option<&AccountingSegmentV1> {
     let segments: Vec<_> = state
         .records
         .values()
@@ -987,7 +985,7 @@ async fn cur_016_segment_commit_reopens_and_rebuilds() {
         fixture::date("2026-10-30")
     );
     let index = reopened.accounting.as_ref().unwrap();
-    assert!(index.reversed.contains(&RecognitionId(fixture::id(703).0)));
+    assert!(index.reversed.contains(&fixture::id::<RecognitionId>(703)));
     assert_eq!(
         total(recognized_postings(&reopened, account(ACCOUNT_A))),
         fixture::amount(3300)
@@ -1043,7 +1041,7 @@ async fn cur_016_segment_commit_rejects_stale_or_altered_plans() {
     let mut changed_segment = plan.clone();
     for record in &mut changed_amount.records {
         if let AuthoritativeRecordV1::Recognition(r) = record
-            && r.id == RecognitionId(fixture::id(3113).0)
+            && r.id == fixture::id::<RecognitionId>(3113)
         {
             r.postings[0].amount.coefficient -= 1;
             r.postings[1].amount.coefficient += 1;
@@ -1130,7 +1128,7 @@ async fn cur_016_segment_cancel_and_retry() {
     let store = open(&path).await;
     let writer = store.writer();
     assert_eq!(writer.audited_prefix().await.unwrap(), before);
-    let command = CommandId(fixture::id(52_000).0);
+    let command = fixture::id::<CommandId>(52_000);
     assert!(
         writer
             .command_result(command, DIGEST)
@@ -1233,7 +1231,7 @@ async fn cur_016_4_1200_operation_replacement_is_atomic() {
             ..
         }))
     ));
-    let command = CommandId(fixture::id(53_000).0);
+    let command = fixture::id::<CommandId>(53_000);
     assert!(
         writer
             .command_result(command, DIGEST)
@@ -1422,7 +1420,7 @@ async fn cur_016_3_2024_backfill_after_2026_declaration() {
         fixture::amount(value("/expected/balance"))
     );
     let index = after.accounting.as_ref().unwrap();
-    let [backfill] = index.recognitions[&RecognitionId(fixture::id(3113).0)].as_slice() else {
+    let [backfill] = index.recognitions[&fixture::id::<RecognitionId>(3113)].as_slice() else {
         panic!("one native backfill entry");
     };
     assert_eq!(backfill.value_date, text("/backfill/effective"));
@@ -1452,7 +1450,7 @@ fn cross_account_request(state: &DomainState) -> SegmentReplacementV1 {
     request.transfers = vec![TransferJoinV1 {
         revision: fixture::id(3500),
         prior_revision: fixture::id(1650),
-        leg: LegId(fixture::id(3111).0),
+        leg: fixture::id::<LegId>(3111),
         source: transfers::row_fact(fixture::id(1501), "send-a"),
     }];
     request.reemissions = vec![transfers::reemission(state, 1610, 3600)];
@@ -1567,8 +1565,8 @@ struct Invalidated {
     /// The state at the claims' commits.
     claimed: DomainState,
     replaced: CommitSeq,
-    k1: RecordId,
-    k2: RecordId,
+    k1: ClaimId,
+    k2: ClaimId,
 }
 async fn invalidated_a(dir: &std::path::Path) -> Invalidated {
     use currents_service::synthetic_commit_verified_segment;
@@ -1639,8 +1637,8 @@ async fn cur_016_backfill_invalidates_claim_in_scope() {
         .pop()
         .unwrap();
     let invalidations = &commit.command_result.effects.invalidations;
-    assert!(invalidations.contains(&history.k1));
-    assert!(!invalidations.contains(&history.k2));
+    assert!(invalidations.contains(&history.k1.into()));
+    assert!(!invalidations.contains(&history.k2.into()));
 
     let witness = open(&dir.path().join("through-claims.db")).await;
     let at_claims = replay_through(&store.history(), history.claimed.through, &witness).await;
@@ -1670,8 +1668,8 @@ async fn cur_016_backfill_invalidates_claim_in_scope() {
     );
     for key in [history.k1, history.k2] {
         assert_eq!(
-            serde_json::to_vec(&replaced.records[&key]).unwrap(),
-            serde_json::to_vec(&history.claimed.records[&key]).unwrap()
+            serde_json::to_vec(&replaced.records[&key.into()]).unwrap(),
+            serde_json::to_vec(&history.claimed.records[&key.into()]).unwrap()
         );
     }
 }
@@ -1696,7 +1694,7 @@ async fn cur_016_replay_checks_invalidations() {
     let again = replay_through(&rebuilt.history(), history.replaced, &witness).await;
     witness.close().await.unwrap();
     rebuilt.close().await.unwrap();
-    assert!(source.invalidated.contains(&history.k1));
+    assert!(source.invalidated.contains(&history.k1.into()));
     assert_eq!(again.invalidated, source.invalidated);
     for key in [history.k1, history.k2] {
         assert_eq!(again.claim_status(key), source.claim_status(key));
@@ -1713,13 +1711,17 @@ async fn cur_016_replay_checks_invalidations() {
         .unwrap();
     store.close().await.unwrap();
     let mut added = stored.clone();
-    added.command_result.effects.invalidations.push(history.k2);
+    added
+        .command_result
+        .effects
+        .invalidations
+        .push(history.k2.into());
     let mut omitted = stored.clone();
     omitted
         .command_result
         .effects
         .invalidations
-        .retain(|id| *id != history.k1);
+        .retain(|id| *id != history.k1.into());
     let mut exact = history.claimed.clone();
     currents_domain::ReplayEngine::apply(&mut exact, &stored).unwrap();
     for tampered in [added, omitted] {
@@ -1787,12 +1789,13 @@ async fn cur_016_reinterpretation_encrypted_commit() {
     submit(&mut f, 53_200, OperationV1::AdoptActivity(deposit)).await;
     let old = refresh_financial(&mut f, None).await;
 
-    let Some(AuthoritativeRecordV1::Recognition(prior)) = old.records.get(&RecordId(original.0))
+    let Some(AuthoritativeRecordV1::Recognition(prior)) =
+        old.records.get(&RecordId::from(original))
     else {
         panic!("the deposit's recognition is retained");
     };
     let mut replacement = prior.clone();
-    replacement.id = RecognitionId(fixture::id(9300).0);
+    replacement.id = fixture::id::<RecognitionId>(9300);
     for (posting, n) in replacement.postings.iter_mut().zip(9301..) {
         posting.id = fixture::id(n);
     }
@@ -1803,7 +1806,7 @@ async fn cur_016_reinterpretation_encrypted_commit() {
         remapping: vec![],
         reason: "The unexplained deposit is wages".into(),
     };
-    let revision = fixture::id(9310);
+    let revision: CorrectionRevisionId = fixture::id(9310);
     let plan = CorrectionEngine::reinterpret(&old, revision, &request, &governing, None).unwrap();
     let frozen = currents_accounting::AccountingAdapter::freeze(&plan.accounting, &old).unwrap();
     f.service.close().await.unwrap();
@@ -1880,11 +1883,11 @@ async fn cur_016_reinterpretation_encrypted_commit() {
     let current = refresh_financial(&mut f, None).await;
     let index = current.accounting.as_ref().unwrap();
     assert_eq!(index.prefix.native_head, receipt.native_head);
-    for key in [adoption, RecordId(original.0)] {
+    for key in [RecordId::from(adoption), RecordId::from(original)] {
         assert_eq!(current.records.get(&key), old.records.get(&key));
     }
     assert!(matches!(
-        current.records.get(&revision),
+        current.records.get(&revision.into()),
         Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
             if r.schema_version == 2
                 && r.remap_disposition == RecognitionCorrectionRemapV1::ReinterpretedStableLegs(

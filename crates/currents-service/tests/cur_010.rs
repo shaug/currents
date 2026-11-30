@@ -241,7 +241,7 @@ async fn cur_010_3() {
                 f.host.corrupt_approval_effects(b.command_id);
             }
             2 => {
-                a.session = SessionId(id(777).0);
+                a.session = id::<SessionId>(777);
             }
             3 => {
                 f.clock.advance(300);
@@ -559,7 +559,7 @@ fn review(f: &Fixture, n: u128, head: u64) -> CommandBodyV1 {
 /// A unit the catalog command does not declare.
 fn euro() -> UnitDefinition {
     UnitDefinition {
-        id: UnitId(id(7005).0),
+        id: id::<UnitId>(7005),
         exponent: 2,
         native_code: "EUR".into(),
         kind: UnitKind::Currency,
@@ -632,7 +632,7 @@ async fn a_failed_correspondence_check_stops_writes() {
                 version: 1,
                 units: vec![euro()],
             }));
-        plan.effects.records.push(catalog);
+        plan.effects.records.push(catalog.into());
     }))));
     let body = review(&f, 81, 1);
     let result = f

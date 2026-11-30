@@ -35,7 +35,7 @@ pub struct LegValueRequestV1 {
     pub legs: Vec<LegId>,
     pub value: Option<LegValueV1>,
     pub action: OverrideActionV1,
-    pub adopts: Option<RecordId>,
+    pub adopts: Option<ProposalId>,
 }
 
 /// A value the owner asks each listed leg to hold. The engine finds a split's
@@ -43,9 +43,9 @@ pub struct LegValueRequestV1 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LegValueV1 {
     /// A party's or category's first version.
-    Definition(RecordId),
+    Definition(OrganizationId),
     /// Tag first versions, in any order.
-    Tags(Vec<RecordId>),
+    Tags(Vec<OrganizationId>),
     /// Each category's exact portion of the leg's signed amount.
     Amounts(Vec<CategoryPortionV1>),
     /// Each category's weight. Portions round to the unit's scale by the
@@ -100,7 +100,7 @@ pub enum ResolvedFieldV1 {
     /// The leg's tags, a set sorted by ID.
     Tags {
         tier: OrganizationTierV1,
-        tags: Vec<RecordId>,
+        tags: Vec<OrganizationId>,
         sources: Vec<RecordId>,
     },
     /// The leg's amount split among categories, sorted by category.
@@ -138,10 +138,10 @@ fn assignments(
 pub(crate) fn assignment_id(
     field: OrganizationFieldV1,
     leg: LegId,
-    supersedes: Option<RecordId>,
-) -> Result<RecordId, EngineError> {
+    supersedes: Option<AssignmentId>,
+) -> Result<AssignmentId, EngineError> {
     let bytes = serde_json::to_vec(&(field, leg, supersedes)).map_err(|_| invalid())?;
-    Ok(derived_id(b"currents/organization-assignment/v1\0", &bytes))
+    derived_id(b"currents/organization-assignment/v1\0", &bytes)
 }
 
 impl OrganizationEngine {
@@ -260,7 +260,10 @@ impl OrganizationEngine {
     /// or tag's first version, or under any definition beneath it. A leg
     /// counts once, with its whole amount, or for a split, with the sum of
     /// its portions under `definition`.
-    pub fn select(state: &DomainState, definition: RecordId) -> Result<SelectionV1, EngineError> {
+    pub fn select(
+        state: &DomainState,
+        definition: OrganizationId,
+    ) -> Result<SelectionV1, EngineError> {
         let records = &state.records;
         let field = match organization(records, definition) {
             Some(o) if o.supersedes.is_none() && o.kind == OrganizationKind::Category => {
@@ -365,7 +368,7 @@ fn leg_amount(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     leg: LegId,
 ) -> Result<(Amount, u8), EngineError> {
-    let Some(AuthoritativeRecordV1::FinancialLeg(record)) = records.get(&RecordId(leg.0)) else {
+    let Some(AuthoritativeRecordV1::FinancialLeg(record)) = records.get(&leg.into()) else {
         return Err(invalid());
     };
     let unit = crate::catalog::unit_in(records, record.movement.unit_id)?;
@@ -437,8 +440,8 @@ fn by_ratio(
 /// definition's latest version, reaches it, by first version.
 fn descendants(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    root: RecordId,
-) -> BTreeSet<RecordId> {
+    root: OrganizationId,
+) -> BTreeSet<OrganizationId> {
     let definitions: Vec<&OrganizationRecordV1> = records
         .values()
         .filter_map(|record| match record {
@@ -446,7 +449,8 @@ fn descendants(
             _ => None,
         })
         .collect();
-    let superseded: BTreeSet<RecordId> = definitions.iter().filter_map(|o| o.supersedes).collect();
+    let superseded: BTreeSet<OrganizationId> =
+        definitions.iter().filter_map(|o| o.supersedes).collect();
     // Each definition's latest parent, keyed by its first version.
     let mut parents = BTreeMap::new();
     for latest in definitions.iter().filter(|o| !superseded.contains(&o.id)) {
@@ -528,18 +532,20 @@ pub(crate) struct Resolver<'a> {
     /// Each alias's latest version, by its exact text.
     aliases: BTreeMap<&'a str, Vec<&'a OrganizationRecordV1>>,
     /// Each observation version's revisions.
-    revisions: BTreeMap<RecordId, Vec<RecordId>>,
+    revisions: BTreeMap<ObservationId, Vec<ObservationId>>,
 }
 
 impl<'a> Resolver<'a> {
     pub(crate) fn new(records: &'a BTreeMap<RecordId, AuthoritativeRecordV1>) -> Self {
-        let mut superseded = BTreeSet::new();
-        let mut revisions: BTreeMap<RecordId, Vec<RecordId>> = BTreeMap::new();
+        let mut superseded = BTreeSet::<RecordId>::new();
+        let mut revisions: BTreeMap<ObservationId, Vec<ObservationId>> = BTreeMap::new();
         for record in records.values() {
             match record {
-                AuthoritativeRecordV1::Organization(o) => superseded.extend(o.supersedes),
+                AuthoritativeRecordV1::Organization(o) => {
+                    superseded.extend(o.supersedes.map(RecordId::from));
+                }
                 AuthoritativeRecordV1::OrganizationAssignment(a) => {
-                    superseded.extend(a.supersedes);
+                    superseded.extend(a.supersedes.map(RecordId::from));
                 }
                 AuthoritativeRecordV1::ObservationVersion(o) => {
                     if let Some(prior) = o.prior_version {
@@ -551,7 +557,7 @@ impl<'a> Resolver<'a> {
         }
         let mut owner = BTreeMap::new();
         for a in assignments(records) {
-            if a.source.is_owner() && !superseded.contains(&a.id) {
+            if a.source.is_owner() && !superseded.contains(&a.id.into()) {
                 for leg in &a.legs {
                     owner.insert((*leg, a.field as u8), a);
                 }
@@ -561,7 +567,7 @@ impl<'a> Resolver<'a> {
         for record in records.values() {
             if let AuthoritativeRecordV1::Organization(o) = record
                 && o.kind == OrganizationKind::Alias
-                && !superseded.contains(&o.id)
+                && !superseded.contains(&o.id.into())
             {
                 aliases.entry(o.text.as_str()).or_default().push(o);
             }
@@ -585,7 +591,11 @@ impl<'a> Resolver<'a> {
             .get(&(leg, field as u8))
             .and_then(|a| Some((a.id, a.value.as_ref()?)));
         if let Some((record, value)) = owned {
-            return Ok(resolved(OrganizationTierV1::Owner, value, vec![record]));
+            return Ok(resolved(
+                OrganizationTierV1::Owner,
+                value,
+                vec![record.into()],
+            ));
         }
         // With no owner value, or a cleared one, the next tier answers.
         for tier in [
@@ -605,11 +615,12 @@ impl<'a> Resolver<'a> {
         &self,
         leg: LegId,
     ) -> Result<(&'a FinancialLegV1, Vec<&'a ObservationVersionV1>), EngineError> {
-        let Some(AuthoritativeRecordV1::FinancialLeg(record)) = self.records.get(&RecordId(leg.0))
+        let Some(AuthoritativeRecordV1::FinancialLeg(record)) = self.records.get(&leg.into())
         else {
             return Err(invalid());
         };
-        let bound: BTreeSet<RecordId> = record.allocations.iter().map(|a| a.observation).collect();
+        let bound: BTreeSet<ObservationId> =
+            record.allocations.iter().map(|a| a.observation).collect();
         let mut found = Vec::new();
         for id in bound {
             let observation = self.latest(id)?;
@@ -657,13 +668,16 @@ impl<'a> Resolver<'a> {
                         let party = alias.parent.ok_or_else(invalid)?;
                         propose(
                             OrganizationValueV1::Reference(party),
-                            &[observation.id, alias.id],
+                            &[observation.id.into(), alias.id.into()],
                         );
                     }
                 }
                 OrganizationFieldV1::Category => {
                     if let Some(text) = reported("category") {
-                        propose(OrganizationValueV1::Text(text.into()), &[observation.id]);
+                        propose(
+                            OrganizationValueV1::Text(text.into()),
+                            &[observation.id.into()],
+                        );
                     }
                 }
                 OrganizationFieldV1::Tag => {}
@@ -683,7 +697,7 @@ impl<'a> Resolver<'a> {
     }
 
     /// The latest explicit revision of observation version `id`.
-    fn latest(&self, id: RecordId) -> Result<&'a ObservationVersionV1, EngineError> {
+    fn latest(&self, id: ObservationId) -> Result<&'a ObservationVersionV1, EngineError> {
         let mut current = id;
         let mut seen = BTreeSet::from([current]);
         loop {
@@ -694,7 +708,7 @@ impl<'a> Resolver<'a> {
                 Some(_) => return Err(invalid()),
             }
         }
-        match self.records.get(&current) {
+        match self.records.get(&current.into()) {
             Some(AuthoritativeRecordV1::ObservationVersion(o)) => Ok(o),
             _ => Err(invalid()),
         }
@@ -722,17 +736,17 @@ fn rule_held(
 
 fn id_of(record: &AuthoritativeRecordV1) -> Option<RecordId> {
     match record {
-        AuthoritativeRecordV1::Organization(o) => Some(o.id),
-        AuthoritativeRecordV1::OrganizationAssignment(a) => Some(a.id),
+        AuthoritativeRecordV1::Organization(o) => Some(o.id.into()),
+        AuthoritativeRecordV1::OrganizationAssignment(a) => Some(a.id.into()),
         _ => None,
     }
 }
 
 fn organization(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    id: RecordId,
+    id: OrganizationId,
 ) -> Option<&OrganizationRecordV1> {
-    match records.get(&id) {
+    match records.get(&id.into()) {
         Some(AuthoritativeRecordV1::Organization(o)) => Some(o),
         _ => None,
     }
@@ -749,14 +763,14 @@ fn is_leg(records: &BTreeMap<RecordId, AuthoritativeRecordV1>, id: RecordId) -> 
 pub(crate) fn is_value(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     field: OrganizationFieldV1,
-    value: RecordId,
+    value: OrganizationId,
 ) -> bool {
     first_version(records, value, kind_of(field))
 }
 
 /// The value an assignment holds when it adopts `value` suggested for
 /// `field`: a set of that one tag, or that definition.
-pub(crate) fn adoptable(field: OrganizationFieldV1, value: RecordId) -> AssignedValueV1 {
+pub(crate) fn adoptable(field: OrganizationFieldV1, value: OrganizationId) -> AssignedValueV1 {
     match field {
         OrganizationFieldV1::Tag => AssignedValueV1::Tags(vec![value]),
         OrganizationFieldV1::Party | OrganizationFieldV1::Category => {
@@ -793,16 +807,16 @@ pub(crate) fn resolved(
 /// A definition's first version, which values and parents name.
 pub(crate) fn first_version(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    id: RecordId,
+    id: OrganizationId,
     kind: OrganizationKind,
 ) -> bool {
     organization(records, id).is_some_and(|o| o.supersedes.is_none() && o.kind == kind)
 }
 
 /// Each version's one successor. A second successor of one version is a fork.
-fn successors(
-    versions: impl Iterator<Item = (RecordId, Option<RecordId>)>,
-) -> Result<BTreeMap<RecordId, RecordId>, EngineError> {
+fn successors<T: Id>(
+    versions: impl Iterator<Item = (T, Option<T>)>,
+) -> Result<BTreeMap<T, T>, EngineError> {
     let mut found = BTreeMap::new();
     for (id, supersedes) in versions {
         if let Some(prior) = supersedes
@@ -850,11 +864,7 @@ pub(crate) fn validate(
         let Some(id) = id_of(record) else {
             continue;
         };
-        if id.0.is_nil()
-            || prior.contains_key(&id)
-            || !fresh.insert(id)
-            || next.get(&id) != Some(record)
-        {
+        if prior.contains_key(&id) || !fresh.insert(id) || next.get(&id) != Some(record) {
             return Err(invalid());
         }
         match record {
@@ -872,7 +882,7 @@ pub(crate) fn validate(
                 if a.source.is_owner() && a.override_action == OverrideActionV1::Preserve {
                     let before = before.get_or_insert_with(|| Resolver::new(prior));
                     for leg in &a.legs {
-                        if is_leg(prior, RecordId(leg.0)) && rule_held(before, *leg, a.field)? {
+                        if is_leg(prior, (*leg).into()) && rule_held(before, *leg, a.field)? {
                             return Err(invalid());
                         }
                     }
@@ -945,7 +955,7 @@ fn definition(
                 && !o.targets.is_empty()
                 && o.targets
                     .iter()
-                    .all(|t| seen.insert(*t) && is_leg(next, *t))
+                    .all(|t| seen.insert(*t) && is_leg(next, (*t).into()))
         }
         OrganizationKind::ReportingAllocation => false,
     };
@@ -970,7 +980,7 @@ fn assignment(
         || !a
             .legs
             .iter()
-            .all(|leg| seen.insert(*leg) && is_leg(next, RecordId(leg.0)))
+            .all(|leg| seen.insert(*leg) && is_leg(next, (*leg).into()))
     {
         return Err(invalid());
     }
@@ -981,7 +991,7 @@ fn assignment(
     }
     let prior = match a.supersedes {
         None if a.version == 1 => None,
-        Some(prior) if prior != a.id => match next.get(&prior) {
+        Some(prior) if prior != a.id => match next.get(&prior.into()) {
             Some(AuthoritativeRecordV1::OrganizationAssignment(p))
                 if p.field == a.field
                     && p.source.is_owner()
@@ -1084,9 +1094,9 @@ fn exact_split(
 fn acyclic(
     next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     definitions: &[&OrganizationRecordV1],
-    successor: &BTreeMap<RecordId, RecordId>,
+    successor: &BTreeMap<OrganizationId, OrganizationId>,
 ) -> Result<(), EngineError> {
-    let latest = |first: RecordId| -> Result<&OrganizationRecordV1, EngineError> {
+    let latest = |first: OrganizationId| -> Result<&OrganizationRecordV1, EngineError> {
         let mut id = first;
         for _ in 0..=definitions.len() {
             match successor.get(&id) {

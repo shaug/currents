@@ -21,7 +21,7 @@
 //! phase. `open` only opens the store, for sizes too large to replay.
 //!
 //! All data is synthetic and every store uses the public fixture key.
-use currents_accounting::{AccountingAdapter, ClosureControl};
+use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::{
@@ -34,7 +34,7 @@ use currents_service::{
     ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ResultAccess, Service,
     ServiceProfile,
 };
-use currents_storage::{CommitControl, EncryptedStore, HistoryAppend, PreparedCommit};
+use currents_storage::{CommitControl, EncryptedStore, PreparedCommit};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
@@ -60,13 +60,18 @@ fn source_key() -> DatasetKey {
     DatasetKey::new([0x10; 32])
 }
 
+/// The ID `n` names. Every caller passes a nonzero `n`, so it is never nil.
+fn fresh<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap_or_else(|_| unreachable!("a nonzero UUID"))
+}
+
 fn dataset() -> DatasetId {
-    DatasetId(uuid::Uuid::from_u128(1000))
+    fresh(1000)
 }
 
 fn usd() -> UnitDefinition {
     UnitDefinition {
-        id: UnitId(fixture::id(1).0),
+        id: fixture::id(1),
         exponent: 2,
         native_code: "USD".into(),
         kind: UnitKind::Currency,
@@ -145,7 +150,7 @@ struct Security {
     quantity: AccountId,
     carrying: AccountId,
     control: AccountId,
-    position: RecordId,
+    position: PositionId,
 }
 
 struct Household {
@@ -173,20 +178,17 @@ struct Generator {
     commits: usize,
     kinds: BTreeMap<String, usize>,
     activities: BTreeMap<Kind, usize>,
+    /// The source connection each account's imports come from.
+    connections: BTreeMap<AccountId, ConnectionId>,
 }
 
 fn eur() -> UnitDefinition {
     UnitDefinition {
-        id: UnitId(uuid::Uuid::from_u128(0xbe00 << 64 | 7000)),
+        id: fresh(0xbe00 << 64 | 7000),
         exponent: 2,
         native_code: "EUR".into(),
         kind: UnitKind::Currency,
     }
-}
-
-fn record_id(record: &AuthoritativeRecordV1) -> Fallible<RecordId> {
-    let value = serde_json::to_value(record).map_err(fail("record"))?;
-    serde_json::from_value(value["value"]["id"].clone()).map_err(fail("record id"))
 }
 
 fn record_kind(record: &AuthoritativeRecordV1) -> String {
@@ -197,9 +199,9 @@ fn record_kind(record: &AuthoritativeRecordV1) -> String {
 }
 
 impl Generator {
-    fn id(&mut self) -> RecordId {
+    fn id<T: Id>(&mut self) -> T {
         self.next_id += 1;
-        RecordId(uuid::Uuid::from_u128(0xbe00 << 64 | self.next_id))
+        fresh(0xbe00 << 64 | self.next_id)
     }
 
     /// The genesis commit: dataset, policies, units and their native
@@ -226,6 +228,7 @@ impl Generator {
             commits: 0,
             kinds: BTreeMap::new(),
             activities: BTreeMap::new(),
+            connections: BTreeMap::new(),
         };
         let mut template = fixture::monetary_state();
         let mut records = Vec::new();
@@ -260,38 +263,30 @@ impl Generator {
             })
             .flatten()
             .collect();
-        let batch = AccountingAdapter::freeze(
-            &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
-                accounts: vec![],
-                units,
-            }),
-            &generator.state,
-        )
-        .map_err(fail("freeze genesis"))?;
+        let intent = AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
+            accounts: vec![],
+            units,
+        });
+        let batch =
+            AccountingAdapter::freeze(&intent, &generator.state).map_err(fail("freeze genesis"))?;
         let instructions =
             AccountingAdapter::instruction_bytes(&batch).map_err(fail("genesis bytes"))?;
-        let staged = vec![
-            generator
-                .store
-                .stage(&instructions)
-                .await
-                .map_err(fail("stage genesis"))?,
-        ];
-        let manifest = generator.id();
-        records.push(AuthoritativeRecordV1::FrozenAccountingManifest(
-            AccountingAdapter::manifest(manifest, &batch).map_err(fail("genesis manifest"))?,
-        ));
-        let command = CommandId(generator.id().0);
+        let manifest_id = generator.id();
+        let command: CommandId = generator.id();
         generator
             .store
             .writer()
-            .append_closure(
-                HistoryAppend {
+            .commit(
+                &generator.state,
+                PreparedCommit {
+                    evidence: vec![],
+                    decision_plan: DecisionPlan {
+                        records,
+                        invalidations: vec![],
+                        accounting: intent,
+                    },
+                    frozen_batch: batch,
                     prior_head: CommitSeq(0),
-                    records,
-                    decisions: vec![],
-                    staged,
-                    native: None,
                     result: CommandResultV1 {
                         command_id: command,
                         digest: Digest([13; 32]),
@@ -305,12 +300,13 @@ impl Generator {
                         },
                         health: vec![],
                     },
+                    decisions: vec![],
+                    manifest_id,
+                    control: Arc::new(CommitControl::default()),
                 },
-                AccountingAdapter::prepare_closure(&batch).map_err(fail("genesis closure"))?,
-                &ClosureControl::default(),
             )
             .await
-            .map_err(fail("append genesis"))?;
+            .map_err(fail("commit genesis"))?;
         generator.advance(command, &instructions).await?;
         Ok(generator)
     }
@@ -354,7 +350,7 @@ impl Generator {
             AccountingAdapter::instruction_bytes(&frozen).map_err(fail("instruction bytes"))?;
         let mut records = Vec::new();
         for record in &plan.records {
-            records.push(record_id(record)?);
+            records.push(record.id().ok_or("record id")?);
         }
         let mut accounts = Vec::new();
         let mut amounts = Vec::new();
@@ -372,8 +368,8 @@ impl Generator {
         }
         accounts.sort();
         accounts.dedup();
-        let command = CommandId(self.id().0);
-        let digest = Digest(Sha256::digest(command.0.as_bytes()).into());
+        let command: CommandId = self.id();
+        let digest = Digest(Sha256::digest(command.uuid().as_bytes()).into());
         let result = CommandResultV1 {
             command_id: command,
             digest,
@@ -393,9 +389,9 @@ impl Generator {
             item_position: u32::try_from(plan.records.len() + 1).map_err(fail("position"))?,
             decision_type,
             schema_version: 1,
-            actor: RecordId(uuid::Uuid::from_u128(998)),
+            actor: fresh(998),
             authority: AuthorityKind::Owner,
-            grant_id: Some(GrantId(uuid::Uuid::from_u128(997))),
+            grant_id: Some(fresh(997)),
             command_id: command,
             command_digest: digest,
             references: vec![],
@@ -436,7 +432,7 @@ impl Generator {
         origin: AccountOriginV1,
         name: &str,
     ) -> Fallible<AccountId> {
-        let account = AccountId(self.id().0);
+        let account: AccountId = self.id();
         let sign = match class {
             AccountClass::Asset | AccountClass::Expense => NormalSign::Debit,
             _ => NormalSign::Credit,
@@ -577,7 +573,7 @@ impl Generator {
         for (n, code) in ["SCA", "SCB", "SCC"].into_iter().enumerate() {
             let id = self.id();
             let unit = UnitDefinition {
-                id: UnitId(self.id().0),
+                id: self.id(),
                 exponent: 4,
                 native_code: code.into(),
                 kind: UnitKind::Security,
@@ -681,6 +677,14 @@ impl Generator {
                     day.text()
                 ));
             }
+            let connection_id = match self.connections.get(&account) {
+                Some(connection) => *connection,
+                None => {
+                    let connection = self.id();
+                    self.connections.insert(account, connection);
+                    connection
+                }
+            };
             let receipt_id = self.id();
             let row_ids = (0..rows.len())
                 .map(|_| ImportRowIdsV1 {
@@ -693,7 +697,7 @@ impl Generator {
                 receipt_id,
                 source: SourceIdentityV1 {
                     source: "synthetic".into(),
-                    connection_id: RecordId(account.0),
+                    connection_id,
                     device_id: None,
                 },
                 captured_at: day.instant("22:00:00")?,
@@ -762,7 +766,7 @@ impl Generator {
 
     fn leg(
         &mut self,
-        event: RecordId,
+        event: EventId,
         account: AccountId,
         binding: &SourceFacetBindingV1,
         day: Day,
@@ -770,7 +774,7 @@ impl Generator {
     ) -> AdoptedLegV1 {
         AdoptedLegV1 {
             leg: FinancialLegV1 {
-                id: LegId(self.id().0),
+                id: self.id(),
                 event_id: event,
                 account_id: account,
                 movement: binding.amount,
@@ -800,11 +804,11 @@ impl Generator {
 
     fn terms(&mut self, postings: Vec<PostingV1>, day: Day) -> RecognitionTermsV1 {
         RecognitionTermsV1 {
-            recognition_id: RecognitionId(self.id().0),
+            recognition_id: self.id(),
             lineage: self.id(),
             postings,
             bookkeeping_date: fixture::date(&day.text()),
-            date_policy: PolicyReferenceV1 {
+            date_policy: DatePolicyReferenceV1 {
                 id: fixture::id(103),
                 version: 1,
             },
@@ -815,7 +819,7 @@ impl Generator {
 
     fn interpretation(bindings: &[&SourceFacetBindingV1]) -> InterpretationV1 {
         let mut adopted = fixture::interpretation();
-        adopted.evidence = bindings.iter().map(|b| b.observation).collect();
+        adopted.evidence = bindings.iter().map(|b| b.observation.into()).collect();
         adopted
     }
 
@@ -1330,7 +1334,7 @@ async fn replay(source: &Path) -> Fallible<()> {
     let service = Service::new(
         store,
         dataset(),
-        InstanceId(uuid::Uuid::from_u128(999)),
+        fresh(999),
         ServiceProfile::Synthetic,
         Arc::new(Unused),
         Arc::new(Unused),

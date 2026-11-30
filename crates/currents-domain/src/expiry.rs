@@ -8,8 +8,7 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
     if expiry.schema_version != 1 {
         return Err(EngineError::version());
     }
-    if expiry.id.0.is_nil()
-        || expiry.id == expiry.pending_adoption
+    if RecordId::from(expiry.id) == expiry.pending_adoption.into()
         || expiry.interpretation.authority != AuthorityKind::Owner
         || expiry.interpretation.kind != DecisionKind::Interpretation
         || expiry.interpretation.reason.trim().is_empty()
@@ -19,7 +18,7 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
         return Err(EngineError::invalid());
     }
     let Some(AuthoritativeRecordV1::ActivityAdoption(pending)) =
-        state.records.get(&expiry.pending_adoption)
+        state.records.get(&expiry.pending_adoption.into())
     else {
         return Err(EngineError::invalid());
     };
@@ -63,7 +62,7 @@ impl PendingExpiryEngine {
         expiry: &PendingExpiryV1,
     ) -> Result<DecisionPlan, EngineError> {
         validate(state, expiry)?;
-        if state.records.contains_key(&expiry.id)
+        if state.records.contains_key(&expiry.id.into())
             || !RecognitionEngine::pending(state)?
                 .iter()
                 .any(|p| p.id == expiry.pending_adoption)
@@ -72,7 +71,7 @@ impl PendingExpiryEngine {
         }
         Ok(DecisionPlan {
             records: vec![AuthoritativeRecordV1::PendingExpiry(expiry.clone())],
-            invalidations: vec![expiry.pending_adoption],
+            invalidations: vec![expiry.pending_adoption.into()],
             accounting: AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "Explicit pending evidence expiry; no financial reversal".into(),
             }),

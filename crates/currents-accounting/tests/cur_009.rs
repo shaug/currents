@@ -1,8 +1,8 @@
 //! C05 public synthetic acceptance. No institution or production host access.
 use currents_accounting::{AccountingAdapter, numbers};
 use currents_types::*;
-fn id(n: u128) -> RecordId {
-    RecordId(format!("00000000-0000-0000-0000-{n:012x}").parse().unwrap())
+fn id<T: Id>(n: u128) -> T {
+    T::new(format!("00000000-0000-0000-0000-{n:012x}").parse().unwrap()).unwrap()
 }
 fn date(s: &str) -> TemporalValue {
     serde_json::from_value(serde_json::json!({"kind":"Date","civil":s,"original_text":s})).unwrap()
@@ -14,7 +14,7 @@ fn unknown() -> TemporalValue {
 }
 fn unit(n: u128, code: &str, exponent: u8) -> UnitDefinition {
     UnitDefinition {
-        id: UnitId(id(n).0),
+        id: id(n),
         native_code: code.into(),
         exponent,
         kind: if code == "USD" {
@@ -27,13 +27,13 @@ fn unit(n: u128, code: &str, exponent: u8) -> UnitDefinition {
 fn account(n: u128, u: UnitId) -> AccountComponentV1 {
     AccountComponentV1 {
         id: id(n + 100),
-        account_id: AccountId(id(n).0),
+        account_id: id(n),
         account_class: AccountClass::Asset,
         unit_id: u,
         normal_sign: NormalSign::Debit,
         aliases: vec![],
         ownership: OwnershipV1 {
-            account_id: AccountId(id(n).0),
+            account_id: id(n),
             numerator: CommitSeq(1),
             denominator: CommitSeq(1),
         },
@@ -86,7 +86,7 @@ fn apply(state: &mut DomainState, batch: &AccountingBatchV1, native: NativeHead)
         decisions: vec![],
         native_head_after: native,
         command_result: CommandResultV1 {
-            command_id: CommandId(id(800 + state.through.0 as u128).0),
+            command_id: id(800 + state.through.0 as u128),
             digest: Digest([1; 32]),
             state: CommandState::Committed,
             commit: Some(CommitSeq(state.through.0 + 1)),
@@ -125,27 +125,27 @@ fn declared() -> DomainState {
 }
 fn recognition(n: u128, amount: i128, scale: u8) -> RecognitionV1 {
     RecognitionV1 {
-        id: RecognitionId(id(n).0),
+        id: id(n),
         lineage: id(n + 1000),
         postings: vec![
             PostingV1 {
                 id: id(n + 2000),
-                account_id: AccountId(id(2).0),
+                account_id: id(2),
                 amount: Amount {
                     coefficient: amount,
                     scale,
-                    unit_id: UnitId(id(1).0),
+                    unit_id: id(1),
                 },
                 effective: date("2024-06-30"),
                 posting: date("2024-07-02"),
             },
             PostingV1 {
                 id: id(n + 3000),
-                account_id: AccountId(id(3).0),
+                account_id: id(3),
                 amount: Amount {
                     coefficient: -amount,
                     scale,
-                    unit_id: UnitId(id(1).0),
+                    unit_id: id(1),
                 },
                 effective: date("2024-06-30"),
                 posting: date("2024-07-02"),
@@ -160,7 +160,7 @@ fn recognition(n: u128, amount: i128, scale: u8) -> RecognitionV1 {
             basis: DateBasis::Effective,
         },
         bookkeeping_date: date("2024-07-02"),
-        date_policy: PolicyReferenceV1 {
+        date_policy: DatePolicyReferenceV1 {
             id: id(900),
             version: 1,
         },
@@ -181,7 +181,7 @@ fn cur_009_1() {
             &Amount {
                 coefficient: 1,
                 scale: 18,
-                unit_id: UnitId(id(9).0)
+                unit_id: id(9)
             },
             &unit(9, "SECURITY", 18)
         )
@@ -193,7 +193,7 @@ fn cur_009_1() {
                 &Amount {
                     coefficient: n,
                     scale,
-                    unit_id: UnitId(id(1).0)
+                    unit_id: id(1)
                 },
                 &unit(1, "USD", 2)
             )
@@ -213,8 +213,8 @@ fn cur_009_1() {
     .unwrap();
     let mut share = recognition(20, 1, 18);
     for (i, p) in share.postings.iter_mut().enumerate() {
-        p.account_id = AccountId(id(20 + i as u128).0);
-        p.amount.unit_id = UnitId(id(9).0);
+        p.account_id = id(20 + i as u128);
+        p.amount.unit_id = id(9);
     }
     assert!(
         AccountingAdapter::freeze(
@@ -347,7 +347,7 @@ fn cur_009_2() {
             offset: "-07:00".into(),
         }]));
     s.records.insert(
-        explicit.id,
+        explicit.id.into(),
         AuthoritativeRecordV1::DateConversionPolicy(explicit),
     );
     let frozen = AccountingAdapter::freeze(
@@ -362,7 +362,7 @@ fn cur_009_2() {
     assert_eq!(e.postings[0].original.effective, instant);
     // A reversal uses the original frozen policy, not this newly changed policy cache.
     let correction = AccountingIntent::Corrections(vec![CorrectionV1 {
-        active_recognition: RecognitionId(id(10).0),
+        active_recognition: id(10),
         replacement: vec![],
         remapping: vec![],
         reason: "Synthetic correction".into(),
@@ -458,7 +458,7 @@ fn cur_009_3() {
 }
 fn result(n: u64) -> CommandResultV1 {
     CommandResultV1 {
-        command_id: CommandId(id(80_000 + u128::from(n)).0),
+        command_id: id(80_000 + u128::from(n)),
         digest: Digest([1; 32]),
         state: CommandState::Committed,
         commit: None,
@@ -485,14 +485,13 @@ async fn persist(
     records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
     let committed = store
         .writer()
-        .append_closure(
+        .synthetic_append(
             currents_storage::HistoryAppend {
                 prior_head: state.through,
                 records,
                 decisions: vec![],
                 result: result(state.through.0 + 1),
                 staged: vec![],
-                native: None,
             },
             AccountingAdapter::prepare_closure(batch).unwrap(),
             &currents_accounting::ClosureControl::default(),
@@ -515,19 +514,32 @@ async fn cur_009_4() {
     .unwrap();
     let empty = store
         .writer()
-        .append(currents_storage::HistoryAppend {
+        .synthetic_append_records(currents_storage::HistoryAppend {
             prior_head: CommitSeq(0),
             records: vec![],
             decisions: vec![],
             result: result(1),
             staged: vec![],
-            native: None,
         })
         .await
         .unwrap();
+    let Some(AuthoritativeRecordV1::FrozenAccountingManifest(manifest)) = empty.records.last()
+    else {
+        panic!("every commit ends with its manifest")
+    };
+    let mut content = store
+        .history()
+        .stream_content(empty.seq, manifest.instructions.digest)
+        .await
+        .unwrap();
+    let mut instructions = vec![];
+    while let Some(chunk) = content.next().await.unwrap() {
+        instructions.extend(chunk);
+    }
+    drop(content);
     let mut s = state();
     s.accounting = Some(AccountingIndexV1::empty(empty.native_head_after.clone()));
-    AccountingAdapter::advance_index(&mut s, &empty, &[]).unwrap();
+    AccountingAdapter::advance_index(&mut s, &empty, &instructions).unwrap();
     // Preserve the single-operation replay vector through the strict C04 manifest writer.
     let declarations = metadata(&s);
     for (i, op) in declarations.operations.into_iter().enumerate() {
@@ -609,7 +621,7 @@ async fn cur_009_4() {
     persist(&store, &mut s, &b, vec![]).await;
     let reverse = AccountingAdapter::freeze(
         &AccountingIntent::Corrections(vec![CorrectionV1 {
-            active_recognition: RecognitionId(id(10).0),
+            active_recognition: id(10),
             replacement: vec![],
             remapping: vec![],
             reason: "Synthetic".into(),
@@ -659,10 +671,8 @@ async fn cur_009_4() {
                 }
                 let frozen = AccountingAdapter::from_manifest(m, &bytes).unwrap();
                 for op in AccountingAdapter::prepare_operations(&frozen).unwrap() {
-                    let tx = replay_store
-                        .begin_authority(CommandId(id(90_000).0), Some(&op))
-                        .await
-                        .unwrap();
+                    let mut tx = replay_store.begin_authority(id(90_000)).await.unwrap();
+                    tx.apply_native(&op).await.unwrap();
                     assert_eq!(tx.native_head(), commit.native_head_after);
                     tx.commit().await.unwrap();
                 }
@@ -694,7 +704,7 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
     let corrections: Vec<_> = [10, 11]
         .into_iter()
         .map(|n| CorrectionV1 {
-            active_recognition: RecognitionId(id(n).0),
+            active_recognition: id(n),
             replacement: vec![recognition(n + 2, 120, 2)],
             remapping: vec![],
             reason: "Synthetic explicit source revision".into(),
@@ -711,7 +721,7 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
         };
         assert_eq!(
             entry.reverses,
-            Some(format!("recognition/{}", id(original).0))
+            Some(format!("recognition/{}", id::<RecognitionId>(original)))
         );
         assert_eq!(entry.booking_date, "2024-07-02");
         assert_eq!(entry.value_date, "2024-06-30");
@@ -757,20 +767,8 @@ fn cur_015_atomic_multiple_corrections_use_one_prior_prefix() {
         },
     );
     assert!(AccountingAdapter::freeze(&intent(&corrections), &s).is_err());
-    assert!(
-        s.accounting
-            .as_ref()
-            .unwrap()
-            .reversed
-            .contains(&RecognitionId(id(10).0))
-    );
-    assert!(
-        s.accounting
-            .as_ref()
-            .unwrap()
-            .reversed
-            .contains(&RecognitionId(id(11).0))
-    );
+    assert!(s.accounting.as_ref().unwrap().reversed.contains(&id(10)));
+    assert!(s.accounting.as_ref().unwrap().reversed.contains(&id(11)));
 }
 
 #[test]
@@ -863,12 +861,8 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     )
     .unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(
-            &commit,
-            Some(&omitted),
-            s.accounting.as_ref().unwrap()
-        )
-        .is_err(),
+        AccountingAdapter::verify_correspondence(&commit, &omitted, s.accounting.as_ref().unwrap())
+            .is_err(),
         "balanced replacement without required reversal must not be accepted"
     );
     let correct = AccountingAdapter::freeze(
@@ -882,24 +876,16 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     )
     .unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(
-            &commit,
-            Some(&correct),
-            s.accounting.as_ref().unwrap()
-        )
-        .is_ok()
+        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting.as_ref().unwrap())
+            .is_ok()
     );
     let AuthoritativeRecordV1::AssociationRevision(v) = &mut commit.records[1] else {
         panic!()
     };
     v.retired_recognitions.clear();
     assert!(
-        AccountingAdapter::verify_correspondence(
-            &commit,
-            Some(&correct),
-            s.accounting.as_ref().unwrap()
-        )
-        .is_err(),
+        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting.as_ref().unwrap())
+            .is_err(),
         "unclaimed extra reversal must not pass"
     );
 }

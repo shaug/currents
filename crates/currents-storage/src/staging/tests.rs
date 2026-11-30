@@ -21,8 +21,8 @@ fn fail_cleanup() {
     CLEANUP_FAILS.with(|fails| fails.set(true));
 }
 
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x64; 32]), CipherProfileV1)
@@ -48,7 +48,7 @@ async fn empty_state(store: &EncryptedStore) -> DomainState {
     let tx = store
         .writer()
         .accounting
-        .begin_authority(CommandId(id(1).0), None)
+        .begin_authority(id::<CommandId>(1))
         .await
         .unwrap();
     let state = DomainState {
@@ -98,7 +98,7 @@ fn import(prior: &DomainState, n: u128, bytes: &[u8]) -> PreparedCommit {
         decision_plan,
         prior_head: prior.through,
         result: CommandResultV1 {
-            command_id: CommandId(id(100 + n).0),
+            command_id: id::<CommandId>(100 + n),
             digest: Digest([n as u8; 32]),
             state: CommandState::Committed,
             commit: None,

@@ -262,8 +262,8 @@ mod independence {
             .unwrap();
         let service = Service::new(
             store,
-            DatasetId(id(1000).0),
-            InstanceId(id(999).0),
+            id::<DatasetId>(1000),
+            id::<InstanceId>(999),
             ServiceProfile::Synthetic,
             fixture.host.clone(),
             Arc::new(UnavailableAmbient),

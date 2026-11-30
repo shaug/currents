@@ -35,7 +35,7 @@ pub(crate) fn dataset(state: &DomainState) -> Result<&DatasetDefinitionV1, Engin
 }
 
 /// Every connection an import receipt or an account alias names.
-fn connections(state: &DomainState) -> BTreeSet<RecordId> {
+fn connections(state: &DomainState) -> BTreeSet<ConnectionId> {
     let mut found = BTreeSet::new();
     for record in state.records.values() {
         match record {
@@ -63,17 +63,16 @@ fn connections(state: &DomainState) -> BTreeSet<RecordId> {
     found
 }
 
-/// Whether `id` names a declared external asset or liability component,
+/// Whether `source` names a declared external asset or liability component,
 /// whose manual observations a freshness threshold can label (ruling G3 on
 /// #33).
-fn manual_component(state: &DomainState, id: RecordId) -> Result<bool, EngineError> {
-    if !matches!(
-        state.records.get(&id),
-        Some(AuthoritativeRecordV1::AccountComponent(_))
-    ) {
+fn manual_component(state: &DomainState, source: ComponentId) -> Result<bool, EngineError> {
+    let Some(AuthoritativeRecordV1::AccountComponent(component)) =
+        state.records.get(&source.into())
+    else {
         return Ok(false);
-    }
-    let current = CatalogEngine::current(state, id)?;
+    };
+    let current = CatalogEngine::current(state, component.id)?;
     Ok(current.origin == AccountOriginV1::External
         && matches!(
             current.catalog.account_class,
@@ -122,9 +121,9 @@ fn contains(scope: &DateScope, day: Date) -> bool {
 
 /// A revision's ID derives from its family and version, so one family
 /// version names one record and replay derives the ID again.
-fn revision_id(policy_id: RecordId, version: u32) -> Result<RecordId, EngineError> {
+fn revision_id(policy_id: DatasetPolicyId, version: u32) -> Result<PolicyRevisionId, EngineError> {
     let bytes = serde_json::to_vec(&(policy_id, version)).map_err(|_| invalid())?;
-    Ok(derived_id(b"currents/dataset-policy-revision/v1\0", &bytes))
+    derived_id(b"currents/dataset-policy-revision/v1\0", &bytes)
 }
 
 /// The request a committed revision records.
@@ -166,7 +165,7 @@ impl PolicyEngine {
         request: &SetDatasetPolicyV1,
     ) -> Result<DecisionPlan, EngineError> {
         if !matches!(
-            state.records.get(&request.policy_id),
+            state.records.get(&request.policy_id.into()),
             Some(AuthoritativeRecordV1::DatasetPolicy(_))
         ) {
             return Err(invalid());
@@ -225,10 +224,11 @@ impl PolicyEngine {
                 return Err(invalid());
             }
             for threshold in thresholds {
-                if threshold.seconds.0 == 0
-                    || !(connections.contains(&threshold.source)
-                        || manual_component(state, threshold.source)?)
-                {
+                let known = match threshold.source {
+                    FreshnessSourceV1::Connection(c) => connections.contains(&c),
+                    FreshnessSourceV1::Component(c) => manual_component(state, c)?,
+                };
+                if threshold.seconds.0 == 0 || !known {
                     return Err(invalid());
                 }
             }
@@ -269,13 +269,13 @@ impl PolicyEngine {
         state: &DomainState,
         request: &SetDatasetPolicyV1,
         basis: &ReadBasis,
-    ) -> Result<Vec<RecordId>, EngineError> {
+    ) -> Result<Vec<ComponentId>, EngineError> {
         let mut after = state.clone();
         for record in Self::set(state, request)?.records {
             let AuthoritativeRecordV1::DatasetPolicyRevision(revision) = &record else {
                 return Err(invalid());
             };
-            after.records.insert(revision.id, record);
+            after.records.insert(revision.id.into(), record);
         }
         let mut changed = Vec::new();
         for record in state.records.values() {

@@ -71,7 +71,7 @@ impl ManualEngine {
     ) -> Result<DecisionPlan, EngineError> {
         crate::catalog::version(request.schema_version)?;
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records.get(&request.component)
+            state.records.get(&request.component.into())
         else {
             return Err(invalid());
         };
@@ -81,8 +81,7 @@ impl ManualEngine {
             return Err(invalid());
         };
         let mut evidence = BTreeSet::new();
-        if request.id.0.is_nil()
-            || state.records.contains_key(&request.id)
+        if state.records.contains_key(&request.id.into())
             // The catalog declares only assets and liabilities external.
             || current.origin != AccountOriginV1::External
             || current.catalog.lifecycle == Lifecycle::Closed
@@ -114,7 +113,7 @@ impl ManualEngine {
         // a revision chain never forks.
         if let Some(prior) = request.prior_observation {
             let same = matches!(
-                state.records.get(&prior),
+                state.records.get(&prior.into()),
                 Some(AuthoritativeRecordV1::ManualObservation(o)) if o.component == request.component
             );
             if !same || observations(state).any(|o| o.prior_observation == Some(prior)) {
@@ -152,7 +151,7 @@ pub(crate) fn readmit(
     observation: &ManualObservationV1,
 ) -> Result<DecisionPlan, EngineError> {
     let held = matches!(
-        next.records.get(&observation.id),
+        next.records.get(&observation.id.into()),
         Some(AuthoritativeRecordV1::ManualObservation(o)) if o == observation
     );
     let forks = observation.prior_observation.is_some_and(|replaced| {
