@@ -76,8 +76,6 @@ fn import(prior: &DomainState, n: u128, bytes: &[u8]) -> PreparedCommit {
             received_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
             result: ImportResult::Complete,
             cursor: SourceValue::Known("cursor".into()),
-            truncated: false,
-            complete: true,
             contents: vec![ContentReferenceV1 {
                 digest,
                 byte_count: CommitSeq(bytes.len() as u64),
@@ -282,7 +280,12 @@ async fn replay_leaves_staging_empty() {
     let empty = empty_state(&destination).await;
     source
         .history()
-        .rebuild_commit(&destination, &empty, &commit)
+        .rebuild_commit(
+            &destination,
+            &empty,
+            &commit,
+            &mut crate::EvidenceHashes::new(),
+        )
         .await
         .unwrap();
     assert_eq!(staging_rows(&destination).await, (0, 0));

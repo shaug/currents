@@ -45,8 +45,6 @@ fn metadata(p: &RelationshipParseRevisionV1, r: &ImportReceiptV1) -> Result<(), 
         || r.requested_coverage != r.reported_coverage
         || r.requested_coverage.len() > 16
         || r.result != ImportResult::Complete
-        || !r.complete
-        || r.truncated
         || r.cursor != SourceValue::Absent
         || r.contents != vec![p.profile.clone()]
         || p.profile.media_type != RELATIONSHIP_CORRECTION_MEDIA

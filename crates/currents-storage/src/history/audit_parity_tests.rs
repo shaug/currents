@@ -521,45 +521,6 @@ async fn appended_decision_byte_boundary_and_rehashed_overflow() {
     item_boundary(ItemForm::AppendedDecision).await;
 }
 
-async fn receipt_descriptor_error(truncated: bool) {
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("descriptor.db");
-    let store = open(&path).await;
-    let first = baseline(&store).await;
-    let mut valid = input(1);
-    let AuthoritativeRecordV1::ImportReceipt(mut receipt) = fixture("ImportReceipt") else {
-        unreachable!()
-    };
-    receipt.id = id(90_000);
-    receipt.complete = true;
-    valid
-        .records
-        .push(AuthoritativeRecordV1::ImportReceipt(receipt.clone()));
-    if truncated {
-        receipt.truncated = true;
-    } else {
-        receipt.result = ImportResult::Partial;
-    }
-    let invalid_record = AuthoritativeRecordV1::ImportReceipt(receipt);
-    let mut invalid = input(1);
-    invalid.records.push(invalid_record.clone());
-    rejected_native_is_rolled_back(&store, &first, invalid, ErrorClass::InvalidReference).await;
-    let (store, mut commit) = accepted_boundary(store, &path, &first, valid).await;
-    commit.records[0] = invalid_record;
-    let pool = tamper_pool(&path).await;
-    rewrite_item(&pool, &mut commit, 0, false).await;
-    pool.close().await;
-    assert_read_and_reopen_error(store, &path, ErrorClass::IntegrityFailure).await;
-}
-#[tokio::test]
-async fn complete_truncated_receipt_is_stored_integrity_failure() {
-    receipt_descriptor_error(true).await;
-}
-#[tokio::test]
-async fn complete_partial_receipt_is_stored_integrity_failure() {
-    receipt_descriptor_error(false).await;
-}
-
 #[tokio::test]
 async fn unsupported_descriptor_preserves_upgrade_classification() {
     let directory = tempfile::tempdir().unwrap();

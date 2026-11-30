@@ -4,7 +4,7 @@ use currents_domain::correction::CorrectionEngine;
 use currents_domain::reconciliation::{ClaimApplicabilityV1, ReconciliationEngine};
 use currents_protocol::OperationV1;
 use currents_service as service_api;
-use currents_storage::{CommitControl, CommitFailure, PreparedCommit};
+use currents_storage::{CommitControl, CommitFailure, EvidenceHashes, PreparedCommit};
 use currents_types::*;
 use std::path::Path;
 use std::sync::Arc;
@@ -14,6 +14,7 @@ mod claims;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
+use fixture::TermsMut;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -38,7 +39,7 @@ async fn purchase_on_a(path: &Path) -> (support::Fixture, DomainState, Recogniti
         item.leg.effective = day.clone();
         item.leg.posting = day.clone();
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.bookkeeping_date = day.clone();
     for posting in &mut terms.postings {
         posting.effective = day.clone();
@@ -194,7 +195,7 @@ async fn replay_through(
         currents_domain::ReplayEngine::apply(&mut next, &commit).unwrap();
         next.accounting = Some(
             source
-                .rebuild_commit(destination, &state, &commit)
+                .rebuild_commit(destination, &state, &commit, &mut EvidenceHashes::new())
                 .await
                 .unwrap(),
         );
