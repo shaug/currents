@@ -647,7 +647,7 @@ fn rates_batch(
     extra: &[UnitDefinition],
 ) -> Result<CaptureBatchV1, EngineError> {
     let rows: Vec<serde_json::Value> =
-        serde_json::from_slice(bytes).map_err(|_| EngineError::invalid())?;
+        serde_json::from_slice(bytes).map_err(|_| EngineError::refused("contents"))?;
     let context = ImportContextV1 {
         receipt_id: id(n),
         source: SourceIdentityV1 {

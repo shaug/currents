@@ -761,7 +761,9 @@ pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineEr
     ReplayEngine::apply(&mut projection, &c.commit)?;
     let mut native = state.clone();
     AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
-    let index = native.accounting.ok_or_else(EngineError::invalid)?;
+    let index = native
+        .accounting
+        .ok_or_else(|| EngineError::refused("accounting"))?;
     AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
     projection.accounting = Some(index);
     RecognitionEngine::audit(&projection)?;
