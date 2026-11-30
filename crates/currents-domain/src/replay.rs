@@ -5,7 +5,7 @@ use currents_types::{
     ids::{DatasetPolicyId, RecordId},
     policy::DatasetPolicyV1,
     records::AuthoritativeRecordV1,
-    state::{DomainState, Records},
+    state::{DomainState, KindId, RecordKind, Records},
 };
 use std::collections::BTreeMap;
 pub struct ReplayEngine;
@@ -58,6 +58,7 @@ fn apply_with(
         return Err(EngineError::refused("command_result"));
     }
     let mut written = Vec::new();
+    let mut organized = false;
     for record in commit.records.iter().cloned().chain(
         commit
             .decisions
@@ -120,14 +121,13 @@ fn apply_with(
             // structural closure alone must never certify financial trust.
             AuthoritativeRecordV1::OccurrenceMatch(_) => return Err(EngineError::version()),
             AuthoritativeRecordV1::AddressedParseProduct(v) => v.validate()?,
-            // `organization::validate`, `proposals::validate` and
-            // `rules::validate` check organization records, assignments,
+            // `validate` checks organization records, assignments,
             // proposals, rules and grants below.
             AuthoritativeRecordV1::Organization(_)
             | AuthoritativeRecordV1::OrganizationAssignment(_)
             | AuthoritativeRecordV1::OrganizationProposal(_)
             | AuthoritativeRecordV1::RuleDefinition(_)
-            | AuthoritativeRecordV1::RuleGrant(_) => {}
+            | AuthoritativeRecordV1::RuleGrant(_) => organized = true,
             // These kinds carry no version beyond the record format.
             AuthoritativeRecordV1::DateConversionPolicy(_)
             | AuthoritativeRecordV1::DatasetPolicy(_)
@@ -159,125 +159,165 @@ fn apply_with(
             written.push((id, record));
         }
     }
-    if commit
-        .records
-        .iter()
-        .any(crate::recognition_replay::needs_both)
-    {
-        return apply_copied(state, commit, written, trail).map(|()| false);
-    }
-    // Organization, proposal and rule records need both projections, so
-    // their checks have nothing to do here. The commit's records go into
-    // the one state, and `Delta` turns it back for each prior check.
     let policies = crate::policy_history::PolicyHistory::project(state, &commit.records)?;
-    let mut delta = Delta::write(state, written, policies);
-    let checked = crate::recognition_replay::validate_transition(
-        &mut crate::recognition_replay::Transition::Turning {
-            state,
-            delta: &mut delta,
-        },
-        commit,
-        trail,
-    );
-    if let Err(error) = checked {
-        delta.turn_to_prior(state);
-        return Err(error);
-    }
-    delta.turn_to_next(state);
+    let mut transition = Transition::write(state, written, policies);
+    let checked = validate(&mut transition, commit, organized, trail);
+    let fresh = transition.fresh;
+    transition.turn(checked.is_ok());
+    checked?;
     state.advance(commit);
-    Ok(delta.fresh())
+    Ok(fresh)
 }
 
-/// Apply a commit whose checks read both projections at once, on a copy.
-fn apply_copied(
-    state: &mut DomainState,
+/// Check `commit` against the prior projection. Organization, proposal and
+/// rule records, when it holds any, are checked against both projections
+/// first.
+fn validate(
+    transition: &mut Transition,
     commit: &DomainCommitV1,
-    written: Vec<(RecordId, AuthoritativeRecordV1)>,
+    organized: bool,
     trail: Option<&crate::audit_trail::AuditTrail>,
 ) -> Result<(), EngineError> {
-    let mut records = state.records().clone();
-    records.extend(written);
-    crate::organization::validate(state, &records, &commit.records)?;
-    crate::proposals::validate(state.records(), &records, &commit.records)?;
-    crate::rules::validate(state, &records, &commit.records)?;
-    let mut projection = state.clone();
-    *projection.records_mut() = records;
-    projection.replace_dataset_policies(crate::policy_history::PolicyHistory::project(
-        state,
-        &commit.records,
-    )?);
-    crate::recognition_replay::validate_transition(
-        &mut crate::recognition_replay::Transition::Separate {
-            prior: state,
-            next: &projection,
-        },
-        commit,
-        trail,
-    )?;
-    projection.advance(commit);
-    *state = projection;
-    Ok(())
+    if organized {
+        crate::organization::replayed(transition, &commit.records)?;
+        let (prior, next) = transition.both();
+        crate::proposals::validate(prior, next.records(), &commit.records)?;
+        crate::rules::validate(transition, &commit.records)?;
+    }
+    crate::recognition_replay::validate_transition(transition, commit, trail)
 }
 
-/// The records one commit wrote over the prior projection, so one state
-/// can turn between the prior and next projections. Each entry holds the
-/// value the other side has under that ID, or `None` when it has none.
-pub(crate) struct Delta {
-    other: Vec<(RecordId, Option<AuthoritativeRecordV1>)>,
+/// One commit's prior and next projections in one state. The commit's
+/// records are written into the state and the values they replace are kept,
+/// so the state turns back to the prior projection and forward again
+/// without a copy. While the state holds the next projection, those values
+/// also read as the prior records: see `both`.
+pub(crate) struct Transition<'a> {
+    state: &'a mut DomainState,
+    /// The value the other projection holds under each ID the commit wrote,
+    /// or `None` when it holds none.
+    other: BTreeMap<RecordId, Option<AuthoritativeRecordV1>>,
     policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
     at_next: bool,
+    /// The commit wrote only IDs the prior projection lacked, each once.
+    fresh: bool,
 }
-impl Delta {
+impl<'a> Transition<'a> {
     /// Write `records` in order and install the next policies.
     fn write(
-        state: &mut DomainState,
+        state: &'a mut DomainState,
         records: Vec<(RecordId, AuthoritativeRecordV1)>,
         policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
     ) -> Self {
-        let other = records
-            .into_iter()
-            .map(|(id, record)| (id, state.records_mut().insert(id, record)))
-            .collect();
+        let mut other = BTreeMap::new();
+        let mut fresh = true;
+        for (id, record) in records {
+            // A second write of one ID replaces the first write's value,
+            // which neither projection holds, so the entry keeps the value
+            // from before the first.
+            let prior = state.records_mut().insert(id, record);
+            fresh &= prior.is_none();
+            other.entry(id).or_insert(prior);
+        }
         let policies = state.replace_dataset_policies(policies);
         Self {
+            state,
             other,
             policies,
             at_next: true,
+            fresh,
         }
     }
-    /// The commit wrote only IDs the prior projection lacked, each once.
-    fn fresh(&self) -> bool {
-        self.other.iter().all(|(_, prior)| prior.is_none())
-    }
-    pub(crate) fn turn_to_next(&mut self, state: &mut DomainState) {
-        if !self.at_next {
+    /// Hold the next projection when `next` is true, and the prior one
+    /// otherwise.
+    fn turn(&mut self, next: bool) {
+        if self.at_next != next {
             for (id, slot) in &mut self.other {
-                swap(state.records_mut(), *id, slot);
+                let records = self.state.records_mut();
+                *slot = match slot.take() {
+                    Some(record) => records.insert(*id, record),
+                    None => records.remove(id),
+                };
             }
-            self.swap_policies(state);
-            self.at_next = true;
+            self.policies = self
+                .state
+                .replace_dataset_policies(std::mem::take(&mut self.policies));
+            self.at_next = next;
         }
     }
-    /// Undo the writes in reverse order, so an ID the commit wrote twice
-    /// gets back its prior value.
-    pub(crate) fn turn_to_prior(&mut self, state: &mut DomainState) {
-        if self.at_next {
-            for (id, slot) in self.other.iter_mut().rev() {
-                swap(state.records_mut(), *id, slot);
-            }
-            self.swap_policies(state);
-            self.at_next = false;
+    /// The next projection.
+    pub(crate) fn next(&mut self) -> &DomainState {
+        self.turn(true);
+        &*self.state
+    }
+    /// The prior projection.
+    pub(crate) fn prior(&mut self) -> &DomainState {
+        self.turn(false);
+        &*self.state
+    }
+    /// The prior records and the next projection, read together. Each
+    /// record the commit wrote reads in the prior records as the value it
+    /// replaced.
+    pub(crate) fn both(&mut self) -> (Overlay<'_>, &DomainState) {
+        self.turn(true);
+        (
+            Overlay::new(self.state.records(), &self.other),
+            &*self.state,
+        )
+    }
+    /// What `read` gives on the next projection without the records
+    /// `hidden` names.
+    pub(crate) fn without<T>(
+        &mut self,
+        hidden: &[RecordId],
+        read: impl FnOnce(&DomainState) -> T,
+    ) -> T {
+        self.turn(true);
+        let records = self.state.records_mut();
+        let removed: Vec<_> = hidden
+            .iter()
+            .filter_map(|id| Some((*id, records.remove(id)?)))
+            .collect();
+        let read = read(&*self.state);
+        self.state.records_mut().extend(removed);
+        read
+    }
+}
+
+/// One set of records read through another. An ID `over` holds reads as its
+/// value there, which is absent when it is `None`, and every other ID as
+/// `base` holds it. `Transition::both` reads the prior records this way: the
+/// next records under the values the commit replaced.
+#[derive(Clone, Copy)]
+pub(crate) struct Overlay<'a> {
+    base: &'a Records,
+    over: &'a BTreeMap<RecordId, Option<AuthoritativeRecordV1>>,
+}
+static NOTHING: BTreeMap<RecordId, Option<AuthoritativeRecordV1>> = BTreeMap::new();
+impl<'a> Overlay<'a> {
+    pub(crate) fn new(
+        base: &'a Records,
+        over: &'a BTreeMap<RecordId, Option<AuthoritativeRecordV1>>,
+    ) -> Self {
+        Self { base, over }
+    }
+    pub(crate) fn get(&self, id: &RecordId) -> Option<&'a AuthoritativeRecordV1> {
+        match self.over.get(id) {
+            Some(record) => record.as_ref(),
+            None => self.base.get(id),
         }
     }
-}
-impl Delta {
-    fn swap_policies(&mut self, state: &mut DomainState) {
-        self.policies = state.replace_dataset_policies(std::mem::take(&mut self.policies));
+    pub(crate) fn contains_key(&self, id: &RecordId) -> bool {
+        self.get(id).is_some()
+    }
+    /// The record `id` names, when it is of the kind its identifier names.
+    pub(crate) fn find<I: KindId>(&self, id: I) -> Option<&'a I::Record> {
+        self.get(&id.into()).and_then(I::Record::of)
     }
 }
-fn swap(records: &mut Records, id: RecordId, slot: &mut Option<AuthoritativeRecordV1>) {
-    *slot = match slot.take() {
-        Some(record) => records.insert(id, record),
-        None => records.remove(&id),
-    };
+/// `records` with nothing over them.
+impl<'a> From<&'a Records> for Overlay<'a> {
+    fn from(records: &'a Records) -> Self {
+        Self::new(records, &NOTHING)
+    }
 }

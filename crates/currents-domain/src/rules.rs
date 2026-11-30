@@ -16,6 +16,7 @@ use crate::organization::{
     OrganizationTierV1, ResolvedFieldV1, Resolver, adoptable, first_version, kind_of, resolved,
 };
 use crate::reconciliation::derived_id;
+use crate::replay::{Overlay, Transition};
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
@@ -97,7 +98,7 @@ impl RuleEvaluator {
         let record = AuthoritativeRecordV1::RuleGrant(grant.clone());
         let mut next = state.records().clone();
         next.insert(grant.id.into(), record.clone());
-        granted(state.records(), &next, grant)?;
+        granted(state.records().into(), &next, grant)?;
         Ok(no_effect(vec![record], "Rule grant"))
     }
 
@@ -458,7 +459,7 @@ fn definition(records: &Records, rule: &RuleDefinitionV1) -> Result<(), EngineEr
 /// - A revision is the next version of a grant version that no other record
 ///   supersedes and that is not revoked. It revokes the grant and keeps every
 ///   other field.
-fn granted(prior: &Records, next: &Records, grant: &RuleGrantV1) -> Result<(), EngineError> {
+fn granted(prior: Overlay<'_>, next: &Records, grant: &RuleGrantV1) -> Result<(), EngineError> {
     if prior.contains_key(&grant.id.into()) {
         return Err(EngineError::refused("id").naming(grant.id));
     }
@@ -523,23 +524,23 @@ fn granted(prior: &Records, next: &Records, grant: &RuleGrantV1) -> Result<(), E
 }
 
 /// Replay accepts the rule records of one commit only as an engine planned
-/// them. `state` is the prefix before the commit, `next` the records after
-/// it and `records` the commit's new records.
+/// them. `transition` turns between the projections before and after the
+/// commit, and `records` are the commit's new records.
 ///
 /// - Each grant version meets `granted`.
 /// - A rule version comes with exactly the plan `propose` gives for it
 ///   against the commit's other records.
 /// - Rule assignments without a rule version are an adoption: the commit is
-///   exactly the plan `adopt` gives for their rule against `state`, then its
-///   manifest, so each names a grant active at the prior commit that covers
-///   its leg.
+///   exactly the plan `adopt` gives for their rule against the prior
+///   projection, then its manifest, so each names a grant active at the
+///   prior commit that covers its leg.
 /// - Each record's ID is fresh.
 pub(crate) fn validate(
-    state: &DomainState,
-    next: &Records,
+    transition: &mut Transition,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
-    let prior = state.records();
+    let (prior, next) = transition.both();
+    let next = next.records();
     let mut ruled = Vec::new();
     let mut ids = Vec::new();
     for record in records {
@@ -566,12 +567,8 @@ pub(crate) fn validate(
         None => Ok(()),
         Some(AuthoritativeRecordV1::RuleDefinition(rule)) => {
             // The prefix with the commit's other records.
-            let mut base = state.clone();
-            *base.records_mut() = next.clone();
-            for id in &ids {
-                base.records_mut().remove(id);
-            }
-            if propose(&base, rule)?.plan.records != ruled {
+            let preview = transition.without(&ids, |base| propose(base, rule))?;
+            if preview.plan.records != ruled {
                 return Err(EngineError::refused("id").naming(rule.id));
             }
             Ok(())
@@ -588,7 +585,7 @@ pub(crate) fn validate(
             [
                 planned @ ..,
                 AuthoritativeRecordV1::FrozenAccountingManifest(_),
-            ] if adopt(state, *rule)?.plan.records == planned => Ok(()),
+            ] if adopt(transition.prior(), *rule)?.plan.records == planned => Ok(()),
             _ => Err(EngineError::refused("records")),
         },
         Some(_) => Err(EngineError::refused("source")),

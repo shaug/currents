@@ -7,6 +7,7 @@
 //! one through `OrganizationEngine::set`, and the assignment's source names it.
 use crate::organization::OrganizationEngine;
 use crate::reconciliation::derived_id;
+use crate::replay::Overlay;
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
@@ -104,7 +105,7 @@ impl OrganizationEngine {
         let mut next = state.records().clone();
         next.insert(proposal.id.into(), record.clone());
         let records = vec![record];
-        validate(state.records(), &next, &records)?;
+        validate(state.records().into(), &next, &records)?;
         Ok(DecisionPlan {
             records,
             invalidations: vec![],
@@ -127,7 +128,7 @@ impl OrganizationEngine {
 ///   and names the first version of a definition of the field's kind.
 /// - Its confidence is at most 10,000 basis points.
 pub(crate) fn validate(
-    prior: &Records,
+    prior: Overlay<'_>,
     next: &Records,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
@@ -197,7 +198,7 @@ fn proposal(next: &Records, p: &OrganizationProposalV1) -> Result<(), EngineErro
 /// An assignment whose source names a proposal adopts it. The proposal was
 /// recorded in an earlier commit, so no proposal adopts itself, and it
 /// suggests the assignment's value for its field on every one of its legs.
-pub(crate) fn adopted(prior: &Records, a: &OrganizationAssignmentV1) -> Result<(), EngineError> {
+pub(crate) fn adopted(prior: Overlay<'_>, a: &OrganizationAssignmentV1) -> Result<(), EngineError> {
     let OrganizationSourceV1::Proposal(id) = a.source else {
         return Ok(());
     };
