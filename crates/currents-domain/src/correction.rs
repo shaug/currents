@@ -1051,6 +1051,7 @@ fn same_facts<'a>(
 /// The adoptions whose legs a correction replaced, and their replacements.
 /// An adoption is retired once a `ReplacedLegs` revision names it and the
 /// native index shows its recognition reversed.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct ReplacedAdoptions {
     pub(crate) retired: BTreeSet<AdoptionId>,
     pub(crate) replacements: BTreeSet<AdoptionId>,

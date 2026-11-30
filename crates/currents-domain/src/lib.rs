@@ -16,6 +16,8 @@ pub mod policy_history;
 
 mod recognition_replay;
 
+pub mod audit_trail;
+
 pub mod expiry;
 
 pub mod associations;

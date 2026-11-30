@@ -245,14 +245,14 @@ pub(crate) fn active(
 /// Activity at/before a supported opening needs explicit reconciliation, not a
 /// second monetary entry. The exact included facts are also ownership checked.
 pub(crate) fn activity_boundary(
-    state: &DomainState,
+    lookup: &Lookup,
     request: &ActivityRequestV1,
 ) -> Result<(), EngineError> {
     if request.opening().is_some() {
         return Ok(());
     }
-    movement_boundary(
-        state,
+    movement_boundary_in(
+        lookup,
         request
             .terms()
             .into_iter()
@@ -272,10 +272,14 @@ pub(crate) fn movement_boundary<'a>(
     state: &DomainState,
     movements: impl Iterator<Item = (AccountId, &'a TemporalValue)> + Clone,
 ) -> Result<(), EngineError> {
-    for record in state.records.values() {
-        let AuthoritativeRecordV1::ActivityAdoption(a) = record else {
-            continue;
-        };
+    movement_boundary_in(&Lookup::new(state), movements)
+}
+fn movement_boundary_in<'a>(
+    lookup: &Lookup,
+    movements: impl Iterator<Item = (AccountId, &'a TemporalValue)> + Clone,
+) -> Result<(), EngineError> {
+    let state = lookup.state;
+    for a in lookup.openings() {
         let Some(opening) = a.opening() else {
             continue;
         };
