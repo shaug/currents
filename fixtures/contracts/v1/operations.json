@@ -61,55 +61,11 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
-      "kind": "SetOrganization",
-      "value": {
-        "allocation": [],
-        "economic_ids": [],
-        "field": "Party",
-        "override_action": "Preserve",
-        "provenance": {
-          "authority": "Owner",
-          "evidence": [],
-          "kind": "Interpretation",
-          "reason": "synthetic"
-        },
-        "value": {
-          "state": "Missing"
-        }
-      }
-    },
-    "protocol_version": 1
-  },
-  {
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "1",
-    "operation": {
       "kind": "SetReviewDisposition",
       "value": {
         "disposition": "Unreviewed",
         "reason": "synthetic",
         "targets": []
-      }
-    },
-    "protocol_version": 1
-  },
-  {
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "1",
-    "operation": {
-      "kind": "ReplaceAccountingSegment",
-      "value": {
-        "approved_accounts": [],
-        "component": "00000000-0000-0000-0000-000000000001",
-        "included_activity": [],
-        "opening": "00000000-0000-0000-0000-000000000001",
-        "prior_segment": null,
-        "replacement_closure": [],
-        "residual_disposition": {
-          "state": "Missing"
-        }
       }
     },
     "protocol_version": 1
@@ -439,7 +395,7 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
-      "kind": "SetAccountCatalogComplete",
+      "kind": "SetAccountCatalog",
       "value": {
         "catalog": {
           "account_class": "Asset",
@@ -454,6 +410,7 @@
         "origin": {
           "kind": "External"
         },
+        "overlaps": [],
         "ownership": {
           "account_id": "00000000-0000-0000-0000-000000000001",
           "denominator": "1",
@@ -529,7 +486,7 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
-      "kind": "AssociateLegsComplete",
+      "kind": "AssociateLegs",
       "value": {
         "events": [],
         "legs": [],
@@ -569,7 +526,7 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
-      "kind": "RecordManualPositionComplete",
+      "kind": "RecordManualPosition",
       "value": {
         "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000005200",
@@ -603,7 +560,7 @@
     "dataset_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "1",
     "operation": {
-      "kind": "RecordLoanPaymentComplete",
+      "kind": "RecordLoanPayment",
       "value": {
         "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000005300",

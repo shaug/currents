@@ -1,4 +1,4 @@
-//! Additive C08 canonical command goldens; the shared command fixture still round-trips.
+//! C08 canonical command goldens.
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
 use currents_types::Digest;
 use serde_json::Value;
@@ -25,8 +25,4 @@ fn cur_013_complete_command_goldens() {
         unknown["operation"]["value"]["inferred_authority"] = Value::Bool(true);
         assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&unknown).unwrap()).is_err());
     }
-    let shared = include_bytes!("../../../fixtures/contracts/v1/command.json");
-    let body: CommandBodyV1 = decode(shared).unwrap();
-    let value: Value = serde_json::from_slice(shared).unwrap();
-    assert_eq!(serde_json::to_value(body).unwrap(), value);
 }

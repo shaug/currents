@@ -270,12 +270,7 @@ async fn cur_013_catalog_commands_service() {
     assert!(f.service.preview(f.ctx(), premature).is_err());
     assert_eq!(f.prefix().await, before);
     let request = data::catalog();
-    let result = submit(
-        &mut f,
-        101,
-        OperationV1::SetAccountCatalogComplete(request.clone()),
-    )
-    .await;
+    let result = submit(&mut f, 101, OperationV1::SetAccountCatalog(request.clone())).await;
     assert_eq!(result.state, CommandState::Committed);
     let declared = f.prefix().await;
     assert_ne!(before.native_head, declared.native_head);
@@ -286,7 +281,7 @@ async fn cur_013_catalog_commands_service() {
     update.prior_revision = Some(update.revision_id);
     update.revision_id = data::id(13);
     update.catalog.display_name = "Explicit renamed checking".into();
-    submit(&mut f, 102, OperationV1::SetAccountCatalogComplete(update)).await;
+    submit(&mut f, 102, OperationV1::SetAccountCatalog(update)).await;
     assert_eq!(f.prefix().await.native_head, declared.native_head);
     let state = refresh(&mut f, &path, empty).await;
     assert_eq!(
@@ -313,7 +308,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     let valid = data::catalog();
     let mut body = f.body(110);
     body.expected_head = before.through;
-    body.operation = OperationV1::SetAccountCatalogComplete(valid.clone());
+    body.operation = OperationV1::SetAccountCatalog(valid.clone());
     f.host.revoked.store(true, Ordering::SeqCst);
     assert_eq!(
         f.service.preview(f.ctx(), body.clone()).unwrap_err().class,
@@ -325,7 +320,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
         invalid.ownership.numerator = CommitSeq(numerator);
         invalid.ownership.denominator = CommitSeq(denominator);
         invalid.ownership.account_id = AccountId(data::id(account).0);
-        body.operation = OperationV1::SetAccountCatalogComplete(invalid);
+        body.operation = OperationV1::SetAccountCatalog(invalid);
         assert!(f.service.preview(f.ctx(), body.clone()).is_err());
         assert_eq!(f.prefix().await, before);
     }
@@ -333,12 +328,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     wire.as_object_mut().unwrap().remove("ownership");
     assert!(serde_json::from_value::<CatalogRequestV1>(wire).is_err());
     assert_eq!(f.prefix().await, before);
-    submit(
-        &mut f,
-        111,
-        OperationV1::SetAccountCatalogComplete(valid.clone()),
-    )
-    .await;
+    submit(&mut f, 111, OperationV1::SetAccountCatalog(valid.clone())).await;
     refresh(&mut f, &path, empty).await;
     let accepted = f.prefix().await;
     let mut change = valid;
@@ -346,19 +336,14 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     change.prior_revision = Some(data::id(12));
     change.ownership.denominator = CommitSeq(2);
     body.expected_head = accepted.through;
-    body.operation = OperationV1::SetAccountCatalogComplete(change);
+    body.operation = OperationV1::SetAccountCatalog(change);
     assert!(f.service.preview(f.ctx(), body).is_err());
     assert_eq!(f.prefix().await, accepted);
     f.service.close().await.unwrap();
 }
 
 async fn declare_activity_accounts(f: &mut Fixture, path: &Path, empty: &NativeHead) {
-    submit(
-        f,
-        120,
-        OperationV1::SetAccountCatalogComplete(data::catalog()),
-    )
-    .await;
+    submit(f, 120, OperationV1::SetAccountCatalog(data::catalog())).await;
     refresh(f, path, empty.clone()).await;
     for (n, role, class, sign) in [
         (
@@ -394,7 +379,7 @@ async fn declare_activity_accounts(f: &mut Fixture, path: &Path, empty: &NativeH
         submit(
             f,
             u128::from(n) + 1000,
-            OperationV1::SetAccountCatalogComplete(request),
+            OperationV1::SetAccountCatalog(request),
         )
         .await;
         refresh(f, path, empty.clone()).await;
@@ -1041,7 +1026,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
         else {
             panic!()
         };
-        CatalogEngine::set_complete(
+        CatalogEngine::set(
             &state,
             &CatalogRequestV1 {
                 schema_version: revision.schema_version,

@@ -151,7 +151,7 @@ pub fn evidence(
 
 pub fn activity_state() -> DomainState {
     let mut state = state();
-    let plan = CatalogEngine::set_complete(&state, &catalog()).unwrap();
+    let plan = CatalogEngine::set(&state, &catalog()).unwrap();
     apply(&mut state, &plan);
     let mut policy = serde_json::from_str::<Vec<AuthoritativeRecordV1>>(include_str!(
         "../../../../fixtures/contracts/v1/records.json"
@@ -248,7 +248,7 @@ pub fn monetary_state() -> DomainState {
             role,
             created_at: date("2026-01-01"),
         });
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         apply(&mut state, &plan);
     }
     let policy = DateConversionPolicyV1 {

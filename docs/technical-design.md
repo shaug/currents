@@ -287,9 +287,9 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 | Command family | Contract |
 |---|---|
 | `PublishImport` | Publish a verified staged batch and receipt/checkpoint. No recognition. |
-| `AdoptInterpretation`, `SetOrganization`, `SetReviewDisposition` | Record explicit meaning/precedence/provenance; distinguish reporting-only edits from accounting changes. |
-| `AdoptActivity`, `CorrectRecognition`, `ReplaceAccountingSegment` | Exact previewed consequences; enforce recognition ownership and opening/correction rules. |
-| `AssociateLegsComplete` | Quantified lifecycle/transfer/payroll/duplicate association; reject overlap or include required corrections atomically. |
+| `AdoptInterpretation`, `SetReviewDisposition` | Record explicit meaning/precedence/provenance; distinguish reporting-only edits from accounting changes. |
+| `AdoptActivity` | Exact previewed consequences; enforce recognition ownership and opening/correction rules. |
+| `AssociateLegs` | Quantified lifecycle/transfer/payroll/duplicate association; reject overlap or include required corrections atomically. |
 | `EvaluateReconciliation`, `ConfirmReconciliation` | Evaluate pinned predicate; confirmation rechecks dependency digest and records exact scope. |
 | `SetCommitment`, `SetOccurrenceMatch`, `SaveForecast` | Planning-only durable changes; cannot append accounting postings. |
 | `Export`, `Backup`, `Verify`, `Rebuild`, `Migrate` | Privileged maintenance operations with explicit destination, coherent basis, and recovery state. |
@@ -502,7 +502,7 @@ Atomic correction/backfill may exceed one native batch. The private composition 
 
 Within the owner writer transaction: resolve same-ID retry; verify expected head and grants; validate references/recognition/allocations; record evidence/decision and derived invalidations; validate/persist native frozen batch via the seam; capture native head; record command result and domain commit; COMMIT. A confirmed validation failure before COMMIT rolls back both sides. A known COMMIT rejection followed by confirmed rollback also leaves neither side committed. COMMIT I/O or connection failure can be outcome-unknown even without a transport failure: preserve doubleentry/SQLx uncertainty classification, stop further writes on that connection, reopen and audit, then resolve the command-result/digest and complete native/domain correspondence before retry. Never report a rollback merely because COMMIT returned an error. No side effect occurs outside this transaction except already encrypted staging and postcommit notifications. If the transport/host loses the result after dispatch, outcome is unknown until status lookup or identical retry; never create a new ID to guess.
 
-Each projection build records its semantic version and source prefix. Full replay reconstructs both Currents state and native canonical history in a new destination. Verify native audit, canonical leaf/head equality, ordered posting/domain hashes and command identity maps; equal final balances are insufficient. A stale/failed/divergent native projection cannot answer a current query. Startup full verification is the conservative initial policy; any incremental optimization requires equivalence tests and still validates authoritative prefix continuity.
+Each projection build records its semantic version and source prefix. Full replay reconstructs both Currents state and native canonical history in a new destination. Verify native audit, canonical leaf/head equality, ordered posting/domain hashes and command identity maps; equal final balances are insufficient. A stale/failed/divergent native projection cannot answer a current query. Startup full verification is the conservative initial policy; any incremental optimization requires equivalence tests and still validates authoritative prefix continuity. [Startup replay cost](performance.md) records the measured cost of full replay at household scale and the decision to optimize it.
 
 ### Precision, investment basis and FX
 

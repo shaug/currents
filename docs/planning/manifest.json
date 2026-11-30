@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "status": "proposed-not-published",
-  "design_sha256": "03cd2988bac8e02bd5757f45196aac6efae5f57a56806ce3d33857892c68e5b4",
+  "design_sha256": "742e317de7f812995e8dbe5c117d226317728bb761d5ff453a997b3e7a274ba3",
   "repository": null,
   "publication": {
     "authorized": false,
@@ -2426,7 +2426,7 @@
         "C-SECTION6"
       ],
       "why": "Implement loan payment decomposition and dated manual assets/liabilities with evidence/method/ownership share.",
-      "scope": "Implement loan payment decomposition and dated manual assets/liabilities with evidence/method/ownership share. Principal, interest, fees, payoff, statement and accrued assertions have separate semantics. Unknown payment portion explicitly unresolved; amortization remains planning input. Manual values do not appreciate or refresh merely on launch. Expose RecordManualPositionV1 and RecordLoanPaymentV1 through service OperationV1 variants, with owner preview and exact existing ManualEngine/LoanEngine validations, not UI-only SQL.",
+      "scope": "Implement loan payment decomposition and dated manual assets/liabilities with evidence/method/ownership share. Principal, interest, fees, payoff, statement and accrued assertions have separate semantics. Unknown payment portion explicitly unresolved; amortization remains planning input. Manual values do not appreciate or refresh merely on launch. Expose ManualPositionV1 and LoanPaymentV1 through service OperationV1 variants, with owner preview and exact existing ManualEngine/LoanEngine validations, not UI-only SQL.",
       "non_goals": "No application work is authorized by this planning payload. During later authorized implementation: no institutional financial mutations, unapproved live credential use or external publication, or scope beyond the named deliverable. Shared global constraints and explicit disabled gate behavior apply.",
       "files": [
         "crates/currents-domain/src/loans.rs",

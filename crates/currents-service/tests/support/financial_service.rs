@@ -65,7 +65,7 @@ pub(super) async fn submit(
             "expiry must disclose its affected account despite no native operation"
         );
     }
-    if let currents_protocol::OperationV1::SetAccountCatalogComplete(ref request) = body.operation {
+    if let currents_protocol::OperationV1::SetAccountCatalog(ref request) = body.operation {
         assert!(
             preview
                 .effects
@@ -281,7 +281,7 @@ pub(super) fn template_catalog_commands(
             else {
                 panic!()
             };
-            Some(OperationV1::SetAccountCatalogComplete(CatalogRequestV1 {
+            Some(OperationV1::SetAccountCatalog(CatalogRequestV1 {
                 schema_version: r.schema_version,
                 revision_id: r.id,
                 prior_revision: r.prior_revision,
@@ -302,7 +302,7 @@ pub(super) async fn declare_template(f: &mut Fixture, template: &DomainState) {
     }
 }
 
-fn legacy_capture(n: u32, version: &str, effective: &str) -> CaptureBatchV1 {
+fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatchV1 {
     let context = ImportContextV1 {
         receipt_id: fixture::id(n + if version == "1" { 2 } else { 20_000 }),
         source: SourceIdentityV1 {
@@ -337,8 +337,8 @@ fn legacy_capture(n: u32, version: &str, effective: &str) -> CaptureBatchV1 {
     )
     .unwrap()
 }
-pub(super) async fn publish_legacy(f: &mut Fixture, n: u32, version: &str, effective: &str) {
-    let evidence = ImportEvidence::new(legacy_capture(n, version, effective)).unwrap();
+pub(super) async fn publish_csv(f: &mut Fixture, n: u32, version: &str, effective: &str) {
+    let evidence = ImportEvidence::new(csv_capture(n, version, effective)).unwrap();
     let import = evidence.request();
     refresh_financial(f, Some(evidence)).await;
     submit(
@@ -349,7 +349,7 @@ pub(super) async fn publish_legacy(f: &mut Fixture, n: u32, version: &str, effec
     .await;
     refresh_financial(f, None).await;
 }
-pub(super) fn legacy_binding(n: u32) -> SourceFacetBindingV1 {
+pub(super) fn csv_binding(n: u32) -> SourceFacetBindingV1 {
     SourceFacetBindingV1 {
         observation: fixture::id(n),
         parse_product: fixture::id(n + 1),
