@@ -1,7 +1,7 @@
 //! CUR-018 effective-dated dataset policy revisions and position selection,
 //! using synthetic identities and exact public interfaces.
 use currents_domain::{
-    ReplayEngine, catalog::CatalogEngine, policy::PolicyEngine, position::PositionEngine,
+    catalog::CatalogEngine, policy::PolicyEngine, position::PositionEngine,
     recognition::RecognitionEngine, reconciliation::ReconciliationEngine,
 };
 use currents_types::*;
@@ -11,6 +11,10 @@ use std::collections::BTreeMap;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
+use admission::{admitted, indexed, refused, unfrozen};
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -99,86 +103,6 @@ fn threshold(source: u32, seconds: u64) -> FreshnessThresholdV1 {
     }
 }
 
-/// The committed commit after `state` that holds `records` and one owner
-/// `Policy` decision.
-fn commit(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainCommitV1 {
-    let seq = CommitSeq(state.through.0 + 1);
-    let n = u32::try_from(seq.0).unwrap();
-    let command_id = id::<CommandId>(9000 + n);
-    let command_digest = Digest([88; 32]);
-    let adopted: Vec<RecordId> = records
-        .iter()
-        .filter_map(|record| match record {
-            AuthoritativeRecordV1::DatasetPolicyRevision(r) => Some(r.id.into()),
-            _ => None,
-        })
-        .collect();
-    let decisions = if adopted.is_empty() {
-        vec![]
-    } else {
-        vec![DecisionEnvelopeV1 {
-            id: id(9100 + n),
-            commit: seq,
-            item_position: 0,
-            decision_type: DecisionKind::Policy,
-            schema_version: 1,
-            actor: id(9200),
-            authority: AuthorityKind::Owner,
-            grant_id: None,
-            command_id,
-            command_digest,
-            references: adopted.clone(),
-            recorded_time: serde_json::from_value(json!("2026-11-27T00:00:00Z")).unwrap(),
-            adopted_result: adopted,
-            policy: PolicyReferenceV1 {
-                id: id(P),
-                version: 1,
-            },
-            corrections: vec![],
-            supersedes: vec![],
-        }]
-    };
-    DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records,
-        decisions,
-        native_head_after: NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([0; 32]),
-        },
-        digest: Digest([u8::try_from(seq.0).unwrap(); 32]),
-        command_result: CommandResultV1 {
-            command_id,
-            digest: command_digest,
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    }
-}
-
-fn replay(state: &mut DomainState, records: Vec<AuthoritativeRecordV1>) {
-    let next = commit(state, records);
-    ReplayEngine::apply(state, &next).unwrap();
-}
-
-/// Replay refuses `records` after `state` and keeps the prior head.
-fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    let mut copy = state.clone();
-    assert!(ReplayEngine::apply(&mut copy, &commit(state, records)).is_err());
-    assert_eq!(copy.through, state.through);
-    assert_eq!(copy.domain_digest, state.domain_digest);
-    assert_eq!(copy.records, state.records);
-    assert_eq!(copy.dataset_policies, state.dataset_policies);
-}
-
 /// The engine refuses `request` with no plan, and `state` keeps its head.
 fn refuses(state: &DomainState, request: &SetDatasetPolicyV1) {
     let before = (state.through, state.domain_digest, state.records.clone());
@@ -244,30 +168,29 @@ fn checking(n: u32, connection: u32, name: &str) -> CatalogRequestV1 {
     request
 }
 
-/// Families P and Q, a points unit, and accounts A and B whose aliases use
-/// connections S1 and S2, each replayed.
+/// A points unit, then families P and Q and accounts A and B whose aliases
+/// use connections S1 and S2, each admitted. The points unit has no native
+/// form, so the starting state holds it beside the dataset's USD.
 fn world() -> DomainState {
-    let mut state = state();
-    replay(
-        &mut state,
-        vec![
-            policy(P),
-            policy(Q),
-            AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
-                id: id(730),
-                version: 1,
-                units: vec![UnitDefinition {
-                    id: id::<UnitId>(POINTS),
-                    exponent: 0,
-                    native_code: "PTS".into(),
-                    kind: UnitKind::Analytical,
-                }],
-            }),
-        ],
+    let mut genesis = state();
+    genesis.records.insert(
+        id(730),
+        AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+            id: id(730),
+            version: 1,
+            units: vec![UnitDefinition {
+                id: id::<UnitId>(POINTS),
+                exponent: 0,
+                native_code: "PTS".into(),
+                kind: UnitKind::Analytical,
+            }],
+        }),
     );
+    let genesis = indexed(genesis);
+    let mut state = unfrozen(&genesis, vec![policy(P), policy(Q)]).unwrap();
     for request in [checking(A, S1, "A"), checking(B, S2, "B")] {
         let plan = CatalogEngine::set(&state, &request).unwrap();
-        replay(&mut state, plan.records);
+        state = admitted(&state, &plan);
     }
     state
 }
@@ -298,7 +221,7 @@ fn cur_018_policy_revision_round_trip() {
     assert!(plan.invalidations.is_empty());
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
 
-    replay(&mut state, plan.records.clone());
+    state = admitted(&state, &plan);
     assert_eq!(
         state.records.get(&RecordId::from(recorded.id)),
         Some(&AuthoritativeRecordV1::DatasetPolicyRevision(recorded))
@@ -346,7 +269,7 @@ fn cur_018_policy_unknown_stays_unknown() {
         recorded.reporting_currency.unwrap().value,
         SourceValue::Unknown
     );
-    replay(&mut state, plan.records);
+    state = admitted(&state, &plan);
     let governing = PolicyEngine::governing(&state, day("2026-11-05")).unwrap();
     assert_eq!(
         governing.timezone,
@@ -372,7 +295,7 @@ fn cur_018_policy_later_revision_wins_inside_its_dates() {
         &priority(&state, None, scope(Some("2026-11-01"), None), [S1, S2]),
     )
     .unwrap();
-    replay(&mut state, v1.records);
+    state = admitted(&state, &v1);
     let through_v1 = state.clone();
     let v2 = PolicyEngine::set(
         &state,
@@ -386,7 +309,7 @@ fn cur_018_policy_later_revision_wins_inside_its_dates() {
     .unwrap();
     assert_eq!(revision(&v2).version, 2);
     assert_eq!(revision(&v2).prior_version, Some(1));
-    replay(&mut state, v2.records);
+    state = admitted(&state, &v2);
 
     let order = |state: &DomainState, civil: &str| {
         PolicyEngine::governing(state, day(civil))
@@ -476,7 +399,7 @@ fn cur_018_policy_rejects_bad_requests() {
     }
 
     let plan = PolicyEngine::set(&state, &valid).unwrap();
-    replay(&mut state, plan.records);
+    state = admitted(&state, &plan);
     // After version 1, the prior version must be 1.
     for prior in [None, Some(0), Some(2)] {
         refuses(&state, &priority(&state, prior, from.clone(), [S2, S1]));
@@ -495,7 +418,7 @@ fn cur_018_policy_replay_rejects_forged_revision() {
     let v1 = PolicyEngine::set(&state, &priority(&state, None, from.clone(), [S1, S2])).unwrap();
     // A second revision on the same prior version, planned before version 1.
     let rival = PolicyEngine::set(&state, &priority(&state, None, from.clone(), [S2, S1])).unwrap();
-    replay(&mut state, v1.records);
+    state = admitted(&state, &v1);
     refused(&state, rival.records);
 
     // Two revisions on the same prior version in one commit.
@@ -510,7 +433,7 @@ fn cur_018_policy_replay_rejects_forged_revision() {
 
     // A stale prior version: version 2 is committed, then a revision that
     // still names version 1.
-    replay(&mut state, a.records);
+    state = admitted(&state, &a);
     refused(&state, b.records);
 
     // An ownership share of 3/2 the engine would refuse.
@@ -531,7 +454,7 @@ fn cur_018_policy_replay_rejects_forged_revision() {
         vec![AuthoritativeRecordV1::DatasetPolicyRevision(renamed)],
     );
     // The engine's own plan is admitted.
-    replay(&mut state, plan.records);
+    admitted(&state, &plan);
 }
 
 // Position selection. Component A is the fixture's USD checking account,
@@ -1723,19 +1646,19 @@ fn cur_018_overlap_declaration_rules() {
     let mut state = world();
     for (n, name) in [(C, "C"), (H, "H"), (R, "R"), (Q, "Q")] {
         let plan = CatalogEngine::set(&state, &checking(n, S1, name)).unwrap();
-        replay(&mut state, plan.records);
+        state = admitted(&state, &plan);
     }
     let mut half = checking(P, S1, "P");
     half.ownership.numerator = CommitSeq(1);
     half.ownership.denominator = CommitSeq(2);
     let plan = CatalogEngine::set(&state, &half).unwrap();
-    replay(&mut state, plan.records);
+    state = admitted(&state, &plan);
     let mut closed = checking(R, S1, "R");
     closed.revision_id = id(R + 3);
     closed.prior_revision = Some(id(R + 2));
     closed.catalog.lifecycle = Lifecycle::Closed;
     let plan = CatalogEngine::set(&state, &closed).unwrap();
-    replay(&mut state, plan.records);
+    state = admitted(&state, &plan);
 
     let refuses = |state: &DomainState, request: &CatalogRequestV1| {
         assert!(
@@ -1777,7 +1700,7 @@ fn cur_018_overlap_declaration_rules() {
         root.overlapping_components = vec![id(C + 1), id(R + 1)];
     }
     refused(&state, forged);
-    replay(&mut state, plan.records);
+    state = admitted(&state, &plan);
 
     // A second total over a part T lists, or over T itself, is refused; one
     // over Q is not.

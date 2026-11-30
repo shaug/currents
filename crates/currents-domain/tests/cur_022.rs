@@ -26,6 +26,9 @@ use serde_json::Value;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -38,8 +41,8 @@ mod security_transfers;
 #[allow(dead_code)]
 mod transfer_fixtures;
 use TradeSideV1::{Buy, Sell};
+use admission::*;
 use investments::*;
-use sha2::{Digest as _, Sha256};
 
 /// The hand-computed expected values for `scenario`.
 fn oracle(scenario: &str) -> Value {
@@ -1825,23 +1828,6 @@ fn recognition(n: u32) -> RecognitionId {
     id::<RecognitionId>(n + 4)
 }
 
-/// `plan` proposed as the next commit, with its invalidations.
-fn corrected(state: &DomainState, plan: &DecisionPlan) -> Candidate {
-    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
-    invalidating(state, plan, batch)
-}
-
-/// The records and invalidations of `plan` proposed as the next commit with
-/// the manifest of `batch`.
-fn invalidating(state: &DomainState, plan: &DecisionPlan, batch: AccountingBatchV1) -> Candidate {
-    let mut c = candidate(state, plan.records.clone(), batch);
-    c.commit.command_result.effects.invalidations = plan.invalidations.clone();
-    c.commit.digest = Digest([0; 32]);
-    c.commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&c.commit).unwrap()).into());
-    c
-}
-
 /// The trade correction revision `plan` holds first.
 fn trade_revision(plan: &DecisionPlan) -> &RecognitionCorrectionRevisionV1 {
     let Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(revision)) = plan.records.first()
@@ -1934,7 +1920,7 @@ fn cur_022_4_cost_correction_reverses_gain() {
     assert!(plan.invalidations.contains(&id(8950)));
     // One commit reverses the buy, adds its replacement and reverses the
     // allocation at its own date.
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     let entries: Vec<(RecognitionId, bool, String)> = good
         .batch
         .operations
@@ -1998,7 +1984,10 @@ fn cur_022_4_cost_correction_reverses_gain() {
         &state,
     )
     .unwrap();
-    rejected(&state, &invalidating(&state, &plan, alone));
+    rejected(
+        &state,
+        &invalidating(&state, plan.records.clone(), &plan.invalidations, alone),
+    );
     let mut records = plan.records.clone();
     let AuthoritativeRecordV1::RecognitionCorrectionRevision(forged) = &mut records[0] else {
         panic!("the revision first")
@@ -2010,7 +1999,7 @@ fn cur_022_4_cost_correction_reverses_gain() {
     };
     let mut forged = plan.clone();
     forged.records = records;
-    rejected(&state, &corrected(&state, &forged));
+    rejected(&state, &planned(&state, &forged));
 }
 
 #[test]
@@ -2035,7 +2024,7 @@ fn cur_022_4_date_correction_reorders_fifo() {
         panic!("a trade correction")
     };
     assert_eq!(retired_allocations, &[id::<RecognitionId>(9001)]);
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(
         fifo(&next, 8240),
         known_basis(&o["carrying_cost"], &o["gross_gain"])
@@ -2127,7 +2116,7 @@ fn cur_022_4_quantity_correction_reverses_later_allocations() {
         retired_allocations,
         &[id::<RecognitionId>(9001), id::<RecognitionId>(9021)]
     );
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), None);
     assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_after"])));
     assert_eq!(
@@ -2161,7 +2150,7 @@ fn cur_022_4_quantity_correction_reverses_later_allocations() {
     };
     assert!(retired_allocations.is_empty());
     assert!(matches!(&plan.accounting, AccountingIntent::Corrections(c) if c.len() == 1));
-    let next = admit(&both, &corrected(&both, &plan)).unwrap();
+    let next = admit(&both, &planned(&both, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), Some(usd(&o["gain_before"])));
     assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_before"])));
     assert_eq!(fifo(&next, 8240), fifo(&both, 8240));
@@ -2256,7 +2245,7 @@ fn cur_022_trade_correction_refusals() {
     // A second correction of the retired trade.
     let first = retrade(&state, 8400, Buy, buy, Some("2026-02-03"));
     let plan = replace_trade(&state, recognition(8200), &first).unwrap();
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     let second = retrade(&next, 8600, Buy, buy, Some("2026-02-04"));
     refused(&next, recognition(8200), &second);
     // The replacement is the live tip and may be corrected in turn.
@@ -2267,7 +2256,7 @@ fn cur_022_trade_correction_refusals() {
         reason: "Synthetic trade correction".into(),
     };
     let plan = CorrectionEngine::replace_trade(&next, id(8590), &tip, &second).unwrap();
-    admit(&next, &corrected(&next, &plan)).unwrap();
+    admit(&next, &planned(&next, &plan)).unwrap();
 
     // The buy of a reinvested dividend.
     let (state, rows) = reinvested();
@@ -2321,7 +2310,7 @@ fn cur_022_4_sale_correction_reverses_own_allocation() {
         panic!("a trade correction")
     };
     assert_eq!(retired_allocations, &[id::<RecognitionId>(9001)]);
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), None);
     assert_eq!(
         balance_of(&next, DISPOSAL_CLEARING),
@@ -2388,7 +2377,7 @@ fn cur_022_4_correction_keeps_earlier_cash_in_lieu() {
         panic!("a trade correction")
     };
     assert_eq!(retired_allocations, &[id::<RecognitionId>(9021)]);
-    let next = admit(&both, &corrected(&both, &plan)).unwrap();
+    let next = admit(&both, &planned(&both, &plan)).unwrap();
     let reversed = &next.accounting.as_ref().unwrap().reversed;
     assert!(!reversed.contains(&id::<RecognitionId>(9001)));
     assert!(reversed.contains(&id::<RecognitionId>(9021)));
@@ -2741,7 +2730,7 @@ fn cur_022_trade_correction_reaches_transfer() {
         }
     );
     assert!(plan.invalidations.contains(&id(9100)));
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     let entries: Vec<(RecognitionId, bool)> = good
         .batch
         .operations
@@ -2794,7 +2783,7 @@ fn cur_022_trade_correction_reaches_transfer() {
         replacement_trade: id(8400),
         retired_allocations: vec![reversed_basis],
     };
-    rejected(&state, &corrected(&state, &forged));
+    rejected(&state, &planned(&state, &forged));
 }
 
 /// The split world after the 3-for-2 split, with the cash in lieu adopted
@@ -2856,7 +2845,7 @@ fn correct_split(
 fn split_corrected() -> (DomainState, DomainState, DecisionPlan) {
     let state = split_sold();
     let plan = correct_split(&state, 8500, two_for_one("2026-03-02")).unwrap();
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     (state, next, plan)
 }
 
@@ -2880,7 +2869,7 @@ fn cur_022_4_split_correction_reverses_gain() {
     assert!(plan.invalidations.contains(&id(8950)));
     // One commit reverses the old adjustment, the cash in lieu and both
     // allocations at their own dates, and posts the new adjustment.
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     let entries: Vec<(RecognitionId, bool, String)> = good
         .batch
         .operations
@@ -2977,13 +2966,16 @@ fn cur_022_4_split_correction_reverses_gain() {
         &state,
     )
     .unwrap();
-    rejected(&state, &invalidating(&state, &plan, short));
+    rejected(
+        &state,
+        &invalidating(&state, plan.records.clone(), &plan.invalidations, short),
+    );
     let mut forged = plan.clone();
     let AuthoritativeRecordV1::SplitCorrection(record) = &mut forged.records[0] else {
         panic!("the correction first")
     };
     record.retired_allocations.pop();
-    rejected(&state, &corrected(&state, &forged));
+    rejected(&state, &planned(&state, &forged));
 }
 
 #[test]
@@ -3073,7 +3065,7 @@ fn cur_022_split_correction_refusals() {
         },
     )
     .unwrap();
-    admit(&next, &corrected(&next, &tip)).unwrap();
+    admit(&next, &planned(&next, &tip)).unwrap();
 
     // A split that pays cash in lieu may be corrected twice: each
     // correction binds the same cash row again.
@@ -3087,7 +3079,7 @@ fn cur_022_split_correction_refusals() {
             reason: "Synthetic split correction".into(),
         };
         let plan = InvestmentEngine::correct_split(state, &request).unwrap();
-        admit(state, &corrected(state, &plan)).unwrap()
+        admit(state, &planned(state, &plan)).unwrap()
     };
     // 3 × 5/2 = 7.5 and 3 × 7/2 = 10.5 each leave 0.5 for the cash row.
     let once = correct(&state, 8700, 8500, 5, 4);
@@ -3183,7 +3175,7 @@ fn cur_022_split_correction_reaches_transfer() {
     };
     assert_eq!(record.retired_allocations, [id::<RecognitionId>(9101)]);
     assert!(plan.invalidations.contains(&id(9100)));
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(carrying(&next, P2), balance(0, 1));
     assert_eq!(carrying(&next, P), usd(&oracle("transfer")["moved_cost"]));
     assert_eq!(balance_of(&next, Q), Some(balance(5, SECA_UNIT)));
@@ -3273,7 +3265,7 @@ fn rebuilt() -> (DomainState, DecisionPlan) {
 fn cur_022_backfill_rebuilds_cohorts() {
     let (state, plan) = rebuilt();
     let o = oracle("backfill");
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     assert_eq!(
         frozen_entries(&good),
         [
@@ -3379,7 +3371,7 @@ fn cur_022_backfill_reverses_dependent_basis() {
         [recognition_id(OLD_OPENING), reversed]
     );
     assert!(plan.invalidations.contains(&id(9001)));
-    let good = corrected(&state, &plan);
+    let good = planned(&state, &plan);
     assert_eq!(
         frozen_entries(&good),
         [
@@ -3454,7 +3446,7 @@ fn cur_022_backfill_reaches_transfer() {
     );
     assert!(plan.invalidations.contains(&id(9100)));
     assert!(plan.invalidations.contains(&id(9101)));
-    let next = admit(&state, &corrected(&state, &plan)).unwrap();
+    let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(carrying(&next, P2), balance(0, 1));
     assert_eq!(balance_of(&next, G), None);
     assert_eq!(
@@ -3547,9 +3539,9 @@ fn cur_022_backfill_refusals() {
 fn cur_022_backfill_replay() {
     // Replay and the accounting adapter accept both committed replacements.
     let (state, plan) = rebuilt();
-    admit(&state, &corrected(&state, &plan)).unwrap();
+    admit(&state, &planned(&state, &plan)).unwrap();
     let (based, rebase) = rebased();
-    admit(&based, &corrected(&based, &rebase)).unwrap();
+    admit(&based, &planned(&based, &rebase)).unwrap();
 
     // A batch that drops the basis reversal is refused.
     let AccountingIntent::Corrections(corrections) = &rebase.accounting else {
@@ -3560,7 +3552,15 @@ fn cur_022_backfill_replay() {
     };
     let dropped = AccountingIntent::Corrections(vec![retire.clone()]);
     let batch = AccountingAdapter::freeze(&dropped, &based).unwrap();
-    rejected(&based, &invalidating(&based, &rebase, batch.clone()));
+    rejected(
+        &based,
+        &invalidating(
+            &based,
+            rebase.records.clone(),
+            &rebase.invalidations,
+            batch.clone(),
+        ),
+    );
     // So is a commit whose closure and invalidations drop it too.
     let mut forged = rebase.clone();
     let Some(AuthoritativeRecordV1::AccountingSegment(segment)) = forged.records.last_mut() else {
@@ -3568,7 +3568,10 @@ fn cur_022_backfill_replay() {
     };
     segment.replacement_closure.pop();
     forged.invalidations.retain(|n| *n != id(9001));
-    rejected(&based, &invalidating(&based, &forged, batch));
+    rejected(
+        &based,
+        &invalidating(&based, forged.records.clone(), &forged.invalidations, batch),
+    );
 
     // A batch that emits the buy before the new opening is refused.
     let AccountingIntent::Corrections(corrections) = &plan.accounting else {
@@ -3581,5 +3584,8 @@ fn cur_022_backfill_replay() {
     swapped.replacement.reverse();
     let batch =
         AccountingAdapter::freeze(&AccountingIntent::Corrections(vec![swapped]), &state).unwrap();
-    rejected(&state, &invalidating(&state, &plan, batch));
+    rejected(
+        &state,
+        &invalidating(&state, plan.records.clone(), &plan.invalidations, batch),
+    );
 }

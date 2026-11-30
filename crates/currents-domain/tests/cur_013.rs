@@ -5,6 +5,9 @@ use currents_types::*;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 
 #[test]
 fn cur_013_catalog_commands() {
@@ -193,6 +196,34 @@ fn cur_013_1() {
     let another = posted(final_source, 600, 30);
     assert!(RecognitionEngine::adopt(&state, &another).is_err());
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
+}
+/// An adoption's recognition holds at most the 1,024 postings one native
+/// entry allows.
+#[test]
+fn adoption_refuses_more_postings_than_one_entry_holds() {
+    use currents_domain::recognition::RecognitionEngine;
+    let mut state = monetary_state();
+    let binding = evidence(&mut state, 200, -96, None);
+    // The expense side of a -96 purchase, split into `count - 1` postings
+    // that still total 96.
+    let with_postings = |count: usize| {
+        let mut request = posted(binding.clone(), 300, 30);
+        let terms = request.terms_mut();
+        let extra = u32::try_from(count - 2).unwrap();
+        terms.postings[1].amount = amount(96 - i128::from(extra));
+        let template = terms.postings[1].clone();
+        for k in 0..extra {
+            terms.postings.push(PostingV1 {
+                id: id(10_000 + k),
+                amount: amount(1),
+                ..template.clone()
+            });
+        }
+        request
+    };
+    assert!(RecognitionEngine::adopt(&state, &with_postings(1_024)).is_ok());
+    let error = RecognitionEngine::adopt(&state, &with_postings(1_025)).unwrap_err();
+    assert_eq!(error.class, ErrorClass::InvalidReference);
 }
 #[test]
 fn cur_013_2() {
@@ -558,36 +589,10 @@ fn replay_recognition_rejects_future_policy_and_orphan_authority_atomically() {
     let source = evidence(&mut prior, 200, -96, None);
     let plan = RecognitionEngine::adopt(&prior, &posted(source, 300, 30)).unwrap();
     let seq = CommitSeq(prior.through.0 + 1);
-    let commit = DomainCommitV1 {
-        seq,
-        previous_digest: prior.domain_digest,
-        records: plan.records,
-        decisions: vec![],
-        native_head_after: prior
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([77; 32]),
-        command_result: CommandResultV1 {
-            command_id: id::<CommandId>(999),
-            digest: Digest([88; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    };
-    let mut positive = prior.clone();
-    ReplayEngine::apply(&mut positive, &commit).unwrap();
+    let candidate = admission::planned(&prior, &plan);
+    let positive = admission::admit(&prior, &candidate).unwrap();
     assert_eq!(positive.through, seq);
+    let commit = candidate.commit;
     for orphan in [true, false] {
         let mut bad = commit.clone();
         if orphan {
@@ -687,36 +692,9 @@ fn reject_replayed_anchor_date(opening: bool) {
         }
         RecognitionEngine::adopt(&prior, &request).unwrap()
     };
-    let seq = CommitSeq(prior.through.0 + 1);
-    let mut commit = DomainCommitV1 {
-        seq,
-        previous_digest: prior.domain_digest,
-        records: plan.records,
-        decisions: vec![],
-        native_head_after: prior
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([77; 32]),
-        command_result: CommandResultV1 {
-            command_id: id::<CommandId>(999),
-            digest: Digest([88; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    };
-    let mut positive = prior.clone();
-    ReplayEngine::apply(&mut positive, &commit).unwrap();
+    let candidate = admission::planned(&prior, &plan);
+    admission::admit(&prior, &candidate).unwrap();
+    let mut commit = candidate.commit;
     for r in &mut commit.records {
         if let AuthoritativeRecordV1::Recognition(r) = r {
             for p in &mut r.postings {
@@ -799,7 +777,7 @@ fn catalog_batch_commit(
     prior: &DomainState,
     second_component: ComponentId,
     collision: bool,
-) -> DomainCommitV1 {
+) -> admission::Candidate {
     use currents_domain::catalog::CatalogEngine;
     let mut first = CatalogEngine::current(prior, id(11)).unwrap();
     let mut second = CatalogEngine::current(prior, second_component).unwrap();
@@ -835,41 +813,15 @@ fn catalog_batch_commit(
         )
         .unwrap();
     }
-    let seq = CommitSeq(prior.through.0 + 1);
-    DomainCommitV1 {
-        seq,
-        previous_digest: prior.domain_digest,
-        records: vec![
-            AuthoritativeRecordV1::AccountCatalogRevision(first),
-            AuthoritativeRecordV1::AccountCatalogRevision(second),
-        ],
-        decisions: vec![],
-        native_head_after: prior
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([77; 32]),
-        command_result: CommandResultV1 {
-            command_id: id::<CommandId>(98000),
-            digest: Digest([88; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    }
+    let records = vec![
+        AuthoritativeRecordV1::AccountCatalogRevision(first),
+        AuthoritativeRecordV1::AccountCatalogRevision(second),
+    ];
+    admission::unposted(prior, records)
 }
 fn assert_catalog_batch_rejected(component: ComponentId, collision: bool) {
     let prior = monetary_state();
-    let commit = catalog_batch_commit(&prior, component, collision);
+    let commit = catalog_batch_commit(&prior, component, collision).commit;
     for reverse in [false, true] {
         let mut candidate = commit.clone();
         if reverse {
@@ -897,11 +849,10 @@ fn catalog_batch_alias_replay_is_atomic() {
 }
 #[test]
 fn catalog_batch_independent_replay_and_single_prefixes_pass() {
-    use currents_domain::{ReplayEngine, catalog::CatalogEngine};
+    use currents_domain::catalog::CatalogEngine;
     let prior = monetary_state();
-    let commit = catalog_batch_commit(&prior, id(31), false);
-    let mut state = prior.clone();
-    ReplayEngine::apply(&mut state, &commit).unwrap();
+    let batch = catalog_batch_commit(&prior, id(31), false);
+    let state = admission::admit(&prior, &batch).unwrap();
     assert_eq!(
         CatalogEngine::current(&state, id(11)).unwrap().id,
         id(98001)
@@ -910,11 +861,16 @@ fn catalog_batch_independent_replay_and_single_prefixes_pass() {
         CatalogEngine::current(&state, id(31)).unwrap().id,
         id(98002)
     );
-    for record in &commit.records {
-        let mut single = commit.clone();
-        single.records = vec![record.clone()];
-        let mut prefix = prior.clone();
-        ReplayEngine::apply(&mut prefix, &single).unwrap();
-        assert_eq!(prefix.through, commit.seq);
+    let [
+        revisions @ ..,
+        AuthoritativeRecordV1::FrozenAccountingManifest(_),
+    ] = batch.commit.records.as_slice()
+    else {
+        panic!("revisions, then the manifest")
+    };
+    for record in revisions {
+        let single = admission::unposted(&prior, vec![record.clone()]);
+        let prefix = admission::admit(&prior, &single).unwrap();
+        assert_eq!(prefix.through, batch.commit.seq);
     }
 }
