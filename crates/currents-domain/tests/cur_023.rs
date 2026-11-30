@@ -1447,7 +1447,7 @@ fn seca_value(valuation: &AccountValuationV1) -> HoldingValueV1 {
         panic!("one position")
     };
     assert_eq!(
-        (p.position, norm((p.quantity).amount()), p.basis),
+        (p.position, norm(p.quantity.amount()), p.basis),
         (id(P), whole(10), 1)
     );
     match &p.value {
@@ -2163,7 +2163,7 @@ fn cur_023_converted_share_is_exact() {
     assert_eq!(exact(&response.aggregate), money(13_050_055, 4, 1));
     assert_eq!(
         response.conversions[0].converted,
-        (Some(money(110_011, 3, 1))).map(Money::from)
+        Some(Money::from(money(110_011, 3, 1)))
     );
 
     // 100.01 EUR at 1.100000000000000001 needs a scale of 20.
@@ -2426,8 +2426,8 @@ fn q_valued(
         quantity: Quantity::from(whole(quantity)),
         source: HoldingQuantitySourceV1::Recognized,
         price: price.map(id),
-        value: (value.map(norm)).map(Money::from),
-        remainder: (value.map(|v| Amount::new(0, 0, v.unit_id).unwrap())).map(Money::from),
+        value: value.map(norm).map(Money::from),
+        remainder: value.map(|v| Money::zero(v.unit_id)),
         reported: Some(Money::from(norm(usd_cents(reported)))),
     }
 }
@@ -2573,7 +2573,7 @@ fn cur_023_holdings_priced_in_other_currency() {
         vec![conversion(
             "2026-11-29",
             FreshnessStatus::Fresh,
-            (converted).map(Money::from)
+            converted.map(Money::from)
         )]
     );
 

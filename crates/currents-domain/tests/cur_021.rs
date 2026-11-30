@@ -813,7 +813,7 @@ fn cur_021_3_incomplete_snapshot_keeps_missing_security() {
     assert_eq!(listed.quantity, Quantity::from(units(6, SECA_UNIT)));
     assert_eq!(
         listed.market_value,
-        (Some(Amount::new(60000, 2, unit_id(1)).unwrap())).map(Money::from)
+        Some(Money::from(Amount::new(60000, 2, unit_id(1)).unwrap()))
     );
 }
 
@@ -831,7 +831,7 @@ fn cur_021_3_complete_snapshot_records_absence_assertion() {
     assert_eq!(first.scope, vec![account_id(Q), account_id(QB)]);
     assert_eq!(
         first.market_value,
-        (Some(Amount::new(60000, 2, unit_id(1)).unwrap())).map(Money::from)
+        Some(Money::from(Amount::new(60000, 2, unit_id(1)).unwrap()))
     );
     let b = holdings_of(&next, PB, "2026-11-30");
     assert_eq!(b.quantity, Quantity::from(balance(3, SECB_UNIT)));
