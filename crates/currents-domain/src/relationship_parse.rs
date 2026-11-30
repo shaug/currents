@@ -153,7 +153,7 @@ pub(crate) fn validate(
     for revision in chain.into_iter().rev() {
         expected = revision
             .correction
-            .apply("correction.corrections", &expected)
+            .apply("correction", &expected)
             .map_err(|e| e.naming(revision.id))?;
         if expected != revision.row {
             return Err(EngineError::refused("row").naming(revision.id));
