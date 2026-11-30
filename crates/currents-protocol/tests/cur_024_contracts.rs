@@ -61,6 +61,11 @@ fn cur_024_wire_vectors_round_trip() {
             "{file} {kind} has its recorded digest"
         );
         assert!(accepts(command, &case), "the schema accepts {file} {kind}");
+        // No identifier names the nil UUID, in the schema or the decoder.
+        let mut nil = case.clone();
+        nil["dataset_id"] = serde_json::json!("00000000-0000-0000-0000-000000000000");
+        assert!(!accepts(command, &nil), "the schema refuses a nil ID");
+        assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&nil).unwrap()).is_err());
     }
 }
 
@@ -93,6 +98,7 @@ fn accepts(schema: &Value, value: &Value) -> bool {
         "anyOf" => rule
             .as_array()
             .is_some_and(|s| s.iter().any(|s| accepts(s, value))),
+        "not" => !accepts(rule, value),
         "properties" => value.as_object().is_none_or(|o| {
             o.iter()
                 .all(|(k, v)| rule.get(k).is_none_or(|s| accepts(s, v)))

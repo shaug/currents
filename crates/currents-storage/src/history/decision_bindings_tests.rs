@@ -4,8 +4,8 @@ use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use std::path::Path;
 
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x47; 32]), CipherProfileV1)
@@ -18,7 +18,7 @@ fn input(prior: u64) -> HistoryAppend {
         records: vec![],
         decisions: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(id(u128::from(prior) + 100).0),
+            command_id: id::<CommandId>(u128::from(prior) + 100),
             digest: hash(&prior.to_be_bytes()),
             state: CommandState::Committed,
             commit: None,
@@ -123,7 +123,7 @@ impl Binding {
         match self {
             Self::Commit => decision.commit = CommitSeq(99),
             Self::Position => decision.item_position += 1,
-            Self::CommandId => decision.command_id = CommandId(id(999).0),
+            Self::CommandId => decision.command_id = id::<CommandId>(999),
             Self::CommandDigest => decision.command_digest = hash(b"another command"),
         }
     }
@@ -200,7 +200,7 @@ async fn rejects_binding_and_rolls_back_native(container: Container, binding: Bi
     let probe = store
         .writer()
         .accounting
-        .begin_authority(CommandId(id(600).0))
+        .begin_authority(id::<CommandId>(600))
         .await
         .unwrap();
     assert_eq!(probe.native_head(), first.native_head_after);

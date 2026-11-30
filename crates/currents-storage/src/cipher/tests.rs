@@ -147,7 +147,7 @@ fn a_rejected_later_connection_stays_damage() {
         // So do a command lookup and staging: their timeout is damage too.
         let error = store
             .writer()
-            .command_record(CommandId(uuid::Uuid::from_u128(1)))
+            .command_record(CommandId::new(uuid::Uuid::from_u128(1)).unwrap())
             .await
             .expect_err("a damaged file must not be read");
         assert_eq!(error.class, ErrorClass::IntegrityFailure);
@@ -197,7 +197,7 @@ fn a_full_pool_is_retryable_not_damage() {
         while held.len() < pool.options().get_max_connections() as usize {
             held.push(pool.acquire().await.unwrap());
         }
-        let command = CommandId(uuid::Uuid::from_u128(1));
+        let command = CommandId::new(uuid::Uuid::from_u128(1)).unwrap();
         assert_eq!(
             store.writer().command_record(command).await.err(),
             Some(EngineError::unavailable())
@@ -278,7 +278,7 @@ fn empty_append() -> crate::HistoryAppend {
         records: vec![],
         decisions: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(uuid::Uuid::from_u128(2)),
+            command_id: CommandId::new(uuid::Uuid::from_u128(2)).unwrap(),
             digest: Digest([2; 32]),
             state: CommandState::Committed,
             commit: None,

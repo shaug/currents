@@ -4,8 +4,8 @@ use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use std::path::Path;
 
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x47; 32]), CipherProfileV1)
@@ -26,7 +26,7 @@ fn append_input(prior: u64, records: Vec<AuthoritativeRecordV1>) -> HistoryAppen
         records,
         decisions: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(id(u128::from(prior) + 100).0),
+            command_id: id::<CommandId>(u128::from(prior) + 100),
             digest: hash(&prior.to_be_bytes()),
             state: CommandState::Committed,
             commit: None,
@@ -45,14 +45,14 @@ fn review(n: u128) -> AuthoritativeRecordV1 {
     })
 }
 fn definitions(base: u128) -> Vec<AuthoritativeRecordV1> {
-    let account = AccountId(id(base + 4).0);
+    let account = id::<AccountId>(base + 4);
     // The account's unit is defined later in this same commit.
     vec![
         AuthoritativeRecordV1::AccountComponent(AccountComponentV1 {
             id: id(base + 3),
             account_id: account,
             account_class: AccountClass::Asset,
-            unit_id: UnitId(id(base + 2).0),
+            unit_id: id::<UnitId>(base + 2),
             normal_sign: NormalSign::Debit,
             aliases: vec![],
             ownership: OwnershipV1 {
@@ -70,7 +70,7 @@ fn definitions(base: u128) -> Vec<AuthoritativeRecordV1> {
             id: id(base + 1),
             version: 1,
             units: vec![UnitDefinition {
-                id: UnitId(id(base + 2).0),
+                id: id::<UnitId>(base + 2),
                 exponent: 2,
                 native_code: "USD".into(),
                 kind: UnitKind::Currency,
@@ -107,8 +107,11 @@ impl Role {
     fn set(self, effects: &mut EffectsV1, target: RecordId) {
         match self {
             Self::Records => effects.records = vec![target],
-            Self::Accounts => effects.accounts = vec![AccountId(target.0)],
-            Self::Amounts => effects.amounts = vec![Amount::new(125, 2, UnitId(target.0)).unwrap()],
+            Self::Accounts => effects.accounts = vec![AccountId::new(target.uuid()).unwrap()],
+            Self::Amounts => {
+                effects.amounts =
+                    vec![Amount::new(125, 2, UnitId::new(target.uuid()).unwrap()).unwrap()]
+            }
             Self::Invalidations => effects.invalidations = vec![target],
         }
     }
@@ -136,7 +139,11 @@ async fn command_effects_roundtrip_same_and_prior_prefix_families() {
     let store = open(&path).await;
     let mut input = append_input(0, definitions(1000));
     input.result.effects = all_effects(1000);
-    input.result.effects.records.extend([id(1001), id(1003)]);
+    input
+        .result
+        .effects
+        .records
+        .extend([id::<RecordId>(1001), id(1003)]);
     let first = store
         .writer()
         .synthetic_append_records(input)
@@ -283,7 +290,7 @@ async fn rejects_invalid_effects_and_native_operation(role: Role) {
         let probe = store
             .writer()
             .accounting
-            .begin_authority(CommandId(id(500).0))
+            .begin_authority(id::<CommandId>(500))
             .await
             .unwrap();
         assert_eq!(
@@ -486,12 +493,12 @@ async fn command_effect_amount_validation_is_preserved() {
         Amount {
             coefficient: 1,
             scale: 19,
-            unit_id: UnitId(id(1002).0),
+            unit_id: id::<UnitId>(1002),
         },
         Amount {
             coefficient: i128::MIN,
             scale: 0,
-            unit_id: UnitId(id(1002).0),
+            unit_id: id::<UnitId>(1002),
         },
     ] {
         let mut input = append_input(0, definitions(1000));
@@ -532,7 +539,7 @@ async fn lookups_beyond_one_chunk_keep_every_check() {
             .result
             .effects
             .records
-            .extend(reviews.iter().map(|n| id(*n)));
+            .extend(reviews.iter().map(|n| id::<RecordId>(*n)));
         *input.result.effects.records.last_mut().unwrap() = last;
         input
     };

@@ -123,12 +123,12 @@ choices!(ReconciliationStatus {
 )]
 #[serde(deny_unknown_fields)]
 pub struct EvidenceLineV1 {
-    pub observation: RecordId,
-    pub facet: RecordId,
+    pub observation: ObservationId,
+    pub facet: FacetId,
 }
 impl Schema for EvidenceLineV1 {
     fn schema() -> serde_json::Value {
-        serde_json::json!({"type":"object","additionalProperties":false,"required":["observation","facet"],"properties":{"observation":RecordId::schema(),"facet":RecordId::schema()}})
+        serde_json::json!({"type":"object","additionalProperties":false,"required":["observation","facet"],"properties":{"observation":ObservationId::schema(),"facet":FacetId::schema()}})
     }
 }
 /// One security's quantities that a holdings comparison found unequal: the
@@ -258,7 +258,7 @@ dto!(CoverageV1 {
     scope: DateScope,
     status: CoverageStatus
 });
-dto!(SourceIdentityV1 { source:String, connection_id:RecordId, device_id:Option<RecordId> });
+dto!(SourceIdentityV1 { source:String, connection_id:ConnectionId, device_id:Option<DeviceId> });
 dto!(SourceAliasV1 {
     source: SourceIdentityV1,
     original_id: String
@@ -269,28 +269,32 @@ dto!(ContentReferenceV1 {
     media_type: String
 });
 dto!(PolicyReferenceV1 {
-    id: RecordId,
+    id: DatasetPolicyId,
     version: u32
 });
-dto!(DatasetDefinitionV1 { id:DatasetId, format_versions:FormatVersionsV1, household_timezone:SourceValue<String>, reporting_currency:UnitId, unit_catalog:RecordId, ownership_perimeter:Vec<OwnershipV1>, commit_head:CommitSeq, policy_versions:PolicyVersionsV1 });
-dto!(DatasetPolicyV1 { id:RecordId, version:u32, policies:PolicyVersionsV1, source_precedence:Vec<RecordId>, freshness_seconds:CommitSeq, opening_policy:RecordId, withholding_policy:RecordId });
+dto!(DatePolicyReferenceV1 {
+    id: DatePolicyId,
+    version: u32
+});
+dto!(DatasetDefinitionV1 { id:DatasetId, format_versions:FormatVersionsV1, household_timezone:SourceValue<String>, reporting_currency:UnitId, unit_catalog:UnitCatalogId, ownership_perimeter:Vec<OwnershipV1>, commit_head:CommitSeq, policy_versions:PolicyVersionsV1 });
+dto!(DatasetPolicyV1 { id:DatasetPolicyId, version:u32, policies:PolicyVersionsV1, source_precedence:Vec<ConnectionId>, freshness_seconds:CommitSeq, opening_policy:DatasetPolicyId, withholding_policy:DatasetPolicyId });
 // One owner-adopted, effective-dated revision of a dataset policy family.
 // Each changed field is exactly as the request states it; a null field is
 // one this revision does not set.
-dto!(DatasetPolicyRevisionV1 { id:RecordId, policy_id:RecordId, version:u32, prior_version:Option<u32>, effective_scope:DateScope, ownership_perimeter:Option<PolicyChangeV1<Vec<OwnershipV1>>>, source_priority:Option<PolicyChangeV1<Vec<RecordId>>>, freshness_thresholds:Option<PolicyChangeV1<Vec<FreshnessThresholdV1>>>, timezone:Option<PolicyChangeV1<TimezonePolicyV1>>, reporting_currency:Option<PolicyChangeV1<UnitId>> });
-dto!(UnitCatalogV1 { id:RecordId, version:u32, units:Vec<UnitDefinition> });
-dto!(AccountComponentV1 { id:RecordId, account_id:AccountId, account_class:AccountClass, unit_id:UnitId, normal_sign:NormalSign, aliases:Vec<SourceAliasV1>, ownership:OwnershipV1, coverage:Vec<CoverageV1>, opening_boundary:SourceValue<TemporalValue>, overlapping_components:Vec<RecordId>, lifecycle:Lifecycle, display_name:String });
+dto!(DatasetPolicyRevisionV1 { id:PolicyRevisionId, policy_id:DatasetPolicyId, version:u32, prior_version:Option<u32>, effective_scope:DateScope, ownership_perimeter:Option<PolicyChangeV1<Vec<OwnershipV1>>>, source_priority:Option<PolicyChangeV1<Vec<ConnectionId>>>, freshness_thresholds:Option<PolicyChangeV1<Vec<FreshnessThresholdV1>>>, timezone:Option<PolicyChangeV1<TimezonePolicyV1>>, reporting_currency:Option<PolicyChangeV1<UnitId>> });
+dto!(UnitCatalogV1 { id:UnitCatalogId, version:u32, units:Vec<UnitDefinition> });
+dto!(AccountComponentV1 { id:ComponentId, account_id:AccountId, account_class:AccountClass, unit_id:UnitId, normal_sign:NormalSign, aliases:Vec<SourceAliasV1>, ownership:OwnershipV1, coverage:Vec<CoverageV1>, opening_boundary:SourceValue<TemporalValue>, overlapping_components:Vec<ComponentId>, lifecycle:Lifecycle, display_name:String });
 dto!(AccountAliasV1 {
-    id: RecordId,
+    id: AccountAliasId,
     account_id: AccountId,
     alias: SourceAliasV1
 });
-dto!(OwnershipPerimeterV1 { id:RecordId, version:u32, ownership:Vec<OwnershipV1> });
-dto!(ImportReceiptV1 { id:RecordId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, truncated:bool, complete:bool, contents:Vec<ContentReferenceV1> });
+dto!(OwnershipPerimeterV1 { id:PerimeterId, version:u32, ownership:Vec<OwnershipV1> });
+dto!(ImportReceiptV1 { id:ReceiptId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, truncated:bool, complete:bool, contents:Vec<ContentReferenceV1> });
 dto!(ReportedFieldV1 { name:String, value:SourceValue<String> });
-dto!(ObservationVersionV1 { id:RecordId, source:SourceIdentityV1, original_ids:Vec<String>, sanitized_representation:String, reported_fields:Vec<ReportedFieldV1>, temporal:TemporalValue, semantic_kind:ObservationKind, prior_version:Option<RecordId>, tombstone_of:Option<RecordId>, content_digest:Digest });
-dto!(MovementFacetV1 { lineage_key:RecordId, kind:ObservationKind, amount:SourceValue<Amount>, temporal:TemporalValue });
-dto!(ParseProductV1 { source_version_id:RecordId, parser_id:String, parser_version:String, facets:Vec<MovementFacetV1> });
+dto!(ObservationVersionV1 { id:ObservationId, source:SourceIdentityV1, original_ids:Vec<String>, sanitized_representation:String, reported_fields:Vec<ReportedFieldV1>, temporal:TemporalValue, semantic_kind:ObservationKind, prior_version:Option<ObservationId>, tombstone_of:Option<ObservationId>, content_digest:Digest });
+dto!(MovementFacetV1 { lineage_key:FacetId, kind:ObservationKind, amount:SourceValue<Amount>, temporal:TemporalValue });
+dto!(ParseProductV1 { source_version_id:ObservationId, parser_id:String, parser_version:String, facets:Vec<MovementFacetV1> });
 // What a source-reported balance measures (technical design section 6).
 // Only balances of the same kind compare. A lender's payoff quote and its
 // accrued-interest figure are their own kinds, never a posted balance.
@@ -303,13 +307,13 @@ choices!(BalanceKindV1 {
     Unknown
 });
 dto!(BalanceFacetKindV1 {
-    facet: RecordId,
+    facet: FacetId,
     kind: BalanceKindV1
 });
 // Addressable immutable product. `balance_kinds` holds one kind for each
 // balance facet, in facet ID order.
 dto!(AddressedParseProductV1 {
-    id: RecordId,
+    id: ParseProductId,
     schema_version: u32,
     product: ParseProductV1,
     balance_kinds: Vec<BalanceFacetKindV1>
@@ -319,17 +323,16 @@ impl AddressedParseProductV1 {
         if self.schema_version != 1 {
             return Err(EngineError::version());
         }
-        if self.id.0.is_nil()
-            || self.id == self.product.source_version_id
+        if RecordId::from(self.id) == self.product.source_version_id.into()
             || self
                 .product
                 .facets
                 .iter()
-                .any(|facet| facet.lineage_key == self.id)
+                .any(|facet| facet.lineage_key.uuid() == self.id.uuid())
         {
             return Err(EngineError::invalid());
         }
-        let mut balances: Vec<RecordId> = self
+        let mut balances: Vec<FacetId> = self
             .product
             .facets
             .iter()
@@ -337,14 +340,14 @@ impl AddressedParseProductV1 {
             .map(|facet| facet.lineage_key)
             .collect();
         balances.sort();
-        let named: Vec<RecordId> = self.balance_kinds.iter().map(|k| k.facet).collect();
+        let named: Vec<FacetId> = self.balance_kinds.iter().map(|k| k.facet).collect();
         if named != balances || !named.windows(2).all(|pair| pair[0] < pair[1]) {
             return Err(EngineError::invalid());
         }
         Ok(())
     }
     /// The kind of balance `facet` reports.
-    pub fn balance_kind(&self, facet: RecordId) -> BalanceKindV1 {
+    pub fn balance_kind(&self, facet: FacetId) -> BalanceKindV1 {
         self.balance_kinds
             .iter()
             .find(|k| k.facet == facet)
@@ -352,23 +355,23 @@ impl AddressedParseProductV1 {
     }
 }
 dto!(EvidenceAllocationV1 {
-    observation: RecordId,
-    facet: RecordId,
+    observation: ObservationId,
+    facet: FacetId,
     amount: Amount
 });
 dto!(InterpretationV1 { kind:DecisionKind, authority:AuthorityKind, evidence:Vec<RecordId>, reason:String });
-dto!(FinancialEventV1 { id:RecordId, legs:Vec<LegId>, interpretation:SourceValue<InterpretationV1> });
-dto!(FinancialLegV1 { id:LegId, event_id:RecordId, account_id:AccountId, movement:Amount, allocations:Vec<EvidenceAllocationV1>, effective:TemporalValue, posting:TemporalValue, unresolved_residual:SourceValue<Amount>, interpretation:SourceValue<InterpretationV1> });
+dto!(FinancialEventV1 { id:EventId, legs:Vec<LegId>, interpretation:SourceValue<InterpretationV1> });
+dto!(FinancialLegV1 { id:LegId, event_id:EventId, account_id:AccountId, movement:Amount, allocations:Vec<EvidenceAllocationV1>, effective:TemporalValue, posting:TemporalValue, unresolved_residual:SourceValue<Amount>, interpretation:SourceValue<InterpretationV1> });
 dto!(PostingV1 {
-    id: RecordId,
+    id: PostingId,
     account_id: AccountId,
     amount: Amount,
     effective: TemporalValue,
     posting: TemporalValue
 });
-dto!(RecognitionV1 { id:RecognitionId, lineage:RecordId, postings:Vec<PostingV1>, kind:RecognitionKind, evidence_allocations:Vec<EvidenceAllocationV1>, leg_ids:Vec<LegId>, scope:DateScope, bookkeeping_date:TemporalValue, date_policy:PolicyReferenceV1 });
+dto!(RecognitionV1 { id:RecognitionId, lineage:LineageId, postings:Vec<PostingV1>, kind:RecognitionKind, evidence_allocations:Vec<EvidenceAllocationV1>, leg_ids:Vec<LegId>, scope:DateScope, bookkeeping_date:TemporalValue, date_policy:DatePolicyReferenceV1 });
 dto!(RecognitionCorrectionRevisionV1 {
-    id: RecordId,
+    id: CorrectionRevisionId,
     schema_version: u32,
     prior_recognition: RecognitionId,
     replacement_recognition: RecognitionId,
@@ -393,8 +396,8 @@ pub enum RecognitionCorrectionRemapV1 {
         replacement_adoption: RecordId,
     },
     ReplacedTrade {
-        retired_trade: RecordId,
-        replacement_trade: RecordId,
+        retired_trade: TradeId,
+        replacement_trade: TradeId,
         retired_allocations: Vec<RecognitionId>,
     },
 }
@@ -447,8 +450,8 @@ impl Schema for RecognitionCorrectionRemapV1 {
                         "additionalProperties": false,
                         "required": ["retired_trade", "replacement_trade", "retired_allocations"],
                         "properties": {
-                            "retired_trade": RecordId::schema(),
-                            "replacement_trade": RecordId::schema(),
+                            "retired_trade": TradeId::schema(),
+                            "replacement_trade": TradeId::schema(),
                             "retired_allocations": Vec::<RecognitionId>::schema()
                         }
                     }
@@ -468,16 +471,16 @@ dto!(StableLegsReinterpretationV1 {
 // One transfer recognition that a segment replacement reversed and issued
 // again with fresh recognition and posting IDs and unchanged economics.
 dto!(SegmentReemissionV1 {
-    id: RecordId,
+    id: ReemissionId,
     schema_version: u32,
-    segment: RecordId,
+    segment: SegmentId,
     original: RecognitionId,
     replacement: RecognitionId
 });
-dto!(AccountingSegmentV1 { id:RecordId, component:RecordId, prior_segment:Option<RecordId>, opening:RecognitionId, included_activity:Vec<RecognitionId>, replacement_closure:Vec<RecognitionId>, approved_accounts:Vec<AccountId>, residual_disposition:SourceValue<String> });
+dto!(AccountingSegmentV1 { id:SegmentId, component:ComponentId, prior_segment:Option<SegmentId>, opening:RecognitionId, included_activity:Vec<RecognitionId>, replacement_closure:Vec<RecognitionId>, approved_accounts:Vec<AccountId>, residual_disposition:SourceValue<String> });
 // `accounting_dependencies` names the recognitions, legs, association
 // revisions and segments the claim compared.
-dto!(ReconciliationClaimV1 { id:RecordId, kind:ReconciliationKindV1, comparison_version:u32, basis:ReadBasis, scope:Vec<AccountId>, unit:UnitId, cutoffs:DateScope, evidence_dependencies:Vec<RecordId>, decision_dependencies:Vec<RecordId>, accounting_dependencies:Vec<RecordId>, dependency_digest:Digest, matched_allocations:Vec<EvidenceAllocationV1>, differences:Vec<Amount>, exclusions:Vec<RecordId>, status:ReconciliationStatus, reasons:Vec<ClaimReasonV1>, reason:String });
+dto!(ReconciliationClaimV1 { id:ClaimId, kind:ReconciliationKindV1, comparison_version:u32, basis:ReadBasis, scope:Vec<AccountId>, unit:UnitId, cutoffs:DateScope, evidence_dependencies:Vec<RecordId>, decision_dependencies:Vec<DecisionId>, accounting_dependencies:Vec<RecordId>, dependency_digest:Digest, matched_allocations:Vec<EvidenceAllocationV1>, differences:Vec<Amount>, exclusions:Vec<RecordId>, status:ReconciliationStatus, reasons:Vec<ClaimReasonV1>, reason:String });
 // An owner's confirmation or dispute of one claim at the dependency digest
 // the claim recorded. The claim record itself is never rewritten.
 choices!(ClaimDispositionV1 {
@@ -485,13 +488,13 @@ choices!(ClaimDispositionV1 {
     Disputed
 });
 dto!(ReconciliationDispositionV1 {
-    id: RecordId,
-    claim: RecordId,
+    id: ClaimDispositionId,
+    claim: ClaimId,
     dependency_digest: Digest,
     disposition: ClaimDispositionV1,
     reason: String
 });
-dto!(OrganizationRecordV1 { id:RecordId, version:u32, kind:OrganizationKind, targets:Vec<RecordId>, parent:Option<RecordId>, text:String, allocations:Vec<EvidenceAllocationV1>, supersedes:Option<RecordId> });
+dto!(OrganizationRecordV1 { id:OrganizationId, version:u32, kind:OrganizationKind, targets:Vec<LegId>, parent:Option<OrganizationId>, text:String, allocations:Vec<EvidenceAllocationV1>, supersedes:Option<OrganizationId> });
 // The field an organization assignment sets on legs.
 choices!(OrganizationFieldV1 {
     Party,
@@ -500,7 +503,7 @@ choices!(OrganizationFieldV1 {
 });
 // A rule version that produced a value, with the grant it adopted under.
 dto!(RuleSourceV1 {
-    rule: RecordId,
+    rule: RuleId,
     version: u32,
     grant: Option<GrantId>
 });
@@ -511,26 +514,26 @@ dto!(RuleSourceV1 {
 pub enum OrganizationSourceV1 {
     Owner,
     Rule(RuleSourceV1),
-    Proposal(RecordId),
+    Proposal(ProposalId),
 }
 impl Schema for OrganizationSourceV1 {
     fn schema() -> serde_json::Value {
         serde_json::json!({"oneOf":[
             {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"Owner"}}},
             {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Rule"},"value":RuleSourceV1::schema()}},
-            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Proposal"},"value":RecordId::schema()}}
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Proposal"},"value":ProposalId::schema()}}
         ]})
     }
 }
 // One category's portion of a leg's signed amount.
 dto!(CategoryPortionV1 {
-    category: RecordId,
+    category: OrganizationId,
     amount: Amount
 });
 // One category's exact share in a split by ratio: its weight over the sum of
 // the split's weights.
 dto!(CategoryRatioV1 {
-    category: RecordId,
+    category: OrganizationId,
     weight: u32
 });
 // How a split found its portions.
@@ -548,13 +551,13 @@ dto!(CategorySplitV1 { portions:Vec<CategoryPortionV1>, ratios:Vec<CategoryRatio
 // The value an assignment holds: a party's or an unsplit category's first
 // version, a set of tag first versions sorted by ID, or a category split.
 tagged!(AssignedValueV1 {
-    Definition(RecordId),
-    Tags(Vec<RecordId>),
+    Definition(OrganizationId),
+    Tags(Vec<OrganizationId>),
     Split(CategorySplitV1)
 });
 impl AssignedValueV1 {
     /// Every definition the value names.
-    pub fn definitions(&self) -> Vec<RecordId> {
+    pub fn definitions(&self) -> Vec<OrganizationId> {
         match self {
             Self::Definition(id) => vec![*id],
             Self::Tags(tags) => tags.clone(),
@@ -564,7 +567,7 @@ impl AssignedValueV1 {
 }
 // One version of a field's value on legs. `value` is null when the version
 // clears the value.
-dto!(OrganizationAssignmentV1 { id:RecordId, schema_version:u32, version:u32, supersedes:Option<RecordId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<AssignedValueV1>, override_action:OverrideActionV1, source:OrganizationSourceV1 });
+dto!(OrganizationAssignmentV1 { id:AssignmentId, schema_version:u32, version:u32, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<AssignedValueV1>, override_action:OverrideActionV1, source:OrganizationSourceV1 });
 impl OrganizationSourceV1 {
     /// The owner set the value, directly or by adopting a proposal.
     pub fn is_owner(&self) -> bool {
@@ -575,7 +578,7 @@ impl OrganizationSourceV1 {
 // version that reports the field, the field's name and its exact text.
 dto!(ProposalInputFieldV1 {
     leg: LegId,
-    observation: RecordId,
+    observation: ObservationId,
     name: String,
     text: String
 });
@@ -584,13 +587,13 @@ dto!(ProposalInputFieldV1 {
 dto!(ProposedValueV1 {
     leg: LegId,
     field: OrganizationFieldV1,
-    value: RecordId
+    value: OrganizationId
 });
 // A local producer's suggestion, kept with the exact input fields, model,
 // rule context and outputs. `confidence` is in basis points. It holds no
 // grant and sets no value; an owner adopts it with an assignment whose source
 // names it.
-dto!(OrganizationProposalV1 { id:RecordId, schema_version:u32, legs:Vec<LegId>, inputs:Vec<ProposalInputFieldV1>, model:String, model_version:String, context:Vec<RecordId>, outputs:Vec<ProposedValueV1>, confidence:u32, note:String });
+dto!(OrganizationProposalV1 { id:ProposalId, schema_version:u32, legs:Vec<LegId>, inputs:Vec<ProposalInputFieldV1>, model:String, model_version:String, context:Vec<RecordId>, outputs:Vec<ProposedValueV1>, confidence:u32, note:String });
 /// The tier an organization rule answers in: one account's legs, or every
 /// leg in the dataset.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -611,7 +614,7 @@ impl Schema for RuleScopeV1 {
 // one observation it binds reports every `predicate` field exactly. The rule
 // sets `field` to `adopted_value`, a definition's first version, and a higher
 // `priority` wins within the scope's tier.
-dto!(RuleDefinitionV1 { id:RecordId, version:u32, supersedes:Option<RecordId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:RecordId });
+dto!(RuleDefinitionV1 { id:RuleId, version:u32, supersedes:Option<RuleId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:OrganizationId });
 // One version of an owner's standing grant for version `rule_version` of rule
 // `rule_id`. While its latest version is not `revoked`, the internal rule
 // evaluator may adopt that rule version's value on a leg of one of
@@ -619,13 +622,13 @@ dto!(RuleDefinitionV1 { id:RecordId, version:u32, supersedes:Option<RecordId>, s
 // binds reports every `conditions` field exactly. `grant_id` is the first
 // version's record ID. A revision revokes the grant and changes nothing
 // else.
-dto!(RuleGrantV1 { id:RecordId, version:u32, supersedes:Option<RecordId>, grant_id:GrantId, rule_id:RecordId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1>, revoked:bool });
-dto!(ReviewRecordV1 { id:RecordId, targets:Vec<RecordId>, disposition:ReviewDisposition, reason:String });
-dto!(ScenarioV1 { id:RecordId, version:u32, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<String> });
+dto!(RuleGrantV1 { id:RuleGrantId, version:u32, supersedes:Option<RuleGrantId>, grant_id:GrantId, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1>, revoked:bool });
+dto!(ReviewRecordV1 { id:ReviewId, targets:Vec<RecordId>, disposition:ReviewDisposition, reason:String });
+dto!(ScenarioV1 { id:ScenarioId, version:u32, basis:ReadBasis, commitments:Vec<CommitmentId>, assumptions:Vec<String> });
 dto!(ForecastPointV1 { account_id:AccountId, at:TemporalValue, amount:SourceValue<Amount>, uncertainty:Vec<String> });
 // One owner observation of a manual asset or liability, exactly as its
 // request states it (C11). It posts nothing.
-dto!(ManualObservationV1 { id:RecordId, schema_version:u32, prior_observation:Option<RecordId>, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
+dto!(ManualObservationV1 { id:ManualObservationId, schema_version:u32, prior_observation:Option<ManualObservationId>, component:ComponentId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
 // The leg that moves a loan by a payment's principal, and the lender's
 // movement row it binds when the owner retains one.
 dto!(LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> });
@@ -638,11 +641,69 @@ dto!(LoanUnresolvedPortionV1 {
 // One adopted loan payment (C11): the loan, the event, the cash leg and its
 // row, the principal leg, each portion's class, account and amount, what the
 // unknown portions leave unresolved, and the recognition that posts them.
-dto!(LoanPaymentRecordV1 { id:RecordId, schema_version:u32, loan:RecordId, event_id:RecordId, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions:Vec<LoanPortionV1>, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
-dto!(DecisionEnvelopeV1 { id:RecordId, commit:CommitSeq, item_position:u32, decision_type:DecisionKind, schema_version:u32, actor:RecordId, authority:AuthorityKind, grant_id:Option<GrantId>, command_id:CommandId, command_digest:Digest, references:Vec<RecordId>, recorded_time:RecordedInstant, adopted_result:Vec<RecordId>, policy:PolicyReferenceV1, corrections:Vec<RecordId>, supersedes:Vec<RecordId> });
+dto!(LoanPaymentRecordV1 { id:LoanPaymentId, schema_version:u32, loan:ComponentId, event_id:EventId, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions:Vec<LoanPortionV1>, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(DecisionEnvelopeV1 { id:DecisionId, commit:CommitSeq, item_position:u32, decision_type:DecisionKind, schema_version:u32, actor:ClientId, authority:AuthorityKind, grant_id:Option<GrantId>, command_id:CommandId, command_digest:Digest, references:Vec<RecordId>, recorded_time:RecordedInstant, adopted_result:Vec<RecordId>, policy:PolicyReferenceV1, corrections:Vec<DecisionId>, supersedes:Vec<DecisionId> });
 tagged!(AuthoritativeRecordV1 {
  DateConversionPolicy(DateConversionPolicyV1), FrozenAccountingManifest(FrozenAccountingManifestV1), Dataset(DatasetDefinitionV1), DatasetPolicy(DatasetPolicyV1), UnitCatalog(UnitCatalogV1), AccountComponent(AccountComponentV1), AccountAlias(AccountAliasV1), OwnershipPerimeter(OwnershipPerimeterV1), ImportReceipt(ImportReceiptV1), ObservationVersion(ObservationVersionV1), AddressedParseProduct(AddressedParseProductV1), FinancialEvent(FinancialEventV1), FinancialLeg(FinancialLegV1), Decision(DecisionEnvelopeV1), Recognition(RecognitionV1), RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1), AccountingSegment(AccountingSegmentV1), SegmentReemission(SegmentReemissionV1), ReconciliationClaim(ReconciliationClaimV1), ReconciliationDisposition(ReconciliationDispositionV1), Organization(OrganizationRecordV1), Review(ReviewRecordV1), Commitment(CommitmentV1), OccurrenceMatch(OccurrenceMatchV1), Scenario(ScenarioV1), ForecastRun(ForecastRunV1), AccountCatalogRevision(AccountCatalogRevisionV1), ActivityAdoption(ActivityAdoptionV1), PendingExpiry(PendingExpiryV1), AssociationRevision(AssociationRevisionV1), RelationshipCapture(RelationshipCaptureV1), RelationshipParseRevision(RelationshipParseRevisionV1), Security(SecurityV1), Position(PositionV1), Trade(TradeV1), DatasetPolicyRevision(DatasetPolicyRevisionV1), HoldingsSnapshot(HoldingsSnapshotV1), OrganizationAssignment(OrganizationAssignmentV1), Reinvestment(ReinvestmentV1), CorporateAction(CorporateActionV1), OrganizationProposal(OrganizationProposalV1), RuleDefinition(RuleDefinitionV1), ManualObservation(ManualObservationV1), FxExchange(FxExchangeV1), RuleGrant(RuleGrantV1), FxRates(FxRatesV1), DisposalBasis(DisposalBasisV1), LoanPayment(LoanPaymentRecordV1), LotTransfer(LotTransferV1), SplitCorrection(SplitCorrectionV1)
 });
+impl AuthoritativeRecordV1 {
+    /// The record's ID. An occurrence match has none of its own.
+    pub fn id(&self) -> Option<RecordId> {
+        use AuthoritativeRecordV1 as R;
+        Some(match self {
+            R::DateConversionPolicy(v) => v.id.into(),
+            R::FrozenAccountingManifest(v) => v.id.into(),
+            R::Dataset(v) => v.id.into(),
+            R::DatasetPolicy(v) => v.id.into(),
+            R::UnitCatalog(v) => v.id.into(),
+            R::AccountComponent(v) => v.id.into(),
+            R::AccountAlias(v) => v.id.into(),
+            R::OwnershipPerimeter(v) => v.id.into(),
+            R::ImportReceipt(v) => v.id.into(),
+            R::ObservationVersion(v) => v.id.into(),
+            R::AddressedParseProduct(v) => v.id.into(),
+            R::FinancialEvent(v) => v.id.into(),
+            R::FinancialLeg(v) => v.id.into(),
+            R::Decision(v) => v.id.into(),
+            R::Recognition(v) => v.id.into(),
+            R::RecognitionCorrectionRevision(v) => v.id.into(),
+            R::AccountingSegment(v) => v.id.into(),
+            R::SegmentReemission(v) => v.id.into(),
+            R::ReconciliationClaim(v) => v.id.into(),
+            R::ReconciliationDisposition(v) => v.id.into(),
+            R::Organization(v) => v.id.into(),
+            R::Review(v) => v.id.into(),
+            R::Commitment(v) => v.id.into(),
+            R::OccurrenceMatch(_) => return None,
+            R::Scenario(v) => v.id.into(),
+            R::ForecastRun(v) => v.id.into(),
+            R::AccountCatalogRevision(v) => v.id.into(),
+            R::ActivityAdoption(v) => v.id.into(),
+            R::PendingExpiry(v) => v.id.into(),
+            R::AssociationRevision(v) => v.id.into(),
+            R::RelationshipCapture(v) => v.id.into(),
+            R::RelationshipParseRevision(v) => v.id.into(),
+            R::Security(v) => v.id.into(),
+            R::Position(v) => v.id.into(),
+            R::Trade(v) => v.id.into(),
+            R::DatasetPolicyRevision(v) => v.id.into(),
+            R::HoldingsSnapshot(v) => v.id.into(),
+            R::OrganizationAssignment(v) => v.id.into(),
+            R::Reinvestment(v) => v.id.into(),
+            R::CorporateAction(v) => v.id.into(),
+            R::OrganizationProposal(v) => v.id.into(),
+            R::RuleDefinition(v) => v.id.into(),
+            R::ManualObservation(v) => v.id.into(),
+            R::FxExchange(v) => v.id.into(),
+            R::RuleGrant(v) => v.id.into(),
+            R::FxRates(v) => v.id.into(),
+            R::DisposalBasis(v) => v.id.into(),
+            R::LoanPayment(v) => v.id.into(),
+            R::LotTransfer(v) => v.id.into(),
+            R::SplitCorrection(v) => v.id.into(),
+        })
+    }
+}
 choices!(CommandState {
     Committed,
     Pending,
@@ -666,7 +727,7 @@ dto!(LegAssignedValueV1 {
 // The owner's answer for an assignment on a leg a correction retires: the
 // assignment it answers and the value each replacement leg takes, by leg.
 dto!(AssignmentRemapV1 {
-    supersedes: RecordId,
+    supersedes: AssignmentId,
     values: Vec<LegAssignedValueV1>
 });
 // The owner's answer for one current organization record or assignment on a
@@ -687,7 +748,7 @@ pub struct DomainState {
     /// Exact accepted ordered prefix, not a hash of the lossy latest-ID index.
     pub domain_digest: Digest,
     /// Reconstructed exact-version governing policies at this processed prefix.
-    pub dataset_policies: BTreeMap<(RecordId, u32), DatasetPolicyV1>,
+    pub dataset_policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
     pub accounting: Option<AccountingIndexV1>,
     pub records: BTreeMap<RecordId, AuthoritativeRecordV1>,
     pub through: CommitSeq,
@@ -695,19 +756,24 @@ pub struct DomainState {
     pub invalidated: BTreeSet<RecordId>,
     /// The commit that first recorded each import receipt through this
     /// prefix. Receipts compare in this order, never by their received time.
-    pub receipt_commits: BTreeMap<RecordId, CommitSeq>,
+    pub receipt_commits: BTreeMap<ReceiptId, CommitSeq>,
 }
 impl DomainState {
+    /// Whether some record's ID is `uuid`. Record, lineage, posting and facet
+    /// IDs share one UUID space, so a new ID of any kind names no record.
+    pub fn names_record(&self, uuid: uuid::Uuid) -> bool {
+        RecordId::new(uuid).is_ok_and(|id| self.records.contains_key(&id))
+    }
     /// The lifecycle status a claim's record holds at this prefix.
-    pub fn claim_status(&self, id: RecordId) -> Option<ReconciliationStatus> {
-        match self.records.get(&id) {
+    pub fn claim_status(&self, id: ClaimId) -> Option<ReconciliationStatus> {
+        match self.records.get(&id.into()) {
             Some(AuthoritativeRecordV1::ReconciliationClaim(claim)) => Some(claim.status),
             _ => None,
         }
     }
     /// A claim is invalidated from the commit whose result lists it.
-    pub fn claim_invalidated(&self, id: RecordId) -> bool {
-        self.claim_status(id).is_some() && self.invalidated.contains(&id)
+    pub fn claim_invalidated(&self, id: ClaimId) -> bool {
+        self.claim_status(id).is_some() && self.invalidated.contains(&id.into())
     }
     /// The latest version of the owner's `field` assignment that holds `leg`
     /// at this prefix, including one that adopts a proposal or clears the
@@ -721,7 +787,7 @@ impl DomainState {
             AuthoritativeRecordV1::OrganizationAssignment(a) => Some(a),
             _ => None,
         });
-        let superseded: BTreeSet<RecordId> =
+        let superseded: BTreeSet<AssignmentId> =
             assignments.clone().filter_map(|a| a.supersedes).collect();
         assignments.into_iter().find(|a| {
             a.field == field
@@ -745,7 +811,7 @@ impl DomainState {
 /// value it holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OwnerValueV1 {
-    pub record: RecordId,
+    pub record: AssignmentId,
     pub version: u32,
     pub value: AssignedValueV1,
 }

@@ -14,8 +14,8 @@ use std::{
 #[path = "../../../currents-storage/tests/support/closure.rs"]
 #[allow(dead_code)]
 mod closure;
-pub fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+pub fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 fn unauthorized() -> EngineError {
     EngineError {
@@ -72,9 +72,9 @@ impl Host {
     fn ctx(&self) -> RequestContext {
         RequestContext {
             authenticated_client: id(800),
-            session: SessionId(id(u128::from(self.session.load(Ordering::SeqCst)) + 800).0),
-            grant_id: GrantId(id(900).0),
-            instance_id: InstanceId(id(999).0),
+            session: id::<SessionId>(u128::from(self.session.load(Ordering::SeqCst)) + 800),
+            grant_id: id::<GrantId>(900),
+            instance_id: id::<InstanceId>(999),
         }
     }
 }
@@ -91,7 +91,7 @@ impl HostGrants for Host {
     ) -> Result<(), EngineError> {
         if self.revoked.load(Ordering::SeqCst)
             || ctx.session != self.ctx().session
-            || dataset != DatasetId(id(1000).0)
+            || dataset != id::<DatasetId>(1000)
             || now.unix_timestamp() >= 1_800_003_600
             || capability.is_some_and(|v| {
                 v != format!(
@@ -154,7 +154,7 @@ impl HostGrants for Host {
             return Err(unauthorized());
         }
         let shared = self.shared_grant.load(Ordering::SeqCst);
-        let holder = |actor: RecordId| shared || actor == ctx.authenticated_client;
+        let holder = |actor: ClientId| shared || actor == ctx.authenticated_client;
         match access {
             ResultAccess::Committed(c)
                 if !c
@@ -197,7 +197,7 @@ impl CommandPlanner for Planner {
             let accounting = AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "synthetic review".into(),
             });
-            let record = id(body.command_id.0.as_u128() + 100_000);
+            let record = id(body.command_id.uuid().as_u128() + 100_000);
             return Ok(CommandPlan {
                 import: None,
                 frozen_batch: AccountingAdapter::freeze(&accounting, &state)?,
@@ -212,7 +212,7 @@ impl CommandPlanner for Planner {
                     accounting,
                 },
                 effects: EffectsV1 {
-                    records: vec![record],
+                    records: vec![record.into()],
                     accounts: vec![],
                     amounts: vec![],
                     invalidations: vec![],
@@ -223,8 +223,8 @@ impl CommandPlanner for Planner {
                     operation: DecisionKind::Review,
                     fields: vec!["review".into()],
                 },
-                decision_id: RecordId(body.command_id.0),
-                manifest_id: id(body.command_id.0.as_u128() + 200_000),
+                decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
+                manifest_id: id(body.command_id.uuid().as_u128() + 200_000),
                 policy: PolicyReferenceV1 {
                     id: id(700),
                     version: 1,
@@ -290,17 +290,17 @@ impl CommandPlanner for Planner {
             frozen_batch,
             effects: EffectsV1 {
                 records: vec![id(700)],
-                accounts: vec![AccountId(closure::id(2).0), AccountId(closure::id(3).0)],
+                accounts: vec![closure::id::<AccountId>(2), closure::id::<AccountId>(3)],
                 amounts: vec![],
                 invalidations: vec![id(700)],
             },
             warnings: vec![],
             approval_scope: ApprovalScopeV1 {
-                accounts: vec![AccountId(closure::id(2).0), AccountId(closure::id(3).0)],
+                accounts: vec![closure::id::<AccountId>(2), closure::id::<AccountId>(3)],
                 operation: DecisionKind::Catalog,
                 fields: vec!["catalog".into()],
             },
-            decision_id: RecordId(body.command_id.0),
+            decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
             manifest_id: id(600),
             policy: PolicyReferenceV1 {
                 id: id(700),
@@ -321,16 +321,19 @@ impl CommandPlanner for Planner {
             basis: query.basis.clone(),
             health: vec![Health::Healthy],
             output: QueryOutputV1::Review(
-                [(id(700), "allowed"), (id(701), "EXCLUDED-REVIEW-CANARY")]
-                    .into_iter()
-                    .filter(|(record, _)| query.records.contains(record))
-                    .map(|(record, reason)| ReviewRecordV1 {
-                        id: record,
-                        targets: vec![record],
-                        disposition: ReviewDisposition::Accepted,
-                        reason: reason.into(),
-                    })
-                    .collect(),
+                [
+                    (id::<ReviewId>(700), "allowed"),
+                    (id(701), "EXCLUDED-REVIEW-CANARY"),
+                ]
+                .into_iter()
+                .filter(|(record, _)| query.records.contains(&(*record).into()))
+                .map(|(record, reason)| ReviewRecordV1 {
+                    id: record,
+                    targets: vec![record.into()],
+                    disposition: ReviewDisposition::Accepted,
+                    reason: reason.into(),
+                })
+                .collect(),
             ),
         })
     }
@@ -426,8 +429,8 @@ impl Fixture {
             .unwrap();
         Service::new(
             store,
-            DatasetId(id(1000).0),
-            InstanceId(id(999).0),
+            id::<DatasetId>(1000),
+            id::<InstanceId>(999),
             profile,
             host,
             planner,
@@ -467,8 +470,8 @@ impl Fixture {
     pub fn body(&self, n: u128) -> CommandBodyV1 {
         CommandBodyV1 {
             protocol_version: ProtocolVersion,
-            dataset_id: DatasetId(id(1000).0),
-            command_id: CommandId(id(n).0),
+            dataset_id: id::<DatasetId>(1000),
+            command_id: id::<CommandId>(n),
             expected_head: CommitSeq(0),
             operation: OperationV1::SetDatasetPolicy(SetDatasetPolicyV1 {
                 policy_id: id(700),
@@ -522,7 +525,7 @@ impl Fixture {
         QueryV1 {
             kind: QueryKindV1::QueryReview,
             basis: ReadBasis {
-                dataset_id: DatasetId(id(1000).0),
+                dataset_id: id::<DatasetId>(1000),
                 through_commit: CommitSeq(0),
                 effective_scope: DateScope {
                     start: None,

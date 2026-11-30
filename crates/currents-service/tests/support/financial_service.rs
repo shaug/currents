@@ -61,7 +61,7 @@ pub(super) async fn submit(
     ) {
         assert_eq!(
             preview.effects.accounts,
-            vec![AccountId(fixture::id(10).0)],
+            vec![fixture::id::<AccountId>(10)],
             "expiry must disclose its affected account despite no native operation"
         );
     }
@@ -127,7 +127,7 @@ pub(super) async fn bootstrap_genesis(
     for (_, r) in std::mem::take(&mut fixture.records) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
-                d.id = DatasetId(support::id(1000).0);
+                d.id = support::id::<DatasetId>(1000);
                 d.ownership_perimeter.clear();
                 records.push(AuthoritativeRecordV1::Dataset(d));
             }
@@ -239,7 +239,7 @@ pub(super) async fn bootstrap_genesis(
                 decisions: vec![],
                 staged,
                 result: CommandResultV1 {
-                    command_id: CommandId(support::id(100_001).0),
+                    command_id: support::id::<CommandId>(100_001),
                     digest: Digest([13; 32]),
                     state: CommandState::Committed,
                     commit: None,
@@ -277,7 +277,7 @@ pub(super) fn template_catalog_commands(
                 return None;
             };
             let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-                template.records.get(&r.component_id)
+                template.records.get(&r.component_id.into())
             else {
                 panic!()
             };
@@ -328,7 +328,7 @@ fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatchV1 {
             format: ImportFormatV1::SyntheticCsv,
             parser_version: version.into(),
             unit: UnitDefinition {
-                id: UnitId(fixture::id(1).0),
+                id: fixture::id::<UnitId>(1),
                 exponent: 2,
                 native_code: "USD".into(),
                 kind: UnitKind::Currency,

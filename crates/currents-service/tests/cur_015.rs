@@ -3,8 +3,8 @@ use currents_service as service_api;
 
 use currents_service::ImportEvidence;
 use currents_types::*;
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 fn relationship_capture() -> RelationshipCaptureBatchV1 {
     use currents_acquisition::{capture::BoundedEvidence, identity::RelationshipSourceParser};
@@ -90,8 +90,8 @@ async fn relationship_capture_uses_real_service_staging_and_reopens_exactly() {
             .unwrap();
     f.service = Service::new(
         store,
-        DatasetId(support::id(1000).0),
-        InstanceId(support::id(999).0),
+        support::id::<DatasetId>(1000),
+        support::id::<InstanceId>(999),
         ServiceProfile::Synthetic,
         f.host.clone(),
         std::sync::Arc::new(currents_service::DomainPlanner::new(state, Some(evidence))),
@@ -117,7 +117,7 @@ async fn relationship_capture_uses_real_service_staging_and_reopens_exactly() {
     support::recover_service(&f.service).await;
     let verified = f.service.verified_projection().unwrap();
     assert_eq!(
-        verified.records.get(&capture.capture.id),
+        verified.records.get(&capture.capture.id.into()),
         Some(&AuthoritativeRecordV1::RelationshipCapture(
             capture.capture.clone()
         ))
@@ -137,7 +137,7 @@ async fn relationship_capture_uses_real_service_staging_and_reopens_exactly() {
             .verified_projection()
             .unwrap()
             .records
-            .get(&capture.capture.id),
+            .get(&capture.capture.id.into()),
         Some(&AuthoritativeRecordV1::RelationshipCapture(
             capture.capture.clone()
         ))
@@ -269,7 +269,7 @@ async fn real_service_transfer_mode(
             recognition.postings[0].effective
         );
         for p in &entries[0].postings {
-            if p.original.account_id == AccountId(fixture::id(30).0) {
+            if p.original.account_id == fixture::id::<AccountId>(30) {
                 expense = expense.checked_add(&p.original.amount).unwrap();
             }
         }
@@ -349,7 +349,7 @@ async fn real_service_transfer_mode(
                 edge.source.source_revision = "original".into();
             }
             next.revision.interpretation.evidence =
-                vec![capture.id, fixture::id(1701), fixture::id(1711)];
+                vec![capture.id.into(), fixture::id(1701), fixture::id(1711)];
             for event in &mut next.events {
                 event.interpretation = SourceValue::Known(next.revision.interpretation.clone());
             }
@@ -358,7 +358,7 @@ async fn real_service_transfer_mode(
             }
             let current = refresh_financial(&mut f, None).await;
             assert_eq!(
-                current.records.get(&capture.id),
+                current.records.get(&capture.id.into()),
                 Some(&AuthoritativeRecordV1::RelationshipCapture(capture.clone()))
             );
             assert_eq!(capture.raw, original_raw);
@@ -532,7 +532,7 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
             ErrorClass::InvalidReference
         );
         let mut unresolved = request.clone();
-        unresolved.legs[1].account_id = AccountId(fixture::id(40).0);
+        unresolved.legs[1].account_id = fixture::id::<AccountId>(40);
         unresolved.recognitions[1].postings[0].account_id = unresolved.legs[1].account_id;
         body.operation = OperationV1::AssociateLegs(unresolved);
         assert_eq!(
@@ -541,7 +541,7 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
         );
         assert_eq!(f.prefix().await, before);
         if prepayment {
-            request.legs[1].account_id = AccountId(fixture::id(120).0);
+            request.legs[1].account_id = fixture::id::<AccountId>(120);
             request.recognitions[1].postings[0].account_id = request.legs[1].account_id;
             request.revision.interpretation.reason =
                 "Explicit synthetic owner choice: tax prepayment, not tax expense".into();
@@ -570,7 +570,7 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
             index.recognitions[&request.recognitions[1].id][0].postings[0]
                 .original
                 .account_id,
-            AccountId(fixture::id(if prepayment { 120 } else { 30 }).0)
+            fixture::id::<AccountId>(if prepayment { 120 } else { 30 })
         );
         f.service.close().await.unwrap();
         f.service = f.reopen().await;
@@ -851,12 +851,14 @@ fn assert_opening_state_eq(actual: &DomainState, expected: &DomainState) {
 
 fn assert_boundary_capture(state: &DomainState, receipt: u32, rows: &[RelationshipSourceRowV1]) {
     use sha2::{Digest as _, Sha256};
-    let receipt_id = fixture::id(receipt);
-    let capture_id = fixture::id(receipt + 1);
-    let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(&receipt_id) else {
+    let receipt_id: ReceiptId = fixture::id(receipt);
+    let capture_id: CaptureId = fixture::id(receipt + 1);
+    let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(&receipt_id.into())
+    else {
         panic!("opening fixture did not retain its receipt");
     };
-    let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) = state.records.get(&capture_id)
+    let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
+        state.records.get(&capture_id.into())
     else {
         panic!("opening fixture did not retain its raw capture");
     };
@@ -1063,12 +1065,11 @@ fn cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire() {
     let evidence = ImportEvidence::new_relationship(capture.clone()).unwrap();
     let mut state = DomainState::default();
     for record in evidence.plan(&state).unwrap().records {
-        let id = match &record {
-            AuthoritativeRecordV1::ImportReceipt(r) => r.id,
-            AuthoritativeRecordV1::RelationshipCapture(c) => c.id,
-            _ => panic!(),
-        };
-        state.records.insert(id, record);
+        assert!(matches!(
+            record,
+            AuthoritativeRecordV1::ImportReceipt(_) | AuthoritativeRecordV1::RelationshipCapture(_)
+        ));
+        state.records.insert(record.id().unwrap(), record);
     }
     let context = ImportContextV1 {
         receipt_id: id(200),

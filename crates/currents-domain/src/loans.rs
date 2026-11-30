@@ -8,7 +8,7 @@
 //! leg correction route (`CorrectionEngine::resolve_loan_payment`).
 use crate::catalog::{CatalogEngine, incomplete, known_time, version};
 use crate::investments::quantity::{
-    account, exact, known_leg, owner_interpretation, slotted_entry,
+    account, exact, fresh_id, known_leg, owner_interpretation, slotted_entry,
 };
 use crate::lookup::Lookup;
 use currents_types::*;
@@ -46,12 +46,12 @@ fn amount(
 /// G6). Returns the fact it binds, if any.
 fn principal_leg(
     lookup: &Lookup,
-    event: RecordId,
+    event: EventId,
     interpretation: &InterpretationV1,
     item: &AdoptedLegV1,
     loan: AccountId,
     principal: Amount,
-) -> Result<Option<(RecordId, RecordId)>, EngineError> {
+) -> Result<Option<(ObservationId, FacetId)>, EngineError> {
     let leg = &item.leg;
     if leg.account_id != loan || leg.movement.normalized()? != principal.normalized()? {
         return Err(invalid());
@@ -59,8 +59,7 @@ fn principal_leg(
     if !item.sources.is_empty() {
         return known_leg(lookup, event, interpretation, item, UnitKind::Currency).map(Some);
     }
-    if leg.id.0.is_nil()
-        || leg.event_id != event
+    if leg.event_id != event
         || !leg.allocations.is_empty()
         || leg.unresolved_residual != SourceValue::Absent
         || leg.interpretation != SourceValue::Known(interpretation.clone())
@@ -96,7 +95,8 @@ impl LoanEngine {
     ) -> Result<DecisionPlan, EngineError> {
         let lookup = Lookup::new(state);
         version(request.schema_version)?;
-        let Some(AuthoritativeRecordV1::AccountComponent(loan)) = state.records.get(&request.loan)
+        let Some(AuthoritativeRecordV1::AccountComponent(loan)) =
+            state.records.get(&request.loan.into())
         else {
             return Err(incomplete());
         };
@@ -249,11 +249,11 @@ impl LoanEngine {
             return Err(invalid());
         }
         let mut ids = BTreeSet::new();
-        let fresh = [request.id, event.id]
+        let fresh = [request.id.uuid(), event.id.uuid()]
             .into_iter()
-            .chain(legs.iter().map(|l| RecordId(l.leg.id.0)));
+            .chain(legs.iter().map(|l| l.leg.id.uuid()));
         for id in fresh {
-            if id.0.is_nil() || !ids.insert(id) || state.records.contains_key(&id) {
+            if !fresh_id(state, &mut ids, id) {
                 return Err(invalid());
             }
         }
@@ -343,7 +343,7 @@ pub(crate) fn resolves(
         return Err(EngineError::version());
     }
     let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
-        state.records.get(&RecordId(retired.cash.leg_id.0))
+        state.records.get(&retired.cash.leg_id.into())
     else {
         return Err(incomplete());
     };
@@ -379,13 +379,13 @@ pub(crate) fn request_of(
     next: &DomainState,
     payment: &LoanPaymentRecordV1,
 ) -> Result<LoanPaymentV1, EngineError> {
-    let Some(AuthoritativeRecordV1::FinancialEvent(event)) = next.records.get(&payment.event_id)
+    let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
+        next.records.get(&payment.event_id.into())
     else {
         return Err(incomplete());
     };
     let leg = |id: LegId, source: Option<&SourceFacetBindingV1>| {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = next.records.get(&RecordId(id.0))
-        else {
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = next.records.get(&id.into()) else {
             return Err(incomplete());
         };
         Ok(AdoptedLegV1 {
@@ -394,7 +394,7 @@ pub(crate) fn request_of(
         })
     };
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        next.records.get(&RecordId(payment.recognition.0))
+        next.records.get(&payment.recognition.into())
     else {
         return Err(incomplete());
     };
