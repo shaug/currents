@@ -246,6 +246,22 @@ impl Writer {
     /// comparison. This is not C06 financial replay or a production-ready claim.
     pub async fn audited_prefix(&self) -> Result<AccountingPrefixV1, EngineError> {
         let audited = self.history().audited_tip().await?;
+        self.prefix_at(audited).await
+    }
+    /// The C06 evidence and the exact-tip/native comparison of
+    /// `audited_prefix`, from one verified pass over the history.
+    pub async fn audited_evidence(
+        &self,
+    ) -> Result<(AccountingPrefixV1, crate::ReplayEvidence), EngineError> {
+        let (evidence, tip) = self.history().evidence_and_tip().await?;
+        Ok((self.prefix_at(tip).await?, evidence))
+    }
+    /// The prefix that ends at `audited`, the tip a verified pass just read,
+    /// compared under the writer lock with the stored tip and native head.
+    async fn prefix_at(
+        &self,
+        audited: Option<DomainCommitV1>,
+    ) -> Result<AccountingPrefixV1, EngineError> {
         let mut tx = self
             .accounting
             .begin_audit()
