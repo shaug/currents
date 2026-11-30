@@ -1,0 +1,215 @@
+//! Every typed read of a record set gives what a scan of every record
+//! gives, through any sequence of writes.
+use currents_types::*;
+use proptest::prelude::*;
+
+fn uuid(n: u128) -> uuid::Uuid {
+    uuid::Uuid::from_u128(n)
+}
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid(n)).unwrap()
+}
+
+/// A record of one of three kinds under `n`. A parse product reads
+/// observation version `version`.
+fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
+    match kind {
+        0 => AuthoritativeRecordV1::Review(ReviewRecordV1 {
+            id: id(n),
+            targets: vec![],
+            disposition: ReviewDisposition::Accepted,
+            reason: "synthetic".into(),
+        }),
+        1 => AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+            id: id(n),
+            version: 1,
+            units: vec![],
+        }),
+        _ => AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
+            id: id(n),
+            schema_version: 1,
+            product: ParseProductV1 {
+                source_version_id: id(1000 + version),
+                parser_id: "synthetic".into(),
+                parser_version: "1".into(),
+                facets: vec![],
+            },
+            balance_kinds: vec![],
+        }),
+    }
+}
+
+#[derive(Clone, Debug)]
+enum Write {
+    Insert(u128, u8, u128),
+    Remove(u128),
+    Change(u128, u8, u128),
+    Retain(u128),
+}
+fn write() -> impl Strategy<Value = Write> {
+    prop_oneof![
+        (1..12u128, 0..3u8, 0..3u128).prop_map(|(n, k, v)| Write::Insert(n, k, v)),
+        (1..12u128).prop_map(Write::Remove),
+        (1..12u128, 0..3u8, 0..3u128).prop_map(|(n, k, v)| Write::Change(n, k, v)),
+        (2..5u128).prop_map(Write::Retain),
+    ]
+}
+
+fn scan<'a, K: RecordKind>(records: &'a Records) -> Vec<&'a K> {
+    records.values().filter_map(K::of).collect()
+}
+fn assert_reads_match_scan(records: &Records) {
+    assert_eq!(
+        records.of::<ReviewRecordV1>().collect::<Vec<_>>(),
+        scan(records)
+    );
+    assert_eq!(
+        records.of::<UnitCatalogV1>().collect::<Vec<_>>(),
+        scan(records)
+    );
+    assert_eq!(
+        records.of::<AddressedParseProductV1>().collect::<Vec<_>>(),
+        scan(records)
+    );
+    assert_eq!(
+        records.of::<UnitCatalogV1>().rev().collect::<Vec<_>>(),
+        scan::<UnitCatalogV1>(records)
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>()
+    );
+    for (key, review) in records.entries::<ReviewRecordV1>() {
+        assert_eq!(
+            records.get(&key),
+            Some(&AuthoritativeRecordV1::Review(review.clone()))
+        );
+    }
+    for version in 0..3 {
+        let observation: ObservationId = id(1000 + version);
+        let scanned: Vec<_> = scan::<AddressedParseProductV1>(records)
+            .into_iter()
+            .filter(|p| p.product.source_version_id == observation)
+            .collect();
+        assert_eq!(
+            records.parse_products(observation).collect::<Vec<_>>(),
+            scanned
+        );
+    }
+    for n in 1..12 {
+        let review: ReviewId = id(n);
+        assert_eq!(
+            records.find(review),
+            records.get(&review.into()).and_then(ReviewRecordV1::of)
+        );
+    }
+}
+
+proptest! {
+    #[test]
+    fn typed_reads_match_a_scan_of_every_record(writes in prop::collection::vec(write(), 0..40)) {
+        let mut records = Records::default();
+        for write in writes {
+            match write {
+                Write::Insert(n, kind, version) => {
+                    records.insert(id(n), record(n, kind, version));
+                }
+                Write::Remove(n) => {
+                    records.remove(&id(n));
+                }
+                Write::Change(n, kind, version) => {
+                    if let Some(found) = records.get_mut(&id(n)) {
+                        *found = record(n, kind, version);
+                    }
+                }
+                Write::Retain(m) => records.retain(|key, _| key.uuid().as_u128() % m != 0),
+            }
+            assert_reads_match_scan(&records);
+            let copy = records.clone();
+            assert_reads_match_scan(&copy);
+            assert_eq!(copy, records);
+        }
+    }
+}
+
+fn commit(
+    seq: u64,
+    records: Vec<AuthoritativeRecordV1>,
+    invalidations: Vec<RecordId>,
+) -> DomainCommitV1 {
+    DomainCommitV1 {
+        seq: CommitSeq(seq),
+        previous_digest: Digest([0; 32]),
+        records,
+        decisions: vec![],
+        native_head_after: NativeHead {
+            semantics_version: 1,
+            checkpoint: Digest([0; 32]),
+        },
+        command_result: CommandResultV1 {
+            command_id: id(9),
+            digest: Digest([0; 32]),
+            state: CommandState::Committed,
+            commit: Some(CommitSeq(seq)),
+            effects: EffectsV1 {
+                records: vec![],
+                accounts: vec![],
+                amounts: vec![],
+                invalidations,
+            },
+            health: vec![],
+        },
+        digest: Digest([seq as u8; 32]),
+    }
+}
+
+#[test]
+fn a_state_starts_at_its_index_and_advances_past_each_commit() {
+    let mut index = AccountingIndexV1::empty(NativeHead {
+        semantics_version: 1,
+        checkpoint: Digest([0; 32]),
+    });
+    index.prefix.through = CommitSeq(4);
+    index.prefix.domain_digest = Digest([4; 32]);
+    let mut state = DomainState::new(index.clone());
+    assert_eq!(
+        (state.through(), state.domain_digest()),
+        (CommitSeq(4), Digest([4; 32]))
+    );
+    assert_eq!(state.accounting().map(|i| &i.prefix), Some(&index.prefix));
+    assert!(state.records().is_empty());
+
+    let receipt = ImportReceiptV1 {
+        id: id(20),
+        source: SourceIdentityV1 {
+            source: "synthetic".into(),
+            connection_id: id(21),
+            device_id: None,
+        },
+        adapter_version: "synthetic-file/1".into(),
+        parser_version: "1".into(),
+        requested_coverage: vec![],
+        reported_coverage: vec![],
+        received_time: serde_json::from_value(serde_json::json!("2026-12-01T00:00:00Z")).unwrap(),
+        result: ImportResult::Complete,
+        cursor: SourceValue::Absent,
+        contents: vec![],
+    };
+    let recorded = vec![AuthoritativeRecordV1::ImportReceipt(receipt.clone())];
+    let invalidated: RecordId = id(30);
+    state.advance(&commit(5, recorded.clone(), vec![invalidated]));
+    assert_eq!(
+        (state.through(), state.domain_digest()),
+        (CommitSeq(5), Digest([5; 32]))
+    );
+    assert!(state.invalidated().contains(&invalidated));
+    assert_eq!(
+        state.receipt_commits().get(&receipt.id),
+        Some(&CommitSeq(5))
+    );
+    // A later commit that records the same receipt keeps the first.
+    state.advance(&commit(6, recorded, vec![]));
+    assert_eq!(
+        state.receipt_commits().get(&receipt.id),
+        Some(&CommitSeq(5))
+    );
+}
