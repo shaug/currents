@@ -25,21 +25,19 @@ pub(crate) fn organization_on(
         .records
         .values()
         .filter_map(|record| match record {
-            AuthoritativeRecordV1::Organization(o) => o.supersedes,
-            AuthoritativeRecordV1::OrganizationAssignment(a) => a.supersedes,
+            AuthoritativeRecordV1::Organization(o) => o.supersedes.map(RecordId::from),
+            AuthoritativeRecordV1::OrganizationAssignment(a) => a.supersedes.map(RecordId::from),
             _ => None,
         })
         .collect();
     let mut questions = Vec::new();
     for record in state.records.values() {
-        let (id, targets): (RecordId, Vec<LegId>) = match record {
-            AuthoritativeRecordV1::Organization(o) => {
-                (o.id, o.targets.iter().map(|t| LegId(t.0)).collect())
-            }
+        let (id, targets): (RecordId, Vec<RecordId>) = match record {
+            AuthoritativeRecordV1::Organization(o) => (o.id.into(), o.targets.clone()),
             AuthoritativeRecordV1::OrganizationAssignment(a)
                 if a.source.is_owner() && a.value.is_some() =>
             {
-                (a.id, a.legs.clone())
+                (a.id.into(), a.legs.iter().map(|&leg| leg.into()).collect())
             }
             _ => continue,
         };
@@ -48,7 +46,7 @@ pub(crate) fn organization_on(
         }
         questions.extend(
             legs.iter()
-                .filter(|leg| targets.contains(leg))
+                .filter(|&&leg| targets.contains(&leg.into()))
                 .map(|&leg| OrganizationQuestionV1 { record: id, leg }),
         );
     }
@@ -61,7 +59,7 @@ pub(crate) fn organized(questions: &[OrganizationQuestionV1]) -> EngineError {
     EngineError {
         affected_scope: questions
             .iter()
-            .flat_map(|q| [q.record, RecordId(q.leg.0)])
+            .flat_map(|q| [q.record, RecordId::from(q.leg)])
             .collect(),
         ..EngineError::invalid()
     }
@@ -108,7 +106,8 @@ pub(crate) struct Change {
     net: BTreeMap<(AccountId, UnitId, Day, Day), Amount>,
     /// Every account a reversed or added posting touches.
     accounts: BTreeSet<AccountId>,
-    retired: BTreeSet<RecordId>,
+    /// Every retired identity: records, legs and postings.
+    retired: BTreeSet<uuid::Uuid>,
     retired_legs: BTreeSet<LegId>,
 }
 impl Change {
@@ -124,20 +123,20 @@ impl Change {
         let mut change = Self {
             net: BTreeMap::new(),
             accounts: BTreeSet::new(),
-            retired: records.into_iter().collect(),
+            retired: records.into_iter().map(RecordId::uuid).collect(),
             retired_legs: legs.into_iter().collect(),
         };
         change
             .retired
-            .extend(change.retired_legs.iter().map(|leg| RecordId(leg.0)));
+            .extend(change.retired_legs.iter().map(|leg| leg.uuid()));
         for correction in corrections {
-            let key = RecordId(correction.active_recognition.0);
+            let key = RecordId::from(correction.active_recognition);
             let Some(AuthoritativeRecordV1::Recognition(original)) = state.records.get(&key) else {
                 return Err(EngineError::invalid());
             };
-            change.retired.insert(key);
+            change.retired.insert(key.uuid());
             for posting in &original.postings {
-                change.retired.insert(posting.id);
+                change.retired.insert(posting.id.uuid());
                 change.add(posting, posting.amount.checked_neg()?)?;
             }
             for posting in correction.replacement.iter().flat_map(|r| &r.postings) {
@@ -207,13 +206,14 @@ impl Change {
             .chain(&claim.decision_dependencies)
             .chain(&claim.accounting_dependencies)
             .chain(&claim.exclusions)
+            .map(|id| id.uuid())
             .chain(
                 claim
                     .matched_allocations
                     .iter()
-                    .flat_map(|a| [&a.observation, &a.facet]),
+                    .flat_map(|a| [a.observation.uuid(), a.facet.uuid()]),
             )
-            .any(|id| self.retired.contains(id))
+            .any(|id| self.retired.contains(&id))
     }
 }
 
@@ -238,16 +238,17 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
     let names: BTreeSet<String> = change
         .accounts
         .iter()
-        .map(|a| a.0)
-        .chain(change.retired.iter().map(|r| r.0))
+        .map(|a| a.uuid())
+        .chain(change.retired.iter().copied())
         .map(|id| id.to_string())
         .collect();
-    let retired: BTreeSet<String> = change.retired.iter().map(|id| id.0.to_string()).collect();
+    let retired: BTreeSet<String> = change.retired.iter().map(|id| id.to_string()).collect();
+    let legs: BTreeSet<uuid::Uuid> = change.retired_legs.iter().map(|leg| leg.uuid()).collect();
     let others: BTreeSet<String> = change
         .retired
         .iter()
-        .filter(|id| !change.retired_legs.contains(&LegId(id.0)))
-        .map(|id| id.0.to_string())
+        .filter(|id| !legs.contains(id))
+        .map(|id| id.to_string())
         .collect();
     let mut claims = Vec::new();
     for (key, record) in &state.records {
@@ -266,26 +267,26 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
             }
             AuthoritativeRecordV1::DisposalBasis(basis) => {
                 let current = reversed.is_none_or(|r| !r.contains(&basis.recognition))
-                    && !change.retired.contains(&RecordId(basis.recognition.0));
+                    && !change.retired.contains(&basis.recognition.uuid());
                 if current && names_any(&serialized(record)?, &retired) {
                     return Err(EngineError::version());
                 }
             }
             AuthoritativeRecordV1::LotTransfer(moved) => {
-                let current =
-                    !state.invalidated.contains(&moved.id) && !change.retired.contains(&moved.id);
+                let current = !state.invalidated.contains(&moved.id.into())
+                    && !change.retired.contains(&moved.id.uuid());
                 if current && names_any(&serialized(record)?, &retired) {
                     return Err(EngineError::version());
                 }
             }
             AuthoritativeRecordV1::ReconciliationClaim(claim) => {
-                if *key != claim.id {
+                if *key != RecordId::from(claim.id) {
                     return Err(EngineError::invalid());
                 }
                 if !state.claim_invalidated(claim.id)
                     && (change.named(claim) || change.in_scope(claim)?)
                 {
-                    claims.push(claim.id);
+                    claims.push(claim.id.into());
                 }
             }
             _ => {}

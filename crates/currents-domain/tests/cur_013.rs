@@ -49,7 +49,7 @@ fn cur_013_catalog_commands() {
     assert!(CatalogEngine::set_complete(&state, &request).is_err());
     request.prior_revision = Some(id(13));
     request.revision_id = id(14);
-    request.catalog.unit_id = UnitId(id(999).0);
+    request.catalog.unit_id = id::<UnitId>(999);
     assert!(CatalogEngine::set_complete(&state, &request).is_err());
 }
 #[test]
@@ -242,14 +242,14 @@ fn unknown_opening_case() {
     let mut state = monetary_state();
     let source = evidence(&mut state, 200, 3300, None);
     let mut request = posted(source, 300, 40);
-    request.financial.as_mut().unwrap().unresolved_account = Some(AccountId(id(40).0));
+    request.financial.as_mut().unwrap().unresolved_account = Some(id::<AccountId>(40));
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
     let AccountingIntent::Recognition(r) = &plan.accounting else {
         panic!()
     };
     assert_eq!(r.kind, RecognitionKind::Activity);
     assert_eq!(r.postings[0].amount, amount(3300));
-    assert_eq!(r.postings[1].account_id, AccountId(id(40).0));
+    assert_eq!(r.postings[1].account_id, id::<AccountId>(40));
     assert!(
         plan.records
             .iter()
@@ -281,11 +281,11 @@ fn cur_013_4() {
     bad.financial.as_mut().unwrap().postings[1].amount = amount(95);
     invalid.push(bad);
     let mut bad = valid.clone();
-    bad.financial.as_mut().unwrap().postings[1].amount.unit_id = UnitId(id(999).0);
+    bad.financial.as_mut().unwrap().postings[1].amount.unit_id = id::<UnitId>(999);
     invalid.push(bad);
     let mut bad = valid.clone();
     bad.financial.as_mut().unwrap().postings[0].amount =
-        Amount::new(-96001, 3, UnitId(id(1).0)).unwrap();
+        Amount::new(-96001, 3, id::<UnitId>(1)).unwrap();
     invalid.push(bad);
     let mut bad = valid.clone();
     bad.financial.as_mut().unwrap().bookkeeping_date = TemporalValue::Unknown {
@@ -293,7 +293,7 @@ fn cur_013_4() {
     };
     invalid.push(bad);
     let mut bad = valid.clone();
-    bad.financial.as_mut().unwrap().date_policy = PolicyReferenceV1 {
+    bad.financial.as_mut().unwrap().date_policy = DatePolicyReferenceV1 {
         id: id(104),
         version: 1,
     };
@@ -428,7 +428,7 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
     request.ownership.numerator = CommitSeq(2);
     assert!(CatalogEngine::set_complete(&state, &request).is_err());
     request = catalog();
-    request.ownership.account_id = AccountId(id(99).0);
+    request.ownership.account_id = id::<AccountId>(99);
     assert!(CatalogEngine::set_complete(&state, &request).is_err());
     request = catalog();
     let Some(AuthoritativeRecordV1::Dataset(dataset)) = state.records.get_mut(&id(100)) else {
@@ -447,10 +447,10 @@ fn opening_segment_identity_cannot_alias_another_new_record() {
     let valid = supported_opening(&mut state);
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
     for collision in [
-        valid.adoption_id,
-        valid.event.id,
-        RecordId(valid.legs[0].leg.id.0),
-        RecordId(valid.financial.as_ref().unwrap().recognition_id.0),
+        RecordId::from(valid.adoption_id),
+        RecordId::from(valid.event.id),
+        RecordId::from(valid.legs[0].leg.id),
+        RecordId::from(valid.financial.as_ref().unwrap().recognition_id),
     ] {
         let mut bad = valid.clone();
         bad.financial
@@ -459,7 +459,7 @@ fn opening_segment_identity_cannot_alias_another_new_record() {
             .opening
             .as_mut()
             .unwrap()
-            .segment_id = collision;
+            .segment_id = SegmentId::new(collision.uuid()).unwrap();
         assert!(RecognitionEngine::adopt(&state, &bad).is_err());
     }
 }
@@ -633,7 +633,7 @@ fn replay_recognition_rejects_future_policy_and_orphan_authority_atomically() {
             .clone(),
         digest: Digest([77; 32]),
         command_result: CommandResultV1 {
-            command_id: CommandId(id(999).0),
+            command_id: id::<CommandId>(999),
             digest: Digest([88; 32]),
             state: CommandState::Committed,
             commit: Some(seq),
@@ -763,7 +763,7 @@ fn reject_replayed_anchor_date(opening: bool) {
             .clone(),
         digest: Digest([77; 32]),
         command_result: CommandResultV1 {
-            command_id: CommandId(id(999).0),
+            command_id: id::<CommandId>(999),
             digest: Digest([88; 32]),
             state: CommandState::Committed,
             commit: Some(seq),
@@ -858,7 +858,7 @@ fn anchor_posting_date_instant_conversion_is_not_guessed() {
 
 fn catalog_batch_commit(
     prior: &DomainState,
-    second_component: RecordId,
+    second_component: ComponentId,
     collision: bool,
 ) -> DomainCommitV1 {
     use currents_domain::catalog::CatalogEngine;
@@ -878,7 +878,7 @@ fn catalog_batch_commit(
             });
         }
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            prior.records.get(&revision.component_id)
+            prior.records.get(&RecordId::from(revision.component_id))
         else {
             panic!()
         };
@@ -914,7 +914,7 @@ fn catalog_batch_commit(
             .clone(),
         digest: Digest([77; 32]),
         command_result: CommandResultV1 {
-            command_id: CommandId(id(98000).0),
+            command_id: id::<CommandId>(98000),
             digest: Digest([88; 32]),
             state: CommandState::Committed,
             commit: Some(seq),
@@ -928,7 +928,7 @@ fn catalog_batch_commit(
         },
     }
 }
-fn assert_catalog_batch_rejected(component: RecordId, collision: bool) {
+fn assert_catalog_batch_rejected(component: ComponentId, collision: bool) {
     let prior = monetary_state();
     let commit = catalog_batch_commit(&prior, component, collision);
     for reverse in [false, true] {

@@ -13,12 +13,30 @@ impl<T: Schema> Schema for PolicyChangeV1<T> {
         serde_json::json!({"type":"object","additionalProperties":false,"required":["value","basis"],"properties":{"value":SourceValue::<T>::schema(),"basis":ReadBasis::schema()}})
     }
 }
+/// What a freshness threshold labels: a source connection's balances, or a
+/// manual asset or liability component's observations (ruling G3 on #33).
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize,
+)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum FreshnessSourceV1 {
+    Connection(ConnectionId),
+    Component(ComponentId),
+}
+impl Schema for FreshnessSourceV1 {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"oneOf":[
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Connection"},"value":ConnectionId::schema()}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Component"},"value":ComponentId::schema()}}
+        ]})
+    }
+}
 dto!(FreshnessThresholdV1 {
-    source: RecordId,
+    source: FreshnessSourceV1,
     seconds: CommitSeq
 });
 dto!(TimezonePolicyV1 { zone:SourceValue<String>, timezone_data_version:String, calendar_version:u32 });
-dto!(SetDatasetPolicyV1 { policy_id:RecordId, prior_version:Option<u32>, effective_scope:DateScope, ownership_perimeter:Option<PolicyChangeV1<Vec<OwnershipV1>>>, source_priority:Option<PolicyChangeV1<Vec<RecordId>>>, freshness_thresholds:Option<PolicyChangeV1<Vec<FreshnessThresholdV1>>>, timezone:Option<PolicyChangeV1<TimezonePolicyV1>>, reporting_currency:Option<PolicyChangeV1<UnitId>> });
+dto!(SetDatasetPolicyV1 { policy_id:DatasetPolicyId, prior_version:Option<u32>, effective_scope:DateScope, ownership_perimeter:Option<PolicyChangeV1<Vec<OwnershipV1>>>, source_priority:Option<PolicyChangeV1<Vec<ConnectionId>>>, freshness_thresholds:Option<PolicyChangeV1<Vec<FreshnessThresholdV1>>>, timezone:Option<PolicyChangeV1<TimezonePolicyV1>>, reporting_currency:Option<PolicyChangeV1<UnitId>> });
 /// The value one policy field has on a day. `NotSet` means no revision in
 /// effect that day sets the field; `Set` names the revision version that does.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -35,8 +53,8 @@ impl<T: Schema> Schema for PolicySettingV1<T> {
         ]})
     }
 }
-dto!(GoverningPolicyV1 { ownership_perimeter:PolicySettingV1<Vec<OwnershipV1>>, source_priority:PolicySettingV1<Vec<RecordId>>, freshness_thresholds:PolicySettingV1<Vec<FreshnessThresholdV1>>, timezone:PolicySettingV1<TimezonePolicyV1>, reporting_currency:PolicySettingV1<UnitId> });
-dto!(SetAccountCatalogV1 { account_id:AccountId, component_id:RecordId, account_class:AccountClass, unit_id:UnitId, normal_sign:NormalSign, aliases:Vec<SourceAliasV1>, lifecycle:Lifecycle, display_name:String });
+dto!(GoverningPolicyV1 { ownership_perimeter:PolicySettingV1<Vec<OwnershipV1>>, source_priority:PolicySettingV1<Vec<ConnectionId>>, freshness_thresholds:PolicySettingV1<Vec<FreshnessThresholdV1>>, timezone:PolicySettingV1<TimezonePolicyV1>, reporting_currency:PolicySettingV1<UnitId> });
+dto!(SetAccountCatalogV1 { account_id:AccountId, component_id:ComponentId, account_class:AccountClass, unit_id:UnitId, normal_sign:NormalSign, aliases:Vec<SourceAliasV1>, lifecycle:Lifecycle, display_name:String });
 dto!(OwnershipShareV1 {
     numerator: CommitSeq,
     denominator: CommitSeq
@@ -44,7 +62,7 @@ dto!(OwnershipShareV1 {
 // An owner's dated observation of one external asset or liability (C11).
 // `amount` is in the source's convention, so a liability's is the positive
 // amount owed. `prior_observation` names the observation this one replaces.
-dto!(RecordManualPositionV1 { schema_version:u32, id:RecordId, prior_observation:Option<RecordId>, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
+dto!(RecordManualPositionV1 { schema_version:u32, id:ManualObservationId, prior_observation:Option<ManualObservationId>, component:ComponentId, amount:Amount, as_of:TemporalValue, method:String, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> });
 // What one portion of a loan payment pays.
 choices!(LoanPortionClassV1 {
     Principal,
@@ -60,16 +78,16 @@ dto!(LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceV
 // a principal that is not zero, and binds the lender's movement row when the
 // owner retains one (ruling G6). `portions` lists the principal, then the
 // interest, then each fee. `terms` has no unresolved account or opening.
-dto!(RecordLoanPaymentV1 { schema_version:u32, id:RecordId, loan:RecordId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
-dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:RecordId, checkpoint:SourceValue<String> });
+dto!(RecordLoanPaymentV1 { schema_version:u32, id:LoanPaymentId, loan:ComponentId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:ReceiptId, checkpoint:SourceValue<String> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
-dto!(SegmentRequestV1 { component:RecordId, prior_segment:Option<RecordId>, opening:RecognitionId, included_activity:Vec<RecognitionId>, replacement_closure:Vec<RecognitionId>, approved_accounts:Vec<AccountId>, residual_disposition:SourceValue<String> });
+dto!(SegmentRequestV1 { component:ComponentId, prior_segment:Option<SegmentId>, opening:RecognitionId, included_activity:Vec<RecognitionId>, replacement_closure:Vec<RecognitionId>, approved_accounts:Vec<AccountId>, residual_disposition:SourceValue<String> });
 choices!(OverrideActionV1 {
     Preserve,
     Replace,
     Clear
 });
-tagged!(OrganizationValueV1 { Reference(RecordId), Text(String) });
+tagged!(OrganizationValueV1 { Reference(OrganizationId), Text(String) });
 dto!(OrganizationRequestV1 { economic_ids:Vec<RecordId>, field:OrganizationKind, value:SourceValue<OrganizationValueV1>, allocation:Vec<EvidenceAllocationV1>, provenance:InterpretationV1, override_action:OverrideActionV1 });
 dto!(ReviewDispositionV1 { targets:Vec<RecordId>, disposition:ReviewDisposition, reason:String });
 choices!(ReconciliationKindV1 {
@@ -81,16 +99,16 @@ choices!(ReconciliationKindV1 {
 // `cutoffs` states the interval's start, end and date basis.
 dto!(ReconciliationRequestV1 { kind:ReconciliationKindV1, scope:AccountScope, cutoffs:DateScope, evidence:Vec<RecordId>, exclusions:Vec<RecordId>, basis:ReadBasis });
 dto!(ConfirmReconciliationV1 {
-    claim: RecordId,
+    claim: ClaimId,
     digest: Digest
 });
 dto!(MaintenanceV1 { basis:ReadBasis, destination_handle:Option<RecordId>, target_version:Option<u32> });
 // C09 outputs preserve known movements, anchoring and uncertainty independently.
-dto!(AccountScope { accounts:Vec<AccountId>, components:Vec<RecordId> });
-dto!(AccountMovementV1 { account:AccountId, component:RecordId, amount:Amount, effective:TemporalValue, posting:TemporalValue, evidence:Vec<RecordId> });
+dto!(AccountScope { accounts:Vec<AccountId>, components:Vec<ComponentId> });
+dto!(AccountMovementV1 { account:AccountId, component:ComponentId, amount:Amount, effective:TemporalValue, posting:TemporalValue, evidence:Vec<RecordId> });
 dto!(PositionAssertionV1 {
     id: RecordId,
-    component: RecordId,
+    component: ComponentId,
     amount: Amount,
     kind: BalanceKindV1,
     as_of: TemporalValue,
@@ -100,8 +118,8 @@ dto!(PositionAssertionV1 {
 // One current manual observation (C11) the position query lists for a
 // component: its amount in the source's convention, its as-of date, its
 // method and the owner's stated share.
-dto!(ManualAssertionV1 { id:RecordId, component:RecordId, amount:Amount, as_of:TemporalValue, method:String, ownership_share:SourceValue<OwnershipShareV1> });
-dto!(AnchoredBalanceV1 { component:RecordId, opening:RecordId, amount:SourceValue<Amount>, through:TemporalValue, dependencies:Vec<RecordId> });
+dto!(ManualAssertionV1 { id:ManualObservationId, component:ComponentId, amount:Amount, as_of:TemporalValue, method:String, ownership_share:SourceValue<OwnershipShareV1> });
+dto!(AnchoredBalanceV1 { component:ComponentId, opening:RecordId, amount:SourceValue<Amount>, through:TemporalValue, dependencies:Vec<RecordId> });
 choices!(FreshnessStatus {
     Fresh,
     Stale,
@@ -114,10 +132,10 @@ dto!(FreshnessV1 {
     as_of: TemporalValue,
     threshold_seconds: CommitSeq
 });
-dto!(AggregateComponentV1 { component:RecordId, amount:SourceValue<Amount>, evidence:Vec<RecordId> });
+dto!(AggregateComponentV1 { component:ComponentId, amount:SourceValue<Amount>, evidence:Vec<RecordId> });
 // One in-perimeter component a known subtotal leaves out, with the one code
 // that names why (C09).
-dto!(AggregateOmissionV1 { component:RecordId, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String });
+dto!(AggregateOmissionV1 { component:ComponentId, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String });
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
 pub enum AggregateV1 {
@@ -149,11 +167,11 @@ impl Schema for AggregateV1 {
 // and observed day, the rate's freshness status and threshold, and the
 // exact product before the ownership share. `converted` is absent when the
 // rate is stale or unknown or the product is inexact.
-dto!(ConversionV1 { component:RecordId, amount:Amount, observation:RecordId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds:CommitSeq, converted:Option<Amount> });
+dto!(ConversionV1 { component:ComponentId, amount:Amount, observation:ObservationId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds:CommitSeq, converted:Option<Amount> });
 // A transfer between two counted components held at different shares, with
 // what it moved into or out of the household: the receiving share times the
 // amount less the sending share times the amount (C09, ruling G5 on #33).
-dto!(OwnershipEffectV1 { association:RecordId, sending:RecordId, receiving:RecordId, amount:Amount, sending_share:OwnershipShareV1, receiving_share:OwnershipShareV1, household_change:SourceValue<Amount> });
+dto!(OwnershipEffectV1 { association:AssociationId, sending:ComponentId, receiving:ComponentId, amount:Amount, sending_share:OwnershipShareV1, receiving_share:OwnershipShareV1, household_change:SourceValue<Amount> });
 // Where a valued holding's quantity comes from: the component's selected
 // balance, or the quantity its position's recognitions post after the
 // quantity account's live opening.
@@ -169,9 +187,9 @@ choices!(HoldingQuantitySourceV1 {
 // product less that value; both are absent without a compatible price.
 // `reported` is the market value the latest snapshot listing the position
 // reports. It is shown and never counted.
-dto!(HoldingValuationV1 { component:RecordId, position:RecordId, quantity:Amount, source:HoldingQuantitySourceV1, price:Option<RecordId>, value:Option<Amount>, remainder:Option<Amount>, reported:Option<Amount> });
+dto!(HoldingValuationV1 { component:ComponentId, position:PositionId, quantity:Amount, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Amount>, remainder:Option<Amount>, reported:Option<Amount> });
 dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<AccountMovementV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<String>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
-dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<RecordId>, categories:Vec<RecordId>, tags:Vec<RecordId>, dates:DateScope, page_cursor:Option<String> });
+dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });
 dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<String> });
 dto!(HistoryResponseV1 { basis:ReadBasis, items:Vec<HistoryItemV1>, unknown_date_bucket:Vec<HistoryItemV1>, incomplete_buckets:Vec<IncompleteBucketV1>, next_cursor:Option<String> });

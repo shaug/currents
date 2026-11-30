@@ -15,8 +15,8 @@ pub(super) fn record_chunk_verification() {
 fn take_chunk_verifications() -> usize {
     CHUNK_VERIFICATIONS.with(|count| count.replace(0))
 }
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x47; 32]), CipherProfileV1)
@@ -92,7 +92,7 @@ async fn append_shared(store: &EncryptedStore, prior: u64) -> DomainCommitV1 {
             records,
             decisions: vec![],
             result: CommandResultV1 {
-                command_id: CommandId(id(base + 200).0),
+                command_id: id::<CommandId>(base + 200),
                 digest: hash(&prior.to_be_bytes()),
                 state: CommandState::Committed,
                 commit: None,

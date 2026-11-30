@@ -28,7 +28,14 @@ impl ReplayEngine {
                 .cloned()
                 .map(AuthoritativeRecordV1::Decision),
         ) {
-            let id = match &record {
+            let version_one = |version: u32| {
+                if version == 1 {
+                    Ok(())
+                } else {
+                    Err(EngineError::version())
+                }
+            };
+            match &record {
                 AuthoritativeRecordV1::Dataset(v) => {
                     if v.format_versions.records != 1
                         || v.format_versions.canonical != 1
@@ -36,158 +43,50 @@ impl ReplayEngine {
                     {
                         return Err(EngineError::version());
                     }
-                    Some(RecordId(v.id.0))
                 }
                 AuthoritativeRecordV1::FrozenAccountingManifest(v) => {
                     if v.schema_version != 1 || v.native_semantics != 1 {
                         return Err(EngineError::version());
                     }
-                    Some(v.id)
                 }
                 AuthoritativeRecordV1::Decision(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
+                    version_one(v.schema_version)?;
                     if v.commit != commit.seq
                         || v.command_id != commit.command_result.command_id
                         || v.command_digest != commit.command_result.digest
                     {
                         return Err(EngineError::invalid());
                     }
-                    Some(v.id)
                 }
-                AuthoritativeRecordV1::DateConversionPolicy(v) => Some(v.id),
-                AuthoritativeRecordV1::DatasetPolicy(v) => Some(v.id),
-                AuthoritativeRecordV1::DatasetPolicyRevision(v) => Some(v.id),
-                AuthoritativeRecordV1::UnitCatalog(v) => Some(v.id),
-                AuthoritativeRecordV1::AccountComponent(v) => Some(v.id),
-                AuthoritativeRecordV1::AccountAlias(v) => Some(v.id),
-                AuthoritativeRecordV1::OwnershipPerimeter(v) => Some(v.id),
-                AuthoritativeRecordV1::ImportReceipt(v) => Some(v.id),
-                AuthoritativeRecordV1::ObservationVersion(v) => Some(v.id),
-                AuthoritativeRecordV1::FinancialEvent(v) => Some(v.id),
-                AuthoritativeRecordV1::FinancialLeg(v) => Some(RecordId(v.id.0)),
-                AuthoritativeRecordV1::Recognition(v) => Some(RecordId(v.id.0)),
-                AuthoritativeRecordV1::AccountCatalogRevision(v) => Some(v.id),
-                AuthoritativeRecordV1::ActivityAdoption(v) => Some(v.id),
-                AuthoritativeRecordV1::PendingExpiry(v) => Some(v.id),
-                AuthoritativeRecordV1::AssociationRevision(v) => Some(v.id),
-                AuthoritativeRecordV1::RelationshipCapture(v) => Some(v.id),
-                AuthoritativeRecordV1::RelationshipParseRevision(v) => Some(v.id),
                 AuthoritativeRecordV1::RecognitionCorrectionRevision(v) => {
                     if v.schema_version != v.remap_disposition.schema_version() {
                         return Err(EngineError::version());
                     }
-                    Some(v.id)
                 }
-                AuthoritativeRecordV1::AccountingSegment(v) => Some(v.id),
-                AuthoritativeRecordV1::Security(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::Position(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::Trade(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::HoldingsSnapshot(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::Reinvestment(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::CorporateAction(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::FxExchange(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::DisposalBasis(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::LotTransfer(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::FxRates(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::ManualObservation(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::LoanPayment(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::SplitCorrection(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                AuthoritativeRecordV1::SegmentReemission(v) => {
-                    if v.schema_version != 1 {
-                        return Err(EngineError::version());
-                    }
-                    Some(v.id)
-                }
-                // These owners have not delivered semantic validation yet. Full
+                AuthoritativeRecordV1::Security(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::Position(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::Trade(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::HoldingsSnapshot(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::Reinvestment(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::CorporateAction(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::FxExchange(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::DisposalBasis(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::LotTransfer(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::FxRates(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::ManualObservation(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::LoanPayment(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::SplitCorrection(v) => version_one(v.schema_version)?,
+                AuthoritativeRecordV1::SegmentReemission(v) => version_one(v.schema_version)?,
+                // This owner has not delivered semantic validation yet. Full
                 // structural closure alone must never certify financial trust.
                 AuthoritativeRecordV1::OccurrenceMatch(_) => return Err(EngineError::version()),
-                AuthoritativeRecordV1::ReconciliationClaim(v) => Some(v.id),
-                AuthoritativeRecordV1::ReconciliationDisposition(v) => Some(v.id),
-                // `organization::validate` checks these below.
-                AuthoritativeRecordV1::Organization(v) => Some(v.id),
-                AuthoritativeRecordV1::OrganizationAssignment(v) => Some(v.id),
-                // `proposals::validate` checks these below.
-                AuthoritativeRecordV1::OrganizationProposal(v) => Some(v.id),
-                // `rules::validate` checks these below.
-                AuthoritativeRecordV1::RuleDefinition(v) => Some(v.id),
-                AuthoritativeRecordV1::RuleGrant(v) => Some(v.id),
-                AuthoritativeRecordV1::Review(v) => Some(v.id),
-                AuthoritativeRecordV1::Commitment(v) => Some(RecordId(v.id.0)),
-                AuthoritativeRecordV1::Scenario(v) => Some(v.id),
-                AuthoritativeRecordV1::ForecastRun(v) => Some(v.id),
-                AuthoritativeRecordV1::AddressedParseProduct(v) => {
-                    v.validate()?;
-                    Some(v.id)
-                }
-            };
-            if let Some(id) = id {
+                AuthoritativeRecordV1::AddressedParseProduct(v) => v.validate()?,
+                // `organization::validate`, `proposals::validate` and
+                // `rules::validate` check organization records, assignments,
+                // proposals, rules and grants below.
+                _ => {}
+            }
+            if let Some(id) = record.id() {
                 records.insert(id, record);
             }
         }

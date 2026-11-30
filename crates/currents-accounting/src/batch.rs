@@ -33,7 +33,7 @@ fn digest(bytes: &[u8]) -> Digest {
 }
 /// The prefix's date conversion policy records by ID and version, in record
 /// order. A batch reads them once instead of once per recognition.
-type DatePolicies<'a> = BTreeMap<(RecordId, u32), Vec<&'a DateConversionPolicyV1>>;
+type DatePolicies<'a> = BTreeMap<(DatePolicyId, u32), Vec<&'a DateConversionPolicyV1>>;
 fn date_policies(state: &DomainState) -> DatePolicies<'_> {
     let mut policies = DatePolicies::new();
     for record in state.records.values() {
@@ -155,17 +155,11 @@ impl AccountingAdapter {
             })
             .collect();
         for r in recognitions {
-            if r.id.0.is_nil()
-                || r.lineage.0.is_nil()
-                || !ids.insert(r.id)
-                || state.records.contains_key(&RecordId(r.id.0))
+            if !ids.insert(r.id)
+                || state.records.contains_key(&r.id.into())
                 || !lineages.insert(r.lineage)
-                || r.postings
-                    .iter()
-                    .any(|p| p.id.0.is_nil() || !postings.insert(p.id))
-                || r.leg_ids
-                    .iter()
-                    .any(|id| id.0.is_nil() || !legs.insert(*id))
+                || r.postings.iter().any(|p| !postings.insert(p.id))
+                || r.leg_ids.iter().any(|id| !legs.insert(*id))
             {
                 return Err(EngineError::invalid());
             }
@@ -205,18 +199,14 @@ impl AccountingAdapter {
                 return Err(EngineError::invalid());
             }
             for replacement in &correction.replacement {
-                if replacement.id.0.is_nil()
-                    || !replacements.insert(replacement.id)
+                if !replacements.insert(replacement.id)
                     || index.recognitions.contains_key(&replacement.id)
-                    || state.records.contains_key(&RecordId(replacement.id.0))
+                    || state.records.contains_key(&replacement.id.into())
                     || replacement
                         .postings
                         .iter()
-                        .any(|p| p.id.0.is_nil() || !posting_ids.insert(p.id))
-                    || replacement
-                        .leg_ids
-                        .iter()
-                        .any(|id| id.0.is_nil() || !leg_ids.insert(*id))
+                        .any(|p| !posting_ids.insert(p.id))
+                    || replacement.leg_ids.iter().any(|id| !leg_ids.insert(*id))
                 {
                     return Err(EngineError::invalid());
                 }
@@ -281,7 +271,7 @@ impl AccountingAdapter {
             return Err(EngineError::invalid());
         }
         let policy = cached.or(record).ok_or_else(EngineError::invalid)?.clone();
-        let (booking_date, value_date) = dates::mapping(r, &policy)?;
+        let (booking_date, value_date) = dates::mapping(&r.bookkeeping_date, &r.postings, &policy)?;
         let mut postings = vec![];
         for p in &r.postings {
             let mapping = index
@@ -306,7 +296,7 @@ impl AccountingAdapter {
         }
         Ok(FrozenEntryV1 {
             recognition_id: r.id,
-            key: format!("recognition/{}", r.id.0),
+            key: format!("recognition/{}", r.id),
             booking_date,
             value_date,
             postings,
@@ -383,7 +373,7 @@ impl AccountingAdapter {
                     }
                 }
                 FrozenNativeOperationV1::Account(v) => {
-                    if v.path != format!("Currents:A{}", v.account_id.0.simple())
+                    if v.path != format!("Currents:A{}", v.account_id.uuid().simple())
                         || !accounts.insert(v.account_id)
                     {
                         return Err(EngineError::invalid());
@@ -402,7 +392,7 @@ impl AccountingAdapter {
                     for p in &e.postings {
                         catalog::check_unit(&p.unit, &units)?;
                         units.insert(p.unit.id, p.unit.clone());
-                        if p.path != format!("Currents:A{}", p.original.account_id.0.simple())
+                        if p.path != format!("Currents:A{}", p.original.account_id.uuid().simple())
                             || !posting_ids.insert(p.original.id)
                         {
                             return Err(EngineError::invalid());
@@ -418,28 +408,13 @@ impl AccountingAdapter {
                             return Err(EngineError::invalid());
                         }
                     }
-                    let original = RecognitionV1 {
-                        id: e.recognition_id,
-                        lineage: RecordId(e.recognition_id.0),
-                        postings: e.postings.iter().map(|p| p.original.clone()).collect(),
-                        kind: RecognitionKind::Activity,
-                        evidence_allocations: vec![],
-                        leg_ids: vec![],
-                        scope: DateScope {
-                            start: None,
-                            end: None,
-                            basis: DateBasis::Effective,
-                        },
-                        bookkeeping_date: TemporalValue::Date {
-                            civil: dates::parse(&e.booking_date)?,
-                            original_text: String::new(),
-                        },
-                        date_policy: PolicyReferenceV1 {
-                            id: e.date_policy.id,
-                            version: e.date_policy.version,
-                        },
+                    let postings: Vec<PostingV1> =
+                        e.postings.iter().map(|p| p.original.clone()).collect();
+                    let booking = TemporalValue::Date {
+                        civil: dates::parse(&e.booking_date)?,
+                        original_text: String::new(),
                     };
-                    let mapped = dates::mapping(&original, &e.date_policy)?;
+                    let mapped = dates::mapping(&booking, &postings, &e.date_policy)?;
                     if mapped != (e.booking_date.clone(), e.value_date.clone()) {
                         return Err(EngineError::invalid());
                     }
@@ -456,7 +431,7 @@ impl AccountingAdapter {
         batch.operations.iter().map(templates::prepare).collect()
     }
     pub fn manifest(
-        id: RecordId,
+        id: ManifestId,
         batch: &AccountingBatchV1,
     ) -> Result<FrozenAccountingManifestV1, EngineError> {
         Self::validate_limits(batch)?;
@@ -722,7 +697,7 @@ impl AccountingAdapter {
             if r.id != e.recognition_id
                 || r.date_policy.id != e.date_policy.id
                 || r.date_policy.version != e.date_policy.version
-                || dates::mapping(r, &e.date_policy)?
+                || dates::mapping(&r.bookkeeping_date, &r.postings, &e.date_policy)?
                     != (e.booking_date.clone(), e.value_date.clone())
                 || r.postings.len() != e.postings.len()
             {

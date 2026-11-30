@@ -4,8 +4,8 @@ use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use std::path::Path;
 
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 fn fixture(kind: &str) -> AuthoritativeRecordV1 {
     let records: Vec<AuthoritativeRecordV1> = serde_json::from_str(include_str!(
@@ -28,7 +28,7 @@ fn input(prior: u64) -> HistoryAppend {
         records: vec![],
         decisions: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(id(u128::from(prior) + 100).0),
+            command_id: id::<CommandId>(u128::from(prior) + 100),
             digest: hash(&prior.to_be_bytes()),
             state: CommandState::Committed,
             commit: None,
@@ -109,7 +109,7 @@ async fn rejected_native_is_rolled_back(
     let probe = store
         .writer()
         .accounting
-        .begin_authority(CommandId(id(700).0), None)
+        .begin_authority(id::<CommandId>(700), None)
         .await
         .unwrap();
     assert_eq!(probe.native_head(), first.native_head_after);
@@ -399,7 +399,7 @@ fn large_decision() -> DecisionEnvelopeV1 {
             DecisionKind::Correction,
         ] {
             d.decision_type = kind;
-            for grant in [None, Some(GrantId(id(800).0))] {
+            for grant in [None, Some(id::<GrantId>(800))] {
                 d.grant_id = grant;
                 for digits in 0..9 {
                     d.schema_version = 10_u32.pow(digits);
@@ -549,7 +549,7 @@ async fn unsupported_descriptor_preserves_upgrade_classification() {
     let AuthoritativeRecordV1::Commitment(mut commitment) = fixture("Commitment") else {
         unreachable!()
     };
-    commitment.id = CommitmentId(id(90_000).0);
+    commitment.id = id::<CommitmentId>(90_000);
     valid
         .records
         .push(AuthoritativeRecordV1::Commitment(commitment.clone()));
@@ -619,7 +619,7 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
     let AuthoritativeRecordV1::Commitment(mut commitment) = fixture("Commitment") else {
         unreachable!()
     };
-    commitment.id = CommitmentId(id(90_000).0);
+    commitment.id = id::<CommitmentId>(90_000);
     let targeting = |target: u128| {
         AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(80_002),

@@ -48,7 +48,7 @@ tagged!(FxBasisV1 {
 // postings and dates, and has no unresolved account or opening.
 dto!(FxRequestV1 {
     schema_version: u32,
-    id: RecordId,
+    id: FxExchangeId,
     event: FinancialEventV1,
     source: AdoptedLegV1,
     destination: AdoptedLegV1,
@@ -93,9 +93,9 @@ tagged!(FxStatusV1 {
 // destination fee), its status and the recognition of both sides. `status`
 // is boxed so the record enum stays small.
 dto!(FxExchangeV1 {
-    id: RecordId,
+    id: FxExchangeId,
     schema_version: u32,
-    event_id: RecordId,
+    event_id: EventId,
     source: AdoptedFacetV1,
     destination: AdoptedFacetV1,
     fees: Vec<FxFeeV1>,
@@ -109,7 +109,7 @@ dto!(FxExchangeV1 {
 // currency, which is `rate`'s unit. `venue` quoted it on `observed` to
 // `precision` decimal places, and `observation` is its evidence.
 dto!(FxRateV1 {
-    observation: RecordId,
+    observation: ObservationId,
     base: UnitId,
     rate: Amount,
     observed: TemporalValue,
@@ -118,8 +118,8 @@ dto!(FxRateV1 {
 });
 // The rates one receipt publishes, in file order.
 dto!(FxRatesV1 {
-    id: RecordId,
+    id: FxRatesId,
     schema_version: u32,
-    receipt: RecordId,
+    receipt: ReceiptId,
     rates: Vec<FxRateV1>
 });

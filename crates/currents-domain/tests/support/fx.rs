@@ -102,7 +102,7 @@ pub fn exchanging() -> (DomainState, Rows) {
     let mut state = world();
     // Frozen entries name each account by its native path.
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let usd = import(&mut state, &rows_in("USD"), usd(), 7100);
     let eur = import(&mut state, &rows_in("EUR"), eur(), 7200);
@@ -161,10 +161,13 @@ pub fn charged(
     destination_fee: Option<Amount>,
 ) -> FxRequestV1 {
     let mut adopted = interpretation();
-    adopted.evidence = vec![paid.observation, received.observation];
+    adopted.evidence = vec![
+        RecordId::from(paid.observation),
+        received.observation.into(),
+    ];
     let leg = |k: u32, binding: &SourceFacetBindingV1, account: u32| AdoptedLegV1 {
         leg: FinancialLegV1 {
-            id: LegId(id(n + k).0),
+            id: id::<LegId>(n + k),
             event_id: id(n + 1),
             account_id: account_id(account),
             movement: binding.amount,
@@ -228,11 +231,11 @@ pub fn charged(
             interpretation: SourceValue::Known(adopted.clone()),
         },
         terms: RecognitionTermsV1 {
-            recognition_id: RecognitionId(id(n + 4).0),
+            recognition_id: id::<RecognitionId>(n + 4),
             lineage: id(n + 5),
             postings,
             bookkeeping_date: source.leg.effective.clone(),
-            date_policy: PolicyReferenceV1 {
+            date_policy: DatePolicyReferenceV1 {
                 id: id(103),
                 version: 1,
             },

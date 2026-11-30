@@ -74,8 +74,8 @@ async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState 
         .set(Arc::new(DomainPlanner::new(state.clone(), None)));
     f.service = Service::new(
         store,
-        DatasetId(support::id(1000).0),
-        InstanceId(support::id(999).0),
+        support::id::<DatasetId>(1000),
+        support::id::<InstanceId>(999),
         ServiceProfile::Synthetic,
         f.host.clone(),
         f.planner.clone(),
@@ -145,7 +145,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     for (_, r) in std::mem::take(&mut fixture.records) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
-                d.id = DatasetId(support::id(1000).0);
+                d.id = support::id::<DatasetId>(1000);
                 d.ownership_perimeter.clear();
                 records.push(AuthoritativeRecordV1::Dataset(d));
             }
@@ -235,7 +235,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
                 staged,
                 native: None,
                 result: CommandResultV1 {
-                    command_id: CommandId(support::id(100_001).0),
+                    command_id: support::id::<CommandId>(100_001),
                     digest: Digest([13; 32]),
                     state: CommandState::Committed,
                     commit: None,
@@ -325,7 +325,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
         let mut invalid = valid.clone();
         invalid.ownership.numerator = CommitSeq(numerator);
         invalid.ownership.denominator = CommitSeq(denominator);
-        invalid.ownership.account_id = AccountId(data::id(account).0);
+        invalid.ownership.account_id = data::id::<AccountId>(account);
         body.operation = OperationV1::SetAccountCatalogComplete(invalid);
         assert!(f.service.preview(f.ctx(), body.clone()).is_err());
         assert_eq!(f.prefix().await, before);
@@ -384,7 +384,7 @@ async fn declare_activity_accounts(f: &mut Fixture, path: &Path, empty: &NativeH
         let mut request = data::catalog();
         request.revision_id = data::id(n + 2);
         request.catalog.component_id = data::id(n + 1);
-        request.catalog.account_id = AccountId(data::id(n).0);
+        request.catalog.account_id = data::id::<AccountId>(n);
         request.ownership.account_id = request.catalog.account_id;
         request.catalog.account_class = class;
         request.catalog.normal_sign = sign;
@@ -449,7 +449,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
     let entries = &state.accounting.as_ref().unwrap().recognitions;
     assert_eq!(entries.len(), 1);
-    let entry = &entries[&RecognitionId(data::id(403).0)][0];
+    let entry = &entries[&data::id::<RecognitionId>(403)][0];
     assert_eq!(entry.postings.len(), 2);
     assert_eq!(entry.postings[0].original.amount, data::amount(-96));
     for record in [200, 201, 210, 211, 300, 301, 302] {
@@ -505,7 +505,7 @@ async fn cur_013_2_service_corroboration_is_one_entry() {
     let state = refresh(&mut f, &path, empty).await;
     assert_eq!(state.accounting.as_ref().unwrap().recognitions.len(), 1);
     let entry =
-        &state.accounting.as_ref().unwrap().recognitions[&RecognitionId(data::id(403).0)][0];
+        &state.accounting.as_ref().unwrap().recognitions[&data::id::<RecognitionId>(403)][0];
     assert_eq!(entry.postings[0].original.amount, data::amount(-96));
     let before = f.prefix().await;
     let mut same_leg = data::posted(binding(210, -96), 500, 30);
@@ -543,14 +543,14 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
                 included_activity: vec![binding(210, -96)],
             });
         } else {
-            terms.unresolved_account = Some(AccountId(data::id(40).0));
+            terms.unresolved_account = Some(data::id::<AccountId>(40));
         }
         submit(&mut f, 401, OperationV1::AdoptActivity(request)).await;
         let state = refresh(&mut f, &path, empty).await;
         let entries = &state.accounting.as_ref().unwrap().recognitions;
         assert_eq!(entries.len(), 1);
         assert_eq!(
-            entries[&RecognitionId(data::id(703).0)][0].postings[0]
+            entries[&data::id::<RecognitionId>(703)][0].postings[0]
                 .original
                 .amount,
             data::amount(3300)
@@ -600,10 +600,10 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     invalid.push(r);
     let mut r = valid.clone();
     r.financial.as_mut().unwrap().postings[0].amount =
-        Amount::new(-96001, 3, UnitId(data::id(1).0)).unwrap();
+        Amount::new(-96001, 3, data::id::<UnitId>(1)).unwrap();
     invalid.push(r);
     let mut r = valid.clone();
-    r.financial.as_mut().unwrap().postings[0].amount.unit_id = UnitId(data::id(999).0);
+    r.financial.as_mut().unwrap().postings[0].amount.unit_id = data::id::<UnitId>(999);
     invalid.push(r);
     let mut r = valid.clone();
     r.financial.as_mut().unwrap().bookkeeping_date = TemporalValue::Unknown {
@@ -611,7 +611,7 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     };
     invalid.push(r);
     let mut r = valid.clone();
-    r.financial.as_mut().unwrap().date_policy = PolicyReferenceV1 {
+    r.financial.as_mut().unwrap().date_policy = DatePolicyReferenceV1 {
         id: data::id(104),
         version: 1,
     };
@@ -680,7 +680,7 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
                 staged: vec![],
                 native: None,
                 result: CommandResultV1 {
-                    command_id: CommandId(support::id(7000 + i as u128).0),
+                    command_id: support::id::<CommandId>(7000 + i as u128),
                     digest: Digest([77; 32]),
                     state: CommandState::Committed,
                     commit: None,
@@ -724,7 +724,7 @@ async fn append_later_enrichment(f: &mut Fixture, path: &Path, empty: NativeHead
             staged: vec![staged],
             native: None,
             result: CommandResultV1 {
-                command_id: CommandId(support::id(9000).0),
+                command_id: support::id::<CommandId>(9000),
                 digest: Digest([19; 32]),
                 state: CommandState::Committed,
                 commit: None,
@@ -792,7 +792,7 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
             staged: vec![],
             native: None,
             result: CommandResultV1 {
-                command_id: CommandId(support::id(9100).0),
+                command_id: support::id::<CommandId>(9100),
                 digest: Digest([23; 32]),
                 state: CommandState::Committed,
                 commit: None,
@@ -823,7 +823,7 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
         CommitSeq(2)
     );
     assert_eq!(
-        state.accounting.as_ref().unwrap().recognitions[&RecognitionId(data::id(403).0)][0]
+        state.accounting.as_ref().unwrap().recognitions[&data::id::<RecognitionId>(403)][0]
             .date_policy
             .version,
         1
@@ -866,7 +866,7 @@ async fn coherent_catalog_corruption_cannot_activate_replay_projection() {
             staged: vec![],
             native: None,
             result: CommandResultV1 {
-                command_id: CommandId(support::id(99000).0),
+                command_id: support::id::<CommandId>(99000),
                 digest: Digest([29; 32]),
                 state: CommandState::Committed,
                 commit: None,
@@ -1042,7 +1042,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
     // violates catalog uniqueness; hashes, references and native state are valid.
     for revision in [&first, &second] {
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records.get(&revision.component_id)
+            state.records.get(&revision.component_id.into())
         else {
             panic!()
         };
@@ -1072,7 +1072,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
             staged: vec![],
             native: None,
             result: CommandResultV1 {
-                command_id: CommandId(support::id(98000).0),
+                command_id: support::id::<CommandId>(98000),
                 digest: Digest([31; 32]),
                 state: CommandState::Committed,
                 commit: None,

@@ -18,6 +18,7 @@ fn cur_002_2() {
     assert!(fixture("bounds.json").contains("scale19"));
     specified_commands();
     strict_bounds();
+    nil_identifiers();
     error_contracts();
     canonical_boundary_limits();
 }
@@ -43,7 +44,12 @@ use currents_types::{
 };
 use serde_json::{Value, json};
 fn amount(coefficient: i128, scale: u8) -> Amount {
-    Amount::new(coefficient, scale, UnitId(uuid::Uuid::from_u128(1))).unwrap()
+    Amount::new(
+        coefficient,
+        scale,
+        UnitId::new(uuid::Uuid::from_u128(1)).unwrap(),
+    )
+    .unwrap()
 }
 fn canonical_vectors() {
     let vectors: Value = serde_json::from_str(&fixture("canonical.json")).unwrap();
@@ -461,7 +467,7 @@ fn error_contracts() {
         "required":["class","affected_scope","next_action"],
         "properties":{
             "class":{"type":"string","enum":vectors["classes"]},
-            "affected_scope":{"type":"array","maxItems":16384,"items":{"type":"string","format":"uuid"}},
+            "affected_scope":{"type":"array","maxItems":16384,"items":{"type":"string","format":"uuid","not":{"const":"00000000-0000-0000-0000-000000000000"}}},
             "next_action":{"type":"string","enum":vectors["next_actions"]}
         }
     });
@@ -555,4 +561,18 @@ fn canonical_boundary_limits() {
         }
     }
     assert!(decode::<Value>(br#"{"duplicate":0,"duplicate":1}"#).is_err());
+}
+
+/// No identifier names the nil UUID: construction and decoding refuse it.
+fn nil_identifiers() {
+    use currents_types::{Id, RecordId, TradeId};
+    let nil = uuid::Uuid::nil();
+    assert!(RecordId::new(nil).is_err());
+    assert!(<TradeId as Id>::new(nil).is_err());
+    assert!(serde_json::from_value::<RecordId>(json!(nil)).is_err());
+    assert!(decode::<TradeId>(&serde_json::to_vec(&json!(nil)).unwrap()).is_err());
+    let named = uuid::Uuid::from_u128(1);
+    let id: TradeId = serde_json::from_value(json!(named)).unwrap();
+    assert_eq!(id.uuid(), named);
+    assert_eq!(serde_json::to_value(id).unwrap(), json!(named));
 }

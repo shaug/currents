@@ -89,7 +89,7 @@ impl<'a> ClaimScope<'a> {
             || leg
                 .allocations
                 .iter()
-                .any(|a| self.evidence.contains(&a.observation))
+                .any(|a| self.evidence.contains(&a.observation.into()))
     }
 
     /// The leg is on the scope account with a civil date inside the interval.
@@ -114,7 +114,7 @@ impl<'a> ClaimScope<'a> {
 /// the opening terms, including the balance evidence the opening adopted.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Anchor {
-    pub(crate) segment: RecordId,
+    pub(crate) segment: SegmentId,
     pub(crate) cutoff: Date,
     pub(crate) opening: OpeningBasisV1,
 }
@@ -206,7 +206,8 @@ pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, Eng
             continue;
         }
         for id in &recognition.leg_ids {
-            let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(id.0))
+            let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
+                state.records.get(&RecordId::from(*id))
             else {
                 return Err(incomplete());
             };
@@ -233,8 +234,8 @@ pub(crate) fn stale() -> EngineError {
 fn coverage<'a>(
     state: &'a DomainState,
     scope: &ClaimScope<'_>,
-) -> Option<(RecordId, &'a CoverageV1)> {
-    let mut used: Option<(RecordId, &CoverageV1)> = None;
+) -> Option<(ReceiptId, &'a CoverageV1)> {
+    let mut used: Option<(ReceiptId, &CoverageV1)> = None;
     for id in scope.evidence {
         let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(id) else {
             continue;
@@ -248,16 +249,16 @@ fn coverage<'a>(
                 && c.scope.end.is_none_or(|end| scope.end <= end)
         });
         if let Some(c) = complete
-            && used.is_none_or(|(prior, _)| committed(state, *id) > committed(state, prior))
+            && used.is_none_or(|(prior, _)| committed(state, receipt.id) > committed(state, prior))
         {
-            used = Some((*id, c));
+            used = Some((receipt.id, c));
         }
     }
     used
 }
 
 /// The commit that recorded receipt `id`, if replay recorded it.
-fn committed(state: &DomainState, id: RecordId) -> Option<CommitSeq> {
+fn committed(state: &DomainState, id: ReceiptId) -> Option<CommitSeq> {
     state.receipt_commits.get(&id).copied()
 }
 
@@ -268,16 +269,18 @@ fn committed(state: &DomainState, id: RecordId) -> Option<CommitSeq> {
 fn contradictions(
     state: &DomainState,
     scope: &ClaimScope<'_>,
-    named: RecordId,
-) -> Vec<(RecordId, Vec<CoverageV1>)> {
-    let Some(AuthoritativeRecordV1::ImportReceipt(named_receipt)) = state.records.get(&named)
+    named: ReceiptId,
+) -> Vec<(ReceiptId, Vec<CoverageV1>)> {
+    let Some(AuthoritativeRecordV1::ImportReceipt(named_receipt)) =
+        state.records.get(&named.into())
     else {
         return Vec::new();
     };
     let after = committed(state, named);
     let mut found = Vec::new();
     for (id, commit) in &state.receipt_commits {
-        let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(id) else {
+        let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(&(*id).into())
+        else {
             continue;
         };
         if Some(*commit) <= after || receipt.source != named_receipt.source {
@@ -306,8 +309,8 @@ fn contradictions(
 /// The latest explicit revision of `observation`.
 pub(crate) fn current_version(
     state: &DomainState,
-    observation: RecordId,
-) -> Result<RecordId, EngineError> {
+    observation: ObservationId,
+) -> Result<ObservationId, EngineError> {
     let mut current = observation;
     let mut seen = BTreeSet::from([current]);
     loop {
@@ -347,16 +350,16 @@ pub(crate) fn catalog(
 #[derive(Clone)]
 pub(crate) struct ClaimInputs {
     /// Each named observation and its latest explicit revision.
-    observations: Vec<(RecordId, RecordId)>,
+    observations: Vec<(ObservationId, ObservationId)>,
     /// Each relevant live leg, in leg order.
     rows: Vec<serde_json::Value>,
     /// The account's catalog terms with a blank display name.
     catalog: SetAccountCatalogV1,
     /// The coverage an Activity claim used.
-    coverage: Option<(RecordId, CoverageV1)>,
+    coverage: Option<(ReceiptId, CoverageV1)>,
     /// The later receipts that contradict that coverage, with their
     /// overlapping coverage entries.
-    contradictions: Vec<(RecordId, Vec<CoverageV1>)>,
+    contradictions: Vec<(ReceiptId, Vec<CoverageV1>)>,
     /// The account's active anchor, when it decides the claim.
     pub(crate) anchor: Option<Anchor>,
 }
@@ -365,8 +368,8 @@ impl ClaimInputs {
     pub(crate) fn read(state: &DomainState, scope: &ClaimScope<'_>) -> Result<Self, EngineError> {
         let mut observations = Vec::new();
         for id in scope.evidence {
-            if let Some(AuthoritativeRecordV1::ObservationVersion(_)) = state.records.get(id) {
-                observations.push((*id, current_version(state, *id)?));
+            if let Some(AuthoritativeRecordV1::ObservationVersion(o)) = state.records.get(id) {
+                observations.push((o.id, current_version(state, o.id)?));
             }
         }
         observations.sort();

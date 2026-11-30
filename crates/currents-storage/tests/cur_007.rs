@@ -17,7 +17,11 @@ fn same_commit(a: &DomainCommitV1, b: &DomainCommitV1) {
 fn input(n: u128, batch: &AccountingBatchV1, records: &[AuthoritativeRecordV1]) -> HistoryAppend {
     let mut records = records.to_vec();
     records.push(AuthoritativeRecordV1::FrozenAccountingManifest(
-        AccountingAdapter::manifest(RecordId(uuid::Uuid::from_u128(900_000 + n)), batch).unwrap(),
+        AccountingAdapter::manifest(
+            ManifestId::new(uuid::Uuid::from_u128(900_000 + n)).unwrap(),
+            batch,
+        )
+        .unwrap(),
     ));
     HistoryAppend {
         prior_head: batch.preconditions.through,
@@ -26,7 +30,7 @@ fn input(n: u128, batch: &AccountingBatchV1, records: &[AuthoritativeRecordV1]) 
         staged: vec![],
         native: None,
         result: CommandResultV1 {
-            command_id: CommandId(uuid::Uuid::from_u128(n)),
+            command_id: CommandId::new(uuid::Uuid::from_u128(n)).unwrap(),
             digest: Digest([n as u8; 32]),
             state: CommandState::Committed,
             commit: None,
@@ -78,7 +82,7 @@ async fn seed(store: &EncryptedStore, path: &std::path::Path) -> DomainState {
         .await
         .unwrap();
     let tx = native
-        .begin_authority(CommandId(uuid::Uuid::from_u128(999999)), None)
+        .begin_authority(CommandId::new(uuid::Uuid::from_u128(999999)).unwrap(), None)
         .await
         .unwrap();
     let mut state = fixtures::initial_state(tx.native_head());
@@ -146,7 +150,7 @@ async fn cur_007_1() {
     else {
         panic!()
     };
-    m.id = RecordId(uuid::Uuid::from_u128(999998));
+    m.id = ManifestId::new(uuid::Uuid::from_u128(999998)).unwrap();
     assert!(
         store
             .writer()
@@ -201,8 +205,11 @@ async fn cur_007_1() {
         "single-op path must not bypass manifest execution"
     );
     // Exact canonical instructions are retained as encrypted content, not inline.
-    let manifest =
-        AccountingAdapter::manifest(RecordId(uuid::Uuid::from_u128(900003)), &batch).unwrap();
+    let manifest = AccountingAdapter::manifest(
+        ManifestId::new(uuid::Uuid::from_u128(900003)).unwrap(),
+        &batch,
+    )
+    .unwrap();
     let mut content = store
         .history()
         .stream_content(CommitSeq(3), manifest.instructions.digest)
@@ -230,7 +237,7 @@ async fn cur_007_1() {
         .await
         .unwrap();
     let mut tx = native
-        .begin_authority(CommandId(uuid::Uuid::from_u128(999997)), None)
+        .begin_authority(CommandId::new(uuid::Uuid::from_u128(999997)).unwrap(), None)
         .await
         .unwrap();
     for operation in AccountingAdapter::prepare_operations(&batch).unwrap() {
@@ -318,7 +325,10 @@ async fn cur_007_2() {
     assert!(
         store
             .writer()
-            .command_result(CommandId(uuid::Uuid::from_u128(3)), Digest([3; 32]))
+            .command_result(
+                CommandId::new(uuid::Uuid::from_u128(3)).unwrap(),
+                Digest([3; 32])
+            )
             .await
             .unwrap()
             .is_none()
@@ -336,7 +346,10 @@ async fn cur_007_2() {
     assert!(
         store
             .writer()
-            .command_result(CommandId(uuid::Uuid::from_u128(3)), Digest([3; 32]))
+            .command_result(
+                CommandId::new(uuid::Uuid::from_u128(3)).unwrap(),
+                Digest([3; 32])
+            )
             .await
             .unwrap()
             .is_none()
@@ -347,7 +360,7 @@ async fn cur_007_2() {
         .result
         .effects
         .records
-        .push(RecordId(uuid::Uuid::from_u128(123456789)));
+        .push(RecordId::new(uuid::Uuid::from_u128(123456789)).unwrap());
     let control = ClosureControl::default();
     assert!(matches!(
         store
@@ -402,7 +415,7 @@ async fn cur_007_3() {
             .await
             .unwrap();
         let mut tx = native
-            .begin_authority(CommandId(uuid::Uuid::from_u128(1)), None)
+            .begin_authority(CommandId::new(uuid::Uuid::from_u128(1)).unwrap(), None)
             .await
             .unwrap();
         for operation in test_fixtures::closure_metadata() {
@@ -415,7 +428,7 @@ async fn cur_007_3() {
         let logical = batch.operation_count().unwrap();
         let control = ClosureControl::default();
         let mut tx = native
-            .begin_authority(CommandId(uuid::Uuid::from_u128(2)), None)
+            .begin_authority(CommandId::new(uuid::Uuid::from_u128(2)).unwrap(), None)
             .await
             .unwrap();
         let result = tx.apply_closure(&batch, &control).await;
@@ -495,7 +508,10 @@ async fn cur_007_4() {
     let store = open(&path).await;
     let resolved = store
         .writer()
-        .command_result(CommandId(uuid::Uuid::from_u128(3)), Digest([3; 32]))
+        .command_result(
+            CommandId::new(uuid::Uuid::from_u128(3)).unwrap(),
+            Digest([3; 32]),
+        )
         .await
         .unwrap()
         .unwrap();
@@ -539,7 +555,10 @@ async fn cur_015_multiple_corrections_never_publish_a_partial_native_prefix() {
     assert!(
         store
             .writer()
-            .command_result(CommandId(uuid::Uuid::from_u128(3)), Digest([3; 32]))
+            .command_result(
+                CommandId::new(uuid::Uuid::from_u128(3)).unwrap(),
+                Digest([3; 32])
+            )
             .await
             .unwrap()
             .is_none()
@@ -571,7 +590,7 @@ async fn cur_015_initial_multidate_batch_is_atomic_and_replayable() {
         .await
         .unwrap();
     let tx = native
-        .begin_authority(CommandId(uuid::Uuid::from_u128(999999)), None)
+        .begin_authority(CommandId::new(uuid::Uuid::from_u128(999999)).unwrap(), None)
         .await
         .unwrap();
     let mut state = fixtures::initial_state(tx.native_head());
@@ -618,7 +637,10 @@ async fn cur_015_initial_multidate_batch_is_atomic_and_replayable() {
     assert!(
         store
             .writer()
-            .command_result(CommandId(uuid::Uuid::from_u128(2)), Digest([2; 32]))
+            .command_result(
+                CommandId::new(uuid::Uuid::from_u128(2)).unwrap(),
+                Digest([2; 32])
+            )
             .await
             .unwrap()
             .is_none()
@@ -656,7 +678,9 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
     let path = dir.path().join("synthetic-revision-family.db");
     let store = open(&path).await;
     let state = seed(&store, &path).await;
-    let id = |n| RecordId(uuid::Uuid::from_u128(n));
+    fn id<T: Id>(n: u128) -> T {
+        T::new(uuid::Uuid::from_u128(n)).unwrap()
+    }
     let policy = DatasetPolicyV1 {
         id: id(7000),
         version: 1,
@@ -673,10 +697,10 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
         withholding_policy: id(7000),
     };
     let leg = FinancialLegV1 {
-        id: LegId(id(7002).0),
+        id: id::<LegId>(7002),
         event_id: id(7001),
-        account_id: AccountId(fixtures::id(2).0),
-        movement: Amount::new(1, 0, UnitId(fixtures::id(1).0)).unwrap(),
+        account_id: fixtures::id::<AccountId>(2),
+        movement: Amount::new(1, 0, fixtures::id::<UnitId>(1)).unwrap(),
         allocations: vec![],
         effective: TemporalValue::Unknown {
             original_text: String::new(),
@@ -724,7 +748,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
         staged: vec![],
         native: None,
         result: CommandResultV1 {
-            command_id: CommandId(id(n).0),
+            command_id: id::<CommandId>(n),
             digest: Digest([7; 32]),
             state: CommandState::Committed,
             commit: None,
@@ -825,11 +849,11 @@ async fn cur_015_replay_checks_retained_capture_bytes_before_activation() {
         };
         let source = SourceIdentityV1 {
             source: "synthetic".into(),
-            connection_id: RecordId(uuid::Uuid::from_u128(8000)),
+            connection_id: ConnectionId::new(uuid::Uuid::from_u128(8000)).unwrap(),
             device_id: None,
         };
         let receipt = ImportReceiptV1 {
-            id: RecordId(uuid::Uuid::from_u128(8001)),
+            id: ReceiptId::new(uuid::Uuid::from_u128(8001)).unwrap(),
             source: source.clone(),
             adapter_version: "synthetic-relationships/1".into(),
             parser_version: "1".into(),
@@ -843,7 +867,7 @@ async fn cur_015_replay_checks_retained_capture_bytes_before_activation() {
             contents: vec![content.clone()],
         };
         let capture = RelationshipCaptureV1 {
-            id: RecordId(uuid::Uuid::from_u128(8002)),
+            id: CaptureId::new(uuid::Uuid::from_u128(8002)).unwrap(),
             schema_version: 1,
             receipt_id: receipt.id,
             source,
@@ -906,11 +930,11 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
         };
         let source = SourceIdentityV1 {
             source: "synthetic".into(),
-            connection_id: RecordId(uuid::Uuid::from_u128(8000)),
+            connection_id: ConnectionId::new(uuid::Uuid::from_u128(8000)).unwrap(),
             device_id: None,
         };
         let receipt = ImportReceiptV1 {
-            id: RecordId(uuid::Uuid::from_u128(8001)),
+            id: ReceiptId::new(uuid::Uuid::from_u128(8001)).unwrap(),
             source: source.clone(),
             adapter_version: "synthetic-relationships/1".into(),
             parser_version: "1".into(),
@@ -924,7 +948,7 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
             contents: vec![content.clone()],
         };
         let capture = RelationshipCaptureV1 {
-            id: RecordId(uuid::Uuid::from_u128(8002)),
+            id: CaptureId::new(uuid::Uuid::from_u128(8002)).unwrap(),
             schema_version: 1,
             receipt_id: receipt.id,
             source,
@@ -982,11 +1006,11 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
             typed.corrections[0].amount = "9999".into();
         }
         let mut receipt = receipt;
-        receipt.id = RecordId(uuid::Uuid::from_u128(8010));
+        receipt.id = ReceiptId::new(uuid::Uuid::from_u128(8010)).unwrap();
         receipt.parser_version = RELATIONSHIP_CORRECTION_PARSER.into();
         receipt.contents = vec![content.clone()];
         let revision = RelationshipParseRevisionV1 {
-            id: RecordId(uuid::Uuid::from_u128(8011)),
+            id: RelationshipParseId::new(uuid::Uuid::from_u128(8011)).unwrap(),
             schema_version: 1,
             receipt_id: receipt.id,
             capture: capture.id,

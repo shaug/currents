@@ -91,7 +91,7 @@ impl AtomicStore {
         }
         match self
             .store
-            .currents_write(&prepared.operation, command_id.0.as_bytes(), &bytes)
+            .currents_write(&prepared.operation, command_id.uuid().as_bytes(), &bytes)
             .await
         {
             Ok(Ok(done)) => {
@@ -136,7 +136,8 @@ mod tests {
             serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json"))
                 .unwrap();
         let record = records.first().unwrap();
-        let command = CommandId("00000000-0000-0000-0000-000000000001".parse().unwrap());
+        let command =
+            CommandId::new("00000000-0000-0000-0000-000000000001".parse().unwrap()).unwrap();
         let operation = || PreparedNativeOperation {
             operation: Op::Currency {
                 code: USD,

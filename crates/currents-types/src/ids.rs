@@ -1,16 +1,67 @@
 //! Identifiers carry type, not economic identity. Creation belongs to acceptance.
-use crate::schema::Schema;
+//!
+//! Every identifier wraps a UUID that is never nil: [`Id::new`] and
+//! deserialization refuse the nil UUID. Each record kind has its own
+//! identifier type, and [`RecordId`] names a record of any kind. The `From`
+//! conversions at the end of this module are the only places one identifier
+//! kind becomes another.
+use crate::{EngineError, schema::Schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-macro_rules! ids { ($($name:ident),+ $(,)?) => { $(
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-    #[serde(transparent)]
-    pub struct $name(pub uuid::Uuid);
-    impl Schema for $name { fn schema() -> serde_json::Value { serde_json::json!({"type":"string","format":"uuid"}) } }
+use uuid::Uuid;
+/// An identifier over a UUID that is never nil.
+pub trait Id: Copy + Ord + std::hash::Hash + std::fmt::Debug {
+    /// The identifier `uuid` names. The nil UUID names nothing.
+    fn new(uuid: Uuid) -> Result<Self, EngineError>;
+    fn uuid(self) -> Uuid;
+}
+macro_rules! ids { ($($(#[$doc:meta])* $name:ident),+ $(,)?) => { $(
+    $(#[$doc])*
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct $name(Uuid);
+    impl $name {
+        /// The identifier `uuid` names. The nil UUID names nothing.
+        pub fn new(uuid: Uuid) -> Result<Self, EngineError> {
+            if uuid.is_nil() { Err(EngineError::invalid()) } else { Ok(Self(uuid)) }
+        }
+        pub fn uuid(self) -> Uuid {
+            self.0
+        }
+    }
+    impl Id for $name {
+        fn new(uuid: Uuid) -> Result<Self, EngineError> {
+            Self::new(uuid)
+        }
+        fn uuid(self) -> Uuid {
+            self.0
+        }
+    }
+    impl std::fmt::Display for $name {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            self.0.fmt(f)
+        }
+    }
+    impl Serialize for $name {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            self.0.serialize(s)
+        }
+    }
+    impl<'de> Deserialize<'de> for $name {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            Self::new(Uuid::deserialize(d)?)
+                .map_err(|_| serde::de::Error::custom("nil identifier"))
+        }
+    }
+    impl Schema for $name {
+        fn schema() -> serde_json::Value {
+            serde_json::json!({"type":"string","format":"uuid","not":{"const":Uuid::nil()}})
+        }
+    }
 )+ }; }
 ids!(
     DatasetId,
     InstanceId,
     CommandId,
+    /// A record of any kind.
     RecordId,
     AccountId,
     UnitId,
@@ -20,7 +71,65 @@ ids!(
     OccurrenceId,
     GrantId,
     SessionId,
-    PairingId
+    PairingId,
+    // One identifier for each record kind.
+    DatePolicyId,
+    ManifestId,
+    DatasetPolicyId,
+    PolicyRevisionId,
+    UnitCatalogId,
+    ComponentId,
+    AccountAliasId,
+    PerimeterId,
+    ReceiptId,
+    ObservationId,
+    ParseProductId,
+    EventId,
+    DecisionId,
+    CorrectionRevisionId,
+    SegmentId,
+    ReemissionId,
+    ClaimId,
+    ClaimDispositionId,
+    OrganizationId,
+    ReviewId,
+    ScenarioId,
+    ForecastRunId,
+    CatalogRevisionId,
+    AdoptionId,
+    ExpiryId,
+    AssociationId,
+    CaptureId,
+    RelationshipParseId,
+    SecurityId,
+    PositionId,
+    TradeId,
+    SnapshotId,
+    AssignmentId,
+    ReinvestmentId,
+    CorporateActionId,
+    ProposalId,
+    RuleId,
+    ManualObservationId,
+    FxExchangeId,
+    RuleGrantId,
+    FxRatesId,
+    DisposalBasisId,
+    LoanPaymentId,
+    LotTransferId,
+    SplitCorrectionId,
+    // Parts of records, and things outside the dataset.
+    /// One fact a parse product reports, by its lineage key.
+    FacetId,
+    PostingId,
+    /// The lineage a recognition and its replacements share.
+    LineageId,
+    PlannedLegId,
+    AssumptionId,
+    /// A source connection.
+    ConnectionId,
+    /// A source device.
+    DeviceId,
 );
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommitSeq(pub u64);
@@ -88,3 +197,69 @@ impl Schema for Digest {
         serde_json::json!({"type":"string","pattern":"^[0-9a-f]{64}$"})
     }
 }
+/// A rule grant's first version names the grant.
+impl From<RuleGrantId> for GrantId {
+    fn from(id: RuleGrantId) -> Self {
+        Self(id.0)
+    }
+}
+// Each record kind's identifier names a record, so a reference that may
+// name any kind holds it as a `RecordId`.
+macro_rules! records { ($($name:ident),+ $(,)?) => { $(
+    impl From<$name> for RecordId {
+        fn from(id: $name) -> Self {
+            Self(id.0)
+        }
+    }
+)+ }; }
+records!(
+    DatasetId,
+    LegId,
+    RecognitionId,
+    CommitmentId,
+    DatePolicyId,
+    ManifestId,
+    DatasetPolicyId,
+    PolicyRevisionId,
+    UnitCatalogId,
+    ComponentId,
+    AccountAliasId,
+    PerimeterId,
+    ReceiptId,
+    ObservationId,
+    ParseProductId,
+    EventId,
+    DecisionId,
+    CorrectionRevisionId,
+    SegmentId,
+    ReemissionId,
+    ClaimId,
+    ClaimDispositionId,
+    OrganizationId,
+    ReviewId,
+    ScenarioId,
+    ForecastRunId,
+    CatalogRevisionId,
+    AdoptionId,
+    ExpiryId,
+    AssociationId,
+    CaptureId,
+    RelationshipParseId,
+    SecurityId,
+    PositionId,
+    TradeId,
+    SnapshotId,
+    AssignmentId,
+    ReinvestmentId,
+    CorporateActionId,
+    ProposalId,
+    RuleId,
+    ManualObservationId,
+    FxExchangeId,
+    RuleGrantId,
+    FxRatesId,
+    DisposalBasisId,
+    LoanPaymentId,
+    LotTransferId,
+    SplitCorrectionId,
+);

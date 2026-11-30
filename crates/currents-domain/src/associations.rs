@@ -14,9 +14,9 @@ impl IdentityEngine {
     /// financial admission, proof of prior ownership or a durable append.
     pub fn revision_chain(
         revisions: &[AssociationRevisionV1],
-        root: RecordId,
+        root: AssociationId,
     ) -> Result<Vec<AssociationRevisionV1>, EngineError> {
-        if root.0.is_nil() || revisions.is_empty() || revisions.len() > 16384 {
+        if revisions.is_empty() || revisions.len() > 16384 {
             return Err(conflict());
         }
         let mut by_id = BTreeMap::new();
@@ -25,13 +25,11 @@ impl IdentityEngine {
             if revision.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            if revision.id.0.is_nil()
-                || revision.root != root
+            if revision.root != root
                 || revision.legs.is_empty()
                 || revision.legs.len() > 1024
                 || revision.allocations.len() > 16384
                 || revision.retired_recognitions.len() > 16384
-                || revision.governing_policy.id.0.is_nil()
                 || revision.governing_policy.version == 0
                 || revision.interpretation.authority != AuthorityKind::Owner
                 || revision.interpretation.kind != DecisionKind::Interpretation
@@ -44,9 +42,7 @@ impl IdentityEngine {
             let legs: BTreeSet<_> = revision.legs.iter().copied().collect();
             let retired: BTreeSet<_> = revision.retired_recognitions.iter().copied().collect();
             if legs.len() != revision.legs.len()
-                || legs.iter().any(|id| id.0.is_nil())
                 || retired.len() != revision.retired_recognitions.len()
-                || retired.iter().any(|id| id.0.is_nil())
                 || revision
                     .allocations
                     .iter()
@@ -99,7 +95,7 @@ impl IdentityEngine {
         unit: UnitId,
     ) -> Result<ResolvedCapturedFacetV1, EngineError> {
         let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records.get(&binding.capture)
+            state.records.get(&binding.capture.into())
         else {
             return Err(conflict());
         };
@@ -116,7 +112,7 @@ impl IdentityEngine {
             }
             RelationshipSourceRowV1::validate_all(&candidate.rows)?;
             let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-                state.records.get(&candidate.receipt_id)
+                state.records.get(&candidate.receipt_id.into())
             else {
                 return Err(conflict());
             };
@@ -185,12 +181,12 @@ impl IdentityEngine {
         unit: UnitId,
     ) -> Result<ResolvedCapturedFacetV1, EngineError> {
         let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records.get(&binding.capture)
+            state.records.get(&binding.capture.into())
         else {
             return Err(conflict());
         };
         let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-            state.records.get(&capture.receipt_id)
+            state.records.get(&capture.receipt_id.into())
         else {
             return Err(conflict());
         };
@@ -223,8 +219,8 @@ impl IdentityEngine {
 /// The current revision of each association family, by root.
 pub(crate) fn current_heads(
     state: &DomainState,
-) -> Result<BTreeMap<RecordId, AssociationRevisionV1>, EngineError> {
-    let mut families = BTreeMap::<RecordId, Vec<AssociationRevisionV1>>::new();
+) -> Result<BTreeMap<AssociationId, AssociationRevisionV1>, EngineError> {
+    let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
     for record in state.records.values() {
         if let AuthoritativeRecordV1::AssociationRevision(r) = record {
             families.entry(r.root).or_default().push(r.clone());
@@ -270,12 +266,12 @@ impl IdentityEngine {
     /// Each historical transition is separately admitted against its own prefix;
     /// this final audit must not reinterpret old evidence using the latest parser.
     pub fn audit(state: &DomainState) -> Result<(), EngineError> {
-        let mut families = BTreeMap::<RecordId, Vec<AssociationRevisionV1>>::new();
+        let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
         let mut reemissions = Vec::new();
         for (id, record) in &state.records {
             match record {
                 AuthoritativeRecordV1::AssociationRevision(revision) => {
-                    if *id != revision.id {
+                    if *id != RecordId::from(revision.id) {
                         return Err(conflict());
                     }
                     families
@@ -304,8 +300,8 @@ impl IdentityEngine {
                 Some(AuthoritativeRecordV1::Recognition(original)),
                 Some(AuthoritativeRecordV1::Recognition(again)),
             ) = (
-                state.records.get(&RecordId(link.original.0)),
-                state.records.get(&RecordId(link.replacement.0)),
+                state.records.get(&link.original.into()),
+                state.records.get(&link.replacement.into()),
             )
             else {
                 return Err(conflict());
@@ -351,7 +347,7 @@ impl IdentityEngine {
                 if !active.insert(*id)
                     || index.reversed.contains(id)
                     || index.recognitions.get(id).is_none_or(Vec::is_empty)
-                    || !matches!(state.records.get(&RecordId(id.0)),Some(AuthoritativeRecordV1::Recognition(r)) if r.id == *id)
+                    || !matches!(state.records.get(&(*id).into()),Some(AuthoritativeRecordV1::Recognition(r)) if r.id == *id)
                 {
                     return Err(conflict());
                 }

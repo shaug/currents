@@ -21,7 +21,7 @@ pub(crate) fn cross_account_rows() -> Vec<RelationshipSourceRowV1> {
 /// A transfer family from `base`: one leg per `(account, row)`, each
 /// recognized against clearing account 80 on its row's date.
 pub(crate) fn clearing_family(
-    capture: RecordId,
+    capture: CaptureId,
     rows: &[RelationshipSourceRowV1],
     base: u32,
     legs: &[(u32, usize)],
@@ -30,7 +30,7 @@ pub(crate) fn clearing_family(
     let interpretation = InterpretationV1 {
         kind: DecisionKind::Interpretation,
         authority: AuthorityKind::Owner,
-        evidence: vec![capture],
+        evidence: vec![capture.into()],
         reason: "Explicit synthetic transfer".into(),
     };
     let mut request = CompleteAssociationRequestV1 {
@@ -65,9 +65,9 @@ pub(crate) fn clearing_family(
         let movement = amount(row.facets[0].amount.parse().unwrap());
         let day = date(&row.effective);
         let leg = FinancialLegV1 {
-            id: LegId(id(base + 1 + i).0),
+            id: id::<LegId>(base + 1 + i),
             event_id: id(base),
-            account_id: AccountId(id(on).0),
+            account_id: id::<AccountId>(on),
             movement,
             allocations: vec![],
             effective: day.clone(),
@@ -77,7 +77,7 @@ pub(crate) fn clearing_family(
         };
         let posting = |n: u32, on: u32, amount: Amount| PostingV1 {
             id: id(n),
-            account_id: AccountId(id(on).0),
+            account_id: id::<AccountId>(on),
             amount,
             effective: day.clone(),
             posting: day.clone(),
@@ -86,7 +86,7 @@ pub(crate) fn clearing_family(
         revision.legs.push(leg.id);
         revision
             .recognitions
-            .push(RecognitionId(id(base + 10 + i).0));
+            .push(id::<RecognitionId>(base + 10 + i));
         revision
             .captured_allocations
             .push(CapturedFacetAllocationV1 {
@@ -102,7 +102,7 @@ pub(crate) fn clearing_family(
                 mode: FacetAllocationModeV1::Additive,
             });
         request.recognitions.push(RecognitionV1 {
-            id: RecognitionId(id(base + 10 + i).0),
+            id: id::<RecognitionId>(base + 10 + i),
             lineage: id(base + 20 + i),
             postings: vec![
                 posting(base + 30 + 2 * i, on, movement),
@@ -117,7 +117,7 @@ pub(crate) fn clearing_family(
                 basis: DateBasis::Effective,
             },
             bookkeeping_date: day.clone(),
-            date_policy: PolicyReferenceV1 {
+            date_policy: DatePolicyReferenceV1 {
                 id: id(103),
                 version: 1,
             },
@@ -134,7 +134,7 @@ pub(crate) fn clearing_family(
     request
 }
 /// The captured fact for row `record` in `capture`.
-pub(crate) fn row_fact(capture: RecordId, record: &str) -> CapturedFacetBindingV1 {
+pub(crate) fn row_fact(capture: CaptureId, record: &str) -> CapturedFacetBindingV1 {
     CapturedFacetBindingV1 {
         capture,
         source_record: record.into(),
@@ -155,7 +155,7 @@ pub(crate) fn reemission(
         panic!("recognition {original} missing")
     };
     let mut replacement = r.clone();
-    replacement.id = RecognitionId(id(base + 10).0);
+    replacement.id = id::<RecognitionId>(base + 10);
     for (posting, n) in replacement.postings.iter_mut().zip(base + 11..) {
         posting.id = id(n);
     }

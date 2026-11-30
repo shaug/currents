@@ -12,7 +12,7 @@ fn commit() -> DomainCommitV1 {
             checkpoint: Digest::default(),
         },
         command_result: CommandResultV1 {
-            command_id: CommandId(uuid::Uuid::from_u128(1)),
+            command_id: CommandId::new(uuid::Uuid::from_u128(1)).unwrap(),
             digest: Digest([1; 32]),
             state: CommandState::Committed,
             commit: Some(CommitSeq(1)),
@@ -58,7 +58,7 @@ fn record_integrity_precedes_caller_digest() {
     for (bytes, id) in [
         (b"{}".to_vec(), command),
         (serde_json::to_vec_pretty(&decoded).unwrap(), command),
-        (bytes, CommandId(uuid::Uuid::from_u128(2))),
+        (bytes, CommandId::new(uuid::Uuid::from_u128(2)).unwrap()),
         (seal(pending), command),
         (seal(mismatched_commit), command),
         (canonical(&bad_hash).unwrap(), command),

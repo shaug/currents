@@ -161,7 +161,7 @@ fn cur_023_1_currencies_balance_separately() {
 }
 
 /// Component of account `n`.
-fn component(n: u32) -> RecordId {
+fn component(n: u32) -> ComponentId {
     if n == A { id(11) } else { id(n + 1) }
 }
 
@@ -198,7 +198,7 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
     let as_of = date("2026-11-10");
     let facet = id(n + 2);
     let receipt = serde_json::from_value(json!({
-        "id": id(n + 3),
+        "id": id::<RecordId>(n + 3),
         "source": s1(),
         "adapter_version": "synthetic/1",
         "parser_version": "1",
@@ -259,9 +259,9 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
 
 /// The USD aggregate over `accounts` on 2026-11-15: its known subtotal and
 /// each omitted component with its reason.
-fn aggregate(state: &DomainState, accounts: &[u32]) -> (Amount, Vec<(RecordId, String)>) {
+fn aggregate(state: &DomainState, accounts: &[u32]) -> (Amount, Vec<(ComponentId, String)>) {
     let basis: ReadBasis = serde_json::from_value(json!({
-        "dataset_id": id(100),
+        "dataset_id": id::<RecordId>(100),
         "through_commit": state.through,
         "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"},
         "evaluation_instant": "2026-11-27T00:00:00Z",
@@ -565,12 +565,12 @@ fn cur_023_replay_readmits_only_the_exact_exchange() {
 /// postings from `n + 1`.
 fn reissued(state: &DomainState, original: RecognitionId, n: u32) -> CorrectionV1 {
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        state.records.get(&RecordId(original.0))
+        state.records.get(&RecordId::from(original))
     else {
         panic!("a recognition")
     };
     let mut again = recognition.clone();
-    again.id = RecognitionId(id(n).0);
+    again.id = id::<RecognitionId>(n);
     for (k, posting) in again.postings.iter_mut().enumerate() {
         posting.id = id(n + 1 + u32::try_from(k).unwrap());
     }
@@ -1230,7 +1230,7 @@ fn valuing(v: &str) -> DomainState {
         InvestmentEngine::declare_position(&state, &investments::position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let cash = include_str!("../../../fixtures/fx/valuation-cash.csv");
     let usd_rows = import(&mut state, &in_unit(cash, "USD"), investments::usd(), 9000);
@@ -1809,7 +1809,7 @@ fn eur_rate(state: &DomainState, rate: &str, day: &str, n: u32) -> DomainState {
 /// A policy change to `value` at `state`'s commit.
 fn change<T>(state: &DomainState, value: SourceValue<T>) -> Option<PolicyChangeV1<T>> {
     let basis = serde_json::from_value(json!({
-        "dataset_id": id(100),
+        "dataset_id": id::<RecordId>(100),
         "through_commit": state.through,
         "effective_scope": {"start": null, "end": null, "basis": "Effective"},
         "evaluation_instant": "2026-11-27T00:00:00Z",
@@ -1849,7 +1849,7 @@ fn weekly(state: &mut DomainState) {
         r.freshness_thresholds = change(
             state,
             SourceValue::Known(vec![FreshnessThresholdV1 {
-                source: id(RATES_CONNECTION),
+                source: FreshnessSourceV1::Connection(id(RATES_CONNECTION)),
                 seconds: CommitSeq(WEEK),
             }]),
         );
@@ -1860,7 +1860,7 @@ fn weekly(state: &mut DomainState) {
 /// 2026-11-30T12:00Z.
 fn on_30th(through: CommitSeq) -> ReadBasis {
     serde_json::from_value(json!({
-        "dataset_id": id(100),
+        "dataset_id": id::<RecordId>(100),
         "through_commit": through,
         "effective_scope": {"start": null, "end": "2026-11-30", "basis": "Effective"},
         "evaluation_instant": "2026-11-30T12:00:00Z",
@@ -1883,7 +1883,7 @@ fn position(state: &DomainState, accounts: &[u32]) -> PositionResponseV1 {
 const HOUSEHOLD: &[u32] = &[A, S, E];
 
 /// An omitted component, its reason and its amount in its own unit.
-type Omission<'a> = (RecordId, &'a str, SourceValue<Amount>);
+type Omission<'a> = (ComponentId, &'a str, SourceValue<Amount>);
 
 /// The known subtotal and each omission.
 fn omissions(aggregate: &AggregateV1) -> (Amount, Vec<Omission<'_>>) {
@@ -2162,7 +2162,7 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     // receives 108.00 USD. Neither balance shows whether it holds its leg.
     let leg = |n: u32, account: u32, movement: Amount| {
         AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
-            id: LegId(id(n).0),
+            id: id::<LegId>(n),
             event_id: id(7759),
             account_id: account_id(account),
             movement,
@@ -2179,7 +2179,7 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
         root: id(7752),
         prior_revision: None,
         kind: RelationshipKind::Transfer,
-        legs: vec![LegId(id(7750).0), LegId(id(7751).0)],
+        legs: vec![id::<LegId>(7750), id::<LegId>(7751)],
         allocations: vec![],
         captured_allocations: vec![],
         recognitions: vec![],
@@ -2242,10 +2242,10 @@ fn cur_023_explanation_names_the_rate() {
         PositionEngine::explain(state, &on_30th(state.through), component(E)).unwrap()
     };
     let converts = |explanation: &ExplanationV1, rate: RecordId| {
-        explanation
-            .edges
-            .iter()
-            .any(|e| (e.from, e.to, e.relationship.as_str()) == (rate, component(E), "converts"))
+        explanation.edges.iter().any(|e| {
+            (e.from, e.to, e.relationship.as_str())
+                == (rate, RecordId::from(component(E)), "converts")
+        })
     };
     let mut fresh = eur_rate(&state, "1.10", "2026-11-29", 8000);
     weekly(&mut fresh);
@@ -2313,7 +2313,7 @@ fn holding_world(open: bool) -> DomainState {
         InvestmentEngine::declare_position(&state, &investments::position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let opening = include_str!("../../../fixtures/fx/holdings-q-2026-10-31.json");
     let (opened, state) = snapshot(&state, opening.into(), 7400);

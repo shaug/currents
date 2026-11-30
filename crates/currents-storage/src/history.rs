@@ -179,7 +179,7 @@ impl Writer {
     ) -> Result<Option<DomainCommitV1>, EngineError> {
         let bytes: Option<Vec<u8>> =
             sqlx::query_scalar("SELECT canonical FROM currents_commits WHERE command_id=?")
-                .bind(command.0.as_bytes().as_slice())
+                .bind(command.uuid().as_bytes().as_slice())
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(|error| schema::pool_failure(&self.rejection, error))?;
@@ -349,7 +349,7 @@ impl Writer {
                 &commit.previous_digest.0,
                 &commit.digest.0,
                 &bytes,
-                commit.command_result.command_id.0.as_bytes(),
+                commit.command_result.command_id.uuid().as_bytes(),
             )
             .await?;
             let mut items = commit.records.clone();
@@ -656,7 +656,7 @@ impl HistoryStream {
         let command: Vec<u8> = row.try_get("command_id").map_err(|_| schema::failure())?;
         if digest != stored.0
             || prev != c.previous_digest.0
-            || command != c.command_result.command_id.0.as_bytes()
+            || command != c.command_result.command_id.uuid().as_bytes()
         {
             return Err(schema::failure());
         }
@@ -1015,7 +1015,7 @@ fn catalog_reference(
     };
     Ok(crate::references::Reference {
         kinds: vec!["UnitCatalog".into()],
-        id: dataset.unit_catalog.0.to_string(),
+        id: dataset.unit_catalog.to_string(),
         version: reference.version,
     })
 }

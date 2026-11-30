@@ -93,17 +93,17 @@ pub(crate) fn command_effects(effects: &EffectsV1) -> impl Iterator<Item = Refer
         .chain(&effects.invalidations)
         .map(|id| Reference {
             kinds: RECORDS.iter().map(|kind| (*kind).into()).collect(),
-            id: id.0.to_string(),
+            id: id.to_string(),
             version: None,
         })
         .chain(effects.accounts.iter().map(|id| Reference {
             kinds: vec!["Account".into()],
-            id: id.0.to_string(),
+            id: id.to_string(),
             version: None,
         }))
         .chain(effects.amounts.iter().map(|amount| Reference {
             kinds: vec!["Unit".into()],
-            id: amount.unit_id.0.to_string(),
+            id: amount.unit_id.to_string(),
             version: None,
         }))
 }
@@ -269,7 +269,7 @@ pub(crate) fn describe_in(
         matches!(record, AuthoritativeRecordV1::RecognitionCorrectionRevision(r)
             if matches!(r.remap_disposition,
                 RecognitionCorrectionRemapV1::ReplacedLegs { replacement_adoption, .. }
-                    if replacement_adoption == a.id))
+                    if replacement_adoption == a.id.into()))
     };
     if a.prior_pending.is_some() && items.iter().any(replaces) {
         let at = m
@@ -308,8 +308,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             if r.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            if r.id.0.is_nil()
-                || r.id == r.component_id
+            if RecordId::from(r.id) == r.component_id.into()
                 || r.prior_revision == Some(r.id)
                 || r.component_id != r.catalog.component_id
                 || r.account_id != r.catalog.account_id
@@ -334,9 +333,8 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 return Err(EngineError::version());
             }
             RelationshipSourceRowV1::validate_all(std::slice::from_ref(&p.row))?;
-            if p.id.0.is_nil()
-                || p.id == p.receipt_id
-                || p.id == p.capture
+            if RecordId::from(p.id) == p.receipt_id.into()
+                || RecordId::from(p.id) == p.capture.into()
                 || p.profile.media_type != RELATIONSHIP_CORRECTION_MEDIA
                 || p.profile.byte_count.0 > 1_048_576
             {
@@ -354,8 +352,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 return Err(EngineError::version());
             }
             RelationshipSourceRowV1::validate_all(&capture.rows)?;
-            if capture.id.0.is_nil()
-                || capture.id == capture.receipt_id
+            if RecordId::from(capture.id) == capture.receipt_id.into()
                 || capture.raw.media_type != RELATIONSHIP_SOURCE_MEDIA
                 || capture.raw.byte_count.0 > 1_048_576
             {
@@ -368,9 +365,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             if revision.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            if revision.id.0.is_nil()
-                || revision.root.0.is_nil()
-                || revision.legs.is_empty()
+            if revision.legs.is_empty()
                 || revision.legs.len() > 1024
                 || revision.captured_allocations.len() > 16384
                 || revision.recognitions.len() > 1024
@@ -447,10 +442,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             if expiry.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            if expiry.id.0.is_nil()
-                || expiry.pending_adoption.0.is_nil()
-                || expiry.id == expiry.pending_adoption
-            {
+            if RecordId::from(expiry.id) == expiry.pending_adoption.into() {
                 return Err(EngineError::invalid());
             }
             m.reference(&["PendingAdoption"], &v["pending_adoption"], None);
@@ -462,8 +454,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             if a.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            if a.id.0.is_nil()
-                || a.legs.is_empty()
+            if a.legs.is_empty()
                 || a.legs.len() > 1024
                 || a.facets.len() > 16384
                 || a.legs

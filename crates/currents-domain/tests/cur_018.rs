@@ -28,7 +28,7 @@ const B: u32 = 820;
 const POINTS: u32 = 731;
 
 fn account(n: u32) -> AccountId {
-    AccountId(id(n).0)
+    id::<AccountId>(n)
 }
 
 fn day(civil: &str) -> Date {
@@ -41,7 +41,7 @@ fn scope(start: Option<&str>, end: Option<&str>) -> DateScope {
 
 fn basis(state: &DomainState) -> ReadBasis {
     serde_json::from_value(json!({
-        "dataset_id": id(100),
+        "dataset_id": id::<RecordId>(100),
         "through_commit": state.through,
         "effective_scope": {"start":null,"end":null,"basis":"Effective"},
         "evaluation_instant": "2026-11-27T00:00:00Z",
@@ -94,7 +94,7 @@ fn share(n: u32, numerator: u64, denominator: u64) -> OwnershipV1 {
 
 fn threshold(source: u32, seconds: u64) -> FreshnessThresholdV1 {
     FreshnessThresholdV1 {
-        source: id(source),
+        source: FreshnessSourceV1::Connection(id(source)),
         seconds: CommitSeq(seconds),
     }
 }
@@ -104,12 +104,12 @@ fn threshold(source: u32, seconds: u64) -> FreshnessThresholdV1 {
 fn commit(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainCommitV1 {
     let seq = CommitSeq(state.through.0 + 1);
     let n = u32::try_from(seq.0).unwrap();
-    let command_id = CommandId(id(9000 + n).0);
+    let command_id = id::<CommandId>(9000 + n);
     let command_digest = Digest([88; 32]);
     let adopted: Vec<RecordId> = records
         .iter()
         .filter_map(|record| match record {
-            AuthoritativeRecordV1::DatasetPolicyRevision(r) => Some(r.id),
+            AuthoritativeRecordV1::DatasetPolicyRevision(r) => Some(r.id.into()),
             _ => None,
         })
         .collect();
@@ -257,7 +257,7 @@ fn world() -> DomainState {
                 id: id(730),
                 version: 1,
                 units: vec![UnitDefinition {
-                    id: UnitId(id(POINTS).0),
+                    id: id::<UnitId>(POINTS),
                     exponent: 0,
                     native_code: "PTS".into(),
                     kind: UnitKind::Analytical,
@@ -300,7 +300,7 @@ fn cur_018_policy_revision_round_trip() {
 
     replay(&mut state, plan.records.clone());
     assert_eq!(
-        state.records.get(&recorded.id),
+        state.records.get(&RecordId::from(recorded.id)),
         Some(&AuthoritativeRecordV1::DatasetPolicyRevision(recorded))
     );
     // The bootstrap policy record and its history index are unchanged.
@@ -426,7 +426,7 @@ fn cur_018_policy_rejects_bad_requests() {
         // No changed field.
         mutated(&|r| r.source_priority = None),
         // A basis for another dataset, or after the state's commit.
-        mutated(&|r| r.source_priority.as_mut().unwrap().basis.dataset_id = DatasetId(id(999).0)),
+        mutated(&|r| r.source_priority.as_mut().unwrap().basis.dataset_id = id::<DatasetId>(999)),
         mutated(&|r| {
             r.source_priority.as_mut().unwrap().basis.through_commit =
                 CommitSeq(known(&s).through_commit.0 + 1)
@@ -459,8 +459,8 @@ fn cur_018_policy_rejects_bad_requests() {
             r.freshness_thresholds = change(&s, SourceValue::Known(vec![threshold(S2, 0)]))
         }),
         // A reporting currency that is undeclared or not a currency.
-        mutated(&|r| r.reporting_currency = change(&s, SourceValue::Known(UnitId(id(999).0)))),
-        mutated(&|r| r.reporting_currency = change(&s, SourceValue::Known(UnitId(id(POINTS).0)))),
+        mutated(&|r| r.reporting_currency = change(&s, SourceValue::Known(id::<UnitId>(999)))),
+        mutated(&|r| r.reporting_currency = change(&s, SourceValue::Known(id::<UnitId>(POINTS)))),
     ] {
         refuses(&state, &bad);
     }
@@ -470,7 +470,7 @@ fn cur_018_policy_rejects_bad_requests() {
         mutated(&|r| {
             r.freshness_thresholds = change(&s, SourceValue::Known(vec![threshold(S2, 1)]))
         }),
-        mutated(&|r| r.reporting_currency = change(&s, SourceValue::Known(UnitId(id(1).0)))),
+        mutated(&|r| r.reporting_currency = change(&s, SourceValue::Known(id::<UnitId>(1)))),
     ] {
         assert!(PolicyEngine::set(&state, &good).is_ok(), "refused {good:?}");
     }
@@ -616,7 +616,7 @@ fn publish(state: &mut DomainState, records: Vec<AuthoritativeRecordV1>) {
 fn receipt(n: u32, connection: u32, coverage: Vec<CoverageV1>) -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::ImportReceipt(
         serde_json::from_value(json!({
-            "id": id(n),
+            "id": id::<RecordId>(n),
             "source": from(connection),
             "adapter_version": "synthetic/1",
             "parser_version": "1",
@@ -689,7 +689,7 @@ impl Report {
                         lineage_key: facet,
                         kind: ObservationKind::Balance,
                         amount: SourceValue::Known(
-                            Amount::new(self.value, 0, UnitId(id(self.unit).0)).unwrap(),
+                            Amount::new(self.value, 0, id::<UnitId>(self.unit)).unwrap(),
                         ),
                         temporal: self.as_of.clone(),
                     }],
@@ -732,7 +732,7 @@ fn positions() -> DomainState {
             id: id(EUR + 1),
             version: 1,
             units: vec![UnitDefinition {
-                id: UnitId(id(EUR).0),
+                id: id::<UnitId>(EUR),
                 exponent: 2,
                 native_code: "EUR".into(),
                 kind: UnitKind::Currency,
@@ -1020,7 +1020,7 @@ fn cur_018_unknown_opening_returns_movements_only() {
     assert_eq!(moved.component, id(CHECKING + 1));
     assert_eq!(moved.amount, amount(-40));
     assert_eq!(moved.effective, date("2026-11-03"));
-    assert_eq!(moved.evidence, vec![RecordId(leg.0), id(3000)]);
+    assert_eq!(moved.evidence, vec![RecordId::from(leg), id(3000)]);
     assert_eq!(codes(&response), vec!["unknown_opening"]);
     // Known movements are not a position: without an opening, A has no
     // amount to count.
@@ -1049,11 +1049,11 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
     assert_eq!(anchored.component, id(CHECKING + 1));
     assert_eq!(
         anchored.opening,
-        RecordId(opening.financial.as_ref().unwrap().recognition_id.0)
+        RecordId::from(opening.financial.as_ref().unwrap().recognition_id)
     );
     assert_eq!(anchored.amount, SourceValue::Known(amount(3200)));
     assert_eq!(anchored.through, date("2026-11-06"));
-    assert_eq!(anchored.dependencies, vec![id(707), RecordId(first.0)]);
+    assert_eq!(anchored.dependencies, vec![id(707), RecordId::from(first)]);
     assert!(response.movements.is_empty());
     assert!(response.selected_basis.is_empty());
     assert!(response.missing_inputs.is_empty());
@@ -1151,7 +1151,7 @@ fn cur_018_query_refuses_bad_scope() {
         let error = PositionEngine::query(&state, read, scope).unwrap_err();
         assert_eq!(error.class, ErrorClass::InvalidReference, "{scope:?}");
     };
-    let named = |accounts: Vec<AccountId>, components: Vec<RecordId>| AccountScope {
+    let named = |accounts: Vec<AccountId>, components: Vec<ComponentId>| AccountScope {
         accounts,
         components,
     };
@@ -1180,7 +1180,7 @@ fn cur_018_query_refuses_bad_scope() {
     let AggregateV1::Indeterminate { components, .. } = both.aggregate else {
         panic!("indeterminate")
     };
-    let ids: Vec<RecordId> = components.iter().map(|c| c.component).collect();
+    let ids: Vec<ComponentId> = components.iter().map(|c| c.component).collect();
     assert_eq!(ids, vec![id(CHECKING + 1), id(SAVINGS + 1)]);
 }
 
@@ -1212,7 +1212,7 @@ fn add_account(state: &mut DomainState, n: u32, class: AccountClass, unit: u32, 
     if class == AccountClass::Liability {
         request.catalog.normal_sign = NormalSign::Credit;
     }
-    request.catalog.unit_id = UnitId(id(unit).0);
+    request.catalog.unit_id = id::<UnitId>(unit);
     request.catalog.display_name = name.into();
     request.catalog.aliases = vec![alias(S1, &format!("{name}-1"))];
     let plan = CatalogEngine::set_complete(state, &request).unwrap();
@@ -1249,7 +1249,7 @@ fn total(state: &DomainState, requested: &str, accounts: &[u32]) -> AggregateV1 
 
 /// The known amount and each omission's component and reason, after
 /// checking that the obstructions are the distinct reasons in order.
-fn subtotal(aggregate: &AggregateV1) -> (Amount, Vec<(RecordId, &str)>) {
+fn subtotal(aggregate: &AggregateV1) -> (Amount, Vec<(ComponentId, &str)>) {
     let AggregateV1::KnownSubtotal {
         known,
         omitted,
@@ -1336,13 +1336,13 @@ fn cur_018_3_missing_rate_is_not_zero() {
     let AggregateV1::KnownSubtotal { omitted, .. } = &aggregate else {
         unreachable!()
     };
-    let euros = Amount::new(100, 0, UnitId(id(EUR).0)).unwrap();
+    let euros = Amount::new(100, 0, id::<UnitId>(EUR)).unwrap();
     assert_eq!(omitted[0].amount, SourceValue::Known(euros));
     assert_eq!(omitted[0].evidence, vec![id(2020)]);
 
     // A governing EUR reporting currency counts the EUR account and omits
     // the USD ones.
-    adopt_currency(&mut state, None, SourceValue::Known(UnitId(id(EUR).0)));
+    adopt_currency(&mut state, None, SourceValue::Known(id::<UnitId>(EUR)));
     assert_eq!(
         subtotal(&total(&state, REQUESTED, &all)),
         (
@@ -1375,7 +1375,7 @@ fn cur_018_3_missing_value_is_not_zero() {
             id: id(SHARES + 1),
             version: 1,
             units: vec![UnitDefinition {
-                id: UnitId(id(SHARES).0),
+                id: id::<UnitId>(SHARES),
                 exponent: 0,
                 native_code: "SYN".into(),
                 kind: UnitKind::Security,
@@ -1464,7 +1464,7 @@ fn cur_018_inexact_share_is_omitted() {
     );
     assert_eq!(
         total(&state, REQUESTED, &both),
-        AggregateV1::Exact(Amount::new(10125, 1, UnitId(id(1).0)).unwrap())
+        AggregateV1::Exact(Amount::new(10125, 1, id::<UnitId>(1)).unwrap())
     );
 }
 
@@ -1488,9 +1488,9 @@ fn carded() -> DomainState {
         account(CARD),
         NativeAccountMappingV1 {
             account_id: account(CARD),
-            unit_id: UnitId(id(1).0),
+            unit_id: id::<UnitId>(1),
             account_class: AccountClass::Liability,
-            path: format!("fixture/{}", account(CARD).0),
+            path: format!("fixture/{}", account(CARD).uuid()),
         },
     );
     state
@@ -1646,11 +1646,10 @@ fn cur_018_outside_perimeter_contributes_nothing() {
 /// Brokerage total T.
 const BROKERAGE: u32 = 4500;
 
-/// A version-2 request that declares T, a USD asset owned 1/1 with the S1
-/// alias `"T-1"`, over `parts`.
+/// A request that declares T, a USD asset owned 1/1 with the S1 alias
+/// `"T-1"`, over `parts`.
 fn brokerage_total(parts: &[u32]) -> CatalogRequestV1 {
     let mut request = checking(BROKERAGE, S1, "T");
-    request.schema_version = 2;
     request.overlaps = parts.iter().map(|n| id(n + 1)).collect();
     request
 }
@@ -1719,45 +1718,6 @@ fn cur_018_brokerage_total_wins_when_parts_disagree() {
 
 #[test]
 fn cur_018_overlap_declaration_rules() {
-    // A version-1 request keeps its wire form and its record bytes.
-    let command: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../fixtures/contracts/v1/recognition/catalog.json"
-    ))
-    .unwrap();
-    assert_eq!(
-        serde_json::to_value(catalog()).unwrap(),
-        command["operation"]["value"]
-    );
-    let plan = CatalogEngine::set_complete(&state(), &catalog()).unwrap();
-    assert_eq!(
-        serde_json::to_string(&plan.records).unwrap(),
-        concat!(
-            r#"[{"kind":"AccountComponent","value":{"id":"00000000-0000-0000-0000-000000000011","#,
-            r#""account_id":"00000000-0000-0000-0000-000000000010","account_class":"Asset","#,
-            r#""unit_id":"00000000-0000-0000-0000-000000000001","normal_sign":"Debit","aliases":[],"#,
-            r#""ownership":{"account_id":"00000000-0000-0000-0000-000000000010","numerator":"1","#,
-            r#""denominator":"1"},"coverage":[],"opening_boundary":{"state":"Unknown"},"#,
-            r#""overlapping_components":[],"lifecycle":"Open","display_name":"Synthetic checking"}},"#,
-            r#"{"kind":"AccountCatalogRevision","value":{"id":"00000000-0000-0000-0000-000000000012","#,
-            r#""schema_version":1,"component_id":"00000000-0000-0000-0000-000000000011","#,
-            r#""account_id":"00000000-0000-0000-0000-000000000010","prior_revision":null,"#,
-            r#""catalog":{"account_id":"00000000-0000-0000-0000-000000000010","#,
-            r#""component_id":"00000000-0000-0000-0000-000000000011","account_class":"Asset","#,
-            r#""unit_id":"00000000-0000-0000-0000-000000000001","normal_sign":"Debit","aliases":[],"#,
-            r#""lifecycle":"Open","display_name":"Synthetic checking"},"origin":{"kind":"External"}}}]"#,
-        )
-    );
-    // Only version 2 carries `overlaps`.
-    let mut wire = serde_json::to_value(catalog()).unwrap();
-    wire["overlaps"] = json!([]);
-    assert!(serde_json::from_value::<CatalogRequestV1>(wire.clone()).is_err());
-    wire["schema_version"] = json!(2);
-    assert!(serde_json::from_value::<CatalogRequestV1>(wire).is_ok());
-    let mut request = catalog();
-    request.overlaps = vec![id(11)];
-    assert!(serde_json::to_value(&request).is_err());
-    assert!(CatalogEngine::set_complete(&state(), &request).is_err());
-
     // Parts C and H, part R, which a revision closes, part P owned 1/2, and
     // part Q.
     const C: u32 = 830;
@@ -1791,7 +1751,6 @@ fn cur_018_overlap_declaration_rules() {
     };
     // An overlap list on a revision.
     let mut revision = checking(Q, S1, "Q");
-    revision.schema_version = 2;
     revision.revision_id = id(Q + 3);
     revision.prior_revision = Some(id(Q + 2));
     revision.overlaps = vec![id(C + 1)];
@@ -1827,9 +1786,8 @@ fn cur_018_overlap_declaration_rules() {
 
     // A second total over a part T lists, or over T itself, is refused; one
     // over Q is not.
-    let second = |parts: Vec<RecordId>| {
+    let second = |parts: Vec<ComponentId>| {
         let mut request = checking(870, S1, "U");
-        request.schema_version = 2;
         request.overlaps = parts;
         request
     };
@@ -2023,7 +1981,7 @@ fn cur_018_pending_stays_separate() {
     assert_eq!(held.component, id(CHECKING + 1));
     assert_eq!(held.amount, amount(-80));
     assert_eq!(held.effective, date("2026-11-04"));
-    assert_eq!(held.evidence, vec![RecordId(leg.0), id(3200)]);
+    assert_eq!(held.evidence, vec![RecordId::from(leg), id(3200)]);
     // Nothing else changes: the pending amount is not in the anchored
     // balance, the selected amount or the aggregate.
     assert_eq!(response.assertions, before.assertions);
@@ -2088,7 +2046,7 @@ fn cur_018_discrepancy_only_for_comparable_balances() {
         claim,
         &ReconciliationEngine::evaluate(&state, &request).unwrap()
     );
-    assert!(!state.records.contains_key(&claim.id));
+    assert!(!state.records.contains_key(&RecordId::from(claim.id)));
     // Neither balance moves.
     assert_eq!(
         response.anchored_balance[0].amount,
@@ -2252,7 +2210,7 @@ fn transfer_leg(
         });
     }
     FinancialLegV1 {
-        id: LegId(id(n + 5).0),
+        id: id::<LegId>(n + 5),
         event_id: id(TRANSFER + 9),
         account_id: account,
         movement: amount(value),
@@ -2474,7 +2432,7 @@ fn cur_018_2_balance_receipt_before_feed() {
         vec![transfer_revision(
             TRANSFER + 1,
             Some(TRANSFER),
-            &[LegId(id(5105).0), receiving],
+            &[id::<LegId>(5105), receiving],
             vec![QuantifiedFacetAllocationV1 {
                 source: binding,
                 leg: receiving,
@@ -2508,7 +2466,7 @@ fn cur_018_2_unknown_amount_is_indeterminate() {
         panic!("one receiving leg")
     };
     let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-        state.records.get_mut(&RecordId(receiving.0))
+        state.records.get_mut(&RecordId::from(receiving))
     else {
         panic!("the receiving leg")
     };
@@ -3245,7 +3203,7 @@ fn policy_revision(state: &DomainState) -> RecordId {
         .records
         .values()
         .filter_map(|r| match r {
-            AuthoritativeRecordV1::DatasetPolicyRevision(r) => Some(r.id),
+            AuthoritativeRecordV1::DatasetPolicyRevision(r) => Some(r.id.into()),
             _ => None,
         })
         .collect();
@@ -3300,15 +3258,15 @@ fn cur_018_4_explanation_names_selection_inputs() {
     // decides nothing and the amounts conflict.
     let state = basis_world("2026-11-14T12:00:00Z");
     let read = b0(&state);
-    let a = id(CHECKING + 1);
+    let a: RecordId = id(CHECKING + 1);
     let response = PositionEngine::query(&state, &read, &components_of(&[CHECKING])).unwrap();
     assert!(codes(&response).contains(&"conflict"));
-    let explanation = PositionEngine::explain(&state, &read, a).unwrap();
+    let explanation = PositionEngine::explain(&state, &read, id(CHECKING + 1)).unwrap();
     let Some(AuthoritativeRecordV1::AccountingSegment(segment)) = state.records.get(&id(707))
     else {
         panic!("A's segment")
     };
-    let opening = RecordId(segment.opening.0);
+    let opening = RecordId::from(segment.opening);
     let revision = policy_revision(&state);
     let nodes: BTreeMap<RecordId, ExplanationNodeKindV1> =
         explanation.nodes.iter().map(|n| (n.id, n.kind)).collect();

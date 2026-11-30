@@ -57,7 +57,7 @@ impl HostGrants for ScopedHost {
         guard.records.clear();
         self.0.authorize_query(c, &guard)?;
         if !matches!(q.kind, QueryKindV1::QueryHistory)
-            || q.accounts != vec![AccountId(data::id(10).0)]
+            || q.accounts != vec![data::id::<AccountId>(10)]
             || !q.records.is_empty()
         {
             return Err(EngineError {
@@ -107,7 +107,7 @@ impl CommandPlanner for Planner {
             if let AuthoritativeRecordV1::Recognition(recognition) = record {
                 for leg_id in &recognition.leg_ids {
                     let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                        self.state.records.get(&RecordId(leg_id.0))
+                        self.state.records.get(&RecordId::from(*leg_id))
                     else {
                         return Err(EngineError::invalid());
                     };
@@ -121,7 +121,11 @@ impl CommandPlanner for Planner {
                         effective: leg.effective.clone(),
                         posting: leg.posting.clone(),
                         organization: vec![],
-                        evidence: leg.allocations.iter().map(|a| a.observation).collect(),
+                        evidence: leg
+                            .allocations
+                            .iter()
+                            .map(|a| a.observation.into())
+                            .collect(),
                     });
                 }
             }
@@ -207,8 +211,8 @@ async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState 
     }));
     f.service = Service::new(
         store,
-        DatasetId(support::id(1000).0),
-        InstanceId(support::id(999).0),
+        support::id::<DatasetId>(1000),
+        support::id::<InstanceId>(999),
         ServiceProfile::Synthetic,
         Arc::new(ScopedHost(f.host.clone())),
         f.planner.clone(),
@@ -249,7 +253,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     for (_, r) in std::mem::take(&mut fixture.records) {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
-                d.id = DatasetId(support::id(1000).0);
+                d.id = support::id::<DatasetId>(1000);
                 d.ownership_perimeter.clear();
                 records.push(AuthoritativeRecordV1::Dataset(d));
             }
@@ -303,7 +307,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
                 staged,
                 native: None,
                 result: CommandResultV1 {
-                    command_id: CommandId(support::id(100_001).0),
+                    command_id: support::id::<CommandId>(100_001),
                     digest: Digest([13; 32]),
                     state: CommandState::Committed,
                     commit: None,
@@ -363,7 +367,7 @@ fn capture_version(n: u32, version: &str) -> CaptureBatchV1 {
             format: ImportFormatV1::SyntheticCsv,
             parser_version: version.into(),
             unit: UnitDefinition {
-                id: UnitId(data::id(1).0),
+                id: data::id::<UnitId>(1),
                 exponent: 2,
                 native_code: "USD".into(),
                 kind: UnitKind::Currency,
@@ -436,7 +440,7 @@ async fn setup_accounts(f: &mut Fixture, path: &Path, empty: &NativeHead) {
     let mut r = data::catalog();
     r.revision_id = data::id(32);
     r.catalog.component_id = data::id(31);
-    r.catalog.account_id = AccountId(data::id(30).0);
+    r.catalog.account_id = data::id::<AccountId>(30);
     r.ownership.account_id = r.catalog.account_id;
     r.catalog.account_class = AccountClass::Expense;
     r.catalog.normal_sign = NormalSign::Debit;
@@ -463,7 +467,7 @@ fn binding(n: u32) -> SourceFacetBindingV1 {
 fn history_query(f: &Fixture, through: CommitSeq) -> QueryV1 {
     let mut q = f.query();
     q.kind = QueryKindV1::QueryHistory;
-    q.accounts = vec![AccountId(data::id(10).0)];
+    q.accounts = vec![data::id::<AccountId>(10)];
     q.records.clear();
     q.basis.through_commit = through;
     q
@@ -522,7 +526,7 @@ async fn cur_014_1_slice_end_to_end() {
     assert_eq!(h.items[0].amount, SourceValue::Known(data::amount(-96)));
     assert!(!h.incomplete_buckets.is_empty());
     let mut unauthorized = q;
-    unauthorized.accounts.push(AccountId(data::id(30).0));
+    unauthorized.accounts.push(data::id::<AccountId>(30));
     assert!(f.service.query(f.ctx(), unauthorized).await.is_err());
     import_stage(&mut f, &path, &empty, 220).await;
     let state = refresh(&mut f, &path, empty.clone()).await;
@@ -820,7 +824,7 @@ async fn cur_014_2_import_rejection_and_cancel() {
     assert_eq!(f.prefix().await, before);
     // This service keeps the canceled outcome; a reopened one may run it again.
     let state = reopen(&mut f, &path, empty.clone()).await;
-    assert!(!state.records.contains_key(&first.receipt.id));
+    assert!(!state.records.contains_key(&first.receipt.id.into()));
     install_capture(&mut f, &path, empty.clone(), first).await;
     let approval = f.approve(&body);
     assert_eq!(

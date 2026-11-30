@@ -92,7 +92,7 @@ impl CommandPlanner for DomainPlanner {
         let records = decision_plan
             .records
             .iter()
-            .map(record_id)
+            .map(|record| record.id().ok_or_else(EngineError::invalid))
             .collect::<Result<_, _>>()?;
         let mut amounts = Vec::new();
         for op in &frozen_batch.operations {
@@ -114,13 +114,13 @@ impl CommandPlanner for DomainPlanner {
                 AuthoritativeRecordV1::FinancialLeg(leg) => accounts.push(leg.account_id),
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(AuthoritativeRecordV1::ActivityAdoption(pending)) =
-                        self.state.records.get(&expiry.pending_adoption)
+                        self.state.records.get(&expiry.pending_adoption.into())
                     else {
                         return Err(EngineError::invalid());
                     };
                     for leg in &pending.legs {
                         let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                            self.state.records.get(&RecordId(leg.0))
+                            self.state.records.get(&(*leg).into())
                         else {
                             return Err(EngineError::invalid());
                         };
@@ -165,8 +165,8 @@ impl CommandPlanner for DomainPlanner {
                     _ => "relationship-source".into(),
                 }],
             },
-            decision_id: derived_id(body.command_id, 200_000),
-            manifest_id: derived_id(body.command_id, 300_000),
+            decision_id: derived_id(body.command_id, 200_000)?,
+            manifest_id: derived_id(body.command_id, 300_000)?,
             policy: PolicyReferenceV1 {
                 id: policy.id,
                 version: policy.version,
@@ -187,7 +187,11 @@ impl CommandPlanner for DomainPlanner {
                 &query.basis,
                 &AccountScope {
                     accounts: query.accounts.clone(),
-                    components: query.records.clone(),
+                    components: query
+                        .records
+                        .iter()
+                        .map(|id| component(&self.state, *id))
+                        .collect::<Result<_, _>>()?,
                 },
             )?),
             QueryKindV1::Explain => {
@@ -198,7 +202,7 @@ impl CommandPlanner for DomainPlanner {
                 QueryOutputV1::Explanation(PositionEngine::explain(
                     &self.state,
                     &query.basis,
-                    *component,
+                    self::component(&self.state, *component)?,
                 )?)
             }
             _ => return Err(EngineError::version()),
@@ -212,17 +216,20 @@ impl CommandPlanner for DomainPlanner {
     }
 }
 
-/// The `id` field of a planned record, which the preview's effects list.
-fn record_id(record: &AuthoritativeRecordV1) -> Result<RecordId, EngineError> {
-    let value = serde_json::to_value(record).map_err(|_| EngineError::invalid())?;
-    serde_json::from_value(value["value"]["id"].clone()).map_err(|_| EngineError::invalid())
+/// The account component `id` names. A query's records may name any kind,
+/// so a position query checks that each names a component.
+fn component(state: &DomainState, id: RecordId) -> Result<ComponentId, EngineError> {
+    match state.records.get(&id) {
+        Some(AuthoritativeRecordV1::AccountComponent(c)) => Ok(c.id),
+        _ => Err(EngineError::invalid()),
+    }
 }
 
 /// A record ID derived from the command's, so a retried command plans the
 /// same decision and manifest IDs.
-fn derived_id(command: CommandId, offset: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(
-        command.0.as_u128().wrapping_add(offset),
+fn derived_id<T: Id>(command: CommandId, offset: u128) -> Result<T, EngineError> {
+    T::new(uuid::Uuid::from_u128(
+        command.uuid().as_u128().wrapping_add(offset),
     ))
 }
 

@@ -45,17 +45,17 @@ dto!(QuantifiedFacetAllocationV1 {
 // Immutable complete-binding snapshot. C04 family and financial admission are
 // integrated separately before publication; this DTO alone grants no authority.
 dto!(AssociationRevisionV1 {
-    id: RecordId,
+    id: AssociationId,
     schema_version: u32,
-    root: RecordId,
-    prior_revision: Option<RecordId>,
+    root: AssociationId,
+    prior_revision: Option<AssociationId>,
     kind: RelationshipKind,
     legs: Vec<LegId>,
     allocations: Vec<QuantifiedFacetAllocationV1>,
     captured_allocations: Vec<CapturedFacetAllocationV1>,
     recognitions: Vec<RecognitionId>,
     residuals: Vec<Amount>,
-    superseded_adoptions: Vec<RecordId>,
+    superseded_adoptions: Vec<AdoptionId>,
     survivor: Option<LegId>,
     retired_recognitions: Vec<RecognitionId>,
     interpretation: InterpretationV1,
@@ -152,9 +152,9 @@ impl RelationshipSourceRowV1 {
 
 // Descriptive retained capsule. It is not an adopted economic binding.
 dto!(RelationshipCaptureV1 {
-    id: RecordId,
+    id: CaptureId,
     schema_version: u32,
-    receipt_id: RecordId,
+    receipt_id: ReceiptId,
     source: SourceIdentityV1,
     original_capture_time: RecordedInstant,
     raw: ContentReferenceV1,
@@ -171,11 +171,11 @@ pub const RELATIONSHIP_SOURCE_MEDIA: &str =
 
 // A null parse reference names the original interpretation.
 dto!(CapturedFacetBindingV1 {
-    capture: RecordId,
+    capture: CaptureId,
     source_record: String,
     source_revision: String,
     facet: String,
-    parse_revision: Option<RecordId>
+    parse_revision: Option<RelationshipParseId>
 });
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedCapturedFacetV1 {
@@ -268,11 +268,11 @@ impl RelationshipCorrectionProfileV1 {
 }
 // Immutable interpretation ordered by explicit predecessor edges.
 dto!(RelationshipParseRevisionV1 {
-    id: RecordId,
+    id: RelationshipParseId,
     schema_version: u32,
-    receipt_id: RecordId,
-    capture: RecordId,
-    prior_parse: Option<RecordId>,
+    receipt_id: ReceiptId,
+    capture: CaptureId,
+    prior_parse: Option<RelationshipParseId>,
     profile: ContentReferenceV1,
     correction: RelationshipCorrectionProfileV1,
     row: RelationshipSourceRowV1

@@ -5,7 +5,7 @@ pub(crate) fn retained_relationships(
     projection: &mut DomainState,
     n: u32,
     rows: Vec<RelationshipSourceRowV1>,
-) -> RecordId {
+) -> CaptureId {
     use fixture::*;
     let raw = ContentReferenceV1 {
         digest: Digest([1; 32]),
@@ -44,7 +44,7 @@ pub(crate) fn retained_relationships(
         rows,
     };
     projection.records.insert(
-        capture.id,
+        capture.id.into(),
         AuthoritativeRecordV1::RelationshipCapture(capture),
     );
     id(n + 1)
@@ -58,7 +58,7 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
         let mut request = catalog();
         request.revision_id = id(n + 2);
         request.catalog.component_id = id(n + 1);
-        request.catalog.account_id = AccountId(id(n).0);
+        request.catalog.account_id = id::<AccountId>(n);
         request.ownership.account_id = request.catalog.account_id;
         if let Some(role) = role {
             request.origin = AccountOriginV1::Internal(InternalAccountV1 {
@@ -73,9 +73,9 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
             request.catalog.account_id,
             NativeAccountMappingV1 {
                 account_id: request.catalog.account_id,
-                unit_id: UnitId(id(1).0),
+                unit_id: id::<UnitId>(1),
                 account_class: AccountClass::Asset,
-                path: format!("Currents:A{}", request.catalog.account_id.0.simple()),
+                path: format!("Currents:A{}", request.catalog.account_id.uuid().simple()),
             },
         );
     }
@@ -87,7 +87,7 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
     let interpretation = InterpretationV1 {
         kind: DecisionKind::Interpretation,
         authority: AuthorityKind::Owner,
-        evidence: vec![capture],
+        evidence: vec![capture.into()],
         reason: "Explicit synthetic transfer and separate fee".into(),
     };
     let mut legs = vec![];
@@ -96,10 +96,10 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
     for (position, row) in rows.iter().enumerate() {
         let n = u32::try_from(position).unwrap();
         let movement = amount([-1000, 600, 400, -10][position]);
-        let account = AccountId(id([10, 60, 70, 10][position]).0);
-        let counter = AccountId(id(if n == 3 { 30 } else { 80 }).0);
+        let account = id::<AccountId>([10, 60, 70, 10][position]);
+        let counter = id::<AccountId>(if n == 3 { 30 } else { 80 });
         let leg = FinancialLegV1 {
-            id: LegId(id(2001 + n).0),
+            id: id::<LegId>(2001 + n),
             event_id: id(2000),
             account_id: account,
             movement,
@@ -122,7 +122,7 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
             mode: FacetAllocationModeV1::Additive,
         });
         recognitions.push(RecognitionV1 {
-            id: RecognitionId(id(4000 + n).0),
+            id: id::<RecognitionId>(4000 + n),
             lineage: id(4100 + n),
             postings: vec![
                 PostingV1 {
@@ -149,7 +149,7 @@ pub(crate) fn transfer_request() -> (DomainState, CompleteAssociationRequestV1) 
                 basis: DateBasis::Effective,
             },
             bookkeeping_date: leg.posting.clone(),
-            date_policy: PolicyReferenceV1 {
+            date_policy: DatePolicyReferenceV1 {
                 id: id(103),
                 version: 1,
             },
@@ -214,7 +214,7 @@ pub(crate) fn payroll_request() -> (DomainState, CompleteAssociationRequestV1) {
         let mut catalog_request = catalog();
         catalog_request.revision_id = id(n + 2);
         catalog_request.catalog.component_id = id(n + 1);
-        catalog_request.catalog.account_id = AccountId(id(n).0);
+        catalog_request.catalog.account_id = id::<AccountId>(n);
         catalog_request.ownership.account_id = catalog_request.catalog.account_id;
         catalog_request.catalog.account_class = class;
         catalog_request.catalog.normal_sign = sign;
@@ -228,11 +228,11 @@ pub(crate) fn payroll_request() -> (DomainState, CompleteAssociationRequestV1) {
             catalog_request.catalog.account_id,
             NativeAccountMappingV1 {
                 account_id: catalog_request.catalog.account_id,
-                unit_id: UnitId(id(1).0),
+                unit_id: id::<UnitId>(1),
                 account_class: class,
                 path: format!(
                     "Currents:A{}",
-                    catalog_request.catalog.account_id.0.simple()
+                    catalog_request.catalog.account_id.uuid().simple()
                 ),
             },
         );
@@ -243,7 +243,7 @@ pub(crate) fn payroll_request() -> (DomainState, CompleteAssociationRequestV1) {
     .unwrap();
     let capture = retained_relationships(&mut projection, 1600, rows.clone());
     request.revision.kind = RelationshipKind::Payroll;
-    request.revision.interpretation.evidence = vec![capture];
+    request.revision.interpretation.evidence = vec![capture.into()];
     request.revision.interpretation.reason =
         "Explicit synthetic gross payroll and chosen tax expense".into();
     let leg_template = request.legs[0].clone();
@@ -255,19 +255,19 @@ pub(crate) fn payroll_request() -> (DomainState, CompleteAssociationRequestV1) {
         let n = u32::try_from(position).unwrap();
         let movement = amount([-5000, 1000, 500, 200, 3300][position]);
         let mut leg = leg_template.clone();
-        leg.id = LegId(id(2001 + n).0);
-        leg.account_id = AccountId(id([90, 30, 60, 70, 10][position]).0);
+        leg.id = id::<LegId>(2001 + n);
+        leg.account_id = id::<AccountId>([90, 30, 60, 70, 10][position]);
         leg.movement = movement;
         leg.interpretation = SourceValue::Known(request.revision.interpretation.clone());
         let mut recognition = recognition_template.clone();
-        recognition.id = RecognitionId(id(4000 + n).0);
+        recognition.id = id::<RecognitionId>(4000 + n);
         recognition.lineage = id(4100 + n);
         recognition.leg_ids = vec![leg.id];
         recognition.postings[0].id = id(5000 + 2 * n);
         recognition.postings[0].account_id = leg.account_id;
         recognition.postings[0].amount = movement;
         recognition.postings[1].id = id(5001 + 2 * n);
-        recognition.postings[1].account_id = AccountId(id(80).0);
+        recognition.postings[1].account_id = id::<AccountId>(80);
         recognition.postings[1].amount = movement.checked_neg().unwrap();
         request
             .revision
@@ -296,23 +296,23 @@ pub(crate) fn payroll_request() -> (DomainState, CompleteAssociationRequestV1) {
 
 pub(crate) fn revised_transfer(
     original: &CompleteAssociationRequestV1,
-    capture: RecordId,
+    capture: CaptureId,
 ) -> CompleteAssociationRequestV1 {
     let mut next = original.clone();
     next.revision.id = fixture::id(7000);
     next.revision.prior_revision = Some(original.revision.id);
     next.revision.retired_recognitions = original.revision.recognitions.clone();
-    next.revision.interpretation.evidence = vec![capture];
+    next.revision.interpretation.evidence = vec![capture.into()];
     next.events[0].id = fixture::id(7100);
     next.events[0].interpretation = SourceValue::Known(next.revision.interpretation.clone());
     for (i, leg) in next.legs.iter_mut().enumerate() {
         let n = u32::try_from(i).unwrap();
-        leg.id = LegId(fixture::id(7200 + n).0);
+        leg.id = fixture::id::<LegId>(7200 + n);
         leg.event_id = next.events[0].id;
         leg.movement = fixture::amount([-1100, 700, 400, -10][i]);
         leg.interpretation = SourceValue::Known(next.revision.interpretation.clone());
         let r = &mut next.recognitions[i];
-        r.id = RecognitionId(fixture::id(7300 + n).0);
+        r.id = fixture::id::<RecognitionId>(7300 + n);
         r.lineage = fixture::id(7400 + n);
         r.leg_ids = vec![leg.id];
         r.postings[0].id = fixture::id(7500 + 2 * n);

@@ -11,8 +11,8 @@ pub struct CommandPlan {
     pub effects: EffectsV1,
     pub warnings: Vec<ErrorClass>,
     pub approval_scope: ApprovalScopeV1,
-    pub decision_id: RecordId,
-    pub manifest_id: RecordId,
+    pub decision_id: DecisionId,
+    pub manifest_id: ManifestId,
     pub policy: PolicyReferenceV1,
 }
 impl CommandPlan {

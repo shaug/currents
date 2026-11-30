@@ -3,8 +3,8 @@ use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::evidence::{EvidenceEngine, ValidatedEvidenceBatchV1};
 use currents_types::*;
 
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 fn context(rows: usize, generation: u128) -> ImportContextV1 {
     ImportContextV1 {
@@ -39,7 +39,7 @@ fn profile(format: ImportFormatV1) -> ParserProfileV1 {
         format,
         parser_version: "1".into(),
         unit: UnitDefinition {
-            id: UnitId(id(2).0),
+            id: id(2),
             exponent: 2,
             native_code: "USD".into(),
             kind: UnitKind::Currency,
@@ -205,7 +205,7 @@ fn cur_012_3() {
     let original = parse(CSV.as_bytes().to_vec(), 1).unwrap();
     let mut existing = DomainState::default();
     existing.records.insert(
-        original.observations[0].id,
+        original.observations[0].id.into(),
         AuthoritativeRecordV1::ObservationVersion(original.observations[0].clone()),
     );
     // Source identifiers differ, but matching economic evidence is review-only.
@@ -251,7 +251,7 @@ fn cur_012_3() {
     later.schema_version = 2;
     assert!(later.validate().is_err());
     let mut alias = product;
-    alias.id = alias.product.source_version_id;
+    alias.id = ParseProductId::new(alias.product.source_version_id.uuid()).unwrap();
     assert!(alias.validate().is_err());
 
     tokio::runtime::Runtime::new()
@@ -275,11 +275,11 @@ fn cur_012_3() {
     );
     let mut state = DomainState::default();
     state.records.insert(
-        first.observations[0].id,
+        first.observations[0].id.into(),
         AuthoritativeRecordV1::ObservationVersion(first.observations[0].clone()),
     );
     state.records.insert(
-        first.products[0].id,
+        first.products[0].id.into(),
         AuthoritativeRecordV1::AddressedParseProduct(first.products[0].clone()),
     );
     let original = state.records.clone();
@@ -356,7 +356,7 @@ fn cur_012_4() {
 
     let mut amount_forgery = parse(CSV.as_bytes().to_vec(), 1).unwrap();
     amount_forgery.products[0].product.facets[0].amount =
-        SourceValue::Known(Amount::new(99999, 2, UnitId(id(2).0)).unwrap());
+        SourceValue::Known(Amount::new(99999, 2, id(2)).unwrap());
     assert!(ValidatedEvidenceBatchV1::new(amount_forgery).is_err());
     let mut forged = parse(CSV.as_bytes().to_vec(), 1).unwrap();
     forged.observations[0].reported_fields[1].value = SourceValue::Known("999.99".into());
@@ -432,7 +432,7 @@ async fn persisted_reparse() {
         withholding_policy: id(700),
     };
     let result = |n| CommandResultV1 {
-        command_id: CommandId(id(n).0),
+        command_id: id(n),
         digest: Digest([n as u8; 32]),
         state: CommandState::Committed,
         commit: None,
@@ -524,10 +524,10 @@ async fn persisted_reparse() {
         for record in &commit.records {
             match record {
                 AuthoritativeRecordV1::ObservationVersion(o) => {
-                    state.records.insert(o.id, record.clone());
+                    state.records.insert(o.id.into(), record.clone());
                 }
                 AuthoritativeRecordV1::AddressedParseProduct(p) => {
-                    state.records.insert(p.id, record.clone());
+                    state.records.insert(p.id.into(), record.clone());
                 }
                 _ => {}
             }
@@ -655,7 +655,7 @@ async fn persisted_attachment() {
     let plan = EvidenceEngine::publish(&DomainState::default(), validated).unwrap();
     assert_eq!(plan.records.len(), 1);
     let result = CommandResultV1 {
-        command_id: CommandId(id(800).0),
+        command_id: id(800),
         digest: Digest([0x28; 32]),
         state: CommandState::Committed,
         commit: None,
