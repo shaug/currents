@@ -900,14 +900,10 @@ fn ready(
             limit: MAX_COMMIT_ITEMS,
         };
     }
-    let accounting = match <[_; 1]>::try_from(corrections) {
-        Ok([retire]) => AccountingIntent::Correction(retire),
-        Err(corrections) => AccountingIntent::Corrections(corrections),
-    };
     SegmentPreviewV1::Ready(Box::new(DecisionPlan {
         records,
         invalidations,
-        accounting,
+        accounting: AccountingIntent::Corrections(corrections),
     }))
 }
 /// The active segment a replacement retires, its opening's adoption, basis
@@ -999,7 +995,10 @@ fn replace_quantity(
             }
         }
         let plan = crate::investments::InvestmentEngine::recognize(&released, trade)?;
-        let AccountingIntent::Recognition(recognition) = plan.accounting else {
+        let AccountingIntent::Recognitions(recognitions) = plan.accounting else {
+            return Err(invalid());
+        };
+        let Ok([recognition]) = <[_; 1]>::try_from(recognitions) else {
             return Err(invalid());
         };
         for record in &plan.records {
