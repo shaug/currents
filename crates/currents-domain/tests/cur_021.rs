@@ -170,7 +170,7 @@ fn cur_021_control_roles_follow_unit_kind() {
         // Shares in transit between accounts clear in their own unit.
         (6340, ControlRoleV1::Clearing, seca_unit),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &account(n, unit, control(role))).unwrap();
+        let plan = CatalogEngine::set(&state, &account(n, unit, control(role))).unwrap();
         let AccountingIntent::MetadataDeclaration(declared) = plan.accounting else {
             panic!("{role:?} declares metadata")
         };
@@ -190,20 +190,17 @@ fn cur_021_control_roles_follow_unit_kind() {
     ] {
         refused.push((role, seca_unit));
         // Each existing role keeps declaring in a currency.
-        let plan = CatalogEngine::set_complete(&state, &account(6330, usd, control(role)));
+        let plan = CatalogEngine::set(&state, &account(6330, usd, control(role)));
         assert!(plan.is_ok(), "{role:?} in USD");
     }
     for (role, unit) in refused {
         assert!(
-            CatalogEngine::set_complete(&state, &account(6330, unit, control(role))).is_err(),
+            CatalogEngine::set(&state, &account(6330, unit, control(role))).is_err(),
             "{role:?}"
         );
     }
     // An external account may hold a security quantity.
-    assert!(
-        CatalogEngine::set_complete(&state, &account(Q, seca_unit, AccountOriginV1::External))
-            .is_ok()
-    );
+    assert!(CatalogEngine::set(&state, &account(Q, seca_unit, AccountOriginV1::External)).is_ok());
 }
 
 #[test]
@@ -215,7 +212,7 @@ fn cur_021_position_links_security_accounts() {
         account(USD_HOLDING, unit_id(1), AccountOriginV1::External),
         account(QB, unit_id(SECB_UNIT), AccountOriginV1::External),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
 
@@ -332,7 +329,7 @@ fn cur_021_replay_readmits_declarations() {
             control(ControlRoleV1::QuantityControl),
         ),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         replay(&mut state, plan);
     }
     let plan = InvestmentEngine::declare_position(&state, &position(6200, SECA, Q, K)).unwrap();
@@ -748,7 +745,7 @@ fn held() -> DomainState {
         account(QY, unit_id(SECA_UNIT), AccountOriginV1::External),
         account(KY, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     for p in [position(PB, SECB, QB, KB), position(PY, SECA, QY, KY)] {
@@ -1096,7 +1093,7 @@ fn acting_from(mut state: DomainState) -> (DomainState, ActionRows) {
         ),
         account(INCOME, unit_id(1), control(ControlRoleV1::IncomeFlow)),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     for p in [position(P, SECA, Q, K), position(PW, SECW, QW, KW)] {
@@ -1392,7 +1389,7 @@ fn cur_021_reinvested_dividend_corrections_refused() {
 
 /// The duplicate merge 8950 of the legs `adoptions` adopt, which keeps the
 /// leg of `adoptions[survivor]`.
-fn merge(adoptions: &[&ActivityRequestV1], survivor: usize) -> CompleteAssociationRequestV1 {
+fn merge(adoptions: &[&ActivityRequestV1], survivor: usize) -> AssociationRequestV1 {
     let leg = |a: &ActivityRequestV1| a.event.legs[0];
     let recognition = |a: &ActivityRequestV1| a.financial.as_ref().unwrap().recognition_id;
     let kept = adoptions[survivor];
@@ -1427,7 +1424,7 @@ fn merge(adoptions: &[&ActivityRequestV1], survivor: usize) -> CompleteAssociati
         interpretation: interpretation(),
         governing_policy: kept.governing_policy.clone(),
     };
-    CompleteAssociationRequestV1 {
+    AssociationRequestV1 {
         revision,
         events: vec![],
         legs: vec![],
@@ -1489,7 +1486,7 @@ fn cur_021_duplicate_merge_refuses_reinvested_dividend() {
 fn cur_021_family_remap_refuses_reinvested_dividend() {
     let (mut state, rows) = acting();
     // TU clears USD, and B sends 50 USD out on 2026-11-16.
-    let plan = CatalogEngine::set_complete(
+    let plan = CatalogEngine::set(
         &state,
         &account(TU, unit_id(1), control(ControlRoleV1::Clearing)),
     )
@@ -1956,7 +1953,7 @@ fn held_with_secc() -> DomainState {
         ),
         account(KC, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     let plan = InvestmentEngine::declare_position(&state, &position(PC, SECC, QC, KC)).unwrap();
@@ -2036,7 +2033,7 @@ fn opening_world() -> DomainState {
         account(QY, unit_id(SECA_UNIT), AccountOriginV1::External),
         account(KY, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     let plan = InvestmentEngine::declare_position(&state, &position(PY, SECA, QY, KY)).unwrap();
@@ -2322,7 +2319,7 @@ fn transferring() -> DomainState {
         account(TB, unit_id(SECB_UNIT), control(ControlRoleV1::Clearing)),
         account(TU, unit_id(1), control(ControlRoleV1::Clearing)),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     let plan = InvestmentEngine::declare_position(&state, &position(PY, SECA, QY, KY)).unwrap();
@@ -2375,13 +2372,13 @@ fn trades(state: &DomainState) -> usize {
 }
 
 /// `family` planned and committed after `state`.
-fn associated(state: &DomainState, family: &CompleteAssociationRequestV1) -> DomainState {
+fn associated(state: &DomainState, family: &AssociationRequestV1) -> DomainState {
     let plan = IdentityEngine::associate(state, family).unwrap();
     admit(state, &planned(state, &plan)).unwrap()
 }
 
 /// 10 SECA leave Q on 2026-11-03 and arrive in QY as each `(date, amount)`.
-fn ten_shares(state: &mut DomainState, arrivals: &[(&str, &str)]) -> CompleteAssociationRequestV1 {
+fn ten_shares(state: &mut DomainState, arrivals: &[(&str, &str)]) -> AssociationRequestV1 {
     let names: Vec<String> = (0..arrivals.len())
         .map(|i| format!("receipt-y-{i}"))
         .collect();
@@ -2536,7 +2533,7 @@ fn cur_021_transfer_partial_arrivals() {
 #[test]
 fn cur_021_transfer_refuses_mixed_units() {
     let mut state = transferring();
-    let plan = CatalogEngine::set_complete(
+    let plan = CatalogEngine::set(
         &state,
         &account(QN, unit_id(SECA_UNIT), AccountOriginV1::External),
     )

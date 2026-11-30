@@ -187,7 +187,7 @@ fn aliased(state: &mut DomainState, n: u32, alias: &str, revision: u32) {
         source: s1(),
         original_id: alias.into(),
     }];
-    let plan = CatalogEngine::set_complete(state, &request).unwrap();
+    let plan = CatalogEngine::set(state, &request).unwrap();
     apply(state, &plan);
 }
 
@@ -433,14 +433,14 @@ fn cur_023_exchange_role_rules() {
     let role = control(ControlRoleV1::ExchangeControl);
     for unit in [unit_id(investments::SECA_UNIT), unit_id(7050)] {
         let request = account(7040, unit, role.clone());
-        assert!(CatalogEngine::set_complete(&state, &request).is_err());
+        assert!(CatalogEngine::set(&state, &request).is_err());
     }
     // It is an equity-class account.
     let mut asset = account(7040, unit_id(1), role.clone());
     asset.catalog.account_class = AccountClass::Asset;
     asset.catalog.normal_sign = NormalSign::Debit;
-    assert!(CatalogEngine::set_complete(&state, &asset).is_err());
-    assert!(CatalogEngine::set_complete(&state, &account(7040, unit_id(1), role)).is_ok());
+    assert!(CatalogEngine::set(&state, &asset).is_err());
+    assert!(CatalogEngine::set(&state, &account(7040, unit_id(1), role)).is_ok());
 
     // Activity adoption refuses a posting to XU, and takes the same row
     // against an expense account.
@@ -1223,7 +1223,7 @@ fn valuing(v: &str) -> DomainState {
         account(IU, unit_id(1), control(ControlRoleV1::IncomeFlow)),
         account(IE, unit_id(EUR), control(ControlRoleV1::IncomeFlow)),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     let plan =
@@ -1769,7 +1769,7 @@ fn declared(state: &mut DomainState, n: u32, unit: u32, class: AccountClass, ali
         source: s1(),
         original_id: alias.into(),
     }];
-    let plan = CatalogEngine::set_complete(state, &request).unwrap();
+    let plan = CatalogEngine::set(state, &request).unwrap();
     commit_metadata(state, &plan);
 }
 
@@ -2306,7 +2306,7 @@ fn holding_world(open: bool) -> DomainState {
             control(ControlRoleV1::QuantityControl),
         ),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     let plan =
@@ -2553,13 +2553,12 @@ fn brokerage(total: Option<i128>) -> DomainState {
     let mut state = holding(true, &latest());
     declared(&mut state, BC, 1, AccountClass::Asset, "BC-1");
     let mut request = account(T, unit_id(1), AccountOriginV1::External);
-    request.schema_version = 2;
     request.overlaps = vec![component(BC), component(Q)];
     request.catalog.aliases = vec![SourceAliasV1 {
         source: s1(),
         original_id: "T-1".into(),
     }];
-    let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+    let plan = CatalogEngine::set(&state, &request).unwrap();
     commit_metadata(&mut state, &plan);
     reported(&mut state, 7740, "BC-1", usd_cents(10_000));
     if let Some(cents) = total {

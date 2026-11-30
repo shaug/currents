@@ -20,6 +20,7 @@ struct Meta {
     projection: Option<DomainState>,
     closing: bool,
     poisoned: bool,
+    recovering: bool,
     replay_health: Health,
 }
 struct Inner {
@@ -34,6 +35,7 @@ struct Inner {
     previews: Mutex<BTreeMap<(SessionId, CommandId), PreviewEntry>>,
     admissions: AsyncMutex<BTreeMap<CommandId, Admission>>,
     tasks: AsyncMutex<Vec<tokio::task::JoinHandle<()>>>,
+    recovery: crate::replay::RecoveryControl,
     #[cfg(feature = "synthetic-test-fixtures")]
     controls: Mutex<BTreeMap<CommandId, Arc<CommitControl>>>,
 }
@@ -79,11 +81,13 @@ impl Service {
                     projection: None,
                     closing: false,
                     poisoned: false,
+                    recovering: false,
                     replay_health: Health::RecoveryInProgress,
                 }),
                 previews: Mutex::new(BTreeMap::new()),
                 admissions: AsyncMutex::new(BTreeMap::new()),
                 tasks: AsyncMutex::new(vec![]),
+                recovery: crate::replay::RecoveryControl::default(),
                 #[cfg(feature = "synthetic-test-fixtures")]
                 controls: Mutex::new(BTreeMap::new()),
             }),
@@ -128,15 +132,6 @@ impl Service {
             .authenticate(ctx, self.inner.dataset, capability, now)?;
         Ok(now)
     }
-    /// Full correspondence requires a fresh encrypted destination supplied by the
-    /// trusted host. This legacy entry point cannot re-enable financial commands.
-    pub async fn recover(&self) -> Result<(), EngineError> {
-        Err(EngineError {
-            class: ErrorClass::IncompleteBasis,
-            affected_scope: vec![],
-            next_action: SafeNextAction::Recover,
-        })
-    }
     pub fn replay_health(&self) -> Result<Health, EngineError> {
         self.inner
             .meta
@@ -146,17 +141,21 @@ impl Service {
     }
     /// Verify a complete shadow before activating its exact current prefix.
     /// The host retains the source file; no active-generation or key switch occurs.
+    /// Status, command cancel and close stay available while it runs; a
+    /// canceled recovery returns `Canceled` and publishes no prefix.
     pub async fn recover_into(
         &self,
         destination: EncryptedStore,
     ) -> Result<currents_storage::ReplayReport, EngineError> {
         let _writer = self.inner.serial.lock().await;
         let result = async {
-            let admissions = self.inner.admissions.lock().await;
-            if !admissions.is_empty() {
-                return Err(error(ErrorClass::ResultUnknown));
-            }
             {
+                // Admission is held only to prove nothing is in flight. Once the
+                // prefix is cleared, submit refuses new work on its own.
+                let admissions = self.inner.admissions.lock().await;
+                if !admissions.is_empty() {
+                    return Err(error(ErrorClass::ResultUnknown));
+                }
                 let mut meta = self
                     .inner
                     .meta
@@ -168,12 +167,22 @@ impl Service {
                 meta.prefix = None;
                 meta.projection = None;
                 meta.replay_health = Health::RecoveryInProgress;
+                meta.recovering = true;
+                self.inner.recovery.reset();
             }
             let store = self.inner.store.read().await;
             let source = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
+            // Check for cancel between full-history passes, so a cancel waits
+            // for at most one of them.
             let before = source.writer().audited_prefix().await?;
-            let (report, projection) =
-                crate::ReplayCoordinator::rebuild_inner(&source.history(), &destination).await?;
+            self.inner.recovery.check()?;
+            let (report, projection) = crate::ReplayCoordinator::rebuild_inner(
+                &source.history(),
+                &destination,
+                &self.inner.recovery,
+            )
+            .await?;
+            self.inner.recovery.check()?;
             let after = source.writer().audited_prefix().await?;
             if before != after
                 || report.through != after.through
@@ -192,6 +201,10 @@ impl Service {
             .meta
             .lock()
             .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+        meta.recovering = false;
+        // Every cancel that reached this recovery set the flag under this lock,
+        // so a cancel after the last checkpoint still wins.
+        let result = result.and_then(|value| self.inner.recovery.check().map(|()| value));
         match result {
             Ok((report, prefix, projection)) => {
                 meta.prefix = Some(prefix);
@@ -203,14 +216,30 @@ impl Service {
             Err(error) => {
                 meta.prefix = None;
                 meta.projection = None;
-                meta.replay_health = if error.class == ErrorClass::UnsupportedVersion {
-                    Health::MigrationRequired
-                } else {
-                    Health::IntegrityFailed
+                meta.replay_health = match error.class {
+                    ErrorClass::UnsupportedVersion => Health::MigrationRequired,
+                    // A canceled replay proved nothing about the source.
+                    ErrorClass::Canceled => Health::RecoveryInProgress,
+                    _ => Health::IntegrityFailed,
                 };
                 Err(error)
             }
         }
+    }
+    /// Asks a running `recover_into` to stop at its next checkpoint, at most
+    /// one replayed commit or full-history check away. A recovery this reaches
+    /// returns `Canceled` even if replay had finished. Returns false when no
+    /// recovery is running.
+    pub fn cancel_recovery(&self) -> Result<bool, EngineError> {
+        let meta = self
+            .inner
+            .meta
+            .lock()
+            .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+        if meta.recovering {
+            self.inner.recovery.cancel();
+        }
+        Ok(meta.recovering)
     }
     /// Returns only an exact-current verified projection. A later append makes
     /// this snapshot unavailable until replay catches up; it never reads stale.
@@ -800,11 +829,18 @@ impl Service {
     pub async fn close(&self) -> Result<(), EngineError> {
         {
             let mut admissions = self.inner.admissions.lock().await;
-            self.inner
-                .meta
-                .lock()
-                .map_err(|_| error(ErrorClass::IntegrityFailure))?
-                .closing = true;
+            {
+                let mut meta = self
+                    .inner
+                    .meta
+                    .lock()
+                    .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+                meta.closing = true;
+                // Close does not wait out a long replay; it stops it.
+                if meta.recovering {
+                    self.inner.recovery.cancel();
+                }
+            }
             self.inner
                 .host
                 .revoke_sessions(self.inner.dataset, self.inner.instance);
@@ -827,6 +863,24 @@ impl Service {
         }
         Ok(())
     }
+    /// Synthetic tests only: while held, a running recovery waits at each
+    /// checkpoint until stepped, released or canceled.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub fn hold_recovery(&self, hold: bool) {
+        self.inner.recovery.set_hold(hold);
+    }
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub fn step_recovery(&self) {
+        self.inner.recovery.step();
+    }
+    /// Checkpoints the held recovery has waited at since the hold began.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub fn recovery_held(&self) -> usize {
+        self.inner.recovery.held()
+    }
     #[cfg(feature = "synthetic-test-fixtures")]
     #[doc(hidden)]
     pub fn set_test_control(
@@ -845,3 +899,5 @@ impl Service {
 
 #[cfg(test)]
 mod lookup_tests;
+#[cfg(test)]
+mod recovery_tests;

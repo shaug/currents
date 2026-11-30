@@ -1,0 +1,156 @@
+//! Status, cancel and close must not wait for a running recovery.
+use super::*;
+use crate::test_support::{Fixture, wait_for};
+use currents_cipher::{CipherProfileV1, DatasetKey};
+use std::{future::Future, pin::pin, task::Context, task::Poll};
+
+/// Commits one command, then starts a recovery that waits at its first
+/// checkpoint, after its first full source check. The returned directory
+/// holds the recovery destination.
+async fn held_recovery(
+    f: &Fixture,
+) -> (
+    CommandBodyV1,
+    tempfile::TempDir,
+    tokio::task::JoinHandle<Result<currents_storage::ReplayReport, EngineError>>,
+) {
+    let body = f.body(90);
+    let committed = f
+        .service
+        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .await
+        .unwrap();
+    assert_eq!(committed.state, CommandState::Committed);
+    let dir = tempfile::tempdir().unwrap();
+    let destination = EncryptedStore::open(
+        &dir.path().join("replay.db"),
+        DatasetKey::new([0x56; 32]),
+        CipherProfileV1,
+    )
+    .await
+    .unwrap();
+    f.service.hold_recovery(true);
+    let service = f.service.clone();
+    let recovery = tokio::spawn(async move { service.recover_into(destination).await });
+    wait_for(|| f.service.recovery_held() == 1).await;
+    (body, dir, recovery)
+}
+
+/// Polls once: a call that waits on the running recovery is still pending.
+fn ready_now<T>(future: impl Future<Output = T>) -> T {
+    let mut future = pin!(future);
+    match future
+        .as_mut()
+        .poll(&mut Context::from_waker(std::task::Waker::noop()))
+    {
+        Poll::Ready(value) => value,
+        Poll::Pending => panic!("call waited for the running recovery"),
+    }
+}
+
+#[tokio::test]
+async fn status_and_command_cancel_answer_while_recovery_runs() {
+    let f = Fixture::new().await;
+    let late = f.body(91);
+    let late_auth = f.approve(&late);
+    let (body, _dir, recovery) = held_recovery(&f).await;
+    let digest = command_digest(&body).unwrap();
+
+    assert_eq!(
+        f.service.replay_health().unwrap(),
+        Health::RecoveryInProgress
+    );
+    let status = ready_now(f.service.command_result(f.ctx(), body.command_id, digest)).unwrap();
+    assert_eq!(status.state, CommandState::ResultUnknown);
+    assert_eq!(status.health, vec![Health::RecoveryInProgress]);
+    let canceled = ready_now(f.service.cancel(f.ctx(), body.command_id)).unwrap();
+    assert_eq!(canceled.state, CommandState::ResultUnknown);
+    let refused = ready_now(f.service.submit(f.ctx(), late, late_auth));
+    assert_eq!(refused.unwrap_err().class, ErrorClass::ResultUnknown);
+
+    f.service.hold_recovery(false);
+    recovery.await.unwrap().unwrap();
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
+    let status = f
+        .service
+        .command_result(f.ctx(), body.command_id, digest)
+        .await
+        .unwrap();
+    assert_eq!(status.state, CommandState::Committed);
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn cancel_stops_recovery_and_leaves_source_unchanged() {
+    let f = Fixture::new().await;
+    assert!(!f.service.cancel_recovery().unwrap());
+    let (body, _dir, recovery) = held_recovery(&f).await;
+
+    assert!(f.service.cancel_recovery().unwrap());
+    let error = recovery.await.unwrap().unwrap_err();
+    assert_eq!(error.class, ErrorClass::Canceled);
+    assert_eq!(
+        f.service.replay_health().unwrap(),
+        Health::RecoveryInProgress
+    );
+    assert_eq!(
+        f.service.preview(f.ctx(), f.body(91)).unwrap_err().class,
+        ErrorClass::ResultUnknown
+    );
+
+    // The canceled run leaves nothing behind: a later recovery succeeds and
+    // the source still holds exactly the one committed command.
+    f.service.hold_recovery(false);
+    crate::test_support::recover_service(&f.service).await;
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
+    let status = f
+        .service
+        .command_result(f.ctx(), body.command_id, command_digest(&body).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(status.state, CommandState::Committed);
+    f.service.close().await.unwrap();
+    assert_eq!(f.prefix().await.through, CommitSeq(1));
+}
+
+#[tokio::test]
+async fn cancel_after_the_last_replayed_commit_still_cancels() {
+    let f = Fixture::new().await;
+    let (_body, _dir, recovery) = held_recovery(&f).await;
+    // With one commit, the checkpoints are: after the first source check,
+    // before the commit, after the replay loop, and between the final audits.
+    for reached in 2..=4 {
+        f.service.step_recovery();
+        wait_for(|| f.service.recovery_held() == reached).await;
+    }
+
+    assert!(f.service.cancel_recovery().unwrap());
+    assert_eq!(
+        recovery.await.unwrap().unwrap_err().class,
+        ErrorClass::Canceled
+    );
+    assert_eq!(
+        f.service.replay_health().unwrap(),
+        Health::RecoveryInProgress
+    );
+    f.service.hold_recovery(false);
+    f.service.close().await.unwrap();
+    assert_eq!(f.prefix().await.through, CommitSeq(1));
+}
+
+#[tokio::test]
+async fn close_cancels_running_recovery() {
+    let f = Fixture::new().await;
+    let (_body, _dir, recovery) = held_recovery(&f).await;
+
+    tokio::time::timeout(std::time::Duration::from_secs(20), f.service.close())
+        .await
+        .expect("close waited for the held recovery")
+        .unwrap();
+    assert_eq!(
+        recovery.await.unwrap().unwrap_err().class,
+        ErrorClass::Canceled
+    );
+    assert!(!f.service.cancel_recovery().unwrap());
+    assert_eq!(f.prefix().await.through, CommitSeq(1));
+}

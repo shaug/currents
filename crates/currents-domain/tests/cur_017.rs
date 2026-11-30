@@ -168,7 +168,7 @@ impl World {
         savings.catalog.account_id = account(ACCOUNT_B);
         savings.ownership.account_id = account(ACCOUNT_B);
         savings.catalog.display_name = "Synthetic savings".into();
-        let plan = CatalogEngine::set_complete(&state, &savings).unwrap();
+        let plan = CatalogEngine::set(&state, &savings).unwrap();
         fixture::apply(&mut state, &plan);
         // Native accounts, B among them, so adoptions can post.
         let index = state.accounting.as_mut().unwrap();
@@ -1244,7 +1244,7 @@ impl World {
         request.prior_revision = Some(current.id);
         request.catalog = current.catalog;
         change(&mut request.catalog);
-        let plan = CatalogEngine::set_complete(&self.state, &request).unwrap();
+        let plan = CatalogEngine::set(&self.state, &request).unwrap();
         self.commit_as(&plan, DecisionKind::Catalog);
     }
 
@@ -2228,7 +2228,7 @@ impl World {
         world
     }
 
-    fn associate(&mut self, request: &CompleteAssociationRequestV1) {
+    fn associate(&mut self, request: &AssociationRequestV1) {
         let plan = IdentityEngine::associate(&self.state, request).unwrap();
         fixture::apply(&mut self.state, &plan);
     }

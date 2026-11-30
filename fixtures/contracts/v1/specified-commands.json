@@ -118,60 +118,6 @@
     "command_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "3",
     "operation": {
-      "kind": "ReplaceAccountingSegment",
-      "value": {
-        "component": "00000000-0000-0000-0000-000000000001",
-        "prior_segment": null,
-        "opening": "00000000-0000-0000-0000-000000000001",
-        "included_activity": [],
-        "replacement_closure": [],
-        "approved_accounts": [
-          "00000000-0000-0000-0000-000000000001"
-        ],
-        "residual_disposition": {
-          "state": "Unknown"
-        }
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
-      "kind": "SetOrganization",
-      "value": {
-        "economic_ids": [
-          "00000000-0000-0000-0000-000000000001"
-        ],
-        "field": "Category",
-        "value": {
-          "state": "Known",
-          "value": {
-            "kind": "Reference",
-            "value": "00000000-0000-0000-0000-000000000001"
-          }
-        },
-        "allocation": [],
-        "provenance": {
-          "kind": "Recognition",
-          "authority": "Owner",
-          "evidence": [
-            "00000000-0000-0000-0000-000000000001"
-          ],
-          "reason": "synthetic supported allocation"
-        },
-        "override_action": "Preserve"
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
       "kind": "SetReviewDisposition",
       "value": {
         "targets": [
@@ -438,38 +384,6 @@
           "selection_policy_version": 1,
           "unit_catalog_version": 1
         }
-      }
-    }
-  },
-  {
-    "protocol_version": 1,
-    "dataset_id": "00000000-0000-0000-0000-000000000001",
-    "command_id": "00000000-0000-0000-0000-000000000001",
-    "expected_head": "3",
-    "operation": {
-      "kind": "SetOrganization",
-      "value": {
-        "economic_ids": [
-          "00000000-0000-0000-0000-000000000001"
-        ],
-        "field": "Note",
-        "value": {
-          "state": "Known",
-          "value": {
-            "kind": "Text",
-            "value": "Synthetic review note"
-          }
-        },
-        "allocation": [],
-        "provenance": {
-          "kind": "Recognition",
-          "authority": "Owner",
-          "evidence": [
-            "00000000-0000-0000-0000-000000000001"
-          ],
-          "reason": "synthetic supported allocation"
-        },
-        "override_action": "Preserve"
       }
     }
   },
@@ -854,7 +768,7 @@
     "command_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "3",
     "operation": {
-      "kind": "RecordManualPositionComplete",
+      "kind": "RecordManualPosition",
       "value": {
         "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000005200",
@@ -888,7 +802,7 @@
     "command_id": "00000000-0000-0000-0000-000000000001",
     "expected_head": "3",
     "operation": {
-      "kind": "RecordLoanPaymentComplete",
+      "kind": "RecordLoanPayment",
       "value": {
         "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000005300",
