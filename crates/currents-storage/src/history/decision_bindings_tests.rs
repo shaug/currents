@@ -31,7 +31,6 @@ fn input(prior: u64) -> HistoryAppend {
             health: vec![],
         },
         staged: vec![],
-        native: None,
     }
 }
 fn decisions_input() -> HistoryAppend {
@@ -82,7 +81,7 @@ fn decisions_input() -> HistoryAppend {
             reason: "synthetic".into(),
         }),
     ];
-    input.decisions = vec![decision(503, 3), decision(504, 4)];
+    input.decisions = vec![decision(503, 4), decision(504, 5)];
     input
 }
 
@@ -108,7 +107,7 @@ impl Container {
     fn position(self) -> i64 {
         match self {
             Self::Records => 1,
-            Self::Decisions => 4,
+            Self::Decisions => 5,
         }
     }
 }
@@ -135,9 +134,21 @@ async fn decision_bindings_roundtrip_mixed_containers_and_positions() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("roundtrip.db");
     let store = open(&path).await;
-    let first = store.writer().append(input(0)).await.unwrap();
-    let second = store.writer().append(decisions_input()).await.unwrap();
-    let third = store.writer().append(input(2)).await.unwrap();
+    let first = store
+        .writer()
+        .synthetic_append_records(input(0))
+        .await
+        .unwrap();
+    let second = store
+        .writer()
+        .synthetic_append_records(decisions_input())
+        .await
+        .unwrap();
+    let third = store
+        .writer()
+        .synthetic_append_records(input(2))
+        .await
+        .unwrap();
     assert_eq!(first.native_head_after, third.native_head_after);
     assert_eq!(
         store.history().read_prefix(second.seq).await.unwrap(),
@@ -161,11 +172,18 @@ async fn rejects_binding_and_rolls_back_native(container: Container, binding: Bi
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rollback.db");
     let store = open(&path).await;
-    let first = store.writer().append(input(0)).await.unwrap();
+    let first = store
+        .writer()
+        .synthetic_append_records(input(0))
+        .await
+        .unwrap();
     let mut invalid = decisions_input();
     binding.corrupt(container.decision(&mut invalid.records, &mut invalid.decisions));
-    invalid.native = Some(currents_accounting::test_fixtures::currency_declaration());
-    let error = store.writer().append(invalid).await.unwrap_err();
+    let error = store
+        .writer()
+        .synthetic_append_native(invalid)
+        .await
+        .unwrap_err();
     assert!(matches!(
         error,
         CommitFailure::DefinitelyRolledBack(EngineError {
@@ -182,7 +200,7 @@ async fn rejects_binding_and_rolls_back_native(container: Container, binding: Bi
     let probe = store
         .writer()
         .accounting
-        .begin_authority(CommandId(id(600).0), None)
+        .begin_authority(CommandId(id(600).0))
         .await
         .unwrap();
     assert_eq!(probe.native_head(), first.native_head_after);
@@ -190,9 +208,8 @@ async fn rejects_binding_and_rolls_back_native(container: Container, binding: Bi
 
     // Reuse all IDs and the actual native operation: neither side may survive
     // rejection, whether it occurred before or after inserting the commit row.
-    let mut retry = decisions_input();
-    retry.native = Some(currents_accounting::test_fixtures::currency_declaration());
-    let second = store.writer().append(retry).await.unwrap();
+    let retry = decisions_input();
+    let second = store.writer().synthetic_append_native(retry).await.unwrap();
     assert_ne!(second.native_head_after, first.native_head_after);
     store.close().await.unwrap();
     let reopened = open(&path).await;
@@ -276,8 +293,16 @@ async fn rejects_rehashed_binding_in_read_and_reopen(container: Container, bindi
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rehashed.db");
     let store = open(&path).await;
-    let first = store.writer().append(input(0)).await.unwrap();
-    let mut second = store.writer().append(decisions_input()).await.unwrap();
+    let first = store
+        .writer()
+        .synthetic_append_records(input(0))
+        .await
+        .unwrap();
+    let mut second = store
+        .writer()
+        .synthetic_append_records(decisions_input())
+        .await
+        .unwrap();
     let expected = vec![first.clone(), second.clone()];
     assert_eq!(
         store.history().read_prefix(second.seq).await.unwrap(),
