@@ -398,7 +398,7 @@ fn definition(records: &Records, rule: &RuleDefinitionV1) -> Result<(), EngineEr
     match rule.supersedes {
         None if rule.version == 1 => {}
         Some(prior) => {
-            let Some(AuthoritativeRecordV1::RuleDefinition(p)) = records.get(&prior.into()) else {
+            let Some(p) = records.find(prior) else {
                 return Err(EngineError::refused("supersedes").naming(prior));
             };
             let forked = records
@@ -481,14 +481,12 @@ fn granted(prior: &Records, next: &Records, grant: &RuleGrantV1) -> Result<(), E
             }
         }
         Some(supersedes) => {
-            let Some(AuthoritativeRecordV1::RuleGrant(p)) = next.get(&supersedes.into()) else {
+            let Some(p) = next.find(supersedes) else {
                 return Err(EngineError::refused("supersedes").naming(supersedes));
             };
             let successors = next
-                .values()
-                .filter(|record| {
-                    matches!(record, AuthoritativeRecordV1::RuleGrant(o) if o.supersedes == Some(supersedes))
-                })
+                .of::<RuleGrantV1>()
+                .filter(|o| o.supersedes == Some(supersedes))
                 .count();
             let revocation = RuleGrantV1 {
                 id: grant.id,

@@ -11,7 +11,7 @@ use super::quantity::{
 };
 use crate::catalog::{incomplete, version};
 use crate::dependents::{self, Change, Dependents};
-use crate::recognition::{RecognitionEngine, fact_in, restore};
+use crate::recognition::{RecognitionEngine, fact, restore};
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -175,10 +175,14 @@ fn by_position<'a, T>(
 /// always names a dividend that matches its buy.
 pub(crate) fn reinvested(state: &DomainState, recognition: RecognitionId) -> bool {
     state.records().of::<ReinvestmentV1>().any(|link| {
-        let income = matches!(state.records().get(&link.adoption.into()),
-            Some(AuthoritativeRecordV1::ActivityAdoption(a)) if a.recognition() == Some(recognition));
-        let buy = matches!(state.records().get(&link.trade.into()),
-            Some(AuthoritativeRecordV1::Trade(t)) if t.recognition == recognition);
+        let income = state
+            .records()
+            .find(link.adoption)
+            .is_some_and(|a| a.recognition() == Some(recognition));
+        let buy = state
+            .records()
+            .find(link.trade)
+            .is_some_and(|t| t.recognition == recognition);
         income || buy
     })
 }
@@ -246,7 +250,7 @@ impl InvestmentEngine {
             .into_iter()
             .flat_map(|leg| &leg.sources)
         {
-            if !facts.insert(fact_in(state, source)?) {
+            if !facts.insert(fact(state, source)?) {
                 return Err(EngineError::refused("purchase.quantity"));
             }
         }
@@ -765,14 +769,10 @@ pub(crate) fn readmit_reinvestment(
     if prior.records().contains_key(&link.trade.into()) {
         return Err(EngineError::refused("trade").naming(link.trade));
     }
-    let (
-        Some(AuthoritativeRecordV1::ActivityAdoption(adoption)),
-        Some(AuthoritativeRecordV1::Trade(trade)),
-    ) = (
-        next.records().get(&link.adoption.into()),
-        next.records().get(&link.trade.into()),
-    )
-    else {
+    let (Some(adoption), Some(trade)) = (
+        next.records().find(link.adoption),
+        next.records().find(link.trade),
+    ) else {
         return Err(EngineError::refused("adoption").naming(link.adoption));
     };
     let request = ReinvestmentRequestV1 {
@@ -836,14 +836,10 @@ pub(crate) fn action_request(
     }
     let mut cash_in_lieu = Vec::new();
     for paid in &split.cash_in_lieu {
-        let (
-            Some(AuthoritativeRecordV1::FinancialEvent(event)),
-            Some(AuthoritativeRecordV1::FinancialLeg(leg)),
-        ) = (
-            next.records().get(&paid.event_id.into()),
-            next.records().get(&paid.cash.leg_id.into()),
-        )
-        else {
+        let (Some(event), Some(leg)) = (
+            next.records().find(paid.event_id),
+            next.records().find(paid.cash.leg_id),
+        ) else {
             return Err(incomplete());
         };
         cash_in_lieu.push(CashInLieuRequestV1 {

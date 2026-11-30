@@ -138,34 +138,30 @@ fn validate_aliases(state: &DomainState, request: &SetAccountCatalogV1) -> Resul
         {
             return Err(EngineError::refused("catalog.aliases"));
         }
-        // The first record, in ID order, that binds the alias elsewhere
-        // refuses it.
-        let records = state.records();
-        let elsewhere = |account: AccountId, aliases: &[SourceAliasV1]| {
-            account != request.account_id && aliases.contains(alias)
-        };
-        let bound = records
-            .entries::<AccountComponentV1>()
-            .find(|(_, a)| elsewhere(a.account_id, &a.aliases))
-            .map(|(id, _)| id)
-            .into_iter()
-            .chain(
-                records
-                    .entries::<AccountCatalogRevisionV1>()
-                    .find(|(_, r)| elsewhere(r.account_id, &r.catalog.aliases))
-                    .map(|(id, _)| id),
-            )
-            .min();
-        let aliased = records
-            .entries::<AccountAliasV1>()
-            .find(|(_, a)| a.alias == *alias && a.account_id != request.account_id);
-        if let Some((id, a)) = aliased
-            && bound.is_none_or(|first| id < first)
-        {
-            return Err(EngineError::refused("catalog.aliases").naming(a.id));
-        }
-        if bound.is_some() {
-            return Err(EngineError::refused("catalog.aliases"));
+        for (_, record) in state.records().of_kinds(&[
+            AccountComponentV1::KIND,
+            AccountCatalogRevisionV1::KIND,
+            AccountAliasV1::KIND,
+        ]) {
+            let binding = match record {
+                AuthoritativeRecordV1::AccountComponent(a) => {
+                    Some((a.account_id, a.aliases.as_slice()))
+                }
+                AuthoritativeRecordV1::AccountCatalogRevision(r) => {
+                    Some((r.account_id, r.catalog.aliases.as_slice()))
+                }
+                AuthoritativeRecordV1::AccountAlias(a)
+                    if a.alias == *alias && a.account_id != request.account_id =>
+                {
+                    return Err(EngineError::refused("catalog.aliases").naming(a.id));
+                }
+                _ => None,
+            };
+            if binding.is_some_and(|(account, aliases)| {
+                account != request.account_id && aliases.contains(alias)
+            }) {
+                return Err(EngineError::refused("catalog.aliases"));
+            }
         }
     }
     Ok(())

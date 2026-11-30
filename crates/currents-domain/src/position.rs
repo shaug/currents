@@ -272,23 +272,22 @@ fn components(
 /// Every declared alias, with the component that declares it. Catalog
 /// revisions only add aliases, so the union is each component's current set.
 fn aliases(state: &DomainState) -> Vec<(&SourceAliasV1, ComponentId)> {
-    // Aliases follow the declaring records' ID order across both kinds.
-    let records = state.records();
-    let mut found = BTreeMap::<RecordId, Vec<(&SourceAliasV1, ComponentId)>>::new();
-    for (key, c) in records.entries::<AccountComponentV1>() {
-        found.insert(key, c.aliases.iter().map(|a| (a, c.id)).collect());
+    let mut found = Vec::new();
+    for (_, record) in state
+        .records()
+        .of_kinds(&[AccountComponentV1::KIND, AccountCatalogRevisionV1::KIND])
+    {
+        match record {
+            AuthoritativeRecordV1::AccountComponent(c) => {
+                found.extend(c.aliases.iter().map(|a| (a, c.id)));
+            }
+            AuthoritativeRecordV1::AccountCatalogRevision(r) => {
+                found.extend(r.catalog.aliases.iter().map(|a| (a, r.component_id)));
+            }
+            _ => {}
+        }
     }
-    for (key, r) in records.entries::<AccountCatalogRevisionV1>() {
-        found.insert(
-            key,
-            r.catalog
-                .aliases
-                .iter()
-                .map(|a| (a, r.component_id))
-                .collect(),
-        );
-    }
-    found.into_values().flatten().collect()
+    found
 }
 
 /// The source balances that bind one component.

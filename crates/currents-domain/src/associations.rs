@@ -308,14 +308,10 @@ impl IdentityEngine {
         // One family revision retires the original and names the re-emission,
         // which the family accepts as current only with identical economics.
         for link in reemissions {
-            let (
-                Some(AuthoritativeRecordV1::Recognition(original)),
-                Some(AuthoritativeRecordV1::Recognition(again)),
-            ) = (
-                state.records().get(&link.original.into()),
-                state.records().get(&link.replacement.into()),
-            )
-            else {
+            let (Some(original), Some(again)) = (
+                state.records().find(link.original),
+                state.records().find(link.replacement),
+            ) else {
                 return Err(conflict("original").naming(link.original));
             };
             if !index.reversed.contains(&original.id)
@@ -359,7 +355,7 @@ impl IdentityEngine {
                 if !active.insert(*id)
                     || index.reversed.contains(id)
                     || index.recognitions.get(id).is_none_or(Vec::is_empty)
-                    || !matches!(state.records().get(&(*id).into()),Some(AuthoritativeRecordV1::Recognition(r)) if r.id == *id)
+                    || state.records().find(*id).is_none_or(|r| r.id != *id)
                 {
                     return Err(conflict("revision.recognitions").naming(*id));
                 }

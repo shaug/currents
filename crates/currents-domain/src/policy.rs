@@ -147,10 +147,7 @@ impl PolicyEngine {
         state: &DomainState,
         request: &SetDatasetPolicyV1,
     ) -> Result<DecisionPlan, EngineError> {
-        if !matches!(
-            state.records().get(&request.policy_id.into()),
-            Some(AuthoritativeRecordV1::DatasetPolicy(_))
-        ) {
+        if state.records().find(request.policy_id).is_none() {
             return Err(EngineError::refused("policy_id").naming(request.policy_id));
         }
         // A dataset has one revision family, and each revision follows the

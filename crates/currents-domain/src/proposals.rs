@@ -142,22 +142,16 @@ pub(crate) fn validate(
 fn proposal(next: &Records, p: &OrganizationProposalV1) -> Result<(), EngineError> {
     let mut legs = BTreeSet::new();
     let legs_valid = !p.legs.is_empty()
-        && p.legs.iter().all(|leg| {
-            legs.insert(*leg)
-                && matches!(
-                    next.get(&(*leg).into()),
-                    Some(AuthoritativeRecordV1::FinancialLeg(_))
-                )
-        });
+        && p.legs
+            .iter()
+            .all(|leg| legs.insert(*leg) && next.find(*leg).is_some());
     let inputs_valid = p.inputs.iter().all(|input| {
         legs.contains(&input.leg)
-            && matches!(
-                next.get(&input.observation.into()),
-                Some(AuthoritativeRecordV1::ObservationVersion(o))
-                    if o.reported_fields.iter().any(|f| {
-                        f.name == input.name && f.value == SourceValue::Known(input.text.clone())
-                    })
-            )
+            && next.find(input.observation).is_some_and(|o| {
+                o.reported_fields.iter().any(|f| {
+                    f.name == input.name && f.value == SourceValue::Known(input.text.clone())
+                })
+            })
     });
     let mut context = BTreeSet::new();
     let context_valid = p
@@ -196,9 +190,7 @@ pub(crate) fn adopted(prior: &Records, a: &OrganizationAssignmentV1) -> Result<(
     let OrganizationSourceV1::Proposal(id) = a.source else {
         return Ok(());
     };
-    let (Some(AuthoritativeRecordV1::OrganizationProposal(p)), Some(value)) =
-        (prior.get(&id.into()), &a.value)
-    else {
+    let (Some(p), Some(value)) = (prior.find(id), &a.value) else {
         return Err(EngineError::refused("source").naming(id));
     };
     let suggested = a.legs.iter().all(|&leg| {

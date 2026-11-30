@@ -344,10 +344,11 @@ impl ReconciliationEngine {
     }
 
     fn claim(state: &DomainState, id: ClaimId) -> Result<&ReconciliationClaimV1, EngineError> {
-        match state.records().get(&id.into()) {
-            Some(AuthoritativeRecordV1::ReconciliationClaim(claim)) if claim.id == id => Ok(claim),
-            _ => Err(EngineError::refused("claim").naming(id)),
-        }
+        state
+            .records()
+            .find(id)
+            .filter(|claim| claim.id == id)
+            .ok_or_else(|| EngineError::refused("claim").naming(id))
     }
 }
 

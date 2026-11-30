@@ -78,6 +78,15 @@ fn assert_reads_match_scan(records: &Records) {
             .rev()
             .collect::<Vec<_>>()
     );
+    let kinds = [ReviewRecordV1::KIND, AddressedParseProductV1::KIND];
+    assert_eq!(
+        records.of_kinds(&kinds).collect::<Vec<_>>(),
+        records
+            .iter()
+            .filter(|(_, record)| kinds.contains(&record.kind()))
+            .map(|(key, record)| (*key, record))
+            .collect::<Vec<_>>()
+    );
     for (key, review) in records.entries::<ReviewRecordV1>() {
         assert_eq!(
             records.get(&key),

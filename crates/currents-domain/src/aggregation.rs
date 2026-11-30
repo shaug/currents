@@ -627,10 +627,7 @@ fn opened(
             return Ok(Member::Included);
         }
     }
-    let Some(AuthoritativeRecordV1::ObservationVersion(balance)) = state
-        .records()
-        .get(&anchor.opening.evidence.observation.into())
-    else {
+    let Some(balance) = state.records().find(anchor.opening.evidence.observation) else {
         return Err(incomplete());
     };
     Ok(

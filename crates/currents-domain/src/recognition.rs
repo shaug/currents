@@ -21,12 +21,6 @@ pub(crate) fn fact(
     state: &DomainState,
     source: &SourceFacetBindingV1,
 ) -> Result<Fact, EngineError> {
-    fact_in(state, source)
-}
-pub(crate) fn fact_in(
-    state: &DomainState,
-    source: &SourceFacetBindingV1,
-) -> Result<Fact, EngineError> {
     Ok(facet_of(state, source, true)?.0)
 }
 /// The fact `source` binds and the known amount of its facet version. When
@@ -317,7 +311,7 @@ fn validate(
                 if !facts.insert((key, Some(leg.id))) {
                     return Err(duplicate("legs.sources"));
                 }
-            } else if !facts.insert((fact_in(state, source)?, None)) {
+            } else if !facts.insert((fact(state, source)?, None)) {
                 return Err(duplicate("legs.sources"));
             }
             adopted.push(AdoptedFacetV1 {
@@ -767,9 +761,12 @@ fn consumed(
                     adoption
                         .legs
                         .iter()
-                        .map(|id| match state.records().get(&(*id).into()) {
-                            Some(AuthoritativeRecordV1::FinancialLeg(l)) => Ok(l.account_id),
-                            _ => Err(incomplete()),
+                        .map(|id| {
+                            state
+                                .records()
+                                .find(*id)
+                                .map(|l| l.account_id)
+                                .ok_or_else(incomplete)
                         })
                         .collect()
                 };
@@ -788,7 +785,7 @@ fn consumed(
             .filter(|o| !retired.contains(&o.segment_id))
             .flat_map(|o| o.included_activity.iter())
         {
-            owners.entry(fact_in(state, source)?).or_default().push(a);
+            owners.entry(fact(state, source)?).or_default().push(a);
         }
         for fact in facts {
             owners.entry(fact).or_default().push(a);
@@ -820,7 +817,7 @@ impl RecognitionEngine {
         request: &ActivityRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         let draft = Self::draft(state, request, Admission::Ordinary, None)?;
-        let mut all = Self::audit_in(state)?;
+        let mut all = Self::audit(state)?;
         all.push(draft.adoption);
         consumed(&prospective(state, &draft.records), &all)?;
         Ok(DecisionPlan {
@@ -941,9 +938,6 @@ impl RecognitionEngine {
         })
     }
     pub fn audit(state: &DomainState) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
-        Self::audit_in(state)
-    }
-    fn audit_in(state: &DomainState) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
         let mut adoptions = Vec::new();
         // Replay has admitted each immutable correction owner against its exact
         // prior prefix. Keep the original adoption's reconstruction independent
@@ -1026,7 +1020,7 @@ pub(crate) fn adopt_drafts<'a>(
     retired: AdoptionId,
     added: &[uuid::Uuid],
 ) -> Result<Vec<(Vec<AuthoritativeRecordV1>, RecognitionV1)>, EngineError> {
-    let mut all = RecognitionEngine::audit_in(state)?;
+    let mut all = RecognitionEngine::audit(state)?;
     for adoption in all.iter_mut().filter(|a| a.id == retired) {
         if let ActivityStatusV1::Posted(PostedAdoptionV1 {
             kind: ActivityKindV1::Opening(opening),
@@ -1108,7 +1102,7 @@ pub(crate) fn replace_adoption(
     let recognition = draft
         .recognition
         .ok_or_else(|| EngineError::refused("status.terms"))?;
-    let mut all = RecognitionEngine::audit_in(state)?;
+    let mut all = RecognitionEngine::audit(state)?;
     for adoption in all.iter_mut().filter(|a| a.id == retired.id) {
         adoption.facets.clear();
         if let ActivityStatusV1::Posted(PostedAdoptionV1 {

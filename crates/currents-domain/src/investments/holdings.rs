@@ -301,12 +301,7 @@ pub(crate) fn new_rows<'a>(
     receipt: ReceiptId,
     wanted: &BTreeSet<ObservationId>,
 ) -> Result<Rows<'a>, EngineError> {
-    if prior.records().contains_key(&receipt.into())
-        || !matches!(
-            next.records().get(&receipt.into()),
-            Some(AuthoritativeRecordV1::ImportReceipt(_))
-        )
-    {
+    if prior.records().contains_key(&receipt.into()) || next.records().find(receipt).is_none() {
         return Err(EngineError::refused("receipt").naming(receipt));
     }
     let mut rows = Rows::new();

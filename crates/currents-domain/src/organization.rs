@@ -261,7 +261,7 @@ impl OrganizationEngine {
         definition: OrganizationId,
     ) -> Result<SelectionV1, EngineError> {
         let records = state.records();
-        let field = match organization(records, definition) {
+        let field = match records.find(definition) {
             Some(o) if o.supersedes.is_none() && o.kind == OrganizationKind::Category => {
                 OrganizationFieldV1::Category
             }
@@ -362,7 +362,7 @@ fn leg_amount(
     leg: LegId,
     field: &'static str,
 ) -> Result<(Amount, u8), EngineError> {
-    let Some(AuthoritativeRecordV1::FinancialLeg(record)) = records.get(&leg.into()) else {
+    let Some(record) = records.find(leg) else {
         return Err(EngineError::refused(field).naming(leg));
     };
     let unit = crate::catalog::unit_in(records, record.movement.unit_id)?;
@@ -455,10 +455,7 @@ fn descendants(records: &Records, root: OrganizationId) -> BTreeSet<Organization
     for latest in definitions.iter().filter(|o| !superseded.contains(&o.id)) {
         let mut first = *latest;
         for _ in 0..definitions.len() {
-            match first
-                .supersedes
-                .and_then(|prior| organization(records, prior))
-            {
+            match first.supersedes.and_then(|prior| records.find(prior)) {
                 Some(prior) => first = prior,
                 None => break,
             }
@@ -604,8 +601,7 @@ impl<'a> Resolver<'a> {
         &self,
         leg: LegId,
     ) -> Result<(&'a FinancialLegV1, Vec<&'a ObservationVersionV1>), EngineError> {
-        let Some(AuthoritativeRecordV1::FinancialLeg(record)) = self.records.get(&leg.into())
-        else {
+        let Some(record) = self.records.find(leg) else {
             return Err(EngineError::refused("legs").naming(leg));
         };
         let bound: BTreeSet<ObservationId> =
@@ -699,10 +695,9 @@ impl<'a> Resolver<'a> {
                 Some(_) => return Err(EngineError::refused("prior_version").naming(current)),
             }
         }
-        match self.records.get(&current.into()) {
-            Some(AuthoritativeRecordV1::ObservationVersion(o)) => Ok(o),
-            _ => Err(EngineError::refused("prior_version").naming(current)),
-        }
+        self.records
+            .find(current)
+            .ok_or_else(|| EngineError::refused("prior_version").naming(current))
     }
 }
 
@@ -729,13 +724,6 @@ fn id_of(record: &AuthoritativeRecordV1) -> Option<RecordId> {
     match record {
         AuthoritativeRecordV1::Organization(o) => Some(o.id.into()),
         AuthoritativeRecordV1::OrganizationAssignment(a) => Some(a.id.into()),
-        _ => None,
-    }
-}
-
-fn organization(records: &Records, id: OrganizationId) -> Option<&OrganizationRecordV1> {
-    match records.get(&id.into()) {
-        Some(AuthoritativeRecordV1::Organization(o)) => Some(o),
         _ => None,
     }
 }
@@ -794,7 +782,9 @@ pub(crate) fn resolved(
 
 /// A definition's first version, which values and parents name.
 pub(crate) fn first_version(records: &Records, id: OrganizationId, kind: OrganizationKind) -> bool {
-    organization(records, id).is_some_and(|o| o.supersedes.is_none() && o.kind == kind)
+    records
+        .find(id)
+        .is_some_and(|o| o.supersedes.is_none() && o.kind == kind)
 }
 
 /// Each version's one successor. A second successor of one version is a fork.
@@ -913,7 +903,8 @@ fn definition(next: &Records, o: &OrganizationRecordV1) -> Result<(), EngineErro
     match o.supersedes {
         None if o.version == 1 => {}
         Some(prior) if prior != o.id => {
-            let prior = organization(next, prior)
+            let prior = next
+                .find(prior)
                 .ok_or_else(|| EngineError::refused("supersedes").naming(o.id))?;
             if prior.kind != o.kind || prior.version.checked_add(1) != Some(o.version) {
                 return Err(EngineError::refused("supersedes").naming(o.id));
@@ -975,8 +966,8 @@ fn assignment(next: &Records, a: &OrganizationAssignmentV1) -> Result<(), Engine
     }
     let prior = match a.supersedes {
         None if a.version == 1 => None,
-        Some(prior) if prior != a.id => match next.get(&prior.into()) {
-            Some(AuthoritativeRecordV1::OrganizationAssignment(p))
+        Some(prior) if prior != a.id => match next.find(prior) {
+            Some(p)
                 if p.field == a.field
                     && p.source.is_owner()
                     && p.legs == a.legs
@@ -1086,7 +1077,8 @@ fn acyclic(
             match successor.get(&id) {
                 Some(next_id) => id = *next_id,
                 None => {
-                    return organization(next, id)
+                    return next
+                        .find(id)
                         .ok_or_else(|| EngineError::refused("parent").naming(id));
                 }
             }

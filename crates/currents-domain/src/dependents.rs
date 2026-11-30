@@ -21,29 +21,29 @@ pub(crate) fn organization_on(
     state: &DomainState,
     legs: &BTreeSet<LegId>,
 ) -> Vec<OrganizationQuestionV1> {
-    let records = state.records();
-    let organizations = records.entries::<OrganizationRecordV1>();
-    let assignments = records.entries::<OrganizationAssignmentV1>();
-    let superseded: BTreeSet<RecordId> = organizations
-        .clone()
-        .filter_map(|(_, o)| o.supersedes.map(RecordId::from))
-        .chain(
-            assignments
-                .clone()
-                .filter_map(|(_, a)| a.supersedes.map(RecordId::from)),
-        )
-        .collect();
-    // Questions follow the records' ID order across both kinds.
-    let targeted: BTreeMap<RecordId, (RecordId, &[LegId])> = organizations
-        .map(|(key, o)| (key, (o.id.into(), o.targets.as_slice())))
-        .chain(
-            assignments
-                .filter(|(_, a)| a.source.is_owner() && a.value.is_some())
-                .map(|(key, a)| (key, (a.id.into(), a.legs.as_slice()))),
-        )
+    let organized = || {
+        state
+            .records()
+            .of_kinds(&[OrganizationRecordV1::KIND, OrganizationAssignmentV1::KIND])
+    };
+    let superseded: BTreeSet<RecordId> = organized()
+        .filter_map(|(_, record)| match record {
+            AuthoritativeRecordV1::Organization(o) => o.supersedes.map(RecordId::from),
+            AuthoritativeRecordV1::OrganizationAssignment(a) => a.supersedes.map(RecordId::from),
+            _ => None,
+        })
         .collect();
     let mut questions = Vec::new();
-    for (id, targets) in targeted.into_values() {
+    for (_, record) in organized() {
+        let (id, targets): (RecordId, &[LegId]) = match record {
+            AuthoritativeRecordV1::Organization(o) => (o.id.into(), &o.targets),
+            AuthoritativeRecordV1::OrganizationAssignment(a)
+                if a.source.is_owner() && a.value.is_some() =>
+            {
+                (a.id.into(), &a.legs)
+            }
+            _ => continue,
+        };
         if superseded.contains(&id) {
             continue;
         }
@@ -132,8 +132,7 @@ impl Change {
             .extend(change.retired_legs.iter().map(|leg| leg.uuid()));
         for correction in corrections {
             let key = RecordId::from(correction.active_recognition);
-            let Some(AuthoritativeRecordV1::Recognition(original)) = state.records().get(&key)
-            else {
+            let Some(original) = state.records().find(correction.active_recognition) else {
                 return Err(EngineError::refused("active_recognition")
                     .naming(correction.active_recognition));
             };
@@ -254,27 +253,15 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         .map(|id| id.to_string())
         .collect();
     let mut claims = Vec::new();
-    // The kinds that can name a changed record, in their records' ID order,
-    // so the first refusal is the one a scan of every record meets.
-    let records = state.records();
-    let keys: BTreeSet<RecordId> = records
-        .entries::<ReviewRecordV1>()
-        .map(|(key, _)| key)
-        .chain(records.entries::<ForecastRunV1>().map(|(key, _)| key))
-        .chain(
-            records
-                .entries::<OrganizationRecordV1>()
-                .map(|(key, _)| key),
-        )
-        .chain(records.entries::<DisposalBasisV1>().map(|(key, _)| key))
-        .chain(records.entries::<LotTransferV1>().map(|(key, _)| key))
-        .chain(
-            records
-                .entries::<ReconciliationClaimV1>()
-                .map(|(key, _)| key),
-        )
-        .collect();
-    for (key, record) in keys.iter().filter_map(|key| Some((key, records.get(key)?))) {
+    // The kinds that can name a changed record.
+    for (key, record) in state.records().of_kinds(&[
+        ReviewRecordV1::KIND,
+        ForecastRunV1::KIND,
+        OrganizationRecordV1::KIND,
+        DisposalBasisV1::KIND,
+        LotTransferV1::KIND,
+        ReconciliationClaimV1::KIND,
+    ]) {
         match record {
             AuthoritativeRecordV1::Review(_) | AuthoritativeRecordV1::ForecastRun(_) => {
                 if names_any(&serialized(record)?, &names) {
@@ -301,7 +288,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
                 }
             }
             AuthoritativeRecordV1::ReconciliationClaim(claim) => {
-                if *key != RecordId::from(claim.id) {
+                if key != RecordId::from(claim.id) {
                     return Err(EngineError::refused("id").naming(claim.id));
                 }
                 if !state.claim_invalidated(claim.id)

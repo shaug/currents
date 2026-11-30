@@ -549,15 +549,10 @@ pub(crate) fn bound(
     let binds = |observation: ObservationId, facet: FacetId| -> Result<bool, EngineError> {
         Ok(facet == fact.1 && crate::recognition::source_root(state, observation)?.0 == fact.0)
     };
-    // Adoptions and recognitions in their records' ID order, so the first
-    // refusal is the one a scan of every record meets.
-    let records = state.records();
-    let keys: BTreeSet<RecordId> = records
-        .entries::<ActivityAdoptionV1>()
-        .map(|(key, _)| key)
-        .chain(records.entries::<RecognitionV1>().map(|(key, _)| key))
-        .collect();
-    for record in keys.iter().filter_map(|key| records.get(key)) {
+    for (_, record) in state
+        .records()
+        .of_kinds(&[ActivityAdoptionV1::KIND, RecognitionV1::KIND])
+    {
         match record {
             AuthoritativeRecordV1::ActivityAdoption(a) => {
                 let opening = a.opening().into_iter().flat_map(|o| &o.included_activity);

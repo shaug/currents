@@ -651,8 +651,7 @@ fn live<'a>(
     let index = state
         .accounting()
         .ok_or_else(|| EngineError::refused("active_recognition"))?;
-    let key = RecordId::from(request.active_recognition);
-    let Some(AuthoritativeRecordV1::Recognition(original)) = state.records().get(&key) else {
+    let Some(original) = state.records().find(request.active_recognition) else {
         return Err(EngineError::refused("active_recognition").naming(request.active_recognition));
     };
     if original.id != request.active_recognition

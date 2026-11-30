@@ -4,7 +4,7 @@ use crate::{
     catalog::{incomplete, journal_sign},
     dependents::{self, Change, Dependents, OrganizationQuestionV1},
     investments::replay::trade_request,
-    recognition::{adopt_drafts, fact_in, restore},
+    recognition::{adopt_drafts, fact, restore},
 };
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -19,7 +19,7 @@ fn source_time(
     binding: &SourceFacetBindingV1,
     kind: ObservationKind,
 ) -> Result<Date, EngineError> {
-    fact_in(state, binding)?;
+    fact(state, binding)?;
     let Some(p) = state.records().find(binding.parse_product) else {
         return Err(incomplete());
     };
@@ -117,7 +117,7 @@ fn opening_basis<'s, 'r>(
     for source in &opening.included_activity {
         if source.amount.unit_id != c.unit_id
             || source_time(state, source, ObservationKind::Movement)? > cutoff
-            || !facts.insert(fact_in(state, source)?)
+            || !facts.insert(fact(state, source)?)
         {
             return Err(EngineError::refused("status.kind.included_activity"));
         }
@@ -389,9 +389,12 @@ fn join_evidence<K>(
     {
         return Err(EngineError::refused("backfill.transfers").naming(join.revision));
     }
-    let source = |capture: CaptureId| match state.records().get(&capture.into()) {
-        Some(AuthoritativeRecordV1::RelationshipCapture(c)) => Ok(&c.source),
-        _ => Err(EngineError::refused("backfill.transfers").naming(capture)),
+    let source = |capture: CaptureId| {
+        state
+            .records()
+            .find(capture)
+            .map(|c| &c.source)
+            .ok_or_else(|| EngineError::refused("backfill.transfers").naming(capture))
     };
     let joined_source = source(join.source.capture)?;
     for edge in &head.captured_allocations {
@@ -696,11 +699,11 @@ impl SegmentEngine {
                 .iter()
                 .flat_map(|d| d.legs.iter().flat_map(|l| &l.sources)),
         ) {
-            let count = moved.entry(fact_in(state, source)?).or_default();
+            let count = moved.entry(fact(state, source)?).or_default();
             *count = count.saturating_add(1);
         }
         for source in &old_basis.included_activity {
-            let key = fact_in(state, source)?;
+            let key = fact(state, source)?;
             if moved.get(&key) != Some(&1) {
                 return Err(EngineError::refused("backfill.movements"));
             }
@@ -1040,11 +1043,11 @@ fn replace_quantity(
         })
     });
     for source in basis.included_activity.iter().chain(sources.flatten()) {
-        let count = moved.entry(fact_in(state, source)?).or_default();
+        let count = moved.entry(fact(state, source)?).or_default();
         *count = count.saturating_add(1);
     }
     for source in &old.basis.included_activity {
-        if !moved.contains_key(&fact_in(state, source)?) {
+        if !moved.contains_key(&fact(state, source)?) {
             return Err(EngineError::refused("backfill"));
         }
     }

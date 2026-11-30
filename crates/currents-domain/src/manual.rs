@@ -113,10 +113,10 @@ impl ManualEngine {
         // A revision names the current observation of the same component, so
         // a revision chain never forks.
         if let Some(prior) = request.prior_observation {
-            let same = matches!(
-                state.records().get(&prior.into()),
-                Some(AuthoritativeRecordV1::ManualObservation(o)) if o.component == request.component
-            );
+            let same = state
+                .records()
+                .find(prior)
+                .is_some_and(|o| o.component == request.component);
             if !same || observations(state).any(|o| o.prior_observation == Some(prior)) {
                 return Err(EngineError::refused("prior_observation").naming(prior));
             }
@@ -151,10 +151,7 @@ pub(crate) fn readmit(
     next: &DomainState,
     observation: &ManualObservationV1,
 ) -> Result<DecisionPlan, EngineError> {
-    let held = matches!(
-        next.records().get(&observation.id.into()),
-        Some(AuthoritativeRecordV1::ManualObservation(o)) if o == observation
-    );
+    let held = next.records().find(observation.id) == Some(observation);
     let forks = observation.prior_observation.is_some_and(|replaced| {
         observations(next)
             .filter(|o| o.prior_observation == Some(replaced))

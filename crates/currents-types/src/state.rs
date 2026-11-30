@@ -192,6 +192,22 @@ impl Records {
             .flatten()
             .filter_map(|id| Some((*id, self.all.get(id).and_then(K::of)?)))
     }
+    /// Every record of the named kinds with its ID, in ID order across them.
+    /// Name each kind by its [`RecordKind::KIND`].
+    pub fn of_kinds(
+        &self,
+        kinds: &[&str],
+    ) -> impl Iterator<Item = (RecordId, &AuthoritativeRecordV1)> {
+        let index = self.index();
+        let ids: BTreeSet<RecordId> = kinds
+            .iter()
+            .filter_map(|kind| index.kinds.get(kind))
+            .flatten()
+            .copied()
+            .collect();
+        ids.into_iter()
+            .filter_map(|id| Some((id, self.all.get(&id)?)))
+    }
     /// The parse products of one observation version, in ID order.
     pub fn parse_products(
         &self,

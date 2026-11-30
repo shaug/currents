@@ -202,10 +202,11 @@ fn leg<'a>(
     let SourceValue::Known(facet) = side else {
         return Ok(None);
     };
-    match state.records().get(&facet.leg_id.into()) {
-        Some(AuthoritativeRecordV1::FinancialLeg(leg)) => Ok(Some(leg)),
-        _ => Err(incomplete()),
-    }
+    state
+        .records()
+        .find(facet.leg_id)
+        .map(Some)
+        .ok_or_else(incomplete)
 }
 
 /// Each trade of `position` whose recognition is not reversed.
@@ -296,9 +297,12 @@ fn posted_day(
 
 /// The departure and arrival days of `moved`.
 fn transit(state: &DomainState, moved: &LotTransferV1) -> Result<(Date, Date), EngineError> {
-    let quantity = |position: PositionId| match state.records().get(&position.into()) {
-        Some(AuthoritativeRecordV1::Position(p)) => Ok(p.quantity_account),
-        _ => Err(incomplete()),
+    let quantity = |position: PositionId| {
+        state
+            .records()
+            .find(position)
+            .map(|p| p.quantity_account)
+            .ok_or_else(incomplete)
     };
     Ok((
         posted_day(state, moved.departure, quantity(moved.source)?)?,
@@ -903,18 +907,16 @@ fn adopted_target<'a>(
     disposal: &DisposalV1,
 ) -> Result<Target<'a>, EngineError> {
     let found = match disposal {
-        DisposalV1::Sale(trade) => match state.records().get(&(*trade).into()) {
-            Some(AuthoritativeRecordV1::Trade(trade)) => sale_target(state, trade)?,
-            _ => return Err(incomplete()),
-        },
-        DisposalV1::CashInLieu(event) => match state.records().get(&(*event).into()) {
-            Some(AuthoritativeRecordV1::FinancialEvent(_)) => {
-                let (action, paid) = cash_in_lieu(state, |paid| paid.event_id == *event)
-                    .ok_or_else(|| EngineError::refused("disposal").naming(*event))?;
-                cash_target(state, action, paid)?
-            }
-            _ => return Err(incomplete()),
-        },
+        DisposalV1::Sale(trade) => {
+            let trade = state.records().find(*trade).ok_or_else(incomplete)?;
+            sale_target(state, trade)?
+        }
+        DisposalV1::CashInLieu(event) => {
+            state.records().find(*event).ok_or_else(incomplete)?;
+            let (action, paid) = cash_in_lieu(state, |paid| paid.event_id == *event)
+                .ok_or_else(|| EngineError::refused("disposal").naming(*event))?;
+            cash_target(state, action, paid)?
+        }
     };
     live(index, found)
 }

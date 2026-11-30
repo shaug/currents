@@ -261,21 +261,16 @@ pub(crate) fn validate_transition(
                 )?)
             }
             AuthoritativeRecordV1::RelationshipParseRevision(p) => {
-                let Some(AuthoritativeRecordV1::ImportReceipt(r)) = transition
-                    .next()
-                    .records()
-                    .get(&p.receipt_id.into())
-                    .cloned()
-                else {
+                let Some(r) = transition.next().records().find(p.receipt_id).cloned() else {
                     return Err(EngineError::refused("records").naming(p.receipt_id));
                 };
                 Some(crate::relationship_parse::plan(transition.prior(), p, &r)?)
             }
             AuthoritativeRecordV1::RelationshipCapture(capture) => {
-                let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = transition
+                let Some(receipt) = transition
                     .next()
                     .records()
-                    .get(&capture.receipt_id.into())
+                    .find(capture.receipt_id)
                     .cloned()
                 else {
                     return Err(EngineError::refused("records").naming(capture.receipt_id));
