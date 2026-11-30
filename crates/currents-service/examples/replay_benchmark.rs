@@ -801,7 +801,6 @@ impl Generator {
                 }],
                 effective: fixture::date(&day.text()),
                 posting: fixture::date(&day.text()),
-                relationships: vec![],
                 unresolved_residual: SourceValue::Absent,
                 interpretation: SourceValue::Known(interpretation.clone()),
             },
@@ -863,7 +862,6 @@ impl Generator {
             event: FinancialEventV1 {
                 id: event,
                 legs: vec![leg.leg.id],
-                relationships: vec![],
                 interpretation: SourceValue::Known(adopted.clone()),
             },
             legs: vec![leg],
@@ -926,7 +924,6 @@ impl Generator {
             event: FinancialEventV1 {
                 id: event,
                 legs: vec![cash_leg.leg.id, quantity_leg.leg.id],
-                relationships: vec![],
                 interpretation: SourceValue::Known(adopted.clone()),
             },
             cash: SourceValue::Known(cash_leg),
@@ -987,7 +984,6 @@ impl Generator {
             event: FinancialEventV1 {
                 id: event,
                 legs: vec![source.leg.id, destination.leg.id],
-                relationships: vec![],
                 interpretation: SourceValue::Known(adopted.clone()),
             },
             terms,

@@ -151,8 +151,9 @@ The work splits in two:
   the whole state, and check each new adoption against an index rather than
   revalidating every earlier one, once rather than twice. The equivalence
   tests that the design requires for incremental checks still apply.
-  Currents keeps no support for old formats, so part of the overlap scan can
-  go outright: it protects recognitions recorded before adoptions existed.
+  None of this cost exists only to read old formats: #290 and #292 removed
+  that code, and the overlap scan now guards the legs and allocations of
+  current recognitions.
 - Read and verify the source history once per recovery instead of about eight
   times, and audit the destination once.
 
