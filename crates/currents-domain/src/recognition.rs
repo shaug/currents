@@ -745,13 +745,37 @@ fn consumed(
     ownership(state, adoptions).map(|o| o.consumed)
 }
 /// What one ownership check established over a set of adoptions: the
-/// pending adoptions consumed, and the legs, recognitions and facts owned.
+/// pending adoptions consumed, the legs, recognitions and facts owned, and
+/// each pending adoption that nothing consumed.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Ownership {
     pub(crate) consumed: BTreeSet<AdoptionId>,
     pub(crate) legs: BTreeSet<LegId>,
     pub(crate) recognitions: BTreeSet<RecognitionId>,
     pub(crate) facts: BTreeSet<Fact>,
+    pub(crate) pending: BTreeMap<AdoptionId, Pending>,
+}
+/// A pending adoption's facts, which only the posted adoption that consumes
+/// it may share, and its legs' accounts, which that adoption's legs match.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Pending {
+    pub(crate) facts: BTreeSet<Fact>,
+    pub(crate) accounts: BTreeSet<AccountId>,
+}
+/// The accounts of `legs`.
+pub(crate) fn accounts(
+    state: &DomainState,
+    legs: &[LegId],
+) -> Result<BTreeSet<AccountId>, EngineError> {
+    legs.iter()
+        .map(|id| {
+            state
+                .records()
+                .find(*id)
+                .map(|l| l.account_id)
+                .ok_or_else(incomplete)
+        })
+        .collect()
 }
 /// Each leg, recognition and fact has one owner, except a pending adoption
 /// and the posted adoption that consumes it.
@@ -763,6 +787,7 @@ pub(crate) fn ownership(
     let mut owners = BTreeMap::<Fact, Vec<&ActivityAdoptionV1>>::new();
     let mut legs = BTreeSet::new();
     let mut recognitions = BTreeSet::new();
+    let mut unconsumed = BTreeMap::new();
     // A replaced opening no longer owns its inclusion map; the replacement
     // moved each of those facts to a backfill or to the new opening.
     let retired: BTreeSet<SegmentId> = state
@@ -796,21 +821,7 @@ pub(crate) fn ownership(
             if !pending.status.is_pending() {
                 return Err(EngineError::refused("status.kind.prior_pending").naming(prior));
             }
-            let accounts =
-                |adoption: &ActivityAdoptionV1| -> Result<BTreeSet<AccountId>, EngineError> {
-                    adoption
-                        .legs
-                        .iter()
-                        .map(|id| {
-                            state
-                                .records()
-                                .find(*id)
-                                .map(|l| l.account_id)
-                                .ok_or_else(incomplete)
-                        })
-                        .collect()
-                };
-            if accounts(pending)? != accounts(a)? {
+            if accounts(state, &pending.legs)? != accounts(state, &a.legs)? {
                 return Err(EngineError::refused("legs").naming(a.id));
             }
         }
@@ -818,6 +829,11 @@ pub(crate) fn ownership(
         let mut facts = BTreeSet::new();
         for facet in a.facets.iter().filter(|_| !released.contains(&a.id)) {
             facts.insert(facet_of(state, &facet.source, false)?.0);
+        }
+        if a.status.is_pending() {
+            let accounts = accounts(state, &a.legs)?;
+            let facts = facts.clone();
+            unconsumed.insert(a.id, Pending { facts, accounts });
         }
         for source in a
             .opening()
@@ -849,11 +865,13 @@ pub(crate) fn ownership(
             return Err(duplicate("facets"));
         }
     }
+    unconsumed.retain(|id, _| !consumed.contains(id));
     Ok(Ownership {
         consumed,
         legs,
         recognitions,
         facts: owners.into_keys().collect(),
+        pending: unconsumed,
     })
 }
 impl RecognitionEngine {
@@ -1009,25 +1027,21 @@ impl RecognitionEngine {
         let owned = ownership(state, &adoptions)?;
         Ok((adoptions, owned))
     }
-    /// Plan one posted adoption against a prefix that `trail` describes.
-    /// The trail stands in for the audit of every earlier adoption, which
-    /// passed for this prefix, and checks the draft's ownership against what
-    /// that audit established. Any other request, or a draft the trail
-    /// cannot clear, takes `adopt`.
+    /// Plan one adoption against a prefix that `trail` describes. The trail
+    /// stands in for the audit of every earlier adoption, which passed for
+    /// this prefix, and checks the draft's ownership against what that audit
+    /// established. A draft the trail cannot clear takes `adopt`.
     pub(crate) fn adopt_traced(
         state: &DomainState,
         request: &ActivityRequestV1,
         trail: &crate::audit_trail::AuditTrail,
     ) -> Result<DecisionPlan, EngineError> {
-        if !trail.simple_at(state)
-            || request.posted().is_none()
-            || request.prior_pending().is_some()
-            || request.opening().is_some()
-        {
+        if !trail.simple_at(state) {
             return Self::adopt(state, request);
         }
         let draft = Self::draft(state, request, Admission::Ordinary, None, Some(trail))?;
-        if !trail.owns_none_of(state, &draft.adoption) {
+        let accounts = request.legs.iter().map(|l| l.leg.account_id).collect();
+        if !trail.admits(state, &draft.adoption, accounts) {
             return Self::adopt(state, request);
         }
         Ok(adoption_plan(request, draft.records, draft.recognition))

@@ -76,12 +76,14 @@ activation.
 Replay moves one projection over each commit in place rather than copying it.
 The recognition and identity audits after each commit give the same result as
 full audits of the whole projection, but they keep a trail of what the last
-audit established. When a commit writes only new IDs and only adds evidence,
-posted adoptions, trades, exchanges and their recognitions, the audits check
-the new records against that trail, and an adoption's plan checks its legs,
-recognition and facts against it instead of auditing every earlier adoption.
-Any other commit, and any new record the trail cannot clear, gets the full
-audit. Once the projection holds a correction revision, every later commit
+audit established, including each pending adoption that nothing consumed,
+with its facts and accounts. When a commit writes only new IDs and only adds
+evidence, adoptions, pending expiries, trades, exchanges, their recognitions
+and new openings' first segments, the audits check the new records against
+that trail. An adoption's or expiry's plan checks its legs, recognition, facts
+and any pending adoption it consumes against the trail instead of auditing
+every earlier adoption. Any other commit, and any new record the trail cannot
+clear, gets the full audit. Once the projection holds a correction revision, every later commit
 gets the full recognition audit, and once it holds an association revision or
 a segment re-emission, every later commit gets the full identity audit; those
 histories still replay in time that grows faster than the history. The domain
