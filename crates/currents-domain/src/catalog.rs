@@ -262,9 +262,7 @@ impl CatalogEngine {
         state: &DomainState,
         request: &CatalogRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        if request.schema_version != 1 {
-            return Err(EngineError::version());
-        }
+        version(request.schema_version)?;
         let c = &request.catalog;
         let expected_sign = match c.account_class {
             AccountClass::Asset | AccountClass::Expense => NormalSign::Debit,
