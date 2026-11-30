@@ -42,6 +42,8 @@ pub struct Host {
     /// Every client that holds the grant reads its results, as two clients
     /// of one owner do. Otherwise only the client that submitted does.
     pub shared_grant: AtomicBool,
+    /// Runs once, the next time the service asks to show a missing result.
+    pub on_missing: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     session: AtomicU64,
     challenges: Mutex<BTreeMap<CommandId, ApprovalChallenge>>,
 }
@@ -51,6 +53,7 @@ impl Host {
             revoked: AtomicBool::new(false),
             unrelated: AtomicBool::new(false),
             shared_grant: AtomicBool::new(false),
+            on_missing: Mutex::new(None),
             session: AtomicU64::new(1),
             challenges: Mutex::new(BTreeMap::new()),
         }
@@ -151,6 +154,12 @@ impl HostGrants for Host {
         ctx: &RequestContext,
         access: ResultAccess<'_>,
     ) -> Result<(), EngineError> {
+        if matches!(access, ResultAccess::Missing) {
+            let hook = self.on_missing.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         if self.unrelated.load(Ordering::SeqCst) {
             return Err(unauthorized());
         }
@@ -500,8 +509,8 @@ impl Fixture {
             approval,
         }
     }
-    pub fn approve(&self, b: &CommandBodyV1) -> AuthorizationEnvelope {
-        self.service.preview(self.ctx(), b.clone()).unwrap();
+    pub async fn approve(&self, b: &CommandBodyV1) -> AuthorizationEnvelope {
+        self.service.preview(self.ctx(), b.clone()).await.unwrap();
         let c = self
             .host
             .challenges
@@ -512,11 +521,11 @@ impl Fixture {
             .clone();
         self.auth(Some(c.nonce.to_string()))
     }
-    pub fn spawn(
+    pub async fn spawn(
         &self,
         b: &CommandBodyV1,
     ) -> tokio::task::JoinHandle<Result<CommandResultV1, EngineError>> {
-        let a = self.approve(b);
+        let a = self.approve(b).await;
         let s = self.service.clone();
         let c = self.ctx();
         let b = b.clone();

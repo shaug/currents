@@ -489,6 +489,7 @@ pub(crate) fn initial(
             _ => None,
         })
         .collect();
+    let lookup = Lookup::new(state);
     for recognition in &request.recognitions {
         insert("recognitions.id", recognition.id.uuid())?;
         insert("recognitions.lineage", recognition.lineage.uuid())?;
@@ -589,6 +590,15 @@ pub(crate) fn initial(
         if !role_is(&counter_origin, &[expected]) {
             return Err(named("recognitions.postings.account_id"));
         }
+        // The rules every recognition meets come after this route's own.
+        let terms = RecognitionTermsV1 {
+            recognition_id: recognition.id,
+            lineage: recognition.lineage,
+            postings: recognition.postings.clone(),
+            bookkeeping_date: recognition.bookkeeping_date.clone(),
+            date_policy: recognition.date_policy.clone(),
+        };
+        crate::recognition::entry(&lookup, &terms, true)?;
     }
     if recognized != revision.legs.iter().copied().collect() {
         return Err(EngineError::refused("recognitions.leg_ids"));

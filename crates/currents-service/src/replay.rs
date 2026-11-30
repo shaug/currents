@@ -302,7 +302,7 @@ mod independence {
         let body = fixture.body(10);
         fixture
             .service
-            .submit(fixture.ctx(), body.clone(), fixture.approve(&body))
+            .submit(fixture.ctx(), body.clone(), fixture.approve(&body).await)
             .await
             .unwrap();
         fixture.service.close().await.unwrap();
@@ -338,7 +338,7 @@ mod independence {
         let body = fixture.body(91);
         fixture
             .service
-            .submit(fixture.ctx(), body.clone(), fixture.approve(&body))
+            .submit(fixture.ctx(), body.clone(), fixture.approve(&body).await)
             .await
             .unwrap();
         // The service moves its verified projection past its own commit, so

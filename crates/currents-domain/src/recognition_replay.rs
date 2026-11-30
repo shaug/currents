@@ -12,67 +12,39 @@ pub(crate) fn validate_transition(
     next: &DomainState,
     commit: &DomainCommitV1,
 ) -> Result<(), EngineError> {
-    // A successor segment owns its whole commit: the plan derived again from
-    // the prior prefix must match every record.
-    if let Some(successor) = commit.records.iter().find_map(|record| match record {
-        AuthoritativeRecordV1::AccountingSegment(s) if s.prior_segment.is_some() => Some(s),
-        _ => None,
-    }) {
-        return crate::segments::readmit(prior, next, commit, successor);
-    }
-    // So does a correction that replaces a recognition's legs or a trade.
-    if let Some(revision) = commit.records.iter().find_map(|record| match record {
-        AuthoritativeRecordV1::RecognitionCorrectionRevision(r)
-            if matches!(
-                r.remap_disposition,
-                RecognitionCorrectionRemapV1::ReplacedLegs(_)
-                    | RecognitionCorrectionRemapV1::ReplacedTrade { .. }
-            ) =>
-        {
-            Some(r)
+    // A whole-commit kind owns its commit: the plan derived again from the
+    // prior prefix is every record before the manifest, with the same
+    // invalidations.
+    if let Some(plan) = whole_commit_plan(prior, next, commit)? {
+        let [
+            records @ ..,
+            AuthoritativeRecordV1::FrozenAccountingManifest(_),
+        ] = commit.records.as_slice()
+        else {
+            return Err(EngineError::refused("records"));
+        };
+        if records != plan.records.as_slice() {
+            return Err(EngineError::refused("records"));
         }
-        _ => None,
-    }) {
-        return crate::correction::readmit_replaced(prior, commit, revision);
+        if commit.command_result.effects.invalidations != plan.invalidations {
+            return Err(EngineError::refused("command_result.effects.invalidations"));
+        }
+        return Ok(());
     }
-    // So does a split correction.
-    if let Some(correction) = commit.records.iter().find_map(|record| match record {
-        AuthoritativeRecordV1::SplitCorrection(c) => Some(c),
-        _ => None,
-    }) {
-        return crate::investments::actions::readmit_correction(prior, next, commit, correction);
-    }
-    // So does a reconciliation claim, confirmation or dispute.
-    if commit.records.iter().any(|record| {
-        matches!(
-            record,
-            AuthoritativeRecordV1::ReconciliationClaim(_)
-                | AuthoritativeRecordV1::ReconciliationDisposition(_)
-        )
-    }) {
-        return crate::reconciliation::readmit(prior, commit);
-    }
-    // Only a segment replacement or a correction invalidates a claim, and
-    // each derives its invalidations again. A later input change in a claim's
-    // scope shows in its dependency digest instead.
-    let corrects = commit.records.iter().any(|record| {
-        matches!(
-            record,
-            AuthoritativeRecordV1::RecognitionCorrectionRevision(_)
-        )
-    });
-    if !corrects
-        && commit
-            .command_result
-            .effects
-            .invalidations
-            .iter()
-            .any(|id| {
-                matches!(
-                    next.records.get(id),
-                    Some(AuthoritativeRecordV1::ReconciliationClaim(_))
-                )
-            })
+    // Only a whole-commit kind invalidates a claim, and each derives its
+    // invalidations again. A later input change in a claim's scope shows in
+    // its dependency digest instead.
+    if commit
+        .command_result
+        .effects
+        .invalidations
+        .iter()
+        .any(|id| {
+            matches!(
+                next.records.get(id),
+                Some(AuthoritativeRecordV1::ReconciliationClaim(_))
+            )
+        })
     {
         return Err(EngineError::refused("command_result.effects.invalidations"));
     }
@@ -115,48 +87,6 @@ pub(crate) fn validate_transition(
                         overlaps,
                     },
                 )?)
-            }
-            AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) => {
-                let Some(AuthoritativeRecordV1::Recognition(replacement)) = next
-                    .records
-                    .get(&RecordId::from(revision.replacement_recognition))
-                else {
-                    return Err(
-                        EngineError::refused("records").naming(revision.replacement_recognition)
-                    );
-                };
-                // The bounded slice is one owner and replacement, in a fixed order.
-                let [
-                    owner,
-                    adopted,
-                    AuthoritativeRecordV1::FrozenAccountingManifest(_),
-                ] = commit.records.as_slice()
-                else {
-                    return Err(EngineError::refused("records"));
-                };
-                if owner != record
-                    || adopted != &AuthoritativeRecordV1::Recognition(replacement.clone())
-                {
-                    return Err(EngineError::refused("records"));
-                }
-                // A reinterpretation is derived again under the governing
-                // policy and unresolved account its revision records.
-                let plan = crate::correction::CorrectionEngine::readmit(
-                    prior,
-                    revision,
-                    &CorrectionV1 {
-                        active_recognition: revision.prior_recognition,
-                        replacement: vec![replacement.clone()],
-                        remapping: vec![],
-                        reason: revision.reason.clone(),
-                    },
-                    &[],
-                )?;
-                // The commit records exactly the invalidations derived again.
-                if commit.command_result.effects.invalidations != plan.invalidations {
-                    return Err(EngineError::refused("command_result.effects.invalidations"));
-                }
-                Some(plan)
             }
             AuthoritativeRecordV1::ActivityAdoption(adoption) => {
                 Some(RecognitionEngine::adopt(prior, &restore(next, adoption)?)?)
@@ -329,7 +259,6 @@ pub(crate) fn validate_transition(
         let requires_owner = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(_)
             | AuthoritativeRecordV1::ActivityAdoption(_)
-            | AuthoritativeRecordV1::RecognitionCorrectionRevision(_)
             | AuthoritativeRecordV1::RelationshipCapture(_)
             | AuthoritativeRecordV1::RelationshipParseRevision(_)
             | AuthoritativeRecordV1::AssociationRevision(_)
@@ -346,7 +275,6 @@ pub(crate) fn validate_transition(
             | AuthoritativeRecordV1::HoldingsSnapshot(_)
             | AuthoritativeRecordV1::Reinvestment(_)
             | AuthoritativeRecordV1::CorporateAction(_)
-            | AuthoritativeRecordV1::SplitCorrection(_)
             | AuthoritativeRecordV1::DatasetPolicyRevision(_)
             | AuthoritativeRecordV1::ManualObservation(_)
             | AuthoritativeRecordV1::LoanPayment(_) => true,
@@ -372,4 +300,34 @@ pub(crate) fn validate_transition(
         }
     }
     Ok(())
+}
+
+/// The plan replay derives again for a commit that one record owns whole: a
+/// successor segment, a recognition correction, a split correction, or a
+/// reconciliation claim, confirmation or dispute.
+fn whole_commit_plan(
+    prior: &DomainState,
+    next: &DomainState,
+    commit: &DomainCommitV1,
+) -> Result<Option<DecisionPlan>, EngineError> {
+    for record in &commit.records {
+        let plan = match record {
+            AuthoritativeRecordV1::AccountingSegment(s) if s.prior_segment.is_some() => {
+                crate::segments::replayed(prior, next, commit, s)?
+            }
+            AuthoritativeRecordV1::RecognitionCorrectionRevision(_) => {
+                crate::correction::replayed(prior, commit)?
+            }
+            AuthoritativeRecordV1::SplitCorrection(correction) => {
+                crate::investments::actions::replayed_correction(prior, next, correction)?
+            }
+            AuthoritativeRecordV1::ReconciliationClaim(_)
+            | AuthoritativeRecordV1::ReconciliationDisposition(_) => {
+                crate::reconciliation::replayed(prior, commit)?
+            }
+            _ => continue,
+        };
+        return Ok(Some(plan));
+    }
+    Ok(None)
 }

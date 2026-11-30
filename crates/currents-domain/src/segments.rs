@@ -401,21 +401,21 @@ fn join_evidence<K>(
         || fact.amount != leg.movement.normalized()?
         || head.captured_allocations.is_empty()
     {
-        return Err(EngineError::refused("transfers").naming(join.revision));
+        return Err(EngineError::refused("backfill.transfers").naming(join.revision));
     }
     let source = |capture: CaptureId| match state.records.get(&capture.into()) {
         Some(AuthoritativeRecordV1::RelationshipCapture(c)) => Ok(&c.source),
-        _ => Err(EngineError::refused("transfers").naming(capture)),
+        _ => Err(EngineError::refused("backfill.transfers").naming(capture)),
     };
     let joined_source = source(join.source.capture)?;
     for edge in &head.captured_allocations {
         let held = IdentityEngine::retained_facet(state, &edge.source, edge.allocated.unit_id)?;
         if source(edge.source.capture)? != joined_source || held.group != fact.group {
-            return Err(EngineError::refused("transfers").naming(join.revision));
+            return Err(EngineError::refused("backfill.transfers").naming(join.revision));
         }
     }
     if crate::associations::held_facts(state, heads.values())?.contains(&fact.fact_key) {
-        return Err(EngineError::refused("transfers").naming(join.revision));
+        return Err(EngineError::refused("backfill.transfers").naming(join.revision));
     }
     Ok(())
 }
@@ -432,7 +432,7 @@ fn joined_revision(
     let mut residuals = BTreeMap::new();
     for amount in &head.residuals {
         if residuals.insert(amount.unit_id, *amount).is_some() {
-            return Err(EngineError::refused("transfers").naming(head.id));
+            return Err(EngineError::refused("backfill.transfers").naming(head.id));
         }
     }
     let unit = leg.movement.unit_id;
@@ -443,7 +443,7 @@ fn joined_revision(
             .iter()
             .find(|r| r.original == *id)
             .map(|r| r.replacement.id)
-            .ok_or_else(|| EngineError::refused("reemissions").naming(*id))
+            .ok_or_else(|| EngineError::refused("backfill.reemissions").naming(*id))
     };
     Ok(AssociationRevisionV1 {
         id: join.revision,
@@ -617,7 +617,7 @@ impl SegmentEngine {
         }
         let within = |day: Date| {
             if day <= new_cutoff || day > old_cutoff {
-                Err(EngineError::refused("backfill"))
+                Err(EngineError::refused("backfill.movements"))
             } else {
                 Ok(())
             }
@@ -656,7 +656,9 @@ impl SegmentEngine {
             let head = heads
                 .values()
                 .find(|h| h.id == join.prior_revision)
-                .ok_or_else(|| EngineError::refused("transfers").naming(join.prior_revision))?;
+                .ok_or_else(|| {
+                    EngineError::refused("backfill.transfers").naming(join.prior_revision)
+                })?;
             // Payroll and duplicate families are outside this replacement.
             if head.kind != RelationshipKind::Transfer {
                 return Err(EngineError::version());
@@ -666,13 +668,13 @@ impl SegmentEngine {
                 .iter()
                 .filter(|d| d.legs.iter().any(|l| l.leg.id == join.leg));
             let (Some(draft), None) = (drafts.next(), drafts.next()) else {
-                return Err(EngineError::refused("transfers").naming(join.revision));
+                return Err(EngineError::refused("backfill.transfers").naming(join.revision));
             };
             let [leg] = draft.legs.as_slice() else {
-                return Err(EngineError::refused("backfill"));
+                return Err(EngineError::refused("backfill.movements"));
             };
             if !roots.insert(head.root) || joined.iter().any(|(_, l, _)| *l == &leg.leg) {
-                return Err(EngineError::refused("transfers").naming(join.revision));
+                return Err(EngineError::refused("backfill.transfers").naming(join.revision));
             }
             derived.extend(head.recognitions.iter().copied());
             join_evidence(state, &heads, head, join, &leg.leg)?;
@@ -682,11 +684,11 @@ impl SegmentEngine {
         let mut named = BTreeSet::new();
         for again in &backfill.reemissions {
             if !named.insert(again.original) {
-                return Err(EngineError::refused("reemissions").naming(again.original));
+                return Err(EngineError::refused("backfill.reemissions").naming(again.original));
             }
         }
         if named != derived {
-            return Err(EngineError::refused("reemissions"));
+            return Err(EngineError::refused("backfill.reemissions"));
         }
         // Each re-emission is an identity-only correction of its original.
         let mut originals = Vec::new();
@@ -730,7 +732,7 @@ impl SegmentEngine {
         for source in &old_basis.included_activity {
             let key = fact_in(&lookup, source)?;
             if moved.get(&key) != Some(&1) {
-                return Err(EngineError::refused("backfill"));
+                return Err(EngineError::refused("backfill.movements"));
             }
         }
         // Every identity the plan adds beyond the drafts is fresh.
@@ -759,7 +761,7 @@ impl SegmentEngine {
             )
             .collect();
         if added.iter().any(|id| taken.contains(id)) {
-            return Err(EngineError::refused("reemissions"));
+            return Err(EngineError::refused("backfill.reemissions"));
         }
         let drafts = adopt_drafts(
             &lookup,
@@ -798,7 +800,7 @@ impl SegmentEngine {
                         &backfill.reemissions,
                     )?);
                 }
-                _ => return Err(EngineError::refused("backfill")),
+                _ => return Err(EngineError::refused("backfill.movements")),
             }
         }
         let mut touched: BTreeSet<_> = old_opening.postings.iter().map(|p| p.account_id).collect();
@@ -1030,27 +1032,27 @@ fn replace_quantity(
     let mut added: Vec<uuid::Uuid> = Vec::new();
     for trade in requested {
         let SourceValue::Known(quantity) = &trade.quantity else {
-            return Err(EngineError::refused("trades"));
+            return Err(EngineError::refused("backfill"));
         };
         if trade.position != position.id || !within(civil(&quantity.leg.effective)?) {
-            return Err(EngineError::refused("trades"));
+            return Err(EngineError::refused("backfill"));
         }
         for source in &quantity.sources {
             if !within(source_time(lookup, source, ObservationKind::Movement)?) {
-                return Err(EngineError::refused("trades"));
+                return Err(EngineError::refused("backfill"));
             }
         }
         let plan = crate::investments::InvestmentEngine::recognize(&released, trade)?;
         let AccountingIntent::Recognitions(recognitions) = plan.accounting else {
-            return Err(EngineError::refused("trades"));
+            return Err(EngineError::refused("backfill"));
         };
         let Ok([recognition]) = <[_; 1]>::try_from(recognitions) else {
-            return Err(EngineError::refused("trades"));
+            return Err(EngineError::refused("backfill"));
         };
         for record in &plan.records {
             added.push(
                 crate::correction::record_id(record)
-                    .ok_or_else(|| EngineError::refused("trades"))?
+                    .ok_or_else(|| EngineError::refused("backfill"))?
                     .uuid(),
             );
         }
@@ -1074,11 +1076,11 @@ fn replace_quantity(
     }
     for source in &old.basis.included_activity {
         if !moved.contains_key(&fact_in(lookup, source)?) {
-            return Err(EngineError::refused("trades"));
+            return Err(EngineError::refused("backfill"));
         }
     }
     if moved.values().any(|count| *count != 1) {
-        return Err(EngineError::refused("trades"));
+        return Err(EngineError::refused("backfill"));
     }
     let [(opening_records, opening)] = adopt_drafts(
         lookup,
@@ -1177,14 +1179,14 @@ fn replace_quantity(
     records.push(AuthoritativeRecordV1::AccountingSegment(successor));
     Ok(ready(records, invalidations, corrections))
 }
-/// Replay re-admits a successor segment only by deriving the same plan again
-/// from the prior prefix. The commit holds exactly that plan, then its manifest.
-pub(crate) fn readmit(
+/// The plan a successor segment's commit records, derived again from the
+/// prior prefix with the request the commit's records restore.
+pub(crate) fn replayed(
     prior: &DomainState,
     next: &DomainState,
     commit: &DomainCommitV1,
     successor: &AccountingSegmentV1,
-) -> Result<(), EngineError> {
+) -> Result<DecisionPlan, EngineError> {
     let mut owners = BTreeMap::<RecognitionId, Vec<&ActivityAdoptionV1>>::new();
     let mut traded = BTreeMap::<RecognitionId, Vec<&TradeV1>>::new();
     for record in next.records.values() {
@@ -1282,23 +1284,8 @@ pub(crate) fn readmit(
         approved_accounts: successor.approved_accounts.clone(),
         backfill,
     };
-    let SegmentPreviewV1::Ready(plan) = SegmentEngine::replace(prior, &request)? else {
-        return Err(EngineError::refused("id").naming(successor.id));
-    };
-    let [
-        records @ ..,
-        AuthoritativeRecordV1::FrozenAccountingManifest(_),
-    ] = commit.records.as_slice()
-    else {
-        return Err(EngineError::refused("id").naming(successor.id));
-    };
-    if records != plan.records.as_slice() {
-        return Err(EngineError::refused("records").naming(successor.id));
+    match SegmentEngine::replace(prior, &request)? {
+        SegmentPreviewV1::Ready(plan) => Ok(*plan),
+        _ => Err(EngineError::refused("id").naming(successor.id)),
     }
-    if commit.command_result.effects.invalidations != plan.invalidations {
-        return Err(
-            EngineError::refused("command_result.effects.invalidations").naming(successor.id)
-        );
-    }
-    Ok(())
 }

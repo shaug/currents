@@ -366,6 +366,73 @@ enum Admission {
     /// Retained history, re-validated against its own prefix.
     Audit,
 }
+/// Check the rules every recognition's `terms` meet, whichever engine
+/// derives them. The native index is current with a declared calendar, the
+/// exact date policy exists and the bookkeeping date is known. It has 2
+/// to [`MAX_POSTINGS`] postings, each with its own ID, known dates and a
+/// nonzero amount in its account's unit and exponent. Each account is mapped
+/// and, when `admission` holds, open. Each unit balances.
+pub(crate) fn entry(
+    lookup: &Lookup,
+    terms: &RecognitionTermsV1,
+    admission: bool,
+) -> Result<(), EngineError> {
+    let state = lookup.state;
+    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
+    if index.prefix.through != state.through || !index.calendar_declared {
+        return Err(incomplete());
+    }
+    let policy = index
+        .date_policies
+        .get(&(terms.date_policy.id, terms.date_policy.version))
+        .ok_or_else(incomplete)?;
+    if policy.id != terms.date_policy.id
+        || policy.version != terms.date_policy.version
+        || policy.version == 0
+        || !known_time(&terms.bookkeeping_date)
+    {
+        return Err(incomplete());
+    }
+    if !(2..=MAX_POSTINGS).contains(&terms.postings.len()) {
+        return Err(EngineError::refused("postings"));
+    }
+    let mut ids = BTreeSet::new();
+    let mut sums = BTreeMap::<UnitId, Amount>::new();
+    for posting in &terms.postings {
+        if !ids.insert(posting.id)
+            || posting.amount.coefficient == 0
+            || !known_time(&posting.effective)
+            || !known_time(&posting.posting)
+        {
+            return Err(EngineError::refused("postings"));
+        }
+        let c = component(lookup, posting.account_id)?;
+        let mapping = index
+            .accounts
+            .get(&posting.account_id)
+            .ok_or_else(incomplete)?;
+        let unit = lookup.unit(posting.amount.unit_id)?;
+        if (admission && lookup.current(c.id)?.catalog.lifecycle != Lifecycle::Open)
+            || c.unit_id != unit.id
+            || mapping.account_id != c.account_id
+            || mapping.unit_id != c.unit_id
+            || mapping.account_class != c.account_class
+            || index.units.get(&unit.id) != Some(&unit)
+        {
+            return Err(EngineError::refused("postings.account_id"));
+        }
+        posting.amount.checked_rescale(unit.exponent)?;
+        let sum = sums.entry(unit.id).or_insert(Amount::new(0, 0, unit.id)?);
+        *sum = sum.checked_add(&posting.amount)?;
+    }
+    if sums.values().any(|a| a.coefficient != 0) {
+        return Err(EngineError {
+            class: ErrorClass::Unbalanced,
+            ..EngineError::refused("postings")
+        });
+    }
+    Ok(())
+}
 fn monetary(
     lookup: &Lookup,
     request: &ActivityRequestV1,
@@ -388,25 +455,7 @@ fn monetary(
         }
         Admission::Replacement => {}
     }
-    let admission = mode != Admission::Audit;
-    let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-    if index.prefix.through != state.through || !index.calendar_declared {
-        return Err(incomplete());
-    }
-    let policy = index
-        .date_policies
-        .get(&(terms.date_policy.id, terms.date_policy.version))
-        .ok_or_else(incomplete)?;
-    if policy.id != terms.date_policy.id
-        || policy.version != terms.date_policy.version
-        || policy.version == 0
-        || !known_time(&terms.bookkeeping_date)
-    {
-        return Err(incomplete());
-    }
-    if terms.postings.len() < 2 || terms.postings.len() > 4096 {
-        return Err(EngineError::refused("status.terms.postings"));
-    }
+    entry(lookup, terms, mode != Admission::Audit)?;
     let mut identities = BTreeSet::from([request.adoption_id.uuid(), request.event.id.uuid()]);
     identities.extend(request.event.legs.iter().map(|l| l.uuid()));
     for id in [terms.recognition_id.uuid(), terms.lineage.uuid()] {
@@ -427,31 +476,14 @@ fn monetary(
             .map(|u| u.id),
         None => None,
     };
-    let mut sums = BTreeMap::<UnitId, Amount>::new();
     let mut external = BTreeMap::<AccountId, Amount>::new();
     let mut unresolved = false;
     for posting in &terms.postings {
         if !identities.insert(posting.id.uuid()) {
             return Err(EngineError::refused("status.terms.postings.id"));
         }
-        if posting.amount.coefficient == 0 {
-            return Err(EngineError::refused("status.terms.postings.amount"));
-        }
-        if !known_time(&posting.effective) {
-            return Err(EngineError::refused("status.terms.postings.effective"));
-        }
-        if !known_time(&posting.posting) {
-            return Err(EngineError::refused("status.terms.postings.posting"));
-        }
         let c = component(lookup, posting.account_id)?;
         let catalog = lookup.current(c.id)?;
-        if admission && catalog.catalog.lifecycle != Lifecycle::Open {
-            return Err(EngineError::refused("status.terms.postings.account_id"));
-        }
-        let mapping = index
-            .accounts
-            .get(&posting.account_id)
-            .ok_or_else(incomplete)?;
         let u = lookup.unit(posting.amount.unit_id)?;
         match quantity {
             Some(unit) if unit != u.id => {
@@ -460,17 +492,6 @@ fn monetary(
             Some(_) => {}
             None => crate::investments::quantity::ordinary_unit(&u)?,
         }
-        if c.unit_id != posting.amount.unit_id
-            || mapping.account_id != c.account_id
-            || mapping.unit_id != c.unit_id
-            || mapping.account_class != c.account_class
-            || index.units.get(&u.id) != Some(&u)
-        {
-            return Err(EngineError::refused("status.terms.postings.account_id"));
-        }
-        posting.amount.checked_rescale(u.exponent)?;
-        let sum = sums.entry(u.id).or_insert(Amount::new(0, 0, u.id)?);
-        *sum = sum.checked_add(&posting.amount)?;
         match catalog.origin {
             AccountOriginV1::External => {
                 let sum = external
@@ -514,12 +535,6 @@ fn monetary(
                 }
             },
         }
-    }
-    if sums.values().any(|a| a.coefficient != 0) {
-        return Err(EngineError {
-            class: ErrorClass::Unbalanced,
-            ..EngineError::refused("status.terms.postings")
-        });
     }
     if unresolved_account.is_some() != unresolved {
         return Err(EngineError::refused("status.kind.unresolved_account"));

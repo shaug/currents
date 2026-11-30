@@ -6,20 +6,18 @@
 //! the recognition fixture's account 10); X itself is not a record.
 //! Position P links SECA, quantity account Q and carrying account K. Fee
 //! expense E is the recognition fixture's expense account 30. The CUR-022
-//! basis world adds realized-gain account G in USD.
+//! basis world adds realized-gain account G in USD. Include it beside
+//! `support/admission.rs` as `admission`.
+use super::admission::{admit, planned};
 use super::fixture::*;
 use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::{
-    ReplayEngine,
-    associations::IdentityEngine,
     catalog::CatalogEngine,
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
     investments::InvestmentEngine,
-    recognition::RecognitionEngine,
 };
 use currents_types::*;
-use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 
 pub const BROKER: &str = "synthetic-broker";
@@ -680,103 +678,6 @@ pub fn trade(
             version: 1,
         },
     }
-}
-
-/// One proposed commit with the exact frozen operations its manifest names.
-#[derive(Clone)]
-pub struct Candidate {
-    pub commit: DomainCommitV1,
-    pub bytes: Vec<u8>,
-    pub batch: AccountingBatchV1,
-}
-
-/// The commit after `state` that holds `records` and the manifest of `batch`.
-pub fn candidate(
-    state: &DomainState,
-    mut records: Vec<AuthoritativeRecordV1>,
-    batch: AccountingBatchV1,
-) -> Candidate {
-    let seq = CommitSeq(state.through.0 + 1);
-    let n = u32::try_from(seq.0).unwrap();
-    let manifest = AccountingAdapter::manifest(id(9500 + n), &batch).unwrap();
-    records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
-    // A batch with no operations leaves the native head where it was.
-    let native_head_after = if batch.operations.is_empty() {
-        state
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone()
-    } else {
-        NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([u8::try_from(n).unwrap(); 32]),
-        }
-    };
-    let mut commit = DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records,
-        decisions: vec![],
-        native_head_after,
-        command_result: CommandResultV1 {
-            command_id: id::<CommandId>(9600 + n),
-            digest: Digest([9; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-        digest: Digest([0; 32]),
-    };
-    commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&commit).unwrap()).into());
-    let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
-    Candidate {
-        commit,
-        bytes,
-        batch,
-    }
-}
-
-/// `plan` frozen against `state` and proposed as the next commit.
-pub fn planned(state: &DomainState, plan: &DecisionPlan) -> Candidate {
-    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
-    candidate(state, plan.records.clone(), batch)
-}
-
-/// Replay one commit as the service does: domain re-admission, the native
-/// index and its correspondence, then the audit of the whole projection.
-pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
-    let mut projection = state.clone();
-    ReplayEngine::apply(&mut projection, &c.commit)?;
-    let mut native = state.clone();
-    AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
-    let index = native
-        .accounting
-        .ok_or_else(|| EngineError::refused("accounting"))?;
-    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
-    projection.accounting = Some(index);
-    RecognitionEngine::audit(&projection)?;
-    IdentityEngine::audit(&projection)?;
-    Ok(projection)
-}
-
-/// Replay refuses `c`, and `state` stays at its prior head.
-pub fn rejected(state: &DomainState, c: &Candidate) {
-    let before = (state.through, state.domain_digest, state.records.clone());
-    assert!(admit(state, c).is_err());
-    assert_eq!(
-        (state.through, state.domain_digest, state.records.clone()),
-        before
-    );
 }
 
 /// `batch` with changed operations, its counts and digests bound again so

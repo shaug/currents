@@ -900,20 +900,14 @@ pub(crate) fn action_request(
     })
 }
 
-/// Replay admits a split correction only by deriving its whole commit again
-/// from the prior prefix: the correction, then the corrected action's
-/// records, restored from `next`, then the frozen manifest.
-pub(crate) fn readmit_correction(
+/// The plan a split correction's commit records, derived again from the
+/// prior prefix: the correction, then the corrected action's records,
+/// restored from `next`.
+pub(crate) fn replayed_correction(
     prior: &DomainState,
     next: &DomainState,
-    commit: &DomainCommitV1,
     correction: &SplitCorrectionV1,
-) -> Result<(), EngineError> {
-    let Some((AuthoritativeRecordV1::FrozenAccountingManifest(_), held)) =
-        commit.records.split_last()
-    else {
-        return Err(EngineError::refused("id").naming(correction.id));
-    };
+) -> Result<DecisionPlan, EngineError> {
     let Some(AuthoritativeRecordV1::CorporateAction(action)) =
         next.records.get(&correction.replacement_action.into())
     else {
@@ -928,9 +922,5 @@ pub(crate) fn readmit_correction(
         corrected: action_request(next, action)?,
         reason: correction.reason.clone(),
     };
-    let plan = InvestmentEngine::correct_split(prior, &request)?;
-    if plan.records != held || commit.command_result.effects.invalidations != plan.invalidations {
-        return Err(EngineError::refused("id").naming(correction.id));
-    }
-    Ok(())
+    InvestmentEngine::correct_split(prior, &request)
 }

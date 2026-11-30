@@ -536,8 +536,9 @@ fn granted(
 /// - A rule version comes with exactly the plan `propose` gives for it
 ///   against the commit's other records.
 /// - Rule assignments without a rule version are an adoption: the commit is
-///   exactly the plan `adopt` gives for their rule against `state`, so each
-///   names a grant active at the prior commit that covers its leg.
+///   exactly the plan `adopt` gives for their rule against `state`, then its
+///   manifest, so each names a grant active at the prior commit that covers
+///   its leg.
 /// - Each record's ID is fresh.
 pub(crate) fn validate(
     state: &DomainState,
@@ -589,7 +590,13 @@ pub(crate) fn validate(
                     ..
                 }),
             ..
-        })) if adopt(state, *rule)?.plan.records == records => Ok(()),
+        })) => match records {
+            [
+                planned @ ..,
+                AuthoritativeRecordV1::FrozenAccountingManifest(_),
+            ] if adopt(state, *rule)?.plan.records == planned => Ok(()),
+            _ => Err(EngineError::refused("records")),
+        },
         Some(_) => Err(EngineError::refused("source")),
     }
 }
