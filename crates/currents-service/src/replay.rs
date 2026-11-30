@@ -46,6 +46,7 @@ impl RecoveryControl {
             return Err(EngineError {
                 class: ErrorClass::Canceled,
                 affected_scope: vec![],
+                field: None,
                 next_action: SafeNextAction::Recover,
             });
         }
@@ -175,6 +176,7 @@ impl Replayed {
             return Err(EngineError {
                 class: ErrorClass::IntegrityFailure,
                 affected_scope: vec![],
+                field: None,
                 next_action: SafeNextAction::Recover,
             });
         }

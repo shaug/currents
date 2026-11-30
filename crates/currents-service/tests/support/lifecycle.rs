@@ -21,6 +21,7 @@ fn unauthorized() -> EngineError {
     EngineError {
         class: ErrorClass::Unauthorized,
         affected_scope: vec![],
+        field: None,
         next_action: SafeNextAction::Authenticate,
     }
 }

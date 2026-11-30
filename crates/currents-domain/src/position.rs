@@ -145,7 +145,7 @@ fn manual<'s>(
         }
         // Admission accepts only a civil as-of date.
         let TemporalValue::Date { civil, .. } = observation.as_of else {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("as_of").naming(observation.id));
         };
         if civil <= day {
             found
@@ -218,7 +218,7 @@ fn requested<'s>(
     let (Some(day), DateBasis::Effective) =
         (basis.effective_scope.end, basis.effective_scope.basis)
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("basis.effective_scope"));
     };
     Ok((day, legs))
 }
@@ -247,7 +247,7 @@ fn anchor(
     let Some(AuthoritativeRecordV1::AccountingSegment(segment)) =
         state.records.get(&anchor.segment.into())
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("segment").naming(anchor.segment));
     };
     Ok(Some((anchor, segment)))
 }
@@ -260,7 +260,7 @@ fn components(
 ) -> Result<BTreeMap<ComponentId, SetAccountCatalogV1>, EngineError> {
     let named = scope.components.len().saturating_add(scope.accounts.len());
     if named == 0 || named > MAX_POSITION_COMPONENTS {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("scope"));
     }
     let mut ids: BTreeSet<ComponentId> = scope.components.iter().copied().collect();
     for account in &scope.accounts {
@@ -749,7 +749,7 @@ impl PositionEngine {
                 (_, _, Some(anchored)) => match anchored.amount {
                     SourceValue::Known(amount) => {
                         let (opening, _) = anchor(state, catalog.account_id, day)?
-                            .ok_or_else(EngineError::invalid)?;
+                            .ok_or_else(|| EngineError::refused("scope").naming(*component))?;
                         // An unresolved payment portion may hide principal
                         // the anchored balance never subtracts (ruling G7 on
                         // #33), so the balance is not counted.

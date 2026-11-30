@@ -32,7 +32,7 @@ impl RelationshipSourceParser {
         }
         let rows: Vec<RelationshipSourceRowV1> =
             serde_json::from_slice(bytes).map_err(|_| EngineError::invalid())?;
-        RelationshipSourceRowV1::validate_all(&rows)?;
+        RelationshipSourceRowV1::validate_all("rows", &rows)?;
         Ok(rows)
     }
 }
@@ -132,7 +132,7 @@ impl RelationshipSourceParser {
             Some(_) => return Err(EngineError::invalid()),
             None => base,
         };
-        let row = correction.apply(previous)?;
+        let row = correction.apply("corrections", previous)?;
         let profile = ContentReferenceV1 {
             digest: Digest(Sha256::digest(&profile_bytes).into()),
             byte_count: CommitSeq(profile_bytes.len() as u64),

@@ -488,6 +488,27 @@ fn cur_023_exchange_role_rules() {
     let adopted = admit(&state, &planned(&state, &adoption)).unwrap();
     refused(&adopted, &usd_for_eur(&adopted, &rows));
 
+    // An exchange ID that the event already uses: the event ID is checked
+    // second, so the refusal names it.
+    let mut reused = usd_for_eur(&state, &rows);
+    reused.id = FxExchangeId::new(reused.event.id.uuid()).unwrap();
+    let refusal = FxEngine::recognize(&state, &reused).unwrap_err();
+    assert_eq!(refusal.field.as_ref().map(|f| f.as_str()), Some("event.id"));
+    assert_eq!(
+        refusal.affected_scope,
+        vec![RecordId::from(reused.event.id)]
+    );
+    // A posting ID used twice: the shared entry check names the request's
+    // own path to it.
+    let mut twice = usd_for_eur(&state, &rows);
+    let first = twice.terms.postings[0].id;
+    twice.terms.postings[1].id = first;
+    let refusal = FxEngine::recognize(&state, &twice).unwrap_err();
+    assert_eq!(
+        refusal.field.as_ref().map(|f| f.as_str()),
+        Some("terms.postings")
+    );
+
     // A leg at or before a supported opening's cutoff.
     let mut opened = state.clone();
     let opening = supported_opening(&mut opened);
@@ -650,7 +671,7 @@ fn rates_batch(
     extra: &[UnitDefinition],
 ) -> Result<CaptureBatchV1, EngineError> {
     let rows: Vec<serde_json::Value> =
-        serde_json::from_slice(bytes).map_err(|_| EngineError::invalid())?;
+        serde_json::from_slice(bytes).map_err(|_| EngineError::refused("contents"))?;
     let context = ImportContextV1 {
         receipt_id: id(n),
         source: SourceIdentityV1 {

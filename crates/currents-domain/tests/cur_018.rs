@@ -104,16 +104,17 @@ fn threshold(source: u32, seconds: u64) -> FreshnessThresholdV1 {
 }
 
 /// The engine refuses `request` with no plan, and `state` keeps its head.
-fn refuses(state: &DomainState, request: &SetDatasetPolicyV1) {
+/// Returns the field the refusal names.
+fn refuses(state: &DomainState, request: &SetDatasetPolicyV1) -> Option<String> {
     let before = (state.through, state.domain_digest, state.records.clone());
-    assert!(
-        PolicyEngine::set(state, request).is_err(),
-        "accepted {request:?}"
-    );
+    let Err(error) = PolicyEngine::set(state, request) else {
+        panic!("accepted {request:?}")
+    };
     assert_eq!(
         (state.through, state.domain_digest, state.records.clone()),
         before
     );
+    error.field.map(|field| field.as_str().to_owned())
 }
 
 fn revision(plan: &DecisionPlan) -> DatasetPolicyRevisionV1 {
@@ -337,7 +338,7 @@ fn cur_018_policy_rejects_bad_requests() {
     };
     let known = |state: &DomainState| basis(state);
     let s = state.clone();
-    for bad in [
+    let bad = [
         // A family that names no DatasetPolicy record.
         mutated(&|r| r.policy_id = id(999)),
         mutated(&|r| r.policy_id = id(100)),
@@ -384,8 +385,33 @@ fn cur_018_policy_rejects_bad_requests() {
         // A reporting currency that is undeclared or not a currency.
         mutated(&|r| r.reporting_currency = change(&s, SourceValue::Known(id::<UnitId>(999)))),
         mutated(&|r| r.reporting_currency = change(&s, SourceValue::Known(id::<UnitId>(POINTS)))),
-    ] {
-        refuses(&state, &bad);
+    ];
+    // The field each refusal names, in the same order. An undeclared unit
+    // leaves the basis incomplete, which names no field.
+    let fields = [
+        Some("policy_id"),
+        Some("policy_id"),
+        Some("prior_version"),
+        Some("effective_scope"),
+        Some("effective_scope"),
+        Some("reporting_currency"),
+        Some("source_priority.basis"),
+        Some("source_priority.basis"),
+        Some("ownership_perimeter.value"),
+        Some("ownership_perimeter.value"),
+        Some("ownership_perimeter.value"),
+        Some("ownership_perimeter.value"),
+        Some("source_priority.value"),
+        Some("source_priority.value"),
+        Some("freshness_thresholds.value"),
+        Some("freshness_thresholds.value.source"),
+        Some("freshness_thresholds.value"),
+        None,
+        Some("reporting_currency.value"),
+    ];
+    assert_eq!(bad.len(), fields.len());
+    for (bad, field) in bad.into_iter().zip(fields) {
+        assert_eq!(refuses(&state, &bad).as_deref(), field, "{bad:?}");
     }
     // Each valid field value is accepted on its own.
     for good in [
@@ -402,12 +428,13 @@ fn cur_018_policy_rejects_bad_requests() {
     state = admitted(&state, &plan);
     // After version 1, the prior version must be 1.
     for prior in [None, Some(0), Some(2)] {
-        refuses(&state, &priority(&state, prior, from.clone(), [S2, S1]));
+        let request = priority(&state, prior, from.clone(), [S2, S1]);
+        assert_eq!(refuses(&state, &request).as_deref(), Some("prior_version"));
     }
     // A dataset has one revision family.
     let mut other = priority(&state, None, from.clone(), [S2, S1]);
     other.policy_id = id(Q);
-    refuses(&state, &other);
+    assert_eq!(refuses(&state, &other).as_deref(), Some("policy_id"));
     assert!(PolicyEngine::set(&state, &priority(&state, Some(1), from, [S2, S1])).is_ok());
 }
 

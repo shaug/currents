@@ -3518,7 +3518,9 @@ fn cur_022_backfill_refusals() {
         "{preview:?}"
     );
     cash_request.backfill = SegmentBackfillV1::Trades(vec![backfill_buy(&cash_world, &cash_rows)]);
-    assert!(SegmentEngine::replace(&cash_world, &cash_request).is_err());
+    // A cash account's backfill is movements, so the refusal names the backfill.
+    let refused = SegmentEngine::replace(&cash_world, &cash_request).unwrap_err();
+    assert_eq!(refused.field.as_ref().map(|f| f.as_str()), Some("backfill"));
 
     // A new cutoff before a live split of SECA. Before the split, the same
     // opening alone reports its residual.

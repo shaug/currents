@@ -5,9 +5,6 @@ use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct ValidatedEvidenceBatchV1(CaptureBatchV1);
-fn invalid<T>(_: T) -> EngineError {
-    EngineError::invalid()
-}
 pub(crate) fn safe(bytes: &[u8]) -> bool {
     let Ok(text) = std::str::from_utf8(bytes) else {
         return false;
@@ -31,26 +28,46 @@ impl ValidatedEvidenceBatchV1 {
     pub fn new(batch: CaptureBatchV1) -> Result<Self, EngineError> {
         let receipt = &batch.receipt;
         batch.unit.validate()?;
-        if batch.sanitized_contract != "synthetic-allowlist/1"
-            || batch.source_identity.source != "synthetic"
-            || batch.source_identity.device_id.is_some()
-            || batch.connection_id != batch.source_identity.connection_id
-            || receipt.source != batch.source_identity
-            || receipt.parser_version != batch.parser_version
+        if batch.sanitized_contract != "synthetic-allowlist/1" {
+            return Err(EngineError::refused("sanitized_contract"));
+        }
+        if batch.source_identity.source != "synthetic" || batch.source_identity.device_id.is_some()
+        {
+            return Err(EngineError::refused("source_identity"));
+        }
+        if batch.connection_id != batch.source_identity.connection_id {
+            return Err(EngineError::refused("connection_id"));
+        }
+        if receipt.source != batch.source_identity {
+            return Err(EngineError::refused("receipt.source").naming(receipt.id));
+        }
+        if receipt.parser_version != batch.parser_version
             || !matches!(batch.parser_version.as_str(), "1" | "2")
-            || receipt.adapter_version != "synthetic-file/1"
-            || receipt.requested_coverage != batch.coverage
+        {
+            return Err(EngineError::refused("parser_version"));
+        }
+        if receipt.adapter_version != "synthetic-file/1" {
+            return Err(EngineError::refused("receipt.adapter_version").naming(receipt.id));
+        }
+        if receipt.requested_coverage != batch.coverage
             || receipt.reported_coverage != batch.coverage
             || batch.coverage.len() > 16
-            || receipt.cursor != batch.cursor
-            || batch.cursor != SourceValue::Absent
-            || receipt.result != ImportResult::Complete
-            || batch.observations.len() > 9_998
-            || batch.products.len() != batch.observations.len()
-            || receipt.contents.len() != 2
+        {
+            return Err(EngineError::refused("coverage"));
+        }
+        if receipt.cursor != batch.cursor || batch.cursor != SourceValue::Absent {
+            return Err(EngineError::refused("cursor"));
+        }
+        if receipt.result != ImportResult::Complete {
+            return Err(EngineError::refused("receipt.result").naming(receipt.id));
+        }
+        if batch.observations.len() > 9_998 || batch.products.len() != batch.observations.len() {
+            return Err(EngineError::refused("observations"));
+        }
+        if receipt.contents.len() != 2
             || batch.contents.len() != batch.observations.len().saturating_add(2)
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents"));
         }
         let mut bytes = BTreeMap::new();
         for content in &batch.contents {
@@ -58,20 +75,29 @@ impl ValidatedEvidenceBatchV1 {
                 || Digest(Sha256::digest(&content.bytes).into()) != content.digest
                 || !safe(&content.bytes)
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("contents"));
             }
             bytes.insert(content.digest, content.bytes.as_slice());
         }
-        let file = receipt.contents.first().ok_or_else(EngineError::invalid)?;
+        let file = receipt
+            .contents
+            .first()
+            .ok_or_else(|| EngineError::refused("receipt.contents").naming(receipt.id))?;
         if batch.contents.first().map(|content| content.digest) != Some(file.digest) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents"));
         }
 
         if bytes.get(&file.digest).map(|b| b.len() as u64) != Some(file.byte_count.0) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents"));
         }
-        let metadata_reference = receipt.contents.get(1).ok_or_else(EngineError::invalid)?;
-        let metadata_content = batch.contents.get(1).ok_or_else(EngineError::invalid)?;
+        let metadata_reference = receipt
+            .contents
+            .get(1)
+            .ok_or_else(|| EngineError::refused("receipt.contents").naming(receipt.id))?;
+        let metadata_content = batch
+            .contents
+            .get(1)
+            .ok_or_else(|| EngineError::refused("contents"))?;
         if metadata_reference.media_type != CAPTURE_METADATA_MEDIA_TYPE
             || metadata_reference.digest != metadata_content.digest
             || metadata_reference.byte_count.0 != metadata_content.bytes.len() as u64
@@ -83,10 +109,10 @@ impl ValidatedEvidenceBatchV1 {
                     "application/x-currents-synthetic"
                 }
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("receipt.contents").naming(receipt.id));
         }
-        let metadata: ImportCaptureMetadataV1 =
-            serde_json::from_slice(&metadata_content.bytes).map_err(invalid)?;
+        let metadata: ImportCaptureMetadataV1 = serde_json::from_slice(&metadata_content.bytes)
+            .map_err(|_| EngineError::refused("contents"))?;
         if metadata.schema_version != 1 {
             return Err(EngineError::version());
         }
@@ -103,7 +129,7 @@ impl ValidatedEvidenceBatchV1 {
                 unit: batch.unit.clone(),
             })
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents"));
         }
         let holdings = batch.format == ImportFormatV1::SyntheticHoldings;
         let rates = batch.format == ImportFormatV1::SyntheticRates;
@@ -116,8 +142,11 @@ impl ValidatedEvidenceBatchV1 {
             (true, false) => ObservationKind::Valuation,
         };
         let mut ids = BTreeSet::from([receipt.id.uuid()]);
-        if holdings != batch.snapshot.is_some() || rates != batch.rates.is_some() {
-            return Err(EngineError::invalid());
+        if holdings != batch.snapshot.is_some() {
+            return Err(EngineError::refused("snapshot"));
+        }
+        if rates != batch.rates.is_some() {
+            return Err(EngineError::refused("rates"));
         }
         for (position, (observation, product)) in
             batch.observations.iter().zip(&batch.products).enumerate()
@@ -127,34 +156,49 @@ impl ValidatedEvidenceBatchV1 {
                 || product.product.parser_id != batch.format.parser_id()
                 || product.product.parser_version != batch.parser_version
                 || product.product.facets.len() != 1
-                || observation.source != batch.source_identity
+            {
+                return Err(EngineError::refused("products").naming(product.id));
+            }
+            if observation.source != batch.source_identity
                 || observation.prior_version.is_some()
                 || observation.tombstone_of.is_some()
                 || observation.semantic_kind != kind(position)
                 || observation.sanitized_representation.len() > 1_048_576
                 || bytes.get(&observation.content_digest).copied()
                     != Some(observation.sanitized_representation.as_bytes())
-                || serde_json::to_vec(observation).map_err(invalid)?.len() > 1_048_576
-                || serde_json::to_vec(product).map_err(invalid)?.len() > 1_048_576
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("observations").naming(observation.id));
+            }
+            if serde_json::to_vec(observation)
+                .map_err(|_| EngineError::refused("observations").naming(observation.id))?
+                .len()
+                > 1_048_576
+            {
+                return Err(EngineError::refused("observations").naming(observation.id));
+            }
+            if serde_json::to_vec(product)
+                .map_err(|_| EngineError::refused("products").naming(product.id))?
+                .len()
+                > 1_048_576
+            {
+                return Err(EngineError::refused("products").naming(product.id));
             }
             let facet = product
                 .product
                 .facets
                 .first()
-                .ok_or_else(EngineError::invalid)?;
+                .ok_or_else(|| EngineError::refused("products").naming(product.id))?;
             for id in [
                 observation.id.uuid(),
                 product.id.uuid(),
                 facet.lineage_key.uuid(),
             ] {
                 if !ids.insert(id) {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("products").naming(product.id));
                 }
             }
             if facet.kind != kind(position) || facet.temporal != observation.temporal {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("products").naming(product.id));
             }
             if batch
                 .contents
@@ -162,23 +206,27 @@ impl ValidatedEvidenceBatchV1 {
                 .map(|content| content.digest)
                 != Some(observation.content_digest)
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("contents").naming(observation.id));
             }
             if !holdings && !rates {
                 validate_row(observation, facet, &batch.unit, file.digest, position)?;
             } else if observation.original_ids != file_ids(file.digest, position)? {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("observations").naming(observation.id));
             }
             if let SourceValue::Known(amount) = &facet.amount {
                 amount.validate()?;
             }
         }
         if let Some(snapshot) = &batch.snapshot {
-            let bytes = bytes.get(&file.digest).ok_or_else(EngineError::invalid)?;
+            let bytes = bytes
+                .get(&file.digest)
+                .ok_or_else(|| EngineError::refused("contents"))?;
             snapshot_file(&batch, snapshot, bytes)?;
         }
         if let Some(draft) = &batch.rates {
-            let bytes = bytes.get(&file.digest).ok_or_else(EngineError::invalid)?;
+            let bytes = bytes
+                .get(&file.digest)
+                .ok_or_else(|| EngineError::refused("contents"))?;
             rates_file(&batch, draft, bytes)?;
         }
         Ok(Self(batch))
@@ -240,25 +288,30 @@ impl EvidenceEngine {
         batch: ValidatedEvidenceBatchV1,
     ) -> Result<DecisionPlan, EngineError> {
         let batch = batch.0;
-        if batch.snapshot.is_some() || batch.rates.is_some() {
-            return Err(EngineError::invalid());
+        if batch.snapshot.is_some() {
+            return Err(EngineError::refused("snapshot"));
+        }
+        if batch.rates.is_some() {
+            return Err(EngineError::refused("rates"));
         }
         let mut records = Vec::new();
         if state.records.contains_key(&batch.receipt.id.into()) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("receipt.id").naming(batch.receipt.id));
         }
         records.push(AuthoritativeRecordV1::ImportReceipt(batch.receipt));
         for observation in batch.observations {
             let incoming = AuthoritativeRecordV1::ObservationVersion(observation.clone());
             match state.records.get(&observation.id.into()) {
-                Some(prior) if prior != &incoming => return Err(EngineError::invalid()),
+                Some(prior) if prior != &incoming => {
+                    return Err(EngineError::refused("observations").naming(observation.id));
+                }
                 Some(_) => {}
                 None => records.push(incoming),
             }
         }
         for product in batch.products {
             if state.records.contains_key(&product.id.into()) {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("products").naming(product.id));
             }
             // A reparse keeps source facet lineage; a new product cannot rename or resize it.
             for prior in state.records.values() {
@@ -277,7 +330,7 @@ impl EvidenceEngine {
                             .map(|f| f.lineage_key)
                             .collect::<Vec<_>>()
                 {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("products").naming(product.id));
                 }
             }
             records.push(AuthoritativeRecordV1::AddressedParseProduct(product));
@@ -300,7 +353,11 @@ impl EvidenceEngine {
         state: &DomainState,
         batch: ValidatedEvidenceBatchV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let draft = batch.0.snapshot.clone().ok_or_else(EngineError::invalid)?;
+        let draft = batch
+            .0
+            .snapshot
+            .clone()
+            .ok_or_else(|| EngineError::refused("snapshot"))?;
         derived(
             state,
             batch.0,
@@ -318,7 +375,11 @@ impl EvidenceEngine {
         state: &DomainState,
         batch: ValidatedEvidenceBatchV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let draft = batch.0.rates.clone().ok_or_else(EngineError::invalid)?;
+        let draft = batch
+            .0
+            .rates
+            .clone()
+            .ok_or_else(|| EngineError::refused("rates"))?;
         derived(
             state,
             batch.0,
@@ -338,20 +399,21 @@ fn derived(
     reason: &str,
 ) -> Result<DecisionPlan, EngineError> {
     if state.records.contains_key(&batch.receipt.id.into()) {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("receipt.id").naming(batch.receipt.id));
     }
     let mut rows = Rows::new();
     for (observation, product) in batch.observations.iter().zip(&batch.products) {
-        if state.records.contains_key(&observation.id.into())
-            || state.records.contains_key(&product.id.into())
-        {
-            return Err(EngineError::invalid());
+        if state.records.contains_key(&observation.id.into()) {
+            return Err(EngineError::refused("observations").naming(observation.id));
+        }
+        if state.records.contains_key(&product.id.into()) {
+            return Err(EngineError::refused("products").naming(product.id));
         }
         let facet = product
             .product
             .facets
             .first()
-            .ok_or_else(EngineError::invalid)?;
+            .ok_or_else(|| EngineError::refused("products").naming(product.id))?;
         rows.insert(observation.id, (observation, facet));
     }
     let record = derive(&rows)?;
@@ -385,7 +447,7 @@ fn file_ids(file: Digest, position: usize) -> Result<Vec<String>, EngineError> {
         format!(
             "file:{}",
             serde_json::to_string(&file)
-                .map_err(invalid)?
+                .map_err(|_| EngineError::refused("contents"))?
                 .trim_matches('"')
         ),
         format!("row:{position}"),
@@ -393,11 +455,16 @@ fn file_ids(file: Digest, position: usize) -> Result<Vec<String>, EngineError> {
 }
 
 /// `text` as an exact amount in `unit`: an optional minus sign, digits with
-/// no leading zero, and a fraction no longer than the unit's exponent.
-pub(crate) fn decimal(text: &str, unit: &UnitDefinition) -> Result<Amount, EngineError> {
+/// no leading zero, and a fraction no longer than the unit's exponent. A
+/// malformed `text` is refused as the input in `field`.
+pub(crate) fn decimal(
+    field: &'static str,
+    text: &str,
+    unit: &UnitDefinition,
+) -> Result<Amount, EngineError> {
     let unsigned = text.strip_prefix('-').unwrap_or(text);
     let mut parts = unsigned.split('.');
-    let whole = parts.next().ok_or_else(EngineError::invalid)?;
+    let whole = parts.next().ok_or_else(|| EngineError::refused(field))?;
     let fraction = parts.next();
     if text.len() > 58
         || whole.is_empty()
@@ -406,14 +473,17 @@ pub(crate) fn decimal(text: &str, unit: &UnitDefinition) -> Result<Amount, Engin
         || parts.next().is_some()
         || fraction.is_some_and(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()))
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused(field));
     }
-    let scale = u8::try_from(fraction.map_or(0, str::len)).map_err(invalid)?;
+    let scale =
+        u8::try_from(fraction.map_or(0, str::len)).map_err(|_| EngineError::refused(field))?;
     if scale > unit.exponent {
         return Err(EngineError::precision());
     }
     Amount::new(
-        text.replace('.', "").parse().map_err(invalid)?,
+        text.replace('.', "")
+            .parse()
+            .map_err(|_| EngineError::refused(field))?,
         scale,
         unit.id,
     )
@@ -427,26 +497,44 @@ fn snapshot_file(
     snapshot: &HoldingsSnapshotV1,
     file: &[u8],
 ) -> Result<(), EngineError> {
-    let source: SyntheticHoldingsV1 = serde_json::from_slice(file).map_err(invalid)?;
+    let source: SyntheticHoldingsV1 =
+        serde_json::from_slice(file).map_err(|_| EngineError::refused("contents"))?;
     let total = source
         .market_value
         .as_deref()
-        .map(|text| decimal(text, &batch.unit))
+        .map(|text| decimal("market_value", text, &batch.unit))
         .transpose()?;
     let as_of = matches!(&snapshot.as_of,
         TemporalValue::Date { original_text, .. } if *original_text == source.as_of);
-    if !as_of
-        || snapshot.receipt != batch.receipt.id
-        || snapshot.scope != source.scope
-        || snapshot.completeness != source.completeness
-        || snapshot.currency != batch.unit.id
-        || snapshot.market_value != total
-        || !snapshot.absences.is_empty()
-        || snapshot.holdings.len() != source.positions.len()
-        || snapshot.prices.len() != source.prices.len()
-        || source.positions.len().saturating_add(source.prices.len()) != batch.observations.len()
-    {
-        return Err(EngineError::invalid());
+    if !as_of {
+        return Err(EngineError::refused("snapshot.as_of").naming(snapshot.id));
+    }
+    if snapshot.receipt != batch.receipt.id {
+        return Err(EngineError::refused("snapshot.receipt").naming(snapshot.id));
+    }
+    if snapshot.scope != source.scope {
+        return Err(EngineError::refused("snapshot.scope").naming(snapshot.id));
+    }
+    if snapshot.completeness != source.completeness {
+        return Err(EngineError::refused("snapshot.completeness").naming(snapshot.id));
+    }
+    if snapshot.currency != batch.unit.id {
+        return Err(EngineError::refused("snapshot.currency").naming(snapshot.id));
+    }
+    if snapshot.market_value != total {
+        return Err(EngineError::refused("snapshot.market_value").naming(snapshot.id));
+    }
+    if !snapshot.absences.is_empty() {
+        return Err(EngineError::refused("snapshot.absences").naming(snapshot.id));
+    }
+    if snapshot.holdings.len() != source.positions.len() {
+        return Err(EngineError::refused("snapshot.holdings").naming(snapshot.id));
+    }
+    if snapshot.prices.len() != source.prices.len() {
+        return Err(EngineError::refused("snapshot.prices").naming(snapshot.id));
+    }
+    if source.positions.len().saturating_add(source.prices.len()) != batch.observations.len() {
+        return Err(EngineError::refused("observations"));
     }
     let (positions, prices) = batch.observations.split_at(source.positions.len());
     for ((holding, row), observation) in snapshot
@@ -457,17 +545,19 @@ fn snapshot_file(
     {
         if holding.observation != observation.id
             || observation.sanitized_representation
-                != serde_json::to_string(row).map_err(invalid)?
+                != serde_json::to_string(row)
+                    .map_err(|_| EngineError::refused("snapshot.holdings").naming(snapshot.id))?
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("snapshot.holdings").naming(snapshot.id));
         }
     }
     for ((price, row), observation) in snapshot.prices.iter().zip(&source.prices).zip(prices) {
         if price.observation != observation.id
             || observation.sanitized_representation
-                != serde_json::to_string(row).map_err(invalid)?
+                != serde_json::to_string(row)
+                    .map_err(|_| EngineError::refused("snapshot.prices").naming(snapshot.id))?
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("snapshot.prices").naming(snapshot.id));
         }
     }
     Ok(())
@@ -476,19 +566,24 @@ fn snapshot_file(
 /// A rates batch's draft states exactly what its file states: one rate per
 /// row, in file order, each naming its row's observation.
 fn rates_file(batch: &CaptureBatchV1, rates: &FxRatesV1, file: &[u8]) -> Result<(), EngineError> {
-    let source: Vec<SyntheticRateRowV1> = serde_json::from_slice(file).map_err(invalid)?;
-    if rates.receipt != batch.receipt.id
-        || rates.rates.len() != source.len()
-        || source.len() != batch.observations.len()
-    {
-        return Err(EngineError::invalid());
+    let source: Vec<SyntheticRateRowV1> =
+        serde_json::from_slice(file).map_err(|_| EngineError::refused("contents"))?;
+    if rates.receipt != batch.receipt.id {
+        return Err(EngineError::refused("rates.receipt").naming(rates.id));
+    }
+    if rates.rates.len() != source.len() {
+        return Err(EngineError::refused("rates.rates").naming(rates.id));
+    }
+    if source.len() != batch.observations.len() {
+        return Err(EngineError::refused("observations"));
     }
     for ((rate, row), observation) in rates.rates.iter().zip(&source).zip(&batch.observations) {
         if rate.observation != observation.id
             || observation.sanitized_representation
-                != serde_json::to_string(row).map_err(invalid)?
+                != serde_json::to_string(row)
+                    .map_err(|_| EngineError::refused("rates.rates").naming(rates.id))?
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("rates.rates").naming(rates.id));
         }
     }
     Ok(())
@@ -502,10 +597,10 @@ fn validate_row(
     file: Digest,
     position: usize,
 ) -> Result<(), EngineError> {
-    let row: SyntheticImportRowV1 =
-        serde_json::from_str(&observation.sanitized_representation).map_err(invalid)?;
+    let row: SyntheticImportRowV1 = serde_json::from_str(&observation.sanitized_representation)
+        .map_err(|_| EngineError::refused("observations").naming(observation.id))?;
     if row.unit != unit.native_code {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("unit").naming(observation.id));
     }
     let expected = vec![
         ReportedFieldV1 {
@@ -530,16 +625,23 @@ fn validate_row(
         },
     ];
     if observation.reported_fields != expected {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("observations").naming(observation.id));
     }
     let mut original_ids = file_ids(file, position)?;
-    if let SourceValue::Known(id) = &expected.first().ok_or_else(EngineError::invalid)?.value {
+    if let SourceValue::Known(id) = &expected
+        .first()
+        .ok_or_else(|| EngineError::refused("observations").naming(observation.id))?
+        .value
+    {
         original_ids.push(id.clone());
     }
     if observation.original_ids != original_ids {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("observations").naming(observation.id));
     }
-    let effective = &expected.get(3).ok_or_else(EngineError::invalid)?.value;
+    let effective = &expected
+        .get(3)
+        .ok_or_else(|| EngineError::refused("observations").naming(observation.id))?
+        .value;
     let valid_time = match (effective, &observation.temporal) {
         (
             SourceValue::Known(text),
@@ -553,19 +655,24 @@ fn validate_row(
         _ => false,
     };
     if !valid_time {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("observations").naming(observation.id));
     }
-    let amount = &expected.get(1).ok_or_else(EngineError::invalid)?.value;
+    let amount = &expected
+        .get(1)
+        .ok_or_else(|| EngineError::refused("observations").naming(observation.id))?
+        .value;
     if let SourceValue::Known(text) = amount {
-        let parsed = decimal(text, unit)?;
+        let parsed = decimal("amount", text, unit)?;
         if facet.amount != SourceValue::Known(parsed) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("products").naming(observation.id));
         }
     } else {
-        let source = serde_json::to_value(amount).map_err(invalid)?;
-        let parsed = serde_json::to_value(&facet.amount).map_err(invalid)?;
+        let source = serde_json::to_value(amount)
+            .map_err(|_| EngineError::refused("products").naming(observation.id))?;
+        let parsed = serde_json::to_value(&facet.amount)
+            .map_err(|_| EngineError::refused("products").naming(observation.id))?;
         if source != parsed {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("products").naming(observation.id));
         }
     }
     Ok(())

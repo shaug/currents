@@ -67,7 +67,7 @@ fn by_security(
     let mut map = BTreeMap::new();
     for position in positions {
         if map.insert(position.quantity.unit_id, position).is_some() {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("positions"));
         }
     }
     Ok(map)

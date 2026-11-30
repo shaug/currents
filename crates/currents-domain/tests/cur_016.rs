@@ -884,7 +884,11 @@ fn cur_016_1_post_cutoff_activity_untouched() {
         transfers::reemission(&state, 1710, 3700),
         transfers::reemission(&state, 1711, 3800),
     ];
-    assert!(SegmentEngine::replace(&state, &later_family).is_err());
+    let refused = SegmentEngine::replace(&state, &later_family).unwrap_err();
+    assert_eq!(
+        refused.field.as_ref().map(|f| f.as_str()),
+        Some("backfill.transfers")
+    );
 }
 
 /// The movement binding that `dated` made for evidence `n`.

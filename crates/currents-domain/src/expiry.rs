@@ -8,34 +8,40 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
     if expiry.schema_version != 1 {
         return Err(EngineError::version());
     }
-    if RecordId::from(expiry.id) == expiry.pending_adoption.into()
-        || expiry.interpretation.authority != AuthorityKind::Owner
-        || expiry.interpretation.kind != DecisionKind::Interpretation
-        || expiry.interpretation.reason.trim().is_empty()
-        || expiry.interpretation.reason.len() > 4096
-        || expiry.interpretation.evidence.len() > 16384
-    {
-        return Err(EngineError::invalid());
+    if RecordId::from(expiry.id) == expiry.pending_adoption.into() {
+        return Err(EngineError::refused("id").naming(expiry.id));
+    }
+    if expiry.interpretation.authority != AuthorityKind::Owner {
+        return Err(EngineError::refused("interpretation.authority"));
+    }
+    if expiry.interpretation.kind != DecisionKind::Interpretation {
+        return Err(EngineError::refused("interpretation.kind"));
+    }
+    if expiry.interpretation.reason.trim().is_empty() || expiry.interpretation.reason.len() > 4096 {
+        return Err(EngineError::refused("interpretation.reason"));
+    }
+    if expiry.interpretation.evidence.len() > 16384 {
+        return Err(EngineError::refused("interpretation.evidence"));
     }
     let Some(AuthoritativeRecordV1::ActivityAdoption(pending)) =
         state.records.get(&expiry.pending_adoption.into())
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("pending_adoption").naming(expiry.pending_adoption));
     };
     if pending.id != expiry.pending_adoption || !pending.status.is_pending() {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("pending_adoption").naming(pending.id));
     }
     let Some(policy) = state
         .dataset_policies
         .get(&(expiry.governing_policy.id, expiry.governing_policy.version))
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("governing_policy.id").naming(expiry.governing_policy.id));
     };
     if policy.id != expiry.governing_policy.id
         || policy.version == 0
         || policy.version != expiry.governing_policy.version
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("governing_policy.version").naming(policy.id));
     }
     for id in &expiry.interpretation.evidence {
         if !matches!(
@@ -46,7 +52,7 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
                     | AuthoritativeRecordV1::AddressedParseProduct(_)
             )
         ) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("interpretation.evidence").naming(*id));
         }
     }
     Ok(())
@@ -64,7 +70,7 @@ impl PendingExpiryEngine {
                 .iter()
                 .any(|p| p.id == expiry.pending_adoption)
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("id").naming(expiry.id));
         }
         Ok(DecisionPlan {
             records: vec![AuthoritativeRecordV1::PendingExpiry(expiry.clone())],

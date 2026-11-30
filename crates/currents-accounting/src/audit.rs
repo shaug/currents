@@ -12,6 +12,7 @@ fn failure() -> EngineError {
     EngineError {
         class: ErrorClass::IntegrityFailure,
         affected_scope: vec![],
+        field: None,
         next_action: SafeNextAction::Recover,
     }
 }
