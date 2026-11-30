@@ -250,9 +250,8 @@ impl EvidenceEngine {
     ) -> Vec<ImportSimilarityCandidateV1> {
         let mut candidates = Vec::new();
         for incoming in &batch.0.observations {
-            for record in state.records().values() {
-                if let AuthoritativeRecordV1::ObservationVersion(existing) = record
-                    && existing.id != incoming.id
+            for existing in state.records().of::<ObservationVersionV1>() {
+                if existing.id != incoming.id
                     && ["amount", "unit", "effective", "description"]
                         .iter()
                         .all(|name| {
@@ -314,21 +313,22 @@ impl EvidenceEngine {
                 return Err(EngineError::refused("products").naming(product.id));
             }
             // A reparse keeps source facet lineage; a new product cannot rename or resize it.
-            for prior in state.records().values() {
-                if let AuthoritativeRecordV1::AddressedParseProduct(prior) = prior
-                    && prior.product.source_version_id == product.product.source_version_id
-                    && prior
+            for prior in state
+                .records()
+                .parse_products(product.product.source_version_id)
+            {
+                if prior
+                    .product
+                    .facets
+                    .iter()
+                    .map(|f| f.lineage_key)
+                    .collect::<Vec<_>>()
+                    != product
                         .product
                         .facets
                         .iter()
                         .map(|f| f.lineage_key)
                         .collect::<Vec<_>>()
-                        != product
-                            .product
-                            .facets
-                            .iter()
-                            .map(|f| f.lineage_key)
-                            .collect::<Vec<_>>()
                 {
                     return Err(EngineError::refused("products").naming(product.id));
                 }

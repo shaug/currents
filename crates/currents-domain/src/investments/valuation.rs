@@ -366,10 +366,8 @@ impl ValuationEngine {
         }
         let scope = scope_of(accounts)?;
         let mut positions = Vec::new();
-        for record in state.records().values() {
-            if let AuthoritativeRecordV1::Position(p) = record
-                && scope.contains(&p.quantity_account)
-            {
+        for p in state.records().of::<PositionV1>() {
+            if scope.contains(&p.quantity_account) {
                 positions.push(p);
             }
         }

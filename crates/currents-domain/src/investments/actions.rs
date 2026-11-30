@@ -11,7 +11,6 @@ use super::quantity::{
 };
 use crate::catalog::{incomplete, version};
 use crate::dependents::{self, Change, Dependents};
-use crate::lookup::Lookup;
 use crate::recognition::{RecognitionEngine, fact_in, restore};
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,21 +19,13 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) fn actions(state: &DomainState) -> impl Iterator<Item = &CorporateActionV1> {
     let retired: BTreeSet<CorporateActionId> = state
         .records()
-        .values()
-        .filter_map(|record| match record {
-            AuthoritativeRecordV1::SplitCorrection(c) => Some(c.retired_action),
-            _ => None,
-        })
+        .of::<SplitCorrectionV1>()
+        .map(|c| c.retired_action)
         .collect();
     state
         .records()
-        .values()
-        .filter_map(move |record| match record {
-            AuthoritativeRecordV1::CorporateAction(action) if !retired.contains(&action.id) => {
-                Some(action)
-            }
-            _ => None,
-        })
+        .of::<CorporateActionV1>()
+        .filter(move |action| !retired.contains(&action.id))
 }
 
 /// The effective day of each committed split of `security`.
@@ -183,10 +174,7 @@ fn by_position<'a, T>(
 /// `ReinvestmentV1` names. Corrections refuse both halves, so the link
 /// always names a dividend that matches its buy.
 pub(crate) fn reinvested(state: &DomainState, recognition: RecognitionId) -> bool {
-    state.records().values().any(|record| {
-        let AuthoritativeRecordV1::Reinvestment(link) = record else {
-            return false;
-        };
+    state.records().of::<ReinvestmentV1>().any(|link| {
         let income = matches!(state.records().get(&link.adoption.into()),
             Some(AuthoritativeRecordV1::ActivityAdoption(a)) if a.recognition() == Some(recognition));
         let buy = matches!(state.records().get(&link.trade.into()),
@@ -207,7 +195,6 @@ impl InvestmentEngine {
         request: &ReinvestmentRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let lookup = Lookup::new(state);
         let dividend = &request.dividend;
         let purchase = &request.purchase;
         let adopted = RecognitionEngine::adopt(state, dividend)?;
@@ -259,7 +246,7 @@ impl InvestmentEngine {
             .into_iter()
             .flat_map(|leg| &leg.sources)
         {
-            if !facts.insert(fact_in(&lookup, source)?) {
+            if !facts.insert(fact_in(state, source)?) {
                 return Err(EngineError::refused("purchase.quantity"));
             }
         }
@@ -349,7 +336,6 @@ impl InvestmentEngine {
         retired: Option<Date>,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let lookup = Lookup::new(state);
         let security = Self::current(state, request.security)?;
         let interpretation = &request.interpretation;
         owner_interpretation(state, interpretation)?;
@@ -400,7 +386,7 @@ impl InvestmentEngine {
         {
             return Err(EngineError::refused("terms"));
         }
-        let exponent = lookup.unit(security.unit_id)?.exponent;
+        let exponent = crate::catalog::unit(state, security.unit_id)?.exponent;
         let adjustments = by_position("terms.adjustments", &requested.adjustments, |a| a.position)?;
         let cash_in_lieu = by_position("terms.cash_in_lieu", &requested.cash_in_lieu, |c| {
             c.position
@@ -413,10 +399,7 @@ impl InvestmentEngine {
         let mut recognitions = Vec::new();
         let mut records = Vec::new();
         let mut facts = BTreeSet::new();
-        for found in state.records().values() {
-            let AuthoritativeRecordV1::Position(position) = found else {
-                continue;
-            };
+        for position in state.records().of::<PositionV1>() {
             if position.security != request.security {
                 continue;
             }
@@ -437,7 +420,7 @@ impl InvestmentEngine {
                     (Slot::QuantityControl, (change.checked_neg()?, on, on)),
                 ]);
                 let r = entry(
-                    &lookup,
+                    state,
                     position,
                     None,
                     &[],
@@ -467,7 +450,7 @@ impl InvestmentEngine {
                     return Err(EngineError::refused("terms.cash_in_lieu").naming(position.id));
                 }
                 let fact = known_leg(
-                    &lookup,
+                    state,
                     event.id,
                     interpretation,
                     &paid.cash,
@@ -489,7 +472,7 @@ impl InvestmentEngine {
                     ),
                 ]);
                 let r = entry(
-                    &lookup,
+                    state,
                     position,
                     Some(&paid.cash),
                     &[&paid.cash],
@@ -619,22 +602,16 @@ impl InvestmentEngine {
         }
         let mut earlier: BTreeSet<CorporateActionId> = state
             .records()
-            .values()
-            .filter_map(|record| match record {
-                AuthoritativeRecordV1::SplitCorrection(c) => Some(c.retired_action),
-                _ => None,
-            })
+            .of::<SplitCorrectionV1>()
+            .map(|c| c.retired_action)
             .collect();
         earlier.insert(old.id);
         let paid: Vec<RecognitionId> = state
             .records()
-            .values()
-            .filter_map(|record| match record {
-                AuthoritativeRecordV1::CorporateAction(CorporateActionV1 {
-                    id,
-                    terms: CorporateActionTermsV1::Split(split),
-                    ..
-                }) if earlier.contains(id) => {
+            .of::<CorporateActionV1>()
+            .filter(|action| earlier.contains(&action.id))
+            .filter_map(|action| match &action.terms {
+                CorporateActionTermsV1::Split(split) => {
                     Some(split.cash_in_lieu.iter().map(|c| c.recognition))
                 }
                 _ => None,
@@ -681,10 +658,8 @@ impl InvestmentEngine {
         let from = old_day.min(day(&corrected.effective)?);
         let mut bases: Vec<&DisposalBasisV1> = Vec::new();
         let mut moved: Vec<&LotTransferV1> = Vec::new();
-        for record in state.records().values() {
-            if let AuthoritativeRecordV1::Position(p) = record
-                && p.security == old.security
-            {
+        for p in state.records().of::<PositionV1>() {
+            if p.security == old.security {
                 let reached = super::basis::dependent(state, p.id, from)?;
                 for basis in reached.bases {
                     if !bases.iter().any(|b| b.id == basis.id) {

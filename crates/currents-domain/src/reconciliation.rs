@@ -264,33 +264,39 @@ impl ReconciliationEngine {
     ) -> Result<ReconciliationStatus, EngineError> {
         let recorded = Self::claim(state, claim)?;
         let association = association_root(state, recorded);
+        // The first later claim for the same scope supersedes this one. A
+        // second disposition before it refuses the read.
+        let superseding = state
+            .records()
+            .entries::<ReconciliationClaimV1>()
+            .find(|(_, other)| {
+                other.id != recorded.id
+                    && other.kind == recorded.kind
+                    && other.scope == recorded.scope
+                    && other.unit == recorded.unit
+                    && other.cutoffs == recorded.cutoffs
+                    && other.basis.through_commit > recorded.basis.through_commit
+                    && association_root(state, other) == association
+            })
+            .map(|(id, _)| id);
         let mut decided = None;
-        for record in state.records().values() {
-            match record {
-                AuthoritativeRecordV1::ReconciliationClaim(other)
-                    if other.id != recorded.id
-                        && other.kind == recorded.kind
-                        && other.scope == recorded.scope
-                        && other.unit == recorded.unit
-                        && other.cutoffs == recorded.cutoffs
-                        && other.basis.through_commit > recorded.basis.through_commit
-                        && association_root(state, other) == association =>
-                {
-                    return Ok(ReconciliationStatus::Superseded);
-                }
-                AuthoritativeRecordV1::ReconciliationDisposition(d) if d.claim == claim => {
-                    if decided.is_some() {
-                        return Err(EngineError::refused("claim").naming(claim));
-                    }
-                    decided = Some(match d.disposition {
-                        ClaimDispositionV1::ConfirmedForScope => {
-                            ReconciliationStatus::ConfirmedForScope
-                        }
-                        ClaimDispositionV1::Disputed => ReconciliationStatus::Disputed,
-                    });
-                }
-                _ => {}
+        for (id, d) in state.records().entries::<ReconciliationDispositionV1>() {
+            if superseding.is_some_and(|first| first < id) {
+                break;
             }
+            if d.claim != claim {
+                continue;
+            }
+            if decided.is_some() {
+                return Err(EngineError::refused("claim").naming(claim));
+            }
+            decided = Some(match d.disposition {
+                ClaimDispositionV1::ConfirmedForScope => ReconciliationStatus::ConfirmedForScope,
+                ClaimDispositionV1::Disputed => ReconciliationStatus::Disputed,
+            });
+        }
+        if superseding.is_some() {
+            return Ok(ReconciliationStatus::Superseded);
         }
         Ok(decided.unwrap_or(recorded.status))
     }
@@ -1171,13 +1177,7 @@ pub(crate) fn facets(
     observation: ObservationId,
 ) -> Result<Vec<(&MovementFacetV1, BalanceKindV1)>, EngineError> {
     let mut facets = BTreeMap::<FacetId, (&MovementFacetV1, BalanceKindV1)>::new();
-    for record in state.records().values() {
-        let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {
-            continue;
-        };
-        if product.product.source_version_id != observation {
-            continue;
-        }
+    for product in state.records().parse_products(observation) {
         product.validate()?;
         for facet in &product.product.facets {
             let kind = product.balance_kind(facet.lineage_key);

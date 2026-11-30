@@ -14,10 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) type Rows<'a> = BTreeMap<ObservationId, (&'a ObservationVersionV1, &'a MovementFacetV1)>;
 
 pub(crate) fn snapshots(state: &DomainState) -> impl Iterator<Item = &HoldingsSnapshotV1> {
-    state.records().values().filter_map(|record| match record {
-        AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(snapshot),
-        _ => None,
-    })
+    state.records().of::<HoldingsSnapshotV1>()
 }
 
 /// The fields a holdings row reports, as the profile records them.
@@ -89,9 +86,10 @@ pub(crate) fn derive(
         return Err(EngineError::refused("market_value"));
     }
     for account in &scope {
-        let declared = state.records().values().any(|record| {
-            matches!(record, AuthoritativeRecordV1::AccountComponent(c) if c.account_id == *account)
-        });
+        let declared = state
+            .records()
+            .of::<AccountComponentV1>()
+            .any(|c| c.account_id == *account);
         if !declared {
             return Err(crate::catalog::incomplete());
         }
@@ -186,11 +184,8 @@ pub(crate) fn derive(
     }
     // The position each security in scope belongs to.
     let mut held = BTreeMap::new();
-    for record in state.records().values() {
-        if let AuthoritativeRecordV1::Position(p) = record
-            && scope.contains(&p.quantity_account)
-            && held.insert(p.security, p.id).is_some()
-        {
+    for p in state.records().of::<PositionV1>() {
+        if scope.contains(&p.quantity_account) && held.insert(p.security, p.id).is_some() {
             return Err(EngineError::refused("scope").naming(p.id));
         }
     }
@@ -229,10 +224,10 @@ pub(crate) fn position_of(
     state: &DomainState,
     account: AccountId,
 ) -> Result<&PositionV1, EngineError> {
-    let mut positions = state.records().values().filter_map(|record| match record {
-        AuthoritativeRecordV1::Position(p) if p.quantity_account == account => Some(p),
-        _ => None,
-    });
+    let mut positions = state
+        .records()
+        .of::<PositionV1>()
+        .filter(|p| p.quantity_account == account);
     match (positions.next(), positions.next()) {
         (Some(position), None) => Ok(position),
         _ => Err(EngineError::refused("quantity_account")),
@@ -315,10 +310,7 @@ pub(crate) fn new_rows<'a>(
         return Err(EngineError::refused("receipt").naming(receipt));
     }
     let mut rows = Rows::new();
-    for record in next.records().values() {
-        let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {
-            continue;
-        };
+    for product in next.records().of::<AddressedParseProductV1>() {
         let source = product.product.source_version_id;
         if !wanted.contains(&source) {
             continue;

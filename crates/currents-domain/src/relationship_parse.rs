@@ -203,10 +203,7 @@ pub(crate) fn require_current(
 ) -> Result<(), EngineError> {
     let root = capture(state, binding.capture)?;
     let mut revisions = std::collections::BTreeMap::new();
-    for record in state.records().values() {
-        let AuthoritativeRecordV1::RelationshipParseRevision(p) = record else {
-            continue;
-        };
+    for p in state.records().of::<RelationshipParseRevisionV1>() {
         let c = capture(state, p.capture)?;
         if c.source != root.source
             || p.row.source_record != binding.source_record

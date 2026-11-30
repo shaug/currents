@@ -17,7 +17,6 @@ use super::quantity::{
 use super::valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine, half_even};
 use crate::associations::current_heads;
 use crate::catalog::{incomplete, unit, version};
-use crate::lookup::Lookup;
 use currents_types::*;
 pub use currents_types::{LotSelectionV1, RemainderV1, SelectedLotV1};
 use std::cmp::Ordering;
@@ -217,15 +216,8 @@ fn trades<'a>(
 ) -> impl Iterator<Item = &'a TradeV1> {
     state
         .records()
-        .values()
-        .filter_map(move |record| match record {
-            AuthoritativeRecordV1::Trade(t)
-                if t.position == position && !index.reversed.contains(&t.recognition) =>
-            {
-                Some(t)
-            }
-            _ => None,
-        })
+        .of::<TradeV1>()
+        .filter(move |t| t.position == position && !index.reversed.contains(&t.recognition))
 }
 
 /// Each disposal basis whose recognition is not reversed, by its disposal.
@@ -235,13 +227,9 @@ fn adoptions<'a>(
 ) -> BTreeMap<DisposalV1, &'a DisposalBasisV1> {
     state
         .records()
-        .values()
-        .filter_map(|record| match record {
-            AuthoritativeRecordV1::DisposalBasis(b) if !index.reversed.contains(&b.recognition) => {
-                Some((b.disposal, b))
-            }
-            _ => None,
-        })
+        .of::<DisposalBasisV1>()
+        .filter(|b| !index.reversed.contains(&b.recognition))
+        .map(|b| (b.disposal, b))
         .collect()
 }
 
@@ -250,41 +238,39 @@ fn cash_in_lieu(
     state: &DomainState,
     found: impl Fn(&CashInLieuV1) -> bool,
 ) -> Option<(&CorporateActionV1, &CashInLieuV1)> {
-    state.records().values().find_map(|record| match record {
-        AuthoritativeRecordV1::CorporateAction(
-            action @ CorporateActionV1 {
-                terms: CorporateActionTermsV1::Split(split),
-                ..
-            },
-        ) => split
-            .cash_in_lieu
-            .iter()
-            .find(|paid| found(paid))
-            .map(|paid| (action, paid)),
-        _ => None,
-    })
+    state
+        .records()
+        .of::<CorporateActionV1>()
+        .find_map(|action| match &action.terms {
+            CorporateActionTermsV1::Split(split) => split
+                .cash_in_lieu
+                .iter()
+                .find(|paid| found(paid))
+                .map(|paid| (action, paid)),
+            _ => None,
+        })
 }
 
 /// Whether a disposal basis or a lot transfer names `recognition`.
 /// Corrections and segment replacements refuse such a recognition; only a
 /// trade or split correction reverses it, as a dependent allocation.
 pub(crate) fn allocates(state: &DomainState, recognition: &RecognitionV1) -> bool {
-    state.records().values().any(|record| match record {
-        AuthoritativeRecordV1::DisposalBasis(b) => b.recognition == recognition.id,
-        AuthoritativeRecordV1::LotTransfer(t) => t.recognition == Some(recognition.id),
-        _ => false,
-    })
+    let records = state.records();
+    records
+        .of::<DisposalBasisV1>()
+        .any(|b| b.recognition == recognition.id)
+        || records
+            .of::<LotTransferV1>()
+            .any(|t| t.recognition == Some(recognition.id))
 }
 
 /// Each lot transfer that no committed result invalidated. A trade
 /// correction invalidates each one it reverses.
 fn transfers(state: &DomainState) -> impl Iterator<Item = &LotTransferV1> {
-    state.records().values().filter_map(|record| match record {
-        AuthoritativeRecordV1::LotTransfer(t) if !state.invalidated().contains(&t.id.into()) => {
-            Some(t)
-        }
-        _ => None,
-    })
+    state
+        .records()
+        .of::<LotTransferV1>()
+        .filter(|t| !state.invalidated().contains(&t.id.into()))
 }
 
 /// Whether a live lot transfer names the transfer family `root`. A revision
@@ -324,10 +310,10 @@ fn transit(state: &DomainState, moved: &LotTransferV1) -> Result<(Date, Date), E
 /// The acquisition date of the lot named `lot`: its buy's quantity day, or
 /// `Unknown` for an opening cohort.
 fn acquired(state: &DomainState, lot: RecognitionId) -> Result<SourceValue<Date>, EngineError> {
-    let bought = state.records().values().find_map(|record| match record {
-        AuthoritativeRecordV1::Trade(t) if t.recognition == lot => Some(t),
-        _ => None,
-    });
+    let bought = state
+        .records()
+        .of::<TradeV1>()
+        .find(|t| t.recognition == lot);
     match bought {
         Some(trade) => {
             let quantity = leg(state, &trade.quantity)?
@@ -343,16 +329,16 @@ fn acquired(state: &DomainState, lot: RecognitionId) -> Result<SourceValue<Date>
 /// An account with no component or no complete catalog has no role, so a
 /// posting to it does not count.
 pub(crate) fn moves_basis(
-    lookup: &Lookup,
+    state: &DomainState,
     recognition: &RecognitionV1,
 ) -> Result<bool, EngineError> {
     for posting in &recognition.postings {
-        let component = match lookup.components(posting.account_id) {
+        let component = match crate::catalog::components(state, posting.account_id).as_slice() {
             [] => continue,
-            [component] => component,
+            [component] => *component,
             _ => return Err(EngineError::refused("postings").naming(recognition.id)),
         };
-        let Some(catalog) = lookup.latest(component.id)? else {
+        let Some(catalog) = crate::catalog::CatalogEngine::latest(state, component.id)? else {
             continue;
         };
         if let AccountOriginV1::Internal(control) = catalog.origin
@@ -896,14 +882,10 @@ struct Target<'a> {
 /// cash leg of a split's cash in lieu.
 fn target(state: &DomainState, disposal: LegId) -> Result<Target<'_>, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
-    let trade = state.records().values().find_map(|record| match record {
-        AuthoritativeRecordV1::Trade(t)
-            if matches!(&t.quantity, SourceValue::Known(f) if f.leg_id == disposal) =>
-        {
-            Some(t)
-        }
-        _ => None,
-    });
+    let trade = state
+        .records()
+        .of::<TradeV1>()
+        .find(|t| matches!(&t.quantity, SourceValue::Known(f) if f.leg_id == disposal));
     let found = if let Some(trade) = trade {
         sale_target(state, trade)?
     } else {
@@ -1270,10 +1252,10 @@ fn family(state: &DomainState, root: AssociationId) -> Result<(Move<'_>, Move<'_
         else {
             return Err(incomplete());
         };
-        let position = state.records().values().find_map(|record| match record {
-            AuthoritativeRecordV1::Position(p) if p.quantity_account == leg.account_id => Some(p),
-            _ => None,
-        });
+        let position = state
+            .records()
+            .of::<PositionV1>()
+            .find(|p| p.quantity_account == leg.account_id);
         legs.push(Move {
             recognition: *id,
             position: position.ok_or_else(|| EngineError::refused("family").naming(root))?,
@@ -1369,7 +1351,6 @@ impl BasisEngine {
         request: &DisposalBasisRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let lookup = Lookup::new(state);
         let index = state.accounting().ok_or_else(incomplete)?;
         let disposed = target(state, request.disposal)?;
         // One adoption per disposal, and none for a disposal after a later
@@ -1475,7 +1456,7 @@ impl BasisEngine {
             a if a == request.gain_account => Ok(Slot::Gain),
             _ => Err(EngineError::refused("terms.postings")),
         };
-        let recognition = slotted_entry(&lookup, slot, &[], &request.terms, &required, &mut ids)?;
+        let recognition = slotted_entry(state, slot, &[], &request.terms, &required, &mut ids)?;
         let basis = DisposalBasisV1 {
             id: request.id,
             schema_version: 1,
@@ -1521,7 +1502,6 @@ impl BasisEngine {
         request: &LotTransferRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let lookup = Lookup::new(state);
         let index = state.accounting().ok_or_else(incomplete)?;
         let (out, into) = family(state, request.family)?;
         let (source, destination) = (out.position, into.position);
@@ -1629,14 +1609,7 @@ impl BasisEngine {
                     a if a == source.carrying_account => Ok(Side::Source),
                     _ => Err(EngineError::refused("terms.postings")),
                 };
-                Some(slotted_entry(
-                    &lookup,
-                    side,
-                    &[],
-                    terms,
-                    &required,
-                    &mut ids,
-                )?)
+                Some(slotted_entry(state, side, &[], terms, &required, &mut ids)?)
             }
             None if taken.cost.coefficient == 0 => None,
             _ => return Err(EngineError::refused("terms")),

@@ -139,9 +139,10 @@ pub(crate) fn validate_transition(
                     root.overlapping_components.clone()
                 };
                 for part in &overlaps {
-                    let listed = next.records().values().filter(|r| {
-                        matches!(r, AuthoritativeRecordV1::AccountComponent(t) if t.overlapping_components.contains(part))
-                    });
+                    let listed = next
+                        .records()
+                        .of::<AccountComponentV1>()
+                        .filter(|t| t.overlapping_components.contains(part));
                     if listed.count() != 1 {
                         return Err(EngineError::refused("records").naming(revision.component_id));
                     }
@@ -367,8 +368,6 @@ pub(crate) fn validate_transition(
         }
     }
     let next = transition.next();
-    // One lookup serves every recognition's account roles below.
-    let lookup = crate::lookup::Lookup::new(next);
     for record in &commit.records {
         let requires_owner = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(_)
@@ -405,7 +404,7 @@ pub(crate) fn validate_transition(
                 !r.evidence_allocations.is_empty()
                     || !r.leg_ids.is_empty()
                     || crate::investments::quantity::holds_quantity(next, r)?
-                    || crate::investments::basis::moves_basis(&lookup, r)?
+                    || crate::investments::basis::moves_basis(next, r)?
             }
             _ => false,
         };

@@ -1,5 +1,4 @@
 //! Complete association admission, separate from source description/arithmetic.
-use crate::lookup::Lookup;
 use crate::recognition::facet_of;
 use crate::{associations::IdentityEngine, catalog::CatalogEngine};
 use currents_types::*;
@@ -11,10 +10,10 @@ fn origin(
     effective: &TemporalValue,
     fields: (&'static str, &'static str),
 ) -> Result<AccountOriginV1, EngineError> {
-    let mut found = state.records().values().filter_map(|r| match r {
-        AuthoritativeRecordV1::AccountComponent(c) if c.account_id == account => Some(c),
-        _ => None,
-    });
+    let mut found = state
+        .records()
+        .of::<AccountComponentV1>()
+        .filter(|c| c.account_id == account);
     let component = found.next().ok_or_else(|| EngineError::refused(fields.0))?;
     if found.next().is_some() || component.unit_id != unit {
         return Err(EngineError::refused(fields.0).naming(component.id));
@@ -67,7 +66,6 @@ fn bank_lines(
     if revision.allocations.is_empty() {
         return Ok(());
     }
-    let lookup = Lookup::new(state);
     let mut lines = BTreeSet::new();
     for edge in &revision.allocations {
         let leg = request
@@ -76,17 +74,18 @@ fn bank_lines(
             .find(|l| l.id == edge.leg)
             .ok_or_else(|| EngineError::refused("revision.allocations.leg"))?;
         let movement = leg.movement.normalized()?;
-        let (line, value) = facet_of(&lookup, &edge.source, true)?;
+        let (line, value) = facet_of(state, &edge.source, true)?;
         if edge.mode != FacetAllocationModeV1::Corroborating
-            || lookup.root(edge.source.observation)?.1 != ObservationKind::Movement
+            || crate::recognition::source_root(state, edge.source.observation)?.1
+                != ObservationKind::Movement
             || value.normalized()? != movement
             || edge.allocated.normalized()? != movement
             || !lines.insert(line)
         {
             return Err(EngineError::refused("revision.allocations").naming(edge.leg));
         }
-        if lookup.unit(movement.unit_id)?.kind == UnitKind::Security
-            && crate::investments::quantity::bound(&lookup, line)?
+        if crate::catalog::unit(state, movement.unit_id)?.kind == UnitKind::Security
+            && crate::investments::quantity::bound(state, line)?
         {
             return Err(EngineError::refused("revision.allocations").naming(edge.leg));
         }
@@ -96,7 +95,7 @@ fn bank_lines(
         .filter(|h| h.root != revision.root)
         .flat_map(|h| &h.allocations)
     {
-        if lines.contains(&facet_of(&lookup, &edge.source, false)?.0) {
+        if lines.contains(&facet_of(state, &edge.source, false)?.0) {
             return Err(EngineError::refused("revision.allocations").naming(edge.leg));
         }
     }
@@ -154,13 +153,11 @@ pub(crate) fn initial(
     )?;
     let revision = &request.revision;
     let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
-    for record in state.records().values() {
-        if let AuthoritativeRecordV1::AssociationRevision(existing) = record {
-            families
-                .entry(existing.root)
-                .or_default()
-                .push(existing.clone());
-        }
+    for existing in state.records().of::<AssociationRevisionV1>() {
+        families
+            .entry(existing.root)
+            .or_default()
+            .push(existing.clone());
     }
     let heads = crate::associations::current_heads(state)?;
     let previous = heads.get(&revision.root);
@@ -481,13 +478,9 @@ pub(crate) fn initial(
     let mut recognition_ids = BTreeSet::new();
     let retained_lineages: BTreeSet<_> = state
         .records()
-        .values()
-        .filter_map(|record| match record {
-            AuthoritativeRecordV1::Recognition(value) => Some(value.lineage),
-            _ => None,
-        })
+        .of::<RecognitionV1>()
+        .map(|value| value.lineage)
         .collect();
-    let lookup = Lookup::new(state);
     for recognition in &request.recognitions {
         insert("recognitions.id", recognition.id.uuid())?;
         insert("recognitions.lineage", recognition.lineage.uuid())?;
@@ -597,7 +590,7 @@ pub(crate) fn initial(
             date_policy: recognition.date_policy.clone(),
         };
         crate::recognition::entry(
-            &lookup,
+            state,
             &terms,
             true,
             ("recognitions.postings", "recognitions.postings.account_id"),

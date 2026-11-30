@@ -176,12 +176,18 @@ impl Records {
     }
     /// Every record of kind `K`, in ID order.
     pub fn of<K: RecordKind>(&self) -> impl DoubleEndedIterator<Item = &K> + Clone {
+        self.entries::<K>().map(|(_, record)| record)
+    }
+    /// Every record of kind `K` with the ID it is stored under, in ID order.
+    pub fn entries<K: RecordKind>(
+        &self,
+    ) -> impl DoubleEndedIterator<Item = (RecordId, &K)> + Clone {
         self.index()
             .kinds
             .get(K::KIND)
             .into_iter()
             .flatten()
-            .filter_map(|id| self.all.get(id).and_then(K::of))
+            .filter_map(|id| Some((*id, self.all.get(id).and_then(K::of)?)))
     }
     /// The parse products of one observation version, in ID order.
     pub fn parse_products(

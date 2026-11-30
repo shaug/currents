@@ -76,7 +76,13 @@ pub(crate) fn plan(
         if leg.movement.normalized()? != chosen.movement.normalized()? {
             return Err(EngineError::refused("revision.legs").naming(*leg_id));
         }
-        if state.records().values().any(|record|matches!(record,AuthoritativeRecordV1::AssociationRevision(v) if v.legs.contains(leg_id))) {return Err(EngineError::refused("revision.legs").naming(*leg_id));}
+        if state
+            .records()
+            .of::<AssociationRevisionV1>()
+            .any(|v| v.legs.contains(leg_id))
+        {
+            return Err(EngineError::refused("revision.legs").naming(*leg_id));
+        }
         let owners: Vec<_> = adoptions
             .iter()
             .filter(|a| a.legs.contains(leg_id))

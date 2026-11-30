@@ -21,26 +21,29 @@ pub(crate) fn organization_on(
     state: &DomainState,
     legs: &BTreeSet<LegId>,
 ) -> Vec<OrganizationQuestionV1> {
-    let superseded: BTreeSet<RecordId> = state
-        .records()
-        .values()
-        .filter_map(|record| match record {
-            AuthoritativeRecordV1::Organization(o) => o.supersedes.map(RecordId::from),
-            AuthoritativeRecordV1::OrganizationAssignment(a) => a.supersedes.map(RecordId::from),
-            _ => None,
-        })
+    let records = state.records();
+    let organizations = records.entries::<OrganizationRecordV1>();
+    let assignments = records.entries::<OrganizationAssignmentV1>();
+    let superseded: BTreeSet<RecordId> = organizations
+        .clone()
+        .filter_map(|(_, o)| o.supersedes.map(RecordId::from))
+        .chain(
+            assignments
+                .clone()
+                .filter_map(|(_, a)| a.supersedes.map(RecordId::from)),
+        )
+        .collect();
+    // Questions follow the records' ID order across both kinds.
+    let targeted: BTreeMap<RecordId, (RecordId, &[LegId])> = organizations
+        .map(|(key, o)| (key, (o.id.into(), o.targets.as_slice())))
+        .chain(
+            assignments
+                .filter(|(_, a)| a.source.is_owner() && a.value.is_some())
+                .map(|(key, a)| (key, (a.id.into(), a.legs.as_slice()))),
+        )
         .collect();
     let mut questions = Vec::new();
-    for record in state.records().values() {
-        let (id, targets): (RecordId, &[LegId]) = match record {
-            AuthoritativeRecordV1::Organization(o) => (o.id.into(), &o.targets),
-            AuthoritativeRecordV1::OrganizationAssignment(a)
-                if a.source.is_owner() && a.value.is_some() =>
-            {
-                (a.id.into(), &a.legs)
-            }
-            _ => continue,
-        };
+    for (id, targets) in targeted.into_values() {
         if superseded.contains(&id) {
             continue;
         }
@@ -72,15 +75,13 @@ pub(crate) fn retired_legs(state: &DomainState) -> BTreeSet<LegId> {
         return BTreeSet::new();
     };
     let (mut reversed, mut live) = (BTreeSet::new(), BTreeSet::new());
-    for record in state.records().values() {
-        if let AuthoritativeRecordV1::Recognition(r) = record {
-            let legs = if index.reversed.contains(&r.id) {
-                &mut reversed
-            } else {
-                &mut live
-            };
-            legs.extend(r.leg_ids.iter().copied());
-        }
+    for r in state.records().of::<RecognitionV1>() {
+        let legs = if index.reversed.contains(&r.id) {
+            &mut reversed
+        } else {
+            &mut live
+        };
+        legs.extend(r.leg_ids.iter().copied());
     }
     reversed.difference(&live).copied().collect()
 }
@@ -253,11 +254,29 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         .map(|id| id.to_string())
         .collect();
     let mut claims = Vec::new();
-    for (key, record) in state.records() {
+    // The kinds that can name a changed record, in their records' ID order,
+    // so the first refusal is the one a scan of every record meets.
+    let records = state.records();
+    let keys: BTreeSet<RecordId> = records
+        .entries::<ReviewRecordV1>()
+        .map(|(key, _)| key)
+        .chain(records.entries::<ForecastRunV1>().map(|(key, _)| key))
+        .chain(
+            records
+                .entries::<OrganizationRecordV1>()
+                .map(|(key, _)| key),
+        )
+        .chain(records.entries::<DisposalBasisV1>().map(|(key, _)| key))
+        .chain(records.entries::<LotTransferV1>().map(|(key, _)| key))
+        .chain(
+            records
+                .entries::<ReconciliationClaimV1>()
+                .map(|(key, _)| key),
+        )
+        .collect();
+    for (key, record) in keys.iter().filter_map(|key| Some((key, records.get(key)?))) {
         match record {
-            AuthoritativeRecordV1::Review(_)
-            | AuthoritativeRecordV1::ForecastRun(_)
-            | AuthoritativeRecordV1::OccurrenceMatch(_) => {
+            AuthoritativeRecordV1::Review(_) | AuthoritativeRecordV1::ForecastRun(_) => {
                 if names_any(&serialized(record)?, &names) {
                     return Err(EngineError::version());
                 }

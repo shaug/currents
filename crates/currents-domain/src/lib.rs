@@ -9,8 +9,6 @@ pub mod recognition;
 
 pub mod segments;
 
-mod lookup;
-
 pub mod policy;
 pub mod policy_history;
 

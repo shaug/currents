@@ -2,14 +2,15 @@
 use crate::dependents::{self, Change, Dependents, OrganizationQuestionV1};
 use crate::investments::{InvestmentEngine, basis, quantity::day};
 use currents_types::{
-    AccountId, AccountingIndexV1, AccountingIntent, ActivityAdoptionV1, ActivityKindV1,
-    ActivityRequestV1, ActivityStatusV1, AdoptionId, AssignmentRemapV1, AuthoritativeRecordV1,
-    CorrectionRevisionId, CorrectionV1, Date, DecisionPlan, DomainCommitV1, DomainState,
-    EngineError, LegAssignedValueV1, LegId, LoanPaymentRecordV1, LoanPaymentV1, MovementActivityV1,
-    OrganizationAssignmentV1, OrganizationRemapV1, OrganizationSourceV1, OverrideActionV1,
-    PolicyReferenceV1, PostedActivityV1, RecognitionCorrectionRemapV1,
-    RecognitionCorrectionRevisionV1, RecognitionId, RecognitionKind, RecognitionTermsV1,
-    RecognitionV1, RecordId, ReplacedAdoptionV1, ReplacedLegsV1, ReplacedLoanPaymentV1,
+    AccountId, AccountingIndexV1, AccountingIntent, AccountingSegmentV1, ActivityAdoptionV1,
+    ActivityKindV1, ActivityRequestV1, ActivityStatusV1, AdoptionId, AssignmentRemapV1,
+    AssociationRevisionV1, AuthoritativeRecordV1, CorrectionRevisionId, CorrectionV1, Date,
+    DecisionPlan, DomainCommitV1, DomainState, EngineError, ForecastRunV1, LegAssignedValueV1,
+    LegId, LoanPaymentRecordV1, LoanPaymentV1, MovementActivityV1, OrganizationAssignmentV1,
+    OrganizationRemapV1, OrganizationSourceV1, OverrideActionV1, PolicyReferenceV1,
+    PostedActivityV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1, RecognitionId,
+    RecognitionKind, RecognitionTermsV1, RecognitionV1, RecordId, ReplacedAdoptionV1,
+    ReplacedLegsV1, ReplacedLoanPaymentV1, ReviewRecordV1, SegmentReemissionV1,
     SourceFacetBindingV1, SourceValue, StableLegsReinterpretationV1, TradeRequestV1, TradeV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -219,15 +220,9 @@ impl CorrectionEngine {
             .ok_or_else(|| EngineError::refused("active_recognition"))?;
         let released_trades: BTreeSet<RecognitionId> = state
             .records()
-            .values()
-            .filter_map(|record| match record {
-                AuthoritativeRecordV1::Trade(t)
-                    if t.recognition == original.id || index.reversed.contains(&t.recognition) =>
-                {
-                    Some(t.recognition)
-                }
-                _ => None,
-            })
+            .of::<TradeV1>()
+            .filter(|t| t.recognition == original.id || index.reversed.contains(&t.recognition))
+            .map(|t| t.recognition)
             .collect();
         let planned = rederived(state, &released_trades, replacement, |released| {
             InvestmentEngine::recognize(released, trade)
@@ -768,33 +763,32 @@ fn refuse_dependents(
         matches!(state.records().get(candidate),
             Some(AuthoritativeRecordV1::Recognition(r)) if in_family(&r.id))
     };
-    if state.records().values().any(|record| match record {
-        AuthoritativeRecordV1::OccurrenceMatch(_) | AuthoritativeRecordV1::ForecastRun(_) => true,
-        AuthoritativeRecordV1::AssociationRevision(a) => {
+    let records = state.records();
+    if records.of::<ForecastRunV1>().next().is_some()
+        || records.of::<AssociationRevisionV1>().any(|a| {
             a.recognitions.iter().any(in_family)
                 || a.retired_recognitions.iter().any(in_family)
                 || a.superseded_adoptions
                     .iter()
                     .any(|&a| RecordId::from(a) == owner)
                 || a.legs.iter().any(|leg| legs.contains(leg))
-        }
-        AuthoritativeRecordV1::Review(review) => {
+        })
+        || records.of::<ReviewRecordV1>().any(|review| {
             review.targets.iter().any(target_in_family)
                 || review.targets.contains(&owner)
                 || legs
                     .iter()
                     .any(|leg| review.targets.contains(&RecordId::from(*leg)))
-        }
-        AuthoritativeRecordV1::AccountingSegment(s) => {
+        })
+        || records.of::<AccountingSegmentV1>().any(|s| {
             in_family(&s.opening)
                 || s.included_activity.iter().any(in_family)
                 || s.replacement_closure.iter().any(in_family)
-        }
-        AuthoritativeRecordV1::SegmentReemission(r) => {
-            in_family(&r.original) || in_family(&r.replacement)
-        }
-        _ => false,
-    }) {
+        })
+        || records
+            .of::<SegmentReemissionV1>()
+            .any(|r| in_family(&r.original) || in_family(&r.replacement))
+    {
         return Err(EngineError::version());
     }
     Ok(())
@@ -1007,10 +1001,10 @@ fn same_payment_facts(
 /// The trade whose recognition is `recognition`. Any other recognition,
 /// such as a split adjustment or cash in lieu, has none.
 fn trade_of(state: &DomainState, recognition: RecognitionId) -> Result<&TradeV1, EngineError> {
-    let mut trades = state.records().values().filter_map(|record| match record {
-        AuthoritativeRecordV1::Trade(t) if t.recognition == recognition => Some(t),
-        _ => None,
-    });
+    let mut trades = state
+        .records()
+        .of::<TradeV1>()
+        .filter(|t| t.recognition == recognition);
     match (trades.next(), trades.next()) {
         (Some(trade), None) => Ok(trade),
         (None, _) => Err(EngineError::version()),
@@ -1027,9 +1021,8 @@ fn same_facts<'a>(
     old: impl IntoIterator<Item = &'a SourceFacetBindingV1>,
     new: impl IntoIterator<Item = &'a SourceFacetBindingV1>,
 ) -> Result<(), EngineError> {
-    let lookup = crate::lookup::Lookup::new(state);
-    let old = crate::recognition::portions(&lookup, old)?;
-    let new = crate::recognition::portions(&lookup, new)?;
+    let old = crate::recognition::portions(state, old)?;
+    let new = crate::recognition::portions(state, new)?;
     if !old.keys().eq(new.keys()) {
         return Err(EngineError::refused("replacement"));
     }
@@ -1060,13 +1053,13 @@ pub(crate) fn replaced_adoptions(state: &DomainState) -> ReplacedAdoptions {
         replacements: BTreeSet::new(),
     };
     let reversed = state.accounting().map(|index| &index.reversed);
-    for record in state.records().values() {
-        let AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
+    for revision in state.records().of::<RecognitionCorrectionRevisionV1>() {
+        let RecognitionCorrectionRevisionV1 {
             prior_recognition,
             remap_disposition:
                 RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(adoptions)),
             ..
-        }) = record
+        } = revision
         else {
             continue;
         };
@@ -1169,16 +1162,11 @@ fn original_adoption(
 ) -> Result<&ActivityAdoptionV1, EngineError> {
     let mut owners = state
         .records()
-        .iter()
-        .filter_map(|(key, record)| match record {
-            AuthoritativeRecordV1::ActivityAdoption(a) if a.recognition() == Some(root) => {
-                Some((key, a))
-            }
-            _ => None,
-        });
+        .entries::<ActivityAdoptionV1>()
+        .filter(|(_, a)| a.recognition() == Some(root));
     let (key, owner) = owners.next().ok_or_else(EngineError::version)?;
     if owners.next().is_some()
-        || *key != RecordId::from(owner.id)
+        || key != RecordId::from(owner.id)
         || owner.opening().is_some()
         || owner.posted().is_none()
     {
@@ -1228,27 +1216,24 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
     // edge into its replacement.
     let mut edges = BTreeMap::new();
     let mut targets = BTreeSet::new();
-    for (id, record) in state.records() {
-        let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = record else {
-            continue;
-        };
+    for (id, revision) in state.records().entries::<RecognitionCorrectionRevisionV1>() {
         if revision.schema_version != revision.remap_disposition.schema_version() {
             return Err(EngineError::version());
         }
-        if *id != RecordId::from(revision.id) {
-            return Err(EngineError::refused("id").naming(*id));
+        if id != RecordId::from(revision.id) {
+            return Err(EngineError::refused("id").naming(id));
         }
         if revision.prior_recognition == revision.replacement_recognition {
-            return Err(EngineError::refused("replacement_recognition").naming(*id));
+            return Err(EngineError::refused("replacement_recognition").naming(id));
         }
         if revision.reason.trim().is_empty() {
-            return Err(EngineError::refused("reason").naming(*id));
+            return Err(EngineError::refused("reason").naming(id));
         }
         if edges.insert(revision.prior_recognition, revision).is_some() {
-            return Err(EngineError::refused("prior_recognition").naming(*id));
+            return Err(EngineError::refused("prior_recognition").naming(id));
         }
         if !targets.insert(revision.replacement_recognition) {
-            return Err(EngineError::refused("replacement_recognition").naming(*id));
+            return Err(EngineError::refused("replacement_recognition").naming(id));
         }
     }
     let mut chains = CorrectionChains::default();
@@ -1356,10 +1341,10 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
     }
     // A disconnected cycle cannot be reached from a uniquely adopted root.
     if edges.keys().any(|id| !chains.roots.contains_key(id))
-        || state.records().values().any(|record| {
-            matches!(record,
-            AuthoritativeRecordV1::ActivityAdoption(adoption)
-                if adoption.recognition().is_some_and(|id| chains.is_replacement(id)))
+        || state.records().of::<ActivityAdoptionV1>().any(|adoption| {
+            adoption
+                .recognition()
+                .is_some_and(|id| chains.is_replacement(id))
         })
     {
         return Err(EngineError::refused("prior_recognition"));

@@ -133,10 +133,7 @@ impl IdentityEngine {
             return Err(unresolved(binding));
         }
         let mut versions = BTreeMap::<String, RelationshipSourceRowV1>::new();
-        for record in state.records().values() {
-            let AuthoritativeRecordV1::RelationshipCapture(candidate) = record else {
-                continue;
-            };
+        for candidate in state.records().of::<RelationshipCaptureV1>() {
             if candidate.source != capture.source {
                 continue;
             }
@@ -252,10 +249,8 @@ pub(crate) fn current_heads(
     state: &DomainState,
 ) -> Result<BTreeMap<AssociationId, AssociationRevisionV1>, EngineError> {
     let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
-    for record in state.records().values() {
-        if let AuthoritativeRecordV1::AssociationRevision(r) = record {
-            families.entry(r.root).or_default().push(r.clone());
-        }
+    for r in state.records().of::<AssociationRevisionV1>() {
+        families.entry(r.root).or_default().push(r.clone());
     }
     let mut heads = BTreeMap::new();
     for (root, revisions) in families {
@@ -298,22 +293,16 @@ impl IdentityEngine {
     /// this final audit must not reinterpret old evidence using the latest parser.
     pub fn audit(state: &DomainState) -> Result<(), EngineError> {
         let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
-        let mut reemissions = Vec::new();
-        for (id, record) in state.records() {
-            match record {
-                AuthoritativeRecordV1::AssociationRevision(revision) => {
-                    if *id != RecordId::from(revision.id) {
-                        return Err(conflict("id").naming(revision.id));
-                    }
-                    families
-                        .entry(revision.root)
-                        .or_default()
-                        .push(revision.clone());
-                }
-                AuthoritativeRecordV1::SegmentReemission(link) => reemissions.push(link),
-                _ => {}
+        for (id, revision) in state.records().entries::<AssociationRevisionV1>() {
+            if id != RecordId::from(revision.id) {
+                return Err(conflict("id").naming(revision.id));
             }
+            families
+                .entry(revision.root)
+                .or_default()
+                .push(revision.clone());
         }
+        let reemissions: Vec<_> = state.records().of::<SegmentReemissionV1>().collect();
         if families.is_empty() && reemissions.is_empty() {
             return Ok(());
         }

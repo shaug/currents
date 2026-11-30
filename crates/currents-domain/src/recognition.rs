@@ -1,6 +1,5 @@
 //! Explicit evidence adoption and recognition, with no ambient clock or identity generation.
 use crate::catalog::{incomplete, journal_sign, known_time, version};
-use crate::lookup::Lookup;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,19 +21,21 @@ pub(crate) fn fact(
     state: &DomainState,
     source: &SourceFacetBindingV1,
 ) -> Result<Fact, EngineError> {
-    fact_in(&Lookup::new(state), source)
+    fact_in(state, source)
 }
-pub(crate) fn fact_in(lookup: &Lookup, source: &SourceFacetBindingV1) -> Result<Fact, EngineError> {
-    Ok(facet_of(lookup, source, true)?.0)
+pub(crate) fn fact_in(
+    state: &DomainState,
+    source: &SourceFacetBindingV1,
+) -> Result<Fact, EngineError> {
+    Ok(facet_of(state, source, true)?.0)
 }
 /// The fact `source` binds and the known amount of its facet version. When
 /// `whole` holds, the binding must carry that whole amount.
 pub(crate) fn facet_of(
-    lookup: &Lookup,
+    state: &DomainState,
     source: &SourceFacetBindingV1,
     whole: bool,
 ) -> Result<(Fact, Amount), EngineError> {
-    let state = lookup.state;
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
         state.records().get(&source.parse_product.into())
     else {
@@ -65,7 +66,7 @@ pub(crate) fn facet_of(
     if whole && !equal(value, source.amount)? {
         return Err(EngineError::refused("amount").naming(source.parse_product));
     }
-    let (root, kind) = lookup.root(source.observation)?;
+    let (root, kind) = crate::recognition::source_root(state, source.observation)?;
     if kind != facet.kind {
         return Err(EngineError::refused("observation").naming(source.observation));
     }
@@ -74,8 +75,8 @@ pub(crate) fn facet_of(
     // same fact; ambiguous decomposition belongs to a future owner contract.
     let mut current = source.observation;
     loop {
-        let products = lookup.parsed(current);
-        for product in products {
+        let mut products = state.records().parse_products(current);
+        for product in products.clone() {
             product.validate()?;
             let facets = &product.product.facets;
             if facets.len() != 1 {
@@ -88,7 +89,7 @@ pub(crate) fn facet_of(
                 return Err(EngineError::refused("facet").naming(current));
             }
         }
-        if products.is_empty() {
+        if products.next().is_none() {
             return Err(incomplete());
         }
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
@@ -109,12 +110,12 @@ pub(crate) type Portions<'a> = BTreeMap<Fact, (&'a SourceFacetBindingV1, Amount,
 /// Total `sources` by the fact each binds. Every binding of one fact must
 /// name the same facet version as its first.
 pub(crate) fn portions<'a>(
-    lookup: &Lookup,
+    state: &DomainState,
     sources: impl IntoIterator<Item = &'a SourceFacetBindingV1>,
 ) -> Result<Portions<'a>, EngineError> {
     let mut portions = Portions::new();
     for source in sources {
-        let (key, value) = facet_of(lookup, source, false)?;
+        let (key, value) = facet_of(state, source, false)?;
         let zero = Amount::new(0, 0, value.unit_id)?;
         let (first, _, total) = portions.entry(key).or_insert((source, value, zero));
         if (first.observation, first.parse_product) != (source.observation, source.parse_product) {
@@ -187,12 +188,11 @@ pub(crate) fn source_root(
 /// replaces the legs of a retired one, may bind portions of one facet
 /// version to several legs, and those portions must total its amount.
 fn validate(
-    lookup: &Lookup,
+    state: &DomainState,
     request: &ActivityRequestV1,
     admission: bool,
     split: bool,
 ) -> Result<Vec<AdoptedFacetV1>, EngineError> {
-    let state = lookup.state;
     version(request.schema_version)?;
     let policy = state
         .dataset_policies()
@@ -260,18 +260,18 @@ fn validate(
         if item.sources.is_empty() || item.sources.len() > 256 {
             return Err(EngineError::refused("legs.sources").naming(leg.id));
         }
-        let component = component(lookup, leg.account_id)?;
+        let component = component(state, leg.account_id)?;
         if component.unit_id != leg.movement.unit_id {
             return Err(EngineError::refused("legs.leg.movement").naming(leg.id));
         }
-        let current = lookup.current(component.id)?;
+        let current = crate::catalog::CatalogEngine::current(state, component.id)?;
         if (admission && current.catalog.lifecycle != Lifecycle::Open)
             || current.origin != AccountOriginV1::External
         {
             return Err(EngineError::refused("legs.leg.account_id").naming(component.id));
         }
         let opening = request.opening().is_some();
-        let definition = lookup.unit(leg.movement.unit_id)?;
+        let definition = crate::catalog::unit(state, leg.movement.unit_id)?;
         // Only an opening moves a security quantity on this route, and its
         // evidence is a holding a snapshot lists.
         let quantity = opening && definition.kind == UnitKind::Security;
@@ -323,11 +323,11 @@ fn validate(
                 return Err(duplicate("legs.sources.amount"));
             }
             if split {
-                let (key, _) = facet_of(lookup, source, false)?;
+                let (key, _) = facet_of(state, source, false)?;
                 if !facts.insert((key, Some(leg.id))) {
                     return Err(duplicate("legs.sources"));
                 }
-            } else if !facts.insert((fact_in(lookup, source)?, None)) {
+            } else if !facts.insert((fact_in(state, source)?, None)) {
                 return Err(duplicate("legs.sources"));
             }
             adopted.push(AdoptedFacetV1 {
@@ -337,7 +337,7 @@ fn validate(
         }
     }
     if split {
-        for (_, value, total) in portions(lookup, adopted.iter().map(|a| &a.source))?.values() {
+        for (_, value, total) in portions(state, adopted.iter().map(|a| &a.source))?.values() {
             if !equal(*value, *total)? {
                 return Err(EngineError::refused("legs.sources.amount"));
             }
@@ -346,11 +346,8 @@ fn validate(
     Ok(adopted)
 }
 /// The account's one component.
-fn component<'a>(
-    lookup: &Lookup<'a>,
-    account: AccountId,
-) -> Result<&'a AccountComponentV1, EngineError> {
-    match lookup.components(account) {
+fn component(state: &DomainState, account: AccountId) -> Result<&AccountComponentV1, EngineError> {
+    match crate::catalog::components(state, account).as_slice() {
         [] => Err(incomplete()),
         [c] => Ok(c),
         _ => Err(EngineError::refused("account_id")),
@@ -374,12 +371,11 @@ enum Admission {
 /// and, when `admission` holds, open. Each unit balances. A refusal names
 /// `paths`: the caller's path to the postings, then to their accounts.
 pub(crate) fn entry(
-    lookup: &Lookup,
+    state: &DomainState,
     terms: &RecognitionTermsV1,
     admission: bool,
     paths: (&'static str, &'static str),
 ) -> Result<(), EngineError> {
-    let state = lookup.state;
     let index = state.accounting().ok_or_else(incomplete)?;
     if index.prefix.through != state.through() || !index.calendar_declared {
         return Err(incomplete());
@@ -408,13 +404,17 @@ pub(crate) fn entry(
         {
             return Err(EngineError::refused(paths.0));
         }
-        let c = component(lookup, posting.account_id)?;
+        let c = component(state, posting.account_id)?;
         let mapping = index
             .accounts
             .get(&posting.account_id)
             .ok_or_else(incomplete)?;
-        let unit = lookup.unit(posting.amount.unit_id)?;
-        if (admission && lookup.current(c.id)?.catalog.lifecycle != Lifecycle::Open)
+        let unit = crate::catalog::unit(state, posting.amount.unit_id)?;
+        if (admission
+            && crate::catalog::CatalogEngine::current(state, c.id)?
+                .catalog
+                .lifecycle
+                != Lifecycle::Open)
             || c.unit_id != unit.id
             || mapping.account_id != c.account_id
             || mapping.unit_id != c.unit_id
@@ -436,11 +436,10 @@ pub(crate) fn entry(
     Ok(())
 }
 fn monetary(
-    lookup: &Lookup,
+    state: &DomainState,
     request: &ActivityRequestV1,
     mode: Admission,
 ) -> Result<Option<RecognitionV1>, EngineError> {
-    let state = lookup.state;
     let Some(posted) = request.posted() else {
         return Ok(None);
     };
@@ -449,16 +448,16 @@ fn monetary(
     let unresolved_account = posted.kind.unresolved_account();
     match mode {
         Admission::Ordinary => {
-            crate::segments::initial(lookup, request, true)?;
+            crate::segments::initial(state, request, true)?;
             crate::segments::activity_boundary(state, request)?;
         }
         Admission::Audit => {
-            crate::segments::initial(lookup, request, false)?;
+            crate::segments::initial(state, request, false)?;
         }
         Admission::Replacement => {}
     }
     entry(
-        lookup,
+        state,
         terms,
         mode != Admission::Audit,
         ("status.terms.postings", "status.terms.postings.account_id"),
@@ -478,7 +477,7 @@ fn monetary(
     // A quantity opening posts only in its security's unit: the quantity
     // account against quantity control, with no currency amount.
     let quantity = match opening {
-        Some(opening) => Some(lookup.unit(opening.amount.unit_id)?)
+        Some(opening) => Some(crate::catalog::unit(state, opening.amount.unit_id)?)
             .filter(|u| u.kind == UnitKind::Security)
             .map(|u| u.id),
         None => None,
@@ -489,9 +488,9 @@ fn monetary(
         if !identities.insert(posting.id.uuid()) {
             return Err(EngineError::refused("status.terms.postings.id"));
         }
-        let c = component(lookup, posting.account_id)?;
-        let catalog = lookup.current(c.id)?;
-        let u = lookup.unit(posting.amount.unit_id)?;
+        let c = component(state, posting.account_id)?;
+        let catalog = crate::catalog::CatalogEngine::current(state, c.id)?;
+        let u = crate::catalog::unit(state, posting.amount.unit_id)?;
         match quantity {
             Some(unit) if unit != u.id => {
                 return Err(EngineError::refused("status.terms.postings.amount"));
@@ -610,19 +609,17 @@ pub(crate) fn readopt(
     request: &ActivityRequestV1,
     admission: bool,
 ) -> Result<Option<RecognitionV1>, EngineError> {
-    let lookup = Lookup::new(state);
     // A leg correction's adoption keeps its split legs.
-    let split = lookup
-        .replaced()
+    let split = crate::correction::replaced_adoptions(state)
         .replacements
         .contains(&request.adoption_id);
-    validate(&lookup, request, admission, split)?;
+    validate(state, request, admission, split)?;
     let mode = if admission {
         Admission::Ordinary
     } else {
         Admission::Audit
     };
-    monetary(&lookup, request, mode)
+    monetary(state, request, mode)
 }
 /// The external postings are the legs exactly: one posting per leg, with its
 /// account, amount, effective date and posting date.
@@ -631,7 +628,6 @@ pub(crate) fn postings_are_legs(
     legs: &[AdoptedLegV1],
     postings: &[PostingV1],
 ) -> Result<bool, EngineError> {
-    let lookup = Lookup::new(state);
     let mut unmatched = Vec::new();
     for item in legs {
         let leg = &item.leg;
@@ -639,8 +635,9 @@ pub(crate) fn postings_are_legs(
         unmatched.push((leg.account_id, movement, &leg.effective, &leg.posting));
     }
     for posting in postings {
-        let c = component(&lookup, posting.account_id)?;
-        if lookup.current(c.id)?.origin != AccountOriginV1::External {
+        let c = component(state, posting.account_id)?;
+        if crate::catalog::CatalogEngine::current(state, c.id)?.origin != AccountOriginV1::External
+        {
             continue;
         }
         let amount = posting.amount.normalized()?;
@@ -664,10 +661,10 @@ fn clearing_allowed(state: &DomainState, recognition: RecognitionId, mode: Admis
     match mode {
         Admission::Ordinary => false,
         Admission::Replacement => true,
-        Admission::Audit => state.records().values().any(|r| {
-            matches!(r, AuthoritativeRecordV1::AssociationRevision(a)
-                if a.recognitions.contains(&recognition))
-        }),
+        Admission::Audit => state
+            .records()
+            .of::<AssociationRevisionV1>()
+            .any(|a| a.recognitions.contains(&recognition)),
     }
 }
 pub(crate) fn restore(
@@ -743,7 +740,6 @@ fn consumed(
     state: &DomainState,
     adoptions: &[ActivityAdoptionV1],
 ) -> Result<BTreeSet<AdoptionId>, EngineError> {
-    let lookup = Lookup::new(state);
     let mut consumed = BTreeSet::new();
     let mut owners = BTreeMap::<Fact, Vec<&ActivityAdoptionV1>>::new();
     let mut legs = BTreeSet::new();
@@ -752,15 +748,12 @@ fn consumed(
     // moved each of those facts to a backfill or to the new opening.
     let retired: BTreeSet<SegmentId> = state
         .records()
-        .values()
-        .filter_map(|r| match r {
-            AuthoritativeRecordV1::AccountingSegment(s) => s.prior_segment,
-            _ => None,
-        })
+        .of::<AccountingSegmentV1>()
+        .filter_map(|s| s.prior_segment)
         .collect();
     // An adoption whose legs a correction replaced no longer owns its facts;
     // its replacement binds them.
-    let released = &lookup.replaced().retired;
+    let released = &crate::correction::replaced_adoptions(state).retired;
     for a in adoptions {
         for leg in &a.legs {
             if !legs.insert(*leg) {
@@ -802,7 +795,7 @@ fn consumed(
         // A split replacement binds one fact to several legs; it owns it once.
         let mut facts = BTreeSet::new();
         for facet in a.facets.iter().filter(|_| !released.contains(&a.id)) {
-            facts.insert(facet_of(&lookup, &facet.source, false)?.0);
+            facts.insert(facet_of(state, &facet.source, false)?.0);
         }
         for source in a
             .opening()
@@ -810,18 +803,16 @@ fn consumed(
             .filter(|o| !retired.contains(&o.segment_id))
             .flat_map(|o| o.included_activity.iter())
         {
-            owners.entry(fact_in(&lookup, source)?).or_default().push(a);
+            owners.entry(fact_in(state, source)?).or_default().push(a);
         }
         for fact in facts {
             owners.entry(fact).or_default().push(a);
         }
     }
-    for record in state.records().values() {
-        if let AuthoritativeRecordV1::PendingExpiry(expiry) = record {
-            crate::expiry::validate(state, expiry)?;
-            if !consumed.insert(expiry.pending_adoption) {
-                return Err(duplicate("pending_adoption").naming(expiry.pending_adoption));
-            }
+    for expiry in state.records().of::<PendingExpiryV1>() {
+        crate::expiry::validate(state, expiry)?;
+        if !consumed.insert(expiry.pending_adoption) {
+            return Err(duplicate("pending_adoption").naming(expiry.pending_adoption));
         }
     }
     for list in owners.values() {
@@ -843,9 +834,8 @@ impl RecognitionEngine {
         state: &DomainState,
         request: &ActivityRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let lookup = Lookup::new(state);
-        let draft = Self::draft(&lookup, request, Admission::Ordinary, None)?;
-        let mut all = Self::audit_in(&lookup)?;
+        let draft = Self::draft(state, request, Admission::Ordinary, None)?;
+        let mut all = Self::audit_in(state)?;
         all.push(draft.adoption);
         consumed(&prospective(state, &draft.records), &all)?;
         Ok(DecisionPlan {
@@ -862,16 +852,15 @@ impl RecognitionEngine {
     /// Draft one adoption. A draft that replaces the legs of `retiring` may
     /// split its facts and binds facts that `retiring` adopted.
     fn draft(
-        lookup: &Lookup,
+        state: &DomainState,
         request: &ActivityRequestV1,
         mode: Admission,
         retiring: Option<&ActivityAdoptionV1>,
     ) -> Result<Draft, EngineError> {
-        let state = lookup.state;
-        let facets = validate(lookup, request, true, retiring.is_some())?;
-        let recognition = monetary(lookup, request, mode)?;
+        let facets = validate(state, request, true, retiring.is_some())?;
+        let recognition = monetary(state, request, mode)?;
         let segment = match mode {
-            Admission::Ordinary => crate::segments::initial(lookup, request, true)?,
+            Admission::Ordinary => crate::segments::initial(state, request, true)?,
             _ => None,
         };
         let ids = [request.adoption_id.into(), request.event.id.into()]
@@ -888,7 +877,7 @@ impl RecognitionEngine {
         // Legs whose adoption a correction retired, or this draft retires, no
         // longer own their facts.
         let mut released = BTreeSet::new();
-        for id in &lookup.replaced().retired {
+        for id in &crate::correction::replaced_adoptions(state).retired {
             if let Some(AuthoritativeRecordV1::ActivityAdoption(a)) =
                 state.records().get(&(*id).into())
             {
@@ -900,9 +889,9 @@ impl RecognitionEngine {
         // retired adoption releases its legs; a new adoption cannot reuse them.
         let roots: Vec<Result<ObservationId, EngineError>> = facets
             .iter()
-            .map(|binding| Ok(facet_of(lookup, &binding.source, false)?.0.0))
+            .map(|binding| Ok(facet_of(state, &binding.source, false)?.0.0))
             .collect();
-        for old in lookup.recognitions() {
+        for old in state.records().of::<RecognitionV1>() {
             if old.leg_ids.iter().any(|l| request.event.legs.contains(l))
                 || recognition.as_ref().is_some_and(|r| {
                     r.id == old.id
@@ -919,7 +908,8 @@ impl RecognitionEngine {
             }
             for allocation in &old.evidence_allocations {
                 for (binding, root) in facets.iter().zip(&roots) {
-                    if lookup.root(allocation.observation)?.0 == root.clone()?
+                    if crate::recognition::source_root(state, allocation.observation)?.0
+                        == root.clone()?
                         && allocation.facet == binding.source.facet
                     {
                         return Err(duplicate("legs.sources.facet").naming(old.id));
@@ -968,40 +958,36 @@ impl RecognitionEngine {
         })
     }
     pub fn audit(state: &DomainState) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
-        Self::audit_in(&Lookup::new(state))
+        Self::audit_in(state)
     }
-    fn audit_in(lookup: &Lookup) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
-        let state = lookup.state;
+    fn audit_in(state: &DomainState) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
         let mut adoptions = Vec::new();
         // Replay has admitted each immutable correction owner against its exact
         // prior prefix. Keep the original adoption's reconstruction independent
         // of the replacement while binding both to the verified native index.
         let corrections = crate::correction::correction_chains(state)?;
-        let split = &lookup.replaced().replacements;
+        let split = &crate::correction::replaced_adoptions(state).replacements;
         let mut lineage_owners = BTreeMap::<LineageId, Vec<RecognitionId>>::new();
-        for r in lookup.recognitions() {
+        for r in state.records().of::<RecognitionV1>() {
             if !corrections.is_replacement(r.id) {
                 lineage_owners.entry(r.lineage).or_default().push(r.id);
             }
         }
-        for (key, record) in state.records() {
-            let AuthoritativeRecordV1::ActivityAdoption(a) = record else {
-                continue;
-            };
-            if *key != RecordId::from(a.id) {
+        for (key, a) in state.records().entries::<ActivityAdoptionV1>() {
+            if key != RecordId::from(a.id) {
                 return Err(EngineError::refused("id").naming(a.id));
             }
             let request = restore(state, a)?;
-            if validate(lookup, &request, false, split.contains(&a.id))? != a.facets {
+            if validate(state, &request, false, split.contains(&a.id))? != a.facets {
                 return Err(EngineError::refused("facets").naming(a.id));
             }
-            if let Some(segment) = crate::segments::initial(lookup, &request, false)?
+            if let Some(segment) = crate::segments::initial(state, &request, false)?
                 && state.records().get(&segment.id.into())
                     != Some(&AuthoritativeRecordV1::AccountingSegment(segment))
             {
                 return Err(EngineError::refused("status.kind").naming(a.id));
             }
-            if let Some(r) = monetary(lookup, &request, Admission::Audit)? {
+            if let Some(r) = monetary(state, &request, Admission::Audit)? {
                 if lineage_owners.get(&r.lineage).map(Vec::as_slice) != Some([r.id].as_slice()) {
                     return Err(duplicate("status.terms.lineage").naming(r.id));
                 }
@@ -1052,12 +1038,12 @@ fn prospective(state: &DomainState, records: &[AuthoritativeRecordV1]) -> Domain
 /// `added` identities the replacement adds beyond its drafts must differ from
 /// every draft identity and from each other.
 pub(crate) fn adopt_drafts<'a>(
-    lookup: &Lookup,
+    state: &DomainState,
     requests: impl IntoIterator<Item = &'a ActivityRequestV1>,
     retired: AdoptionId,
     added: &[uuid::Uuid],
 ) -> Result<Vec<(Vec<AuthoritativeRecordV1>, RecognitionV1)>, EngineError> {
-    let mut all = RecognitionEngine::audit_in(lookup)?;
+    let mut all = RecognitionEngine::audit_in(state)?;
     for adoption in all.iter_mut().filter(|a| a.id == retired) {
         if let ActivityStatusV1::Posted(PostedAdoptionV1 {
             kind: ActivityKindV1::Opening(opening),
@@ -1071,7 +1057,7 @@ pub(crate) fn adopt_drafts<'a>(
     let mut ids = BTreeSet::new();
     let mut planned = Vec::new();
     for request in requests {
-        let draft = RecognitionEngine::draft(lookup, request, Admission::Replacement, None)?;
+        let draft = RecognitionEngine::draft(state, request, Admission::Replacement, None)?;
         let Some(recognition) = draft.recognition else {
             return Err(EngineError::refused("status.terms"));
         };
@@ -1101,7 +1087,7 @@ pub(crate) fn adopt_drafts<'a>(
     if added.iter().any(|id| !ids.insert(*id)) {
         return Err(duplicate("adoption_id"));
     }
-    consumed(&prospective(lookup.state, &records), &all)?;
+    consumed(&prospective(state, &records), &all)?;
     Ok(planned)
 }
 /// Plan `request`, a posted adoption that replaces the legs of `retired`,
@@ -1135,12 +1121,11 @@ pub(crate) fn replace_adoption(
     if request.prior_pending() != retired.prior_pending() {
         return Err(EngineError::refused("status.kind.prior_pending").naming(retired.id));
     }
-    let lookup = Lookup::new(state);
-    let draft = RecognitionEngine::draft(&lookup, request, Admission::Ordinary, Some(retired))?;
+    let draft = RecognitionEngine::draft(state, request, Admission::Ordinary, Some(retired))?;
     let recognition = draft
         .recognition
         .ok_or_else(|| EngineError::refused("status.terms"))?;
-    let mut all = RecognitionEngine::audit_in(&lookup)?;
+    let mut all = RecognitionEngine::audit_in(state)?;
     for adoption in all.iter_mut().filter(|a| a.id == retired.id) {
         adoption.facets.clear();
         if let ActivityStatusV1::Posted(PostedAdoptionV1 {

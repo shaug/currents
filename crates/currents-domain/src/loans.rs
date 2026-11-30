@@ -10,7 +10,6 @@ use crate::catalog::{CatalogEngine, incomplete, known_time, version};
 use crate::investments::quantity::{
     account, exact, fresh_id, known_leg, owner_interpretation, slotted_entry,
 };
-use crate::lookup::Lookup;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,7 +20,7 @@ pub struct LoanEngine;
 /// Portions on one expense account post as one sum, so each is checked on
 /// its own.
 fn amount(
-    lookup: &Lookup,
+    state: &DomainState,
     unit: UnitId,
     portion: &LoanPortionV1,
 ) -> Result<Option<Amount>, EngineError> {
@@ -33,7 +32,7 @@ fn amount(
     if amount.unit_id != unit || amount.coefficient < 0 {
         return Err(EngineError::refused("portions"));
     }
-    exact(lookup, &amount)?;
+    exact(state, &amount)?;
     Ok(Some(amount))
 }
 
@@ -41,7 +40,7 @@ fn amount(
 /// the lender's movement row when it names one, and otherwise none (ruling
 /// G6). Returns the fact it binds, if any.
 fn principal_leg(
-    lookup: &Lookup,
+    state: &DomainState,
     event: EventId,
     interpretation: &InterpretationV1,
     item: &AdoptedLegV1,
@@ -56,7 +55,7 @@ fn principal_leg(
         return Err(EngineError::refused("principal_leg.leg.movement").naming(leg.id));
     }
     if !item.sources.is_empty() {
-        return known_leg(lookup, event, interpretation, item, UnitKind::Currency).map(Some);
+        return known_leg(state, event, interpretation, item, UnitKind::Currency).map(Some);
     }
     if leg.event_id != event {
         return Err(EngineError::refused("principal_leg.leg.event_id").naming(leg.id));
@@ -101,7 +100,6 @@ impl LoanEngine {
         state: &DomainState,
         request: &LoanPaymentV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let lookup = Lookup::new(state);
         version(request.schema_version)?;
         let Some(AuthoritativeRecordV1::AccountComponent(loan)) =
             state.records().get(&request.loan.into())
@@ -109,7 +107,7 @@ impl LoanEngine {
             return Err(incomplete());
         };
         let current = CatalogEngine::current(state, loan.id)?;
-        let unit = lookup.unit(loan.unit_id)?;
+        let unit = crate::catalog::unit(state, loan.unit_id)?;
         // The catalog declares only external accounts as liabilities.
         if current.catalog.account_class != AccountClass::Liability
             || current.catalog.lifecycle != Lifecycle::Open
@@ -139,7 +137,7 @@ impl LoanEngine {
         // The cash leaves another external account in the loan's unit.
         let cash = &request.cash;
         let mut facts = BTreeSet::from([known_leg(
-            &lookup,
+            state,
             event.id,
             interpretation,
             cash,
@@ -172,7 +170,7 @@ impl LoanEngine {
         let mut total = payment;
         let mut amounts = Vec::with_capacity(request.portions.len());
         for portion in &request.portions {
-            let amount = amount(&lookup, loan.unit_id, portion)?;
+            let amount = amount(state, loan.unit_id, portion)?;
             if let Some(amount) = amount {
                 total = total.checked_add(&amount)?;
             }
@@ -211,7 +209,7 @@ impl LoanEngine {
         match (&request.principal_leg, amounts[0]) {
             (Some(item), Some(principal)) if principal.coefficient != 0 => {
                 if let Some(fact) = principal_leg(
-                    &lookup,
+                    state,
                     event.id,
                     interpretation,
                     item,
@@ -276,7 +274,7 @@ impl LoanEngine {
                 return Err(EngineError::refused(field).naming(id));
             }
         }
-        let recognition = slotted_entry(&lookup, Ok, &legs, &request.terms, &required, &mut ids)?;
+        let recognition = slotted_entry(state, Ok, &legs, &request.terms, &required, &mut ids)?;
 
         let payment = LoanPaymentRecordV1 {
             id: request.id,
@@ -319,9 +317,10 @@ impl LoanEngine {
 /// segment replacement refuses such a recognition, as they refuse trades,
 /// except the owner's resolution of an unresolved portion (ruling G8).
 pub(crate) fn pays(state: &DomainState, recognition: &RecognitionV1) -> bool {
-    state.records().values().any(|record| {
-        matches!(record, AuthoritativeRecordV1::LoanPayment(p) if p.recognition == recognition.id)
-    })
+    state
+        .records()
+        .of::<LoanPaymentRecordV1>()
+        .any(|p| p.recognition == recognition.id)
 }
 
 /// The loan payment whose recognition is `recognition`, if one is.
@@ -329,10 +328,10 @@ pub(crate) fn payment_of(
     state: &DomainState,
     recognition: RecognitionId,
 ) -> Result<Option<&LoanPaymentRecordV1>, EngineError> {
-    let mut payments = state.records().values().filter_map(|record| match record {
-        AuthoritativeRecordV1::LoanPayment(p) if p.recognition == recognition => Some(p),
-        _ => None,
-    });
+    let mut payments = state
+        .records()
+        .of::<LoanPaymentRecordV1>()
+        .filter(|p| p.recognition == recognition);
     match (payments.next(), payments.next()) {
         (payment, None) => Ok(payment),
         _ => Err(EngineError::refused("recognition").naming(recognition)),

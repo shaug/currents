@@ -36,10 +36,8 @@ fn digest(bytes: &[u8]) -> Digest {
 type DatePolicies<'a> = BTreeMap<(DatePolicyId, u32), Vec<&'a DateConversionPolicyV1>>;
 fn date_policies(state: &DomainState) -> DatePolicies<'_> {
     let mut policies = DatePolicies::new();
-    for record in state.records().values() {
-        if let AuthoritativeRecordV1::DateConversionPolicy(p) = record {
-            policies.entry((p.id, p.version)).or_default().push(p);
-        }
+    for p in state.records().of::<DateConversionPolicyV1>() {
+        policies.entry((p.id, p.version)).or_default().push(p);
     }
     policies
 }
@@ -143,11 +141,8 @@ impl AccountingAdapter {
         let policies = date_policies(state);
         let mut lineages: BTreeSet<_> = state
             .records()
-            .values()
-            .filter_map(|record| match record {
-                AuthoritativeRecordV1::Recognition(r) => Some(r.lineage),
-                _ => None,
-            })
+            .of::<RecognitionV1>()
+            .map(|r| r.lineage)
             .collect();
         for r in recognitions {
             if !ids.insert(r.id)

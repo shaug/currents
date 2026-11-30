@@ -160,15 +160,9 @@ impl Anchor {
     fn of(state: &DomainState, segment: &AccountingSegmentV1) -> Result<Self, EngineError> {
         let opening = state
             .records()
-            .values()
-            .find_map(|record| match record {
-                AuthoritativeRecordV1::ActivityAdoption(a)
-                    if a.recognition() == Some(segment.opening) =>
-                {
-                    a.opening()
-                }
-                _ => None,
-            })
+            .of::<ActivityAdoptionV1>()
+            .filter(|a| a.recognition() == Some(segment.opening))
+            .find_map(|a| a.opening())
             .ok_or_else(incomplete)?;
         let TemporalValue::Date { civil, .. } = opening.cutoff else {
             return Err(incomplete());
@@ -204,10 +198,7 @@ pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, Eng
         return Err(stale());
     }
     let mut legs = BTreeMap::<LegId, &FinancialLegV1>::new();
-    for record in state.records().values() {
-        let AuthoritativeRecordV1::Recognition(recognition) = record else {
-            continue;
-        };
+    for recognition in state.records().of::<RecognitionV1>() {
         if recognition.kind != RecognitionKind::Activity || index.reversed.contains(&recognition.id)
         {
             continue;
@@ -323,12 +314,11 @@ pub(crate) fn current_version(
     let mut current = observation;
     let mut seen = BTreeSet::from([current]);
     loop {
-        let mut next = state.records().values().filter_map(|record| match record {
-            AuthoritativeRecordV1::ObservationVersion(o) if o.prior_version == Some(current) => {
-                Some(o.id)
-            }
-            _ => None,
-        });
+        let mut next = state
+            .records()
+            .of::<ObservationVersionV1>()
+            .filter(|o| o.prior_version == Some(current))
+            .map(|o| o.id);
         let Some(successor) = next.next() else {
             return Ok(current);
         };
@@ -374,11 +364,9 @@ pub(crate) fn catalog(
 ) -> Result<SetAccountCatalogV1, EngineError> {
     let component = state
         .records()
-        .values()
-        .find_map(|record| match record {
-            AuthoritativeRecordV1::AccountComponent(c) if c.account_id == account => Some(c.id),
-            _ => None,
-        })
+        .of::<AccountComponentV1>()
+        .find(|c| c.account_id == account)
+        .map(|c| c.id)
         .ok_or_else(|| EngineError::refused("scope"))?;
     Ok(CatalogEngine::current(state, component)?.catalog)
 }

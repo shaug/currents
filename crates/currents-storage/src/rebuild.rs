@@ -72,12 +72,11 @@ impl HistoryReader {
                 if index.date_policies.contains_key(&key) || declared.contains_key(&key) {
                     continue;
                 }
-                if let Some(policy) = prior.records().values().find_map(|record| match record {
-                    AuthoritativeRecordV1::DateConversionPolicy(p) if (p.id, p.version) == key => {
-                        Some(p)
-                    }
-                    _ => None,
-                }) {
+                if let Some(policy) = prior
+                    .records()
+                    .of::<DateConversionPolicyV1>()
+                    .find(|p| (p.id, p.version) == key)
+                {
                     declared.insert(key, policy.clone());
                 }
             }

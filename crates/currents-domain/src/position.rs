@@ -274,19 +274,23 @@ fn components(
 /// Every declared alias, with the component that declares it. Catalog
 /// revisions only add aliases, so the union is each component's current set.
 fn aliases(state: &DomainState) -> Vec<(&SourceAliasV1, ComponentId)> {
-    let mut found = Vec::new();
-    for record in state.records().values() {
-        match record {
-            AuthoritativeRecordV1::AccountComponent(c) => {
-                found.extend(c.aliases.iter().map(|a| (a, c.id)));
-            }
-            AuthoritativeRecordV1::AccountCatalogRevision(r) => {
-                found.extend(r.catalog.aliases.iter().map(|a| (a, r.component_id)));
-            }
-            _ => {}
-        }
+    // Aliases follow the declaring records' ID order across both kinds.
+    let records = state.records();
+    let mut found = BTreeMap::<RecordId, Vec<(&SourceAliasV1, ComponentId)>>::new();
+    for (key, c) in records.entries::<AccountComponentV1>() {
+        found.insert(key, c.aliases.iter().map(|a| (a, c.id)).collect());
     }
-    found
+    for (key, r) in records.entries::<AccountCatalogRevisionV1>() {
+        found.insert(
+            key,
+            r.catalog
+                .aliases
+                .iter()
+                .map(|a| (a, r.component_id))
+                .collect(),
+        );
+    }
+    found.into_values().flatten().collect()
 }
 
 /// The source balances that bind one component.
@@ -308,10 +312,7 @@ fn balances(
 ) -> Result<BTreeMap<ComponentId, Reading>, EngineError> {
     let aliases = aliases(state);
     let mut readings: BTreeMap<ComponentId, Reading> = BTreeMap::new();
-    for record in state.records().values() {
-        let AuthoritativeRecordV1::ObservationVersion(observation) = record else {
-            continue;
-        };
+    for observation in state.records().of::<ObservationVersionV1>() {
         let bound: BTreeSet<ComponentId> = aliases
             .iter()
             .filter(|(alias, _)| {
@@ -477,10 +478,7 @@ fn unresolved_payment(
     day: Date,
 ) -> bool {
     let reversed = state.accounting().map(|index| &index.reversed);
-    state.records().values().any(|record| {
-        let AuthoritativeRecordV1::LoanPayment(payment) = record else {
-            return false;
-        };
+    state.records().of::<LoanPaymentRecordV1>().any(|payment| {
         let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
             state.records().get(&payment.cash.leg_id.into())
         else {
@@ -968,11 +966,8 @@ impl Graph {
     fn revision(&mut self, state: &DomainState, version: u32) -> Result<RecordId, EngineError> {
         let revision = state
             .records()
-            .values()
-            .find_map(|record| match record {
-                AuthoritativeRecordV1::DatasetPolicyRevision(r) if r.version == version => Some(r),
-                _ => None,
-            })
+            .of::<DatasetPolicyRevisionV1>()
+            .find(|r| r.version == version)
             .ok_or_else(incomplete)?;
         let from = revision.effective_scope.start.map_or_else(
             || "with no start date".into(),

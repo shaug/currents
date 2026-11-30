@@ -215,10 +215,11 @@ fn holding<'s>(
     root: &AccountComponentV1,
     found: Found,
 ) -> Result<(Found, Option<Holding<'s>>), EngineError> {
-    let Some(position) = state.records().values().find_map(|record| match record {
-        AuthoritativeRecordV1::Position(p) if p.quantity_account == root.account_id => Some(p),
-        _ => None,
-    }) else {
+    let Some(position) = state
+        .records()
+        .of::<PositionV1>()
+        .find(|p| p.quantity_account == root.account_id)
+    else {
         return Ok((found, None));
     };
     let read = InvestmentEngine::holdings(state, position.id, day)?;
@@ -533,10 +534,7 @@ fn covered(
     as_of: Boundary,
 ) -> bool {
     let posted = Boundary::of(&leg.posting);
-    state.records().values().any(|record| {
-        let AuthoritativeRecordV1::ImportReceipt(receipt) = record else {
-            return false;
-        };
+    state.records().of::<ImportReceiptV1>().any(|receipt| {
         &receipt.source == source
             && receipt.reported_coverage.iter().any(|c| {
                 c.status == CoverageStatus::Complete
