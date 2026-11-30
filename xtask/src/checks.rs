@@ -514,7 +514,7 @@ const CUR_017_SUITES: &Suites = &[
             "cur_017_4_available_posted_never_compared",
             "cur_017_balance_boundary_and_unit",
             "cur_017_balance_needs_anchor",
-            "cur_017_balance_kind_product_versions",
+            "cur_017_balance_kind_product",
             "cur_017_balance_claim_replay_and_applicability",
             "cur_017_anchor_invalidates_activity_claim",
             "cur_017_4_holdings_value_match_fails",
@@ -929,7 +929,7 @@ fn ticket_cur_018() -> Result<Value> {
         "suites":ticket_suites("CUR018", CUR_018_SUITES)?,
         "source_precedence_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/position/source-precedence.json")).map_err(|e| e.to_string())?),
         "transfer_overlap_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/position/transfer-overlap.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic effective-dated dataset policy revisions with replay re-admission and the governing-policy lookup, and in-process per-component position selection by source as-of boundary with the anchored balance or known movements, freshness labels, pending activity, the selected sources' reported coverage and unrecorded balance discrepancies, and the household aggregate at exact governing ownership shares in the reporting currency with named omissions, version-2 catalog overlap declarations so the aggregate counts a brokerage total or its parts, never both, transfer membership from allocated source lines and complete coverage so in-flight funds count once as an exact amount, a range or an indeterminate total, and per-component explanations of the selection inputs at the same read basis, answered with position queries through the encrypted service's test planner, and owner dataset policy commands whose preview lists the components whose position changes, submitted through the same planner; no production route"
+        "scope":"synthetic effective-dated dataset policy revisions with replay re-admission and the governing-policy lookup, and in-process per-component position selection by source as-of boundary with the anchored balance or known movements, freshness labels, pending activity, the selected sources' reported coverage and unrecorded balance discrepancies, and the household aggregate at exact governing ownership shares in the reporting currency with named omissions, version-2 catalog overlap declarations so the aggregate counts a brokerage total or its parts, never both, transfer membership from allocated source lines and complete coverage so in-flight funds count once as an exact amount, a range or an indeterminate total, and per-component explanations of the selection inputs at the same read basis, answered with position queries through the encrypted service's DomainPlanner, and owner dataset policy commands whose preview lists the components whose position changes, submitted through the same planner; synthetic datasets only, no production activation"
     }))
 }
 fn ticket_cur_019() -> Result<Value> {

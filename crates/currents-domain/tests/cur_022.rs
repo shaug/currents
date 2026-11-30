@@ -1118,7 +1118,6 @@ fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
         }],
         effective: on.clone(),
         posting: on,
-        relationships: vec![],
         unresolved_residual: SourceValue::Absent,
         interpretation: SourceValue::Known(interpretation.clone()),
     };
@@ -1127,7 +1126,6 @@ fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
         event: FinancialEventV1 {
             id: id(8510),
             legs: vec![leg.id],
-            relationships: vec![],
             interpretation: SourceValue::Known(interpretation),
         },
         cash: AdoptedLegV1 {
@@ -3531,16 +3529,7 @@ fn cur_022_backfill_refusals() {
     // opening of B from a second balance observation is ready.
     let (mut cash_world, cash_rows) = basis_trading();
     let first = supported_opening(&mut cash_world);
-    let balance = evidence(&mut cash_world, 270, 3300, None);
-    if let Some(AuthoritativeRecordV1::ObservationVersion(o)) = cash_world.records.get_mut(&id(270))
-    {
-        o.semantic_kind = ObservationKind::Balance;
-    }
-    if let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) =
-        cash_world.records.get_mut(&id(271))
-    {
-        p.product.facets[0].kind = ObservationKind::Balance;
-    }
+    let balance = balance_evidence(&mut cash_world, 270, 3300);
     let plan = RecognitionEngine::adopt(&cash_world, &first).unwrap();
     let cash_world = admit(&cash_world, &planned(&cash_world, &plan)).unwrap();
     let basis = first.financial.as_ref().unwrap().opening.clone().unwrap();

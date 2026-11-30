@@ -269,7 +269,7 @@ dto!(OwnershipPerimeterV1 { id:RecordId, version:u32, ownership:Vec<OwnershipV1>
 dto!(ImportReceiptV1 { id:RecordId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, truncated:bool, complete:bool, contents:Vec<ContentReferenceV1> });
 dto!(ReportedFieldV1 { name:String, value:SourceValue<String> });
 dto!(ObservationVersionV1 { id:RecordId, source:SourceIdentityV1, original_ids:Vec<String>, sanitized_representation:String, reported_fields:Vec<ReportedFieldV1>, temporal:TemporalValue, semantic_kind:ObservationKind, prior_version:Option<RecordId>, tombstone_of:Option<RecordId>, content_digest:Digest });
-dto!(MovementFacetV1 { lineage_key:RecordId, kind:ObservationKind, amount:SourceValue<Amount>, relationships:Vec<RecordId>, temporal:TemporalValue });
+dto!(MovementFacetV1 { lineage_key:RecordId, kind:ObservationKind, amount:SourceValue<Amount>, temporal:TemporalValue });
 dto!(ParseProductV1 { source_version_id:RecordId, parser_id:String, parser_version:String, facets:Vec<MovementFacetV1> });
 // What a source-reported balance measures (technical design section 6).
 // Only balances of the same kind compare. A lender's payoff quote and its
@@ -286,22 +286,9 @@ dto!(BalanceFacetKindV1 {
     facet: RecordId,
     kind: BalanceKindV1
 });
-/// Addressable immutable product. Legacy unaddressed products remain unchanged.
-/// Schema version 2 adds `balance_kinds`: one kind for each balance facet, in
-/// facet ID order. A version-1 product has none, and its bytes are unchanged.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AddressedParseProductV1 {
-    pub id: RecordId,
-    pub schema_version: u32,
-    pub product: ParseProductV1,
-    pub balance_kinds: Vec<BalanceFacetKindV1>,
-}
-dto!(AddressedParseProductWireV1 {
-    id: RecordId,
-    schema_version: u32,
-    product: ParseProductV1
-});
-dto!(AddressedParseProductWireV2 {
+// Addressable immutable product. `balance_kinds` holds one kind for each
+// balance facet, in facet ID order.
+dto!(AddressedParseProductV1 {
     id: RecordId,
     schema_version: u32,
     product: ParseProductV1,
@@ -309,7 +296,7 @@ dto!(AddressedParseProductWireV2 {
 });
 impl AddressedParseProductV1 {
     pub fn validate(&self) -> Result<(), EngineError> {
-        if !matches!(self.schema_version, 1 | 2) {
+        if self.schema_version != 1 {
             return Err(EngineError::version());
         }
         if self.id.0.is_nil()
@@ -331,78 +318,17 @@ impl AddressedParseProductV1 {
             .collect();
         balances.sort();
         let named: Vec<RecordId> = self.balance_kinds.iter().map(|k| k.facet).collect();
-        let kinds_valid = if self.schema_version == 1 {
-            named.is_empty()
-        } else {
-            named == balances && named.windows(2).all(|pair| pair[0] < pair[1])
-        };
-        if !kinds_valid {
+        if named != balances || !named.windows(2).all(|pair| pair[0] < pair[1]) {
             return Err(EngineError::invalid());
         }
         Ok(())
     }
-    /// The kind of balance `facet` reports. A version-1 product reports no
-    /// kind, so its balances read as `Unknown`.
+    /// The kind of balance `facet` reports.
     pub fn balance_kind(&self, facet: RecordId) -> BalanceKindV1 {
         self.balance_kinds
             .iter()
             .find(|k| k.facet == facet)
             .map_or(BalanceKindV1::Unknown, |k| k.kind)
-    }
-}
-impl serde::Serialize for AddressedParseProductV1 {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        self.validate().map_err(serde::ser::Error::custom)?;
-        if self.schema_version == 1 {
-            return AddressedParseProductWireV1 {
-                id: self.id,
-                schema_version: self.schema_version,
-                product: self.product.clone(),
-            }
-            .serialize(serializer);
-        }
-        AddressedParseProductWireV2 {
-            id: self.id,
-            schema_version: self.schema_version,
-            product: self.product.clone(),
-            balance_kinds: self.balance_kinds.clone(),
-        }
-        .serialize(serializer)
-    }
-}
-impl<'de> serde::Deserialize<'de> for AddressedParseProductV1 {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        use serde::de::Error;
-        // The version decides the shape: only version 1 omits `balance_kinds`.
-        let value = serde_json::Value::deserialize(deserializer)?;
-        let product = if value.get("schema_version") == Some(&serde_json::json!(1)) {
-            let wire = AddressedParseProductWireV1::deserialize(value).map_err(D::Error::custom)?;
-            Self {
-                id: wire.id,
-                schema_version: wire.schema_version,
-                product: wire.product,
-                balance_kinds: vec![],
-            }
-        } else {
-            let wire = AddressedParseProductWireV2::deserialize(value).map_err(D::Error::custom)?;
-            Self {
-                id: wire.id,
-                schema_version: wire.schema_version,
-                product: wire.product,
-                balance_kinds: wire.balance_kinds,
-            }
-        };
-        product.validate().map_err(D::Error::custom)?;
-        Ok(product)
-    }
-}
-impl Schema for AddressedParseProductV1 {
-    fn schema() -> serde_json::Value {
-        let mut first = AddressedParseProductWireV1::schema();
-        first["properties"]["schema_version"] = serde_json::json!({"const":1});
-        let mut second = AddressedParseProductWireV2::schema();
-        second["properties"]["schema_version"] = serde_json::json!({"const":2});
-        serde_json::json!({"oneOf":[first, second]})
     }
 }
 dto!(EvidenceAllocationV1 {
@@ -411,9 +337,8 @@ dto!(EvidenceAllocationV1 {
     amount: Amount
 });
 dto!(InterpretationV1 { kind:DecisionKind, authority:AuthorityKind, evidence:Vec<RecordId>, reason:String });
-dto!(FinancialEventV1 { id:RecordId, legs:Vec<LegId>, relationships:Vec<RecordId>, interpretation:SourceValue<InterpretationV1> });
-dto!(FinancialLegV1 { id:LegId, event_id:RecordId, account_id:AccountId, movement:Amount, allocations:Vec<EvidenceAllocationV1>, effective:TemporalValue, posting:TemporalValue, relationships:Vec<RecordId>, unresolved_residual:SourceValue<Amount>, interpretation:SourceValue<InterpretationV1> });
-dto!(AssociationV1 { id:RecordId, kind:RelationshipKind, legs:Vec<LegId>, allocations:Vec<EvidenceAllocationV1>, survivor:Option<LegId>, corrections:Vec<RecognitionId>, reason:String });
+dto!(FinancialEventV1 { id:RecordId, legs:Vec<LegId>, interpretation:SourceValue<InterpretationV1> });
+dto!(FinancialLegV1 { id:LegId, event_id:RecordId, account_id:AccountId, movement:Amount, allocations:Vec<EvidenceAllocationV1>, effective:TemporalValue, posting:TemporalValue, unresolved_residual:SourceValue<Amount>, interpretation:SourceValue<InterpretationV1> });
 dto!(PostingV1 {
     id: RecordId,
     account_id: AccountId,
@@ -646,7 +571,6 @@ dto!(ProposedValueV1 {
 // grant and sets no value; an owner adopts it with an assignment whose source
 // names it.
 dto!(OrganizationProposalV1 { id:RecordId, schema_version:u32, legs:Vec<LegId>, inputs:Vec<ProposalInputFieldV1>, model:String, model_version:String, context:Vec<RecordId>, outputs:Vec<ProposedValueV1>, confidence:u32, note:String });
-dto!(RuleV1 { id:RecordId, version:u32, operation_kinds:Vec<DecisionKind>, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, grant_id:GrantId, revoked:bool });
 /// The tier an organization rule answers in: one account's legs, or every
 /// leg in the dataset.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -697,7 +621,7 @@ dto!(LoanUnresolvedPortionV1 {
 dto!(LoanPaymentRecordV1 { id:RecordId, schema_version:u32, loan:RecordId, event_id:RecordId, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions:Vec<LoanPortionV1>, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 dto!(DecisionEnvelopeV1 { id:RecordId, commit:CommitSeq, item_position:u32, decision_type:DecisionKind, schema_version:u32, actor:RecordId, authority:AuthorityKind, grant_id:Option<GrantId>, command_id:CommandId, command_digest:Digest, references:Vec<RecordId>, recorded_time:RecordedInstant, adopted_result:Vec<RecordId>, policy:PolicyReferenceV1, corrections:Vec<RecordId>, supersedes:Vec<RecordId> });
 tagged!(AuthoritativeRecordV1 {
- DateConversionPolicy(DateConversionPolicyV1), FrozenAccountingManifest(FrozenAccountingManifestV1), Dataset(DatasetDefinitionV1), DatasetPolicy(DatasetPolicyV1), UnitCatalog(UnitCatalogV1), AccountComponent(AccountComponentV1), AccountAlias(AccountAliasV1), OwnershipPerimeter(OwnershipPerimeterV1), ImportReceipt(ImportReceiptV1), ObservationVersion(ObservationVersionV1), ParseProduct(ParseProductV1), AddressedParseProduct(AddressedParseProductV1), FinancialEvent(FinancialEventV1), FinancialLeg(FinancialLegV1), Association(AssociationV1), Allocation(EvidenceAllocationV1), Decision(DecisionEnvelopeV1), Recognition(RecognitionV1), RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1), AccountingSegment(AccountingSegmentV1), SegmentReemission(SegmentReemissionV1), ReconciliationClaim(ReconciliationClaimV1), ReconciliationDisposition(ReconciliationDispositionV1), Organization(OrganizationRecordV1), Rule(RuleV1), Review(ReviewRecordV1), Commitment(CommitmentV1), OccurrenceMatch(OccurrenceMatchV1), Scenario(ScenarioV1), ForecastRun(ForecastRunV1), AccountCatalogRevision(AccountCatalogRevisionV1), ActivityAdoption(ActivityAdoptionV1), PendingExpiry(PendingExpiryV1), AssociationRevision(AssociationRevisionV1), RelationshipCapture(RelationshipCaptureV1), RelationshipParseRevision(RelationshipParseRevisionV1), Security(SecurityV1), Position(PositionV1), Trade(TradeV1), DatasetPolicyRevision(DatasetPolicyRevisionV1), HoldingsSnapshot(HoldingsSnapshotV1), OrganizationAssignment(OrganizationAssignmentV1), Reinvestment(ReinvestmentV1), CorporateAction(CorporateActionV1), OrganizationProposal(OrganizationProposalV1), RuleDefinition(RuleDefinitionV1), ManualObservation(ManualObservationV1), FxExchange(FxExchangeV1), RuleGrant(RuleGrantV1), FxRates(FxRatesV1), DisposalBasis(DisposalBasisV1), LoanPayment(LoanPaymentRecordV1), LotTransfer(LotTransferV1), SplitCorrection(SplitCorrectionV1)
+ DateConversionPolicy(DateConversionPolicyV1), FrozenAccountingManifest(FrozenAccountingManifestV1), Dataset(DatasetDefinitionV1), DatasetPolicy(DatasetPolicyV1), UnitCatalog(UnitCatalogV1), AccountComponent(AccountComponentV1), AccountAlias(AccountAliasV1), OwnershipPerimeter(OwnershipPerimeterV1), ImportReceipt(ImportReceiptV1), ObservationVersion(ObservationVersionV1), AddressedParseProduct(AddressedParseProductV1), FinancialEvent(FinancialEventV1), FinancialLeg(FinancialLegV1), Decision(DecisionEnvelopeV1), Recognition(RecognitionV1), RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1), AccountingSegment(AccountingSegmentV1), SegmentReemission(SegmentReemissionV1), ReconciliationClaim(ReconciliationClaimV1), ReconciliationDisposition(ReconciliationDispositionV1), Organization(OrganizationRecordV1), Review(ReviewRecordV1), Commitment(CommitmentV1), OccurrenceMatch(OccurrenceMatchV1), Scenario(ScenarioV1), ForecastRun(ForecastRunV1), AccountCatalogRevision(AccountCatalogRevisionV1), ActivityAdoption(ActivityAdoptionV1), PendingExpiry(PendingExpiryV1), AssociationRevision(AssociationRevisionV1), RelationshipCapture(RelationshipCaptureV1), RelationshipParseRevision(RelationshipParseRevisionV1), Security(SecurityV1), Position(PositionV1), Trade(TradeV1), DatasetPolicyRevision(DatasetPolicyRevisionV1), HoldingsSnapshot(HoldingsSnapshotV1), OrganizationAssignment(OrganizationAssignmentV1), Reinvestment(ReinvestmentV1), CorporateAction(CorporateActionV1), OrganizationProposal(OrganizationProposalV1), RuleDefinition(RuleDefinitionV1), ManualObservation(ManualObservationV1), FxExchange(FxExchangeV1), RuleGrant(RuleGrantV1), FxRates(FxRatesV1), DisposalBasis(DisposalBasisV1), LoanPayment(LoanPaymentRecordV1), LotTransfer(LotTransferV1), SplitCorrection(SplitCorrectionV1)
 });
 choices!(CommandState {
     Committed,

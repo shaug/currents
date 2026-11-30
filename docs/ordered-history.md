@@ -20,8 +20,7 @@ ordered operations, without changing this transaction ownership.
 
 Positions are all records in vector order, followed by decision envelopes in their
 vector order. Explicit decision commit/item/command bindings must agree. Every
-record variant is preserved, including anonymous ParseProduct, Allocation and
-OccurrenceMatch values. The complete canonical DomainCommitV1 is stored, alongside
+record variant is preserved, including OccurrenceMatch values. The complete canonical DomainCommitV1 is stored, alongside
 ordered item bytes/digests and a reference index. A commit digest is SHA-256 of
 RFC8785 canonical DomainCommitV1 with its own `digest` set to 32 zero bytes. It
 includes previous_digest, native mapping and result. Item digests and raw content
@@ -76,8 +75,11 @@ No receipt or cursor is exposed before commit. Previously published incomplete
 sub-batches retain their incomplete/truncated flags; a later complete receipt
 never rewrites them. Provider completeness claims and sanitization belong to the
 acquisition adapter; storage cannot infer them. Unpublished staging is not
-history. Opening a store removes any staging an earlier session left behind,
-because every handle dies with the store that made it.
+history. An append spends the handles it receives, along with the instruction
+bytes a closure stages: the writer discards their staging rows when the append
+returns, whether it committed or not. Opening a store removes any staging an
+earlier session left behind, because every handle dies with the store that made
+it.
 
 ## Reference inventory and limits
 
@@ -93,14 +95,10 @@ are provenance identities, not nonexistent authoritative actor/device tables.
 
 The exhaustive AuthoritativeRecordV1 match in storage/references.rs documents
 record-specific edges. It checks observation predecessor/tombstone, parse source,
-facets, allocations, event/leg/association/recognition/segment closure, decision
-and review references, policies, account/unit roles, organization and planning
-references. A missing ID or wrong kind fails the transaction. ParseProduct and
-Allocation remain stored anonymous values. C02/C07 must add exact immutable
-parse-product/version references before adoption can distinguish parser reruns
-with shared facet lineage. A fabricated RecordId cannot target an anonymous parse
-product. Storage does not claim that absent provenance contract or semantic
-allocation conservation is implemented.
+facets, allocations, event/leg/recognition/segment closure, decision and review
+references, policies, account/unit roles, organization and planning references.
+A missing ID or wrong kind fails the transaction. Storage does not claim that
+absent provenance contract or semantic allocation conservation is implemented.
 
 Committed CommandResultV1 effects receive the same structural checks on append,
 prefix reads and reopen. `records` and `invalidations` resolve to the existing

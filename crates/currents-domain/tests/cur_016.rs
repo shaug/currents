@@ -284,6 +284,14 @@ fn dated(
     };
     product.product.facets[0].temporal = date(day);
     product.product.facets[0].kind = kind;
+    product.balance_kinds = if kind == ObservationKind::Balance {
+        vec![BalanceFacetKindV1 {
+            facet: binding.facet,
+            kind: BalanceKindV1::Unknown,
+        }]
+    } else {
+        vec![]
+    };
     binding
 }
 fn at(request: &mut ActivityRequestV1, day: &str) {

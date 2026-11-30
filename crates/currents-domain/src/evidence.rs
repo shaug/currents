@@ -128,9 +128,7 @@ impl ValidatedEvidenceBatchV1 {
         for (position, (observation, product)) in
             batch.observations.iter().zip(&batch.products).enumerate()
         {
-            if product.schema_version != 1 {
-                return Err(EngineError::version());
-            }
+            product.validate()?;
             if product.product.source_version_id != observation.id
                 || product.product.parser_id != batch.format.parser_id()
                 || product.product.parser_version != batch.parser_version
@@ -157,10 +155,7 @@ impl ValidatedEvidenceBatchV1 {
                     return Err(EngineError::invalid());
                 }
             }
-            if facet.kind != kind(position)
-                || !facet.relationships.is_empty()
-                || facet.temporal != observation.temporal
-            {
+            if facet.kind != kind(position) || facet.temporal != observation.temporal {
                 return Err(EngineError::invalid());
             }
             if batch
@@ -269,14 +264,10 @@ impl EvidenceEngine {
             }
             // A reparse keeps source facet lineage; a new product cannot rename or resize it.
             for prior in state.records.values() {
-                let prior = match prior {
-                    AuthoritativeRecordV1::AddressedParseProduct(p) => Some(&p.product),
-                    AuthoritativeRecordV1::ParseProduct(p) => Some(p),
-                    _ => None,
-                };
-                if let Some(prior) = prior
-                    && prior.source_version_id == product.product.source_version_id
+                if let AuthoritativeRecordV1::AddressedParseProduct(prior) = prior
+                    && prior.product.source_version_id == product.product.source_version_id
                     && prior
+                        .product
                         .facets
                         .iter()
                         .map(|f| f.lineage_key)

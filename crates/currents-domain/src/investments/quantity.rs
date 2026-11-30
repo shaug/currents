@@ -542,7 +542,6 @@ pub(crate) fn known_leg(
     };
     if leg.id.0.is_nil()
         || leg.event_id != event
-        || !leg.relationships.is_empty()
         || leg.unresolved_residual != SourceValue::Absent
         || leg.interpretation != SourceValue::Known(interpretation.clone())
         || leg.allocations != [allocation]
@@ -882,9 +881,7 @@ impl InvestmentEngine {
         }
         let interpretation = &request.interpretation;
         owner_interpretation(state, interpretation)?;
-        if request.event.interpretation != SourceValue::Known(interpretation.clone())
-            || !request.event.relationships.is_empty()
-        {
+        if request.event.interpretation != SourceValue::Known(interpretation.clone()) {
             return Err(invalid());
         }
 

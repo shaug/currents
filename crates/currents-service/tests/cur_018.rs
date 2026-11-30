@@ -224,7 +224,6 @@ impl World {
                 let (_, connection, original_id, _) = balances.iter().find(|b| b.0 == n).unwrap();
                 observation.source.connection_id = fixture::id(*connection);
                 observation.original_ids = vec![(*original_id).into()];
-                product.schema_version = 2;
                 product.balance_kinds = vec![BalanceFacetKindV1 {
                     facet: product.product.facets[0].lineage_key,
                     kind: BalanceKindV1::Posted,
@@ -398,10 +397,7 @@ async fn cur_018_policy_commands_authorized_and_versioned() {
     let mut world = World::new(Name::A).await;
     let state = refresh_financial(&mut world.f, None).await;
     let counting = std::sync::Arc::new(Counting {
-        inner: RelationshipPlanner {
-            state,
-            evidence: None,
-        },
+        inner: currents_service::DomainPlanner::new(state, None),
         prepared: std::sync::atomic::AtomicUsize::new(0),
     });
     world.f.planner.set(counting.clone());

@@ -35,9 +35,11 @@ CUR-008 structural reference clarification (new foundational contract): `Decisio
 The implemented synthetic C03 lifecycle and private trusted-host/planning seams
 are specified in [serialized commands](../serialized-commands.md). Service consumes
 the existing protocol DTOs through service→protocol→types; it has no direct
-accounting, SQLx or native dependency. Public wire DTOs are unchanged. Actual
-financial planners, signed-host authority and production activation remain with
-their named owners.
+accounting, SQLx or native dependency. Public wire DTOs are unchanged. The
+service's `DomainPlanner` (`crates/currents-service/src/planner.rs`) routes each
+supported operation to its domain engine, whose owner defines its financial
+meaning. Signed-host authority and production activation remain with their
+named owners.
 
 `CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalogComplete(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-024 adds `RecordManualPositionComplete(RecordManualPositionV1)` and `RecordLoanPaymentComplete(RecordLoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
@@ -87,13 +89,13 @@ rejects a confirmation whose claim no longer applies at the prior history.
 
 Files: `crates/currents-acquisition/src/{adapter,capture,parse,identity,refresh}.rs`, `crates/currents-domain/src/{evidence,relationship_evidence,relationship_parse,associations,association_admission,association_duplicates,expiry}.rs`.
 
-`AdapterCapabilitiesV1` defines endpoint allowlist, credential scopes, IDs/revision order, deletion/lifecycle, history, units/components/balance semantics, paging and freshness; unknown is explicit. `CaptureBatchV1 { connection_id, source_identity, parser_version, coverage, cursor, observations, sanitized_contract, original_capture_time }`; `ParseProductV1 { source_version_id, parser_id, parser_version, facets:Vec<MovementFacetV1> }`; `MovementFacetV1 { lineage_key, kind, amount, relationships, temporal }`. Facet lineage survives parse/provider revisions; payroll has separate net/gross/withholding/contribution facets.
+`AdapterCapabilitiesV1` defines endpoint allowlist, credential scopes, IDs/revision order, deletion/lifecycle, history, units/components/balance semantics, paging and freshness; unknown is explicit. `CaptureBatchV1 { connection_id, source_identity, parser_version, coverage, cursor, observations, sanitized_contract, original_capture_time }`; `ParseProductV1 { source_version_id, parser_id, parser_version, facets:Vec<MovementFacetV1> }`; `MovementFacetV1 { lineage_key, kind, amount, temporal }`. Facet lineage survives parse/provider revisions; payroll has separate net/gross/withholding/contribution facets.
 
-CUR012 adds the compatible authoritative `AddressedParseProductV1 { id:RecordId, schema_version:u32, product:ParseProductV1 }` under the `AddressedParseProduct` record kind. Schema versions 1 and 2 are supported. IDs are frozen trusted acceptance input and distinct from source/facet IDs. This is a new explicit decision/evidence reference role with same/prior-prefix closure; legacy unaddressed `ParseProductV1` remains unchanged and gains no fabricated address. The bounded in-process profile/context/batch types and rejection policy are documented in [synthetic import profiles](../formats/import-profiles.md). No provider precedence policy is introduced.
+CUR012 adds the authoritative `AddressedParseProductV1 { id:RecordId, schema_version:u32, product:ParseProductV1, balance_kinds:Vec<BalanceFacetKindV1> }` under the `AddressedParseProduct` record kind, at schema version 1. IDs are frozen trusted acceptance input and distinct from source/facet IDs. This is a new explicit decision/evidence reference role with same/prior-prefix closure. The bounded in-process profile/context/batch types and rejection policy are documented in [synthetic import profiles](../formats/import-profiles.md). No provider precedence policy is introduced.
 
 ### CUR-017 balance kind
 
-Schema version 2 adds `balance_kinds:Vec<BalanceFacetKindV1 { facet:RecordId, kind:BalanceKindV1 }>`, where `BalanceKindV1` is `Posted`, `Available`, `Statement`, `Payoff`, `AccruedInterest` or `Unknown`. `Payoff` is a lender's payoff quote and `AccruedInterest` is a lender's accrued-interest figure (CUR-024); neither is a posted balance. A version-2 product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. A version-1 product has no `balance_kinds` field, keeps its canonical bytes and admission rules, and reports every balance as `Unknown`; its wire form with the field is refused. Every other version is refused with `UnsupportedVersion`. Domain replay and storage admit both versions through `AddressedParseProductV1::validate`. The synthetic import profiles still emit version-1 movement products, and evidence batch admission still requires version 1. Every addressed product of one observation must report the same kind for a facet; a version-1 or unaddressed product reports `Unknown`. Reconciliation refuses an observation whose products disagree.
+`BalanceFacetKindV1 { facet:RecordId, kind:BalanceKindV1 }` names one balance facet's kind, where `BalanceKindV1` is `Posted`, `Available`, `Statement`, `Payoff`, `AccruedInterest` or `Unknown`. `Payoff` is a lender's payoff quote and `AccruedInterest` is a lender's accrued-interest figure (CUR-024); neither is a posted balance. A product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. Every other schema version is refused with `UnsupportedVersion`. Domain replay and storage check products through `AddressedParseProductV1::validate`. The synthetic import profiles emit movement, holding and valuation products, which name no kinds. Every addressed product of one observation must report the same kind for a facet. Reconciliation refuses an observation whose products disagree.
 
 CUR-021 adds the `SyntheticHoldings` profile,
 `FileParser::parse_holdings(input,HoldingsProfileV1)`, and
@@ -724,7 +726,7 @@ journal balance exactly; there is no quantization. Its reasons are:
   no civil date.
 - `IncompatibleBalanceKinds`: the source balance is `Available`,
   `Statement`, `Payoff` or `AccruedInterest`. `UnknownBalanceKind`: it is
-  `Unknown`, as every balance of a version-1 product is.
+  `Unknown`.
 - `IncompatibleUnits`: the source balance is not in the account's unit.
 - `UnexplainedResidual`: the balances compare and differ. `differences` holds
   the source balance minus the journal balance, in the source's convention:
@@ -952,16 +954,14 @@ whose response changes (ruling G8 on #27). It refuses what `set` refuses,
 and what the query refuses, such as a basis that names another commit. A
 revision whose effective dates exclude the requested date changes nothing.
 
-The service's synthetic test planner
-(`crates/currents-service/tests/support/financial_service.rs`) dispatches
-`SetDatasetPolicy` to `PolicyEngine::set`. Its preview's effects list the
+The service's `DomainPlanner` dispatches `SetDatasetPolicy` to
+`PolicyEngine::set`. Its preview's effects list the
 revision ID and the accounts of the components `affected` gives at each
 distinct basis the request's changes adopt. The approval scope covers those
 accounts as a `Policy` decision. The plan lists no invalidations: positions
 are computed, never stored, and reconciliation claims read no policy field
 (the CUR-017 claim applicability checkpoint). The command keeps the
-service's authorization, approval, retry and stale-head rules. There is no
-production planner.
+service's authorization, approval, retry and stale-head rules.
 
 ### CUR-018 position selection checkpoint
 
@@ -1045,8 +1045,7 @@ forward by later movements.
 - `ambiguous_alias`: a balance's aliases bind two or more components.
 - `incompatible_balance_kind`: a balance is `Available`, `Statement`,
   `Payoff` or `AccruedInterest`.
-- `unknown_balance_kind`: a balance is `Unknown`, as every balance of a
-  version-1 product is.
+- `unknown_balance_kind`: a balance is `Unknown`.
 - `incompatible_unit`: a balance is not in the component's unit.
 - `unknown_as_of`: a balance's as-of time is unknown.
 - `unknown_amount`: a balance's amount is not known. It is not listed in
@@ -1468,13 +1467,11 @@ revision's first effective date. A manual observation's summary names its as-of 
 an observation's sanitized representation, a source's original text or a
 manual observation's method.
 
-The service's synthetic test planner
-(`crates/currents-service/tests/support/financial_service.rs`) answers
-`QueryPosition` and `Explain` through `PositionEngine`. `QueryPosition`
+The service's `DomainPlanner` answers `QueryPosition` and `Explain` through
+`PositionEngine`. `QueryPosition`
 reads the accounts and components the query names; `Explain` reads the one
 component it names. The response's `processed_head` is the state's commit,
-and `Service::query` refuses a basis other than its head. There is no
-production query dispatch.
+and `Service::query` refuses a basis other than its head.
 
 <a id="c10"></a>
 
@@ -1706,9 +1703,7 @@ Replay treats rule assignments without a rule version as an adoption: the
 commit must be exactly the plan `adopt` gives for their rule against the
 prior commit. So it refuses an assignment that names no grant, a revoked
 grant, a grant for another version, a grant recorded in the same commit, or a
-grant that does not cover the leg's account, field or conditions. The legacy
-`Rule(RuleV1)` record keeps its golden vector, and replay refuses it with a
-version error.
+grant that does not cover the leg's account, field or conditions.
 
 A leg correction asks about each current owner assignment that holds a value
 on a leg it retires, and the owner moves the value to the replacement legs
@@ -1721,8 +1716,7 @@ an edited note asks once, about its latest version. A rule assignment on a
 retired leg asks nothing and stays on that leg. The service's grant check
 and capability scopes (C03), rule predicates beyond account and exact
 reported values, splits by rule, history reports and the command route
-belong to later work. `OrganizationRecordV1.allocations` and standalone
-`Allocation` records stay refused.
+belong to later work. `OrganizationRecordV1.allocations` stay refused.
 
 ### CUR-019 organization proposals
 
@@ -2514,8 +2508,7 @@ FxFeeV1 { side:FxSideV1, amount:Amount, account:AccountId }
 FxSideV1 = Source | Destination
 FxBasisV1 = Validated(FxRateTermsV1 { quote:FxQuoteV1, increment:Amount }) | Unresolved(FxUnresolvedTermsV1 { quote:Option<FxQuoteV1>, explanation })
 FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, fees:Vec<FxFeeV1>, basis:FxBasisV1, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
-FxExchangeV1 v1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, quote:FxQuoteV1, increment, exact, posted, remainder, recognition, interpretation, governing_policy }
-FxExchangeV1 v2 { id, schema_version:2, event_id, source, destination, fees:Vec<FxFeeV1>, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
+FxExchangeV1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, fees:Vec<FxFeeV1>, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
 FxStatusV1 = Validated(FxValidatedV1 { quote, increment, exact, remainder }) | Unresolved(FxUnresolvedV1 { stated:Option<FxStatedQuoteV1 { quote, implied, difference }>, explanation })
 ```
 
@@ -2559,11 +2552,10 @@ account. Each control posting takes its side's converted amount. Each unit
 sums to zero, so C05 freezes one entry, and the two amounts never offset each
 other. The planner refuses a posting to any other account or in another unit
 than its account's, and a leg at or before a supported opening's cutoff. The
-plan holds the event, both legs, an `FxExchangeV1` and the recognition. A
-validated exchange without fees produces a version-1 record, whose bytes are
-unchanged; it keeps `exact`, `posted` (the converted destination amount) and
-`remainder` (`exact` minus `posted`). Every other exchange produces a
-version-2 record with its fees and status. `AuthoritativeRecordV1` adds
+plan holds the event, both legs, an `FxExchangeV1` and the recognition. The
+record keeps its fees, `posted` (the converted destination amount) and its
+status; a validated status keeps `exact` and `remainder` (`exact` minus
+`posted`). `AuthoritativeRecordV1` adds
 `FxExchange(FxExchangeV1)`, and C04 checks its event, legs, sources,
 recognition, quote units, fee accounts and policy references.
 
@@ -2806,10 +2798,9 @@ An owner records a manual observation or a loan payment through the C03
 service with one of these two tags (ruling G1 on #33). Each tag holds the
 domain request unchanged, so the caller supplies every identity, and the
 command keeps the service's authorization, preview, approval, retry and
-stale-head rules. The synthetic test planner prepares an observation with
+stale-head rules. The service's `DomainPlanner` prepares an observation with
 `ManualEngine::observe` and a payment with `LoanEngine::recognize` at the
-verified prefix; there is no production planner yet. An observation posts
-nothing, so its approval scope names its component's account as an
+verified prefix. An observation posts nothing, so its approval scope names its component's account as an
 `Interpretation` decision. A payment's approval scope names every account its
 recognition posts to as a `Recognition` decision. An engine refusal returns no
 preview.

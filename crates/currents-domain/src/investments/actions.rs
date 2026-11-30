@@ -424,7 +424,6 @@ impl InvestmentEngine {
                 let event = &paid.event;
                 if paid.fraction.normalized()? != fraction
                     || event.interpretation != SourceValue::Known(interpretation.clone())
-                    || !event.relationships.is_empty()
                     || event.legs != [leg.id]
                     || leg.movement.unit_id != carrying.unit_id
                     || leg.movement.coefficient <= 0
