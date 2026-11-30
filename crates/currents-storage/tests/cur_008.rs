@@ -346,7 +346,7 @@ async fn duplicate_bytes() {
     );
     let pool = tamper_pool(&dir.path().join("data.db")).await;
     for sql in [
-        "UPDATE currents_items SET canonical=x'00'",
+        "UPDATE currents_items SET digest=zeroblob(32)",
         "DELETE FROM currents_items",
         "DELETE FROM currents_blobs",
         "UPDATE currents_commits SET digest=zeroblob(32)",
@@ -538,8 +538,7 @@ async fn chain_tamper() {
         .unwrap();
     let item = serde_json_canonicalizer::to_vec(&rewritten.records[0]).unwrap();
     let digest: [u8; 32] = Sha256::digest(&item).into();
-    sqlx::query("UPDATE currents_items SET canonical=?,digest=? WHERE seq=1 AND position=0")
-        .bind(item)
+    sqlx::query("UPDATE currents_items SET digest=? WHERE seq=1 AND position=0")
         .bind(digest.as_slice())
         .execute(pool.pool())
         .await
@@ -561,9 +560,9 @@ async fn chain_tamper() {
         "DROP TRIGGER currents_references_no_delete; DELETE FROM currents_references",
         "DROP TRIGGER currents_references_no_update; UPDATE currents_references SET target_kind='ObservationVersion',target_id='00000000-0000-0000-0000-0000000003e9',target_version=0 WHERE rowid=(SELECT min(rowid) FROM currents_references WHERE position=1)",
         "INSERT INTO currents_definitions(kind,id,version,seq,position) VALUES('Review','00000000-0000-0000-0000-000000000194',0,1,0)",
-        "DROP TRIGGER currents_items_no_update; UPDATE currents_items SET canonical=(SELECT canonical FROM currents_items WHERE position=1) WHERE position=0",
+        "DROP TRIGGER currents_items_no_update; UPDATE currents_items SET kind=(SELECT kind FROM currents_items WHERE position=1) WHERE position=0",
         // Extra rows beside every expected one.
-        "INSERT INTO currents_items SELECT seq,(SELECT max(position)+1 FROM currents_items),kind,digest,canonical FROM currents_items WHERE position=0",
+        "INSERT INTO currents_items SELECT seq,(SELECT max(position)+1 FROM currents_items),kind,digest FROM currents_items WHERE position=0",
         "INSERT INTO currents_references SELECT * FROM currents_references WHERE rowid=(SELECT min(rowid) FROM currents_references)",
         "INSERT INTO currents_content_refs SELECT * FROM currents_content_refs WHERE rowid=(SELECT min(rowid) FROM currents_content_refs)",
     ] {

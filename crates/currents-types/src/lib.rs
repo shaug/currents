@@ -6,11 +6,13 @@ pub mod ids;
 pub mod records;
 pub mod schema;
 pub mod time;
+pub mod walk;
 pub use amount::*;
 pub use errors::*;
 pub use ids::*;
 pub use records::*;
 pub use time::*;
+pub use walk::{Walk, Walker};
 
 pub mod contracts;
 pub use contracts::*;

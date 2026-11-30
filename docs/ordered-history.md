@@ -20,8 +20,8 @@ dev-dependencies enable.
 
 Positions are all records in vector order, followed by decision envelopes in their
 vector order. Explicit decision commit/item/command bindings must agree. Every
-record variant is preserved, including OccurrenceMatch values. The complete canonical DomainCommitV1 is stored, alongside
-ordered item bytes/digests and a reference index. A commit digest is SHA-256 of
+record variant is preserved, including OccurrenceMatch values. The complete canonical DomainCommitV1 is stored once, alongside
+ordered item digests and a reference index. A commit digest is SHA-256 of
 RFC8785 canonical DomainCommitV1 with its own `digest` set to 32 zero bytes. It
 includes previous_digest, native mapping and result. Item digests and raw content
 digests are independent SHA-256 values. SQL guards enforce contiguous sequence,
@@ -93,11 +93,15 @@ only within this file and at or before the referring commit, including same-
 commit forward references. Decision actor/grant and source connection/device IDs
 are provenance identities, not nonexistent authoritative actor/device tables.
 
-The exhaustive AuthoritativeRecordV1 match in storage/references.rs documents
+Storage reads references from the typed record, never from its JSON. The
+exhaustive AuthoritativeRecordV1 match in storage/references.rs documents
 record-specific edges. It checks observation predecessor/tombstone, parse source,
 facets, allocations, event/leg/recognition/segment closure, decision and review
 references, policies, account/unit roles, organization and planning references.
-A missing ID or wrong kind fails the transaction. Storage does not claim that
+A typed walk adds the account, unit, dataset and catalog version of every
+account ID, amount and read basis a record holds. Every record kind that states
+a schema version must state the one storage accepts. A missing ID or wrong kind
+fails the transaction. Storage does not claim that
 absent provenance contract or semantic allocation conservation is implemented.
 
 Committed CommandResultV1 effects receive the same structural checks on append,

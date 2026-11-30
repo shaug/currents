@@ -709,6 +709,118 @@ impl AuthoritativeRecordV1 {
             R::SplitCorrection(v) => v.id.into(),
         })
     }
+    /// The record's own version, for a kind whose records are versioned.
+    pub fn version(&self) -> Option<u32> {
+        use AuthoritativeRecordV1 as R;
+        Some(match self {
+            R::DateConversionPolicy(v) => v.version,
+            R::DatasetPolicy(v) => v.version,
+            R::UnitCatalog(v) => v.version,
+            R::OwnershipPerimeter(v) => v.version,
+            R::Organization(v) => v.version,
+            R::Commitment(v) => v.version,
+            R::Scenario(v) => v.version,
+            R::DatasetPolicyRevision(v) => v.version,
+            R::OrganizationAssignment(v) => v.version,
+            R::RuleDefinition(v) => v.version,
+            R::RuleGrant(v) => v.version,
+            R::FrozenAccountingManifest(_)
+            | R::Dataset(_)
+            | R::AccountComponent(_)
+            | R::AccountAlias(_)
+            | R::ImportReceipt(_)
+            | R::ObservationVersion(_)
+            | R::AddressedParseProduct(_)
+            | R::FinancialEvent(_)
+            | R::FinancialLeg(_)
+            | R::Decision(_)
+            | R::Recognition(_)
+            | R::RecognitionCorrectionRevision(_)
+            | R::AccountingSegment(_)
+            | R::SegmentReemission(_)
+            | R::ReconciliationClaim(_)
+            | R::ReconciliationDisposition(_)
+            | R::Review(_)
+            | R::OccurrenceMatch(_)
+            | R::ForecastRun(_)
+            | R::AccountCatalogRevision(_)
+            | R::ActivityAdoption(_)
+            | R::PendingExpiry(_)
+            | R::AssociationRevision(_)
+            | R::RelationshipCapture(_)
+            | R::RelationshipParseRevision(_)
+            | R::Security(_)
+            | R::Position(_)
+            | R::Trade(_)
+            | R::HoldingsSnapshot(_)
+            | R::Reinvestment(_)
+            | R::CorporateAction(_)
+            | R::OrganizationProposal(_)
+            | R::ManualObservation(_)
+            | R::FxExchange(_)
+            | R::FxRates(_)
+            | R::DisposalBasis(_)
+            | R::LoanPayment(_)
+            | R::LotTransfer(_)
+            | R::SplitCorrection(_) => return None,
+        })
+    }
+    /// The record's schema version, for a kind whose records state one.
+    pub fn schema_version(&self) -> Option<u32> {
+        use AuthoritativeRecordV1 as R;
+        Some(match self {
+            R::FrozenAccountingManifest(v) => v.schema_version,
+            R::AddressedParseProduct(v) => v.schema_version,
+            R::Decision(v) => v.schema_version,
+            R::RecognitionCorrectionRevision(v) => v.schema_version,
+            R::SegmentReemission(v) => v.schema_version,
+            R::AccountCatalogRevision(v) => v.schema_version,
+            R::ActivityAdoption(v) => v.schema_version,
+            R::PendingExpiry(v) => v.schema_version,
+            R::AssociationRevision(v) => v.schema_version,
+            R::RelationshipCapture(v) => v.schema_version,
+            R::RelationshipParseRevision(v) => v.schema_version,
+            R::Security(v) => v.schema_version,
+            R::Position(v) => v.schema_version,
+            R::Trade(v) => v.schema_version,
+            R::HoldingsSnapshot(v) => v.schema_version,
+            R::OrganizationAssignment(v) => v.schema_version,
+            R::Reinvestment(v) => v.schema_version,
+            R::CorporateAction(v) => v.schema_version,
+            R::OrganizationProposal(v) => v.schema_version,
+            R::ManualObservation(v) => v.schema_version,
+            R::FxExchange(v) => v.schema_version,
+            R::FxRates(v) => v.schema_version,
+            R::DisposalBasis(v) => v.schema_version,
+            R::LoanPayment(v) => v.schema_version,
+            R::LotTransfer(v) => v.schema_version,
+            R::SplitCorrection(v) => v.schema_version,
+            R::DateConversionPolicy(_)
+            | R::Dataset(_)
+            | R::DatasetPolicy(_)
+            | R::UnitCatalog(_)
+            | R::AccountComponent(_)
+            | R::AccountAlias(_)
+            | R::OwnershipPerimeter(_)
+            | R::ImportReceipt(_)
+            | R::ObservationVersion(_)
+            | R::FinancialEvent(_)
+            | R::FinancialLeg(_)
+            | R::Recognition(_)
+            | R::AccountingSegment(_)
+            | R::ReconciliationClaim(_)
+            | R::ReconciliationDisposition(_)
+            | R::Organization(_)
+            | R::Review(_)
+            | R::Commitment(_)
+            | R::OccurrenceMatch(_)
+            | R::Scenario(_)
+            | R::ForecastRun(_)
+            | R::DatasetPolicyRevision(_)
+            | R::RuleDefinition(_)
+            | R::RuleGrant(_) => return None,
+        })
+    }
 }
 choices!(CommandState {
     Committed,

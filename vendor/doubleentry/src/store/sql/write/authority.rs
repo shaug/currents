@@ -185,19 +185,15 @@ impl CurrentsAuthorityTransaction<'_> {
         position: i64,
         kind: &str,
         digest: &[u8],
-        canonical: &[u8],
     ) -> Result<(), StoreError> {
-        sqlx::query(
-            "INSERT INTO currents_items(seq,position,kind,digest,canonical) VALUES(?,?,?,?,?)",
-        )
-        .bind(seq)
-        .bind(position)
-        .bind(kind)
-        .bind(digest)
-        .bind(canonical)
-        .execute(&mut *self.session.tx)
-        .await
-        .map_err(|e| self.session.fail(e))?;
+        sqlx::query("INSERT INTO currents_items(seq,position,kind,digest) VALUES(?,?,?,?)")
+            .bind(seq)
+            .bind(position)
+            .bind(kind)
+            .bind(digest)
+            .execute(&mut *self.session.tx)
+            .await
+            .map_err(|e| self.session.fail(e))?;
         Ok(())
     }
     /// Insert definition.
@@ -276,12 +272,13 @@ impl CurrentsAuthorityTransaction<'_> {
         }
         Ok(found)
     }
-    /// Read the canonical dataset declaration inside this transaction.
+    /// Read the canonical commit that declares a dataset, and the
+    /// declaration's position in it, inside this transaction.
     ///
     /// # Errors
     /// Returns a database failure without exposing arbitrary SQL.
-    pub async fn dataset_record(&mut self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
-        sqlx::query_scalar("SELECT i.canonical FROM currents_definitions d JOIN currents_items i ON i.seq=d.seq AND i.position=d.position WHERE d.kind='Dataset' AND d.id=? AND d.version=0").bind(id).fetch_optional(&mut *self.session.tx).await.map_err(|e|self.session.fail(e))
+    pub async fn dataset_commit(&mut self, id: &str) -> Result<Option<(Vec<u8>, i64)>, StoreError> {
+        sqlx::query_as("SELECT c.canonical, d.position FROM currents_definitions d JOIN currents_commits c ON c.seq=d.seq WHERE d.kind='Dataset' AND d.id=? AND d.version=0").bind(id).fetch_optional(&mut *self.session.tx).await.map_err(|e|self.session.fail(e))
     }
     /// Insert reference.
     ///

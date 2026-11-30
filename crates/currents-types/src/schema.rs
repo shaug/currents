@@ -54,12 +54,18 @@ macro_rules! dto { ($name:ident { $($field:ident : $ty:ty),* $(,)? }) => {
  #[serde(deny_unknown_fields)]
  pub struct $name {$(#[serde(deserialize_with="currents_types::schema::required")] pub $field:$ty),*}
  impl $crate::schema::Schema for $name {fn schema()->serde_json::Value{serde_json::json!({"type":"object","additionalProperties":false,"required":[$(stringify!($field)),*],"properties":{$(stringify!($field):<$ty as $crate::schema::Schema>::schema()),*}})}}
+ impl $crate::walk::Walk for $name {fn walk(&self, walker: &mut dyn $crate::walk::Walker) {$( $crate::walk::Walk::walk(&self.$field, &mut *walker); )* let _ = walker;}}
 }; }
 #[macro_export]
 macro_rules! choices { ($name:ident { $($variant:ident),* $(,)? }) => {
  #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
  pub enum $name {$($variant),*}
  impl $crate::schema::Schema for $name {fn schema()->serde_json::Value{serde_json::json!({"type":"string","enum":[$(stringify!($variant)),*]})}}
+ impl $crate::walk::Walk for $name {fn walk(&self, _: &mut dyn $crate::walk::Walker) {}}
+ impl $name {
+  /// The variant's name, which is how it serializes.
+  pub fn name(self) -> &'static str {match self {$( Self::$variant => stringify!($variant) ),*}}
+ }
 }; }
 #[macro_export]
 macro_rules! tagged { ($name:ident { $($variant:ident($ty:ty)),* $(,)? }) => {
@@ -69,4 +75,9 @@ macro_rules! tagged { ($name:ident { $($variant:ident($ty:ty)),* $(,)? }) => {
  // Each variant's schema is its own `json!` call. One call over every
  // variant nests a macro level per variant and passes the recursion limit.
  impl $crate::schema::Schema for $name {fn schema()->serde_json::Value{serde_json::json!({"oneOf":serde_json::Value::Array(vec![$( serde_json::json!({"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":stringify!($variant)},"value":<$ty as $crate::schema::Schema>::schema()}})),*])})}}
+ impl $crate::walk::Walk for $name {fn walk(&self, walker: &mut dyn $crate::walk::Walker) {match self {$( Self::$variant(value) => $crate::walk::Walk::walk(value, walker) ),*}}}
+ impl $name {
+  /// The variant's name, which its serialized `kind` tag carries.
+  pub fn kind(&self) -> &'static str {match self {$( Self::$variant(_) => stringify!($variant) ),*}}
+ }
 }; }

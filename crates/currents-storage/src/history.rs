@@ -12,7 +12,7 @@ const MAX_OBSERVATIONS: usize = 10_000;
 // Shared with the private schema query-plan regression so it explains the reader SQL.
 // Each reads one table's rows for a whole commit; the reader groups them by item.
 pub(crate) const COMMIT_ITEMS: &str =
-    "SELECT position,canonical,digest,kind FROM currents_items WHERE seq=? ORDER BY position";
+    "SELECT position,digest,kind FROM currents_items WHERE seq=? ORDER BY position";
 pub(crate) const COMMIT_REFERENCES: &str =
     "SELECT position,target_kind,target_id,target_version FROM currents_references WHERE seq=?";
 pub(crate) const COMMIT_DEFINITIONS: &str =
@@ -472,7 +472,7 @@ impl Writer {
                 {
                     return Err(EngineError::invalid());
                 }
-                tx.insert_item(number, position as i64, &meta.kind, &hash(&bytes).0, &bytes)
+                tx.insert_item(number, position as i64, &meta.kind, &hash(&bytes).0)
                     .await?;
                 for definition in &meta.definitions {
                     if definition.family
@@ -502,11 +502,21 @@ impl Writer {
                     .map(|reference| probes.add(reference))
                     .collect();
             let mut references = Vec::with_capacity(metadata.len());
+            let mut catalogs = BTreeMap::new();
             for meta in &metadata {
                 let mut probed = Vec::with_capacity(meta.references.len());
                 for reference in &meta.references {
                     let reference = if reference.kinds == ["DatasetCatalog"] {
-                        catalog_reference(reference, tx.dataset_record(&reference.id).await?)?
+                        let catalog = match catalogs.get(&reference.id) {
+                            Some(catalog) => *catalog,
+                            None => {
+                                let catalog =
+                                    declared_catalog(tx.dataset_commit(&reference.id).await?)?;
+                                catalogs.insert(reference.id.clone(), catalog);
+                                catalog
+                            }
+                        };
+                        catalog_reference(reference, catalog)
                     } else {
                         reference.clone()
                     };
@@ -657,6 +667,7 @@ impl HistoryReader {
             next: 1,
             through: seq(through)?,
             previous: Digest::default(),
+            catalogs: BTreeMap::new(),
         })
     }
     /// Like `stream_prefix`, but starts after a commit the caller already
@@ -738,6 +749,9 @@ pub struct HistoryStream {
     next: i64,
     through: i64,
     previous: Digest,
+    /// Each dataset's unit catalog, by dataset ID. A dataset's declaration
+    /// never changes, so one lookup serves the rest of the stream.
+    catalogs: BTreeMap<String, UnitCatalogId>,
 }
 impl HistoryStream {
     pub async fn next(&mut self) -> Result<Option<DomainCommitV1>, EngineError> {
@@ -793,9 +807,15 @@ impl HistoryStream {
         // every return (including failure), not retained for the whole archive.
         let mut verified_content = BTreeMap::new();
         let mut probes = Probes::default();
-        let mut described = describe(&mut self.tx, &items, self.next, &mut probes)
-            .await
-            .into_iter();
+        let mut described = describe(
+            &mut self.tx,
+            &items,
+            self.next,
+            &mut probes,
+            &mut self.catalogs,
+        )
+        .await
+        .into_iter();
         let effects: Vec<Probed> = crate::references::command_effects(&c.command_result.effects)
             .map(|reference| probes.add(reference))
             .collect();
@@ -820,7 +840,7 @@ impl HistoryStream {
             {
                 return Err(schema::failure());
             }
-            if row.canonical != bytes || row.digest != hash(&bytes).0 || row.kind != meta.kind {
+            if row.digest != hash(&bytes).0 || row.kind != meta.kind {
                 return Err(schema::failure());
             }
             let mut expected_references = Vec::new();
@@ -904,7 +924,6 @@ struct Described {
 }
 /// One stored item's row.
 struct ItemRow {
-    canonical: Vec<u8>,
     digest: Vec<u8>,
     kind: String,
 }
@@ -924,7 +943,7 @@ impl CommitRows {
         seq: i64,
         count: usize,
     ) -> Result<Self, EngineError> {
-        let items: Vec<(i64, Vec<u8>, Vec<u8>, String)> = sqlx::query_as(COMMIT_ITEMS)
+        let items: Vec<(i64, Vec<u8>, String)> = sqlx::query_as(COMMIT_ITEMS)
             .bind(seq)
             .fetch_all(&mut **tx)
             .await
@@ -955,11 +974,7 @@ impl CommitRows {
         Ok(Self {
             items: items
                 .into_iter()
-                .map(|(_, canonical, digest, kind)| ItemRow {
-                    canonical,
-                    digest,
-                    kind,
-                })
+                .map(|(_, digest, kind)| ItemRow { digest, kind })
                 .collect(),
             references: by_position(
                 count,
@@ -1000,6 +1015,7 @@ async fn describe(
     items: &[AuthoritativeRecordV1],
     through: i64,
     probes: &mut Probes,
+    catalogs: &mut BTreeMap<String, UnitCatalogId>,
 ) -> Vec<Result<Described, EngineError>> {
     let mut described = Vec::with_capacity(items.len());
     for item in items {
@@ -1019,8 +1035,14 @@ async fn describe(
         let mut failed = false;
         for reference in &meta.references {
             let reference = if reference.kinds == ["DatasetCatalog"] {
-                let bytes = sqlx::query_scalar("SELECT i.canonical FROM currents_definitions d JOIN currents_items i ON i.seq=d.seq AND i.position=d.position WHERE d.kind='Dataset' AND d.id=? AND d.version=0 AND d.seq<=?").bind(&reference.id).bind(through).fetch_optional(&mut **tx).await.map_err(schema::sql_failure);
-                bytes.and_then(|bytes| catalog_reference(reference, bytes))
+                let catalog = match catalogs.get(&reference.id) {
+                    Some(catalog) => Ok(*catalog),
+                    None => sqlx::query_as("SELECT c.canonical, d.position FROM currents_definitions d JOIN currents_commits c ON c.seq=d.seq WHERE d.kind='Dataset' AND d.id=? AND d.version=0 AND d.seq<=?").bind(&reference.id).bind(through).fetch_optional(&mut **tx).await.map_err(schema::sql_failure).and_then(declared_catalog),
+                };
+                if let Ok(catalog) = catalog {
+                    catalogs.insert(reference.id.clone(), catalog);
+                }
+                catalog.map(|catalog| catalog_reference(reference, catalog))
             } else {
                 Ok(reference.clone())
             };
@@ -1165,21 +1187,29 @@ impl ContentStream {
     }
 }
 
+/// The unit catalog a dataset declares, from the commit that declares the
+/// dataset and the declaration's position in it.
+fn declared_catalog(row: Option<(Vec<u8>, i64)>) -> Result<UnitCatalogId, EngineError> {
+    let (bytes, position) = row.ok_or_else(EngineError::invalid)?;
+    let commit: DomainCommitV1 = serde_json::from_slice(&bytes).map_err(|_| schema::failure())?;
+    match usize::try_from(position)
+        .ok()
+        .and_then(|position| commit.records.get(position))
+    {
+        Some(AuthoritativeRecordV1::Dataset(dataset)) => Ok(dataset.unit_catalog),
+        _ => Err(schema::failure()),
+    }
+}
+/// A read basis's catalog version names a version of its dataset's catalog.
 fn catalog_reference(
     reference: &crate::references::Reference,
-    bytes: Option<Vec<u8>>,
-) -> Result<crate::references::Reference, EngineError> {
-    let record: AuthoritativeRecordV1 =
-        serde_json::from_slice(&bytes.ok_or_else(EngineError::invalid)?)
-            .map_err(|_| schema::failure())?;
-    let AuthoritativeRecordV1::Dataset(dataset) = record else {
-        return Err(schema::failure());
-    };
-    Ok(crate::references::Reference {
+    catalog: UnitCatalogId,
+) -> crate::references::Reference {
+    crate::references::Reference {
         kinds: vec!["UnitCatalog".into()],
-        id: dataset.unit_catalog.to_string(),
+        id: catalog.to_string(),
         version: reference.version,
-    })
+    }
 }
 
 mod definitions;
