@@ -1,6 +1,6 @@
 //! Full frozen reconstruction into an explicit trusted-host destination.
 use currents_storage::{
-    EncryptedStore, EvidenceHashes, HistoryReader, ReplayEvidence, ReplayReport,
+    EncryptedStore, EvidenceHashes, FrozenCommit, HistoryReader, ReplayEvidence, ReplayReport,
 };
 use currents_types::*;
 #[cfg(feature = "synthetic-test-fixtures")]
@@ -123,16 +123,10 @@ impl ReplayCoordinator {
         let mut stream = source.stream_prefix(through).await?;
         while let Some(commit) = stream.next().await? {
             control.checkpoint().await?;
-            verify_retained_relationships(source, &commit).await?;
-            let mut projection = state.clone();
-            currents_domain::ReplayEngine::apply(&mut projection, &commit)?;
-            let next = source
-                .rebuild_commit(destination, &state, &commit, &mut hashes)
+            let frozen = replay_step(source, &mut state, &commit).await?;
+            source
+                .write_frozen(destination, &frozen, &commit, &mut hashes)
                 .await?;
-            projection.accounting = Some(next);
-            currents_domain::recognition::RecognitionEngine::audit(&projection)?;
-            currents_domain::associations::IdentityEngine::audit(&projection)?;
-            state = projection;
         }
         drop(stream);
         control.checkpoint().await?;
@@ -183,6 +177,27 @@ impl Replayed {
         report.problems = source.problems;
         Ok((report, self.state))
     }
+}
+
+/// Move a verified projection over one commit in place, with replay's
+/// per-commit checks: retained relationship content, domain records, the
+/// accounting index and its correspondence with the frozen batch, and the
+/// whole-projection audits. Returns the commit's frozen instructions for a
+/// destination write. A caller discards the state after an error.
+pub(crate) async fn replay_step(
+    source: &HistoryReader,
+    state: &mut DomainState,
+    commit: &DomainCommitV1,
+) -> Result<FrozenCommit, EngineError> {
+    verify_retained_relationships(source, commit).await?;
+    // Domain errors come first, as when the index was checked after them.
+    let frozen = source.frozen(state, commit).await;
+    currents_domain::ReplayEngine::apply(state, commit)?;
+    let frozen = frozen?;
+    frozen.advance(state, commit)?;
+    currents_domain::recognition::RecognitionEngine::audit(state)?;
+    currents_domain::associations::IdentityEngine::audit(state)?;
+    Ok(frozen)
 }
 
 pub(crate) async fn verify_retained_relationships(
