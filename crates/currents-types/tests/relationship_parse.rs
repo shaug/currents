@@ -1,4 +1,4 @@
-use currents_types::*;
+use currents_types::associations::CapturedFacetBindingV1;
 #[test]
 fn cur_015_3_parser_binding_addresses_correction() {
     let original = serde_json::json!({"capture":"00000000-0000-0000-0000-000000000001", "source_record":"r", "source_revision":"v1", "facet":"movement", "parse_revision":null});

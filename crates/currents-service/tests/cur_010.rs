@@ -2,9 +2,22 @@
 #[path = "support/lifecycle.rs"]
 mod support;
 use currents_accounting::test_fixtures::{self, ClosureFault};
-use currents_protocol::*;
+use currents_protocol::{
+    CommandBodyV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1, canonical_bytes,
+    command_digest,
+};
 use currents_service::{self as service_api, CommandPlan, CommandPlanner};
-use currents_types::*;
+use currents_types::{
+    accounting::AccountingPrefixV1,
+    commands::{
+        AccountingIntent, CommandState, MetadataDeclarationV1, ReviewDisposition,
+        ReviewDispositionV1,
+    },
+    errors::{EngineError, ErrorClass, Health},
+    ids::{CommitSeq, Digest, SessionId, UnitId},
+    ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
+    records::AuthoritativeRecordV1,
+};
 use std::sync::Arc;
 use support::*;
 

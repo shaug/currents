@@ -7,19 +7,30 @@ use crate::dependencies::{self, ClaimInputs, ClaimScope};
 use crate::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
 use crate::investments::{actions, quantity::security_of};
 use currents_types::{
-    AccountId, AccountScope, AccountingIntent, Amount, AssociationId, AuthoritativeRecordV1,
-    BalanceKindV1, ClaimDispositionV1, ClaimId, ClaimReasonV1, Date, DateBasis, DateScope,
-    DecisionKind, DecisionPlan, Digest, DomainCommitV1, DomainState, EngineError,
-    EvidenceAllocationV1, FacetAllocationModeV1, FacetId, Id, MovementFacetV1, NoEffectV1,
-    ObservationId, ObservationKind, Quantity, ReadBasis, ReconciliationClaimV1,
-    ReconciliationDispositionV1, ReconciliationKindV1, ReconciliationRequestV1,
-    ReconciliationStatus, RecordId, RelationshipKind, SourceValue, TemporalValue,
+    amount::Amount,
+    associations::FacetAllocationModeV1,
+    commands::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
+    errors::EngineError,
+    evidence::{
+        BalanceKindV1, EvidenceAllocationV1, MovementFacetV1, ObservationKind, RelationshipKind,
+    },
+    ids::{AccountId, AssociationId, ClaimId, Digest, FacetId, Id, ObservationId, RecordId},
+    ledger::DecisionKind,
+    measure::Quantity,
+    queries::AccountScope,
+    reconciliation::{
+        ClaimDispositionV1, ClaimReasonV1, ReconciliationClaimV1, ReconciliationDispositionV1,
+        ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus,
+    },
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One source line: a facet of one observation version.
-pub type EvidenceLineIdV1 = currents_types::EvidenceLineV1;
+pub type EvidenceLineIdV1 = currents_types::reconciliation::EvidenceLineV1;
 
 #[derive(Clone, Debug)]
 pub struct ActivityLineV1 {

@@ -5,7 +5,7 @@
 //! identifier type, and [`RecordId`] names a record of any kind. The `From`
 //! conversions at the end of this module are the only places one identifier
 //! kind becomes another.
-use crate::{EngineError, schema::Schema};
+use crate::{errors::EngineError, schema::Schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use uuid::Uuid;
 /// An identifier over a UUID that is never nil.

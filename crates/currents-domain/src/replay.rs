@@ -1,5 +1,12 @@
 //! Deterministic typed domain projection. No clocks, entropy, network or storage.
-use currents_types::*;
+use currents_types::{
+    commands::{CommandState, DomainCommitV1},
+    errors::EngineError,
+    ids::{DatasetPolicyId, RecordId},
+    policy::DatasetPolicyV1,
+    records::AuthoritativeRecordV1,
+    state::{DomainState, Records},
+};
 use std::collections::BTreeMap;
 pub struct ReplayEngine;
 impl ReplayEngine {

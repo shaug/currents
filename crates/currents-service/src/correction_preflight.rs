@@ -1,7 +1,13 @@
 //! Exact-prefix trusted-host verification. No correction route is dispatched.
 use currents_domain::correction::CorrectionEngine;
 use currents_storage::Writer;
-use currents_types::*;
+use currents_types::{
+    accounting::{AccountingBatchV1, AccountingPrefixV1},
+    commands::{AccountingIntent, DecisionPlan},
+    errors::EngineError,
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+};
 
 /// Verify a standalone correction against an independently verified prior and
 /// current authority tip. This is read-only; the writer must still recheck

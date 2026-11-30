@@ -3,7 +3,16 @@ use currents_domain::audit_trail::AuditTrail;
 use currents_storage::{
     EncryptedStore, EvidenceHashes, FrozenCommit, HistoryReader, ReplayEvidence, ReplayReport,
 };
-use currents_types::*;
+use currents_types::{
+    accounting::AccountingIndexV1,
+    associations::{RelationshipCaptureBatchV1, RelationshipParseBatchV1},
+    commands::DomainCommitV1,
+    errors::{EngineError, ErrorClass, SafeNextAction},
+    evidence::EvidenceContentV1,
+    ids::{CommitSeq, Digest},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+};
 #[cfg(feature = "synthetic-test-fixtures")]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -285,7 +294,13 @@ mod independence {
         test_support::{Fixture, id, recover_service},
     };
     use currents_cipher::{CipherProfileV1, DatasetKey};
-    use currents_protocol::*;
+    use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1, TrustedClock};
+    use currents_types::{
+        accounting::AccountingPrefixV1,
+        errors::Health,
+        ids::{DatasetId, InstanceId},
+        time::OffsetDateTime,
+    };
     use std::sync::Arc;
     struct UnavailableAmbient;
     impl TrustedClock for UnavailableAmbient {

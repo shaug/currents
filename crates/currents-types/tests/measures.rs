@@ -1,6 +1,10 @@
 //! Money, quantity, price and rate, and the one rounding module.
 use currents_types::rounding::{Apportioned, half_even, largest_remainder};
-use currents_types::{Amount, Money, Price, Quantity, Rate, UnitId};
+use currents_types::{
+    amount::Amount,
+    ids::UnitId,
+    measure::{Money, Price, Quantity, Rate},
+};
 use serde_json::json;
 
 fn unit(n: u128) -> UnitId {

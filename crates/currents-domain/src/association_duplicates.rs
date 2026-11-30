@@ -1,6 +1,15 @@
 //! Explicit N-way deduplication of already adopted economic movements.
 use crate::{associations::IdentityEngine, recognition::RecognitionEngine};
-use currents_types::*;
+use currents_types::{
+    associations::{AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1},
+    commands::{AccountingIntent, DecisionPlan},
+    errors::EngineError,
+    evidence::RelationshipKind,
+    ids::RecordId,
+    ledger::CorrectionV1,
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+};
 use std::collections::BTreeSet;
 pub(crate) fn plan(
     state: &DomainState,

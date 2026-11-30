@@ -1,6 +1,22 @@
 //! Strict selected synthetic profiles. Preserves row order, explicit source states and bytes.
 use crate::capture::{BoundedEvidence, MAX_CHUNK_BYTES};
-use currents_types::*;
+use currents_types::{
+    amount::Amount,
+    errors::EngineError,
+    evidence::{
+        AddressedParseProductV1, CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, ContentReferenceV1,
+        EvidenceContentV1, HoldingsProfileV1, ImportCaptureMetadataV1, ImportContextV1,
+        ImportFormatV1, ImportReceiptV1, ImportResult, ImportRowIdsV1, MovementFacetV1,
+        ObservationKind, ObservationVersionV1, ParseProductV1, ParserProfileV1, RatesProfileV1,
+        ReportedFieldV1, SyntheticHoldingsV1, SyntheticImportRowV1, SyntheticRateRowV1,
+    },
+    fx::{FxRateV1, FxRatesV1},
+    ids::{CommitSeq, Digest},
+    investments::{HoldingsSnapshotV1, SecuritySourceIdV1, SnapshotHoldingV1, SnapshotPriceV1},
+    ledger::{UnitDefinition, UnitKind},
+    measure::{Money, Quantity, Rate},
+    time::{Date, SourceValue, TemporalValue},
+};
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 

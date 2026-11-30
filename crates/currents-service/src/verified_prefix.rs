@@ -1,7 +1,13 @@
 //! Verified projections rebuilt from the same writer's retained history,
 //! without a replay destination.
 use currents_storage::Writer;
-use currents_types::*;
+#[cfg(feature = "synthetic-test-fixtures")]
+use currents_types::{
+    accounting::AccountingIndexV1,
+    ids::{CommitSeq, Digest},
+    records::AuthoritativeRecordV1,
+};
+use currents_types::{accounting::AccountingPrefixV1, errors::EngineError, state::DomainState};
 
 /// Bounded synthetic pre-write proof for corrections.
 /// Load only an authenticated existing prefix; caller-provided projections

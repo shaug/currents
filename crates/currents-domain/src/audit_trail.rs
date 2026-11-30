@@ -6,7 +6,16 @@
 //! the record cannot clear, gets the full audit, so every result, error
 //! included, is the one the full audit gives.
 use crate::recognition::{Fact, RecognitionEngine, audit_adoption, facet_of};
-use currents_types::*;
+use currents_types::{
+    accounting::AccountingIndexV1,
+    commands::DomainCommitV1,
+    errors::EngineError,
+    ids::{CommitSeq, Digest, LegId, LineageId, ObservationId, PostingId, RecognitionId, RecordId},
+    ledger::RecognitionV1,
+    recognition::{ActivityAdoptionV1, ActivityRequestV1, AdoptedFacetV1},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+};
 use std::collections::BTreeSet;
 
 /// What the last full or incremental audit established about a verified

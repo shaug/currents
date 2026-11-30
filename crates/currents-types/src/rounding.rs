@@ -1,6 +1,6 @@
 //! The rounding rules. Every rounding in Currents uses one of these two, and
 //! nothing else rounds.
-use crate::EngineError;
+use crate::errors::EngineError;
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 

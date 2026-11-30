@@ -1,6 +1,6 @@
 //! A planner that counts plan preparations, for the tests that show a refusal
 //! came before any.
-use currents_types::{AccountingPrefixV1, EngineError};
+use currents_types::{accounting::AccountingPrefixV1, errors::EngineError};
 
 /// Counts plan preparations, so a test can show a refusal came before any.
 pub(super) struct Counting {

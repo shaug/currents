@@ -1,6 +1,43 @@
 //! The in-memory projection of an accepted prefix. It deliberately has no
 //! wire or history serialization.
-use crate::*;
+use crate::{
+    accounting::{AccountingIndexV1, DateConversionPolicyV1, FrozenAccountingManifestV1},
+    associations::{AssociationRevisionV1, RelationshipCaptureV1, RelationshipParseRevisionV1},
+    commands::{DecisionEnvelopeV1, DomainCommitV1, ReviewRecordV1},
+    errors::EngineError,
+    evidence::{AddressedParseProductV1, ImportReceiptV1, ObservationVersionV1},
+    fx::{FxExchangeV1, FxRatesV1},
+    ids::{
+        AccountAliasId, AdoptionId, AssignmentId, AssociationId, CaptureId, CatalogRevisionId,
+        ClaimDispositionId, ClaimId, CommitSeq, CommitmentId, ComponentId, CorporateActionId,
+        CorrectionRevisionId, DatasetId, DatasetPolicyId, DatePolicyId, DecisionId, Digest,
+        DisposalBasisId, EventId, ExpiryId, ForecastRunId, FxExchangeId, FxRatesId, Id, LegId,
+        LoanPaymentId, LotTransferId, ManifestId, ManualObservationId, ObservationId,
+        OrganizationId, ParseProductId, PerimeterId, PolicyRevisionId, PositionId, ProposalId,
+        ReceiptId, RecognitionId, RecordId, ReemissionId, ReinvestmentId, RelationshipParseId,
+        ReviewId, RuleGrantId, RuleId, ScenarioId, SecurityId, SegmentId, SnapshotId,
+        SplitCorrectionId, TradeId, UnitCatalogId,
+    },
+    investments::{
+        CorporateActionV1, DisposalBasisV1, HoldingsSnapshotV1, LotTransferV1, PositionV1,
+        ReinvestmentV1, SecurityV1, SplitCorrectionV1, TradeV1,
+    },
+    ledger::{
+        AccountAliasV1, AccountComponentV1, AccountingSegmentV1, FinancialEventV1, FinancialLegV1,
+        RecognitionCorrectionRevisionV1, RecognitionV1, SegmentReemissionV1, UnitCatalogV1,
+    },
+    loans::LoanPaymentRecordV1,
+    manual::ManualObservationV1,
+    organization::{
+        OrganizationAssignmentV1, OrganizationFieldV1, OrganizationProposalV1,
+        OrganizationRecordV1, OwnerValueV1, RuleDefinitionV1, RuleGrantV1,
+    },
+    planning::{CommitmentV1, ForecastRunV1, ScenarioV1},
+    policy::{DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1, OwnershipPerimeterV1},
+    recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1, PendingExpiryV1},
+    reconciliation::{ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationStatus},
+    records::AuthoritativeRecordV1,
+};
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 use std::sync::OnceLock;
 

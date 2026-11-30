@@ -1,6 +1,19 @@
 //! Explicit synthetic interpretation revisions. Original source evidence and
 //! economic identity remain immutable; publication has no financial effect.
-use currents_types::*;
+use currents_types::{
+    associations::{
+        CapturedFacetBindingV1, RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_CORRECTION_PARSER,
+        RelationshipCaptureV1, RelationshipCorrectionProfileV1, RelationshipParseBatchV1,
+        RelationshipParseRevisionV1, RelationshipSourceRowV1,
+    },
+    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
+    errors::EngineError,
+    evidence::{ImportReceiptV1, ImportResult},
+    ids::{CaptureId, Digest, RecordId},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::SourceValue,
+};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;
 

@@ -1268,7 +1268,7 @@ fn ticket(name: &str) -> Result<Value> {
             "crates/currents-domain/tests/cur_013.rs",
             "crates/currents-domain/tests/support/recognition.rs",
             "crates/currents-service/tests/cur_013.rs",
-            "crates/currents-types/src/recognition_contracts.rs",
+            "crates/currents-types/src/recognition.rs",
             "crates/currents-storage/src/references.rs",
             "fixtures/contracts/v1/recognition/catalog.json",
             "fixtures/contracts/v1/recognition/pending.json",

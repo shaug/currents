@@ -1,5 +1,5 @@
 //! Explicit source precision; no ambient timezone or clock lookups.
-use crate::{CommitSeq, DatasetId, choices, schema::Schema};
+use crate::{choices, ids::CommitSeq, ids::DatasetId, schema::Schema};
 use ::time::format_description::well_known::Rfc3339;
 pub use ::time::{Date, OffsetDateTime};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

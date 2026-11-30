@@ -1,6 +1,29 @@
 //! Explicit evidence adoption and recognition, with no ambient clock or identity generation.
 use crate::catalog::{incomplete, journal_sign, known_time, version};
-use currents_types::*;
+use currents_types::{
+    accounting::MAX_POSTINGS,
+    amount::Amount,
+    associations::AssociationRevisionV1,
+    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
+    errors::{EngineError, ErrorClass},
+    evidence::{EvidenceAllocationV1, ObservationKind},
+    ids::{
+        AccountId, AdoptionId, FacetId, LegId, LineageId, ObservationId, RecognitionId, RecordId,
+        SegmentId, UnitId,
+    },
+    ledger::{
+        AccountComponentV1, AccountingSegmentV1, AuthorityKind, DecisionKind, Lifecycle, PostingV1,
+        RecognitionKind, RecognitionV1, UnitKind,
+    },
+    recognition::{
+        AccountOriginV1, ActivityAdoptionV1, ActivityKindV1, ActivityRequestV1, ActivityStatusV1,
+        AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, PendingExpiryV1, PostedActivityV1,
+        PostedAdoptionV1, RecognitionTermsV1, SourceFacetBindingV1,
+    },
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::{DateBasis, DateScope, SourceValue, TemporalValue},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct RecognitionEngine;

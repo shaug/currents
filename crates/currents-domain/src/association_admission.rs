@@ -1,7 +1,25 @@
 //! Complete association admission, separate from source description/arithmetic.
 use crate::recognition::facet_of;
 use crate::{associations::IdentityEngine, catalog::CatalogEngine};
-use currents_types::*;
+use currents_types::{
+    accounting::{BookkeepingFallbackV1, DateConversionV1},
+    amount::Amount,
+    associations::{
+        AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
+        RelationshipFacetRoleV1, RelationshipSourceStatusV1,
+    },
+    commands::{AccountingIntent, DecisionPlan},
+    errors::EngineError,
+    evidence::{ObservationKind, RelationshipKind},
+    ids::{AccountId, AssociationId, LegId, RecordId, UnitId},
+    ledger::{
+        AccountComponentV1, CorrectionV1, Lifecycle, RecognitionKind, RecognitionV1, UnitKind,
+    },
+    recognition::{AccountOriginV1, ControlRoleV1, RecognitionTermsV1},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::{DateBasis, SourceValue, TemporalValue},
+};
 use std::collections::{BTreeMap, BTreeSet};
 fn origin(
     state: &DomainState,

@@ -1,6 +1,25 @@
 //! Reproducible schema inventory: cargo run --locked -p currents-protocol --example contracts
-use currents_protocol::*;
-use currents_types::{schema::Schema, *};
+use currents_protocol::{CommandBodyV1, PreviewV1, QueryResponseV1, QueryV1, RequestV1};
+use currents_types::{
+    accounting::{AccountingBatchV1, DateConversionPolicyV1, FrozenAccountingManifestV1},
+    amount::Amount,
+    associations::{
+        AssociationRequestV1, AssociationRevisionV1, RelationshipCaptureV1,
+        RelationshipCorrectionProfileV1, RelationshipParseRevisionV1,
+    },
+    commands::{CommandResultV1, DecisionPlan, DomainCommitV1},
+    errors::EngineError,
+    loans::LoanPaymentV1,
+    manual::ManualPositionV1,
+    queries::{AggregateV1, ExplanationV1, HistoryResponseV1},
+    recognition::{
+        AccountCatalogRevisionV1, ActivityAdoptionV1, ActivityRequestV1, CatalogRequestV1,
+        PendingExpiryV1,
+    },
+    records::AuthoritativeRecordV1,
+    schema::Schema,
+    time::{ReadBasis, SourceValue, TemporalValue},
+};
 fn main() {
     let schemas = serde_json::json!({
      "$schema":"https://json-schema.org/draft/2020-12/schema",

@@ -2,7 +2,11 @@
 //! family whose legs post quantity accounts against clearing in each leg's
 //! unit.
 use super::{fixture::id, transfer_fixtures::clearing_family};
-use currents_types::*;
+use currents_types::{
+    amount::Amount,
+    associations::{AssociationRequestV1, RelationshipSourceRowV1},
+    ids::{AccountId, CaptureId, UnitId},
+};
 use std::collections::BTreeMap;
 /// Retained transfer rows `(record, date, amount, unit)`, each with one
 /// movement facet.

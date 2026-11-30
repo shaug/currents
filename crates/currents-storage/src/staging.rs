@@ -1,6 +1,6 @@
 //! Encrypted staging uses the same initialized database, never a plaintext file.
 use currents_cipher::Rejection;
-use currents_types::{Digest, EngineError};
+use currents_types::{errors::EngineError, ids::Digest};
 use sha2::{Digest as _, Sha256};
 use sqlx::{Row, SqlitePool};
 

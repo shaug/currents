@@ -2,6 +2,7 @@
 use super::*;
 use crate::test_support::{Fixture, id};
 use currents_storage::HistoryStream;
+use currents_types::{commands::ReviewDisposition, commands::ReviewDispositionV1};
 
 /// Commits `body` while every connection of the store's pool is taken after
 /// the commit and before its projection step, so the step times out on the

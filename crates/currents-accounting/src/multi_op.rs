@@ -1,11 +1,11 @@
 //! Opaque C04 execution input. C05 alone freezes financial instructions.
 use crate::PreparedNativeOperation;
-use currents_types::{EngineError, ErrorClass, SafeNextAction};
+use currents_types::errors::{EngineError, ErrorClass, SafeNextAction};
 use doubleentry::store::Op;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 
 // The segment preview reports a closure over this limit before freezing.
-pub use currents_types::MAX_CLOSURE_OPERATIONS;
+pub use currents_types::accounting::MAX_CLOSURE_OPERATIONS;
 pub const MAX_CLOSURE_BYTES: usize = 64 * 1_048_576;
 
 /// Constructed only by the trusted accounting adapter from validated frozen input.
@@ -40,7 +40,7 @@ impl crate::AccountingAdapter {
     /// Prepare only validated, canonically frozen C05 instructions. Financial
     /// records are partitioned into bounded native batches without reordering.
     pub fn prepare_closure(
-        batch: &currents_types::AccountingBatchV1,
+        batch: &currents_types::accounting::AccountingBatchV1,
     ) -> Result<PreparedNativeOperations, EngineError> {
         let prepared = Self::prepare_operations(batch)?;
         let mut operations = Vec::new();

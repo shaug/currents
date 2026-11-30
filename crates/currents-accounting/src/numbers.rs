@@ -1,5 +1,5 @@
 //! Exact native scale. No floating point.
-use currents_types::{Amount, EngineError, UnitDefinition};
+use currents_types::{amount::Amount, errors::EngineError, ledger::UnitDefinition};
 pub fn native_amount(amount: &Amount, unit: &UnitDefinition) -> Result<i128, EngineError> {
     unit.validate()?;
     amount.validate()?;

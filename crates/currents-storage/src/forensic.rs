@@ -1,6 +1,6 @@
 //! Isolated read-only evidence inspection, never a financial command capability.
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
-use currents_types::EngineError;
+use currents_types::errors::EngineError;
 use std::path::Path;
 pub struct ForensicStore {
     pool: CipherPool,

@@ -7,7 +7,33 @@ use currents_domain::segments::{
     SegmentEngine, SegmentPreviewV1, SegmentReplacementV1, TransferJoinV1,
 };
 use currents_service as service_api;
-use currents_types::*;
+use currents_types::{
+    accounting::{AccountingBatchV1, FrozenEntryV1, FrozenNativeOperationV1},
+    amount::Amount,
+    associations::{
+        AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
+        QuantifiedFacetAllocationV1,
+    },
+    commands::{AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1},
+    errors::{EngineError, ErrorClass},
+    evidence::{ObservationKind, RelationshipKind},
+    ids::{
+        AccountId, ClaimId, CommandId, CommitSeq, ComponentId, CorrectionRevisionId, Digest, LegId,
+        RecognitionId, RecordId,
+    },
+    ledger::{
+        AccountClass, AccountingSegmentV1, CorrectionV1, NormalSign, RecognitionCorrectionRemapV1,
+        StableLegsReinterpretationV1,
+    },
+    organization::{OrganizationKind, OrganizationRecordV1, OrganizationRemapV1},
+    recognition::{
+        AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
+        SourceFacetBindingV1,
+    },
+    records::AuthoritativeRecordV1,
+    state::{DomainState, Records},
+    time::{RecordedInstant, TemporalValue},
+};
 #[path = "../../currents-domain/tests/support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;

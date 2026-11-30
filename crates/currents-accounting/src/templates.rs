@@ -1,6 +1,10 @@
 //! The sole typed frozen-to-native mapping; no memo or ambient ID/time sources.
 use crate::{PreparedNativeOperation, dates, numbers};
-use currents_types::*;
+use currents_types::{
+    accounting::{FrozenEntryV1, FrozenNativeOperationV1},
+    errors::EngineError,
+    ledger::AccountClass,
+};
 use doubleentry::{
     AccountKind, AccountSpec, Currency, Document, Entry, EntryId, IdempotencyKey, LedgerId,
     LedgerPolicy, store::Op,

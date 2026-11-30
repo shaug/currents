@@ -1,6 +1,21 @@
 //! Every typed read of a record set gives what a scan of every record
 //! gives, through any sequence of writes.
-use currents_types::*;
+use currents_types::{
+    accounting::AccountingIndexV1,
+    commands::{
+        CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead, ReviewDisposition,
+        ReviewRecordV1,
+    },
+    evidence::{
+        AddressedParseProductV1, ImportReceiptV1, ImportResult, ParseProductV1, SourceIdentityV1,
+    },
+    ids::{CommitSeq, Digest, Id, ObservationId, RecordId, ReviewId},
+    ledger::UnitCatalogV1,
+    recognition::ActivityAdoptionV1,
+    records::AuthoritativeRecordV1,
+    state::{DomainState, RecordKind, Records},
+    time::SourceValue,
+};
 use proptest::prelude::*;
 
 fn uuid(n: u128) -> uuid::Uuid {

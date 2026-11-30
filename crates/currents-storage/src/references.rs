@@ -1,5 +1,24 @@
 //! Role-specific identity/reference index. Provenance UUIDs are not record FKs.
-use currents_types::*;
+use currents_types::{
+    amount::Amount,
+    associations::{
+        RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_SOURCE_MEDIA, RelationshipSourceRowV1,
+    },
+    commands::EffectsV1,
+    errors::EngineError,
+    evidence::{ContentReferenceV1, EvidenceAllocationV1},
+    fx::FxStatusV1,
+    ids::{AccountId, CommitmentId, Digest, LegId, RecordId},
+    investments::{CorporateActionTermsV1, DisposalV1, LotSelectionV1, LotShareV1},
+    ledger::{InterpretationV1, RecognitionCorrectionRemapV1, ReplacedLegsV1},
+    organization::{AssignedValueV1, OrganizationSourceV1},
+    planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, SettlementRuleV1},
+    policy::PolicyReferenceV1,
+    recognition::{ActivityStatusV1, SourceFacetBindingV1},
+    records::AuthoritativeRecordV1,
+    time::{ReadBasis, SourceValue},
+    walk::{Walk, Walker},
+};
 use std::fmt::Display;
 
 pub(crate) struct Definition {
@@ -924,6 +943,15 @@ fn scoped(parent: impl Display, id: impl Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use currents_types::{
+        fx::{FxExchangeV1, FxRatesV1},
+        ids::EventId,
+        investments::{DisposalBasisV1, HoldingsSnapshotV1},
+        ledger::RecognitionCorrectionRevisionV1,
+        loans::LoanPaymentRecordV1,
+        manual::ManualObservationV1,
+        policy::DatasetPolicyRevisionV1,
+    };
 
     #[test]
     fn policy_revision_references_its_dataset_policy_family() {

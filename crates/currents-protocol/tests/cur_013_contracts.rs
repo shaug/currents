@@ -1,6 +1,6 @@
 //! C08 canonical command goldens.
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
-use currents_types::Digest;
+use currents_types::ids::Digest;
 use serde_json::Value;
 #[test]
 fn cur_013_complete_command_goldens() {

@@ -7,7 +7,18 @@
 //! one through `OrganizationEngine::set`, and the assignment's source names it.
 use crate::organization::OrganizationEngine;
 use crate::reconciliation::derived_id;
-use currents_types::*;
+use currents_types::{
+    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
+    errors::EngineError,
+    ids::{GrantId, LegId, RecordId},
+    organization::{
+        OrganizationAssignmentV1, OrganizationProposalV1, OrganizationSourceV1,
+        ProposalInputFieldV1, ProposedValueV1,
+    },
+    records::AuthoritativeRecordV1,
+    state::{DomainState, Records},
+    time::SourceValue,
+};
 use std::collections::BTreeSet;
 
 /// The exact input a producer reads: the legs, their source fields and the

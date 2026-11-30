@@ -14,7 +14,7 @@
 //! ```
 use crate::schema::Schema;
 use crate::walk::{Walk, Walker};
-use crate::{Amount, EngineError, UnitId, dto, rounding};
+use crate::{amount::Amount, dto, errors::EngineError, ids::UnitId, rounding};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use std::cmp::Ordering;

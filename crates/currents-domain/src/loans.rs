@@ -10,7 +10,24 @@ use crate::catalog::{CatalogEngine, incomplete, known_time, version};
 use crate::investments::quantity::{
     account, exact, fresh_id, known_leg, owner_interpretation, slotted_entry,
 };
-use currents_types::*;
+use currents_types::{
+    amount::Amount,
+    commands::{AccountingIntent, DecisionPlan},
+    errors::EngineError,
+    ids::{AccountId, EventId, FacetId, LegId, ObservationId, RecognitionId, RecordId, UnitId},
+    ledger::{AccountClass, InterpretationV1, Lifecycle, RecognitionV1, UnitKind},
+    loans::{
+        LoanPaymentRecordV1, LoanPaymentV1, LoanPortionClassV1, LoanPortionV1, LoanPrincipalLegV1,
+        LoanUnresolvedPortionV1,
+    },
+    recognition::{
+        AccountOriginV1, AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, InternalAccountV1,
+        RecognitionTermsV1, SourceFacetBindingV1,
+    },
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::SourceValue,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct LoanEngine;

@@ -1,7 +1,9 @@
 //! Test-side replay of retained history into a witness encrypted store, as
 //! recovery does, without opening a service.
 use currents_storage::{EncryptedStore, EvidenceHashes, HistoryReader};
-use currents_types::*;
+use currents_types::{
+    accounting::AccountingIndexV1, commands::DomainCommitV1, ids::CommitSeq, state::DomainState,
+};
 
 /// Replays retained history through `through` into an empty encrypted
 /// destination, as recovery does, and returns the replayed state.

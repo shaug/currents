@@ -1,5 +1,5 @@
 //! Safe typed errors: no arbitrary diagnostic string crosses this boundary.
-use crate::RecordId;
+use crate::{ids::RecordId, schema::Schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::borrow::Cow;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -176,5 +176,10 @@ impl crate::schema::Schema for EngineError {
                 "next_action":SafeNextAction::schema()
             }
         })
+    }
+}
+impl Schema for Health {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"type":"string","enum":["healthy","source_partial","source_stale","locked","projection_lagging","integrity_failed","migration_required","recovery_in_progress"]})
     }
 }

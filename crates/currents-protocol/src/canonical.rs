@@ -1,5 +1,5 @@
 //! RFC8785 preimages. Bounds apply before deserialization and canonicalization.
-use currents_types::{Digest, DomainCommitV1, EngineError};
+use currents_types::{commands::DomainCommitV1, errors::EngineError, ids::Digest};
 use serde::{
     Serialize,
     de::{DeserializeOwned, DeserializeSeed},

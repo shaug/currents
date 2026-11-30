@@ -1,5 +1,8 @@
 //! The pure holdings comparison: security quantities at one boundary.
-use currents_types::{Date, EngineError, Quantity, QuantityMismatchV1, UnitId};
+use currents_types::{
+    errors::EngineError, ids::UnitId, measure::Quantity, reconciliation::QuantityMismatchV1,
+    time::Date,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One security position: a quantity in the security's unit, under the

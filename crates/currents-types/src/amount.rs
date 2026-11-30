@@ -1,5 +1,5 @@
 //! Exact bounded decimal arithmetic. No implicit rounding or unit conversion.
-use crate::{EngineError, UnitId};
+use crate::{errors::EngineError, ids::UnitId};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

@@ -2,6 +2,11 @@
 use super::*;
 use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
+use currents_types::{
+    commands::EffectsV1, evidence::ContentReferenceV1, evidence::ImportReceiptV1,
+    evidence::ImportResult, evidence::ObservationKind, evidence::ObservationVersionV1,
+    evidence::SourceIdentityV1, ids::Id, time::SourceValue, time::TemporalValue,
+};
 use std::{cell::Cell, path::Path};
 
 // Only the actual chunk-hash path calls this hook. Each current-thread Tokio

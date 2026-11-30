@@ -1,6 +1,18 @@
 //! Bounded synthetic source descriptions only. No local-account matching,
 //! revision precedence inference, financial adoption or network access.
-use currents_types::*;
+use currents_types::{
+    associations::{
+        RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_CORRECTION_PARSER, RELATIONSHIP_SOURCE_MEDIA,
+        RelationshipCaptureBatchV1, RelationshipCaptureV1, RelationshipCorrectionProfileV1,
+        RelationshipParseBatchV1, RelationshipParseRevisionV1, RelationshipSourceRowV1,
+    },
+    errors::EngineError,
+    evidence::{
+        ContentReferenceV1, EvidenceContentV1, ImportContextV1, ImportReceiptV1, ImportResult,
+    },
+    ids::{CaptureId, CommitSeq, Digest, RecordId, RelationshipParseId},
+    time::SourceValue,
+};
 pub struct RelationshipSourceParser;
 impl RelationshipSourceParser {
     /// This profile is deliberately explicit and small. Success means only

@@ -1,5 +1,17 @@
 //! Explicit source-to-economic association admission and replay audit.
-use currents_types::*;
+use currents_types::{
+    associations::{
+        AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, RelationshipCaptureV1,
+        RelationshipSourceRowV1, ResolvedCapturedFacetV1,
+    },
+    commands::DecisionPlan,
+    errors::{EngineError, ErrorClass},
+    evidence::{ImportResult, RelationshipKind},
+    ids::{AssociationId, RecordId, UnitId},
+    ledger::{AuthorityKind, DecisionKind, SegmentReemissionV1},
+    state::DomainState,
+    time::TemporalValue,
+};
 use std::collections::{BTreeMap, BTreeSet};
 pub struct IdentityEngine;
 fn conflict(field: &'static str) -> EngineError {

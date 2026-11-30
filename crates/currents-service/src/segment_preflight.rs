@@ -2,7 +2,12 @@
 //! route is dispatched.
 use currents_domain::segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1};
 use currents_storage::Writer;
-use currents_types::*;
+use currents_types::{
+    accounting::{AccountingBatchV1, AccountingPrefixV1},
+    commands::DecisionPlan,
+    errors::EngineError,
+    state::DomainState,
+};
 
 /// Verify a segment replacement against an independently verified prior and
 /// current authority tip. The plan must be the ready preview derived again

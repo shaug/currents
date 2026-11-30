@@ -1,5 +1,10 @@
 //! Immutable explicit catalog mapping. Never truncate a ticker or UUID.
-use currents_types::*;
+use currents_types::{
+    accounting::NativeAccountMappingV1,
+    errors::EngineError,
+    ids::UnitId,
+    ledger::{AccountClass, AccountComponentV1, NormalSign, UnitDefinition, UnitKind},
+};
 pub(crate) fn check_unit(
     unit: &UnitDefinition,
     known: &std::collections::BTreeMap<UnitId, UnitDefinition>,
