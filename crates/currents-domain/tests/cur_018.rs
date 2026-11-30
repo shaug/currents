@@ -266,7 +266,7 @@ fn world() -> DomainState {
         ],
     );
     for request in [checking(A, S1, "A"), checking(B, S2, "B")] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         replay(&mut state, plan.records);
     }
     state
@@ -713,7 +713,7 @@ fn positions() -> DomainState {
     revision.prior_revision = Some(current.id);
     revision.catalog = current.catalog;
     revision.catalog.aliases = vec![alias(S1, "A-1"), alias(S2, "A-2")];
-    let plan = CatalogEngine::set_complete(&state, &revision).unwrap();
+    let plan = CatalogEngine::set(&state, &revision).unwrap();
     apply(&mut state, &plan);
     let mut savings = catalog();
     savings.revision_id = id(SAVINGS + 2);
@@ -724,7 +724,7 @@ fn positions() -> DomainState {
     savings.ownership.denominator = CommitSeq(2);
     savings.catalog.display_name = "Synthetic savings".into();
     savings.catalog.aliases = vec![alias(S1, "B-1")];
-    let plan = CatalogEngine::set_complete(&state, &savings).unwrap();
+    let plan = CatalogEngine::set(&state, &savings).unwrap();
     apply(&mut state, &plan);
     publish(
         &mut state,
@@ -1215,7 +1215,7 @@ fn add_account(state: &mut DomainState, n: u32, class: AccountClass, unit: u32, 
     request.catalog.unit_id = id::<UnitId>(unit);
     request.catalog.display_name = name.into();
     request.catalog.aliases = vec![alias(S1, &format!("{name}-1"))];
-    let plan = CatalogEngine::set_complete(state, &request).unwrap();
+    let plan = CatalogEngine::set(state, &request).unwrap();
     apply(state, &plan);
 }
 
@@ -1660,7 +1660,7 @@ fn brokerage(total: Option<i128>, holdings: Option<i128>) -> DomainState {
     let mut state = positions();
     add_account(&mut state, CASH, AccountClass::Asset, 1, "C");
     add_account(&mut state, HOLDINGS, AccountClass::Asset, 1, "H");
-    let plan = CatalogEngine::set_complete(&state, &brokerage_total(&[CASH, HOLDINGS])).unwrap();
+    let plan = CatalogEngine::set(&state, &brokerage_total(&[CASH, HOLDINGS])).unwrap();
     apply(&mut state, &plan);
     publish(&mut state, report(7000, "C-1", 2000, 1));
     if let Some(value) = holdings {
@@ -1727,24 +1727,24 @@ fn cur_018_overlap_declaration_rules() {
     const Q: u32 = 890;
     let mut state = world();
     for (n, name) in [(C, "C"), (H, "H"), (R, "R"), (Q, "Q")] {
-        let plan = CatalogEngine::set_complete(&state, &checking(n, S1, name)).unwrap();
+        let plan = CatalogEngine::set(&state, &checking(n, S1, name)).unwrap();
         replay(&mut state, plan.records);
     }
     let mut half = checking(P, S1, "P");
     half.ownership.numerator = CommitSeq(1);
     half.ownership.denominator = CommitSeq(2);
-    let plan = CatalogEngine::set_complete(&state, &half).unwrap();
+    let plan = CatalogEngine::set(&state, &half).unwrap();
     replay(&mut state, plan.records);
     let mut closed = checking(R, S1, "R");
     closed.revision_id = id(R + 3);
     closed.prior_revision = Some(id(R + 2));
     closed.catalog.lifecycle = Lifecycle::Closed;
-    let plan = CatalogEngine::set_complete(&state, &closed).unwrap();
+    let plan = CatalogEngine::set(&state, &closed).unwrap();
     replay(&mut state, plan.records);
 
     let refuses = |state: &DomainState, request: &CatalogRequestV1| {
         assert!(
-            CatalogEngine::set_complete(state, request).is_err(),
+            CatalogEngine::set(state, request).is_err(),
             "accepted {:?}",
             request.overlaps
         );
@@ -1756,7 +1756,7 @@ fn cur_018_overlap_declaration_rules() {
     revision.overlaps = vec![id(C + 1)];
     refuses(&state, &revision);
     revision.overlaps = vec![];
-    assert!(CatalogEngine::set_complete(&state, &revision).is_ok());
+    assert!(CatalogEngine::set(&state, &revision).is_ok());
     // An undeclared part, a closed part, the total itself, which does not
     // exist yet, a repeated part and a part owned at another share.
     for parts in [
@@ -1772,7 +1772,7 @@ fn cur_018_overlap_declaration_rules() {
     }
 
     // T over C and H. Its component lists the parts, and replay re-admits it.
-    let plan = CatalogEngine::set_complete(&state, &brokerage_total(&[H, C])).unwrap();
+    let plan = CatalogEngine::set(&state, &brokerage_total(&[H, C])).unwrap();
     let AuthoritativeRecordV1::AccountComponent(root) = &plan.records[0] else {
         panic!("the total's component")
     };
@@ -1793,7 +1793,7 @@ fn cur_018_overlap_declaration_rules() {
     };
     refuses(&state, &second(vec![id(C + 1)]));
     refuses(&state, &second(vec![id(BROKERAGE + 1)]));
-    assert!(CatalogEngine::set_complete(&state, &second(vec![id(Q + 1)])).is_ok());
+    assert!(CatalogEngine::set(&state, &second(vec![id(Q + 1)])).is_ok());
 }
 
 /// A's position on `requested`, evaluated at `instant`.
@@ -2130,7 +2130,7 @@ fn declare_savings_b_owned(state: &mut DomainState, numerator: u64, denominator:
     request.ownership.denominator = CommitSeq(denominator);
     request.catalog.display_name = "B".into();
     request.catalog.aliases = vec![alias(S2, "B-2")];
-    let plan = CatalogEngine::set_complete(state, &request).unwrap();
+    let plan = CatalogEngine::set(state, &request).unwrap();
     apply(state, &plan);
 }
 
@@ -2622,7 +2622,7 @@ const RELATIONSHIPS: u32 = 900;
 /// for accounts 60 and 70 as 600.00 and 400.00, and a separate 10.00 fee
 /// leg leaves A as well. Each leg allocates a captured row from the
 /// relationship source. Each account gets an alias from `connection`.
-fn admitted_s2(connection: u32) -> (DomainState, CompleteAssociationRequestV1) {
+fn admitted_s2(connection: u32) -> (DomainState, AssociationRequestV1) {
     let (mut state, request) = association_fixtures::transfer_request();
     for (n, original) in [(CHECKING, "A-1"), (60, "S-1"), (70, "T-1")] {
         let current = CatalogEngine::current(&state, id(n + 1)).unwrap();
@@ -2632,14 +2632,14 @@ fn admitted_s2(connection: u32) -> (DomainState, CompleteAssociationRequestV1) {
         revision.catalog = current.catalog;
         revision.catalog.aliases = vec![alias(connection, original)];
         revision.ownership.account_id = account(n);
-        let plan = CatalogEngine::set_complete(&state, &revision).unwrap();
+        let plan = CatalogEngine::set(&state, &revision).unwrap();
         apply(&mut state, &plan);
     }
     (state, request)
 }
 
 /// Commit `request`'s legs and association revision.
-fn admit(state: &mut DomainState, request: CompleteAssociationRequestV1) {
+fn admit(state: &mut DomainState, request: AssociationRequestV1) {
     let mut records: Vec<_> = request
         .legs
         .into_iter()
@@ -2735,7 +2735,7 @@ fn cur_018_admitted_transfer_rows_decide_membership() {
 /// The S2 transfer with an S1 bank line matched to each movement leg whose
 /// entry in `days` gives the line's date: A's outflow, then the receipts on
 /// 60 and 70.
-fn matched_s2(days: [Option<&str>; 3]) -> (DomainState, CompleteAssociationRequestV1) {
+fn matched_s2(days: [Option<&str>; 3]) -> (DomainState, AssociationRequestV1) {
     let (mut state, mut request) = admitted_s2(S1);
     for (i, day) in days.into_iter().enumerate() {
         let Some(day) = day else { continue };
@@ -3083,8 +3083,8 @@ fn basis_world(s2_as_of: &str) -> DomainState {
     b.catalog.aliases = vec![alias(S1, "B-1")];
     let plans = [
         RecognitionEngine::adopt(&state, &opening).unwrap(),
-        CatalogEngine::set_complete(&state, &a).unwrap(),
-        CatalogEngine::set_complete(&state, &b).unwrap(),
+        CatalogEngine::set(&state, &a).unwrap(),
+        CatalogEngine::set(&state, &b).unwrap(),
     ];
     publish(
         &mut state,

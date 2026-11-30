@@ -1,5 +1,4 @@
-//! CUR-024 wire vectors for manual observations and loan payments. The
-//! `Complete` tags carry the domain requests.
+//! CUR-024 wire vectors for manual observations and loan payments.
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
 use serde_json::Value;
 
@@ -7,23 +6,23 @@ use serde_json::Value;
 const VECTORS: [(&str, &str, &str); 4] = [
     (
         "specified-commands.json",
-        "RecordManualPositionComplete",
-        "70150467cc067c501f7efb4d4e686a20997d8acaab18f0c4cb571bc7dd8f9fb1",
+        "RecordManualPosition",
+        "ca0acb59214c680ed4249da0058863368a7ca81882cf65a83d98b75ad258d8d0",
     ),
     (
         "specified-commands.json",
-        "RecordLoanPaymentComplete",
-        "ddf1c78fd83aee4bd172867370d4d76bd78c8fee3a05e57e4320188678d8c987",
+        "RecordLoanPayment",
+        "314f15df1e669fbf99cb547a5e61956f7346ad759417873c3c53f246d4ced6c7",
     ),
     (
         "operations.json",
-        "RecordManualPositionComplete",
-        "f968aa7b4f0838868b6062fb361448e4afde76f4204614bc2f2fc23dbe6e917b",
+        "RecordManualPosition",
+        "01ab7d36b151a4da5ec6b246ce8c6e44790244b819572396139abe27f79bf15e",
     ),
     (
         "operations.json",
-        "RecordLoanPaymentComplete",
-        "cbc44a81919d216d8ba84bf5225ba950a44a86f5d7ae0d37febc8b35facc16c0",
+        "RecordLoanPayment",
+        "4416f8ea942ae3912e5d0a077abb02bfa36054401cc2a8cb81e7dd7084cf4ba9",
     ),
 ];
 
@@ -59,7 +58,7 @@ fn cur_024_wire_vectors_round_trip() {
         assert_eq!(
             serde_json::to_value(command_digest(&body).unwrap()).unwrap(),
             digest,
-            "{file} {kind} keeps its digest"
+            "{file} {kind} has its recorded digest"
         );
         assert!(accepts(command, &case), "the schema accepts {file} {kind}");
         // No identifier names the nil UUID, in the schema or the decoder.
@@ -67,15 +66,6 @@ fn cur_024_wire_vectors_round_trip() {
         nil["dataset_id"] = serde_json::json!("00000000-0000-0000-0000-000000000000");
         assert!(!accepts(command, &nil), "the schema refuses a nil ID");
         assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&nil).unwrap()).is_err());
-    }
-    // A `Complete` tag refuses a payload of the wrong shape, and so does the
-    // schema.
-    for case in fixture("rejected-commands.json").as_array().unwrap() {
-        let kind = case["operation"]["kind"].as_str().unwrap();
-        if kind.starts_with("Record") && kind.ends_with("Complete") {
-            assert!(decode::<CommandBodyV1>(&serde_json::to_vec(case).unwrap()).is_err());
-            assert!(!accepts(command, case), "the schema refuses {kind}");
-        }
     }
 }
 

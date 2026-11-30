@@ -32,12 +32,7 @@ async fn cur_018_4_service_query_uses_one_basis() {
     request.catalog.account_id = support::id::<AccountId>(703);
     request.ownership.account_id = request.catalog.account_id;
     request.catalog.display_name = "Synthetic position".into();
-    submit(
-        &mut f,
-        56_001,
-        OperationV1::SetAccountCatalogComplete(request),
-    )
-    .await;
+    submit(&mut f, 56_001, OperationV1::SetAccountCatalog(request)).await;
     let state = refresh_financial(&mut f, None).await;
     let head = f.prefix().await.through;
     assert_eq!(state.through, head);
@@ -246,7 +241,7 @@ impl World {
             submit(
                 &mut f,
                 57_100 + name.index(),
-                OperationV1::SetAccountCatalogComplete(request),
+                OperationV1::SetAccountCatalog(request),
             )
             .await;
             refresh_financial(&mut f, None).await;

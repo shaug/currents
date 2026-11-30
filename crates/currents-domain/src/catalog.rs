@@ -262,7 +262,7 @@ impl CatalogEngine {
         }
         current.cloned().ok_or_else(incomplete)
     }
-    pub fn set_complete(
+    pub fn set(
         state: &DomainState,
         request: &CatalogRequestV1,
     ) -> Result<DecisionPlan, EngineError> {

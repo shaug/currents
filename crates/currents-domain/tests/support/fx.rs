@@ -74,7 +74,7 @@ pub fn world() -> DomainState {
         account(FU, unit_id(1), control(ControlRoleV1::ExpenseFlow)),
         account(FE, unit_id(EUR), control(ControlRoleV1::ExpenseFlow)),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     state

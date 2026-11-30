@@ -1,4 +1,4 @@
-//! Complete C08 commands.
+//! C08 catalog and activity commands.
 use crate::*;
 choices!(ControlRoleV1 {
     UnresolvedEquity,

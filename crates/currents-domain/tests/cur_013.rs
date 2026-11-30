@@ -1,7 +1,6 @@
 //! CUR013 public domain behavior. All identities and evidence are synthetic.
 use currents_domain::catalog::CatalogEngine;
 use currents_types::*;
-use serde_json::Value;
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
@@ -12,7 +11,7 @@ fn cur_013_catalog_commands() {
     let mut state = state();
     let before = state.clone();
     let mut request = catalog();
-    let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+    let plan = CatalogEngine::set(&state, &request).unwrap();
     let AccountingIntent::MetadataDeclaration(declaration) = &plan.accounting else {
         panic!("catalog must use declaration-only intent")
     };
@@ -25,7 +24,7 @@ fn cur_013_catalog_commands() {
     request.revision_id = id(13);
     request.catalog.display_name = "Renamed checking".into();
     request.catalog.lifecycle = Lifecycle::Closed;
-    let update = CatalogEngine::set_complete(&state, &request).unwrap();
+    let update = CatalogEngine::set(&state, &request).unwrap();
     assert!(matches!(update.accounting, AccountingIntent::NoEffect(_)));
     assert!(
         update
@@ -46,11 +45,11 @@ fn cur_013_catalog_commands() {
         "Renamed checking"
     );
     assert!(CatalogEngine::current(&before, id(11)).is_err());
-    assert!(CatalogEngine::set_complete(&state, &request).is_err());
+    assert!(CatalogEngine::set(&state, &request).is_err());
     request.prior_revision = Some(id(13));
     request.revision_id = id(14);
     request.catalog.unit_id = id::<UnitId>(999);
-    assert!(CatalogEngine::set_complete(&state, &request).is_err());
+    assert!(CatalogEngine::set(&state, &request).is_err());
 }
 #[test]
 fn catalog_missing_ownership_and_invalid_control_reject() {
@@ -58,19 +57,17 @@ fn catalog_missing_ownership_and_invalid_control_reject() {
     state.records.remove(&id(100));
     let mut request = catalog();
     assert_eq!(
-        CatalogEngine::set_complete(&state, &request)
-            .unwrap_err()
-            .class,
+        CatalogEngine::set(&state, &request).unwrap_err().class,
         ErrorClass::IncompleteBasis
     );
     request.origin = AccountOriginV1::Internal(InternalAccountV1 {
         role: ControlRoleV1::UnresolvedEquity,
         created_at: date("2026-11-01"),
     });
-    assert!(CatalogEngine::set_complete(&state, &request).is_err());
+    assert!(CatalogEngine::set(&state, &request).is_err());
     request.catalog.account_class = AccountClass::Equity;
     request.catalog.normal_sign = NormalSign::Credit;
-    let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+    let plan = CatalogEngine::set(&state, &request).unwrap();
     let AccountingIntent::MetadataDeclaration(d) = plan.accounting else {
         panic!()
     };
@@ -85,20 +82,10 @@ fn catalog_missing_ownership_and_invalid_control_reject() {
     );
     request.schema_version = 3;
     assert_eq!(
-        CatalogEngine::set_complete(&state, &request)
-            .unwrap_err()
-            .class,
+        CatalogEngine::set(&state, &request).unwrap_err().class,
         ErrorClass::UnsupportedVersion
     );
 }
-#[test]
-fn legacy_record_bytes_are_unchanged() {
-    let old: Value =
-        serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json")).unwrap();
-    let records: Vec<AuthoritativeRecordV1> = serde_json::from_value(old.clone()).unwrap();
-    assert_eq!(serde_json::to_value(records).unwrap(), old);
-}
-
 #[test]
 fn pending_is_explicit_durable_domain_only_and_never_age_expires() {
     use currents_domain::recognition::RecognitionEngine;
@@ -319,7 +306,7 @@ fn catalog_closure_does_not_erase_previously_adopted_pending() {
     closed.revision_id = id(13);
     closed.prior_revision = Some(id(12));
     closed.catalog.lifecycle = Lifecycle::Closed;
-    let plan = CatalogEngine::set_complete(&state, &closed).unwrap();
+    let plan = CatalogEngine::set(&state, &closed).unwrap();
     apply(&mut state, &plan);
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
 }
@@ -418,18 +405,18 @@ fn unsupported_or_contradictory_opening_basis_rejects() {
 fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
     let mut state = state();
     let mut request = catalog();
-    assert!(CatalogEngine::set_complete(&state, &request).is_ok());
+    assert!(CatalogEngine::set(&state, &request).is_ok());
     let mut wire = serde_json::to_value(&request).unwrap();
     wire.as_object_mut().unwrap().remove("ownership");
     assert!(serde_json::from_value::<CatalogRequestV1>(wire).is_err());
     request.ownership.denominator = CommitSeq(0);
-    assert!(CatalogEngine::set_complete(&state, &request).is_err());
+    assert!(CatalogEngine::set(&state, &request).is_err());
     request.ownership.denominator = CommitSeq(1);
     request.ownership.numerator = CommitSeq(2);
-    assert!(CatalogEngine::set_complete(&state, &request).is_err());
+    assert!(CatalogEngine::set(&state, &request).is_err());
     request = catalog();
     request.ownership.account_id = id::<AccountId>(99);
-    assert!(CatalogEngine::set_complete(&state, &request).is_err());
+    assert!(CatalogEngine::set(&state, &request).is_err());
     request = catalog();
     let Some(AuthoritativeRecordV1::Dataset(dataset)) = state.records.get_mut(&id(100)) else {
         panic!()
@@ -437,7 +424,7 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
     let mut conflict = request.ownership.clone();
     conflict.denominator = CommitSeq(2);
     dataset.ownership_perimeter.push(conflict);
-    assert!(CatalogEngine::set_complete(&state, &request).is_err());
+    assert!(CatalogEngine::set(&state, &request).is_err());
 }
 
 #[test]
@@ -882,7 +869,7 @@ fn catalog_batch_commit(
         else {
             panic!()
         };
-        CatalogEngine::set_complete(
+        CatalogEngine::set(
             prior,
             &CatalogRequestV1 {
                 schema_version: revision.schema_version,

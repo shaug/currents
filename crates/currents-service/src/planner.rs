@@ -45,10 +45,8 @@ impl CommandPlanner for DomainPlanner {
                 }
                 evidence.plan(&self.state)?
             }
-            OperationV1::SetAccountCatalogComplete(request) => {
-                CatalogEngine::set_complete(&self.state, request)?
-            }
-            OperationV1::AssociateLegsComplete(request) => {
+            OperationV1::SetAccountCatalog(request) => CatalogEngine::set(&self.state, request)?,
+            OperationV1::AssociateLegs(request) => {
                 currents_domain::associations::IdentityEngine::associate(&self.state, request)?
             }
             OperationV1::AdoptActivity(request) => {
@@ -59,7 +57,7 @@ impl CommandPlanner for DomainPlanner {
             }
             // An observation posts nothing, so the preview names the observed
             // component's account.
-            OperationV1::RecordManualPositionComplete(request) => {
+            OperationV1::RecordManualPosition(request) => {
                 let plan = currents_domain::manual::ManualEngine::observe(&self.state, request)?;
                 accounts.push(
                     CatalogEngine::current(&self.state, request.component)?
@@ -68,7 +66,7 @@ impl CommandPlanner for DomainPlanner {
                 );
                 plan
             }
-            OperationV1::RecordLoanPaymentComplete(request) => {
+            OperationV1::RecordLoanPayment(request) => {
                 currents_domain::loans::LoanEngine::recognize(&self.state, request)?
             }
             // A policy revision changes no accounting. The preview names the
@@ -153,8 +151,8 @@ impl CommandPlanner for DomainPlanner {
             approval_scope: ApprovalScopeV1 {
                 accounts,
                 operation: match &body.operation {
-                    OperationV1::SetAccountCatalogComplete(_) => DecisionKind::Catalog,
-                    OperationV1::AdoptActivity(_) | OperationV1::RecordLoanPaymentComplete(_) => {
+                    OperationV1::SetAccountCatalog(_) => DecisionKind::Catalog,
+                    OperationV1::AdoptActivity(_) | OperationV1::RecordLoanPayment(_) => {
                         DecisionKind::Recognition
                     }
                     OperationV1::SetDatasetPolicy(_) => DecisionKind::Policy,

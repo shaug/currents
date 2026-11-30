@@ -430,12 +430,7 @@ async fn import_stage(f: &mut Fixture, path: &Path, empty: &NativeHead, n: u32) 
     );
 }
 async fn setup_accounts(f: &mut Fixture, path: &Path, empty: &NativeHead) {
-    submit(
-        f,
-        120,
-        OperationV1::SetAccountCatalogComplete(data::catalog()),
-    )
-    .await;
+    submit(f, 120, OperationV1::SetAccountCatalog(data::catalog())).await;
     refresh(f, path, empty.clone()).await;
     let mut r = data::catalog();
     r.revision_id = data::id(32);
@@ -448,7 +443,7 @@ async fn setup_accounts(f: &mut Fixture, path: &Path, empty: &NativeHead) {
         role: ControlRoleV1::ExpenseFlow,
         created_at: data::date("2026-01-01"),
     });
-    submit(f, 130, OperationV1::SetAccountCatalogComplete(r)).await;
+    submit(f, 130, OperationV1::SetAccountCatalog(r)).await;
     refresh(f, path, empty.clone()).await;
 }
 fn binding(n: u32) -> SourceFacetBindingV1 {
@@ -777,7 +772,7 @@ async fn cur_014_2_import_rejection_and_cancel() {
     install_capture(&mut f, &path, empty.clone(), first.clone()).await;
     let mut unrelated = f.body(500);
     unrelated.expected_head = f.prefix().await.through;
-    unrelated.operation = OperationV1::SetAccountCatalogComplete(data::catalog());
+    unrelated.operation = OperationV1::SetAccountCatalog(data::catalog());
     assert!(
         f.service.preview(f.ctx(), unrelated).is_err(),
         "unrelated command cannot carry content"

@@ -58,7 +58,7 @@ fn add(map: &mut BTreeMap<UnitId, Amount>, amount: Amount) -> Result<(), EngineE
 fn bank_lines(
     state: &DomainState,
     heads: &BTreeMap<AssociationId, AssociationRevisionV1>,
-    request: &CompleteAssociationRequestV1,
+    request: &AssociationRequestV1,
 ) -> Result<(), EngineError> {
     let revision = &request.revision;
     if revision.allocations.is_empty() {
@@ -105,10 +105,7 @@ fn bank_lines(
 /// the family delivers every share it sends, so no share waits in clearing
 /// where a split would not restate it. Like a trade's quantity, each leg is
 /// dated on or after the security's latest split.
-fn security_family(
-    state: &DomainState,
-    request: &CompleteAssociationRequestV1,
-) -> Result<(), EngineError> {
+fn security_family(state: &DomainState, request: &AssociationRequestV1) -> Result<(), EngineError> {
     let units: BTreeSet<UnitId> = request.legs.iter().map(|l| l.movement.unit_id).collect();
     for unit in &units {
         if crate::catalog::unit(state, *unit)?.kind != UnitKind::Security {
@@ -136,7 +133,7 @@ fn security_family(
 }
 pub(crate) fn initial(
     state: &DomainState,
-    request: &CompleteAssociationRequestV1,
+    request: &AssociationRequestV1,
 ) -> Result<DecisionPlan, EngineError> {
     crate::segments::movement_boundary(
         state,

@@ -251,7 +251,7 @@ pub(crate) fn held_facts<'a>(
 impl IdentityEngine {
     pub fn associate(
         state: &DomainState,
-        request: &CompleteAssociationRequestV1,
+        request: &AssociationRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         if request.revision.kind == RelationshipKind::Duplicate {
             crate::association_duplicates::plan(state, request)

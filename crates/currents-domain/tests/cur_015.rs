@@ -18,7 +18,7 @@ fn explicit_clearing_and_prepayment_are_declared_assets_not_external_openings() 
             "role":role,"created_at":date("2026-11-01")
         }});
         let mut request: CatalogRequestV1 = serde_json::from_value(wire).unwrap();
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         let AccountingIntent::MetadataDeclaration(declaration) = plan.accounting else {
             panic!("creation is metadata, not a financial recognition")
         };
@@ -33,10 +33,10 @@ fn explicit_clearing_and_prepayment_are_declared_assets_not_external_openings() 
             AuthoritativeRecordV1::Recognition(_) | AuthoritativeRecordV1::AccountingSegment(_)
         )));
         request.catalog.account_class = AccountClass::Expense;
-        assert!(CatalogEngine::set_complete(&state, &request).is_err());
+        assert!(CatalogEngine::set(&state, &request).is_err());
         request.catalog.account_class = AccountClass::Asset;
         request.origin = AccountOriginV1::External;
-        let external = CatalogEngine::set_complete(&state, &request).unwrap();
+        let external = CatalogEngine::set(&state, &request).unwrap();
         let AccountingIntent::MetadataDeclaration(declaration) = external.accounting else {
             panic!()
         };
@@ -386,7 +386,7 @@ fn complete_association_replay_rejects_balanced_wrong_role_atomically() {
     assert_eq!(rejected.records, state.records);
 }
 
-fn retain_association(projection: &mut DomainState, request: &CompleteAssociationRequestV1) {
+fn retain_association(projection: &mut DomainState, request: &AssociationRequestV1) {
     let plan =
         currents_domain::associations::IdentityEngine::associate(projection, request).unwrap();
     for record in plan.records {
@@ -594,7 +594,7 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
         interpretation: interpretation(),
         governing_policy: requests[0].governing_policy.clone(),
     };
-    let request = CompleteAssociationRequestV1 {
+    let request = AssociationRequestV1 {
         revision,
         events: vec![],
         legs: vec![],
@@ -689,7 +689,7 @@ fn cur_015_4_reconnect_is_an_explicit_stable_account_alias_not_new_money() {
         original_id: "old-provider-account".into(),
     };
     revision.catalog.aliases = vec![alias.clone()];
-    let first = CatalogEngine::set_complete(&projection, &revision).unwrap();
+    let first = CatalogEngine::set(&projection, &revision).unwrap();
     assert!(matches!(first.accounting, AccountingIntent::NoEffect(_)));
     apply(&mut projection, &first);
     let before = projection.records.clone();
@@ -710,7 +710,7 @@ fn cur_015_4_reconnect_is_an_explicit_stable_account_alias_not_new_money() {
     revision.prior_revision = Some(revision.revision_id);
     revision.revision_id = id(8003);
     revision.catalog.aliases.push(reconnected.clone());
-    let plan = CatalogEngine::set_complete(&projection, &revision).unwrap();
+    let plan = CatalogEngine::set(&projection, &revision).unwrap();
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
     apply(&mut projection, &plan);
     let current = CatalogEngine::current(&projection, id(11)).unwrap();
@@ -726,7 +726,7 @@ fn cur_015_4_reconnect_is_an_explicit_stable_account_alias_not_new_money() {
     let mut inferred = revision;
     inferred.prior_revision = None;
     inferred.revision_id = id(8004);
-    assert!(CatalogEngine::set_complete(&projection, &inferred).is_err());
+    assert!(CatalogEngine::set(&projection, &inferred).is_err());
 }
 
 #[test]

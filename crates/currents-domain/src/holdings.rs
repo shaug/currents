@@ -1,22 +1,21 @@
 //! The pure holdings comparison: security quantities at one boundary.
-use currents_types::{Amount, Date, EngineError, RecordId, UnitId};
+use currents_types::{Amount, Date, EngineError, QuantityMismatchV1, UnitId};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One security position: a quantity in the security's unit, under one
-/// corporate-action basis, at the end of one day. It carries no price, so
-/// market value never enters the comparison.
+/// One security position: a quantity in the security's unit, under the
+/// security's quantity basis on one day, at the end of that day. It carries
+/// no price, so market value never enters the comparison.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HoldingPositionV1 {
     pub quantity: Amount,
-    pub basis: RecordId,
+    pub basis: u32,
     pub boundary: Date,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HoldingDifferenceV1 {
-    /// The source quantity minus the journal quantity, in the security's
-    /// unit.
-    Quantity(Amount),
+    /// The source and journal quantities differ.
+    Quantity(QuantityMismatchV1),
     /// The two sides state the security under different corporate-action
     /// bases, so their quantities are not compared.
     IncompatibleBasis(UnitId),
@@ -51,11 +50,12 @@ pub fn compare_holdings(
                 continue;
             }
         }
-        let difference = quantity(s)
-            .checked_add(&quantity(j).checked_neg()?)?
-            .normalized()?;
-        if difference.coefficient != 0 {
-            differences.push(HoldingDifferenceV1::Quantity(difference));
+        let (source, journal) = (quantity(s).normalized()?, quantity(j).normalized()?);
+        if source.checked_add(&journal.checked_neg()?)?.coefficient != 0 {
+            differences.push(HoldingDifferenceV1::Quantity(QuantityMismatchV1 {
+                source,
+                journal,
+            }));
         }
     }
     Ok(differences)

@@ -21,8 +21,8 @@ pub(crate) fn observations(state: &DomainState) -> impl Iterator<Item = &ManualO
 }
 
 /// The request a committed observation records.
-fn request_of(observation: &ManualObservationV1) -> RecordManualPositionV1 {
-    RecordManualPositionV1 {
+fn request_of(observation: &ManualObservationV1) -> ManualPositionV1 {
+    ManualPositionV1 {
         schema_version: observation.schema_version,
         id: observation.id,
         prior_observation: observation.prior_observation,
@@ -67,7 +67,7 @@ impl ManualEngine {
     /// effect. An observation that names a prior one replaces it.
     pub fn observe(
         state: &DomainState,
-        request: &RecordManualPositionV1,
+        request: &ManualPositionV1,
     ) -> Result<DecisionPlan, EngineError> {
         crate::catalog::version(request.schema_version)?;
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =

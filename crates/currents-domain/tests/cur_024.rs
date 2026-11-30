@@ -131,24 +131,24 @@ fn instant(text: &str) -> TemporalValue {
 }
 
 /// The fixture observation `name`, recorded with ID `n`.
-fn observation(n: u32, name: &str) -> RecordManualPositionV1 {
+fn observation(n: u32, name: &str) -> ManualPositionV1 {
     listed_observation(&manual()["observations"], n, name)
 }
 
 /// The fixture's selection observation `name`, recorded with ID `n`.
-fn selected(n: u32, name: &str) -> RecordManualPositionV1 {
+fn selected(n: u32, name: &str) -> ManualPositionV1 {
     listed_observation(&selection()["observations"], n, name)
 }
 
 /// The observation `name` in the fixture list `list`, recorded with ID `n`.
-fn listed_observation(list: &Value, n: u32, name: &str) -> RecordManualPositionV1 {
+fn listed_observation(list: &Value, n: u32, name: &str) -> ManualPositionV1 {
     let o = list
         .as_array()
         .unwrap()
         .iter()
         .find(|o| o["name"] == name)
         .unwrap();
-    RecordManualPositionV1 {
+    ManualPositionV1 {
         schema_version: 1,
         id: id(n),
         prior_observation: None,
@@ -161,11 +161,11 @@ fn listed_observation(list: &Value, n: u32, name: &str) -> RecordManualPositionV
     }
 }
 
-fn house(n: u32) -> RecordManualPositionV1 {
+fn house(n: u32) -> ManualPositionV1 {
     observation(n, "house_appraisal")
 }
 
-fn loan(n: u32) -> RecordManualPositionV1 {
+fn loan(n: u32) -> ManualPositionV1 {
     observation(n, "family_loan_owed")
 }
 
@@ -259,7 +259,7 @@ fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
 }
 
 /// `observe` refuses `request` with no plan, and `state` keeps its head.
-fn refuses(state: &DomainState, request: &RecordManualPositionV1) {
+fn refuses(state: &DomainState, request: &ManualPositionV1) {
     let before = (state.through, state.domain_digest, state.records.clone());
     assert!(
         ManualEngine::observe(state, request).is_err(),
@@ -280,7 +280,7 @@ fn recorded(plan: &DecisionPlan) -> ManualObservationV1 {
 }
 
 /// Observe `request` and replay its plan.
-fn observe(state: &mut DomainState, request: &RecordManualPositionV1) -> ManualObservationV1 {
+fn observe(state: &mut DomainState, request: &ManualPositionV1) -> ManualObservationV1 {
     let plan = ManualEngine::observe(state, request).unwrap();
     let o = recorded(&plan);
     replay(state, plan.records);
@@ -342,7 +342,7 @@ impl Log {
         ]);
         for spec in manual()["components"].as_array().unwrap() {
             let request = declared(spec, share.unwrap_or(&spec["share"]));
-            let plan = CatalogEngine::set_complete(&log.state, &request).unwrap();
+            let plan = CatalogEngine::set(&log.state, &request).unwrap();
             log.push(plan.records);
         }
         log
@@ -375,7 +375,7 @@ fn wider_world() -> DomainState {
         closed,
         investments::account(SHARES, id::<UnitId>(S + 1), AccountOriginV1::External),
     ] {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         replay(&mut state, plan.records);
     }
     evidence(&mut state, SOURCE, 1, None);
@@ -500,7 +500,7 @@ fn cur_024_manual_observation_refusals() {
     let state = wider_world();
     let valid = house(900);
     ManualEngine::observe(&state, &valid).unwrap();
-    let mutated = |edit: &dyn Fn(&mut RecordManualPositionV1)| {
+    let mutated = |edit: &dyn Fn(&mut ManualPositionV1)| {
         let mut r = valid.clone();
         edit(&mut r);
         r
@@ -659,7 +659,7 @@ fn position(state: &DomainState, accounts: &[u32]) -> PositionResponseV1 {
 }
 
 /// How the position query lists the observation `request` records.
-fn listing(request: &RecordManualPositionV1) -> ManualAssertionV1 {
+fn listing(request: &ManualPositionV1) -> ManualAssertionV1 {
     ManualAssertionV1 {
         id: request.id,
         component: request.component,
@@ -754,7 +754,7 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
 
 /// Plan the observation `request` records, check that it posts nothing, and
 /// commit it.
-fn record(state: &mut DomainState, request: &RecordManualPositionV1) {
+fn record(state: &mut DomainState, request: &ManualPositionV1) {
     let plan = ManualEngine::observe(state, request).unwrap();
     recorded(&plan);
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
@@ -840,11 +840,11 @@ fn checking_world() -> DomainState {
             original_id: format!("C-{connection}"),
         })
         .into();
-    let plan = CatalogEngine::set_complete(&state, &revision).unwrap();
+    let plan = CatalogEngine::set(&state, &revision).unwrap();
     apply(&mut state, &plan);
     let share = selection()["share"].clone();
     for spec in manual()["components"].as_array().unwrap() {
-        let plan = CatalogEngine::set_complete(&state, &declared(spec, &share)).unwrap();
+        let plan = CatalogEngine::set(&state, &declared(spec, &share)).unwrap();
         apply(&mut state, &plan);
     }
     anchor_checking(&mut state);
@@ -1235,7 +1235,7 @@ fn loan_world(reports: &[(u32, &str, BalanceKindV1)]) -> DomainState {
         source: lender(),
         original_id: "M-1".into(),
     }];
-    let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+    let plan = CatalogEngine::set(&state, &request).unwrap();
     apply(&mut state, &plan);
     state.accounting.as_mut().unwrap().accounts.insert(
         account(M),
@@ -1401,7 +1401,7 @@ fn ownership() -> Value {
 fn owned_world() -> DomainState {
     let mut state = monetary_state();
     for spec in manual()["components"].as_array().unwrap() {
-        let plan = CatalogEngine::set_complete(&state, &declared(spec, &spec["share"])).unwrap();
+        let plan = CatalogEngine::set(&state, &declared(spec, &spec["share"])).unwrap();
         apply(&mut state, &plan);
     }
     anchor_checking(&mut state);
@@ -1409,7 +1409,7 @@ fn owned_world() -> DomainState {
     let cutoff = fixture["cutoff"].as_str().unwrap();
     for spec in fixture["savings"].as_array().unwrap() {
         let n = named(spec["name"].as_str().unwrap());
-        let plan = CatalogEngine::set_complete(&state, &declared(spec, &spec["share"])).unwrap();
+        let plan = CatalogEngine::set(&state, &declared(spec, &spec["share"])).unwrap();
         apply(&mut state, &plan);
         state.accounting.as_mut().unwrap().accounts.insert(
             account(n),
@@ -1884,7 +1884,7 @@ fn payment_world() -> DomainState {
     closed.catalog.lifecycle = Lifecycle::Closed;
     requests.push(closed);
     for request in requests {
-        let plan = CatalogEngine::set_complete(&state, &request).unwrap();
+        let plan = CatalogEngine::set(&state, &request).unwrap();
         investments::commit_metadata(&mut state, &plan);
     }
     // Frozen entries name each account by its native path.
@@ -2019,7 +2019,7 @@ fn loan_payment(
     cash: u32,
     from: u32,
     lender: Option<u32>,
-) -> RecordLoanPaymentV1 {
+) -> LoanPaymentV1 {
     let fixture = payments();
     let spec = &fixture["payment"];
     let day = date(spec["date"].as_str().unwrap());
@@ -2082,7 +2082,7 @@ fn loan_payment(
             posting: day.clone(),
         })
         .collect();
-    RecordLoanPaymentV1 {
+    LoanPaymentV1 {
         schema_version: 1,
         id: id(n),
         loan: component(MORTGAGE),
@@ -2115,7 +2115,7 @@ fn loan_payment(
 }
 
 /// The fixture payment from C, with no lender row.
-fn fixture_payment(state: &DomainState) -> RecordLoanPaymentV1 {
+fn fixture_payment(state: &DomainState) -> LoanPaymentV1 {
     loan_payment(state, PAYMENT, PAID, C, None)
 }
 
@@ -2305,7 +2305,7 @@ fn cur_024_loan_payment_refusals() {
     let state = opened();
     let valid = fixture_payment(&state);
     LoanEngine::recognize(&state, &valid).unwrap();
-    let refuses = |state: &DomainState, request: &RecordLoanPaymentV1| {
+    let refuses = |state: &DomainState, request: &LoanPaymentV1| {
         let before = (state.through, state.domain_digest, state.records.clone());
         assert!(
             LoanEngine::recognize(state, request).is_err(),
@@ -2316,13 +2316,13 @@ fn cur_024_loan_payment_refusals() {
             before
         );
     };
-    let mutated = |edit: &dyn Fn(&mut RecordLoanPaymentV1)| {
+    let mutated = |edit: &dyn Fn(&mut LoanPaymentV1)| {
         let mut r = valid.clone();
         edit(&mut r);
         r
     };
     // Names account `n` as the loan, with the principal on it.
-    let as_loan = |r: &mut RecordLoanPaymentV1, n: u32| {
+    let as_loan = |r: &mut LoanPaymentV1, n: u32| {
         r.loan = component(n);
         r.portions[0].account = account(n);
         r.principal_leg.as_mut().unwrap().leg.account_id = account(n);
@@ -2330,7 +2330,7 @@ fn cur_024_loan_payment_refusals() {
     };
     // Pays nothing on the principal: interest takes its 700.00, and neither
     // a principal leg nor a loan posting remains.
-    let unpaid = |r: &mut RecordLoanPaymentV1| {
+    let unpaid = |r: &mut LoanPaymentV1| {
         r.portions[0].amount = SourceValue::Known(usd("0.00"));
         r.portions[1].amount = SourceValue::Known(usd("950.00"));
         r.terms.postings[2].amount = usd("950.00");
@@ -2341,7 +2341,7 @@ fn cur_024_loan_payment_refusals() {
     // A payment with no principal is accepted.
     LoanEngine::recognize(&state, &mutated(&|r| unpaid(r))).unwrap();
     // Sets portion `k` and its posting `k + 1` to `amount`.
-    let portion = |r: &mut RecordLoanPaymentV1, k: usize, amount: &str| {
+    let portion = |r: &mut LoanPaymentV1, k: usize, amount: &str| {
         r.portions[k].amount = SourceValue::Known(usd(amount));
         r.terms.postings[k + 1].amount = usd(amount);
     };
@@ -2669,13 +2669,13 @@ fn cur_024_loan_payment_replay() {
 /// The fixture's unknown-split payment from C, as request `PAYMENT`. Its
 /// interest is unknown, and so is its principal unless `principal` states
 /// it. The unknown rest of the payment posts to U on the cash leg's dates.
-fn unresolved_payment(state: &DomainState, principal: Option<&str>) -> RecordLoanPaymentV1 {
+fn unresolved_payment(state: &DomainState, principal: Option<&str>) -> LoanPaymentV1 {
     unknown_split(fixture_payment(state), principal)
 }
 
 /// The known payment `request` with the fixture's unknown split, as
 /// `unresolved_payment` describes.
-fn unknown_split(mut request: RecordLoanPaymentV1, principal: Option<&str>) -> RecordLoanPaymentV1 {
+fn unknown_split(mut request: LoanPaymentV1, principal: Option<&str>) -> LoanPaymentV1 {
     let fixture = payments();
     let spec = &fixture["unknown_payment"];
     request.portions = spec["portions"]
@@ -2720,7 +2720,7 @@ fn unknown_split(mut request: RecordLoanPaymentV1, principal: Option<&str>) -> R
 
 /// The fixture's unknown-split payment with the owner's stated principal of
 /// 700.00 and unknown interest.
-fn stated_payment(state: &DomainState) -> RecordLoanPaymentV1 {
+fn stated_payment(state: &DomainState) -> LoanPaymentV1 {
     let fixture = payments();
     let principal = fixture["unknown_payment"]["known_principal"].as_str();
     unresolved_payment(state, principal)
@@ -2944,7 +2944,7 @@ fn cur_024_unresolved_account_refusals() {
     let state = opened();
     let valid = stated_payment(&state);
     LoanEngine::recognize(&state, &valid).unwrap();
-    let mutated = |base: &RecordLoanPaymentV1, edit: &dyn Fn(&mut RecordLoanPaymentV1)| {
+    let mutated = |base: &LoanPaymentV1, edit: &dyn Fn(&mut LoanPaymentV1)| {
         let mut r = base.clone();
         edit(&mut r);
         r
@@ -3009,7 +3009,7 @@ fn cur_024_unresolved_account_refusals() {
         id::<UnitId>(EUR),
         investments::control(ControlRoleV1::UnresolvedEquity),
     );
-    let plan = CatalogEngine::set_complete(&euros, &request).unwrap();
+    let plan = CatalogEngine::set(&euros, &request).unwrap();
     investments::commit_metadata(&mut euros, &plan);
     for mapping in euros.accounting.as_mut().unwrap().accounts.values_mut() {
         mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
@@ -3045,9 +3045,9 @@ const RESOLUTION: u32 = 1450;
 /// A known payment `request` whose portions are `portions` in order, each
 /// posting after the cash. The principal leg moves M by the first.
 fn split(
-    mut request: RecordLoanPaymentV1,
+    mut request: LoanPaymentV1,
     portions: &[(LoanPortionClassV1, u32, &str)],
-) -> RecordLoanPaymentV1 {
+) -> LoanPaymentV1 {
     request.terms.postings.truncate(1 + portions.len());
     request.portions.clear();
     for (&(class, on, text), posting) in portions.iter().zip(&mut request.terms.postings[1..]) {
@@ -3068,9 +3068,9 @@ fn split(
 /// recognition no longer binds its facts.
 fn resolution(
     state: &DomainState,
-    paid: &RecordLoanPaymentV1,
-    payment: RecordLoanPaymentV1,
-) -> (CorrectionV1, RecordLoanPaymentV1) {
+    paid: &LoanPaymentV1,
+    payment: LoanPaymentV1,
+) -> (CorrectionV1, LoanPaymentV1) {
     let original = paid.terms.recognition_id;
     let mut released = state.clone();
     let Some(AuthoritativeRecordV1::Recognition(r)) =
@@ -3098,7 +3098,7 @@ fn resolution(
 fn resolve(
     state: &DomainState,
     n: u32,
-    (request, payment): &(CorrectionV1, RecordLoanPaymentV1),
+    (request, payment): &(CorrectionV1, LoanPaymentV1),
 ) -> Result<DecisionPlan, EngineError> {
     CorrectionEngine::resolve_loan_payment(state, id(n), request, payment)
 }
@@ -3236,7 +3236,7 @@ fn cur_024_loan_payment_resolution_refusals() {
     let valid = resolution(&state, &stated, fresh());
     resolve(&state, RESOLUTION, &valid).unwrap();
 
-    let refused = |correction: &(CorrectionV1, RecordLoanPaymentV1)| {
+    let refused = |correction: &(CorrectionV1, LoanPaymentV1)| {
         let before = (state.through, state.domain_digest, state.records.clone());
         assert!(
             resolve(&state, RESOLUTION, correction).is_err(),

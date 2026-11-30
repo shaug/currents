@@ -656,7 +656,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     external.catalog.account_id = account(60);
     external.catalog.component_id = id(61);
     external.ownership.account_id = account(60);
-    let plan = CatalogEngine::set_complete(&state, &external).unwrap();
+    let plan = CatalogEngine::set(&state, &external).unwrap();
     apply(&mut state, &plan);
     let index = state.accounting.as_mut().unwrap();
     let mut mapping = index.accounts[&account(10)].clone();
@@ -770,7 +770,7 @@ fn declare_as(
             created_at: date("2026-01-01"),
         });
     }
-    let plan = CatalogEngine::set_complete(state, &request).unwrap();
+    let plan = CatalogEngine::set(state, &request).unwrap();
     apply(state, &plan);
     state.accounting.as_mut().unwrap().accounts.insert(
         account(n),
@@ -782,7 +782,7 @@ fn declare_as(
         },
     );
 }
-fn associated(state: &DomainState, request: &CompleteAssociationRequestV1) -> DomainState {
+fn associated(state: &DomainState, request: &AssociationRequestV1) -> DomainState {
     let plan = IdentityEngine::associate(state, request).unwrap();
     admit(state, &planned(state, &plan)).unwrap()
 }
@@ -1285,9 +1285,9 @@ fn identity_correction(
     state: &DomainState,
     original: u32,
     base: u32,
-) -> currents_domain::correction::CorrectionRequestV1 {
+) -> currents_types::CorrectionV1 {
     let again = transfers::reemission(state, original, base);
-    currents_domain::correction::CorrectionRequestV1 {
+    currents_types::CorrectionV1 {
         active_recognition: again.original,
         replacement: vec![again.replacement],
         remapping: vec![],
@@ -1528,7 +1528,7 @@ fn reinterpretation(
     original: u32,
     base: u32,
     counters: &[(u32, i128)],
-) -> currents_domain::correction::CorrectionRequestV1 {
+) -> currents_types::CorrectionV1 {
     let AuthoritativeRecordV1::Recognition(prior) = &state.records[&id(original)] else {
         panic!("recognition {original} missing")
     };
@@ -1546,7 +1546,7 @@ fn reinterpretation(
     for (posting, n) in replacement.postings.iter_mut().zip(base + 1..) {
         posting.id = id(n);
     }
-    currents_domain::correction::CorrectionRequestV1 {
+    currents_types::CorrectionV1 {
         active_recognition: prior.id,
         replacement: vec![replacement],
         remapping: vec![],
@@ -1556,7 +1556,7 @@ fn reinterpretation(
 fn reinterpret(
     state: &DomainState,
     revision: u32,
-    request: &currents_domain::correction::CorrectionRequestV1,
+    request: &currents_types::CorrectionV1,
     unresolved: Option<u32>,
 ) -> Result<DecisionPlan, EngineError> {
     currents_domain::correction::CorrectionEngine::reinterpret(
@@ -1926,10 +1926,7 @@ const OLD_CARD_LEG: u32 = CARD_PURCHASE + 11;
 const OLD_PURCHASE: u32 = CARD_PURCHASE + 13;
 const NEW_ADOPTION: u32 = 8710;
 const LEG_REVISION: u32 = 8790;
-type LegCorrection = (
-    currents_domain::correction::CorrectionRequestV1,
-    ActivityRequestV1,
-);
+type LegCorrection = (currents_types::CorrectionV1, ActivityRequestV1);
 
 /// A fresh posted adoption from `base` on `day` with one card leg per
 /// `(source, amount, counter)`, each bound to `source` for its amount and
@@ -1977,7 +1974,7 @@ fn leg_correction(
         });
     }
     at(&mut adoption, day);
-    let request = currents_domain::correction::CorrectionRequestV1 {
+    let request = currents_types::CorrectionV1 {
         active_recognition: recognition(OLD_PURCHASE),
         replacement: vec![recognized(&adoption)],
         remapping: vec![],
@@ -2194,7 +2191,7 @@ fn cur_016_leg_split() {
     }
     swapped.postings[1].account_id = account(EXPENSE_B);
     swapped.postings[3].account_id = account(EXPENSE);
-    let request = currents_domain::correction::CorrectionRequestV1 {
+    let request = currents_types::CorrectionV1 {
         active_recognition: split.id,
         replacement: vec![swapped],
         remapping: vec![],
@@ -2395,7 +2392,7 @@ fn cur_016_leg_pending_date_correction() {
     // The replacement is the live tip: a second leg correction takes the
     // consumption over again.
     let (again, adoption) = pending_correction(8910, "2026-11-03", &source);
-    let again = currents_domain::correction::CorrectionRequestV1 {
+    let again = currents_types::CorrectionV1 {
         active_recognition: recognition(NEW_ADOPTION + 3),
         ..again
     };

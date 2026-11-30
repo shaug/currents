@@ -1,6 +1,6 @@
 //! CUR-017 reconciliation claims through the encrypted writer and replay.
 use currents_accounting::AccountingAdapter;
-use currents_domain::correction::{CorrectionEngine, CorrectionRequestV1};
+use currents_domain::correction::CorrectionEngine;
 use currents_domain::reconciliation::{ClaimApplicabilityV1, ReconciliationEngine};
 use currents_protocol::OperationV1;
 use currents_service as service_api;
@@ -31,8 +31,8 @@ const DIGEST: Digest = Digest([71; 32]);
 async fn purchase_on_a(path: &Path) -> (support::Fixture, DomainState, RecognitionId) {
     let (mut f, _) = bootstrap(path).await;
     declare_template(&mut f, &fixture::monetary_state()).await;
-    publish_legacy(&mut f, 200, "1", "2026-10-15").await;
-    let mut request = fixture::posted(legacy_binding(200), 300, EXPENSE);
+    publish_csv(&mut f, 200, "1", "2026-10-15").await;
+    let mut request = fixture::posted(csv_binding(200), 300, EXPENSE);
     let day = fixture::date("2026-10-15");
     for item in &mut request.legs {
         item.leg.effective = day.clone();
@@ -136,7 +136,7 @@ async fn cur_017_storage_checks_dependency_kinds() {
     let (f, state, recognition) = purchase_on_a(&path).await;
     f.service.close().await.unwrap();
     let r = RecordId::from(recognition);
-    let observation = legacy_binding(200).observation;
+    let observation = csv_binding(200).observation;
 
     let mut as_evidence = claim(&state, 4001);
     as_evidence.evidence_dependencies = vec![r];
@@ -246,7 +246,7 @@ async fn cur_017_identity_correction_keeps_claims_current() {
     for (ordinal, posting) in replacement.postings.iter_mut().enumerate() {
         posting.id = fixture::id(9401 + u32::try_from(ordinal).unwrap());
     }
-    let request = CorrectionRequestV1 {
+    let request = CorrectionV1 {
         active_recognition: recognition,
         replacement: vec![replacement],
         remapping: vec![],

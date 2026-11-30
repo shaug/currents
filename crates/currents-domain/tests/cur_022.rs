@@ -955,11 +955,11 @@ fn cur_022_adoption_order_and_refusals() {
     // takes one in USD as an income account.
     let role = control(ControlRoleV1::RealizedGain);
     let seca = account(6170, unit_id(SECA_UNIT), role.clone());
-    assert!(CatalogEngine::set_complete(&base, &seca).is_err());
+    assert!(CatalogEngine::set(&base, &seca).is_err());
     let mut equity = account(6170, unit_id(1), role.clone());
     equity.catalog.account_class = AccountClass::Equity;
-    assert!(CatalogEngine::set_complete(&base, &equity).is_err());
-    assert!(CatalogEngine::set_complete(&base, &account(6170, unit_id(1), role)).is_ok());
+    assert!(CatalogEngine::set(&base, &equity).is_err());
+    assert!(CatalogEngine::set(&base, &account(6170, unit_id(1), role)).is_ok());
 
     // Activity adoption refuses a posting to G and takes the same row
     // against an expense account.
@@ -1397,7 +1397,7 @@ fn with_p2(state: &DomainState, others: &[CatalogRequestV1]) -> DomainState {
     .iter()
     .chain(others)
     {
-        let plan = CatalogEngine::set_complete(&state, request).unwrap();
+        let plan = CatalogEngine::set(&state, request).unwrap();
         commit_metadata(&mut state, &plan);
     }
     let plan = InvestmentEngine::declare_position(&state, &position(P2, SECA, Q2, K2)).unwrap();
@@ -2182,7 +2182,7 @@ const INCOME: u32 = 6260;
 fn reinvested() -> (DomainState, Rows) {
     let mut state = world();
     let income = account(INCOME, unit_id(1), control(ControlRoleV1::IncomeFlow));
-    let plan = CatalogEngine::set_complete(&state, &income).unwrap();
+    let plan = CatalogEngine::set(&state, &income).unwrap();
     commit_metadata(&mut state, &plan);
     let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
@@ -2427,7 +2427,7 @@ fn transferring() -> (DomainState, Rows) {
 /// The transfer family from `base`, root `base + 50`, that moves `quantity`
 /// SECA out of Q on 2026-11-03 and into Q2 on 2026-11-05 through T, with
 /// its capture 7701.
-fn family(state: &mut DomainState, quantity: &str, base: u32) -> CompleteAssociationRequestV1 {
+fn family(state: &mut DomainState, quantity: &str, base: u32) -> AssociationRequestV1 {
     let sent = format!("-{quantity}");
     let rows = security_transfers::movement_rows(&[
         ("send-x", "2026-11-03", &sent, "SCA"),

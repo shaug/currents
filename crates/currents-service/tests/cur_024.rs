@@ -143,7 +143,7 @@ async fn world(dir: &tempfile::TempDir) -> (support::Fixture, NativeHead) {
     )
     .await;
     for (n, request) in (24_000..).zip(declarations()) {
-        submit(&mut f, n, OperationV1::SetAccountCatalogComplete(request)).await;
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
         refresh_financial(&mut f, None).await;
     }
     (f, empty)
@@ -236,7 +236,7 @@ async fn cur_024_wire_commands() {
     // Both clients read every result under the owner's one grant.
     f.host.shared_grant.store(true, SeqCst);
 
-    let manual = body(&f, 24_100, golden("RecordManualPositionComplete")).await;
+    let manual = body(&f, 24_100, golden("RecordManualPosition")).await;
     commit_from_two_clients(
         &mut f,
         &manual,
@@ -245,7 +245,7 @@ async fn cur_024_wire_commands() {
         &[OBSERVATION],
     )
     .await;
-    let payment = body(&f, 24_101, golden("RecordLoanPaymentComplete")).await;
+    let payment = body(&f, 24_101, golden("RecordLoanPayment")).await;
     commit_from_two_clients(
         &mut f,
         &payment,
@@ -311,8 +311,8 @@ async fn cur_024_wire_commands_refused() {
     });
     f.planner.set(counting.clone());
     let head = f.prefix().await.through;
-    let manual = body(&f, 24_200, golden("RecordManualPositionComplete")).await;
-    let payment = body(&f, 24_201, golden("RecordLoanPaymentComplete")).await;
+    let manual = body(&f, 24_200, golden("RecordManualPosition")).await;
+    let payment = body(&f, 24_201, golden("RecordLoanPayment")).await;
 
     // A client the host does not grant either command is refused at preview
     // and at submit before any plan is prepared.
@@ -337,7 +337,7 @@ async fn cur_024_wire_commands_refused() {
     assert_eq!(f.prefix().await.through, head);
 
     // H is half owned, so an observation of it at 1/1 has no preview.
-    let OperationV1::RecordManualPositionComplete(mut whole) = manual.operation.clone() else {
+    let OperationV1::RecordManualPosition(mut whole) = manual.operation.clone() else {
         panic!("a manual observation")
     };
     whole.ownership_share = SourceValue::Known(OwnershipShareV1 {
@@ -346,7 +346,7 @@ async fn cur_024_wire_commands_refused() {
     });
     let refused = f.service.preview(
         f.ctx(),
-        body(&f, 24_204, OperationV1::RecordManualPositionComplete(whole)).await,
+        body(&f, 24_204, OperationV1::RecordManualPosition(whole)).await,
     );
     assert_eq!(refused.unwrap_err().class, ErrorClass::InvalidReference);
     assert_eq!(f.prefix().await.through, head);
@@ -359,12 +359,12 @@ async fn cur_024_wire_commands_refused() {
         .await
         .unwrap();
     assert_eq!(committed.commit, Some(CommitSeq(head.0 + 1)));
-    let OperationV1::RecordManualPositionComplete(mut changed) = manual.operation.clone() else {
+    let OperationV1::RecordManualPosition(mut changed) = manual.operation.clone() else {
         panic!("a manual observation")
     };
     changed.method = "synthetic broker opinion".into();
     let mut changed_body = manual;
-    changed_body.operation = OperationV1::RecordManualPositionComplete(changed);
+    changed_body.operation = OperationV1::RecordManualPosition(changed);
     let refused = f.service.submit(f.ctx(), changed_body, f.auth(None)).await;
     assert_eq!(refused.unwrap_err().class, ErrorClass::InvalidReference);
     assert_eq!(f.prefix().await.through, CommitSeq(head.0 + 1));

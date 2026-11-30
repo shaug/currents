@@ -7,7 +7,7 @@ fn invalid() -> EngineError {
 }
 pub(crate) fn plan(
     state: &DomainState,
-    request: &CompleteAssociationRequestV1,
+    request: &AssociationRequestV1,
 ) -> Result<DecisionPlan, EngineError> {
     let r = &request.revision;
     IdentityEngine::revision_chain(std::slice::from_ref(r), r.root)?;
