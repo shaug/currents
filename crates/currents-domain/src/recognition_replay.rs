@@ -38,7 +38,12 @@ pub(crate) fn validate_transition(
         .effects
         .invalidations
         .iter()
-        .any(|id| next.claim_status(*id).is_some())
+        .any(|id| {
+            matches!(
+                next.records.get(id),
+                Some(AuthoritativeRecordV1::ReconciliationClaim(_))
+            )
+        })
     {
         return Err(EngineError::invalid());
     }
@@ -47,7 +52,7 @@ pub(crate) fn validate_transition(
         let plan = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(revision) => {
                 let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-                    next.records.get(&revision.component_id)
+                    next.records.get(&revision.component_id.into())
                 else {
                     return Err(EngineError::invalid());
                 };
@@ -56,7 +61,7 @@ pub(crate) fn validate_transition(
                 CatalogEngine::current(next, revision.component_id)?;
                 // Only a creation request declares overlaps, and no two
                 // totals in the combined projection list one part.
-                let overlaps = if prior.records.contains_key(&revision.component_id) {
+                let overlaps = if prior.records.contains_key(&revision.component_id.into()) {
                     vec![]
                 } else {
                     root.overlapping_components.clone()
@@ -145,13 +150,14 @@ pub(crate) fn validate_transition(
             // prefix. Two revisions of one family version share an ID, so the
             // projection must keep exactly this one.
             AuthoritativeRecordV1::DatasetPolicyRevision(revision) => {
-                if next.records.get(&revision.id) != Some(record) {
+                if next.records.get(&revision.id.into()) != Some(record) {
                     return Err(EngineError::invalid());
                 }
                 Some(PolicyEngine::set(prior, &request_of(revision))?)
             }
             AuthoritativeRecordV1::RelationshipParseRevision(p) => {
-                let Some(AuthoritativeRecordV1::ImportReceipt(r)) = next.records.get(&p.receipt_id)
+                let Some(AuthoritativeRecordV1::ImportReceipt(r)) =
+                    next.records.get(&p.receipt_id.into())
                 else {
                     return Err(EngineError::invalid());
                 };
@@ -159,13 +165,13 @@ pub(crate) fn validate_transition(
             }
             AuthoritativeRecordV1::RelationshipCapture(capture) => {
                 let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-                    next.records.get(&capture.receipt_id)
+                    next.records.get(&capture.receipt_id.into())
                 else {
                     return Err(EngineError::invalid());
                 };
                 crate::relationship_evidence::validate_metadata(capture, receipt)?;
-                if prior.records.contains_key(&capture.id)
-                    || prior.records.contains_key(&receipt.id)
+                if prior.records.contains_key(&capture.id.into())
+                    || prior.records.contains_key(&receipt.id.into())
                 {
                     return Err(EngineError::invalid());
                 }
@@ -199,12 +205,12 @@ pub(crate) fn validate_transition(
                 let mut events = Vec::new();
                 for id in &revision.legs {
                     let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                        next.records.get(&RecordId(id.0))
+                        next.records.get(&(*id).into())
                     else {
                         return Err(EngineError::invalid());
                     };
                     let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-                        next.records.get(&leg.event_id)
+                        next.records.get(&leg.event_id.into())
                     else {
                         return Err(EngineError::invalid());
                     };
@@ -216,7 +222,7 @@ pub(crate) fn validate_transition(
                 let mut recognitions = Vec::new();
                 for id in &revision.recognitions {
                     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-                        next.records.get(&RecordId(id.0))
+                        next.records.get(&(*id).into())
                     else {
                         return Err(EngineError::invalid());
                     };

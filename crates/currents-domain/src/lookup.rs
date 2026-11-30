@@ -15,12 +15,12 @@ type Memo<K, V> = RefCell<BTreeMap<K, Result<V, EngineError>>>;
 pub(crate) struct Lookup<'a> {
     pub(crate) state: &'a DomainState,
     components: OnceCell<BTreeMap<AccountId, Vec<&'a AccountComponentV1>>>,
-    parsed: OnceCell<BTreeMap<RecordId, Vec<&'a AddressedParseProductV1>>>,
+    parsed: OnceCell<BTreeMap<ObservationId, Vec<&'a AddressedParseProductV1>>>,
     recognitions: OnceCell<Vec<&'a RecognitionV1>>,
     replaced: OnceCell<ReplacedAdoptions>,
-    catalogs: Memo<RecordId, AccountCatalogRevisionV1>,
+    catalogs: Memo<ComponentId, AccountCatalogRevisionV1>,
     units: Memo<UnitId, UnitDefinition>,
-    roots: Memo<RecordId, (RecordId, ObservationKind)>,
+    roots: Memo<ObservationId, (ObservationId, ObservationKind)>,
 }
 
 fn memo<K: Ord + Copy, V: Clone>(
@@ -66,7 +66,7 @@ impl<'a> Lookup<'a> {
             .map_or(&[], Vec::as_slice)
     }
     /// The parse products of one observation version, in record order.
-    pub(crate) fn parsed(&self, version: RecordId) -> &[&'a AddressedParseProductV1] {
+    pub(crate) fn parsed(&self, version: ObservationId) -> &[&'a AddressedParseProductV1] {
         let state = self.state;
         self.parsed
             .get_or_init(|| {
@@ -100,7 +100,7 @@ impl<'a> Lookup<'a> {
     }
     pub(crate) fn current(
         &self,
-        component: RecordId,
+        component: ComponentId,
     ) -> Result<AccountCatalogRevisionV1, EngineError> {
         memo(&self.catalogs, component, || {
             CatalogEngine::current(self.state, component)
@@ -109,7 +109,10 @@ impl<'a> Lookup<'a> {
     pub(crate) fn unit(&self, id: UnitId) -> Result<UnitDefinition, EngineError> {
         memo(&self.units, id, || unit(self.state, id))
     }
-    pub(crate) fn root(&self, id: RecordId) -> Result<(RecordId, ObservationKind), EngineError> {
+    pub(crate) fn root(
+        &self,
+        id: ObservationId,
+    ) -> Result<(ObservationId, ObservationKind), EngineError> {
         memo(&self.roots, id, || {
             crate::recognition::source_root(self.state, id)
         })

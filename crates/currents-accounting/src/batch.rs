@@ -33,7 +33,7 @@ fn digest(bytes: &[u8]) -> Digest {
 }
 /// The prefix's date conversion policy records by ID and version, in record
 /// order. A batch reads them once instead of once per recognition.
-type DatePolicies<'a> = BTreeMap<(RecordId, u32), Vec<&'a DateConversionPolicyV1>>;
+type DatePolicies<'a> = BTreeMap<(DatePolicyId, u32), Vec<&'a DateConversionPolicyV1>>;
 fn date_policies(state: &DomainState) -> DatePolicies<'_> {
     let mut policies = DatePolicies::new();
     for record in state.records.values() {
@@ -91,14 +91,8 @@ impl AccountingAdapter {
                     }
                 }
             }
-            AccountingIntent::Recognition(r) => operations.push(FrozenNativeOperationV1::Entry(
-                Self::recognition(r, state, &date_policies(state))?,
-            )),
             AccountingIntent::Recognitions(recognitions) => {
                 Self::recognitions(recognitions, state, &mut operations)?;
-            }
-            AccountingIntent::Correction(c) => {
-                Self::corrections(std::slice::from_ref(c), state, &mut operations)?;
             }
             AccountingIntent::Corrections(corrections) => {
                 Self::corrections(corrections, state, &mut operations)?;
@@ -155,17 +149,11 @@ impl AccountingAdapter {
             })
             .collect();
         for r in recognitions {
-            if r.id.0.is_nil()
-                || r.lineage.0.is_nil()
-                || !ids.insert(r.id)
-                || state.records.contains_key(&RecordId(r.id.0))
+            if !ids.insert(r.id)
+                || state.records.contains_key(&r.id.into())
                 || !lineages.insert(r.lineage)
-                || r.postings
-                    .iter()
-                    .any(|p| p.id.0.is_nil() || !postings.insert(p.id))
-                || r.leg_ids
-                    .iter()
-                    .any(|id| id.0.is_nil() || !legs.insert(*id))
+                || r.postings.iter().any(|p| !postings.insert(p.id))
+                || r.leg_ids.iter().any(|id| !legs.insert(*id))
             {
                 return Err(EngineError::invalid());
             }
@@ -205,18 +193,14 @@ impl AccountingAdapter {
                 return Err(EngineError::invalid());
             }
             for replacement in &correction.replacement {
-                if replacement.id.0.is_nil()
-                    || !replacements.insert(replacement.id)
+                if !replacements.insert(replacement.id)
                     || index.recognitions.contains_key(&replacement.id)
-                    || state.records.contains_key(&RecordId(replacement.id.0))
+                    || state.records.contains_key(&replacement.id.into())
                     || replacement
                         .postings
                         .iter()
-                        .any(|p| p.id.0.is_nil() || !posting_ids.insert(p.id))
-                    || replacement
-                        .leg_ids
-                        .iter()
-                        .any(|id| id.0.is_nil() || !leg_ids.insert(*id))
+                        .any(|p| !posting_ids.insert(p.id))
+                    || replacement.leg_ids.iter().any(|id| !leg_ids.insert(*id))
                 {
                     return Err(EngineError::invalid());
                 }
@@ -281,7 +265,7 @@ impl AccountingAdapter {
             return Err(EngineError::invalid());
         }
         let policy = cached.or(record).ok_or_else(EngineError::invalid)?.clone();
-        let (booking_date, value_date) = dates::mapping(r, &policy)?;
+        let (booking_date, value_date) = dates::mapping(&r.bookkeeping_date, &r.postings, &policy)?;
         let mut postings = vec![];
         for p in &r.postings {
             let mapping = index
@@ -306,7 +290,7 @@ impl AccountingAdapter {
         }
         Ok(FrozenEntryV1 {
             recognition_id: r.id,
-            key: format!("recognition/{}", r.id.0),
+            key: format!("recognition/{}", r.id),
             booking_date,
             value_date,
             postings,
@@ -379,7 +363,7 @@ impl AccountingAdapter {
                     }
                 }
                 FrozenNativeOperationV1::Account(v) => {
-                    if v.path != format!("Currents:A{}", v.account_id.0.simple())
+                    if v.path != format!("Currents:A{}", v.account_id.uuid().simple())
                         || !accounts.insert(v.account_id)
                     {
                         return Err(EngineError::invalid());
@@ -398,7 +382,7 @@ impl AccountingAdapter {
                     for p in &e.postings {
                         catalog::check_unit(&p.unit, &units)?;
                         units.insert(p.unit.id, p.unit.clone());
-                        if p.path != format!("Currents:A{}", p.original.account_id.0.simple())
+                        if p.path != format!("Currents:A{}", p.original.account_id.uuid().simple())
                             || !posting_ids.insert(p.original.id)
                         {
                             return Err(EngineError::invalid());
@@ -414,28 +398,13 @@ impl AccountingAdapter {
                             return Err(EngineError::invalid());
                         }
                     }
-                    let original = RecognitionV1 {
-                        id: e.recognition_id,
-                        lineage: RecordId(e.recognition_id.0),
-                        postings: e.postings.iter().map(|p| p.original.clone()).collect(),
-                        kind: RecognitionKind::Activity,
-                        evidence_allocations: vec![],
-                        leg_ids: vec![],
-                        scope: DateScope {
-                            start: None,
-                            end: None,
-                            basis: DateBasis::Effective,
-                        },
-                        bookkeeping_date: TemporalValue::Date {
-                            civil: dates::parse(&e.booking_date)?,
-                            original_text: String::new(),
-                        },
-                        date_policy: PolicyReferenceV1 {
-                            id: e.date_policy.id,
-                            version: e.date_policy.version,
-                        },
+                    let postings: Vec<PostingV1> =
+                        e.postings.iter().map(|p| p.original.clone()).collect();
+                    let booking = TemporalValue::Date {
+                        civil: dates::parse(&e.booking_date)?,
+                        original_text: String::new(),
                     };
-                    let mapped = dates::mapping(&original, &e.date_policy)?;
+                    let mapped = dates::mapping(&booking, &postings, &e.date_policy)?;
                     if mapped != (e.booking_date.clone(), e.value_date.clone()) {
                         return Err(EngineError::invalid());
                     }
@@ -452,7 +421,7 @@ impl AccountingAdapter {
         batch.operations.iter().map(templates::prepare).collect()
     }
     pub fn manifest(
-        id: RecordId,
+        id: ManifestId,
         batch: &AccountingBatchV1,
     ) -> Result<FrozenAccountingManifestV1, EngineError> {
         Self::validate_limits(batch)?;
@@ -501,7 +470,7 @@ impl AccountingAdapter {
     /// No current policy selection or new freezing occurs during verification.
     pub fn verify_correspondence(
         commit: &DomainCommitV1,
-        batch: Option<&AccountingBatchV1>,
+        batch: &AccountingBatchV1,
         index: &AccountingIndexV1,
     ) -> Result<(), EngineError> {
         // A correction commit starts with its one revision and ends with its
@@ -544,13 +513,11 @@ impl AccountingAdapter {
                 } => retired_allocations.as_slice(),
                 _ => &[],
             };
-            let Some(
-                [
-                    FrozenNativeOperationV1::Entry(reversal),
-                    FrozenNativeOperationV1::Entry(emitted),
-                    rest @ ..,
-                ],
-            ) = batch.map(|batch| batch.operations.as_slice())
+            let [
+                FrozenNativeOperationV1::Entry(reversal),
+                FrozenNativeOperationV1::Entry(emitted),
+                rest @ ..,
+            ] = batch.operations.as_slice()
             else {
                 return Err(EngineError::invalid());
             };
@@ -590,15 +557,12 @@ impl AccountingAdapter {
                 .retired_recognitions
                 .iter()
                 .chain(&correction.retired_allocations);
-            let actual = batch
-                .into_iter()
-                .flat_map(|b| &b.operations)
-                .filter_map(|op| match op {
-                    FrozenNativeOperationV1::Entry(e) if e.reverses.is_some() => {
-                        Some(&e.recognition_id)
-                    }
-                    _ => None,
-                });
+            let actual = batch.operations.iter().filter_map(|op| match op {
+                FrozenNativeOperationV1::Entry(e) if e.reverses.is_some() => {
+                    Some(&e.recognition_id)
+                }
+                _ => None,
+            });
             if splits.next().is_some() || !actual.eq(expected) {
                 return Err(EngineError::invalid());
             }
@@ -642,15 +606,10 @@ impl AccountingAdapter {
                 )
                 .chain(reversed.iter().map(|id| (*id, true)))
                 .map(Some);
-            let actual = batch
-                .into_iter()
-                .flat_map(|b| &b.operations)
-                .map(|op| match op {
-                    FrozenNativeOperationV1::Entry(e) => {
-                        Some((e.recognition_id, e.reverses.is_some()))
-                    }
-                    _ => None,
-                });
+            let actual = batch.operations.iter().map(|op| match op {
+                FrozenNativeOperationV1::Entry(e) => Some((e.recognition_id, e.reverses.is_some())),
+                _ => None,
+            });
             if successors.next().is_some() || !actual.eq(expected) {
                 return Err(EngineError::invalid());
             }
@@ -679,14 +638,10 @@ impl AccountingAdapter {
             // A segment replacement also reverses the opening it retires.
             expected.extend(successor.iter().flat_map(|s| &s.replacement_closure));
             let mut actual = BTreeSet::new();
-            for entry in batch
-                .into_iter()
-                .flat_map(|b| &b.operations)
-                .filter_map(|op| match op {
-                    FrozenNativeOperationV1::Entry(e) if e.reverses.is_some() => Some(e),
-                    _ => None,
-                })
-            {
+            for entry in batch.operations.iter().filter_map(|op| match op {
+                FrozenNativeOperationV1::Entry(e) if e.reverses.is_some() => Some(e),
+                _ => None,
+            }) {
                 if !actual.insert(entry.recognition_id) {
                     return Err(EngineError::invalid());
                 }
@@ -696,8 +651,8 @@ impl AccountingAdapter {
             }
         }
         let entries: Vec<_> = batch
-            .into_iter()
-            .flat_map(|b| &b.operations)
+            .operations
+            .iter()
             .filter_map(|op| match op {
                 FrozenNativeOperationV1::Entry(e) if e.reverses.is_none() => Some(e),
                 _ => None,
@@ -718,7 +673,7 @@ impl AccountingAdapter {
             if r.id != e.recognition_id
                 || r.date_policy.id != e.date_policy.id
                 || r.date_policy.version != e.date_policy.version
-                || dates::mapping(r, &e.date_policy)?
+                || dates::mapping(&r.bookkeeping_date, &r.postings, &e.date_policy)?
                     != (e.booking_date.clone(), e.value_date.clone())
                 || r.postings.len() != e.postings.len()
             {
@@ -782,110 +737,104 @@ impl AccountingAdapter {
                 None
             }
         });
-        if let Some(m) = manifests.next() {
-            if manifests.next().is_some() || m.preconditions != index.prefix {
-                return Err(EngineError::invalid());
-            }
-            let batch = Self::from_manifest(m, bytes)?;
-            if batch.operations.is_empty() && commit.native_head_after != index.prefix.native_head {
-                return Err(EngineError::invalid());
-            }
-            for op in batch.operations {
-                match op {
-                    FrozenNativeOperationV1::Calendar(_) => {
-                        if index.calendar_declared {
-                            return Err(EngineError::invalid());
-                        }
-                        index.calendar_declared = true;
+        let m = manifests.next().ok_or_else(EngineError::invalid)?;
+        if manifests.next().is_some() || m.preconditions != index.prefix {
+            return Err(EngineError::invalid());
+        }
+        let batch = Self::from_manifest(m, bytes)?;
+        if batch.operations.is_empty() && commit.native_head_after != index.prefix.native_head {
+            return Err(EngineError::invalid());
+        }
+        for op in batch.operations {
+            match op {
+                FrozenNativeOperationV1::Calendar(_) => {
+                    if index.calendar_declared {
+                        return Err(EngineError::invalid());
                     }
-                    FrozenNativeOperationV1::Policy(_) => {}
-                    FrozenNativeOperationV1::Unit(v) => {
-                        catalog::check_unit(&v, &index.units)?;
-                        index.units.insert(v.id, v);
+                    index.calendar_declared = true;
+                }
+                FrozenNativeOperationV1::Policy(_) => {}
+                FrozenNativeOperationV1::Unit(v) => {
+                    catalog::check_unit(&v, &index.units)?;
+                    index.units.insert(v.id, v);
+                }
+                FrozenNativeOperationV1::Account(v) => {
+                    if !index.units.contains_key(&v.unit_id)
+                        || index
+                            .accounts
+                            .get(&v.account_id)
+                            .is_some_and(|old| old != &v)
+                    {
+                        return Err(EngineError::invalid());
                     }
-                    FrozenNativeOperationV1::Account(v) => {
-                        if !index.units.contains_key(&v.unit_id)
+                    index.accounts.insert(v.account_id, v);
+                }
+                FrozenNativeOperationV1::Entry(e) => {
+                    let declared = index
+                        .date_policies
+                        .get(&(e.date_policy.id, e.date_policy.version))
+                        .or_else(|| {
+                            state.records.values().find_map(|v| match v {
+                                AuthoritativeRecordV1::DateConversionPolicy(p)
+                                    if p.id == e.date_policy.id
+                                        && p.version == e.date_policy.version =>
+                                {
+                                    Some(p)
+                                }
+                                _ => None,
+                            })
+                        });
+                    if declared != Some(&e.date_policy) {
+                        return Err(EngineError::invalid());
+                    }
+                    for p in &e.postings {
+                        if index.units.get(&p.unit.id) != Some(&p.unit)
                             || index
                                 .accounts
-                                .get(&v.account_id)
-                                .is_some_and(|old| old != &v)
+                                .get(&p.original.account_id)
+                                .is_none_or(|a| a.path != p.path || a.unit_id != p.unit.id)
                         {
                             return Err(EngineError::invalid());
                         }
-                        index.accounts.insert(v.account_id, v);
                     }
-                    FrozenNativeOperationV1::Entry(e) => {
-                        let declared = index
-                            .date_policies
-                            .get(&(e.date_policy.id, e.date_policy.version))
-                            .or_else(|| {
-                                state.records.values().find_map(|v| match v {
-                                    AuthoritativeRecordV1::DateConversionPolicy(p)
-                                        if p.id == e.date_policy.id
-                                            && p.version == e.date_policy.version =>
-                                    {
-                                        Some(p)
-                                    }
-                                    _ => None,
-                                })
-                            });
-                        if declared != Some(&e.date_policy) {
-                            return Err(EngineError::invalid());
-                        }
-                        for p in &e.postings {
-                            if index.units.get(&p.unit.id) != Some(&p.unit)
-                                || index
-                                    .accounts
-                                    .get(&p.original.account_id)
-                                    .is_none_or(|a| a.path != p.path || a.unit_id != p.unit.id)
-                            {
-                                return Err(EngineError::invalid());
-                            }
-                        }
-                        if let Some(key) = &e.reverses {
-                            let originals = index
-                                .recognitions
-                                .get(&e.recognition_id)
-                                .ok_or_else(EngineError::invalid)?;
-                            let old = originals
-                                .iter()
-                                .find(|old| &old.key == key)
-                                .ok_or_else(EngineError::invalid)?;
-                            if e.booking_date != old.booking_date
-                                || e.value_date != old.value_date
-                                || e.date_policy != old.date_policy
-                                || e.postings.len() != old.postings.len()
-                            {
-                                return Err(EngineError::invalid());
-                            }
-                            for (p, old) in e.postings.iter().zip(&old.postings) {
-                                let mut expected = old.clone();
-                                expected.original.amount =
-                                    expected.original.amount.checked_neg()?;
-                                expected.native_coefficient = numbers::native_amount(
-                                    &expected.original.amount,
-                                    &expected.unit,
-                                )?
-                                .to_string();
-                                if p != &expected {
-                                    return Err(EngineError::invalid());
-                                }
-                            }
-                            if !index.reversed.insert(e.recognition_id) {
-                                return Err(EngineError::invalid());
-                            }
-                        } else if index
+                    if let Some(key) = &e.reverses {
+                        let originals = index
                             .recognitions
-                            .insert(e.recognition_id, vec![e])
-                            .is_some()
+                            .get(&e.recognition_id)
+                            .ok_or_else(EngineError::invalid)?;
+                        let old = originals
+                            .iter()
+                            .find(|old| &old.key == key)
+                            .ok_or_else(EngineError::invalid)?;
+                        if e.booking_date != old.booking_date
+                            || e.value_date != old.value_date
+                            || e.date_policy != old.date_policy
+                            || e.postings.len() != old.postings.len()
                         {
                             return Err(EngineError::invalid());
                         }
+                        for (p, old) in e.postings.iter().zip(&old.postings) {
+                            let mut expected = old.clone();
+                            expected.original.amount = expected.original.amount.checked_neg()?;
+                            expected.native_coefficient =
+                                numbers::native_amount(&expected.original.amount, &expected.unit)?
+                                    .to_string();
+                            if p != &expected {
+                                return Err(EngineError::invalid());
+                            }
+                        }
+                        if !index.reversed.insert(e.recognition_id) {
+                            return Err(EngineError::invalid());
+                        }
+                    } else if index
+                        .recognitions
+                        .insert(e.recognition_id, vec![e])
+                        .is_some()
+                    {
+                        return Err(EngineError::invalid());
                     }
                 }
             }
-        } else if !bytes.is_empty() || commit.native_head_after != index.prefix.native_head {
-            return Err(EngineError::invalid());
         }
         for record in &commit.records {
             if let AuthoritativeRecordV1::DateConversionPolicy(p) = record {

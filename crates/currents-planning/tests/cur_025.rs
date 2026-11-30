@@ -9,11 +9,8 @@ fn date(s: &str) -> Date {
         .unwrap()
         .0
 }
-fn id(n: u32) -> RecordId {
-    serde_json::from_value(serde_json::json!(format!(
-        "00000000-0000-0000-0000-{n:012}"
-    )))
-    .unwrap()
+fn id<T: Id>(n: u32) -> T {
+    T::new(format!("00000000-0000-0000-0000-{n:012}").parse().unwrap()).unwrap()
 }
 fn fixtures() -> Vec<AuthoritativeRecordV1> {
     serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json")).unwrap()
@@ -30,17 +27,17 @@ fn commitment() -> CommitmentV1 {
             _ => None,
         })
         .unwrap();
-    c.id = CommitmentId(id(25).0);
+    c.id = id(25);
     *c.calendar_data = calendar().calendar_data();
     c.provenance.kind = DecisionKind::Planning;
     c.amounts.nominal = SourceValue::Known(Amount {
         coefficient: 10001,
         scale: 2,
-        unit_id: UnitId(id(1).0),
+        unit_id: id(1),
     });
     c.legs = vec![PlannedLegV1 {
         id: id(26),
-        account_id: AccountId(id(1).0),
+        account_id: id(1),
         amounts: c.amounts.clone(),
         settlement: c.settlement.clone(),
     }];
@@ -74,7 +71,8 @@ fn state(c: &CommitmentV1) -> DomainState {
 fn save(s: &mut DomainState, c: &CommitmentV1) {
     let plan = CommitmentEngine::new(calendar()).set(s, c).unwrap();
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
-    s.records.insert(RecordId(c.id.0), plan.records[0].clone());
+    s.records
+        .insert(RecordId::from(c.id), plan.records[0].clone());
 }
 fn key(c: &CommitmentV1, n: u64) -> OccurrenceKeyV1 {
     OccurrenceKeyV1 {
@@ -283,7 +281,7 @@ fn cur_025_3() {
     c.amounts.nominal = SourceValue::Known(Amount {
         coefficient: 20001,
         scale: 2,
-        unit_id: UnitId(id(1).0),
+        unit_id: id(1),
     });
     c.legs[0].amounts = c.amounts.clone();
     c.due_date = CivilDateV1(date("2024-02-01"));
@@ -316,7 +314,7 @@ fn cur_025_3() {
     next.legs[0].amounts.nominal = SourceValue::Known(Amount {
         coefficient: 30001,
         scale: 2,
-        unit_id: UnitId(id(1).0),
+        unit_id: id(1),
     });
     save(&mut s, &next);
     history.push(next.clone());
@@ -440,7 +438,7 @@ fn cur_025_3() {
     // Inactive historical keys are not interchangeable with fabricated keys
     // that never denoted an occurrence in any accepted revision.
     let mut foreign = key(&third, 0);
-    foreign.commitment_id = CommitmentId(id(999).0);
+    foreign.commitment_id = id(999);
     let mut unknown_generation = key(&third, 0);
     unknown_generation.series_generation = 999;
     for invalid in [foreign, unknown_generation, key(&third, u64::MAX)] {
@@ -551,7 +549,7 @@ fn cur_025_4() {
     for future in ["2025-01-01", "2035-01-01"] {
         assert!(calendar().expand(&c, date(future), 12).is_ok());
         assert_eq!(
-            s.records.get(&RecordId(c.id.0)),
+            s.records.get(&RecordId::from(c.id)),
             Some(&AuthoritativeRecordV1::Commitment(c.clone()))
         );
     }
@@ -637,7 +635,7 @@ fn supersession_boundary_regressions() {
         safe.legs[0].amounts.nominal = SourceValue::Known(Amount {
             coefficient: 42001,
             scale: 2,
-            unit_id: UnitId(id(1).0),
+            unit_id: id(1),
         });
         let mut rewritten_boundary = safe.clone();
         rewritten_boundary.supersession.as_mut().unwrap().not_before = first.start;

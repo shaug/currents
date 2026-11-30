@@ -8,9 +8,8 @@ available to clients.
 
 ## Execution and visibility
 
-`Writer::append_closure` accepts the existing typed `HistoryAppend`, opaque
-`PreparedNativeOperations`, and one `ClosureControl`. The legacy optional native
-operation must be absent for this entrypoint. One native-owned transaction locks
+The writer's closure append takes the typed commit input, opaque
+`PreparedNativeOperations`, and one `ClosureControl`. One native-owned transaction locks
 the dataset and resolves a prior command before checking a stale head or applying
 native effects. Each top-level native operation rereads the full header and
 constructs a fresh validator snapshot against that same transaction. Native
@@ -41,8 +40,7 @@ manifest. Storage requires exactly one manifest and verifies its canonical
 instruction content digest/byte count, separate prebinding digest and fixed
 expectations through the accepted C05 decoder. Inside the locked transaction,
 its complete prefix must match the prior domain sequence/digest and native head.
-The legacy single-operation append cannot publish a frozen manifest. Storage
-does not select new financial semantics.
+Storage does not select new financial semantics.
 
 ## Retry, cancellation and uncertain outcomes
 

@@ -14,18 +14,17 @@ fn duplicate() -> EngineError {
 fn equal(a: Amount, b: Amount) -> Result<bool, EngineError> {
     Ok(a.normalized()? == b.normalized()?)
 }
+/// One source fact: its observation's first version and its facet.
+pub(crate) type Fact = (ObservationId, FacetId);
 /// An explicit source revision preserves fact identity. Similar provider strings
 /// across independent observations are deliberately not an equivalence relation.
 pub(crate) fn fact(
     state: &DomainState,
     source: &SourceFacetBindingV1,
-) -> Result<(RecordId, RecordId), EngineError> {
+) -> Result<Fact, EngineError> {
     fact_in(&Lookup::new(state), source)
 }
-pub(crate) fn fact_in(
-    lookup: &Lookup,
-    source: &SourceFacetBindingV1,
-) -> Result<(RecordId, RecordId), EngineError> {
+pub(crate) fn fact_in(lookup: &Lookup, source: &SourceFacetBindingV1) -> Result<Fact, EngineError> {
     Ok(facet_of(lookup, source, true)?.0)
 }
 /// The fact `source` binds and the known amount of its facet version. When
@@ -34,10 +33,10 @@ pub(crate) fn facet_of(
     lookup: &Lookup,
     source: &SourceFacetBindingV1,
     whole: bool,
-) -> Result<((RecordId, RecordId), Amount), EngineError> {
+) -> Result<(Fact, Amount), EngineError> {
     let state = lookup.state;
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get(&source.parse_product)
+        state.records.get(&source.parse_product.into())
     else {
         return Err(incomplete());
     };
@@ -57,7 +56,6 @@ pub(crate) fn facet_of(
             facet.kind,
             ObservationKind::Movement | ObservationKind::Balance | ObservationKind::Holding
         )
-        || source.facet.0.is_nil()
     {
         return Err(EngineError::invalid());
     }
@@ -94,7 +92,7 @@ pub(crate) fn facet_of(
             return Err(incomplete());
         }
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            state.records.get(&current)
+            state.records.get(&current.into())
         else {
             return Err(incomplete());
         };
@@ -107,8 +105,7 @@ pub(crate) fn facet_of(
 }
 /// Each fact's first binding, its facet version's known amount and the
 /// total its bindings carry.
-pub(crate) type Portions<'a> =
-    BTreeMap<(RecordId, RecordId), (&'a SourceFacetBindingV1, Amount, Amount)>;
+pub(crate) type Portions<'a> = BTreeMap<Fact, (&'a SourceFacetBindingV1, Amount, Amount)>;
 /// Total `sources` by the fact each binds. Every binding of one fact must
 /// name the same facet version as its first.
 pub(crate) fn portions<'a>(
@@ -130,14 +127,14 @@ pub(crate) fn portions<'a>(
 /// `later` is `earlier` or one of its explicit source revisions.
 pub(crate) fn revises(
     state: &DomainState,
-    later: RecordId,
-    earlier: RecordId,
+    later: ObservationId,
+    earlier: ObservationId,
 ) -> Result<bool, EngineError> {
     let mut current = later;
     let mut seen = BTreeSet::new();
     while current != earlier {
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            state.records.get(&current)
+            state.records.get(&current.into())
         else {
             return Err(incomplete());
         };
@@ -151,8 +148,8 @@ pub(crate) fn revises(
 }
 pub(crate) fn source_root(
     state: &DomainState,
-    id: RecordId,
-) -> Result<(RecordId, ObservationKind), EngineError> {
+    id: ObservationId,
+) -> Result<(ObservationId, ObservationKind), EngineError> {
     let mut current = id;
     let mut seen = BTreeSet::new();
     let mut identity = None;
@@ -162,7 +159,7 @@ pub(crate) fn source_root(
             return Err(EngineError::invalid());
         }
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            state.records.get(&current)
+            state.records.get(&current.into())
         else {
             return Err(incomplete());
         };
@@ -239,8 +236,8 @@ fn validate(
         }
     }
     let mut ids = BTreeSet::new();
-    for id in [request.adoption_id, request.event.id] {
-        if id.0.is_nil() || !ids.insert(id) {
+    for id in [request.adoption_id.into(), request.event.id.into()] {
+        if !ids.insert(id) {
             return Err(EngineError::invalid());
         }
     }
@@ -251,8 +248,7 @@ fn validate(
     let mut adopted = Vec::new();
     for item in &request.legs {
         let leg = &item.leg;
-        if leg.id.0.is_nil()
-            || !ids.insert(RecordId(leg.id.0))
+        if !ids.insert(RecordId::from(leg.id))
             || leg.event_id != request.event.id
             || !matches!(leg.unresolved_residual, SourceValue::Absent)
             || leg.interpretation != SourceValue::Known(request.interpretation.clone())
@@ -305,7 +301,7 @@ fn validate(
         };
         for source in &item.sources {
             let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-                state.records.get(&source.parse_product)
+                state.records.get(&source.parse_product.into())
             else {
                 return Err(incomplete());
             };
@@ -372,9 +368,8 @@ enum Admission {
 }
 /// Check the rules every recognition's `terms` meet, whichever engine
 /// derives them. The native index is current with a declared calendar, the
-/// exact date policy exists and the bookkeeping date is known. The
-/// recognition and lineage IDs are not nil, and it has 2 to
-/// [`MAX_POSTINGS`] postings, each with a new non-nil ID, known dates and a
+/// exact date policy exists and the bookkeeping date is known. It has 2
+/// to [`MAX_POSTINGS`] postings, each with its own ID, known dates and a
 /// nonzero amount in its account's unit and exponent. Each account is mapped
 /// and, when `admission` holds, open. Each unit balances.
 pub(crate) fn entry(
@@ -398,17 +393,13 @@ pub(crate) fn entry(
     {
         return Err(incomplete());
     }
-    if terms.recognition_id.0.is_nil()
-        || terms.lineage.0.is_nil()
-        || !(2..=MAX_POSTINGS).contains(&terms.postings.len())
-    {
+    if !(2..=MAX_POSTINGS).contains(&terms.postings.len()) {
         return Err(EngineError::invalid());
     }
     let mut ids = BTreeSet::new();
     let mut sums = BTreeMap::<UnitId, Amount>::new();
     for posting in &terms.postings {
-        if posting.id.0.is_nil()
-            || !ids.insert(posting.id)
+        if !ids.insert(posting.id)
             || posting.amount.coefficient == 0
             || !known_time(&posting.effective)
             || !known_time(&posting.posting)
@@ -462,15 +453,15 @@ fn monetary(
         Admission::Replacement => {}
     }
     entry(lookup, terms, mode != Admission::Audit)?;
-    let mut identities = BTreeSet::from([request.adoption_id, request.event.id]);
-    identities.extend(request.event.legs.iter().map(|l| RecordId(l.0)));
-    for id in [RecordId(terms.recognition_id.0), terms.lineage] {
+    let mut identities = BTreeSet::from([request.adoption_id.uuid(), request.event.id.uuid()]);
+    identities.extend(request.event.legs.iter().map(|l| l.uuid()));
+    for id in [terms.recognition_id.uuid(), terms.lineage.uuid()] {
         if !identities.insert(id) {
             return Err(EngineError::invalid());
         }
     }
     if let Some(opening) = &terms.opening
-        && !identities.insert(opening.segment_id)
+        && !identities.insert(opening.segment_id.uuid())
     {
         return Err(EngineError::invalid());
     }
@@ -485,7 +476,7 @@ fn monetary(
     let mut external = BTreeMap::<AccountId, Amount>::new();
     let mut unresolved = false;
     for posting in &terms.postings {
-        if !identities.insert(posting.id) {
+        if !identities.insert(posting.id.uuid()) {
             return Err(EngineError::invalid());
         }
         let c = component(lookup, posting.account_id)?;
@@ -609,7 +600,7 @@ pub(crate) fn readopt(
     let split = lookup
         .replaced()
         .replacements
-        .contains(&request.adoption_id);
+        .contains(&request.adoption_id.into());
     validate(&lookup, request, admission, split)?;
     let mode = if admission {
         Admission::Ordinary
@@ -669,7 +660,8 @@ pub(crate) fn restore(
     adoption: &ActivityAdoptionV1,
 ) -> Result<ActivityRequestV1, EngineError> {
     version(adoption.schema_version)?;
-    let Some(AuthoritativeRecordV1::FinancialEvent(event)) = state.records.get(&adoption.event_id)
+    let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
+        state.records.get(&adoption.event_id.into())
     else {
         return Err(incomplete());
     };
@@ -678,7 +670,7 @@ pub(crate) fn restore(
     }
     let mut legs = Vec::new();
     for id in &adoption.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(id.0))
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*id).into())
         else {
             return Err(incomplete());
         };
@@ -703,7 +695,8 @@ pub(crate) fn restore(
             None
         }
         Some(id) => {
-            let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&RecordId(id.0))
+            let Some(AuthoritativeRecordV1::Recognition(r)) =
+                state.records.get(&RecordId::from(id))
             else {
                 return Err(incomplete());
             };
@@ -736,15 +729,15 @@ pub(crate) fn restore(
 fn consumed(
     state: &DomainState,
     adoptions: &[ActivityAdoptionV1],
-) -> Result<BTreeSet<RecordId>, EngineError> {
+) -> Result<BTreeSet<AdoptionId>, EngineError> {
     let lookup = Lookup::new(state);
     let mut consumed = BTreeSet::new();
-    let mut owners = BTreeMap::<(RecordId, RecordId), Vec<&ActivityAdoptionV1>>::new();
+    let mut owners = BTreeMap::<Fact, Vec<&ActivityAdoptionV1>>::new();
     let mut legs = BTreeSet::new();
     let mut recognitions = BTreeSet::new();
     // A replaced opening no longer owns its inclusion map; the replacement
     // moved each of those facts to a backfill or to the new opening.
-    let retired: BTreeSet<RecordId> = state
+    let retired: BTreeSet<SegmentId> = state
         .records
         .values()
         .filter_map(|r| match r {
@@ -767,7 +760,7 @@ fn consumed(
             return Err(duplicate());
         }
         // A retired adoption released its consumption to its replacement.
-        if let Some(prior) = a.prior_pending.filter(|_| !released.contains(&a.id)) {
+        if let Some(prior) = a.prior_pending.filter(|_| !released.contains(&a.id.into())) {
             if a.status != ActivityStatusV1::Posted || !consumed.insert(prior) {
                 return Err(duplicate());
             }
@@ -783,7 +776,7 @@ fn consumed(
                     adoption
                         .legs
                         .iter()
-                        .map(|id| match state.records.get(&RecordId(id.0)) {
+                        .map(|id| match state.records.get(&(*id).into()) {
                             Some(AuthoritativeRecordV1::FinancialLeg(l)) => Ok(l.account_id),
                             _ => Err(incomplete()),
                         })
@@ -795,7 +788,7 @@ fn consumed(
         }
         // A split replacement binds one fact to several legs; it owns it once.
         let mut facts = BTreeSet::new();
-        for facet in a.facets.iter().filter(|_| !released.contains(&a.id)) {
+        for facet in a.facets.iter().filter(|_| !released.contains(&a.id.into())) {
             facts.insert(facet_of(&lookup, &facet.source, false)?.0);
         }
         for source in a
@@ -848,9 +841,9 @@ impl RecognitionEngine {
         consumed(&prospective(state, &draft.records), &all)?;
         Ok(DecisionPlan {
             records: draft.records,
-            invalidations: vec![request.event.id],
+            invalidations: vec![RecordId::from(request.event.id)],
             accounting: match draft.recognition {
-                Some(r) => AccountingIntent::Recognition(r),
+                Some(r) => AccountingIntent::Recognitions(vec![r]),
                 None => AccountingIntent::NoEffect(NoEffectV1 {
                     reason: "Explicit pending exposure; no native money".into(),
                 }),
@@ -872,14 +865,14 @@ impl RecognitionEngine {
             Admission::Ordinary => crate::segments::initial(lookup, request, true)?,
             _ => None,
         };
-        let ids = [request.adoption_id, request.event.id]
+        let ids = [request.adoption_id.into(), request.event.id.into()]
             .into_iter()
-            .chain(request.event.legs.iter().map(|id| RecordId(id.0)))
-            .chain(recognition.iter().map(|r| RecordId(r.id.0)))
-            .chain(segment.iter().map(|s| s.id));
+            .chain(request.event.legs.iter().map(|id| RecordId::from(*id)))
+            .chain(recognition.iter().map(|r| RecordId::from(r.id)))
+            .chain(segment.iter().map(|s| RecordId::from(s.id)));
         let mut new_ids = BTreeSet::new();
         for id in ids {
-            if id.0.is_nil() || !new_ids.insert(id) || state.records.contains_key(&id) {
+            if !new_ids.insert(id) || state.records.contains_key(&id) {
                 return Err(duplicate());
             }
         }
@@ -894,7 +887,7 @@ impl RecognitionEngine {
         released.extend(retiring.iter().flat_map(|a| a.legs.iter().copied()));
         // Every recognition owns its legs and explicit allocations until a
         // retired adoption releases its legs; a new adoption cannot reuse them.
-        let roots: Vec<Result<RecordId, EngineError>> = facets
+        let roots: Vec<Result<ObservationId, EngineError>> = facets
             .iter()
             .map(|binding| Ok(facet_of(lookup, &binding.source, false)?.0.0))
             .collect();
@@ -971,7 +964,7 @@ impl RecognitionEngine {
         // of the replacement while binding both to the verified native index.
         let corrections = crate::correction::correction_chains(state)?;
         let split = &lookup.replaced().replacements;
-        let mut lineage_owners = BTreeMap::<RecordId, Vec<RecognitionId>>::new();
+        let mut lineage_owners = BTreeMap::<LineageId, Vec<RecognitionId>>::new();
         for r in lookup.recognitions() {
             if !corrections.is_replacement(r.id) {
                 lineage_owners.entry(r.lineage).or_default().push(r.id);
@@ -981,15 +974,15 @@ impl RecognitionEngine {
             let AuthoritativeRecordV1::ActivityAdoption(a) = record else {
                 continue;
             };
-            if *key != a.id {
+            if *key != RecordId::from(a.id) {
                 return Err(EngineError::invalid());
             }
             let request = restore(state, a)?;
-            if validate(lookup, &request, false, split.contains(&a.id))? != a.facets {
+            if validate(lookup, &request, false, split.contains(&a.id.into()))? != a.facets {
                 return Err(EngineError::invalid());
             }
             if let Some(segment) = crate::segments::initial(lookup, &request, false)?
-                && state.records.get(&segment.id)
+                && state.records.get(&segment.id.into())
                     != Some(&AuthoritativeRecordV1::AccountingSegment(segment))
             {
                 return Err(EngineError::invalid());
@@ -998,7 +991,7 @@ impl RecognitionEngine {
                 if lineage_owners.get(&r.lineage).map(Vec::as_slice) != Some([r.id].as_slice()) {
                     return Err(duplicate());
                 }
-                if state.records.get(&RecordId(r.id.0))
+                if state.records.get(&RecordId::from(r.id))
                     != Some(&AuthoritativeRecordV1::Recognition(r))
                 {
                     return Err(EngineError::invalid());
@@ -1031,7 +1024,9 @@ fn prospective(state: &DomainState, records: &[AuthoritativeRecordV1]) -> Domain
     let mut prospective = state.clone();
     for record in records {
         if let AuthoritativeRecordV1::FinancialLeg(l) = record {
-            prospective.records.insert(RecordId(l.id.0), record.clone());
+            prospective
+                .records
+                .insert(RecordId::from(l.id), record.clone());
         }
     }
     prospective
@@ -1045,8 +1040,8 @@ fn prospective(state: &DomainState, records: &[AuthoritativeRecordV1]) -> Domain
 pub(crate) fn adopt_drafts<'a>(
     lookup: &Lookup,
     requests: impl IntoIterator<Item = &'a ActivityRequestV1>,
-    retired: RecordId,
-    added: &[RecordId],
+    retired: AdoptionId,
+    added: &[uuid::Uuid],
 ) -> Result<Vec<(Vec<AuthoritativeRecordV1>, RecognitionV1)>, EngineError> {
     let mut all = RecognitionEngine::audit_in(lookup)?;
     for adoption in &mut all {
@@ -1063,12 +1058,16 @@ pub(crate) fn adopt_drafts<'a>(
             return Err(EngineError::invalid());
         };
         let segment = request.financial.iter().flat_map(|f| &f.opening);
-        let fresh = [request.adoption_id, request.event.id, recognition.lineage]
-            .into_iter()
-            .chain([RecordId(recognition.id.0)])
-            .chain(request.event.legs.iter().map(|id| RecordId(id.0)))
-            .chain(recognition.postings.iter().map(|p| p.id))
-            .chain(segment.map(|opening| opening.segment_id));
+        let fresh = [
+            request.adoption_id.uuid(),
+            request.event.id.uuid(),
+            recognition.lineage.uuid(),
+            recognition.id.uuid(),
+        ]
+        .into_iter()
+        .chain(request.event.legs.iter().map(|id| id.uuid()))
+        .chain(recognition.postings.iter().map(|p| p.id.uuid()))
+        .chain(segment.map(|opening| opening.segment_id.uuid()));
         for id in fresh {
             if !ids.insert(id) {
                 return Err(duplicate());

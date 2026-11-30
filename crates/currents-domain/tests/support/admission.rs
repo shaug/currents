@@ -31,7 +31,7 @@ pub fn indexed(mut state: DomainState) -> DomainState {
 /// The plan that declares `units` in a unit catalog with ID `catalog`,
 /// beside the other no-money `records`.
 pub fn declaring(
-    catalog: RecordId,
+    catalog: UnitCatalogId,
     units: Vec<UnitDefinition>,
     mut records: Vec<AuthoritativeRecordV1>,
 ) -> DecisionPlan {
@@ -58,31 +58,38 @@ pub struct Candidate {
     pub batch: AccountingBatchV1,
 }
 
+/// The frozen batch of a commit after `state` that posts no money.
+pub fn empty(state: &DomainState) -> AccountingBatchV1 {
+    let reason = "Synthetic records with no accounting effect".into();
+    AccountingAdapter::freeze(&AccountingIntent::NoEffect(NoEffectV1 { reason }), state).unwrap()
+}
+
 /// The committed commit after `state` that holds `records`, records
-/// `invalidations` and, when there is a `batch`, ends with its manifest.
+/// `invalidations` and ends with the manifest of `batch`.
 pub fn commit(
     state: &DomainState,
     mut records: Vec<AuthoritativeRecordV1>,
     invalidations: &[RecordId],
-    batch: Option<&AccountingBatchV1>,
+    batch: &AccountingBatchV1,
 ) -> DomainCommitV1 {
     let seq = CommitSeq(state.through.0 + 1);
     let n = u32::try_from(seq.0).unwrap();
-    if let Some(batch) = batch {
-        let manifest = AccountingAdapter::manifest(id(7_000_000 + n), batch).unwrap();
-        records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
-    }
+    let manifest = AccountingAdapter::manifest(id(7_000_000 + n), batch).unwrap();
+    records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
     // A commit with no native operations leaves the native head where it was.
-    let native_head_after = match (batch, &state.accounting) {
-        (Some(batch), _) if !batch.operations.is_empty() => NativeHead {
+    let native_head_after = if batch.operations.is_empty() {
+        state
+            .accounting
+            .as_ref()
+            .unwrap()
+            .prefix
+            .native_head
+            .clone()
+    } else {
+        NativeHead {
             semantics_version: 1,
             checkpoint: Digest([u8::try_from(seq.0 % 256).unwrap(); 32]),
-        },
-        (_, Some(index)) => index.prefix.native_head.clone(),
-        (_, None) => NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([0; 32]),
-        },
+        }
     };
     let mut commit = DomainCommitV1 {
         seq,
@@ -91,7 +98,7 @@ pub fn commit(
         decisions: vec![],
         native_head_after,
         command_result: CommandResultV1 {
-            command_id: CommandId(id(7_100_000 + n).0),
+            command_id: id(7_100_000 + n),
             digest: Digest([9; 32]),
             state: CommandState::Committed,
             commit: Some(seq),
@@ -125,7 +132,7 @@ pub fn invalidating(
     batch: AccountingBatchV1,
 ) -> Candidate {
     Candidate {
-        commit: commit(state, records, invalidations, Some(&batch)),
+        commit: commit(state, records, invalidations, &batch),
         bytes: AccountingAdapter::instruction_bytes(&batch).unwrap(),
         batch,
     }
@@ -139,6 +146,11 @@ pub fn candidate(
     batch: AccountingBatchV1,
 ) -> Candidate {
     invalidating(state, records, &[], batch)
+}
+
+/// The commit after `state` that holds `records` and posts no money.
+pub fn unposted(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> Candidate {
+    candidate(state, records, empty(state))
 }
 
 /// `plan` frozen against `state` and proposed as the next commit.
@@ -184,44 +196,28 @@ pub fn decided(state: &DomainState, plan: &DecisionPlan, kind: DecisionKind) -> 
     c
 }
 
-/// The state after admitting `commit`, whose manifest names `batch`, or the
-/// first refusal. `state` needs a native index; `indexed` gives one.
-fn admit_commit(
-    state: &DomainState,
-    commit: &DomainCommitV1,
-    bytes: &[u8],
-    batch: Option<&AccountingBatchV1>,
-) -> Result<DomainState, EngineError> {
+/// The state after admitting `c`, or the first refusal. `state` needs a
+/// native index; `indexed` gives one.
+pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
     let mut projection = state.clone();
-    ReplayEngine::apply(&mut projection, commit)?;
+    ReplayEngine::apply(&mut projection, &c.commit)?;
     let mut native = state.clone();
-    AccountingAdapter::advance_index(&mut native, commit, bytes)?;
+    AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
     let index = native.accounting.ok_or_else(EngineError::invalid)?;
-    AccountingAdapter::verify_correspondence(commit, batch, &index)?;
+    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
     projection.accounting = Some(index);
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;
     Ok(projection)
 }
 
-/// The state after admitting `c`, or the first refusal.
-pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
-    admit_commit(state, &c.commit, &c.bytes, Some(&c.batch))
-}
-
-/// The state after admitting `commit`, which has no manifest, or the first
-/// refusal.
-pub fn replayed(state: &DomainState, commit: &DomainCommitV1) -> Result<DomainState, EngineError> {
-    admit_commit(state, commit, &[], None)
-}
-
-/// The state after admitting a commit of `records` with no manifest, or the
-/// first refusal.
+/// The state after admitting a commit of `records` that posts no money, or
+/// the first refusal.
 pub fn unfrozen(
     state: &DomainState,
     records: Vec<AuthoritativeRecordV1>,
 ) -> Result<DomainState, EngineError> {
-    replayed(state, &commit(state, records, &[], None))
+    admit(state, &unposted(state, records))
 }
 
 /// The state after committing and admitting `plan`.
@@ -256,7 +252,8 @@ pub fn refused_commit(state: &DomainState, commit: &impl std::borrow::Borrow<Dom
     assert_eq!(copy.dataset_policies, state.dataset_policies);
 }
 
-/// Domain replay refuses a commit after `state` that holds only `records`.
+/// Domain replay refuses a commit after `state` that holds only `records`
+/// and posts no money.
 pub fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    refused_commit(state, &commit(state, records, &[], None));
+    refused_commit(state, &unposted(state, records));
 }

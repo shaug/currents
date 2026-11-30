@@ -35,6 +35,6 @@ pub(crate) fn mapping(account: &AccountComponentV1) -> Result<NativeAccountMappi
         account_id: account.account_id,
         unit_id: account.unit_id,
         account_class: account.account_class,
-        path: format!("Currents:A{}", account.account_id.0.simple()),
+        path: format!("Currents:A{}", account.account_id.uuid().simple()),
     })
 }

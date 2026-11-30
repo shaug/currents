@@ -2,8 +2,19 @@
 use currents_domain::catalog::CatalogEngine;
 use currents_types::*;
 use serde_json::json;
-pub fn id(n: u32) -> RecordId {
-    serde_json::from_value(json!(format!("00000000-0000-0000-0000-{n:012}"))).unwrap()
+pub fn id<T: Id>(n: u32) -> T {
+    T::new(uuid::Uuid::parse_str(&format!("00000000-0000-0000-0000-{n:012}")).unwrap()).unwrap()
+}
+
+/// The one recognition a plan's accounting intent holds.
+pub fn only_recognition(plan: &DecisionPlan) -> &RecognitionV1 {
+    match &plan.accounting {
+        AccountingIntent::Recognitions(recognitions) => match recognitions.as_slice() {
+            [recognition] => recognition,
+            _ => panic!("one recognition"),
+        },
+        _ => panic!("one recognition"),
+    }
 }
 
 pub fn date(day: &str) -> TemporalValue {
@@ -22,7 +33,7 @@ pub fn state() -> DomainState {
         _ => None,
     })
     .unwrap();
-    dataset.id = DatasetId(id(100).0);
+    dataset.id = id::<DatasetId>(100);
     dataset.unit_catalog = id(101);
     dataset.ownership_perimeter = vec![];
     state
@@ -34,7 +45,7 @@ pub fn state() -> DomainState {
             id: id(101),
             version: 1,
             units: vec![UnitDefinition {
-                id: UnitId(id(1).0),
+                id: id::<UnitId>(1),
                 exponent: 2,
                 native_code: "USD".into(),
                 kind: UnitKind::Currency,
@@ -50,17 +61,17 @@ pub fn catalog() -> CatalogRequestV1 {
         revision_id: id(12),
         prior_revision: None,
         catalog: SetAccountCatalogV1 {
-            account_id: AccountId(id(10).0),
+            account_id: id::<AccountId>(10),
             component_id: id(11),
             account_class: AccountClass::Asset,
-            unit_id: UnitId(id(1).0),
+            unit_id: id::<UnitId>(1),
             normal_sign: NormalSign::Debit,
             aliases: vec![],
             lifecycle: Lifecycle::Open,
             display_name: "Synthetic checking".into(),
         },
         ownership: OwnershipV1 {
-            account_id: AccountId(id(10).0),
+            account_id: id::<AccountId>(10),
             numerator: CommitSeq(1),
             denominator: CommitSeq(1),
         },
@@ -82,7 +93,7 @@ pub fn apply(state: &mut DomainState, plan: &DecisionPlan) {
 }
 
 pub fn amount(value: i128) -> Amount {
-    Amount::new(value, 0, UnitId(id(1).0)).unwrap()
+    Amount::new(value, 0, id::<UnitId>(1)).unwrap()
 }
 
 pub fn interpretation() -> InterpretationV1 {
@@ -98,7 +109,7 @@ pub fn evidence(
     state: &mut DomainState,
     n: u32,
     value: i128,
-    prior: Option<RecordId>,
+    prior: Option<ObservationId>,
 ) -> SourceFacetBindingV1 {
     let source = SourceIdentityV1 {
         source: "synthetic".into(),
@@ -176,11 +187,11 @@ pub fn activity_state() -> DomainState {
 
 pub fn pending(binding: SourceFacetBindingV1, n: u32) -> ActivityRequestV1 {
     let mut adopted_interpretation = interpretation();
-    adopted_interpretation.evidence = vec![binding.observation];
+    adopted_interpretation.evidence = vec![binding.observation.into()];
     let leg = FinancialLegV1 {
-        id: LegId(id(n + 1).0),
+        id: id::<LegId>(n + 1),
         event_id: id(n + 2),
-        account_id: AccountId(id(10).0),
+        account_id: id::<AccountId>(10),
         movement: binding.amount,
         allocations: vec![EvidenceAllocationV1 {
             observation: binding.observation,
@@ -240,7 +251,7 @@ pub fn monetary_state() -> DomainState {
         let mut request = catalog();
         request.revision_id = id(n + 2);
         request.catalog.component_id = id(n + 1);
-        request.catalog.account_id = AccountId(id(n).0);
+        request.catalog.account_id = id::<AccountId>(n);
         request.ownership.account_id = request.catalog.account_id;
         request.catalog.account_class = class;
         request.catalog.normal_sign = sign;
@@ -282,7 +293,7 @@ pub fn monetary_state() -> DomainState {
                         account_id: c.account_id,
                         unit_id: c.unit_id,
                         account_class: c.account_class,
-                        path: format!("Currents:A{}", c.account_id.0.simple()),
+                        path: format!("Currents:A{}", c.account_id.uuid().simple()),
                     },
                 );
             }
@@ -330,26 +341,26 @@ pub fn posted(binding: SourceFacetBindingV1, n: u32, counter: u32) -> ActivityRe
     let mut request = pending(binding.clone(), n);
     request.status = ActivityStatusV1::Posted;
     request.financial = Some(RecognitionTermsV1 {
-        recognition_id: RecognitionId(id(n + 3).0),
+        recognition_id: id::<RecognitionId>(n + 3),
         lineage: id(n + 4),
         postings: vec![
             PostingV1 {
                 id: id(n + 5),
-                account_id: AccountId(id(10).0),
+                account_id: id::<AccountId>(10),
                 amount: binding.amount,
                 effective: date("2026-11-01"),
                 posting: date("2026-11-01"),
             },
             PostingV1 {
                 id: id(n + 6),
-                account_id: AccountId(id(counter).0),
+                account_id: id::<AccountId>(counter),
                 amount: binding.amount.checked_neg().unwrap(),
                 effective: date("2026-11-01"),
                 posting: date("2026-11-01"),
             },
         ],
         bookkeeping_date: date("2026-11-01"),
-        date_policy: PolicyReferenceV1 {
+        date_policy: DatePolicyReferenceV1 {
             id: id(103),
             version: 1,
         },

@@ -149,7 +149,7 @@ struct Rates<'a> {
 fn convert(
     state: &DomainState,
     rates: &Rates<'_>,
-    component: RecordId,
+    component: ComponentId,
     amount: Amount,
     currency: UnitId,
 ) -> Result<Option<ConversionV1>, EngineError> {
@@ -157,15 +157,15 @@ fn convert(
         return Ok(None);
     };
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get(&rate.observation)
+        state.records.get(&rate.observation.into())
     else {
         return Err(incomplete());
     };
     let boundary = Boundary::of(&rate.observed).ok_or_else(EngineError::invalid)?;
     let label = freshness(
         rates.thresholds,
-        observation.source.connection_id,
-        rate.observation,
+        FreshnessSourceV1::Connection(observation.source.connection_id),
+        rate.observation.into(),
         &rate.observed,
         boundary,
         rates.evaluated,
@@ -224,7 +224,7 @@ fn holding<'s>(
     let found = match (found, &read.opening) {
         (Found::Missing("unknown_opening"), Some(opening)) => {
             if read.missing_quantity.is_empty() && read.unresolved.is_empty() {
-                let evidence = vec![RecordId(opening.recognition.0)];
+                let evidence = vec![opening.recognition.into()];
                 Found::Known(read.quantity, evidence, Basis::Recognized)
             } else {
                 Found::Missing("unknown_quantity")
@@ -244,7 +244,7 @@ fn holding<'s>(
 fn valued(
     state: &DomainState,
     (day, currency): (Date, UnitId),
-    component: RecordId,
+    component: ComponentId,
     quantity: Amount,
     basis: &Basis,
     holding: &Holding<'_>,
@@ -401,7 +401,7 @@ enum Count {
 /// parts when every part is in the household and counts. Otherwise the parts
 /// that count still count, and the total and its other parts are omitted
 /// with `overlap_unresolved`.
-fn resolve_overlaps(counts: &mut BTreeMap<RecordId, Count>, roots: &[&AccountComponentV1]) {
+fn resolve_overlaps(counts: &mut BTreeMap<ComponentId, Count>, roots: &[&AccountComponentV1]) {
     for total in roots
         .iter()
         .filter(|r| !r.overlapping_components.is_empty())
@@ -461,7 +461,7 @@ struct Line<'a> {
     date: Option<Boundary>,
     /// The observation and facet of a movement facet; `None` for a captured
     /// relationship row.
-    facet: Option<(RecordId, RecordId)>,
+    facet: Option<(ObservationId, FacetId)>,
 }
 
 /// The source lines allocated to `leg`. A line is a movement facet that the
@@ -485,7 +485,7 @@ fn lines<'a>(
     let mut found = Vec::new();
     for (observation, facet) in allocated {
         let Some(AuthoritativeRecordV1::ObservationVersion(version)) =
-            state.records.get(&observation)
+            state.records.get(&observation.into())
         else {
             return Err(incomplete());
         };
@@ -501,7 +501,7 @@ fn lines<'a>(
     }
     for edge in head.captured_allocations.iter().filter(|e| e.leg == leg.id) {
         let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records.get(&edge.source.capture)
+            state.records.get(&edge.source.capture.into())
         else {
             return Err(incomplete());
         };
@@ -608,7 +608,7 @@ fn opened(
     evidence: &[RecordId],
     anchor: &Anchor,
 ) -> Result<Member, EngineError> {
-    if evidence.contains(&RecordId(leg.id.0)) {
+    if evidence.contains(&leg.id.into()) {
         return Ok(Member::Included);
     }
     let cutoff = Boundary::Date(anchor.cutoff);
@@ -634,8 +634,9 @@ fn opened(
             return Ok(Member::Included);
         }
     }
-    let Some(AuthoritativeRecordV1::ObservationVersion(balance)) =
-        state.records.get(&anchor.opening.evidence.observation)
+    let Some(AuthoritativeRecordV1::ObservationVersion(balance)) = state
+        .records
+        .get(&anchor.opening.evidence.observation.into())
     else {
         return Err(incomplete());
     };
@@ -653,11 +654,11 @@ fn opened(
 /// component whose amount holds its funds: itself, or the total that counts
 /// in its place.
 struct Counted<'a> {
-    component: RecordId,
+    component: ComponentId,
     share: (i128, i128),
     evidence: &'a [RecordId],
     basis: Option<&'a Basis>,
-    by: RecordId,
+    by: ComponentId,
 }
 
 /// A leg that carries a transfer's fee rather than funds moving between
@@ -695,7 +696,7 @@ fn moving_legs<'s>(
 ) -> Result<Vec<&'s FinancialLegV1>, EngineError> {
     let mut found = Vec::new();
     for id in &head.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(id.0))
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*id).into())
         else {
             return Err(incomplete());
         };
@@ -910,7 +911,7 @@ pub(crate) fn aggregate(
     state: &DomainState,
     day: Date,
     evaluated: i128,
-    found: Vec<(RecordId, Found)>,
+    found: Vec<(ComponentId, Found)>,
 ) -> Result<Household, EngineError> {
     let governing = PolicyEngine::governing(state, day)?;
     let perimeter = perimeter(&governing.ownership_perimeter);
@@ -927,7 +928,8 @@ pub(crate) fn aggregate(
     let mut components = Vec::new();
     let mut held = Vec::new();
     for (component, found) in found {
-        let Some(AuthoritativeRecordV1::AccountComponent(root)) = state.records.get(&component)
+        let Some(AuthoritativeRecordV1::AccountComponent(root)) =
+            state.records.get(&component.into())
         else {
             return Err(EngineError::invalid());
         };

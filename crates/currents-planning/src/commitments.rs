@@ -55,7 +55,7 @@ impl CommitmentEngine {
                 }
             }
         }
-        let id = RecordId(commitment.id.0);
+        let id = RecordId::from(commitment.id);
         let prior = match state.records.get(&id) {
             Some(AuthoritativeRecordV1::Commitment(c)) => Some(c),
             Some(_) => return Err(EngineError::invalid()),

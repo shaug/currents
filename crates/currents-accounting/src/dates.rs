@@ -61,13 +61,14 @@ pub(crate) fn civil(
     Ok(Some(date))
 }
 pub(crate) fn mapping(
-    recognition: &RecognitionV1,
+    bookkeeping_date: &TemporalValue,
+    postings: &[PostingV1],
     policy: &DateConversionPolicyV1,
 ) -> Result<(String, String), EngineError> {
-    let booking = civil(&recognition.bookkeeping_date, policy)?.ok_or_else(EngineError::invalid)?;
+    let booking = civil(bookkeeping_date, policy)?.ok_or_else(EngineError::invalid)?;
     let mut effective = None;
     let mut posting = None;
-    for (i, p) in recognition.postings.iter().enumerate() {
+    for (i, p) in postings.iter().enumerate() {
         let e = civil(&p.effective, policy)?;
         let b = civil(&p.posting, policy)?;
         if i == 0 {

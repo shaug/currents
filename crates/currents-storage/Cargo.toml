@@ -20,6 +20,7 @@ sha2.workspace = true
 
 [dev-dependencies]
 currents-domain.workspace = true
+currents-storage = { path = ".", features = ["synthetic-test-fixtures"] }
 # C06 coordinator integration only; no production edge back into service.
 currents-service.workspace = true
 currents-accounting = { workspace = true, features = ["synthetic-test-fixtures"] }
@@ -27,3 +28,7 @@ tokio.workspace = true
 tempfile.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+
+[features]
+# Test-only raw history appends; enabled only by dev-dependencies.
+synthetic-test-fixtures = []

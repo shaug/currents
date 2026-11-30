@@ -24,11 +24,12 @@ use replay::replay_through;
 use support_financial::*;
 
 fn fresh_correction(state: &DomainState, original: RecognitionId, serial: u32) -> CorrectionV1 {
-    let AuthoritativeRecordV1::Recognition(original) = &state.records[&RecordId(original.0)] else {
+    let AuthoritativeRecordV1::Recognition(original) = &state.records[&RecordId::from(original)]
+    else {
         panic!("original was not retained");
     };
     let mut rematerialized = original.clone();
-    rematerialized.id = RecognitionId(fixture::id(serial).0);
+    rematerialized.id = fixture::id::<RecognitionId>(serial);
     for (ordinal, posting) in rematerialized.postings.iter_mut().enumerate() {
         posting.id = fixture::id(serial + 1 + u32::try_from(ordinal).unwrap());
     }
@@ -56,7 +57,10 @@ fn prepared(
     serial: u32,
 ) -> Result<PreparedCommit, EngineError> {
     let revision = fixture::id(serial);
-    let AccountingIntent::Correction(request) = &plan.accounting else {
+    let AccountingIntent::Corrections(corrections) = &plan.accounting else {
+        return Err(EngineError::invalid());
+    };
+    let [request] = corrections.as_slice() else {
         return Err(EngineError::invalid());
     };
     let request = request.clone();
@@ -64,12 +68,12 @@ fn prepared(
     Ok(PreparedCommit {
         evidence: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(fixture::id(serial + 1).0),
+            command_id: fixture::id::<CommandId>(serial + 1),
             digest: Digest([71; 32]),
             state: CommandState::Committed,
             commit: None,
             effects: EffectsV1 {
-                records: vec![revision, RecordId(request.replacement[0].id.0)],
+                records: vec![revision, RecordId::from(request.replacement[0].id)],
                 accounts: vec![],
                 amounts: vec![],
                 invalidations: plan.invalidations.clone(),
@@ -93,14 +97,14 @@ fn reinterpretation(
     counter: u32,
 ) -> CorrectionV1 {
     let mut request = fresh_correction(state, original, serial);
-    request.replacement[0].postings[1].account_id = AccountId(fixture::id(counter).0);
+    request.replacement[0].postings[1].account_id = fixture::id::<AccountId>(counter);
     request.reason = "Reinterpret the purchase; its leg stays".into();
     request
 }
 
 /// The purchase of CSV evidence 200 again from `n` on 2026-11-02,
 /// consuming `prior_pending` when given.
-fn moved_purchase(n: u32, prior_pending: Option<RecordId>) -> ActivityRequestV1 {
+fn moved_purchase(n: u32, prior_pending: Option<AdoptionId>) -> ActivityRequestV1 {
     let mut replacing = fixture::posted(csv_binding(200), n, 30);
     let day = fixture::date("2026-11-02");
     for item in &mut replacing.legs {
@@ -156,7 +160,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     let initial = refresh_financial(&mut f, None).await;
     let reinterpret =
         |state: &DomainState, request: &CorrectionV1, serial: u32, unresolved: Option<u32>| {
-            let unresolved = unresolved.map(|n| AccountId(fixture::id(n).0));
+            let unresolved = unresolved.map(fixture::id::<AccountId>);
             let revision = fixture::id(serial);
             CorrectionEngine::reinterpret(state, revision, request, &policy, unresolved)
         };
@@ -191,8 +195,8 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     assert!(index.reversed.contains(&middle));
     assert!(!index.reversed.contains(&tip));
     assert_eq!(
-        current.records.get(&adoption),
-        initial.records.get(&adoption)
+        current.records.get(&RecordId::from(adoption)),
+        initial.records.get(&RecordId::from(adoption))
     );
     for (old, next, owner) in [(root, middle, 55_010), (middle, tip, 55_030)] {
         assert!(matches!(current.records.get(&fixture::id(owner)),
@@ -222,9 +226,9 @@ async fn cur_016_2_reinterpreted_tip_chain() {
         panic!("the second revision is retained");
     };
     let mut forged = current.clone();
-    let key = fixture::id(55_050);
+    let key: CorrectionRevisionId = fixture::id(55_050);
     forged.records.insert(
-        key,
+        key.into(),
         AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
             id: key,
             prior_recognition: tip,
@@ -245,7 +249,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let purchase = fixture::posted(csv_binding(200), 300, 30);
     let original = purchase.financial.as_ref().unwrap().recognition_id;
     let adoption = purchase.adoption_id;
-    let old_leg = RecordId(purchase.legs[0].leg.id.0);
+    let old_leg = purchase.legs[0].leg.id;
     submit(&mut f, 56_001, OperationV1::AdoptActivity(purchase)).await;
     let adopted = refresh_financial(&mut f, None).await;
 
@@ -277,12 +281,12 @@ async fn cur_016_leg_correction_encrypted_commit() {
             PreparedCommit {
                 evidence: vec![],
                 result: CommandResultV1 {
-                    command_id: CommandId(fixture::id(56_006).0),
+                    command_id: fixture::id::<CommandId>(56_006),
                     digest: Digest([72; 32]),
                     state: CommandState::Committed,
                     commit: None,
                     effects: EffectsV1 {
-                        records: vec![note.id],
+                        records: vec![note.id.into()],
                         accounts: vec![],
                         amounts: vec![],
                         invalidations: vec![],
@@ -324,7 +328,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let successor = OrganizationRecordV1 {
         id: fixture::id(56_008),
         version: 2,
-        targets: vec![RecordId(replacing.legs[0].leg.id.0)],
+        targets: vec![replacing.legs[0].leg.id],
         supersedes: Some(note.id),
         ..note.clone()
     };
@@ -343,19 +347,19 @@ async fn cur_016_leg_correction_encrypted_commit() {
         panic!("one native entry")
     };
     assert_eq!(entry.value_date, "2026-11-02");
-    for key in [adoption, note.id] {
+    for key in [RecordId::from(adoption), note.id.into()] {
         assert_eq!(current.records.get(&key), initial.records.get(&key));
     }
     assert_eq!(
-        current.records.get(&successor.id),
+        current.records.get(&RecordId::from(successor.id)),
         Some(&AuthoritativeRecordV1::Organization(successor.clone()))
     );
-    assert!(matches!(current.records.get(&revision),
+    assert!(matches!(current.records.get(&RecordId::from(revision)),
     Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
         if r.schema_version == 3
             && r.remap_disposition == RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption: adoption,
-                replacement_adoption: replacing.adoption_id,
+                retired_adoption: adoption.into(),
+                replacement_adoption: replacing.adoption_id.into(),
             }));
     use currents_domain::recognition::RecognitionEngine;
     RecognitionEngine::audit(&current).unwrap();
@@ -419,8 +423,8 @@ async fn cur_016_leg_pending_encrypted_commit() {
             .contains(&original)
     );
     assert_eq!(
-        current.records.get(&purchase.adoption_id),
-        initial.records.get(&purchase.adoption_id)
+        current.records.get(&RecordId::from(purchase.adoption_id)),
+        initial.records.get(&RecordId::from(purchase.adoption_id))
     );
 
     // History through the earlier commit still holds the old purchase, and
@@ -503,8 +507,8 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     assert_eq!(report.native_head, committed.native_head);
     let current = refresh_financial(&mut f, None).await;
     assert_eq!(
-        current.records.get(&adoption),
-        initial.records.get(&adoption)
+        current.records.get(&RecordId::from(adoption)),
+        initial.records.get(&RecordId::from(adoption))
     );
     for (id, historical) in &once.records {
         assert_eq!(current.records.get(id), Some(historical));
@@ -528,9 +532,9 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
         // Fabricate a coherent-looking edge in a copied projection. This must
         // fail graph audit independently of the fresh-ID preview guard.
         let mut forged = current.clone();
-        let key = fixture::id(53_050);
+        let key: CorrectionRevisionId = fixture::id(53_050);
         forged.records.insert(
-            key,
+            key.into(),
             AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
                 id: key,
                 schema_version: 1,
@@ -543,12 +547,12 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
         assert!(RecognitionEngine::audit(&forged).is_err());
     }
     let mut orphaned = current.clone();
-    orphaned.records.remove(&adoption);
+    orphaned.records.remove(&RecordId::from(adoption));
     assert!(RecognitionEngine::audit(&orphaned).is_err());
 
     let mut altered = current.clone();
     let Some(AuthoritativeRecordV1::Recognition(revision)) =
-        altered.records.get_mut(&RecordId(middle.0))
+        altered.records.get_mut(&RecordId::from(middle))
     else {
         panic!("known archived correction revision disappeared");
     };
@@ -586,7 +590,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
         fixture::id(53_060),
         AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: fixture::id(53_060),
-            targets: vec![RecordId(root.0)],
+            targets: vec![RecordId::from(root)],
             disposition: ReviewDisposition::NeedsEvidence,
             reason: "archived dependency cannot be silently remapped".into(),
         }),
@@ -638,7 +642,7 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
             format: ImportFormatV1::SyntheticCsv,
             parser_version: "1".into(),
             unit: UnitDefinition {
-                id: UnitId(fixture::id(1).0),
+                id: fixture::id::<UnitId>(1),
                 exponent: 2,
                 native_code: "USD".into(),
                 kind: UnitKind::Currency,
@@ -673,8 +677,8 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
     submit(&mut f, 54_003, OperationV1::AdoptActivity(refund)).await;
     let after = refresh_financial(&mut f, None).await;
     assert_eq!(
-        after.records.get(&purchase_event),
-        before.records.get(&purchase_event)
+        after.records.get(&RecordId::from(purchase_event)),
+        before.records.get(&RecordId::from(purchase_event))
     );
     for id in [purchase_id, refund_id] {
         assert!(!after.accounting.as_ref().unwrap().reversed.contains(&id));
@@ -692,5 +696,5 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
     assert_eq!(refund.booking_date, "2026-11-07");
     assert_eq!(charge.postings[0].original.amount, fixture::amount(-96));
     assert_eq!(refund.postings[0].original.amount, fixture::amount(96));
-    assert!(after.records.contains_key(&refund_event));
+    assert!(after.records.contains_key(&RecordId::from(refund_event)));
 }

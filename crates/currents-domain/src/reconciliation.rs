@@ -7,12 +7,13 @@ use crate::dependencies::{self, ClaimInputs, ClaimScope};
 use crate::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
 use crate::investments::{actions, quantity::security_of};
 use currents_types::{
-    AccountId, AccountScope, AccountingIntent, Amount, AuthoritativeRecordV1, BalanceKindV1,
-    ClaimDispositionV1, ClaimReasonV1, Date, DateBasis, DecisionKind, DecisionPlan, Digest,
-    DomainCommitV1, DomainState, EngineError, EvidenceAllocationV1, FacetAllocationModeV1,
-    MovementFacetV1, NoEffectV1, ObservationKind, ReconciliationClaimV1,
-    ReconciliationDispositionV1, ReconciliationKindV1, ReconciliationRequestV1,
-    ReconciliationStatus, RecordId, RelationshipKind, SourceValue, TemporalValue,
+    AccountId, AccountScope, AccountingIntent, Amount, AssociationId, AuthoritativeRecordV1,
+    BalanceKindV1, ClaimDispositionV1, ClaimId, ClaimReasonV1, Date, DateBasis, DateScope,
+    DecisionKind, DecisionPlan, Digest, DomainCommitV1, DomainState, EngineError,
+    EvidenceAllocationV1, FacetAllocationModeV1, FacetId, Id, MovementFacetV1, NoEffectV1,
+    ObservationId, ObservationKind, ReadBasis, ReconciliationClaimV1, ReconciliationDispositionV1,
+    ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus, RecordId,
+    RelationshipKind, SourceValue, TemporalValue,
 };
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -207,7 +208,7 @@ impl ReconciliationEngine {
     /// the claim recorded, and the claim must still apply at `state`.
     pub fn confirm(
         state: &DomainState,
-        claim: RecordId,
+        claim: ClaimId,
         digest: Digest,
     ) -> Result<DecisionPlan, EngineError> {
         let recorded = Self::claim(state, claim)?;
@@ -231,7 +232,7 @@ impl ReconciliationEngine {
     /// the digest the claim recorded.
     pub fn dispute(
         state: &DomainState,
-        claim: RecordId,
+        claim: ClaimId,
         digest: Digest,
         reason: &str,
     ) -> Result<DecisionPlan, EngineError> {
@@ -257,7 +258,7 @@ impl ReconciliationEngine {
     /// commit, so the claim with the later basis is the newer one.
     pub fn lifecycle(
         state: &DomainState,
-        claim: RecordId,
+        claim: ClaimId,
     ) -> Result<ReconciliationStatus, EngineError> {
         let recorded = Self::claim(state, claim)?;
         let association = association_root(state, recorded);
@@ -298,7 +299,7 @@ impl ReconciliationEngine {
     /// changes the claim record or its lifecycle status.
     pub fn applicability(
         state: &DomainState,
-        claim: RecordId,
+        claim: ClaimId,
     ) -> Result<ClaimApplicabilityV1, EngineError> {
         let recorded = Self::claim(state, claim)?;
         if recorded.comparison_version != comparison_version(recorded.kind) {
@@ -334,8 +335,8 @@ impl ReconciliationEngine {
         })
     }
 
-    fn claim(state: &DomainState, id: RecordId) -> Result<&ReconciliationClaimV1, EngineError> {
-        match state.records.get(&id) {
+    fn claim(state: &DomainState, id: ClaimId) -> Result<&ReconciliationClaimV1, EngineError> {
+        match state.records.get(&id.into()) {
             Some(AuthoritativeRecordV1::ReconciliationClaim(claim)) if claim.id == id => Ok(claim),
             _ => Err(EngineError::invalid()),
         }
@@ -386,7 +387,7 @@ fn no_effect(record: AuthoritativeRecordV1, reason: &str) -> DecisionPlan {
 }
 
 fn disposition(
-    claim: RecordId,
+    claim: ClaimId,
     digest: Digest,
     disposition: ClaimDispositionV1,
     reason: &str,
@@ -394,7 +395,7 @@ fn disposition(
     // A claim takes at most one confirmation or dispute.
     let bytes = serde_json::to_vec(&(claim, disposition)).map_err(|_| EngineError::invalid())?;
     let record = ReconciliationDispositionV1 {
-        id: derived_id(b"currents/reconciliation-disposition/v1\0", &bytes),
+        id: derived_id(b"currents/reconciliation-disposition/v1\0", &bytes)?,
         claim,
         dependency_digest: digest,
         disposition,
@@ -429,18 +430,18 @@ impl<'a> Statement<'a> {
         for id in evidence {
             match state.records.get(id) {
                 Some(AuthoritativeRecordV1::ImportReceipt(_)) => {}
-                Some(AuthoritativeRecordV1::ObservationVersion(_)) => {
+                Some(AuthoritativeRecordV1::ObservationVersion(o)) => {
                     // A claim compares current evidence only, so a later
                     // revision always means the evidence changed after it.
-                    if dependencies::current_version(state, *id)? != *id {
+                    if RecordId::from(dependencies::current_version(state, o.id)?) != *id {
                         return Err(dependencies::stale());
                     }
-                    for (facet, kind) in facets(state, *id)? {
+                    for (facet, kind) in facets(state, o.id)? {
                         let SourceValue::Known(amount) = facet.amount else {
                             return Err(incomplete());
                         };
                         let line = EvidenceLineIdV1 {
-                            observation: *id,
+                            observation: o.id,
                             facet: facet.lineage_key,
                         };
                         match facet.kind {
@@ -518,13 +519,17 @@ fn activity(
     let legs = dependencies::live_legs(state)?;
     let statement = Statement::read(state, &evidence)?;
     for id in &exclusions {
-        let names_line = statement.lines.iter().any(|(l, ..)| l.observation == *id);
-        let names_leg = legs.iter().any(|leg| RecordId(leg.id.0) == *id);
+        let names_line = statement
+            .lines
+            .iter()
+            .any(|(l, ..)| RecordId::from(l.observation) == *id);
+        let names_leg = legs.iter().any(|leg| RecordId::from(leg.id) == *id);
         if !names_line && !names_leg {
             return Err(EngineError::invalid());
         }
     }
     let excluded = |id: RecordId| exclusions.binary_search(&id).is_ok();
+    let excluded_line = |observation: ObservationId| excluded(observation.into());
 
     // Every source line with a civil date, and the source's movement in the
     // interval, exclusions included.
@@ -537,7 +542,7 @@ fn activity(
         if scope.contains(*civil) {
             movement = movement.checked_add(amount)?;
         }
-        if !excluded(line.observation) {
+        if !excluded_line(line.observation) {
             sources.push(ActivityLineV1 {
                 identity: *line,
                 account: scope.account,
@@ -553,14 +558,15 @@ fn activity(
     // The claim names legs, not recognitions: an identity-only correction
     // replaces a recognition and keeps its legs, so the claim still applies.
     // It also names the segment of an anchor that decides it.
-    let mut accounting: BTreeSet<_> = inputs.anchor.iter().map(|a| a.segment).collect();
+    let mut accounting: BTreeSet<RecordId> =
+        inputs.anchor.iter().map(|a| a.segment.into()).collect();
     let mut unmapped = statement.unmapped();
     let mut unsupported = Vec::new();
     for &leg in &legs {
         if scope.relevant(leg) {
-            accounting.insert(RecordId(leg.id.0));
+            accounting.insert(leg.id.into());
         }
-        if excluded(RecordId(leg.id.0)) {
+        if excluded(leg.id.into()) {
             continue;
         }
         if scope.unmapped(leg) {
@@ -573,7 +579,7 @@ fn activity(
             unsupported.push(leg.id);
         }
         for allocation in leg.allocations.iter() {
-            if excluded(allocation.observation) {
+            if excluded_line(allocation.observation) {
                 continue;
             }
             allocations.push(ActivityLineV1 {
@@ -668,27 +674,34 @@ fn activity(
             "Activity coverage is partial for the listed reasons.",
         )
     };
-    let mut claim = ReconciliationClaimV1 {
-        id: RecordId(uuid::Uuid::nil()),
+    let dependency_digest = inputs.digest(&scope, ACTIVITY_COMPARISON_VERSION)?;
+    let recorded = recorded_request(
+        ReconciliationKindV1::Activity,
+        vec![scope.account],
+        &request.cutoffs,
+        evidence,
+        exclusions,
+        &request.basis,
+    );
+    Ok(ReconciliationClaimV1 {
+        id: claim_id(&recorded)?,
         kind: ReconciliationKindV1::Activity,
         comparison_version: ACTIVITY_COMPARISON_VERSION,
-        basis: request.basis.clone(),
-        scope: vec![scope.account],
+        basis: recorded.basis,
+        scope: recorded.scope.accounts,
         unit,
-        cutoffs: request.cutoffs.clone(),
-        dependency_digest: inputs.digest(&scope, ACTIVITY_COMPARISON_VERSION)?,
-        evidence_dependencies: evidence,
+        cutoffs: recorded.cutoffs,
+        dependency_digest,
+        evidence_dependencies: recorded.evidence,
         decision_dependencies: vec![],
         accounting_dependencies: accounting.into_iter().collect(),
         matched_allocations,
         differences,
-        exclusions,
+        exclusions: recorded.exclusions,
         status,
         reasons,
         reason: reason.into(),
-    };
-    claim.id = claim_id(&claim)?;
-    Ok(claim)
+    })
 }
 
 /// Balance agreement: one source-reported balance and the account's
@@ -753,13 +766,14 @@ fn balance(
     }
 
     // The claim names the anchor's segment and every leg it read.
-    let mut accounting: BTreeSet<_> = inputs.anchor.iter().map(|a| a.segment).collect();
+    let mut accounting: BTreeSet<RecordId> =
+        inputs.anchor.iter().map(|a| a.segment.into()).collect();
     let mut journal = anchor
         .map(|a| journal_sign(catalog.normal_sign, a.opening.amount))
         .transpose()?;
     for leg in dependencies::live_legs(state)? {
         if scope.relevant(leg) {
-            accounting.insert(RecordId(leg.id.0));
+            accounting.insert(leg.id.into());
         }
         if scope.unmapped(leg) {
             reason(ClaimReasonV1::MissingDateMapping);
@@ -805,27 +819,34 @@ fn balance(
             "Balance agreement is partial for the listed reasons.",
         )
     };
-    let mut claim = ReconciliationClaimV1 {
-        id: RecordId(uuid::Uuid::nil()),
+    let dependency_digest = inputs.digest(&scope, BALANCE_COMPARISON_VERSION)?;
+    let recorded = recorded_request(
+        ReconciliationKindV1::Balance,
+        vec![scope.account],
+        &request.cutoffs,
+        evidence,
+        vec![],
+        &request.basis,
+    );
+    Ok(ReconciliationClaimV1 {
+        id: claim_id(&recorded)?,
         kind: ReconciliationKindV1::Balance,
         comparison_version: BALANCE_COMPARISON_VERSION,
-        basis: request.basis.clone(),
-        scope: vec![scope.account],
+        basis: recorded.basis,
+        scope: recorded.scope.accounts,
         unit,
-        cutoffs: request.cutoffs.clone(),
-        dependency_digest: inputs.digest(&scope, BALANCE_COMPARISON_VERSION)?,
-        evidence_dependencies: evidence,
+        cutoffs: recorded.cutoffs,
+        dependency_digest,
+        evidence_dependencies: recorded.evidence,
         decision_dependencies: vec![],
         accounting_dependencies: accounting.into_iter().collect(),
         matched_allocations,
         differences,
-        exclusions: vec![],
+        exclusions: recorded.exclusions,
         status,
         reasons,
         reason: reason.into(),
-    };
-    claim.id = claim_id(&claim)?;
-    Ok(claim)
+    })
 }
 
 /// Holdings agreement: the holding facets of the named observations against
@@ -857,11 +878,11 @@ fn holdings(
     for id in &evidence {
         match state.records.get(id) {
             Some(AuthoritativeRecordV1::ImportReceipt(_)) => {}
-            Some(AuthoritativeRecordV1::ObservationVersion(_)) => {
-                if dependencies::current_version(state, *id)? != *id {
+            Some(AuthoritativeRecordV1::ObservationVersion(o)) => {
+                if RecordId::from(dependencies::current_version(state, o.id)?) != *id {
                     return Err(dependencies::stale());
                 }
-                for (facet, _) in facets(state, *id)? {
+                for (facet, _) in facets(state, o.id)? {
                     let TemporalValue::Date { civil, .. } = facet.temporal else {
                         return Err(EngineError::invalid());
                     };
@@ -872,7 +893,7 @@ fn holdings(
                         return Err(incomplete());
                     };
                     let line = EvidenceLineIdV1 {
-                        observation: *id,
+                        observation: o.id,
                         facet: facet.lineage_key,
                     };
                     lines.push((line, quantity, civil));
@@ -960,27 +981,35 @@ fn holdings(
             "Holdings agreement is partial for the listed reasons.",
         )
     };
-    let mut claim = ReconciliationClaimV1 {
-        id: RecordId(uuid::Uuid::nil()),
+    let unit = dependencies::catalog(state, scope.account)?.unit_id;
+    let dependency_digest = inputs.digest(&scope, HOLDINGS_COMPARISON_VERSION)?;
+    let recorded = recorded_request(
+        ReconciliationKindV1::Holdings,
+        vec![scope.account],
+        &request.cutoffs,
+        evidence,
+        vec![],
+        &request.basis,
+    );
+    Ok(ReconciliationClaimV1 {
+        id: claim_id(&recorded)?,
         kind: ReconciliationKindV1::Holdings,
         comparison_version: HOLDINGS_COMPARISON_VERSION,
-        basis: request.basis.clone(),
-        scope: vec![scope.account],
-        unit: dependencies::catalog(state, scope.account)?.unit_id,
-        cutoffs: request.cutoffs.clone(),
-        dependency_digest: inputs.digest(&scope, HOLDINGS_COMPARISON_VERSION)?,
-        evidence_dependencies: evidence,
+        basis: recorded.basis,
+        scope: recorded.scope.accounts,
+        unit,
+        cutoffs: recorded.cutoffs,
+        dependency_digest,
+        evidence_dependencies: recorded.evidence,
         decision_dependencies: vec![],
         accounting_dependencies: accounting,
         matched_allocations,
         differences,
-        exclusions: vec![],
+        exclusions: recorded.exclusions,
         status,
         reasons,
         reason: reason.into(),
-    };
-    claim.id = claim_id(&claim)?;
-    Ok(claim)
+    })
 }
 
 /// Relationship settlement: one transfer or payroll association's current
@@ -1032,7 +1061,7 @@ fn relationship(
         .collect();
     let mut unit = None;
     for id in &revision.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(id.0))
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*id).into())
         else {
             return Err(incomplete());
         };
@@ -1074,35 +1103,41 @@ fn relationship(
             "Relationship settlement is partial for the listed reasons.",
         )
     };
-    let mut claim = ReconciliationClaimV1 {
-        id: RecordId(uuid::Uuid::nil()),
+    let unit = unit.ok_or_else(EngineError::invalid)?;
+    let dependency_digest =
+        dependencies::relationship_digest(&revision, RELATIONSHIP_COMPARISON_VERSION)?;
+    let recorded = recorded_request(
+        ReconciliationKindV1::Relationship,
+        vec![],
+        &request.cutoffs,
+        vec![revision.id.into()],
+        vec![],
+        &request.basis,
+    );
+    Ok(ReconciliationClaimV1 {
+        id: claim_id(&recorded)?,
         kind: ReconciliationKindV1::Relationship,
         comparison_version: RELATIONSHIP_COMPARISON_VERSION,
-        basis: request.basis.clone(),
-        scope: vec![],
-        unit: unit.ok_or_else(EngineError::invalid)?,
-        cutoffs: request.cutoffs.clone(),
-        dependency_digest: dependencies::relationship_digest(
-            &revision,
-            RELATIONSHIP_COMPARISON_VERSION,
-        )?,
+        basis: recorded.basis,
+        scope: recorded.scope.accounts,
+        unit,
+        cutoffs: recorded.cutoffs,
+        dependency_digest,
         evidence_dependencies: vec![],
         decision_dependencies: vec![],
-        accounting_dependencies: vec![revision.id],
+        accounting_dependencies: recorded.evidence,
         matched_allocations: vec![],
         differences,
-        exclusions: vec![],
+        exclusions: recorded.exclusions,
         status,
         reasons,
         reason: reason.into(),
-    };
-    claim.id = claim_id(&claim)?;
-    Ok(claim)
+    })
 }
 
 /// The root of the association a Relationship claim compared. Other kinds
 /// compare no association.
-fn association_root(state: &DomainState, claim: &ReconciliationClaimV1) -> Option<RecordId> {
+fn association_root(state: &DomainState, claim: &ReconciliationClaimV1) -> Option<AssociationId> {
     if claim.kind != ReconciliationKindV1::Relationship {
         return None;
     }
@@ -1128,9 +1163,9 @@ fn sorted(ids: &[RecordId]) -> Vec<RecordId> {
 /// changes once a product reports it.
 pub(crate) fn facets(
     state: &DomainState,
-    observation: RecordId,
+    observation: ObservationId,
 ) -> Result<Vec<(&MovementFacetV1, BalanceKindV1)>, EngineError> {
-    let mut facets = BTreeMap::<RecordId, (&MovementFacetV1, BalanceKindV1)>::new();
+    let mut facets = BTreeMap::<FacetId, (&MovementFacetV1, BalanceKindV1)>::new();
     for record in state.records.values() {
         let AuthoritativeRecordV1::AddressedParseProduct(product) = record else {
             continue;
@@ -1163,33 +1198,52 @@ fn request_of(claim: &ReconciliationClaimV1) -> ReconciliationRequestV1 {
         ReconciliationKindV1::Relationship => &claim.accounting_dependencies,
         _ => &claim.evidence_dependencies,
     };
+    recorded_request(
+        claim.kind,
+        claim.scope.clone(),
+        &claim.cutoffs,
+        evidence.clone(),
+        claim.exclusions.clone(),
+        &claim.basis,
+    )
+}
+
+/// The request a claim of `kind` records from its parts.
+fn recorded_request(
+    kind: ReconciliationKindV1,
+    accounts: Vec<AccountId>,
+    cutoffs: &DateScope,
+    evidence: Vec<RecordId>,
+    exclusions: Vec<RecordId>,
+    basis: &ReadBasis,
+) -> ReconciliationRequestV1 {
     ReconciliationRequestV1 {
-        kind: claim.kind,
+        kind,
         scope: AccountScope {
-            accounts: claim.scope.clone(),
+            accounts,
             components: vec![],
         },
-        cutoffs: claim.cutoffs.clone(),
-        evidence: evidence.clone(),
-        exclusions: claim.exclusions.clone(),
-        basis: claim.basis.clone(),
+        cutoffs: cutoffs.clone(),
+        evidence,
+        exclusions,
+        basis: basis.clone(),
     }
 }
 
 /// A claim's ID derives from the request it records, so the same request at
 /// the same basis yields the same claim, and replay derives the ID again.
-fn claim_id(claim: &ReconciliationClaimV1) -> Result<RecordId, EngineError> {
-    let bytes = serde_json::to_vec(&request_of(claim)).map_err(|_| EngineError::invalid())?;
-    Ok(derived_id(b"currents/reconciliation-claim/v1\0", &bytes))
+fn claim_id(recorded: &ReconciliationRequestV1) -> Result<ClaimId, EngineError> {
+    let bytes = serde_json::to_vec(recorded).map_err(|_| EngineError::invalid())?;
+    derived_id(b"currents/reconciliation-claim/v1\0", &bytes)
 }
 
 /// An RFC 9562 version 8 (custom) UUID from the SHA-256 of `tag` and `bytes`.
-pub(crate) fn derived_id(tag: &[u8], bytes: &[u8]) -> RecordId {
+pub(crate) fn derived_id<T: Id>(tag: &[u8], bytes: &[u8]) -> Result<T, EngineError> {
     let mut hash = Sha256::new();
     hash.update(tag);
     hash.update(bytes);
     let digest: [u8; 32] = hash.finalize().into();
     let mut bytes = [0; 16];
     bytes.copy_from_slice(&digest[..16]);
-    RecordId(uuid::Builder::from_custom_bytes(bytes).into_uuid())
+    T::new(uuid::Builder::from_custom_bytes(bytes).into_uuid())
 }

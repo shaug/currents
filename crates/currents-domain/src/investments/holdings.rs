@@ -11,7 +11,7 @@ use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Each listed observation and its one facet.
-pub(crate) type Rows<'a> = BTreeMap<RecordId, (&'a ObservationVersionV1, &'a MovementFacetV1)>;
+pub(crate) type Rows<'a> = BTreeMap<ObservationId, (&'a ObservationVersionV1, &'a MovementFacetV1)>;
 
 fn invalid() -> EngineError {
     EngineError::invalid()
@@ -71,8 +71,7 @@ pub(crate) fn derive(
     };
     let currency = unit(state, draft.currency)?;
     let scope: BTreeSet<AccountId> = draft.scope.iter().copied().collect();
-    if draft.id.0.is_nil()
-        || state.records.contains_key(&draft.id)
+    if state.records.contains_key(&draft.id.into())
         || civil.to_string() != *original_text
         || currency.kind != UnitKind::Currency
         || scope.is_empty()
@@ -265,7 +264,7 @@ pub(crate) fn readmit(
     snapshot: &HoldingsSnapshotV1,
 ) -> Result<DecisionPlan, EngineError> {
     let holdings = snapshot.holdings.iter().map(|h| h.observation);
-    let wanted: BTreeSet<RecordId> = holdings
+    let wanted: BTreeSet<ObservationId> = holdings
         .chain(snapshot.prices.iter().map(|p| p.observation))
         .collect();
     let rows = new_rows(prior, next, snapshot.receipt, &wanted)?;
@@ -286,12 +285,12 @@ pub(crate) fn readmit(
 pub(crate) fn new_rows<'a>(
     prior: &DomainState,
     next: &'a DomainState,
-    receipt: RecordId,
-    wanted: &BTreeSet<RecordId>,
+    receipt: ReceiptId,
+    wanted: &BTreeSet<ObservationId>,
 ) -> Result<Rows<'a>, EngineError> {
-    if prior.records.contains_key(&receipt)
+    if prior.records.contains_key(&receipt.into())
         || !matches!(
-            next.records.get(&receipt),
+            next.records.get(&receipt.into()),
             Some(AuthoritativeRecordV1::ImportReceipt(_))
         )
     {
@@ -307,14 +306,14 @@ pub(crate) fn new_rows<'a>(
             continue;
         }
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            next.records.get(&source)
+            next.records.get(&source.into())
         else {
             return Err(invalid());
         };
         let [facet] = product.product.facets.as_slice() else {
             return Err(invalid());
         };
-        if prior.records.contains_key(&source)
+        if prior.records.contains_key(&source.into())
             || rows.insert(source, (observation, facet)).is_some()
         {
             return Err(invalid());
@@ -328,7 +327,7 @@ pub(crate) fn new_rows<'a>(
 /// record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotQuantityV1 {
-    pub snapshot: RecordId,
+    pub snapshot: SnapshotId,
     pub as_of: Date,
     pub quantity: Amount,
     pub market_value: Option<Amount>,
@@ -338,7 +337,7 @@ pub struct SnapshotQuantityV1 {
 /// security. A read result, not a record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotAbsenceV1 {
-    pub snapshot: RecordId,
+    pub snapshot: SnapshotId,
     pub as_of: Date,
     pub version: u32,
 }
@@ -347,9 +346,9 @@ pub struct SnapshotAbsenceV1 {
 /// position's security. A read result, not a record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnapshotUnmappedV1 {
-    pub snapshot: RecordId,
+    pub snapshot: SnapshotId,
     pub as_of: Date,
-    pub observations: Vec<RecordId>,
+    pub observations: Vec<ObservationId>,
 }
 
 /// What snapshots report for one position. See `latest`.
@@ -419,7 +418,7 @@ pub(crate) fn latest(
         _ => None,
     };
     let unmapped = covering.and_then(|(_, (snapshot, as_of))| {
-        let observations: Vec<RecordId> = snapshot
+        let observations: Vec<ObservationId> = snapshot
             .holdings
             .iter()
             .filter(|h| h.security.is_none())

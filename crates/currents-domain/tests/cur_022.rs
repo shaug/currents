@@ -95,7 +95,7 @@ fn trades(state: &DomainState, rows: &Rows, trades: &[(u32, TradeSideV1, &str)])
 
 /// The FIFO basis of trade `n`'s sale, named by its quantity leg.
 fn fifo(state: &DomainState, n: u32) -> BasisResultV1 {
-    BasisEngine::allocate(state, LegId(id(n + 3).0), LotSelectionV1::Fifo).unwrap()
+    BasisEngine::allocate(state, id::<LegId>(n + 3), LotSelectionV1::Fifo).unwrap()
 }
 
 fn unrealized_on(state: &DomainState, day: &str) -> UnrealizedV1 {
@@ -114,7 +114,7 @@ fn lot(
     (cost, remaining_cost): (SourceValue<Amount>, SourceValue<Amount>),
 ) -> LotV1 {
     LotV1 {
-        recognition: RecognitionId(id(n + 4).0),
+        recognition: id::<RecognitionId>(n + 4),
         acquired: SourceValue::Known(civil(day)),
         quantity,
         remaining,
@@ -297,7 +297,7 @@ fn cur_022_2_unknown_cohort_blocks_fifo() {
     );
     let lots = lots_on(&state, "2026-04-01");
     let opening = LotV1 {
-        recognition: RecognitionId(id(7503).0),
+        recognition: id::<RecognitionId>(7503),
         acquired: SourceValue::Unknown,
         quantity: balance(10, SECA_UNIT),
         remaining: balance(7, SECA_UNIT),
@@ -501,10 +501,10 @@ fn cur_022_3_fee_and_unknown_cost_read() {
         &[(8200, Buy, "plain-buy"), (8240, Sell, "fee-sale")],
     );
     let index = moved.accounting.as_mut().unwrap();
-    let entries = index.recognitions[&RecognitionId(id(8204).0)].clone();
+    let entries = index.recognitions[&id::<RecognitionId>(8204)].clone();
     index
         .recognitions
-        .insert(RecognitionId(id(8600).0), entries);
+        .insert(id::<RecognitionId>(8600), entries);
     assert_eq!(
         fifo(&moved, 8240),
         BasisResultV1::Unknown {
@@ -523,14 +523,14 @@ fn cur_022_basis_read_writes_nothing() {
     let before = state.clone();
     let on = civil("2026-03-02");
     BasisEngine::lots(&state, id(P), on).unwrap();
-    BasisEngine::allocate(&state, LegId(id(8243).0), LotSelectionV1::Fifo).unwrap();
+    BasisEngine::allocate(&state, id::<LegId>(8243), LotSelectionV1::Fifo).unwrap();
     BasisEngine::unrealized(&state, id(P), unit_id(1), on).unwrap();
     assert_eq!(
         (state.through, state.domain_digest, &state.records),
         (before.through, before.domain_digest, &before.records)
     );
     // Only a live sale's quantity leg names a disposal.
-    let buy_leg = LegId(id(8203).0);
+    let buy_leg = id::<LegId>(8203);
     assert!(BasisEngine::allocate(&state, buy_leg, LotSelectionV1::Fifo).is_err());
 }
 
@@ -542,11 +542,11 @@ fn adoption(n: u32, sale: u32, day: &str, postings: &[(u32, Amount)]) -> Disposa
     DisposalBasisRequestV1 {
         schema_version: 1,
         id: id(n),
-        disposal: LegId(id(sale + 3).0),
+        disposal: id::<LegId>(sale + 3),
         selection: LotSelectionV1::Fifo,
         gain_account: account_id(G),
         terms: RecognitionTermsV1 {
-            recognition_id: RecognitionId(id(n + 1).0),
+            recognition_id: id::<RecognitionId>(n + 1),
             lineage: id(n + 2),
             postings: (3..)
                 .zip(postings)
@@ -559,7 +559,7 @@ fn adoption(n: u32, sale: u32, day: &str, postings: &[(u32, Amount)]) -> Disposa
                 })
                 .collect(),
             bookkeeping_date: on.clone(),
-            date_policy: PolicyReferenceV1 {
+            date_policy: DatePolicyReferenceV1 {
                 id: id(103),
                 version: 1,
             },
@@ -590,7 +590,7 @@ fn balance_of(state: &DomainState, n: u32) -> Option<Amount> {
 
 fn known_share(n: u32, quantity: Amount, cost: Amount, remainder: RemainderV1) -> LotShareV1 {
     LotShareV1 {
-        lot: RecognitionId(id(n + 4).0),
+        lot: id::<RecognitionId>(n + 4),
         quantity,
         cost: SourceValue::Known(cost),
         remainder,
@@ -608,9 +608,7 @@ fn cur_022_1_sale_posts_basis_and_gain() {
     ];
     let request = adoption(9000, 8240, "2026-03-02", &postings);
     let plan = BasisEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let posted: Vec<(AccountId, Amount, TemporalValue)> = recognition
         .postings
         .iter()
@@ -660,7 +658,7 @@ fn cur_022_1_sale_posts_basis_and_gain() {
             ),
         ]
     );
-    assert_eq!(basis.recognition, RecognitionId(id(9001).0));
+    assert_eq!(basis.recognition, id::<RecognitionId>(9001));
     // The preview of the adopted sale reads its record, and the lots keep
     // the adopted cost.
     assert_eq!(fifo(&next, 8240), fifo(&state, 8240));
@@ -691,18 +689,19 @@ fn cur_022_1_sale_posts_basis_and_gain() {
         AuthoritativeRecordV1::Recognition(without_gain.clone()),
     ];
     let frozen =
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(without_gain), &state).unwrap();
+        AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![without_gain]), &state)
+            .unwrap();
     rejected(&state, &candidate(&state, records, frozen));
     // And the exact records with the frozen entry of the changed
     // recognition.
     let records = plan.records.clone();
     let frozen = AccountingAdapter::freeze(
-        &AccountingIntent::Recognition({
+        &AccountingIntent::Recognitions(vec![{
             let mut changed = recognition.clone();
             changed.postings.retain(|p| p.account_id != account_id(G));
             changed.postings[0].amount = usd(&"36.00".into());
             changed
-        }),
+        }]),
         &state,
     )
     .unwrap();
@@ -976,12 +975,12 @@ fn cur_022_adoption_order_and_refusals() {
 /// postings from `n + 1`.
 fn reissued(state: &DomainState, original: RecognitionId, n: u32) -> CorrectionV1 {
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        state.records.get(&RecordId(original.0))
+        state.records.get(&RecordId::from(original))
     else {
         panic!("a recognition")
     };
     let mut again = recognition.clone();
-    again.id = RecognitionId(id(n).0);
+    again.id = id::<RecognitionId>(n);
     for (k, posting) in again.postings.iter_mut().enumerate() {
         posting.id = id(n + 1 + u32::try_from(k).unwrap());
     }
@@ -1106,11 +1105,11 @@ fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
     let mut request = seca_split_on(units(1, SECA_UNIT), day);
     request.terms = split(3, 2);
     let binding = &rows.cash["cash-in-lieu"];
-    let interpretation = owner(vec![binding.observation]);
+    let interpretation = owner(vec![binding.observation.into()]);
     request.interpretation = interpretation.clone();
     let on = row_date(state, binding);
     let leg = FinancialLegV1 {
-        id: LegId(id(CASH_IN_LIEU_LEG).0),
+        id: id::<LegId>(CASH_IN_LIEU_LEG),
         event_id: id(8510),
         account_id: account_id(B),
         movement: binding.amount,
@@ -1161,7 +1160,7 @@ fn cash_in_lieu_adoption() -> DisposalBasisRequestV1 {
             (G, usd(&o["gain"])),
         ],
     );
-    request.disposal = LegId(id(CASH_IN_LIEU_LEG).0);
+    request.disposal = id::<LegId>(CASH_IN_LIEU_LEG);
     request
 }
 
@@ -1214,7 +1213,7 @@ fn cur_022_cash_in_lieu_allocates_fraction() {
     let (state, _) = split_once();
     let o = oracle("split");
     let c = &o["cash_in_lieu"];
-    let leg = LegId(id(CASH_IN_LIEU_LEG).0);
+    let leg = id::<LegId>(CASH_IN_LIEU_LEG);
     assert_eq!(
         BasisEngine::allocate(&state, leg, LotSelectionV1::Fifo).unwrap(),
         BasisResultV1::Known {
@@ -1226,7 +1225,7 @@ fn cur_022_cash_in_lieu_allocates_fraction() {
         }
     );
     // A cash in lieu is always FIFO.
-    let first_lot = RecognitionId(id(8204).0);
+    let first_lot = id::<RecognitionId>(8204);
     assert!(BasisEngine::allocate(&state, leg, explicit(&[(first_lot, 1)])).is_err());
     let request = cash_in_lieu_adoption();
     let plan = BasisEngine::adopt(&state, &request).unwrap();
@@ -1237,7 +1236,7 @@ fn cur_022_cash_in_lieu_allocates_fraction() {
     assert_eq!(balance_of(&next, K), Some(usd(&"32.67".into())));
     assert_eq!(balance_of(&next, G), Some(usd(&c["gain"])));
     let basis = basis_record(&next, 9000);
-    assert_eq!(basis.trade, id(8510));
+    assert_eq!(basis.disposal, DisposalV1::CashInLieu(id(8510)));
     assert_eq!(
         basis.shares,
         [known_share(
@@ -1321,7 +1320,7 @@ fn cur_022_unknown_cash_in_lieu_still_consumes() {
     let state = trades(&state, &rows, &[(8220, Buy, "split-buy-2")]);
     let plan = InvestmentEngine::act(&state, &three_for_two(&state, &rows)).unwrap();
     let state = admit(&state, &planned(&state, &plan)).unwrap();
-    let leg = LegId(id(CASH_IN_LIEU_LEG).0);
+    let leg = id::<LegId>(CASH_IN_LIEU_LEG);
     assert_eq!(
         BasisEngine::allocate(&state, leg, LotSelectionV1::Fifo).unwrap(),
         BasisResultV1::Unknown {
@@ -1406,7 +1405,7 @@ fn with_p2(state: &DomainState, others: &[CatalogRequestV1]) -> DomainState {
     let plan = InvestmentEngine::declare_position(&state, &position(P2, SECA, Q2, K2)).unwrap();
     commit_metadata(&mut state, &plan);
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     state
 }
@@ -1448,12 +1447,12 @@ fn other_position_buy(state: &DomainState, rows: &Rows, n: u32, row: &str) -> Do
 
 /// The lot of trade `n`'s buy.
 fn lot_of(n: u32) -> RecognitionId {
-    RecognitionId(id(n + 4).0)
+    id::<RecognitionId>(n + 4)
 }
 
 /// The opening cohort's lot in `cohort()`.
 fn opening_lot() -> RecognitionId {
-    RecognitionId(id(7503).0)
+    id::<RecognitionId>(7503)
 }
 
 /// An explicit selection of each `(lot, quantity in whole SECA)`, with the
@@ -1521,7 +1520,7 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
     let state = trades(&opened, &rows, &[(8240, Sell, "cohort-sale-3")]);
     let o = oracle("explicit_choice");
     let selection = explicit(&[(lot_of(8200), 3)]);
-    let disposal = LegId(id(8243).0);
+    let disposal = id::<LegId>(8243);
     let known_basis = BasisResultV1::Known {
         carrying_cost: usd(&o["carrying_cost"]),
         gross_gain: usd(&o["gross_gain"]),
@@ -1544,9 +1543,7 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
 
     let request = explicit_adoption(selection.clone());
     let plan = BasisEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let posted: Vec<(AccountId, Amount)> = recognition
         .postings
         .iter()
@@ -1610,7 +1607,7 @@ fn cur_022_2_explicit_choice_refusals() {
         &[(8240, Sell, "cohort-sale-3"), (8260, Buy, "late-buy")],
     );
     let state = other_position_buy(&state, &rows, 8280, "other-buy");
-    let disposal = LegId(id(8243).0);
+    let disposal = id::<LegId>(8243);
     let refused = |selection: LotSelectionV1| {
         assert!(BasisEngine::allocate(&state, disposal, selection.clone()).is_err());
         assert!(BasisEngine::adopt(&state, &explicit_adoption(selection)).is_err());
@@ -1654,7 +1651,7 @@ fn cur_022_2_explicit_choice_refusals() {
     // not 3 from it.
     let adopted_state = adopted(&state, &explicit_adoption(supported));
     let later = trades(&adopted_state, &rows, &[(8300, Sell, "cohort-sale-4")]);
-    let disposal = LegId(id(8303).0);
+    let disposal = id::<LegId>(8303);
     let beyond = explicit(&[(lot_of(8200), 3), (lot_of(8260), 1)]);
     assert!(BasisEngine::allocate(&later, disposal, beyond).is_err());
     let o = oracle("explicit_two_lots");
@@ -1716,7 +1713,7 @@ fn revised(
     amount: Amount,
 ) -> SourceFacetBindingV1 {
     let Some(AuthoritativeRecordV1::ObservationVersion(prior)) =
-        state.records.get(&binding.observation)
+        state.records.get(&RecordId::from(binding.observation))
     else {
         panic!("an imported row")
     };
@@ -1724,7 +1721,7 @@ fn revised(
     observation.id = id(n);
     observation.prior_version = Some(prior.id);
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get(&binding.parse_product)
+        state.records.get(&RecordId::from(binding.parse_product))
     else {
         panic!("its parse product")
     };
@@ -1733,11 +1730,11 @@ fn revised(
     product.product.source_version_id = id(n);
     product.product.facets[0].amount = SourceValue::Known(amount);
     state.records.insert(
-        observation.id,
+        observation.id.into(),
         AuthoritativeRecordV1::ObservationVersion(observation),
     );
     state.records.insert(
-        product.id,
+        product.id.into(),
         AuthoritativeRecordV1::AddressedParseProduct(product),
     );
     SourceFacetBindingV1 {
@@ -1831,7 +1828,7 @@ fn replace_trade(
 
 /// The recognition of trade `n`.
 fn recognition(n: u32) -> RecognitionId {
-    RecognitionId(id(n + 4).0)
+    id::<RecognitionId>(n + 4)
 }
 
 /// The trade correction revision `plan` holds first.
@@ -1870,9 +1867,10 @@ fn claimed_on(state: &DomainState, account: u32, end: &str) -> DomainState {
     };
     claim.status = ReconciliationStatus::Proposed;
     let mut state = state.clone();
-    state
-        .records
-        .insert(claim.id, AuthoritativeRecordV1::ReconciliationClaim(claim));
+    state.records.insert(
+        claim.id.into(),
+        AuthoritativeRecordV1::ReconciliationClaim(claim),
+    );
     state
 }
 
@@ -1918,7 +1916,7 @@ fn cur_022_4_cost_correction_reverses_gain() {
             remap_disposition: RecognitionCorrectionRemapV1::ReplacedTrade {
                 retired_trade: id(8200),
                 replacement_trade: id(8400),
-                retired_allocations: vec![RecognitionId(id(9001).0)],
+                retired_allocations: vec![id::<RecognitionId>(9001)],
             },
         }
     );
@@ -1942,7 +1940,7 @@ fn cur_022_4_cost_correction_reverses_gain() {
         [
             (recognition(8200), true, "2026-02-02".into()),
             (recognition(8400), false, "2026-02-02".into()),
-            (RecognitionId(id(9001).0), true, "2026-03-02".into()),
+            (id::<RecognitionId>(9001), true, "2026-03-02".into()),
         ]
     );
     let next = admit(&state, &good).unwrap();
@@ -1982,10 +1980,10 @@ fn cur_022_4_cost_correction_reverses_gain() {
     // Replay refuses the commit without the allocation's reversal, and a
     // revision that does not list it.
     let alone = AccountingAdapter::freeze(
-        &AccountingIntent::Correction(match &plan.accounting {
+        &AccountingIntent::Corrections(vec![match &plan.accounting {
             AccountingIntent::Corrections(all) => all[0].clone(),
             other => panic!("several corrections, not {other:?}"),
-        }),
+        }]),
         &state,
     )
     .unwrap();
@@ -2028,7 +2026,7 @@ fn cur_022_4_date_correction_reorders_fifo() {
     else {
         panic!("a trade correction")
     };
-    assert_eq!(retired_allocations, &[RecognitionId(id(9001).0)]);
+    assert_eq!(retired_allocations, &[id::<RecognitionId>(9001)]);
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(
         fifo(&next, 8240),
@@ -2119,7 +2117,7 @@ fn cur_022_4_quantity_correction_reverses_later_allocations() {
     };
     assert_eq!(
         retired_allocations,
-        &[RecognitionId(id(9001).0), RecognitionId(id(9021).0)]
+        &[id::<RecognitionId>(9001), id::<RecognitionId>(9021)]
     );
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), None);
@@ -2154,7 +2152,7 @@ fn cur_022_4_quantity_correction_reverses_later_allocations() {
         panic!("a trade correction")
     };
     assert!(retired_allocations.is_empty());
-    assert!(matches!(plan.accounting, AccountingIntent::Correction(_)));
+    assert!(matches!(&plan.accounting, AccountingIntent::Corrections(c) if c.len() == 1));
     let next = admit(&both, &planned(&both, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), Some(usd(&o["gain_before"])));
     assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_before"])));
@@ -2175,7 +2173,7 @@ fn reinvested() -> (DomainState, Rows) {
     let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
     commit_metadata(&mut state, &plan);
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let rows = Rows {
         cash: import(
@@ -2280,7 +2278,7 @@ fn cur_022_trade_correction_refusals() {
     let plan = InvestmentEngine::act(&state, &split).unwrap();
     let split = admit(&state, &planned(&state, &plan)).unwrap();
     let request = retrade(&split, 8400, Buy, buy, Some("2026-02-03"));
-    refused(&split, RecognitionId(id(8501).0), &request);
+    refused(&split, id::<RecognitionId>(8501), &request);
     // A buy before the split, moved after it: the split already posted the
     // quantity it held.
     let later = retrade(&split, 8400, Buy, buy, Some("2026-04-02"));
@@ -2314,7 +2312,7 @@ fn cur_022_4_sale_correction_reverses_own_allocation() {
     else {
         panic!("a trade correction")
     };
-    assert_eq!(retired_allocations, &[RecognitionId(id(9001).0)]);
+    assert_eq!(retired_allocations, &[id::<RecognitionId>(9001)]);
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), None);
     assert_eq!(
@@ -2381,11 +2379,11 @@ fn cur_022_4_correction_keeps_earlier_cash_in_lieu() {
     else {
         panic!("a trade correction")
     };
-    assert_eq!(retired_allocations, &[RecognitionId(id(9021).0)]);
+    assert_eq!(retired_allocations, &[id::<RecognitionId>(9021)]);
     let next = admit(&both, &planned(&both, &plan)).unwrap();
     let reversed = &next.accounting.as_ref().unwrap().reversed;
-    assert!(!reversed.contains(&RecognitionId(id(9001).0)));
-    assert!(reversed.contains(&RecognitionId(id(9021).0)));
+    assert!(!reversed.contains(&id::<RecognitionId>(9001)));
+    assert!(reversed.contains(&id::<RecognitionId>(9021)));
     // The moved sale previews the same basis after the adopted cash in lieu.
     assert_eq!(fifo(&next, 8400), fifo(&sold, 8240));
 }
@@ -2452,14 +2450,14 @@ fn lot_transfer(n: u32, selection: LotSelectionV1, cost: Option<Amount>) -> LotT
         selection,
         destination: id(P2),
         terms: cost.map(|cost| RecognitionTermsV1 {
-            recognition_id: RecognitionId(id(n + 1).0),
+            recognition_id: id::<RecognitionId>(n + 1),
             lineage: id(n + 2),
             postings: vec![
                 posting(3, K2, cost),
                 posting(4, K, cost.checked_neg().unwrap()),
             ],
             bookkeeping_date: on.clone(),
-            date_policy: PolicyReferenceV1 {
+            date_policy: DatePolicyReferenceV1 {
                 id: id(103),
                 version: 1,
             },
@@ -2509,9 +2507,7 @@ fn cur_022_transfer_keeps_acquisition_dates() {
     let cost = usd(&o["moved_cost"]);
     let request = lot_transfer(9100, LotSelectionV1::Fifo, Some(cost));
     let plan = BasisEngine::transfer(&state, &request).unwrap();
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let posted: Vec<(AccountId, Amount, &TemporalValue)> = recognition
         .postings
         .iter()
@@ -2666,7 +2662,7 @@ fn cur_022_transfer_lots_not_before_arrival() {
     );
     // Nor may an explicit selection name a moved lot before it arrives.
     let early = explicit(&[(lot_of(8200), 2)]);
-    assert!(BasisEngine::allocate(&state, LegId(id(8303).0), early).is_err());
+    assert!(BasisEngine::allocate(&state, id::<LegId>(8303), early).is_err());
 }
 
 #[test]
@@ -2709,7 +2705,7 @@ fn cur_022_trade_correction_reaches_transfer() {
     let mut remap = family(&mut state, "10", 7900);
     remap.revision.root = id(7850);
     remap.revision.prior_revision = Some(id(7850));
-    remap.revision.retired_recognitions = [7810, 7811].map(|n| RecognitionId(id(n).0)).to_vec();
+    remap.revision.retired_recognitions = [7810, 7811].map(id::<RecognitionId>).to_vec();
     assert!(IdentityEngine::associate(&state, &remap).is_err());
 
     // Correcting the 2026-02-02 buy's cost reverses the lot transfer and
@@ -2728,8 +2724,8 @@ fn cur_022_trade_correction_reaches_transfer() {
         None,
     );
     let plan = replace_trade(&state, recognition(8200), &request).unwrap();
-    let reversed_basis = RecognitionId(id(9201).0);
-    let reversed_move = RecognitionId(id(9101).0);
+    let reversed_basis = id::<RecognitionId>(9201);
+    let reversed_move = id::<RecognitionId>(9101);
     assert_eq!(
         trade_revision(&plan).remap_disposition,
         RecognitionCorrectionRemapV1::ReplacedTrade {
@@ -2859,7 +2855,7 @@ fn split_corrected() -> (DomainState, DomainState, DecisionPlan) {
 fn cur_022_4_split_correction_reverses_gain() {
     let (state, next, plan) = split_corrected();
     let o = oracle("split_correction");
-    let retired = |n: u32| RecognitionId(id(n).0);
+    let retired = |n: u32| id::<RecognitionId>(n);
     assert_eq!(
         plan.records[0],
         AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
@@ -3012,7 +3008,7 @@ fn cur_022_split_correction_refusals() {
     refused(&state, 8500, reused);
     // A new adjustment whose recognition reuses the retired action's ID 8500.
     let mut reused = two_for_one("2026-03-02");
-    reused.adjustments[0].terms.recognition_id = RecognitionId(id(8500).0);
+    reused.adjustments[0].terms.recognition_id = id::<RecognitionId>(8500);
     refused(&state, 8500, reused);
     // A new adjustment whose lineage reuses the correction's ID 8790.
     let mut reused = two_for_one("2026-03-02");
@@ -3112,7 +3108,7 @@ fn paying(
         day,
     );
     let paid = &mut request.cash_in_lieu[0];
-    let leg = LegId(id(n + 11).0);
+    let leg = id::<LegId>(n + 11);
     paid.event.id = id(n + 10);
     paid.event.legs = vec![leg];
     paid.cash.leg.id = leg;
@@ -3173,7 +3169,7 @@ fn cur_022_split_correction_reaches_transfer() {
     let AuthoritativeRecordV1::SplitCorrection(record) = &plan.records[0] else {
         panic!("the correction first")
     };
-    assert_eq!(record.retired_allocations, [RecognitionId(id(9101).0)]);
+    assert_eq!(record.retired_allocations, [id::<RecognitionId>(9101)]);
     assert!(plan.invalidations.contains(&id(9100)));
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(carrying(&next, P2), balance(0, 1));
@@ -3249,7 +3245,7 @@ const OLD_OPENING: u32 = 7503;
 const NEW_OPENING: u32 = 7523;
 
 fn recognition_id(n: u32) -> RecognitionId {
-    RecognitionId(id(n).0)
+    id::<RecognitionId>(n)
 }
 
 /// `cohort()` with the 2025-12-31 snapshot published, and the ready plan
@@ -3304,7 +3300,7 @@ fn cur_022_backfill_rebuilds_cohorts() {
     assert_eq!(balance_of(&next, K), Some(usd(&o["carrying"])));
     // Q's segment still anchors no journal balance.
     let basis: ReadBasis = serde_json::from_value(serde_json::json!({
-        "dataset_id": id(100),
+        "dataset_id": id::<RecordId>(100),
         "through_commit": next.through,
         "effective_scope": {"start":null,"end":"2026-04-01","basis":"Effective"},
         "evaluation_instant": "2026-12-01T00:00:00Z",
@@ -3494,7 +3490,7 @@ fn cur_022_backfill_refusals() {
     joins.transfers = vec![TransferJoinV1 {
         revision: id(9300),
         prior_revision: id(7850),
-        leg: LegId(id(8643).0),
+        leg: id::<LegId>(8643),
         source: CapturedFacetBindingV1 {
             capture: id(7701),
             source_record: "backfill-buy".into(),
@@ -3506,7 +3502,7 @@ fn cur_022_backfill_refusals() {
     refused(&joins);
     let mut reemitted = request.clone();
     let Some(AuthoritativeRecordV1::Recognition(again)) =
-        state.records.get(&RecordId(recognition(8200).0))
+        state.records.get(&RecordId::from(recognition(8200)))
     else {
         panic!("the March buy's recognition")
     };
@@ -3571,7 +3567,7 @@ fn cur_022_backfill_replay() {
     let [retire, _] = corrections.as_slice() else {
         panic!("the retirement and the basis reversal")
     };
-    let dropped = AccountingIntent::Correction(retire.clone());
+    let dropped = AccountingIntent::Corrections(vec![retire.clone()]);
     let batch = AccountingAdapter::freeze(&dropped, &based).unwrap();
     rejected(
         &based,
@@ -3595,12 +3591,16 @@ fn cur_022_backfill_replay() {
     );
 
     // A batch that emits the buy before the new opening is refused.
-    let AccountingIntent::Correction(retire) = &plan.accounting else {
+    let AccountingIntent::Corrections(corrections) = &plan.accounting else {
+        panic!("one correction")
+    };
+    let [retire] = corrections.as_slice() else {
         panic!("one correction")
     };
     let mut swapped = retire.clone();
     swapped.replacement.reverse();
-    let batch = AccountingAdapter::freeze(&AccountingIntent::Correction(swapped), &state).unwrap();
+    let batch =
+        AccountingAdapter::freeze(&AccountingIntent::Corrections(vec![swapped]), &state).unwrap();
     rejected(
         &state,
         &invalidating(&state, plan.records.clone(), &plan.invalidations, batch),

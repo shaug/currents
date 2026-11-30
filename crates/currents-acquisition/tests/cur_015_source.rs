@@ -86,7 +86,9 @@ async fn relationship_capture_retains_exact_bytes_and_separate_times_without_mon
     use currents_domain::relationship_evidence::{
         RelationshipEvidenceEngine, ValidatedRelationshipCaptureV1,
     };
-    let id = |n| RecordId(uuid::Uuid::from_u128(n));
+    fn id<T: Id>(n: u128) -> T {
+        T::new(uuid::Uuid::from_u128(n)).unwrap()
+    }
     let bytes = include_bytes!("../../../fixtures/journeys/s3/relationship-source.json").to_vec();
     let context = ImportContextV1 {
         receipt_id: id(100),
@@ -129,7 +131,7 @@ async fn relationship_capture_retains_exact_bytes_and_separate_times_without_mon
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
     assert_eq!(plan.records.len(), 2);
     let command = CommandResultV1 {
-        command_id: CommandId(id(103).0),
+        command_id: id(103),
         digest: Digest([4; 32]),
         state: CommandState::Committed,
         commit: None,
@@ -143,12 +145,11 @@ async fn relationship_capture_retains_exact_bytes_and_separate_times_without_mon
     };
     let commit = store
         .writer()
-        .append(currents_storage::HistoryAppend {
+        .synthetic_append_records(currents_storage::HistoryAppend {
             prior_head: CommitSeq(0),
             records: plan.records,
             decisions: vec![],
             staged: vec![staged],
-            native: None,
             result: command,
         })
         .await
