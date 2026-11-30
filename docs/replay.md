@@ -52,7 +52,7 @@ apparently healthy totals. Snapshot acceleration remains CUR-030-owned.
 
 ## Qualification
 
-Run `cargo test --locked -p currents-storage --test cur_011` and
+Run `cargo test --locked -p currents-storage --test replay` and
 `cargo xtask ticket CUR-011`. The four named assertions cover ordered identity,
 date/organization changes despite equal balances, ambient-input independence,
 distinct damage classes, and reproducible headless replay hashes. Cross-platform

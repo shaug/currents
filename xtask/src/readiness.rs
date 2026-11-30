@@ -287,7 +287,7 @@ pub fn qualify() -> Result<Value, String> {
         "-p",
         "currents-service",
         "--test",
-        "cur_047",
+        "household_readiness",
         "--",
         "--list",
     ])?;
@@ -306,7 +306,7 @@ pub fn qualify() -> Result<Value, String> {
         "-p",
         "currents-service",
         "--test",
-        "cur_047",
+        "household_readiness",
     ])?;
     if !output.contains("3 passed; 0 failed; 0 ignored") {
         return Err("BLOCKED: incomplete household-inputs execution".into());

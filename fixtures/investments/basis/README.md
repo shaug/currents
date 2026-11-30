@@ -1,6 +1,6 @@
 # Synthetic basis inputs
 
-The CUR-022 basis tests in `crates/currents-domain/tests/cur_022.rs` import
+The CUR-022 basis tests in `crates/currents-domain/tests/lot_basis.rs` import
 these files. Every account, security and amount in them is invented. The
 hand-computed results are in `tests/oracles/investments/`.
 

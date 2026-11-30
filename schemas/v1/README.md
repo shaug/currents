@@ -12,7 +12,7 @@ Regenerate from the repository root:
 ```sh
 cargo run --locked -p currents-protocol --example contracts > schemas/v1/contracts.json
 python3 fixtures/contracts/v1/generate.py
-cargo test --locked -p currents-types --test cur_002
+cargo test --locked -p currents-types --test contracts
 cargo xtask ticket CUR-002
 cargo xtask check quality
 ```

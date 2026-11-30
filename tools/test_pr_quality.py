@@ -132,7 +132,7 @@ class DoubleentryJob(unittest.TestCase):
         _, _, inputs, earlier, install, suite, record = job["steps"]
         # The key names every input of the suite's result, plus OS and compiler.
         self.assertIn("git rev-parse HEAD:vendor HEAD:patches HEAD:rust-toolchain.toml "
-                      "HEAD:.cargo HEAD:crates/currents-storage/tests/cur_005.rs", inputs["run"])
+                      "HEAD:.cargo HEAD:crates/currents-storage/tests/doubleentry_suite.rs", inputs["run"])
         self.assertIn("$RUNNER_OS-$RUNNER_ARCH-$TOOLCHAIN-$fingerprint", inputs["run"])
         key = "${{ steps.inputs.outputs.key }}"
         self.assertRegex(earlier["uses"], r"^actions/cache/restore@[a-f0-9]{40}$")
@@ -149,7 +149,7 @@ class DoubleentryJob(unittest.TestCase):
         self.assertNotIn("continue-on-error", suite)
         # The core pool leaves exactly this test binary to this job.
         pool = (ROOT / "xtask/src/test_pool.rs").read_text()
-        self.assertIn('const SEPARATE: &[&str] = &["currents-storage/cur_005"];', pool)
+        self.assertIn('const SEPARATE: &[&str] = &["currents-storage/doubleentry_suite"];', pool)
 
 
 if __name__ == "__main__":

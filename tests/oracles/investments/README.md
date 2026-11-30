@@ -2,7 +2,7 @@
 
 `basis.json` holds the expected CUR-022 basis results, computed by hand from
 the synthetic inputs in `fixtures/investments/basis/`. The CUR-022 tests in
-`crates/currents-domain/tests/cur_022.rs` read it and compare each engine
+`crates/currents-domain/tests/lot_basis.rs` read it and compare each engine
 result with it. Amounts are decimal strings in USD or SECA. A remainder is
 `[numerator, denominator]` in cents.
 

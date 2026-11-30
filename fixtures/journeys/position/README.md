@@ -1,7 +1,7 @@
 # Position: source precedence and transfer overlap
 
 Both files are synthetic input for tests in
-`crates/currents-domain/tests/cur_018.rs`.
+`crates/currents-domain/tests/positions.rs`.
 
 ## Source precedence
 

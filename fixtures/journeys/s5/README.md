@@ -2,7 +2,7 @@
 
 `reinterpretation.json` is synthetic input for
 `cur_016_reinterpretation_encrypted_commit` in
-`crates/currents-service/tests/cur_016.rs`.
+`crates/currents-service/tests/durable_corrections.rs`.
 
 An unexplained 3,300 USD deposit to account A on 2026-11-02 is adopted as
 debit A, credit unresolved equity. The owner then corrects its interpretation

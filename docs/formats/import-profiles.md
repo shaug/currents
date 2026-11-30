@@ -156,7 +156,7 @@ provider precedence remain disabled and separately owned.
 
 ## Verification
 
-Run `cargo test --locked -p currents-acquisition --test cur_012` and
+Run `cargo test --locked -p currents-acquisition --test file_import` and
 `cargo xtask ticket CUR-012`. The suite uses only synthetic inputs and the existing
 encrypted store, and awaits shutdown explicitly. Acceptance requires actual
 current/MSRV platform runs, the affected predecessor regressions and repository

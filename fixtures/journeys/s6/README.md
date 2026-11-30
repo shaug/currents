@@ -6,7 +6,7 @@
 `cur_019_equal_priority_conflict_is_explicit`,
 `cur_019_bulk_preview_lists_exact_identities`,
 `cur_019_owner_preserve_skips_rule_value` and `cur_019_3_*` tests in
-`crates/currents-domain/tests/cur_019.rs`.
+`crates/currents-domain/tests/organization.rs`.
 
 Account K holds three purchases. Observation O1 backs purchase L1 (96 USD on
 2026-11-03) and reports the description "SQ *BLUE BOTTLE" and the category

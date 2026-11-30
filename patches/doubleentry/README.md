@@ -55,7 +55,7 @@ connection ownership, not a change to ledger behavior or test selection.
 
 ## Reproduction
 
-- `cargo test --locked -p currents-storage --test cur_005`
+- `cargo test --locked -p currents-storage --test doubleentry_suite`
 - `cargo xtask ticket CUR-005`
 - `cargo xtask check quality`
 - `cargo xtask check msrv`

@@ -1,8 +1,8 @@
 # Synthetic currency exchange inputs
 
-The CUR-023 tests in `crates/currents-domain/tests/cur_023.rs` import
+The CUR-023 tests in `crates/currents-domain/tests/currency_exchange.rs` import
 `exchange-usd-eur.csv`, `exchange-fees.csv`, `rates-2026-11.json` and the
-valuation files, and `crates/currents-acquisition/tests/cur_023_source.rs`
+valuation files, and `crates/currents-acquisition/tests/rate_sources.rs`
 parses the rates file. Every account, quote, rate, price and amount in them is
 invented.
 
@@ -55,7 +55,7 @@ rate to 4 decimal places.
 
 ## Household conversion
 
-The household conversion tests in `cur_023.rs` write their rates files
+The household conversion tests in `currency_exchange.rs` write their rates files
 inline, one row each, from the same `synthetic-bank` venue and connection.
 Checking A reports 1,000.00 USD, savings S 250.00 USD and EU, cash account
 E, 100.00 EUR, each as of 2026-11-10. The household reports in USD on

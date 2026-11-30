@@ -95,8 +95,8 @@ algorithms. Saved snapshots and results retain their original interpretation.
 
 ## Synthetic qualification
 
-cargo test --locked -p currents-planning --test cur_025 covers the four named
-portable assertions. cargo test --locked -p currents-service --test cur_025
+cargo test --locked -p currents-planning --test portable_planning covers the four named
+portable assertions. cargo test --locked -p currents-service --test durable_planning
 covers actual synthetic C03 persistence, retained TZif content and reopen without
 financial postings. The occurrence-identity assertion and the existing single
 service assertion also cover unsafe backdate rejection, safe backwards edits,

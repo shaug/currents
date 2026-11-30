@@ -236,7 +236,7 @@ pub fn qualify() -> Result<Value, String> {
         "-p",
         "currents-storage",
         "--test",
-        "cur_006",
+        "encrypted_files",
         "--",
         "--list",
     ])?;
@@ -253,7 +253,7 @@ pub fn qualify() -> Result<Value, String> {
         "-p",
         "currents-storage",
         "--test",
-        "cur_006",
+        "encrypted_files",
         "--",
         "--test-threads=1",
     ])?;
@@ -266,7 +266,7 @@ pub fn qualify() -> Result<Value, String> {
         "-p",
         "currents-storage",
         "--test",
-        "cur_006",
+        "encrypted_files",
         "--no-run",
         "--message-format=json",
     ])?;
@@ -274,7 +274,7 @@ pub fn qualify() -> Result<Value, String> {
         .lines()
         .filter_map(|l| serde_json::from_str::<Value>(l).ok())
         .find_map(|v| {
-            (v["reason"] == "compiler-artifact" && v["target"]["name"] == "cur_006")
+            (v["reason"] == "compiler-artifact" && v["target"]["name"] == "encrypted_files")
                 .then(|| v["executable"].as_str().map(PathBuf::from))
                 .flatten()
         })

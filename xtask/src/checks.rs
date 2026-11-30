@@ -413,7 +413,7 @@ type Suites = [(&'static str, &'static str, &'static [&'static str])];
 const CUR_016_SUITES: &Suites = &[
     (
         "currents-domain",
-        "cur_016",
+        "segment_replacement",
         &[
             "cur_016_1_replacement_proves_old_boundary",
             "cur_016_1_unresolved_residual_blocks_without_plug",
@@ -429,17 +429,29 @@ const CUR_016_SUITES: &Suites = &[
             "cur_016_1_cross_account_residual_blocks",
             "cur_016_1_cross_account_replay",
             "cur_016_claims_outside_change_stay_current",
-            "cur_016_identity_correction_and_claims",
             "cur_016_organization_on_stable_leg_survives",
             "cur_016_organization_on_retired_leg_asks_owner",
-            "cur_016_unsupported_dependents_still_refuse",
+            "cur_016_4_20001_operations_fail_visibly",
+            "cur_016_4_commit_record_limit",
+        ],
+    ),
+    (
+        "currents-domain",
+        "reinterpretation",
+        &[
             "cur_016_reinterpret_deposit_as_income",
             "cur_016_reinterpret_split_purchase",
             "cur_016_reinterpret_refuses_leg_changes",
             "cur_016_reinterpretation_invalidates_claims_in_scope",
             "cur_016_reinterpretation_keeps_organization",
-            "cur_016_4_20001_operations_fail_visibly",
-            "cur_016_4_commit_record_limit",
+        ],
+    ),
+    (
+        "currents-domain",
+        "corrections",
+        &[
+            "cur_016_identity_correction_and_claims",
+            "cur_016_unsupported_dependents_still_refuse",
             "cur_016_leg_provider_revision",
             "cur_016_leg_date_correction",
             "cur_016_leg_split",
@@ -451,7 +463,7 @@ const CUR_016_SUITES: &Suites = &[
     ),
     (
         "currents-service",
-        "cur_016",
+        "durable_corrections",
         &[
             "cur_016_2_replayed_retirement_blocks_correction",
             "cur_016_durable_correction_rebuilds_immutable_lineage",
@@ -468,7 +480,7 @@ const CUR_016_SUITES: &Suites = &[
     ),
     (
         "currents-service",
-        "cur_016_correction_chain",
+        "correction_chain",
         &[
             "cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle",
             "cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal",
@@ -482,7 +494,7 @@ const CUR_016_SUITES: &Suites = &[
 const CUR_017_SUITES: &Suites = &[
     (
         "currents-domain",
-        "cur_017",
+        "reconciliation_claims",
         &[
             "cur_017_claim_record_round_trip",
             "cur_017_1_offsetting_omissions",
@@ -525,7 +537,7 @@ const CUR_017_SUITES: &Suites = &[
     ),
     (
         "currents-service",
-        "cur_017",
+        "reconciliation_claims",
         &[
             "cur_017_storage_checks_dependency_kinds",
             "cur_017_identity_correction_keeps_claims_current",
@@ -536,7 +548,7 @@ const CUR_017_SUITES: &Suites = &[
 const CUR_018_SUITES: &Suites = &[
     (
         "currents-domain",
-        "cur_018",
+        "positions",
         &[
             "cur_018_policy_revision_round_trip",
             "cur_018_policy_unknown_stays_unknown",
@@ -602,7 +614,7 @@ const CUR_018_SUITES: &Suites = &[
     ),
     (
         "currents-service",
-        "cur_018",
+        "positions",
         &[
             "cur_018_4_service_query_uses_one_basis",
             "cur_018_policy_commands_authorized_and_versioned",
@@ -617,7 +629,7 @@ const CUR_018_SUITES: &Suites = &[
 const CUR_021_SUITES: &Suites = &[
     (
         "currents-domain",
-        "cur_021",
+        "securities",
         &[
             "cur_021_security_identity_requires_source_identifier",
             "cur_021_local_mapping_joins_sources",
@@ -667,7 +679,7 @@ const CUR_021_SUITES: &Suites = &[
     ),
     (
         "currents-acquisition",
-        "cur_021_source",
+        "holdings_sources",
         &[
             "cur_021_snapshot_rejects_bad_input",
             "cur_021_price_rejects_bad_input",
@@ -677,7 +689,7 @@ const CUR_021_SUITES: &Suites = &[
 /// Every CUR-022 test by package and target. Later CUR-022 leaves add theirs.
 const CUR_022_SUITES: &Suites = &[(
     "currents-domain",
-    "cur_022",
+    "lot_basis",
     &[
         "cur_022_1_fractional_fifo_basis",
         "cur_022_1_unrealized_needs_compatible_price",
@@ -727,7 +739,7 @@ const CUR_022_SUITES: &Suites = &[(
 const CUR_023_SUITES: &Suites = &[
     (
         "currents-domain",
-        "cur_023",
+        "currency_exchange",
         &[
             "cur_023_1_currencies_balance_separately",
             "cur_023_1_exchange_control_excluded_from_wealth",
@@ -776,14 +788,14 @@ const CUR_023_SUITES: &Suites = &[
     ),
     (
         "currents-acquisition",
-        "cur_023_source",
+        "rate_sources",
         &["cur_023_rates_parse_rows"],
     ),
 ];
 /// Every CUR-019 test by package and target. Later CUR-019 leaves add theirs.
 const CUR_019_SUITES: &Suites = &[(
     "currents-domain",
-    "cur_019",
+    "organization",
     &[
         "cur_019_owner_meaning_replays_identically",
         "cur_019_revisions_keep_prior_meaning",
@@ -824,7 +836,7 @@ const CUR_019_SUITES: &Suites = &[(
 const CUR_024_SUITES: &Suites = &[
     (
         "currents-domain",
-        "cur_024",
+        "manual_positions_and_loans",
         &[
             "cur_024_manual_observation_recorded",
             "cur_024_manual_observation_refusals",
@@ -853,12 +865,12 @@ const CUR_024_SUITES: &Suites = &[
     ),
     (
         "currents-service",
-        "cur_024",
+        "manual_positions_and_loans",
         &["cur_024_wire_commands", "cur_024_wire_commands_refused"],
     ),
     (
         "currents-protocol",
-        "cur_024_contracts",
+        "manual_and_loan_commands",
         &["cur_024_wire_vectors_round_trip"],
     ),
 ];
@@ -1061,7 +1073,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-storage",
             "--test",
-            "cur_007",
+            "atomic_closures",
             "cur_007_",
             "--",
             "--list",
@@ -1079,7 +1091,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-storage",
             "--test",
-            "cur_007",
+            "atomic_closures",
             "cur_007_",
         ])?;
         if !text.contains("4 passed; 0 failed; 0 ignored") {
@@ -1097,7 +1109,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-storage",
             "--test",
-            "cur_011",
+            "replay",
             "--",
             "--list",
         ])?;
@@ -1114,7 +1126,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-storage",
             "--test",
-            "cur_011",
+            "replay",
         ])?;
         if !text.contains("4 passed; 0 failed; 0 ignored") {
             return Err("CUR011 incomplete qualification".into());
@@ -1127,12 +1139,12 @@ fn ticket(name: &str) -> Result<Value> {
         let mut evidence = Vec::new();
         for (package, target, filter, required) in [
             ("currents-types", "relationship_parse", "", ["cur_015_3_parser_binding_addresses_correction"].as_slice()),
-            ("currents-acquisition", "cur_015_source", "", ["relationship_source_keeps_payroll_facets_and_net_only_unknowns", "relationship_source_rejects_ambiguous_identity_and_secret_bodies", "relationship_profile_is_explicit_bounded_and_never_orders_by_arrival", "relationship_capture_retains_exact_bytes_and_separate_times_without_money"].as_slice()),
-            ("currents-domain", "cur_015", "", ["explicit_clearing_and_prepayment_are_declared_assets_not_external_openings", "cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry", "association_revision_prefixes_are_immutable_and_forks_are_rejected", "captured_facets_have_exact_typed_identity_and_explicit_revision_order", "cur_015_1_complete_transfer_preserves_dates_and_separate_fee", "transfer_source_arrival_permutations_have_identical_financial_plan", "cur_015_2_payroll_requires_distinct_facets_and_explicit_withholding_choice", "complete_association_replay_rejects_balanced_wrong_role_atomically", "cur_015_3_source_revision_replaces_all_old_claims_without_mutating_history", "cur_015_4_source_tombstone_retains_history_and_never_reverses_money", "explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_original", "cur_015_4_reconnect_is_an_explicit_stable_account_alias_not_new_money", "cur_015_opening_boundary_initial_and_remap", "cur_015_remap_preserves_existing_recognition_lineage", "cur_015_3_explicit_parser_correction_orders_without_recapture_capacity"].as_slice()),
-            ("currents-protocol", "cur_015_contracts", "", ["association_command_round_trips_and_rejects_incomplete_bindings"].as_slice()),
-            ("currents-service", "cur_015", "", ["relationship_import_identity_binds_complete_retained_metadata", "relationship_capture_uses_real_service_staging_and_reopens_exactly", "cur_015_1_real_service_transfer_keeps_dates_and_only_separate_fee_is_spending", "cur_015_1_separate_arrival_permutations_rebuild_same_economic_postings", "cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice", "cur_015_3_real_service_remap_cancellation_reopen_and_tombstone", "cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect", "cur_015_opening_boundary_encrypted_initial_and_remap", "cur_015_remap_lineage_rejection_preserves_encrypted_replay", "cur_015_3_real_parser_remap_preserves_raw_cancellation_retry_and_reopen", "cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire"].as_slice()),
-            ("currents-accounting", "cur_009", "cur_015", ["cur_015_atomic_multiple_corrections_use_one_prior_prefix", "cur_015_initial_recognition_set_preserves_each_effective_date", "cur_015_remap_requires_exact_native_retirement_set"].as_slice()),
-            ("currents-storage", "cur_007", "cur_015", ["cur_015_multiple_corrections_never_publish_a_partial_native_prefix", "cur_015_initial_multidate_batch_is_atomic_and_replayable", "cur_015_revision_family_preserves_prefix_and_rejects_forks", "cur_015_replay_checks_retained_capture_bytes_before_activation", "cur_015_replay_checks_retained_parser_profile_bytes_before_activation"].as_slice()),
+            ("currents-acquisition", "relationship_sources", "", ["relationship_source_keeps_payroll_facets_and_net_only_unknowns", "relationship_source_rejects_ambiguous_identity_and_secret_bodies", "relationship_profile_is_explicit_bounded_and_never_orders_by_arrival", "relationship_capture_retains_exact_bytes_and_separate_times_without_money"].as_slice()),
+            ("currents-domain", "associations", "", ["explicit_clearing_and_prepayment_are_declared_assets_not_external_openings", "cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry", "association_revision_prefixes_are_immutable_and_forks_are_rejected", "captured_facets_have_exact_typed_identity_and_explicit_revision_order", "cur_015_1_complete_transfer_preserves_dates_and_separate_fee", "transfer_source_arrival_permutations_have_identical_financial_plan", "cur_015_2_payroll_requires_distinct_facets_and_explicit_withholding_choice", "complete_association_replay_rejects_balanced_wrong_role_atomically", "cur_015_3_source_revision_replaces_all_old_claims_without_mutating_history", "cur_015_4_source_tombstone_retains_history_and_never_reverses_money", "explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_original", "cur_015_4_reconnect_is_an_explicit_stable_account_alias_not_new_money", "cur_015_opening_boundary_initial_and_remap", "cur_015_remap_preserves_existing_recognition_lineage", "cur_015_3_explicit_parser_correction_orders_without_recapture_capacity"].as_slice()),
+            ("currents-protocol", "association_commands", "", ["association_command_round_trips_and_rejects_incomplete_bindings"].as_slice()),
+            ("currents-service", "associations", "", ["relationship_import_identity_binds_complete_retained_metadata", "relationship_capture_uses_real_service_staging_and_reopens_exactly", "cur_015_1_real_service_transfer_keeps_dates_and_only_separate_fee_is_spending", "cur_015_1_separate_arrival_permutations_rebuild_same_economic_postings", "cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice", "cur_015_3_real_service_remap_cancellation_reopen_and_tombstone", "cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect", "cur_015_opening_boundary_encrypted_initial_and_remap", "cur_015_remap_lineage_rejection_preserves_encrypted_replay", "cur_015_3_real_parser_remap_preserves_raw_cancellation_retry_and_reopen", "cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire"].as_slice()),
+            ("currents-accounting", "adapter", "cur_015", ["cur_015_atomic_multiple_corrections_use_one_prior_prefix", "cur_015_initial_recognition_set_preserves_each_effective_date", "cur_015_remap_requires_exact_native_retirement_set"].as_slice()),
+            ("currents-storage", "atomic_closures", "cur_015", ["cur_015_multiple_corrections_never_publish_a_partial_native_prefix", "cur_015_initial_multidate_batch_is_atomic_and_replayable", "cur_015_revision_family_preserves_prefix_and_rejects_forks", "cur_015_replay_checks_retained_capture_bytes_before_activation", "cur_015_replay_checks_retained_parser_profile_bytes_before_activation"].as_slice()),
         ] {
             let list = cargo(&["test", "--locked", "-p", package, "--test", target, filter, "--", "--list"])?;
             let actual: BTreeSet<_> = list.lines().filter_map(|line| line.strip_suffix(": test")).collect();
@@ -1164,7 +1176,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-service",
             "--test",
-            "cur_014",
+            "synthetic_slice",
             "--",
             "--list",
         ])?;
@@ -1181,7 +1193,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-service",
             "--test",
-            "cur_014",
+            "synthetic_slice",
         ])?;
         if !text.contains("5 passed; 0 failed; 0 ignored;")
             || assertions
@@ -1191,7 +1203,7 @@ fn ticket(name: &str) -> Result<Value> {
             return Err(format!("CUR014 incomplete qualification: {text}"));
         }
         let paths = [
-            "crates/currents-service/tests/cur_014.rs",
+            "crates/currents-service/tests/synthetic_slice.rs",
             "crates/currents-service/src/import.rs",
             "crates/currents-service/src/commands.rs",
             "crates/currents-service/src/service.rs",
@@ -1233,11 +1245,11 @@ fn ticket(name: &str) -> Result<Value> {
         ];
         let mut evidence = Vec::new();
         for (package, target, required) in [
-            ("currents-domain", "cur_013", domain.as_slice()),
-            ("currents-service", "cur_013", durable.as_slice()),
+            ("currents-domain", "recognition", domain.as_slice()),
+            ("currents-service", "recognition", durable.as_slice()),
             (
                 "currents-protocol",
-                "cur_013_contracts",
+                "recognition_commands",
                 ["cur_013_complete_command_goldens"].as_slice(),
             ),
         ] {
@@ -1265,9 +1277,9 @@ fn ticket(name: &str) -> Result<Value> {
             "fixtures/journeys/s1/authorization.json",
             "fixtures/journeys/s1/posted.json",
             "fixtures/journeys/s1/enrichment.json",
-            "crates/currents-domain/tests/cur_013.rs",
+            "crates/currents-domain/tests/recognition.rs",
             "crates/currents-domain/tests/support/recognition.rs",
-            "crates/currents-service/tests/cur_013.rs",
+            "crates/currents-service/tests/recognition.rs",
             "crates/currents-types/src/recognition.rs",
             "crates/currents-storage/src/references.rs",
             "fixtures/contracts/v1/recognition/catalog.json",
@@ -1293,7 +1305,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-acquisition",
             "--test",
-            "cur_012",
+            "file_import",
             "--",
             "--list",
         ])?;
@@ -1310,7 +1322,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-acquisition",
             "--test",
-            "cur_012",
+            "file_import",
         ])?;
         if !text.contains("4 passed; 0 failed; 0 ignored") {
             return Err("CUR012 incomplete qualification".into());
@@ -1327,7 +1339,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-planning",
             "--test",
-            "cur_025",
+            "portable_planning",
             "--",
             "--list",
         ])?;
@@ -1344,7 +1356,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-planning",
             "--test",
-            "cur_025",
+            "portable_planning",
         ])?;
         if !text.contains("4 passed; 0 failed; 0 ignored") {
             return Err("CUR025 incomplete qualification".into());
@@ -1355,7 +1367,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-service",
             "--test",
-            "cur_025",
+            "durable_planning",
         ])?;
         if !durable.contains("1 passed; 0 failed; 0 ignored") {
             return Err("CUR025 incomplete durable qualification".into());
@@ -1363,8 +1375,8 @@ fn ticket(name: &str) -> Result<Value> {
         let source_paths = [
             "crates/currents-planning/src/calendar.rs",
             "crates/currents-planning/src/commitments.rs",
-            "crates/currents-planning/tests/cur_025.rs",
-            "crates/currents-service/tests/cur_025.rs",
+            "crates/currents-planning/tests/portable_planning.rs",
+            "crates/currents-service/tests/durable_planning.rs",
             "fixtures/planning/calendar/edges.json",
             "fixtures/contracts/v1/records.json",
         ];
@@ -1387,7 +1399,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-service",
             "--test",
-            "cur_010",
+            "command_lifecycle",
             "--",
             "--list",
         ])?;
@@ -1404,7 +1416,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-service",
             "--test",
-            "cur_010",
+            "command_lifecycle",
         ])?;
         if !text.contains("4 passed; 0 failed; 0 ignored") {
             return Err("CUR010 incomplete qualification".into());
@@ -1422,7 +1434,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-accounting",
             "--test",
-            "cur_009",
+            "adapter",
             "cur_009_",
             "--",
             "--list",
@@ -1440,7 +1452,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-accounting",
             "--test",
-            "cur_009",
+            "adapter",
             "cur_009_",
         ])?;
         if !text.contains("4 passed; 0 failed; 0 ignored") {
@@ -1463,7 +1475,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-storage",
             "--test",
-            "cur_008",
+            "authority",
             "--",
             "--list",
         ])?;
@@ -1480,7 +1492,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-storage",
             "--test",
-            "cur_008",
+            "authority",
         ])?;
         if !text.contains("4 passed; 0 failed; 0 ignored") {
             return Err("CUR008 incomplete qualification".into());
@@ -1510,7 +1522,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-storage",
             "--test",
-            "cur_005",
+            "doubleentry_suite",
             "--",
             "--list",
         ])?;
@@ -1527,7 +1539,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-storage",
             "--test",
-            "cur_005",
+            "doubleentry_suite",
         ])?;
         if !text.contains("4 passed; 0 failed; 0 ignored") {
             return Err(format!("incomplete test execution: {text}"));
@@ -1544,7 +1556,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-types",
             "--test",
-            "cur_002",
+            "contracts",
             "--",
             "--list",
         ])?;
@@ -1561,7 +1573,7 @@ fn ticket(name: &str) -> Result<Value> {
             "-p",
             "currents-types",
             "--test",
-            "cur_002",
+            "contracts",
         ])?;
         if !text.contains("4 passed; 0 failed; 0 ignored") {
             return Err(format!("incomplete test execution: {text}"));
@@ -1579,7 +1591,7 @@ fn ticket(name: &str) -> Result<Value> {
         "-p",
         "currents-types",
         "--test",
-        "cur_001",
+        "workspace_gates",
         "--",
         "--list",
     ];
@@ -1597,7 +1609,7 @@ fn ticket(name: &str) -> Result<Value> {
         "-p",
         "currents-types",
         "--test",
-        "cur_001",
+        "workspace_gates",
         "--",
         "--test-threads=1",
     ])?;

@@ -24,8 +24,9 @@ settings, `deny.toml` or CI to make a check pass. A function-scoped lint
 exception needs a reason and a matching entry in `docs/lint-allowlist.json`.
 
 Worktrees under `.claude/worktrees` sit inside the main checkout. Tests that run
-a nested `cargo` (`cur_001_3`, `cur_003`, `cur_005`) fail there because cargo
-finds the parent checkout's `Cargo.toml`. Before you treat those failures as
+a nested `cargo` (`cur_001_3` in `workspace_gates.rs`, and the tests in
+`quality_gates.rs` and `doubleentry_suite.rs`) fail there because cargo finds the
+parent checkout's `Cargo.toml`. Before you treat those failures as
 real, copy the worktree without `target/` and `.git/` to a directory outside the
 repository, run `git init` and commit there, and run the gate from the copy.
 

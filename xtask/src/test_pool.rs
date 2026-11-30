@@ -39,7 +39,7 @@ struct Case<'a> {
 /// when the vendored sources, their patches, the toolchain or the test itself
 /// change, so the CI `doubleentry` job runs them (`cargo xtask ticket CUR-005`)
 /// only for inputs that have no recorded pass, instead of every core run.
-const SEPARATE: &[&str] = &["currents-storage/cur_005"];
+const SEPARATE: &[&str] = &["currents-storage/doubleentry_suite"];
 
 /// The reviewed list of tests that may take longer than the default CI time
 /// limit, with their own limits, longest first. The pool starts these tests

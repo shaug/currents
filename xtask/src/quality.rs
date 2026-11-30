@@ -467,7 +467,7 @@ fn generated() -> Result<Value> {
         "-p",
         "currents-storage",
         "--test",
-        "cur_008",
+        "authority",
         "duplicate_bytes",
         "--",
         "--exact",
@@ -710,7 +710,7 @@ pub fn ticket() -> Result<Value> {
         "-p",
         "currents-types",
         "--test",
-        "cur_003",
+        "quality_gates",
         "--",
         "--list",
     ])?;
@@ -727,7 +727,7 @@ pub fn ticket() -> Result<Value> {
         "-p",
         "currents-types",
         "--test",
-        "cur_003",
+        "quality_gates",
         "--",
         "--test-threads=1",
     ])?;
