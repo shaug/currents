@@ -34,6 +34,11 @@ qualification assertion. Public headers and root migrations remain absent; new
 ones stay BLOCKED until their owner registers actual generation/validation.
 This is not a claim of production native qualification.
 
+Name each integration test file after the behavior it covers, such as
+`segment_replacement.rs` or `lot_basis.rs`, not after the ticket that added it.
+The ticket gates in `xtask/src/checks.rs` list their tests by package, file and
+test name, so update them when you move or rename a test.
+
 Core and MSRV run the same tests as `cargo test --workspace`, except the
 vendored doubleentry suite in `crates/currents-storage/tests/doubleentry_suite.rs`. Each
 test runs in its own process on a pool sized to the machine's cores. Set
