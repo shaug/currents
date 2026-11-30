@@ -25,7 +25,7 @@ impl Transition<'_> {
         match self {
             Self::Separate { next, .. } => next,
             Self::Turning { state, delta } => {
-                delta.to_next(state);
+                delta.turn_to_next(state);
                 state
             }
         }
@@ -34,7 +34,7 @@ impl Transition<'_> {
         match self {
             Self::Separate { prior, .. } => prior,
             Self::Turning { state, delta } => {
-                delta.to_prior(state);
+                delta.turn_to_prior(state);
                 state
             }
         }
@@ -79,14 +79,14 @@ enum Gathered {
     Nothing,
     /// A plan the record's check derived from both projections.
     Planned(Option<DecisionPlan>),
-    Adoption(ActivityRequestV1),
-    Security(SecurityDeclarationV1),
-    Trade(TradeRequestV1),
-    Exchange(FxRequestV1),
-    Disposal(DisposalBasisRequestV1),
-    Transfer(LotTransferRequestV1),
-    Action(CorporateActionRequestV1),
-    Loan(LoanPaymentV1),
+    Adoption(Box<ActivityRequestV1>),
+    Security(Box<SecurityDeclarationV1>),
+    Trade(Box<TradeRequestV1>),
+    Exchange(Box<FxRequestV1>),
+    Disposal(Box<DisposalBasisRequestV1>),
+    Transfer(Box<LotTransferRequestV1>),
+    Action(Box<CorporateActionRequestV1>),
+    Loan(Box<LoanPaymentV1>),
     Receipt(ImportReceiptV1),
     Association {
         events: Vec<FinancialEventV1>,
@@ -219,30 +219,30 @@ fn gather_next(
 ) -> Result<Gathered, EngineError> {
     Ok(match record {
         AuthoritativeRecordV1::ActivityAdoption(adoption) => {
-            Gathered::Adoption(restore(next, adoption)?)
+            Gathered::Adoption(Box::new(restore(next, adoption)?))
         }
         // A new security's commit also declares its unit; a revision
         // declares nothing.
         AuthoritativeRecordV1::Security(security) if security.prior_revision.is_none() => {
-            Gathered::Security(declaration_in(next, security)?)
+            Gathered::Security(Box::new(declaration_in(next, security)?))
         }
-        AuthoritativeRecordV1::Trade(trade) => {
-            Gathered::Trade(crate::investments::replay::trade_request(next, trade)?)
-        }
+        AuthoritativeRecordV1::Trade(trade) => Gathered::Trade(Box::new(
+            crate::investments::replay::trade_request(next, trade)?,
+        )),
         AuthoritativeRecordV1::FxExchange(exchange) => {
-            Gathered::Exchange(crate::fx::request(next, exchange)?)
+            Gathered::Exchange(Box::new(crate::fx::request(next, exchange)?))
         }
         AuthoritativeRecordV1::DisposalBasis(basis) => {
-            Gathered::Disposal(crate::investments::basis::request(next, basis)?)
+            Gathered::Disposal(Box::new(crate::investments::basis::request(next, basis)?))
         }
-        AuthoritativeRecordV1::LotTransfer(moved) => {
-            Gathered::Transfer(crate::investments::basis::transfer_request(next, moved)?)
-        }
-        AuthoritativeRecordV1::CorporateAction(action) => {
-            Gathered::Action(crate::investments::actions::action_request(next, action)?)
-        }
+        AuthoritativeRecordV1::LotTransfer(moved) => Gathered::Transfer(Box::new(
+            crate::investments::basis::transfer_request(next, moved)?,
+        )),
+        AuthoritativeRecordV1::CorporateAction(action) => Gathered::Action(Box::new(
+            crate::investments::actions::action_request(next, action)?,
+        )),
         AuthoritativeRecordV1::LoanPayment(payment) => {
-            Gathered::Loan(crate::loans::request_of(next, payment)?)
+            Gathered::Loan(Box::new(crate::loans::request_of(next, payment)?))
         }
         // Two revisions of one family version share an ID, so the
         // projection must keep exactly this one.

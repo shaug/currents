@@ -884,11 +884,15 @@ impl AccountingAdapter {
                             return Err(EngineError::invalid());
                         }
                         undo.reversed.push(e.recognition_id);
-                    } else if index.recognitions.contains_key(&e.recognition_id) {
-                        return Err(EngineError::invalid());
                     } else {
-                        undo.recognitions.push(e.recognition_id);
-                        index.recognitions.insert(e.recognition_id, vec![e]);
+                        let id = e.recognition_id;
+                        let std::collections::btree_map::Entry::Vacant(slot) =
+                            index.recognitions.entry(id)
+                        else {
+                            return Err(EngineError::invalid());
+                        };
+                        slot.insert(vec![e]);
+                        undo.recognitions.push(id);
                     }
                 }
             }

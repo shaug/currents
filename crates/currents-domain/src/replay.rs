@@ -141,10 +141,10 @@ impl ReplayEngine {
             commit,
         );
         if let Err(error) = checked {
-            delta.to_prior(state);
+            delta.turn_to_prior(state);
             return Err(error);
         }
-        delta.to_next(state);
+        delta.turn_to_next(state);
         finish(state, commit);
         Ok(())
     }
@@ -221,7 +221,7 @@ impl Delta {
             at_next: true,
         }
     }
-    pub(crate) fn to_next(&mut self, state: &mut DomainState) {
+    pub(crate) fn turn_to_next(&mut self, state: &mut DomainState) {
         if !self.at_next {
             for (id, slot) in &mut self.other {
                 swap(&mut state.records, *id, slot);
@@ -232,7 +232,7 @@ impl Delta {
     }
     /// Undo the writes in reverse order, so an ID the commit wrote twice
     /// gets back its prior value.
-    pub(crate) fn to_prior(&mut self, state: &mut DomainState) {
+    pub(crate) fn turn_to_prior(&mut self, state: &mut DomainState) {
         if self.at_next {
             for (id, slot) in self.other.iter_mut().rev() {
                 swap(&mut state.records, *id, slot);
