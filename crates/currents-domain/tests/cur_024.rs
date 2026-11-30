@@ -3142,10 +3142,12 @@ fn cur_024_1_unresolved_portion_resolved() {
     assert_eq!(revision.schema_version, 3);
     assert_eq!(
         revision.remap_disposition,
-        RecognitionCorrectionRemapV1::ReplacedLegs {
-            retired_adoption: id(PAYMENT),
-            replacement_adoption: id(RESOLVED),
-        }
+        RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(
+            ReplacedLoanPaymentV1 {
+                retired: id(PAYMENT),
+                replacement: id(RESOLVED)
+            }
+        ))
     );
     assert_eq!(
         plan.accounting,
@@ -3364,10 +3366,12 @@ fn cur_024_loan_payment_resolution_replay() {
         },
         &|r| {
             if let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = r {
-                revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedLegs {
-                    retired_adoption: id(1010),
-                    replacement_adoption: id(RESOLVED),
-                };
+                revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedLegs(
+                    ReplacedLegsV1::LoanPayment(ReplacedLoanPaymentV1 {
+                        retired: id(1010),
+                        replacement: id(RESOLVED),
+                    }),
+                );
             }
         },
     ];

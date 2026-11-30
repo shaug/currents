@@ -384,33 +384,44 @@ dto!(RecognitionCorrectionRevisionV1 {
 /// What a correction does to its recognition's legs and interpretation. A
 /// version-1 revision keeps the legs and interpretation and changes
 /// identities only; a version-2 revision keeps the legs and records a new
-/// interpretation. A version-3 revision retires the adoption that owns the
-/// legs and names the fresh adoption that replaces them for the same source
-/// facets. A version-4 revision retires a trade, names the fresh trade of
-/// the same position and side that replaces it, and lists the recognition
-/// of each disposal basis the correction reverses, in disposal order.
+/// interpretation. A version-3 revision retires the adoption or loan payment
+/// that owns the legs and names the fresh one of the same kind that replaces
+/// them for the same source facts. A version-4 revision retires a trade,
+/// names the fresh trade of the same position and side that replaces it, and
+/// lists the recognition of each disposal basis the correction reverses, in
+/// disposal order.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum RecognitionCorrectionRemapV1 {
     UnchangedStableLegs,
     ReinterpretedStableLegs(StableLegsReinterpretationV1),
-    ReplacedLegs {
-        retired_adoption: RecordId,
-        replacement_adoption: RecordId,
-    },
+    ReplacedLegs(ReplacedLegsV1),
     ReplacedTrade {
         retired_trade: TradeId,
         replacement_trade: TradeId,
         retired_allocations: Vec<RecognitionId>,
     },
 }
+// The adoption a leg correction retires and the fresh one that replaces it.
+dto!(ReplacedAdoptionV1 {
+    retired: AdoptionId,
+    replacement: AdoptionId
+});
+// The loan payment a resolution retires and the fresh one that replaces it.
+dto!(ReplacedLoanPaymentV1 {
+    retired: LoanPaymentId,
+    replacement: LoanPaymentId
+});
+// What owns the legs a version-3 correction replaces: activity adoptions or
+// loan payments, never one of each.
+tagged!(ReplacedLegsV1 { Adoption(ReplacedAdoptionV1), LoanPayment(ReplacedLoanPaymentV1) });
 impl RecognitionCorrectionRemapV1 {
     /// The revision schema version this disposition requires.
     pub fn schema_version(&self) -> u32 {
         match self {
             Self::UnchangedStableLegs => 1,
             Self::ReinterpretedStableLegs(_) => 2,
-            Self::ReplacedLegs { .. } => 3,
+            Self::ReplacedLegs(_) => 3,
             Self::ReplacedTrade { .. } => 4,
         }
     }
@@ -432,15 +443,7 @@ impl Schema for RecognitionCorrectionRemapV1 {
                 "additionalProperties": false,
                 "required": ["ReplacedLegs"],
                 "properties": {
-                    "ReplacedLegs": {
-                        "type": "object",
-                        "additionalProperties": false,
-                        "required": ["retired_adoption", "replacement_adoption"],
-                        "properties": {
-                            "retired_adoption": RecordId::schema(),
-                            "replacement_adoption": RecordId::schema()
-                        }
-                    }
+                    "ReplacedLegs": ReplacedLegsV1::schema()
                 }
             },
             {

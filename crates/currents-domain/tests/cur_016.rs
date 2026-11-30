@@ -2044,10 +2044,12 @@ fn cur_016_leg_provider_revision() {
             prior_recognition: recognition(OLD_PURCHASE),
             replacement_recognition: recognition(NEW_ADOPTION + 3),
             reason: correction.0.reason.clone(),
-            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption: id(OLD_ADOPTION),
-                replacement_adoption: id(NEW_ADOPTION),
-            },
+            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs(
+                ReplacedLegsV1::Adoption(ReplacedAdoptionV1 {
+                    retired: id(OLD_ADOPTION),
+                    replacement: id(NEW_ADOPTION)
+                })
+            ),
         }
     );
     // The 96 recognition is reversed once at its own dates; the 94
@@ -2089,10 +2091,11 @@ fn cur_016_leg_provider_revision() {
     let AuthoritativeRecordV1::RecognitionCorrectionRevision(forged) = &mut records[0] else {
         panic!("revision first")
     };
-    forged.remap_disposition = RecognitionCorrectionRemapV1::ReplacedLegs {
-        retired_adoption: id(NEW_ADOPTION),
-        replacement_adoption: id(OLD_ADOPTION),
-    };
+    forged.remap_disposition =
+        RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(ReplacedAdoptionV1 {
+            retired: id(NEW_ADOPTION),
+            replacement: id(OLD_ADOPTION),
+        }));
     replay_refused(
         &state,
         &candidate(&state, records, &plan.invalidations, good.batch.clone()),

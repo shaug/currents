@@ -573,7 +573,7 @@ pub(crate) fn readopt(
     let split = lookup
         .replaced()
         .replacements
-        .contains(&request.adoption_id.into());
+        .contains(&request.adoption_id);
     validate(&lookup, request, admission, split)?;
     let mode = if admission {
         Admission::Ordinary
@@ -728,10 +728,7 @@ fn consumed(
             return Err(duplicate());
         }
         // A retired adoption released its consumption to its replacement.
-        if let Some(prior) = a
-            .prior_pending()
-            .filter(|_| !released.contains(&a.id.into()))
-        {
+        if let Some(prior) = a.prior_pending().filter(|_| !released.contains(&a.id)) {
             if !consumed.insert(prior) {
                 return Err(duplicate());
             }
@@ -759,7 +756,7 @@ fn consumed(
         }
         // A split replacement binds one fact to several legs; it owns it once.
         let mut facts = BTreeSet::new();
-        for facet in a.facets.iter().filter(|_| !released.contains(&a.id.into())) {
+        for facet in a.facets.iter().filter(|_| !released.contains(&a.id)) {
             facts.insert(facet_of(&lookup, &facet.source, false)?.0);
         }
         for source in a
@@ -847,7 +844,9 @@ impl RecognitionEngine {
         // longer own their facts.
         let mut released = BTreeSet::new();
         for id in &lookup.replaced().retired {
-            if let Some(AuthoritativeRecordV1::ActivityAdoption(a)) = state.records.get(id) {
+            if let Some(AuthoritativeRecordV1::ActivityAdoption(a)) =
+                state.records.get(&(*id).into())
+            {
                 released.extend(a.legs.iter().copied());
             }
         }
@@ -948,7 +947,7 @@ impl RecognitionEngine {
                 return Err(EngineError::invalid());
             }
             let request = restore(state, a)?;
-            if validate(lookup, &request, false, split.contains(&a.id.into()))? != a.facets {
+            if validate(lookup, &request, false, split.contains(&a.id))? != a.facets {
                 return Err(EngineError::invalid());
             }
             if let Some(segment) = crate::segments::initial(lookup, &request, false)?

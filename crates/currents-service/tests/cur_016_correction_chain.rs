@@ -358,10 +358,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     assert!(matches!(current.records.get(&RecordId::from(revision)),
     Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
         if r.schema_version == 3
-            && r.remap_disposition == RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption: adoption.into(),
-                replacement_adoption: replacing.adoption_id.into(),
-            }));
+            && r.remap_disposition == RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(ReplacedAdoptionV1 { retired: adoption, replacement: replacing.adoption_id }))));
     use currents_domain::recognition::RecognitionEngine;
     RecognitionEngine::audit(&current).unwrap();
 

@@ -10168,28 +10168,82 @@
                       "additionalProperties": false,
                       "properties": {
                         "ReplacedLegs": {
-                          "additionalProperties": false,
-                          "properties": {
-                            "replacement_adoption": {
-                              "format": "uuid",
-                              "not": {
-                                "const": "00000000-0000-0000-0000-000000000000"
+                          "oneOf": [
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": {
+                                  "const": "Adoption"
+                                },
+                                "value": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "replacement": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "retired": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "retired",
+                                    "replacement"
+                                  ],
+                                  "type": "object"
+                                }
                               },
-                              "type": "string"
+                              "required": [
+                                "kind",
+                                "value"
+                              ],
+                              "type": "object"
                             },
-                            "retired_adoption": {
-                              "format": "uuid",
-                              "not": {
-                                "const": "00000000-0000-0000-0000-000000000000"
+                            {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": {
+                                  "const": "LoanPayment"
+                                },
+                                "value": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "replacement": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "retired": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "retired",
+                                    "replacement"
+                                  ],
+                                  "type": "object"
+                                }
                               },
-                              "type": "string"
+                              "required": [
+                                "kind",
+                                "value"
+                              ],
+                              "type": "object"
                             }
-                          },
-                          "required": [
-                            "retired_adoption",
-                            "replacement_adoption"
-                          ],
-                          "type": "object"
+                          ]
                         }
                       },
                       "required": [
@@ -49453,28 +49507,82 @@
                             "additionalProperties": false,
                             "properties": {
                               "ReplacedLegs": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "replacement_adoption": {
-                                    "format": "uuid",
-                                    "not": {
-                                      "const": "00000000-0000-0000-0000-000000000000"
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "Adoption"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "replacement": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "retired": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "retired",
+                                          "replacement"
+                                        ],
+                                        "type": "object"
+                                      }
                                     },
-                                    "type": "string"
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
                                   },
-                                  "retired_adoption": {
-                                    "format": "uuid",
-                                    "not": {
-                                      "const": "00000000-0000-0000-0000-000000000000"
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "LoanPayment"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "replacement": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "retired": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "retired",
+                                          "replacement"
+                                        ],
+                                        "type": "object"
+                                      }
                                     },
-                                    "type": "string"
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
                                   }
-                                },
-                                "required": [
-                                  "retired_adoption",
-                                  "replacement_adoption"
-                                ],
-                                "type": "object"
+                                ]
                               }
                             },
                             "required": [
@@ -70623,28 +70731,82 @@
                             "additionalProperties": false,
                             "properties": {
                               "ReplacedLegs": {
-                                "additionalProperties": false,
-                                "properties": {
-                                  "replacement_adoption": {
-                                    "format": "uuid",
-                                    "not": {
-                                      "const": "00000000-0000-0000-0000-000000000000"
+                                "oneOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "Adoption"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "replacement": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "retired": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "retired",
+                                          "replacement"
+                                        ],
+                                        "type": "object"
+                                      }
                                     },
-                                    "type": "string"
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
                                   },
-                                  "retired_adoption": {
-                                    "format": "uuid",
-                                    "not": {
-                                      "const": "00000000-0000-0000-0000-000000000000"
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "kind": {
+                                        "const": "LoanPayment"
+                                      },
+                                      "value": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "replacement": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "retired": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "retired",
+                                          "replacement"
+                                        ],
+                                        "type": "object"
+                                      }
                                     },
-                                    "type": "string"
+                                    "required": [
+                                      "kind",
+                                      "value"
+                                    ],
+                                    "type": "object"
                                   }
-                                },
-                                "required": [
-                                  "retired_adoption",
-                                  "replacement_adoption"
-                                ],
-                                "type": "object"
+                                ]
                               }
                             },
                             "required": [

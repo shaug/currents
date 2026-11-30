@@ -3,14 +3,14 @@ use crate::dependents::{self, Change, Dependents, OrganizationQuestionV1};
 use crate::investments::{InvestmentEngine, basis, quantity::day};
 use currents_types::{
     AccountId, AccountingIndexV1, AccountingIntent, ActivityAdoptionV1, ActivityKindV1,
-    ActivityRequestV1, ActivityStatusV1, AssignmentRemapV1, AuthoritativeRecordV1,
+    ActivityRequestV1, ActivityStatusV1, AdoptionId, AssignmentRemapV1, AuthoritativeRecordV1,
     CorrectionRevisionId, CorrectionV1, Date, DecisionPlan, DomainCommitV1, DomainState,
     EngineError, LegAssignedValueV1, LegId, LoanPaymentRecordV1, LoanPaymentV1, MovementActivityV1,
     OrganizationAssignmentV1, OrganizationRemapV1, OrganizationSourceV1, OverrideActionV1,
     PolicyReferenceV1, PostedActivityV1, RecognitionCorrectionRemapV1,
     RecognitionCorrectionRevisionV1, RecognitionId, RecognitionKind, RecognitionTermsV1,
-    RecognitionV1, RecordId, SourceFacetBindingV1, SourceValue, StableLegsReinterpretationV1,
-    TradeRequestV1, TradeV1,
+    RecognitionV1, RecordId, ReplacedAdoptionV1, ReplacedLegsV1, ReplacedLoanPaymentV1,
+    SourceFacetBindingV1, SourceValue, StableLegsReinterpretationV1, TradeRequestV1, TradeV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -121,10 +121,12 @@ impl CorrectionEngine {
             prior_recognition: original.id,
             replacement_recognition: replacement.id,
             reason: request.reason.clone(),
-            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption: owner.id.into(),
-                replacement_adoption: replacing.id.into(),
-            },
+            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs(
+                ReplacedLegsV1::Adoption(ReplacedAdoptionV1 {
+                    retired: owner.id,
+                    replacement: replacing.id,
+                }),
+            ),
         };
         let mut plan = plan(original, request);
         plan.records = std::iter::once(AuthoritativeRecordV1::RecognitionCorrectionRevision(
@@ -392,10 +394,12 @@ impl CorrectionEngine {
             prior_recognition: original.id,
             replacement_recognition: replacement.id,
             reason: request.reason.clone(),
-            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption: retired.id.into(),
-                replacement_adoption: replacing.id.into(),
-            },
+            remap_disposition: RecognitionCorrectionRemapV1::ReplacedLegs(
+                ReplacedLegsV1::LoanPayment(ReplacedLoanPaymentV1 {
+                    retired: retired.id,
+                    replacement: replacing.id,
+                }),
+            ),
         };
         let mut plan = plan(original, request);
         plan.records = std::iter::once(AuthoritativeRecordV1::RecognitionCorrectionRevision(
@@ -434,18 +438,22 @@ impl CorrectionEngine {
                 &new.governing_policy,
                 new.unresolved_account,
             ),
-            RecognitionCorrectionRemapV1::ReplacedLegs {
-                replacement_adoption,
-                ..
-            } => {
+            RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(replaced)) => {
                 let held = holding(records)?;
-                let adoption = match held.records.get(replacement_adoption) {
-                    Some(AuthoritativeRecordV1::ActivityAdoption(adoption)) => adoption,
-                    Some(AuthoritativeRecordV1::LoanPayment(payment)) => {
-                        let payment = crate::loans::request_of(&held, payment)?;
-                        return Self::resolve_loan_payment(state, revision.id, request, &payment);
-                    }
-                    _ => return Err(EngineError::invalid()),
+                let Some(AuthoritativeRecordV1::LoanPayment(payment)) =
+                    held.records.get(&replaced.replacement.into())
+                else {
+                    return Err(EngineError::invalid());
+                };
+                let payment = crate::loans::request_of(&held, payment)?;
+                Self::resolve_loan_payment(state, revision.id, request, &payment)
+            }
+            RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(replaced)) => {
+                let held = holding(records)?;
+                let Some(AuthoritativeRecordV1::ActivityAdoption(adoption)) =
+                    held.records.get(&replaced.replacement.into())
+                else {
+                    return Err(EngineError::invalid());
                 };
                 let adoption = crate::recognition::restore(&held, adoption)?;
                 match Self::replace_legs(state, revision.id, request, &adoption)? {
@@ -996,8 +1004,8 @@ fn same_facts<'a>(
 /// An adoption is retired once a `ReplacedLegs` revision names it and the
 /// native index shows its recognition reversed.
 pub(crate) struct ReplacedAdoptions {
-    pub(crate) retired: BTreeSet<RecordId>,
-    pub(crate) replacements: BTreeSet<RecordId>,
+    pub(crate) retired: BTreeSet<AdoptionId>,
+    pub(crate) replacements: BTreeSet<AdoptionId>,
 }
 pub(crate) fn replaced_adoptions(state: &DomainState) -> ReplacedAdoptions {
     let mut replaced = ReplacedAdoptions {
@@ -1009,18 +1017,15 @@ pub(crate) fn replaced_adoptions(state: &DomainState) -> ReplacedAdoptions {
         let AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
             prior_recognition,
             remap_disposition:
-                RecognitionCorrectionRemapV1::ReplacedLegs {
-                    retired_adoption,
-                    replacement_adoption,
-                },
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(adoptions)),
             ..
         }) = record
         else {
             continue;
         };
-        replaced.replacements.insert(*replacement_adoption);
+        replaced.replacements.insert(adoptions.replacement);
         if reversed.is_some_and(|r| r.contains(prior_recognition)) {
-            replaced.retired.insert(*retired_adoption);
+            replaced.retired.insert(adoptions.retired);
         }
     }
     replaced
@@ -1256,15 +1261,12 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
                         return Err(invalid());
                     }
                 }
-                RecognitionCorrectionRemapV1::ReplacedLegs {
-                    retired_adoption,
-                    replacement_adoption,
-                } => {
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(adoptions)) => {
                     let successor = original_adoption(state, next_id)?;
                     // The replacement takes over the pending adoption that
                     // the retired one consumed.
-                    if RecordId::from(owner.id) != (*retired_adoption)
-                        || RecordId::from(successor.id) != (*replacement_adoption)
+                    if owner.id != adoptions.retired
+                        || successor.id != adoptions.replacement
                         || next.leg_ids != successor.legs
                         || successor.prior_pending() != owner.prior_pending()
                     {
@@ -1274,7 +1276,11 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
                     owner = successor;
                     chain = next_id;
                 }
-                // A trade's chain holds trade corrections only.
+                // A loan payment has its own chain, and a trade's chain holds
+                // trade corrections only.
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(_)) => {
+                    return Err(invalid());
+                }
                 RecognitionCorrectionRemapV1::ReplacedTrade { .. } => return Err(invalid()),
             }
             if chains.roots.insert(next_id, chain).is_some() {
@@ -1320,18 +1326,16 @@ fn payment_chain(
         return Err(invalid());
     }
     while let Some(revision) = edges.get(&prior_id) {
-        let RecognitionCorrectionRemapV1::ReplacedLegs {
-            retired_adoption,
-            replacement_adoption,
-        } = &revision.remap_disposition
+        let RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(payments)) =
+            &revision.remap_disposition
         else {
             return Err(invalid());
         };
         let next_id = revision.replacement_recognition;
         retained_recognition(state, index, next_id)?;
         let next = crate::loans::payment_of(state, next_id)?.ok_or_else(invalid)?;
-        if RecordId::from(prior.id) != (*retired_adoption)
-            || RecordId::from(next.id) != (*replacement_adoption)
+        if prior.id != payments.retired
+            || next.id != payments.replacement
             || next.loan != prior.loan
             || prior.unresolved.is_none()
             || !index.reversed.contains(&prior_id)

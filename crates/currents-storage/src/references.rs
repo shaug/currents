@@ -267,9 +267,9 @@ pub(crate) fn describe_in(
     };
     let replaces = |record: &AuthoritativeRecordV1| {
         matches!(record, AuthoritativeRecordV1::RecognitionCorrectionRevision(r)
-            if matches!(r.remap_disposition,
-                RecognitionCorrectionRemapV1::ReplacedLegs { replacement_adoption, .. }
-                    if replacement_adoption == a.id.into()))
+            if matches!(&r.remap_disposition,
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(adoptions))
+                    if adoptions.replacement == a.id))
     };
     if a.prior_pending().is_some() && items.iter().any(replaces) {
         let at = m
@@ -608,20 +608,20 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.reference(&["Account"], &new["unresolved_account"], None);
                 m.many(&["Account"], &new["changed_accounts"]);
             }
-            if let RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption,
-                replacement_adoption,
-            } = &r.remap_disposition
-            {
-                if retired_adoption == replacement_adoption {
-                    return Err(EngineError::invalid());
-                }
-                let replaced = &v["remap_disposition"]["ReplacedLegs"];
-                // A loan payment resolution names the two payments.
-                let owners = ["ActivityAdoption", "LoanPayment"];
-                m.reference(&owners, &replaced["retired_adoption"], None);
-                m.reference(&owners, &replaced["replacement_adoption"], None);
-                m.define("ReplacedAdoption", &replaced["retired_adoption"], 0, false);
+            if let RecognitionCorrectionRemapV1::ReplacedLegs(legs) = &r.remap_disposition {
+                let (owner, replaced) = match legs {
+                    ReplacedLegsV1::Adoption(a) if a.retired != a.replacement => {
+                        ("ActivityAdoption", "ReplacedAdoption")
+                    }
+                    ReplacedLegsV1::LoanPayment(p) if p.retired != p.replacement => {
+                        ("LoanPayment", "ReplacedLoanPayment")
+                    }
+                    _ => return Err(EngineError::invalid()),
+                };
+                let ids = &v["remap_disposition"]["ReplacedLegs"]["value"];
+                m.reference(&[owner], &ids["retired"], None);
+                m.reference(&[owner], &ids["replacement"], None);
+                m.define(replaced, &ids["retired"], 0, false);
             }
             if let RecognitionCorrectionRemapV1::ReplacedTrade {
                 retired_trade,
@@ -1441,33 +1441,39 @@ mod tests {
     fn leg_correction_references_adoptions_or_loan_payments() {
         let retired = "00000000-0000-0000-0000-000000001300";
         let replacement = "00000000-0000-0000-0000-000000001400";
-        let revision: RecognitionCorrectionRevisionV1 = serde_json::from_value(serde_json::json!({
-            "id": "00000000-0000-0000-0000-000000001450",
-            "schema_version": 3,
-            "prior_recognition": "00000000-0000-0000-0000-000000001304",
-            "replacement_recognition": "00000000-0000-0000-0000-000000001404",
-            "reason": "Synthetic resolution",
-            "remap_disposition": {"ReplacedLegs": {
-                "retired_adoption": retired,
-                "replacement_adoption": replacement
-            }}
-        }))
-        .unwrap();
-        let m = describe(&AuthoritativeRecordV1::RecognitionCorrectionRevision(
-            revision,
-        ))
-        .unwrap();
-        for id in [retired, replacement] {
+        for (kind, owner, replaced) in [
+            ("Adoption", "ActivityAdoption", "ReplacedAdoption"),
+            ("LoanPayment", "LoanPayment", "ReplacedLoanPayment"),
+        ] {
+            let revision: RecognitionCorrectionRevisionV1 =
+                serde_json::from_value(serde_json::json!({
+                    "id": "00000000-0000-0000-0000-000000001450",
+                    "schema_version": 3,
+                    "prior_recognition": "00000000-0000-0000-0000-000000001304",
+                    "replacement_recognition": "00000000-0000-0000-0000-000000001404",
+                    "reason": "Synthetic resolution",
+                    "remap_disposition": {"ReplacedLegs": {
+                        "kind": kind,
+                        "value": {"retired": retired, "replacement": replacement}
+                    }}
+                }))
+                .unwrap();
+            let m = describe(&AuthoritativeRecordV1::RecognitionCorrectionRevision(
+                revision,
+            ))
+            .unwrap();
+            for id in [retired, replacement] {
+                assert!(
+                    m.references
+                        .iter()
+                        .any(|r| r.kinds == [owner] && r.id == id)
+                );
+            }
             assert!(
-                m.references
+                m.definitions
                     .iter()
-                    .any(|r| r.kinds == ["ActivityAdoption", "LoanPayment"] && r.id == id)
+                    .any(|d| d.kind == replaced && d.id == retired)
             );
         }
-        assert!(
-            m.definitions
-                .iter()
-                .any(|d| d.kind == "ReplacedAdoption" && d.id == retired)
-        );
     }
 }

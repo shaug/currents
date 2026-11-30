@@ -290,8 +290,9 @@ retired leg is refused, and so are records with allocations. The old records
 stay byte-identical.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names both
-adoptions, then the new event, legs, adoption and recognition, then the
+`ReplacedLegs(Adoption(ReplacedAdoptionV1 { retired, replacement }))`
+disposition names both adoptions, then the new event, legs, adoption and
+recognition, then the
 organization records of each answer in request order. The planner and replay
 check those records with C10's rules. Its accounting intent is `Corrections`
 with one correction, so C05 reverses the original once at its own dates and adds
@@ -315,8 +316,9 @@ stay unsupported. Every path above refuses a recognition with a security-unit
 posting; a trade's cost, quantity or date changes only through
 `replace_trade` (see the CUR-022 trade correction checkpoint in C11). A loan
 payment's recognition changes only through the C11 resolution of its
-unresolved portion, whose revision uses this disposition with the two payment
-records in place of the adoptions. There is no command route.
+unresolved portion, whose revision names the two payment records in a
+`ReplacedLegs(LoanPayment(ReplacedLoanPaymentV1 { retired, replacement }))`
+disposition. There is no command route.
 
 A purchase that consumed a pending adoption keeps it consumed exactly once.
 The new adoption names the same pending adoption, and the same commit
@@ -2794,8 +2796,9 @@ portions to sum exactly to the payment, so the new amounts sum exactly to the
 unresolved portion, and the new record has no `unresolved` entry.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names the
-retired and the new payment record, then the new payment's records. Its
+`ReplacedLegs(LoanPayment(ReplacedLoanPaymentV1 { retired, replacement }))`
+disposition names the retired and the new payment record, then the new
+payment's records. Its
 accounting intent is `Corrections` with one correction, so C05 reverses the
 original once at its own dates and adds the replacement at its dates: the
 unresolved amount leaves the `UnresolvedEquity` account, the principal reduces
@@ -2809,9 +2812,7 @@ records or owner values on a retired leg, and every dependent family the leg
 correction refuses. Replay derives the whole commit again from the prior
 prefix, so it refuses a commit whose amounts do not sum exactly or whose
 revision names another record. The chain audit follows each resolution as one
-edge from the retired payment to the new one. Storage lets a `ReplacedLegs`
-revision name an `ActivityAdoption` or a `LoanPayment`. There is no command
-route.
+edge from the retired payment to the new one. There is no command route.
 
 ### CUR-024 command routes
 
