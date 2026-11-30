@@ -169,26 +169,6 @@ async fn assert_native_prefix_visibility() {
 #[tokio::test]
 async fn prefix_visibility() {
     assert_native_prefix_visibility().await;
-    let output = std::process::Command::new("cargo")
-        .args([
-            "test",
-            "--locked",
-            "-p",
-            "currents-accounting",
-            "authority::tests::native_head_mapping",
-            "--",
-            "--exact",
-        ])
-        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed; 0 failed; 0 ignored"));
-
     let dir = tempfile::tempdir().unwrap();
     let store = open(&dir.path().join("data.db")).await;
     let first = append(&store, 1, 0, b"first", true).await;
