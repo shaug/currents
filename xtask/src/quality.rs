@@ -1,5 +1,5 @@
 //! Public, local-runnable PR gates. Scanner output never enters diagnostics or artifacts.
-use crate::checks::{cargo, checked, root, sha};
+use crate::checks::{cargo, checked, option, read_json, root, sha};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -10,16 +10,6 @@ use std::{
 type Result<T> = std::result::Result<T, String>;
 fn read(path: &Path) -> Result<String> {
     fs::read_to_string(path).map_err(|e| e.to_string())
-}
-fn option(args: &[String], flag: &str) -> Result<Option<PathBuf>> {
-    args.iter()
-        .position(|s| s == flag)
-        .map(|i| {
-            args.get(i.saturating_add(1))
-                .map(PathBuf::from)
-                .ok_or_else(|| format!("missing {flag} value"))
-        })
-        .transpose()
 }
 fn rust(gate: &str, manifest: Option<&Path>) -> Result<Value> {
     let manifest = manifest
@@ -133,8 +123,7 @@ fn walk(path: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
     Ok(())
 }
 fn allowlist(manifest: Option<&Path>) -> Result<Value> {
-    let entries: Value = serde_json::from_str(&read(&root().join("docs/lint-allowlist.json"))?)
-        .map_err(|e| e.to_string())?;
+    let entries = read_json(&root().join("docs/lint-allowlist.json"))?;
     let mut files = vec![];
     if let Some(m) = manifest {
         walk(&m.parent().ok_or("missing parent")?.join("src"), &mut files)?;
@@ -359,8 +348,7 @@ impl<'ast> syn::visit::Visit<'ast> for CargoCalls {
 /// Every workspace test function that starts cargo must have a reviewed entry
 /// in `docs/nested-cargo-tests.json`, and every entry must still start cargo.
 fn nested_cargo() -> Result<Value> {
-    let entries: Value = serde_json::from_str(&read(&root().join(NESTED_CARGO))?)
-        .map_err(|e| format!("{NESTED_CARGO}: {e}"))?;
+    let entries = read_json(&root().join(NESTED_CARGO))?;
     let mut listed = BTreeSet::new();
     for entry in entries
         .as_array()
@@ -544,8 +532,7 @@ fn workflow(path: Option<&Path>) -> Result<Value> {
             return Err(bad());
         }
     }
-    let pins: Value = serde_json::from_str(&read(&root().join("tools/versions.lock.json"))?)
-        .map_err(|e| e.to_string())?;
+    let pins = read_json(&root().join("tools/versions.lock.json"))?;
     for job in jobs.values() {
         if !job["permissions"].is_null()
             || !job["uses"].is_null()
@@ -701,15 +688,6 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
         "dependencies" => dependencies(),
         _ => Err("unknown quality gate".into()),
     }
-}
-pub fn ticket() -> Result<Value> {
-    let (suite, _) = crate::checks::run_named(
-        "CUR-003",
-        "currents-types",
-        "quality_gates",
-        &["--test-threads=1"],
-    )?;
-    Ok(json!({"assertions":suite.tests}))
 }
 
 #[cfg(test)]

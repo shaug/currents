@@ -40,7 +40,8 @@ Name each integration test file after the behavior it covers, such as
 CUR-0xx`) requires, by package, file and test name. The core gate compares that
 list with the tests the workspace binaries list, and fails when a listed test is
 missing, or when an exact list lacks a test in its file. Update the list when you
-add, move or rename a ticket's test.
+add, move or rename a ticket's test. The same file names the fixtures and sources
+that each gate hashes into its report, and a missing file fails the core gate.
 
 Core and MSRV run the same tests as `cargo test --workspace`, except the
 vendored doubleentry suite in `crates/currents-storage/tests/doubleentry_suite.rs`. Each
