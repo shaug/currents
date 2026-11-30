@@ -1,137 +1,13 @@
 //! Explicit source-to-economic association admission and replay audit.
-//! The standalone quantities helper checks arithmetic only; complete association
-//! admission validates authority, exact prior ownership and frozen financial intent.
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 pub struct IdentityEngine;
-struct LegTotal {
-    movement: Amount,
-    additive: Amount,
-    has_additive: bool,
-    corroborated: bool,
-}
-struct FactTotal {
-    capacity: Amount,
-    allocated: Amount,
-}
 fn conflict() -> EngineError {
     EngineError {
         class: ErrorClass::AllocationConflict,
         ..EngineError::invalid()
     }
 }
-fn zero(unit_id: UnitId) -> Amount {
-    Amount {
-        coefficient: 0,
-        scale: 0,
-        unit_id,
-    }
-}
-impl IdentityEngine {
-    /// Check a proposed edge set against exact retained legacy source facts.
-    /// Current global ownership, new relationship profiles and role-to-posting
-    /// admission belong to the complete association command, not this helper.
-    pub fn quantities(
-        state: &DomainState,
-        legs: &[FinancialLegV1],
-        edges: &[QuantifiedFacetAllocationV1],
-    ) -> Result<Vec<SourceAllocationResidualV1>, EngineError> {
-        if legs.is_empty() || legs.len() > 1024 || edges.is_empty() || edges.len() > 16384 {
-            return Err(conflict());
-        }
-        let mut totals = BTreeMap::new();
-        for leg in legs {
-            let movement = leg.movement.normalized()?;
-            if leg.id.0.is_nil()
-                || movement.coefficient == 0
-                || totals
-                    .insert(
-                        leg.id,
-                        LegTotal {
-                            movement,
-                            additive: zero(movement.unit_id),
-                            has_additive: false,
-                            corroborated: false,
-                        },
-                    )
-                    .is_some()
-            {
-                return Err(conflict());
-            }
-        }
-        let mut facts: BTreeMap<(RecordId, RecordId), FactTotal> = BTreeMap::new();
-        let mut distinct = BTreeSet::new();
-        for edge in edges {
-            let fact = crate::recognition::fact(state, &edge.source)?;
-            if !matches!(state.records.get(&edge.source.observation), Some(AuthoritativeRecordV1::ObservationVersion(v)) if v.semantic_kind == ObservationKind::Movement)
-            {
-                return Err(conflict());
-            }
-            if !distinct.insert((fact, edge.leg)) {
-                return Err(conflict());
-            }
-            let leg = totals.get_mut(&edge.leg).ok_or_else(conflict)?;
-            let allocated = edge.allocated.normalized()?;
-            let capacity = edge.source.amount.normalized()?;
-            if allocated.coefficient == 0
-                || capacity.coefficient == 0
-                || allocated.unit_id != capacity.unit_id
-                || allocated.unit_id != leg.movement.unit_id
-                || allocated.coefficient.signum() != capacity.coefficient.signum()
-                || allocated.coefficient.signum() != leg.movement.coefficient.signum()
-            {
-                return Err(conflict());
-            }
-            let source = facts.entry(fact).or_insert(FactTotal {
-                capacity,
-                allocated: zero(capacity.unit_id),
-            });
-            if source.capacity != capacity {
-                return Err(conflict());
-            }
-            source.allocated = source.allocated.checked_add(&allocated)?;
-            match edge.mode {
-                FacetAllocationModeV1::Additive => {
-                    leg.has_additive = true;
-                    leg.additive = leg.additive.checked_add(&allocated)?;
-                }
-                FacetAllocationModeV1::Corroborating => {
-                    if allocated != leg.movement {
-                        return Err(conflict());
-                    }
-                    leg.corroborated = true;
-                }
-            }
-        }
-        for leg in totals.values() {
-            if (leg.has_additive && leg.additive.normalized()? != leg.movement)
-                || (!leg.has_additive && !leg.corroborated)
-            {
-                return Err(conflict());
-            }
-        }
-        facts
-            .into_iter()
-            .map(|((source_root, facet), fact)| {
-                let remaining = fact
-                    .capacity
-                    .checked_add(&fact.allocated.checked_neg()?)?
-                    .normalized()?;
-                if remaining.coefficient != 0
-                    && remaining.coefficient.signum() != fact.capacity.coefficient.signum()
-                {
-                    return Err(conflict());
-                }
-                Ok(SourceAllocationResidualV1 {
-                    source_root,
-                    facet,
-                    remaining,
-                })
-            })
-            .collect()
-    }
-}
-
 impl IdentityEngine {
     /// Validate an explicitly supplied immutable revision family without
     /// choosing an alternative by arrival order. This structural view is not

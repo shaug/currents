@@ -7,7 +7,7 @@ mod data;
 mod support;
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
-use currents_domain::{catalog::CatalogEngine, recognition::RecognitionEngine};
+use currents_domain::recognition::RecognitionEngine;
 use currents_protocol::*;
 use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
@@ -80,79 +80,8 @@ impl CommandPlanner for Planner {
         body: &CommandBodyV1,
         prefix: &AccountingPrefixV1,
     ) -> Result<CommandPlan, EngineError> {
-        if self.state.accounting.as_ref().map(|a| &a.prefix) != Some(prefix) {
-            return Err(EngineError::invalid());
-        }
-        let (decision_plan, mut accounts, operation) = match &body.operation {
-            OperationV1::SetAccountCatalogComplete(r) => (
-                CatalogEngine::set_complete(&self.state, r)?,
-                vec![r.catalog.account_id],
-                DecisionKind::Catalog,
-            ),
-            OperationV1::AdoptActivity(r) => (
-                RecognitionEngine::adopt(&self.state, r)?,
-                r.legs.iter().map(|l| l.leg.account_id).collect(),
-                DecisionKind::Recognition,
-            ),
-            OperationV1::PublishImport(r) => {
-                let capture = self.capture.clone().ok_or_else(EngineError::invalid)?;
-                if r.receipt != capture.receipt.id || r.checkpoint != capture.cursor {
-                    return Err(EngineError::invalid());
-                }
-                (
-                    currents_domain::evidence::EvidenceEngine::publish(
-                        &self.state,
-                        currents_domain::evidence::ValidatedEvidenceBatchV1::new(capture)?,
-                    )?,
-                    vec![],
-                    DecisionKind::Interpretation,
-                )
-            }
-            _ => return Err(EngineError::version()),
-        };
-        let frozen_batch = AccountingAdapter::freeze(&decision_plan.accounting, &self.state)?;
-        // The trusted adapter must expose every financial consequence, including
-        // the explicit counteraccount, to the existing C03 authorization scope.
-        let mut amounts = Vec::new();
-        for operation in &frozen_batch.operations {
-            if let FrozenNativeOperationV1::Entry(entry) = operation {
-                accounts.extend(entry.postings.iter().map(|p| p.original.account_id));
-                amounts.extend(entry.postings.iter().map(|p| p.original.amount));
-            }
-        }
-        accounts.sort();
-        accounts.dedup();
-        let records = decision_plan
-            .records
-            .iter()
-            .map(|r| {
-                serde_json::from_value(serde_json::to_value(r).unwrap()["value"]["id"].clone())
-                    .unwrap()
-            })
-            .collect();
-        Ok(CommandPlan {
-            import: self.capture.clone().map(ImportEvidence::new).transpose()?,
-            effects: EffectsV1 {
-                records,
-                accounts: accounts.clone(),
-                amounts,
-                invalidations: decision_plan.invalidations.clone(),
-            },
-            approval_scope: ApprovalScopeV1 {
-                accounts,
-                operation,
-                fields: vec!["explicit-recognition".into()],
-            },
-            decision_plan,
-            frozen_batch,
-            warnings: vec![],
-            decision_id: support::id(body.command_id.0.as_u128() + 200_000),
-            manifest_id: support::id(body.command_id.0.as_u128() + 300_000),
-            policy: PolicyReferenceV1 {
-                id: data::id(104),
-                version: 1,
-            },
-        })
+        let evidence = self.capture.clone().map(ImportEvidence::new).transpose()?;
+        DomainPlanner::new(self.state.clone(), evidence).prepare(body, prefix)
     }
     fn query(
         &self,

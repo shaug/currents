@@ -122,13 +122,23 @@ impl Writer {
         Ok(())
     }
 
+    /// C05 freeze of trusted `intent` at the verified state `prior`. A planner
+    /// proposes this batch; `commit` freezes the plan again at its own prior
+    /// state and refuses any other batch.
+    pub fn freeze(
+        intent: &AccountingIntent,
+        prior: &DomainState,
+    ) -> Result<AccountingBatchV1, EngineError> {
+        currents_accounting::AccountingAdapter::freeze(intent, prior)
+    }
+
     /// Whether `supplied` is the batch the plan's accounting freezes to at `prior`.
     fn is_fresh_freeze(
         prior: &DomainState,
         plan: &DecisionPlan,
         supplied: &AccountingBatchV1,
     ) -> Result<bool, EngineError> {
-        Ok(&currents_accounting::AccountingAdapter::freeze(&plan.accounting, prior)? == supplied)
+        Ok(&Self::freeze(&plan.accounting, prior)? == supplied)
     }
 
     /// `prior` is the verified state at `prepared.prior_head`. The frozen batch

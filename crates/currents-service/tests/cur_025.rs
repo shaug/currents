@@ -268,9 +268,6 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     c.version = 1;
     c.series_generation = 1;
     c.supersession = None;
-    c.timezone = zone.into();
-    c.timezone_data_version = version.into();
-    c.calendar_version = 1;
     *c.calendar_data = calendar_data.clone();
     c.recurrence_version = 1;
     c.start = date("2024-01-01");

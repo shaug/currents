@@ -886,8 +886,8 @@ impl RecognitionEngine {
             }
         }
         released.extend(retiring.iter().flat_map(|a| a.legs.iter().copied()));
-        // Older delivered recognitions may precede ActivityAdoption. Their legs
-        // and explicit allocations remain owned; the new route cannot bypass them.
+        // Every recognition owns its legs and explicit allocations until a
+        // retired adoption releases its legs; a new adoption cannot reuse them.
         let roots: Vec<Result<RecordId, EngineError>> = facets
             .iter()
             .map(|binding| Ok(facet_of(lookup, &binding.source, false)?.0.0))
