@@ -1,9 +1,11 @@
 # Startup replay cost
 
-Full startup replay now costs about the same per commit at every position
-in the history, so its total grows linearly. `recover_into` replays a
-50,000-record synthetic household in about 2.5 minutes of user CPU, down from
-18 minutes, and holds 145 MiB at its peak instead of 512 MiB. See
+Full startup replay of imports, adoptions, trades and exchanges now costs
+about the same per commit at every position in the history, so its total
+grows linearly. Corrections and associations still bring back the full audits;
+see the end of [After #303](#after-303). `recover_into` replays a
+50,000-record synthetic household in under 3 minutes of user CPU, down from
+about 18 minutes, and holds 140 MiB at its peak instead of 512 MiB. See
 [After #303](#after-303).
 
 Before #303, full startup replay was too slow for a household history, and
@@ -189,36 +191,44 @@ Three changes made replay linear:
   the same error and the same trail ([replay](replay.md)).
 
 The 50,000-record store was measured on the same machine with `main` at
-53cde2d before and with all three changes after. The load average was 30–55
-for the runs before and 5–14 for the runs after, so compare user CPU.
+53cde2d before and with all three changes after. #272 changed the record
+formats in between, so the store was generated again for the runs after; it
+holds the same synthetic history. The load average was 30–55 for the runs
+before and 15–22 for the runs after, so compare user CPU.
 
 | Measure | Before | After |
 | --- | ---: | ---: |
-| User CPU, open and `recover_into` | 1,186 s | 241 s |
-| User CPU, open alone | not measured | 87 s |
-| `recover_into` wall time | 4,879 s | 264 s |
-| Peak memory | 512 MiB | 145 MiB |
+| User CPU, open and `recover_into` | 1,186 s | 226 s |
+| User CPU, open alone | not measured | 64 s |
+| `recover_into` wall time | 4,879 s | 296 s |
+| Peak memory | 512 MiB | 140 MiB |
 
-`recover_into` alone therefore took about 155 s of user CPU. At 20,000
-records the same process took 297 s of user CPU before and 123 s with #308,
-the in-place projection and the first version of the audit trail.
+`recover_into` alone therefore took about 162 s of user CPU. At 20,000
+records the same process took 297 s of user CPU before and 70 s after.
 
 Per commit, in milliseconds, in the second and last tenth of the history:
 
 | Phase | Before, 2nd | Before, last | After, 2nd | After, last |
 | --- | ---: | ---: | ---: | ---: |
-| Read and verify the commit | 21 | 20 | 2.8 | 3.7 |
+| Read and verify the commit | 21 | 20 | 2.5 | 2.2 |
 | Clone the projection | 1.9 | 9.2 | none | none |
 | `ReplayEngine::apply` | 12 | 68 | 0.04 | 0.27 |
-| Native rebuild | 72 | 69 | 9.1 | 11.8 |
-| Recognition and identity audits | 5.2 | 44 | 0.007 | 0.008 |
-| Clone, apply, rebuild and audits | 91 | 190 | 9.1 | 12.1 |
+| Native rebuild | 72 | 69 | 8.2 | 7.4 |
+| Recognition and identity audits | 5.2 | 44 | 0.009 | 0.007 |
+| Clone, apply, rebuild and audits | 91 | 190 | 8.3 | 7.7 |
 
 The rebuild writes each commit to the destination store, and its time follows
 the machine's load more than the commit's position. Apply still grows a
 little, to 0.3 ms per commit at 50,000 records.
 
 The remaining cost is storage work, and it grows linearly. Opening the store
-verifies the history once (87 s of user CPU at 50,000 records), recovery
+verifies the history once (64 s of user CPU at 50,000 records), recovery
 reads it twice more, and replay writes and verifies each commit in the
 destination.
+
+The benchmark history holds no corrections and no associations. Once a
+history holds a correction revision, every later commit gets the full
+recognition audit again, and once it holds an association revision or a
+segment re-emission, every later commit gets the full identity audit, so such
+a history still replays in time that grows faster than the history. Keeping
+the trail across those records is not done yet.
