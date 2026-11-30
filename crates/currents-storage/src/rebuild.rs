@@ -32,12 +32,14 @@ impl HistoryReader {
     }
 
     /// Replay exactly one already accepted commit, including every retained blob.
-    /// Returns the accounting index only after the destination commit is identical.
+    /// Returns the accounting index only after the destination commit is
+    /// identical, and adds the commit to `hashes`.
     pub async fn rebuild_commit(
         &self,
         destination: &EncryptedStore,
         state: &DomainState,
         commit: &DomainCommitV1,
+        hashes: &mut crate::EvidenceHashes,
     ) -> Result<AccountingIndexV1, EngineError> {
         let mut seen = BTreeSet::new();
         let mut staged = Vec::new();
@@ -71,12 +73,12 @@ impl HistoryReader {
             staged,
             native: None,
         };
-        let written = if let Some(batch) = batch {
+        let written = if let Some(batch) = &batch {
             destination
                 .writer()
                 .append_closure(
                     input,
-                    AccountingAdapter::prepare_closure(&batch)?,
+                    AccountingAdapter::prepare_closure(batch)?,
                     &ClosureControl::default(),
                 )
                 .await
@@ -95,6 +97,7 @@ impl HistoryReader {
         if written != *commit {
             return Err(crate::schema::failure());
         }
+        hashes.add(commit, batch.as_slice())?;
         Ok(next)
     }
 }

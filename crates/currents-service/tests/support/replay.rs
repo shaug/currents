@@ -1,6 +1,6 @@
 //! Test-side replay of retained history into a witness encrypted store, as
 //! recovery does, without opening a service.
-use currents_storage::{EncryptedStore, HistoryReader};
+use currents_storage::{EncryptedStore, EvidenceHashes, HistoryReader};
 use currents_types::*;
 
 /// Replays retained history through `through` into an empty encrypted
@@ -40,7 +40,7 @@ pub(super) async fn replay_commit(
     currents_domain::ReplayEngine::apply(&mut next, commit).unwrap();
     next.accounting = Some(
         source
-            .rebuild_commit(destination, state, commit)
+            .rebuild_commit(destination, state, commit, &mut EvidenceHashes::new())
             .await
             .unwrap(),
     );
