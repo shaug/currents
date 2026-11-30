@@ -10,10 +10,44 @@ fn id<T: Id>(n: u128) -> T {
     T::new(uuid(n)).unwrap()
 }
 
-/// A record of one of three kinds under `n`. A parse product reads
+/// An adoption under `n`, pending or posted with an opening.
+fn adoption(n: u128, opening: bool) -> AuthoritativeRecordV1 {
+    let one = serde_json::json!("00000000-0000-0000-0000-000000000001");
+    let amount = serde_json::json!({"coefficient": "1", "scale": 1, "unit_id": one});
+    let status = if opening {
+        serde_json::json!({"kind": "Posted", "value": {
+            "recognition": one,
+            "kind": {"kind": "Opening", "value": {
+                "segment_id": one,
+                "component_id": one,
+                "amount": amount,
+                "cutoff": {"civil": "2026-11-09", "kind": "Date", "original_text": "synthetic"},
+                "evidence": {"observation": one, "parse_product": one, "facet": one, "amount": amount},
+                "included_activity": [],
+            }},
+        }})
+    } else {
+        serde_json::json!({"kind": "Pending"})
+    };
+    serde_json::from_value(serde_json::json!({"kind": "ActivityAdoption", "value": {
+        "event_id": one,
+        "facets": [],
+        "governing_policy": {"id": one, "version": 1},
+        "id": uuid(n),
+        "interpretation": {"authority": "Owner", "evidence": [], "kind": "Interpretation", "reason": "synthetic"},
+        "legs": [],
+        "schema_version": 1,
+        "status": status,
+    }}))
+    .unwrap()
+}
+
+/// A record of one of five kinds under `n`. A parse product reads
 /// observation version `version`.
 fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
     match kind {
+        3 => adoption(n, false),
+        4 => adoption(n, true),
         0 => AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(n),
             targets: vec![],
@@ -48,9 +82,9 @@ enum Write {
 }
 fn write() -> impl Strategy<Value = Write> {
     prop_oneof![
-        (1..12u128, 0..3u8, 0..3u128).prop_map(|(n, k, v)| Write::Insert(n, k, v)),
+        (1..12u128, 0..5u8, 0..3u128).prop_map(|(n, k, v)| Write::Insert(n, k, v)),
         (1..12u128).prop_map(Write::Remove),
-        (1..12u128, 0..3u8, 0..3u128).prop_map(|(n, k, v)| Write::Change(n, k, v)),
+        (1..12u128, 0..5u8, 0..3u128).prop_map(|(n, k, v)| Write::Change(n, k, v)),
         (2..5u128).prop_map(Write::Retain),
     ]
 }
@@ -76,6 +110,13 @@ fn assert_reads_match_scan(records: &Records) {
         scan::<UnitCatalogV1>(records)
             .into_iter()
             .rev()
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(
+        records.openings().collect::<Vec<_>>(),
+        scan::<ActivityAdoptionV1>(records)
+            .into_iter()
+            .filter(|a| a.opening().is_some())
             .collect::<Vec<_>>()
     );
     let kinds = [ReviewRecordV1::KIND, AddressedParseProductV1::KIND];

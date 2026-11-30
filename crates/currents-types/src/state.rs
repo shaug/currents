@@ -86,8 +86,8 @@ kinds!(
     SplitCorrection(SplitCorrectionV1, SplitCorrectionId),
 );
 
-/// Records by ID, with the IDs of each kind and the parse products of each
-/// observation version. Every read keeps ID order, so the records of one
+/// Records by ID, with the IDs of each kind, the parse products of each
+/// observation version and the adoptions with an opening. Every read keeps ID order, so the records of one
 /// kind come in the order a scan of every record gives them.
 ///
 /// `insert` and `remove` keep the index current. A record borrowed for
@@ -105,12 +105,16 @@ pub struct Records {
 struct Index {
     kinds: BTreeMap<&'static str, BTreeSet<RecordId>>,
     parsed: BTreeMap<ObservationId, BTreeSet<RecordId>>,
+    openings: BTreeSet<RecordId>,
 }
 fn parsed_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
     match record {
         AuthoritativeRecordV1::AddressedParseProduct(p) => Some(p.product.source_version_id),
         _ => None,
     }
+}
+fn opens(record: &AuthoritativeRecordV1) -> bool {
+    matches!(record, AuthoritativeRecordV1::ActivityAdoption(a) if a.opening().is_some())
 }
 fn drop_id<K: Ord>(index: &mut BTreeMap<K, BTreeSet<RecordId>>, key: K, id: RecordId) {
     if let btree_map::Entry::Occupied(mut ids) = index.entry(key) {
@@ -126,12 +130,16 @@ impl Index {
         if let Some(version) = parsed_version(record) {
             self.parsed.entry(version).or_default().insert(id);
         }
+        if opens(record) {
+            self.openings.insert(id);
+        }
     }
     fn remove(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
         drop_id(&mut self.kinds, record.kind(), id);
         if let Some(version) = parsed_version(record) {
             drop_id(&mut self.parsed, version, id);
         }
+        self.openings.remove(&id);
     }
 }
 /// Two record sets are equal when they hold the same records; the indexes
@@ -219,6 +227,13 @@ impl Records {
             .into_iter()
             .flatten()
             .filter_map(|id| self.all.get(id).and_then(AddressedParseProductV1::of))
+    }
+    /// Every activity adoption with an opening, in ID order.
+    pub fn openings(&self) -> impl DoubleEndedIterator<Item = &ActivityAdoptionV1> + Clone {
+        self.index()
+            .openings
+            .iter()
+            .filter_map(|id| self.all.get(id).and_then(ActivityAdoptionV1::of))
     }
     /// Store `record` under `id` and return the record it replaces.
     pub fn insert(

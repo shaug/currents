@@ -38,9 +38,10 @@ async fn rehydrate(
         return Err(invalid());
     }
     let mut state = DomainState::new(AccountingIndexV1::empty(genesis.native_head.clone()));
+    let mut trail = currents_domain::audit_trail::AuditTrail::verified(&state)?;
     let mut next = Some(first);
     while let Some(commit) = next {
-        crate::replay::replay_step(&source, &mut state, &commit).await?;
+        crate::replay::replay_step(&source, &mut state, &mut trail, &commit).await?;
         next = stream.next().await?;
     }
     exact(state, wanted)
@@ -103,8 +104,11 @@ pub(crate) async fn advance(
     let mut stream = source
         .stream_after(state.through(), state.domain_digest(), wanted.through)
         .await?;
+    // The projection passed its audits when it was verified, so a full
+    // audit of it starts the trail.
+    let mut trail = currents_domain::audit_trail::AuditTrail::verified(&state)?;
     while let Some(commit) = stream.next().await? {
-        crate::replay::replay_step(&source, &mut state, &commit).await?;
+        crate::replay::replay_step(&source, &mut state, &mut trail, &commit).await?;
     }
     exact(state, wanted)
 }

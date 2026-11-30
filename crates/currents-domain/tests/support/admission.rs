@@ -1,10 +1,15 @@
 //! The one test commit builder, and commits admitted as the service admits
 //! them: domain replay, the C05 native index and its correspondence, then the
-//! recognition and association audits. Include it beside
+//! recognition and association audits. Each commit is admitted twice, with
+//! the full audits and as recovery does with an audit trail of the prior
+//! state, and both must give the same result. Include it beside
 //! `support/recognition.rs` as `fixture`.
 use super::fixture::id;
 use currents_accounting::AccountingAdapter;
-use currents_domain::{ReplayEngine, associations::IdentityEngine, recognition::RecognitionEngine};
+use currents_domain::{
+    ReplayEngine, associations::IdentityEngine, audit_trail::AuditTrail,
+    recognition::RecognitionEngine,
+};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
 
@@ -193,6 +198,35 @@ pub fn decided(state: &DomainState, plan: &DecisionPlan, kind: DecisionKind) -> 
 /// The state after admitting `c`, or the first refusal. `state` needs a
 /// native index; `indexed` gives one.
 pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
+    let full = admit_in_full(state, c);
+    // When `state` passes its audits, replay with its trail must give the
+    // same state and the trail a full audit of that state records, or the
+    // same error.
+    if let Ok(mut trail) = AuditTrail::verified(state) {
+        let traced = admit_traced(state, &mut trail, c);
+        match (&full, &traced) {
+            (Ok(full), Ok(traced)) => {
+                assert_eq!(
+                    format!("{full:?}"),
+                    format!("{traced:?}"),
+                    "the traced replay built a different state"
+                );
+                assert_eq!(
+                    Some(&trail),
+                    AuditTrail::verified(traced).ok().as_ref(),
+                    "the trail differs from a full audit's"
+                );
+            }
+            (Err(full), Err(traced)) => {
+                assert_eq!(full, traced, "the traced replay refused differently")
+            }
+            _ => panic!("the traced replay disagrees: full {full:?}, traced {traced:?}"),
+        }
+    }
+    full
+}
+
+fn admit_in_full(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
     let mut projection = state.clone();
     ReplayEngine::apply(&mut projection, &c.commit)?;
     let mut native = state.clone();
@@ -205,6 +239,40 @@ pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineEr
     projection.set_accounting(index);
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;
+    Ok(projection)
+}
+
+/// The replay step of recovery: the commit applied in place with the
+/// trail, the native index moved in place, then the trail's audits.
+fn admit_traced(
+    state: &DomainState,
+    trail: &mut AuditTrail,
+    c: &Candidate,
+) -> Result<DomainState, EngineError> {
+    let mut projection = state.clone();
+    ReplayEngine::apply_traced(&mut projection, &c.commit, trail)?;
+    let index = projection
+        .accounting_mut()
+        .ok_or_else(|| EngineError::refused("accounting"))?;
+    let declared = |wanted: &DateConversionPolicyV1| {
+        state.records().values().find_map(|record| match record {
+            AuthoritativeRecordV1::DateConversionPolicy(p)
+                if p.id == wanted.id && p.version == wanted.version =>
+            {
+                Some(p.clone())
+            }
+            _ => None,
+        })
+    };
+    AccountingAdapter::advance_in_place(
+        index,
+        state.through(),
+        &c.commit,
+        &c.bytes,
+        declared,
+        |index| AccountingAdapter::verify_correspondence(&c.commit, &c.batch, index),
+    )?;
+    trail.audit(&projection, &c.commit)?;
     Ok(projection)
 }
 

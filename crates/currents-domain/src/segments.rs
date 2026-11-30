@@ -259,7 +259,7 @@ pub(crate) fn movement_boundary<'a>(
     state: &DomainState,
     movements: impl Iterator<Item = (AccountId, &'a TemporalValue)> + Clone,
 ) -> Result<(), EngineError> {
-    for a in state.records().of::<ActivityAdoptionV1>() {
+    for a in state.records().openings() {
         let Some(opening) = a.opening() else {
             continue;
         };

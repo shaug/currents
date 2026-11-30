@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc 5a2733ec01d1683f6be83ceb0160dca64c2aa2687cdba30ee8a60d9a27de98e4 # shrinks to writes = [Insert(5, 2, 0), Change(5, 0, 0)]
 cc ff33d9a21796350c67ba1c53dc1fa6af30c399bf7c04503f86b2cd14b7bc2f17 # shrinks to writes = [Insert(10, 2, 2), Remove(10), Insert(10, 2, 0)]
+cc 927f04db16c08a0f9e8a5beff67c2d30b45410bf2c3c7ef3bdea455761eff3e2 # shrinks to writes = [Insert(5, 4, 0), Insert(5, 3, 0)]

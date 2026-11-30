@@ -12,15 +12,21 @@
     "justification": "At most three i128 factors and 10^18; zero denominator rejected before exact BigInt division and narrowing checked."
   },
   {
-    "path": "crates/currents-accounting/src/numbers.rs",
+    "path": "crates/currents-types/src/rounding.rs",
     "function": "half_even",
     "attribute": "#[expect(clippy::arithmetic_side_effects, reason = \"Bounded BigInt intermediates; C05 exact rational arithmetic\")]",
-    "justification": "Two bounded i128 inputs, positive denominator, checked output conversion; exact signed remainder and half-even tie."
+    "justification": "Two bounded i128 inputs, positive denominator, checked output conversion; half-even tie."
   },
   {
-    "path": "crates/currents-accounting/src/numbers.rs",
+    "path": "crates/currents-types/src/rounding.rs",
     "function": "largest_remainder",
     "attribute": "#[expect(clippy::arithmetic_side_effects, reason = \"Bounded nonnegative BigInt products and sums; C05 exact allocation\")]",
-    "justification": "At most20000 nonnegative i128 weights and one i128 total; bounded widened product, nonzero divisor, checked outputs and stable-ID ordering."
+    "justification": "At most 20000 nonnegative i128 weights and one i128 total; bounded widened product, nonzero divisor, checked outputs and index-ordered ties."
+  },
+  {
+    "path": "crates/currents-types/src/measure.rs",
+    "function": "product",
+    "attribute": "#[expect(clippy::arithmetic_side_effects, reason = \"Bounded BigInt product of two i128 coefficients; C05 exact rational arithmetic\")]",
+    "justification": "One product of two i128 coefficients at a scale of at most 36; divides by ten only while divisible, and narrowing to i128 and scale 18 is checked."
   }
 ]

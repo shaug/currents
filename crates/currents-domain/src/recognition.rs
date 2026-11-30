@@ -719,6 +719,23 @@ fn consumed(
     state: &DomainState,
     adoptions: &[ActivityAdoptionV1],
 ) -> Result<BTreeSet<AdoptionId>, EngineError> {
+    ownership(state, adoptions).map(|o| o.consumed)
+}
+/// What one ownership check established over a set of adoptions: the
+/// pending adoptions consumed, and the legs, recognitions and facts owned.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Ownership {
+    pub(crate) consumed: BTreeSet<AdoptionId>,
+    pub(crate) legs: BTreeSet<LegId>,
+    pub(crate) recognitions: BTreeSet<RecognitionId>,
+    pub(crate) facts: BTreeSet<Fact>,
+}
+/// Each leg, recognition and fact has one owner, except a pending adoption
+/// and the posted adoption that consumes it.
+pub(crate) fn ownership(
+    state: &DomainState,
+    adoptions: &[ActivityAdoptionV1],
+) -> Result<Ownership, EngineError> {
     let mut consumed = BTreeSet::new();
     let mut owners = BTreeMap::<Fact, Vec<&ActivityAdoptionV1>>::new();
     let mut legs = BTreeSet::new();
@@ -809,27 +826,23 @@ fn consumed(
             return Err(duplicate("facets"));
         }
     }
-    Ok(consumed)
+    Ok(Ownership {
+        consumed,
+        legs,
+        recognitions,
+        facts: owners.into_keys().collect(),
+    })
 }
 impl RecognitionEngine {
     pub fn adopt(
         state: &DomainState,
         request: &ActivityRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let draft = Self::draft(state, request, Admission::Ordinary, None)?;
+        let draft = Self::draft(state, request, Admission::Ordinary, None, None)?;
         let mut all = Self::audit(state)?;
         all.push(draft.adoption);
         consumed(&prospective(state, &draft.records), &all)?;
-        Ok(DecisionPlan {
-            records: draft.records,
-            invalidations: vec![RecordId::from(request.event.id)],
-            accounting: match draft.recognition {
-                Some(r) => AccountingIntent::Recognitions(vec![r]),
-                None => AccountingIntent::NoEffect(NoEffectV1 {
-                    reason: "Explicit pending exposure; no native money".into(),
-                }),
-            },
-        })
+        Ok(adoption_plan(request, draft.records, draft.recognition))
     }
     /// Draft one adoption. A draft that replaces the legs of `retiring` may
     /// split its facts and binds facts that `retiring` adopted.
@@ -838,6 +851,7 @@ impl RecognitionEngine {
         request: &ActivityRequestV1,
         mode: Admission,
         retiring: Option<&ActivityAdoptionV1>,
+        trail: Option<&crate::audit_trail::AuditTrail>,
     ) -> Result<Draft, EngineError> {
         let facets = validate(state, request, true, retiring.is_some())?;
         let recognition = monetary(state, request, mode)?;
@@ -871,7 +885,14 @@ impl RecognitionEngine {
             .iter()
             .map(|binding| Ok(facet_of(state, &binding.source, false)?.0.0))
             .collect();
-        for old in state.records().of::<RecognitionV1>() {
+        // A trail of the verified prefix shows when no earlier recognition
+        // can conflict, without visiting each one.
+        let clear = trail.is_some_and(|trail| {
+            retiring.is_none()
+                && trail.clear_of(state, request, recognition.as_ref(), &facets, &roots)
+        });
+        let earlier = (!clear).then(|| state.records().of::<RecognitionV1>());
+        for old in earlier.into_iter().flatten() {
             if old.leg_ids.iter().any(|l| request.event.legs.contains(l))
                 || recognition.as_ref().is_some_and(|r| {
                     r.id == old.id
@@ -938,6 +959,12 @@ impl RecognitionEngine {
         })
     }
     pub fn audit(state: &DomainState) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
+        Self::audit_detail(state).map(|(adoptions, _)| adoptions)
+    }
+    /// The full audit, with the ownership it established.
+    pub(crate) fn audit_detail(
+        state: &DomainState,
+    ) -> Result<(Vec<ActivityAdoptionV1>, Ownership), EngineError> {
         let mut adoptions = Vec::new();
         // Replay has admitted each immutable correction owner against its exact
         // prior prefix. Keep the original adoption's reconstruction independent
@@ -951,33 +978,36 @@ impl RecognitionEngine {
             }
         }
         for (key, a) in state.records().entries::<ActivityAdoptionV1>() {
-            if key != RecordId::from(a.id) {
-                return Err(EngineError::refused("id").naming(a.id));
-            }
-            let request = restore(state, a)?;
-            if validate(state, &request, false, split.contains(&a.id))? != a.facets {
-                return Err(EngineError::refused("facets").naming(a.id));
-            }
-            if let Some(segment) = crate::segments::initial(state, &request, false)?
-                && state.records().get(&segment.id.into())
-                    != Some(&AuthoritativeRecordV1::AccountingSegment(segment))
-            {
-                return Err(EngineError::refused("status.kind").naming(a.id));
-            }
-            if let Some(r) = monetary(state, &request, Admission::Audit)? {
-                if lineage_owners.get(&r.lineage).map(Vec::as_slice) != Some([r.id].as_slice()) {
-                    return Err(duplicate("status.terms.lineage").naming(r.id));
-                }
-                if state.records().get(&RecordId::from(r.id))
-                    != Some(&AuthoritativeRecordV1::Recognition(r))
-                {
-                    return Err(EngineError::refused("status.recognition").naming(a.id));
-                }
-            }
+            audit_adoption(state, key, a, split.contains(&a.id), |r| {
+                lineage_owners.get(&r.lineage).map(Vec::as_slice) == Some([r.id].as_slice())
+            })?;
             adoptions.push(a.clone());
         }
-        consumed(state, &adoptions)?;
-        Ok(adoptions)
+        let owned = ownership(state, &adoptions)?;
+        Ok((adoptions, owned))
+    }
+    /// Plan one posted adoption against a prefix that `trail` describes.
+    /// The trail stands in for the audit of every earlier adoption, which
+    /// passed for this prefix, and checks the draft's ownership against what
+    /// that audit established. Any other request, or a draft the trail
+    /// cannot clear, takes `adopt`.
+    pub(crate) fn adopt_traced(
+        state: &DomainState,
+        request: &ActivityRequestV1,
+        trail: &crate::audit_trail::AuditTrail,
+    ) -> Result<DecisionPlan, EngineError> {
+        if !trail.simple_at(state)
+            || request.posted().is_none()
+            || request.prior_pending().is_some()
+            || request.opening().is_some()
+        {
+            return Self::adopt(state, request);
+        }
+        let draft = Self::draft(state, request, Admission::Ordinary, None, Some(trail))?;
+        if !trail.owns_none_of(state, &draft.adoption) {
+            return Self::adopt(state, request);
+        }
+        Ok(adoption_plan(request, draft.records, draft.recognition))
     }
     /// Clock-free projection; an accepted posted link or explicit expiry consumes pending.
     pub fn pending(state: &DomainState) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
@@ -989,12 +1019,64 @@ impl RecognitionEngine {
             .collect())
     }
 }
+/// Audit one retained adoption stored under `key` against `state`,
+/// except its ownership. `split` marks a correction's split replacement;
+/// `sole_owner` says whether a recognition is the only one of its lineage.
+pub(crate) fn audit_adoption(
+    state: &DomainState,
+    key: RecordId,
+    a: &ActivityAdoptionV1,
+    split: bool,
+    sole_owner: impl Fn(&RecognitionV1) -> bool,
+) -> Result<(), EngineError> {
+    if key != RecordId::from(a.id) {
+        return Err(EngineError::refused("id").naming(a.id));
+    }
+    let request = restore(state, a)?;
+    if validate(state, &request, false, split)? != a.facets {
+        return Err(EngineError::refused("facets").naming(a.id));
+    }
+    if let Some(segment) = crate::segments::initial(state, &request, false)?
+        && state.records().get(&segment.id.into())
+            != Some(&AuthoritativeRecordV1::AccountingSegment(segment))
+    {
+        return Err(EngineError::refused("status.kind").naming(a.id));
+    }
+    if let Some(r) = monetary(state, &request, Admission::Audit)? {
+        if !sole_owner(&r) {
+            return Err(duplicate("status.terms.lineage").naming(r.id));
+        }
+        if state.records().get(&RecordId::from(r.id))
+            != Some(&AuthoritativeRecordV1::Recognition(r))
+        {
+            return Err(EngineError::refused("status.recognition").naming(a.id));
+        }
+    }
+    Ok(())
+}
 /// One adoption's records. Its evidence ownership is checked separately,
 /// against every other adoption.
 struct Draft {
     adoption: ActivityAdoptionV1,
     records: Vec<AuthoritativeRecordV1>,
     recognition: Option<RecognitionV1>,
+}
+/// The plan that adopts `request` through a draft's records and recognition.
+fn adoption_plan(
+    request: &ActivityRequestV1,
+    records: Vec<AuthoritativeRecordV1>,
+    recognition: Option<RecognitionV1>,
+) -> DecisionPlan {
+    DecisionPlan {
+        records,
+        invalidations: vec![RecordId::from(request.event.id)],
+        accounting: match recognition {
+            Some(r) => AccountingIntent::Recognitions(vec![r]),
+            None => AccountingIntent::NoEffect(NoEffectV1 {
+                reason: "Explicit pending exposure; no native money".into(),
+            }),
+        },
+    }
 }
 /// Check prospective immutable ownership without mutating the caller state.
 fn prospective(state: &DomainState, records: &[AuthoritativeRecordV1]) -> DomainState {
@@ -1034,7 +1116,7 @@ pub(crate) fn adopt_drafts<'a>(
     let mut ids = BTreeSet::new();
     let mut planned = Vec::new();
     for request in requests {
-        let draft = RecognitionEngine::draft(state, request, Admission::Replacement, None)?;
+        let draft = RecognitionEngine::draft(state, request, Admission::Replacement, None, None)?;
         let Some(recognition) = draft.recognition else {
             return Err(EngineError::refused("status.terms"));
         };
@@ -1098,7 +1180,7 @@ pub(crate) fn replace_adoption(
     if request.prior_pending() != retired.prior_pending() {
         return Err(EngineError::refused("status.kind.prior_pending").naming(retired.id));
     }
-    let draft = RecognitionEngine::draft(state, request, Admission::Ordinary, Some(retired))?;
+    let draft = RecognitionEngine::draft(state, request, Admission::Ordinary, Some(retired), None)?;
     let recognition = draft
         .recognition
         .ok_or_else(|| EngineError::refused("status.terms"))?;

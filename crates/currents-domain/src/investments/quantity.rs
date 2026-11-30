@@ -351,8 +351,8 @@ impl InvestmentEngine {
 pub struct OpeningCohortV1 {
     pub recognition: RecognitionId,
     pub cutoff: Date,
-    pub quantity: Amount,
-    pub cost: SourceValue<Amount>,
+    pub quantity: Quantity,
+    pub cost: SourceValue<Money>,
     pub acquired: SourceValue<Date>,
 }
 
@@ -368,8 +368,8 @@ pub struct PositionTransferV1 {
     pub recognition: RecognitionId,
     pub effective: Date,
     /// Positive when the shares arrive, negative when they leave.
-    pub quantity: Amount,
-    pub cost: SourceValue<Amount>,
+    pub quantity: Quantity,
+    pub cost: SourceValue<Money>,
 }
 
 /// What one position holds through a date: its recognized quantity and
@@ -383,8 +383,8 @@ pub struct PositionTransferV1 {
 pub struct PositionHoldingsV1 {
     pub position: PositionId,
     pub through: Date,
-    pub quantity: Amount,
-    pub carrying: Amount,
+    pub quantity: Quantity,
+    pub carrying: Money,
     /// The live opening of the quantity account, when its cutoff is by
     /// `through`.
     pub opening: Option<OpeningCohortV1>,
@@ -676,7 +676,8 @@ fn expected<'a>(
     quantity: Option<&'a AdoptedLegV1>,
 ) -> Result<Expected<'a>, EngineError> {
     let buy = request.side == TradeSideV1::Buy;
-    let fee = request.fee;
+    // Postings carry ledger amounts.
+    let fee = request.fee.amount();
     if fee.coefficient < 0 || (cash.is_none() && fee.coefficient != 0) {
         return Err(EngineError::refused("fee"));
     }
@@ -958,10 +959,10 @@ impl InvestmentEngine {
             // split would change what that split posted.
             super::actions::after_splits(state, position.security, &quantity.leg.effective)?;
         }
-        if request.fee.unit_id != carrying.unit_id {
+        if request.fee.unit_id() != carrying.unit_id {
             return Err(EngineError::refused("fee"));
         }
-        exact(state, &request.fee)?;
+        exact(state, &request.fee.amount())?;
 
         let mut ids = BTreeSet::new();
         let fresh = [("id", request.id.uuid()), ("event.id", event.uuid())]
@@ -1036,8 +1037,18 @@ impl InvestmentEngine {
         };
         let security = Self::current(state, p.security)?;
         let (carrying, _) = account(state, p.carrying_account)?;
-        let quantity = posted(state, p.quantity_account, security.unit_id, through)?;
-        let carried = posted(state, p.carrying_account, carrying.unit_id, through)?;
+        let quantity = Quantity::from(posted(
+            state,
+            p.quantity_account,
+            security.unit_id,
+            through,
+        )?);
+        let carried = Money::from(posted(
+            state,
+            p.carrying_account,
+            carrying.unit_id,
+            through,
+        )?);
         // The active segment of the quantity account names its live opening.
         let (component, _) = account(state, p.quantity_account)?;
         let mut opening = None;
@@ -1058,7 +1069,7 @@ impl InvestmentEngine {
                 opening = Some(OpeningCohortV1 {
                     recognition: segment.opening,
                     cutoff: day(&posting.effective)?,
-                    quantity: posting.amount.normalized()?,
+                    quantity: Quantity::from(posting.amount).normalized()?,
                     cost: SourceValue::Unknown,
                     acquired: SourceValue::Unknown,
                 });
@@ -1110,7 +1121,7 @@ impl InvestmentEngine {
                             family: head.root,
                             recognition: *id,
                             effective,
-                            quantity: posting.amount.normalized()?,
+                            quantity: Quantity::from(posting.amount).normalized()?,
                             cost: SourceValue::Unknown,
                         });
                     }

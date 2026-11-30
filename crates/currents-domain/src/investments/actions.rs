@@ -445,7 +445,7 @@ impl InvestmentEngine {
                 let (carrying, _) = account(state, position.carrying_account)?;
                 let leg = &paid.cash.leg;
                 let event = &paid.event;
-                if paid.fraction.normalized()? != fraction
+                if paid.fraction.normalized()? != Quantity::from(fraction)
                     || event.interpretation != SourceValue::Known(interpretation.clone())
                     || event.legs != [leg.id]
                     || leg.movement.unit_id != carrying.unit_id
@@ -491,7 +491,7 @@ impl InvestmentEngine {
                         leg_id: leg.id,
                         source: paid.cash.sources[0].clone(),
                     },
-                    fraction,
+                    fraction: fraction.into(),
                     recognition: r.id,
                 });
                 records.push(AuthoritativeRecordV1::FinancialEvent(event.clone()));

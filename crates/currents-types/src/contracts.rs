@@ -166,7 +166,7 @@ impl Schema for AggregateV1 {
 // and observed day, the rate's freshness status and threshold, and the
 // exact product before the ownership share. `converted` is absent when the
 // rate is stale or unknown or the product is inexact.
-dto!(ConversionV1 { component:ComponentId, amount:Amount, observation:ObservationId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds:CommitSeq, converted:Option<Amount> });
+dto!(ConversionV1 { component:ComponentId, amount:Money, observation:ObservationId, rate:Rate, observed:TemporalValue, status:FreshnessStatus, threshold_seconds:CommitSeq, converted:Option<Money> });
 // A transfer between two counted components held at different shares, with
 // what it moved into or out of the household: the receiving share times the
 // amount less the sending share times the amount (C09, ruling G5 on #33).
@@ -186,7 +186,7 @@ choices!(HoldingQuantitySourceV1 {
 // product less that value; both are absent without a compatible price.
 // `reported` is the market value the latest snapshot listing the position
 // reports. It is shown and never counted.
-dto!(HoldingValuationV1 { component:ComponentId, position:PositionId, quantity:Amount, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Amount>, remainder:Option<Amount>, reported:Option<Amount> });
+dto!(HoldingValuationV1 { component:ComponentId, position:PositionId, quantity:Quantity, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Money>, remainder:Option<Money>, reported:Option<Money> });
 dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<AccountMovementV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<String>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
 dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });

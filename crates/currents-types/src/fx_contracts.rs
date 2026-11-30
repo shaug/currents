@@ -1,11 +1,10 @@
 //! C11 currency exchange records. CUR-023 owns their validation.
 use crate::*;
-// The price of one unit of `per`, the source currency, as an amount in the
-// destination currency, which `source` quoted at `quoted_at`. Its direction
-// is destination per source.
+// The rate `source` quoted at `quoted_at`: the price of one unit of the
+// source currency in the destination currency. Its direction is destination
+// per source.
 dto!(FxQuoteV1 {
-    price: Amount,
-    per: UnitId,
+    rate: Rate,
     quoted_at: TemporalValue,
     source: String
 });
@@ -19,14 +18,14 @@ choices!(FxSideV1 {
 // same currency.
 dto!(FxFeeV1 {
     side: FxSideV1,
-    amount: Amount,
+    amount: Money,
     account: AccountId
 });
 // A validated exchange's terms: the quote and the destination's declared cash
 // increment.
 dto!(FxRateTermsV1 {
     quote: FxQuoteV1,
-    increment: Amount
+    increment: Money
 });
 // An unresolved exchange's terms: the quote the source stated, if any, and
 // the owner's explanation.
@@ -65,9 +64,9 @@ dto!(FxRequestV1 {
 // posted destination amount).
 dto!(FxValidatedV1 {
     quote: FxQuoteV1,
-    increment: Amount,
-    exact: Amount,
-    remainder: Amount
+    increment: Money,
+    exact: Money,
+    remainder: Money
 });
 // The quote an unresolved exchange's source stated, kept as a source
 // assertion: the destination amount it `implied` (the converted source amount
@@ -75,8 +74,8 @@ dto!(FxValidatedV1 {
 // `implied`).
 dto!(FxStatedQuoteV1 {
     quote: FxQuoteV1,
-    implied: Amount,
-    difference: Amount
+    implied: Money,
+    difference: Money
 });
 // An unresolved exchange claims no validated rate. Without a stated quote its
 // difference is unknown.
@@ -99,19 +98,17 @@ dto!(FxExchangeV1 {
     source: AdoptedFacetV1,
     destination: AdoptedFacetV1,
     fees: Vec<FxFeeV1>,
-    posted: Amount,
+    posted: Money,
     status: Box<FxStatusV1>,
     recognition: RecognitionId,
     interpretation: InterpretationV1,
     governing_policy: PolicyReferenceV1
 });
-// One dated rate: the price of one unit of `base` as an amount in the quote
-// currency, which is `rate`'s unit. `venue` quoted it on `observed` to
-// `precision` decimal places, and `observation` is its evidence.
+// One dated rate. `venue` quoted it on `observed` to `precision` decimal
+// places, and `observation` is its evidence.
 dto!(FxRateV1 {
     observation: ObservationId,
-    base: UnitId,
-    rate: Amount,
+    rate: Rate,
     observed: TemporalValue,
     venue: String,
     precision: u8

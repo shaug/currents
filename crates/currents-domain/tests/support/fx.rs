@@ -112,8 +112,10 @@ pub fn exchanging() -> (DomainState, Rows) {
 /// 0.9 EUR per USD, quoted at 2026-11-10T14:00Z by `synthetic-bank`.
 pub fn quote() -> FxQuoteV1 {
     FxQuoteV1 {
-        price: money(9, 1, EUR),
-        per: unit_id(1),
+        rate: Rate {
+            per: unit_id(1),
+            price: Money::from(money(9, 1, EUR)),
+        },
         quoted_at: serde_json::from_value(serde_json::json!({
             "kind": "Instant",
             "utc": "2026-11-10T14:00:00Z",
@@ -210,7 +212,7 @@ pub fn charged(
         postings.push(posting(10, FU, &source, amount));
         fees.push(FxFeeV1 {
             side: FxSideV1::Source,
-            amount,
+            amount: Money::from(amount),
             account: account_id(FU),
         });
     }
@@ -218,7 +220,7 @@ pub fn charged(
         postings.push(posting(11, FE, &destination, amount));
         fees.push(FxFeeV1 {
             side: FxSideV1::Destination,
-            amount,
+            amount: Money::from(amount),
             account: account_id(FE),
         });
     }
@@ -245,7 +247,7 @@ pub fn charged(
         fees,
         basis: FxBasisV1::Validated(FxRateTermsV1 {
             quote: quote(),
-            increment: eur_cents(1),
+            increment: Money::from(eur_cents(1)),
         }),
         source_control: account_id(XU),
         destination_control: account_id(XE),

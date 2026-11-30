@@ -1,4 +1,5 @@
 //! Full frozen reconstruction into an explicit trusted-host destination.
+use currents_domain::audit_trail::AuditTrail;
 use currents_storage::{
     EncryptedStore, EvidenceHashes, FrozenCommit, HistoryReader, ReplayEvidence, ReplayReport,
 };
@@ -116,11 +117,12 @@ impl ReplayCoordinator {
             return Err(EngineError::invalid());
         }
         let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
+        let mut trail = AuditTrail::verified(&state)?;
         let mut hashes = EvidenceHashes::new();
         let mut stream = source.stream_prefix(through).await?;
         while let Some(commit) = stream.next().await? {
             control.checkpoint().await?;
-            let frozen = replay_step(source, &mut state, &commit).await?;
+            let frozen = replay_step(source, &mut state, &mut trail, &commit).await?;
             source
                 .write_frozen(destination, &frozen, &commit, &mut hashes)
                 .await?;
@@ -179,21 +181,22 @@ impl Replayed {
 /// Move a verified projection over one commit in place, with replay's
 /// per-commit checks: retained relationship content, domain records, the
 /// accounting index and its correspondence with the frozen batch, and the
-/// whole-projection audits. Returns the commit's frozen instructions for a
-/// destination write. A caller discards the state after an error.
+/// recognition and identity audits, which `trail` keeps from revalidating
+/// every earlier adoption. Returns the commit's frozen instructions for a
+/// destination write. A caller discards the state and trail after an error.
 pub(crate) async fn replay_step(
     source: &HistoryReader,
     state: &mut DomainState,
+    trail: &mut AuditTrail,
     commit: &DomainCommitV1,
 ) -> Result<FrozenCommit, EngineError> {
     verify_retained_relationships(source, commit).await?;
     // Domain errors come first, as when the index was checked after them.
     let frozen = source.frozen(state, commit).await;
-    currents_domain::ReplayEngine::apply(state, commit)?;
+    currents_domain::ReplayEngine::apply_traced(state, commit, trail)?;
     let frozen = frozen?;
     frozen.advance(state, commit)?;
-    currents_domain::recognition::RecognitionEngine::audit(state)?;
-    currents_domain::associations::IdentityEngine::audit(state)?;
+    trail.audit(state, commit)?;
     Ok(frozen)
 }
 

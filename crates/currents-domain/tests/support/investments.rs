@@ -660,7 +660,7 @@ pub fn trade(
         },
         cash: known(cash),
         quantity: known(quantity),
-        fee,
+        fee: Money::from(fee),
         terms: RecognitionTermsV1 {
             recognition_id: id::<RecognitionId>(n + 4),
             lineage: id(n + 5),

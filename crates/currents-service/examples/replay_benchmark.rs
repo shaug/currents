@@ -27,7 +27,7 @@ use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::{
-    ReplayEngine, associations::IdentityEngine, catalog::CatalogEngine, evidence::EvidenceEngine,
+    ReplayEngine, audit_trail::AuditTrail, catalog::CatalogEngine, evidence::EvidenceEngine,
     evidence::ValidatedEvidenceBatchV1, fx::FxEngine, investments::InvestmentEngine,
     recognition::RecognitionEngine,
 };
@@ -914,7 +914,7 @@ impl Generator {
             },
             cash: SourceValue::Known(cash_leg),
             quantity: SourceValue::Known(quantity_leg),
-            fee: fixture::amount(0),
+            fee: Money::from(fixture::amount(0)),
             terms,
             interpretation: adopted,
             governing_policy: PolicyReferenceV1 {
@@ -978,12 +978,14 @@ impl Generator {
             fees: vec![],
             basis: FxBasisV1::Validated(FxRateTermsV1 {
                 quote: FxQuoteV1 {
-                    price: Amount::new(9, 1, eur().id).map_err(fail("quote"))?,
-                    per: usd().id,
+                    rate: Rate {
+                        per: usd().id,
+                        price: Money::new(9, 1, eur().id).map_err(fail("quote"))?,
+                    },
                     quoted_at,
                     source: "synthetic-bank".into(),
                 },
-                increment: Amount::new(1, 2, eur().id).map_err(fail("increment"))?,
+                increment: Money::new(1, 2, eur().id).map_err(fail("increment"))?,
             }),
             source_control: household.exchange_usd,
             destination_control: household.exchange_eur,
@@ -1407,18 +1409,12 @@ async fn replay(source: &Path) -> Fallible<()> {
 
 /// Per-commit replay phases, each timed by tenth of the history so the
 /// output shows which phase's cost per commit grows with history size.
-const LOOP_PHASES: [&str; 5] = [
-    "read",
-    "apply",
-    "rebuild",
-    "recognition_audit",
-    "identity_audit",
-];
+const LOOP_PHASES: [&str; 4] = ["read", "apply", "rebuild", "audit"];
 
 /// The work of `recover_into`, one phase at a time: per commit the history
 /// read, domain replay, the accounting index and native rebuild into the
-/// destination, and the whole-projection audits, then the destination audit
-/// and the closing source check. Retained relationship content is not
+/// destination, and the recognition and identity audits, then the
+/// destination audit and the closing source check. Retained relationship content is not
 /// re-verified here; the generated history holds none.
 async fn phases(source: &Path) -> Fallible<()> {
     let started = Instant::now();
@@ -1442,6 +1438,7 @@ async fn phases(source: &Path) -> Fallible<()> {
     let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
     let total = usize::try_from(through.0).map_err(fail("count"))?;
     let mut hashes = EvidenceHashes::new();
+    let mut trail = AuditTrail::verified(&state).map_err(fail("audit"))?;
     let mut spent = [[Duration::ZERO; 10]; LOOP_PHASES.len()];
     let mut stream = history
         .stream_prefix(through)
@@ -1462,17 +1459,15 @@ async fn phases(source: &Path) -> Fallible<()> {
         // The same steps as recovery's replay step, in its order.
         let frozen = history.frozen(&state, &commit).await;
         mark(2);
-        ReplayEngine::apply(&mut state, &commit).map_err(fail("apply"))?;
+        ReplayEngine::apply_traced(&mut state, &commit, &mut trail).map_err(fail("apply"))?;
         mark(1);
         let frozen = frozen.map_err(fail("frozen"))?;
         frozen
             .advance(&mut state, &commit)
             .map_err(fail("advance"))?;
         mark(2);
-        RecognitionEngine::audit(&state).map_err(fail("recognition audit"))?;
+        trail.audit(&state, &commit).map_err(fail("audit"))?;
         mark(3);
-        IdentityEngine::audit(&state).map_err(fail("identity audit"))?;
-        mark(4);
         history
             .write_frozen(&destination, &frozen, &commit, &mut hashes)
             .await
