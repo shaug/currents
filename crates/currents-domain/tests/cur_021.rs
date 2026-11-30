@@ -2846,7 +2846,7 @@ fn cur_021_holdings_claim_supported() {
     let mut merger = action_on(
         8950,
         SECA,
-        CorporateActionTermsV1::Unsupported("merger".into()),
+        CorporateActionRequestTermsV1::Unsupported("merger".into()),
         "2026-11-25",
     );
     merger.interpretation = owner(vec![rows["merger"].observation]);
