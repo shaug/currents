@@ -14,7 +14,7 @@ use currents_protocol::{
 use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
-    accounting::{AccountingIndexV1, AccountingPrefixV1, FrozenNativeOperationV1},
+    accounting::{AccountingIndexV1, FrozenNativeOperationV1},
     amount::Amount,
     commands::{AccountingIntent, CommandResultV1, CommandState, EffectsV1, NativeHead},
     errors::{EngineError, ErrorClass},
@@ -69,31 +69,28 @@ fn key(c: &CommitmentV1, generation: u32, ordinal: u64) -> OccurrenceKeyV1 {
     }
 }
 
-// Exact-prefix immutable test snapshot, refreshed after each accepted commit.
-// Deliberately not a new production host, C06 replay implementation or background
-// scheduler. There is no storage capability inside CommitmentEngine.
+// Plans commitments with a calendar restored from retained content. Deliberately
+// not a new production host, C06 replay implementation or background scheduler.
+// There is no storage capability inside CommitmentEngine.
 struct PlanningFixture {
-    state: DomainState,
     engine: CommitmentEngine,
 }
 impl CommandPlanner for PlanningFixture {
     fn prepare(
         &self,
         body: &CommandBodyV1,
-        prefix: &AccountingPrefixV1,
+        state: &DomainState,
+        _: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
-        if self.state.accounting().map(|s| &s.prefix) != Some(prefix) {
-            return Err(EngineError::invalid());
-        }
         let OperationV1::SetCommitment(c) = &body.operation else {
             return Err(EngineError::version());
         };
-        let decision_plan = self.engine.set(&self.state, c)?;
+        let decision_plan = self.engine.set(state, c)?;
         assert!(matches!(
             decision_plan.accounting,
             AccountingIntent::NoEffect(_)
         ));
-        let frozen_batch = AccountingAdapter::freeze(&decision_plan.accounting, &self.state)?;
+        let frozen_batch = AccountingAdapter::freeze(&decision_plan.accounting, state)?;
         assert!(frozen_batch.operations.is_empty());
         assert_eq!(
             frozen_batch.result_expectations.financial_entry_count,
@@ -123,7 +120,7 @@ impl CommandPlanner for PlanningFixture {
             },
         })
     }
-    fn query(&self, _: &QueryV1, _: &AccountingPrefixV1) -> Result<QueryResponseV1, EngineError> {
+    fn query(&self, _: &QueryV1, _: &DomainState) -> Result<QueryResponseV1, EngineError> {
         Err(EngineError::version())
     }
 }
@@ -435,7 +432,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
             id::<InstanceId>(999),
             ServiceProfile::Synthetic,
             f.host.clone(),
-            Arc::new(PlanningFixture { state, engine }),
+            Arc::new(PlanningFixture { engine }),
             f.clock.clone(),
         )
         .await
@@ -499,7 +496,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
         id::<InstanceId>(999),
         ServiceProfile::Synthetic,
         f.host.clone(),
-        Arc::new(PlanningFixture { state, engine }),
+        Arc::new(PlanningFixture { engine }),
         f.clock.clone(),
     )
     .await
@@ -684,7 +681,7 @@ async fn durable_boundary_regressions(
                 id::<InstanceId>(999),
                 ServiceProfile::Synthetic,
                 f.host.clone(),
-                Arc::new(PlanningFixture { state, engine }),
+                Arc::new(PlanningFixture { engine }),
                 f.clock.clone(),
             )
             .await

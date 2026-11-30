@@ -2,7 +2,7 @@
 //! service, from their golden wire commands (ruling G2 on #33).
 use currents_protocol::{CommandBodyV1, OperationV1, RequestContext};
 // The lifecycle support names the service crate this way.
-use currents_service as service_api;
+use currents_service::{self as service_api, CommandPlanner, DomainPlanner};
 use currents_types::{
     accounting::FrozenEntryV1,
     commands::{CommandResultV1, CommandState, NativeHead},
@@ -16,7 +16,7 @@ use currents_types::{
     state::{DomainState, Records},
     time::SourceValue,
 };
-use std::sync::atomic::Ordering::SeqCst;
+use std::sync::{Arc, atomic::Ordering::SeqCst};
 
 #[path = "support/counting.rs"]
 mod counting;
@@ -140,10 +140,14 @@ fn declarations() -> [CatalogRequestV1; 6] {
     ]
 }
 
-/// A service that starts from the dataset bootstrap and one import of the
-/// bank row that pays the loan, then declares the six accounts.
-async fn world(dir: &tempfile::TempDir) -> (support::Fixture, NativeHead) {
-    let (mut f, empty) = bootstrap_with_evidence(
+/// A service that plans with `planner` and starts from the dataset bootstrap
+/// and one import of the bank row that pays the loan, then declares the six
+/// accounts.
+async fn world(
+    dir: &tempfile::TempDir,
+    planner: Arc<dyn CommandPlanner>,
+) -> (support::Fixture, NativeHead) {
+    let (mut f, empty) = bootstrap_genesis(
         &dir.path().join("cur024.db"),
         &[RetainedEvidence {
             n: PAID,
@@ -152,11 +156,12 @@ async fn world(dir: &tempfile::TempDir) -> (support::Fixture, NativeHead) {
             kind: ObservationKind::Movement,
             text: "synthetic loan payment from checking",
         }],
+        |_, _, _| {},
+        planner,
     )
     .await;
     for (n, request) in (24_000..).zip(declarations()) {
         submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
-        refresh_financial(&mut f, None).await;
     }
     (f, empty)
 }
@@ -220,7 +225,6 @@ async fn commit_from_two_clients(
         .unwrap();
     assert_eq!(retry, result);
     assert_eq!(f.prefix().await.through, CommitSeq(prior.0 + 1));
-    refresh_financial(f, None).await;
     result
 }
 
@@ -244,7 +248,7 @@ fn replayed(state: &DomainState) -> Replayed {
 #[tokio::test]
 async fn cur_024_wire_commands() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut f, empty) = world(&dir).await;
+    let (mut f, empty) = world(&dir, Arc::new(DomainPlanner)).await;
     // Both clients read every result under the owner's one grant.
     f.host.shared_grant.store(true, SeqCst);
 
@@ -316,13 +320,9 @@ async fn cur_024_wire_commands() {
 #[tokio::test]
 async fn cur_024_wire_commands_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let (mut f, _) = world(&dir).await;
-    let state = refresh_financial(&mut f, None).await;
-    let counting = std::sync::Arc::new(Counting {
-        inner: currents_service::DomainPlanner::new(state, None),
-        prepared: std::sync::atomic::AtomicUsize::new(0),
-    });
-    f.planner.set(counting.clone());
+    let counting = Arc::new(Counting::default());
+    let (f, _) = world(&dir, counting.clone()).await;
+    let prepared = counting.prepared.load(SeqCst);
     let head = f.prefix().await.through;
     let manual = body(&f, 24_200, golden("RecordManualPosition")).await;
     let payment = body(&f, 24_201, golden("RecordLoanPayment")).await;
@@ -337,7 +337,7 @@ async fn cur_024_wire_commands_refused() {
         assert_eq!(refused.unwrap_err().class, ErrorClass::Unauthorized);
     }
     f.host.unrelated.store(false, SeqCst);
-    assert_eq!(counting.prepared.load(SeqCst), 0);
+    assert_eq!(counting.prepared.load(SeqCst), prepared);
     assert_eq!(f.prefix().await.through, head);
 
     // The payment, sent under the observation's command ID, cannot use the

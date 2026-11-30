@@ -60,7 +60,7 @@ async fn purchase_on_a(path: &Path) -> (support::Fixture, DomainState, Recogniti
     }
     let recognition = terms.recognition_id;
     submit(&mut f, 55_001, OperationV1::AdoptActivity(request)).await;
-    let state = refresh_financial(&mut f, None).await;
+    let state = f.state();
     (f, state, recognition)
 }
 
@@ -235,7 +235,8 @@ async fn cur_017_identity_correction_keeps_claims_current() {
         store.writer().commit(&state, prepared).await.unwrap();
         store.close().await.unwrap();
         f.service = f.reopen().await;
-        state = refresh_financial(&mut f, None).await;
+        support::recover_service(&f.service).await;
+        state = f.state();
         f.service.close().await.unwrap();
         recorded.push(claim);
     }

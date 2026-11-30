@@ -70,16 +70,11 @@ async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
     }
     state
 }
-/// Installs a planner for the service's verified state. The service keeps that
-/// state current after its own commits, so only a reopened service replays.
+/// The service's verified state. The service keeps it current after its own
+/// commits, so only a reopened service replays.
 async fn refresh(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState {
     match f.service.verified_projection() {
-        Ok(state) => {
-            f.host.reconnect();
-            f.planner
-                .set(Arc::new(DomainPlanner::new(state.clone(), None)));
-            state
-        }
+        Ok(state) => state,
         Err(error) if error.class == ErrorClass::ResultUnknown => reopen(f, path, empty).await,
         Err(error) => panic!("verified projection did not follow the last commit: {error:?}"),
     }
@@ -91,8 +86,6 @@ async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState 
     let store = open(path).await;
     let state = snapshot(&store, empty).await;
     f.host.reconnect();
-    f.planner
-        .set(Arc::new(DomainPlanner::new(state.clone(), None)));
     f.service = Service::new(
         store,
         support::id::<DatasetId>(1000),
@@ -155,7 +148,7 @@ fn synthetic_receipt(n: u32, observation: &ObservationVersionV1) -> Authoritativ
     })
 }
 async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
-    let f = Fixture::at_path(path.to_path_buf()).await;
+    let f = Fixture::at_path_with_planner(path.to_path_buf(), Arc::new(DomainPlanner)).await;
     let empty = f.prefix().await.native_head;
     f.service.close().await.unwrap();
     let store = open(path).await;
@@ -270,7 +263,8 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
         .unwrap();
     store.close().await.unwrap();
     let mut f = f;
-    f.service = f.reopen().await; // Host/clock only; production domain planner installed by refresh.
+    // The reopened service replays genesis.
+    f.service = f.reopen().await;
     refresh(&mut f, path, empty.clone()).await;
     (f, empty)
 }
@@ -319,7 +313,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     use std::sync::atomic::Ordering;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("catalog-negatives.db");
-    let (mut f, empty) = bootstrap(&path).await;
+    let (mut f, _) = bootstrap(&path).await;
     let before = f.prefix().await;
     let valid = data::catalog();
     let mut body = f.body(110);
@@ -349,7 +343,6 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     assert!(serde_json::from_value::<CatalogRequestV1>(wire).is_err());
     assert_eq!(f.prefix().await, before);
     submit(&mut f, 111, OperationV1::SetAccountCatalog(valid.clone())).await;
-    refresh(&mut f, &path, empty).await;
     let accepted = f.prefix().await;
     let mut change = valid;
     change.revision_id = data::id(13);
@@ -362,9 +355,8 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     f.service.close().await.unwrap();
 }
 
-async fn declare_activity_accounts(f: &mut Fixture, path: &Path, empty: &NativeHead) {
+async fn declare_activity_accounts(f: &mut Fixture) {
     submit(f, 120, OperationV1::SetAccountCatalog(data::catalog())).await;
-    refresh(f, path, empty.clone()).await;
     for (n, role, class, sign) in [
         (
             30,
@@ -402,7 +394,6 @@ async fn declare_activity_accounts(f: &mut Fixture, path: &Path, empty: &NativeH
             OperationV1::SetAccountCatalog(request),
         )
         .await;
-        refresh(f, path, empty.clone()).await;
     }
 }
 fn binding(n: u32, value: i128) -> SourceFacetBindingV1 {
@@ -418,7 +409,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("recognition.db");
     let (mut f, empty) = bootstrap(&path).await;
-    declare_activity_accounts(&mut f, &path, &empty).await;
+    declare_activity_accounts(&mut f).await;
     let before = f.prefix().await;
     let original = refresh(&mut f, &path, empty.clone()).await;
     let original_receipts: Vec<_> = [202, 212]
@@ -496,7 +487,7 @@ async fn cur_013_2_service_corroboration_is_one_entry() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("corroboration.db");
     let (mut f, empty) = bootstrap(&path).await;
-    declare_activity_accounts(&mut f, &path, &empty).await;
+    declare_activity_accounts(&mut f).await;
     let mut request = data::posted(binding(210, -96), 400, 30);
     let corroboration = binding(230, -96);
     request.legs[0].sources.push(corroboration.clone());
@@ -529,7 +520,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("opening.db");
         let (mut f, empty) = bootstrap(&path).await;
-        declare_activity_accounts(&mut f, &path, &empty).await;
+        declare_activity_accounts(&mut f).await;
         let mut request = data::posted(
             binding(if supported { 260 } else { 250 }, 3300),
             700,
@@ -587,7 +578,7 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invalid-money.db");
     let (mut f, empty) = bootstrap(&path).await;
-    declare_activity_accounts(&mut f, &path, &empty).await;
+    declare_activity_accounts(&mut f).await;
     let before = f.prefix().await;
     let valid = data::posted(binding(210, -96), 400, 30);
     let mut invalid = Vec::new();
@@ -640,7 +631,7 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("reference-closure.db");
     let (mut f, empty) = bootstrap(&path).await;
-    declare_activity_accounts(&mut f, &path, &empty).await;
+    declare_activity_accounts(&mut f).await;
     let before = f.prefix().await;
     f.service.close().await.unwrap();
     let store = open(&path).await;
@@ -753,7 +744,7 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("policy-history.db");
     let (mut f, empty) = bootstrap(&path).await;
-    declare_activity_accounts(&mut f, &path, &empty).await;
+    declare_activity_accounts(&mut f).await;
     submit(
         &mut f,
         601,
@@ -843,7 +834,7 @@ async fn coherent_catalog_corruption_cannot_activate_replay_projection() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invalid-replay.db");
     let (mut f, empty) = bootstrap(&path).await;
-    declare_activity_accounts(&mut f, &path, &empty).await;
+    declare_activity_accounts(&mut f).await;
     f.service.close().await.unwrap();
     let store = open(&path).await;
     let before = store.writer().audited_prefix().await.unwrap();
@@ -923,7 +914,7 @@ async fn anchor_posting_date_service_opening_rejects_mismatch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("anchor-opening-dates.db");
     let (mut f, empty) = bootstrap(&path).await;
-    declare_activity_accounts(&mut f, &path, &empty).await;
+    declare_activity_accounts(&mut f).await;
     let before = f.prefix().await;
     for (i, day) in ["2026-10-31", "2026-11-02"].into_iter().enumerate() {
         let mut bad = anchor_opening_request();
@@ -932,7 +923,6 @@ async fn anchor_posting_date_service_opening_rejects_mismatch() {
         }
         reject_anchor_dates(&mut f, bad, 410 + i as u128).await;
     }
-    refresh(&mut f, &path, empty.clone()).await;
     assert_eq!(f.prefix().await, before);
     submit(
         &mut f,
@@ -952,14 +942,13 @@ async fn anchor_posting_date_service_activity_rejects_before_or_at_cutoff() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("anchor-activity-dates.db");
     let (mut f, empty) = bootstrap(&path).await;
-    declare_activity_accounts(&mut f, &path, &empty).await;
+    declare_activity_accounts(&mut f).await;
     submit(
         &mut f,
         430,
         OperationV1::AdoptActivity(anchor_opening_request()),
     )
     .await;
-    refresh(&mut f, &path, empty.clone()).await;
     let before = f.prefix().await;
     let mut valid = data::posted(binding(230, -96), 800, 30);
     valid.legs[0].leg.effective = data::date("2026-11-02");
@@ -973,7 +962,6 @@ async fn anchor_posting_date_service_activity_rejects_before_or_at_cutoff() {
         }
         reject_anchor_dates(&mut f, bad, 440 + i as u128).await;
     }
-    refresh(&mut f, &path, empty.clone()).await;
     assert_eq!(f.prefix().await, before);
     submit(&mut f, 450, OperationV1::AdoptActivity(valid)).await;
     let accepted = f.prefix().await;
@@ -994,7 +982,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("catalog-batch.db");
     let (mut f, empty) = bootstrap(&path).await;
-    declare_activity_accounts(&mut f, &path, &empty).await;
+    declare_activity_accounts(&mut f).await;
     // There are catalog declarations but no activity/adoption records.
     f.service.close().await.unwrap();
     let store = open(&path).await;

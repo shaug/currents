@@ -1,5 +1,5 @@
 //! One serialized writer; dropping a submit future never drops admitted work.
-use crate::{admission::*, commands::*};
+use crate::{ImportEvidence, admission::*, commands::*};
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
     PreviewV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock, canonical_bytes,
@@ -372,6 +372,24 @@ impl Service {
         ctx: RequestContext,
         body: CommandBodyV1,
     ) -> Result<PreviewV1, EngineError> {
+        self.preview_with(ctx, body, None).await
+    }
+    /// Previews a `PublishImport` of `evidence`, a capture the trusted host
+    /// holds. Every other command uses `preview`.
+    pub async fn preview_import(
+        &self,
+        ctx: RequestContext,
+        body: CommandBodyV1,
+        evidence: ImportEvidence,
+    ) -> Result<PreviewV1, EngineError> {
+        self.preview_with(ctx, body, Some(evidence)).await
+    }
+    async fn preview_with(
+        &self,
+        ctx: RequestContext,
+        body: CommandBodyV1,
+        import: Option<ImportEvidence>,
+    ) -> Result<PreviewV1, EngineError> {
         let now = self.authenticate(&ctx, None)?;
         self.inner.host.authorize_command(&ctx, &body)?;
         if body.dataset_id != self.inner.dataset {
@@ -383,29 +401,8 @@ impl Service {
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
-        let plan = self.inner.planner.prepare(&body, &prefix)?;
-        plan.validate_scope()?;
-        match (&body.operation, &plan.import) {
-            (OperationV1::PublishImport(request), Some(evidence)) => {
-                if *request != evidence.request() {
-                    return Err(EngineError::invalid());
-                }
-                let expected = evidence.plan(&self.verified_projection()?)?;
-                let limits = CanonicalLimits {
-                    max_bytes: 64 * 1_048_576,
-                    max_collection_items: 65_536,
-                };
-                if canonical_bytes_with_limits(&expected, limits)?
-                    != canonical_bytes_with_limits(&plan.decision_plan, limits)?
-                {
-                    return Err(EngineError::invalid());
-                }
-            }
-            (OperationV1::PublishImport(_), None) | (_, Some(_)) => {
-                return Err(EngineError::invalid());
-            }
-            (_, None) => {}
-        }
+        let plan =
+            self.with_verified_projection(|state| self.plan(&body, state, import.as_ref()))??;
         if plan.frozen_batch.preconditions != prefix
             || plan.decision_plan.invalidations != plan.effects.invalidations
             || plan.decision_plan.records.iter().any(|r| {
@@ -474,6 +471,40 @@ impl Service {
             },
         );
         Ok(preview)
+    }
+    /// The planner's plan for `body` at the verified `state`. Only a
+    /// `PublishImport` carries evidence, and its plan must be the evidence
+    /// engine's.
+    fn plan(
+        &self,
+        body: &CommandBodyV1,
+        state: &DomainState,
+        import: Option<&ImportEvidence>,
+    ) -> Result<CommandPlan, EngineError> {
+        let plan = self.inner.planner.prepare(body, state, import)?;
+        plan.validate_scope()?;
+        match (&body.operation, &plan.import) {
+            (OperationV1::PublishImport(request), Some(evidence)) => {
+                if *request != evidence.request() {
+                    return Err(EngineError::invalid());
+                }
+                let expected = evidence.plan(state)?;
+                let limits = CanonicalLimits {
+                    max_bytes: 64 * 1_048_576,
+                    max_collection_items: 65_536,
+                };
+                if canonical_bytes_with_limits(&expected, limits)?
+                    != canonical_bytes_with_limits(&plan.decision_plan, limits)?
+                {
+                    return Err(EngineError::invalid());
+                }
+            }
+            (OperationV1::PublishImport(_), None) | (_, Some(_)) => {
+                return Err(EngineError::invalid());
+            }
+            (_, None) => {}
+        }
+        Ok(plan)
     }
     pub async fn submit(
         &self,
@@ -893,8 +924,8 @@ impl Service {
                 .writer();
             self.finish_step(writer).await?;
         }
-        self.with_verified_projection(|_| ())?;
-        let response = self.inner.planner.query(&query, &prefix)?;
+        let response =
+            self.with_verified_projection(|state| self.inner.planner.query(&query, state))??;
         if response.processed_head != prefix.through || response.basis != query.basis {
             return Err(error(ErrorClass::IntegrityFailure));
         }

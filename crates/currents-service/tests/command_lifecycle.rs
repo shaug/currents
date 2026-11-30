@@ -1,14 +1,14 @@
 //! CUR010 qualification through the service surface and real encrypted storage.
 #[path = "support/lifecycle.rs"]
+#[allow(dead_code)]
 mod support;
 use currents_accounting::test_fixtures::{self, ClosureFault};
 use currents_protocol::{
     CommandBodyV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1, canonical_bytes,
     command_digest,
 };
-use currents_service::{self as service_api, CommandPlan, CommandPlanner};
+use currents_service::{self as service_api, CommandPlan, CommandPlanner, ImportEvidence};
 use currents_types::{
-    accounting::AccountingPrefixV1,
     commands::{
         AccountingIntent, CommandState, MetadataDeclarationV1, ReviewDisposition,
         ReviewDispositionV1,
@@ -17,6 +17,7 @@ use currents_types::{
     ids::{CommitSeq, Digest, SessionId, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
     records::AuthoritativeRecordV1,
+    state::DomainState,
 };
 use std::sync::Arc;
 use support::*;
@@ -537,24 +538,23 @@ async fn cur_010_4() {
     f.service.close().await.unwrap();
 }
 
-/// The default planner's review plan with one part changed.
-struct Altered(Box<dyn Fn(&mut CommandPlan) + Send + Sync>);
+/// The default planner, with one part of command 81's plan changed.
+struct Altered(fn(&mut CommandPlan, &DomainState));
 impl CommandPlanner for Altered {
     fn prepare(
         &self,
         body: &CommandBodyV1,
-        prefix: &AccountingPrefixV1,
+        state: &DomainState,
+        import: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
-        let mut plan = Planner.prepare(body, prefix)?;
-        (self.0)(&mut plan);
+        let mut plan = Planner.prepare(body, state, import)?;
+        if body.command_id == id(81) {
+            (self.0)(&mut plan, state);
+        }
         Ok(plan)
     }
-    fn query(
-        &self,
-        query: &QueryV1,
-        prefix: &AccountingPrefixV1,
-    ) -> Result<QueryResponseV1, EngineError> {
-        Planner.query(query, prefix)
+    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
+        Planner.query(query, state)
     }
 }
 
@@ -592,21 +592,20 @@ async fn declare_catalog(f: &Fixture) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn refuses_a_frozen_batch_that_differs_from_its_plan() {
     use currents_accounting::AccountingAdapter;
-    let f = Fixture::new().await;
-    declare_catalog(&f).await;
     // A well-formed batch for another intent: it declares a unit natively
     // while the plan's accounting has no effect.
-    let other = AccountingAdapter::freeze(
-        &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
-            accounts: vec![],
-            units: vec![euro()],
-        }),
-        &f.service.verified_projection().unwrap(),
-    )
-    .unwrap();
-    f.planner.set(Arc::new(Altered(Box::new(move |plan| {
-        plan.frozen_batch = other.clone();
-    }))));
+    let f = Fixture::with_planner(Arc::new(Altered(|plan, state| {
+        plan.frozen_batch = AccountingAdapter::freeze(
+            &AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
+                accounts: vec![],
+                units: vec![euro()],
+            }),
+            state,
+        )
+        .unwrap();
+    })))
+    .await;
+    declare_catalog(&f).await;
     let before = f.prefix().await;
     let body = review(&f, 81, 1);
     let error = f
@@ -619,7 +618,6 @@ async fn refuses_a_frozen_batch_that_differs_from_its_plan() {
     assert_eq!(f.prefix().await, before);
     assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
     // A plan whose batch matches still goes through.
-    f.planner.set(Arc::new(Planner));
     let body = review(&f, 82, 1);
     let result = f
         .service
@@ -632,11 +630,9 @@ async fn refuses_a_frozen_batch_that_differs_from_its_plan() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_failed_correspondence_check_stops_writes() {
-    let f = Fixture::new().await;
-    declare_catalog(&f).await;
     // The plan's batch is its own freeze, but its records name a unit that the
     // native ledger never declares, so the stored records and batch disagree.
-    f.planner.set(Arc::new(Altered(Box::new(|plan| {
+    let f = Fixture::with_planner(Arc::new(Altered(|plan, _| {
         let catalog = id(7006);
         plan.decision_plan
             .records
@@ -646,7 +642,9 @@ async fn a_failed_correspondence_check_stops_writes() {
                 units: vec![euro()],
             }));
         plan.effects.records.push(catalog.into());
-    }))));
+    })))
+    .await;
+    declare_catalog(&f).await;
     let body = review(&f, 81, 1);
     let result = f
         .service
@@ -658,7 +656,6 @@ async fn a_failed_correspondence_check_stops_writes() {
     assert_eq!(result.health, vec![Health::IntegrityFailed]);
     assert_eq!(f.service.replay_health().unwrap(), Health::IntegrityFailed);
     // The next command is refused before any write.
-    f.planner.set(Arc::new(Planner));
     let next = review(&f, 82, 2);
     for error in [
         f.service.preview(f.ctx(), next.clone()).await.unwrap_err(),

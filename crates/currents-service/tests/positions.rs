@@ -2,7 +2,7 @@
 //! the encrypted service.
 use currents_domain::position::PositionEngine;
 use currents_protocol::{CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, QueryV1};
-use currents_service as service_api;
+use currents_service::{self as service_api, CommandPlanner, DomainPlanner};
 use currents_types::{
     accounting::AccountingIndexV1,
     commands::{CommandResultV1, CommandState, NativeHead},
@@ -33,6 +33,7 @@ mod support;
 #[allow(dead_code)]
 mod support_financial;
 use counting::Counting;
+use std::sync::Arc;
 use support_financial::*;
 
 #[tokio::test]
@@ -49,7 +50,7 @@ async fn cur_018_4_service_query_uses_one_basis() {
     request.ownership.account_id = request.catalog.account_id;
     request.catalog.display_name = "Synthetic position".into();
     submit(&mut f, 56_001, OperationV1::SetAccountCatalog(request)).await;
-    let state = refresh_financial(&mut f, None).await;
+    let state = f.state();
     let head = f.prefix().await.through;
     assert_eq!(state.through(), head);
 
@@ -94,6 +95,53 @@ async fn cur_018_4_service_query_uses_one_basis() {
         let error = f.service.query(f.ctx(), previous).await.unwrap_err();
         assert_eq!(error.class, ErrorClass::StaleBasis);
     }
+}
+
+/// The planner the service opened with plans a catalog command, an import and
+/// a catalog revision, and answers a position query after each commit.
+#[tokio::test]
+async fn one_planner_serves_every_commit() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut f, _) = bootstrap(&dir.path().join("one-planner.db")).await;
+    let component = support::id(700);
+    let mut request = fixture::catalog();
+    request.revision_id = support::id(702);
+    request.catalog.component_id = component;
+    request.catalog.account_id = support::id::<AccountId>(703);
+    request.ownership.account_id = request.catalog.account_id;
+    let mut renamed = request.clone();
+    renamed.prior_revision = Some(request.revision_id);
+    renamed.revision_id = support::id(704);
+    renamed.catalog.display_name = "Synthetic renamed position".into();
+    let genesis = f.state().through();
+    submit(&mut f, 56_101, OperationV1::SetAccountCatalog(request)).await;
+    answers_at(&f, component, CommitSeq(genesis.0 + 1)).await;
+    publish_csv(&mut f, 200, "1", "2026-11-01").await;
+    answers_at(&f, component, CommitSeq(genesis.0 + 2)).await;
+    submit(&mut f, 56_102, OperationV1::SetAccountCatalog(renamed)).await;
+    answers_at(&f, component, CommitSeq(genesis.0 + 3)).await;
+}
+
+/// Checks that the service is at `head` and answers a position query for
+/// `component` there from its verified state.
+async fn answers_at(f: &support::Fixture, component: ComponentId, head: CommitSeq) {
+    let state = f.state();
+    assert_eq!(state.through(), head);
+    let basis = read_basis(head);
+    let query = QueryV1 {
+        kind: QueryKindV1::QueryPosition,
+        basis: basis.clone(),
+        accounts: vec![],
+        records: vec![component.into()],
+    };
+    let response = f.service.query(f.ctx(), query).await.unwrap();
+    assert_eq!(response.processed_head, head);
+    let scope = AccountScope {
+        accounts: vec![],
+        components: vec![component],
+    };
+    let expected = PositionEngine::query(&state, &basis, &scope).unwrap();
+    assert_eq!(response.output, QueryOutputV1::Position(expected));
 }
 
 /// Connections S1 and S2.
@@ -204,6 +252,10 @@ struct World {
 
 impl World {
     async fn new(focus: Name) -> Self {
+        Self::with_planner(focus, Arc::new(DomainPlanner)).await
+    }
+
+    async fn with_planner(focus: Name, planner: Arc<dyn CommandPlanner>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         // Observation `n`, its connection, original ID and amount.
         let balances = [
@@ -237,6 +289,7 @@ impl World {
                     kind: BalanceKindV1::Posted,
                 }];
             },
+            planner,
         )
         .await;
         for name in NAMES {
@@ -257,7 +310,6 @@ impl World {
                 OperationV1::SetAccountCatalog(request),
             )
             .await;
-            refresh_financial(&mut f, None).await;
         }
         Self {
             dir,
@@ -329,7 +381,7 @@ impl World {
             .unwrap();
         assert_eq!(result.commit, Some(CommitSeq(prior.0 + 1)));
         assert_eq!(result.effects, preview.effects);
-        let state = refresh_financial(&mut self.f, None).await;
+        let state = self.f.state();
         // The preview's one record is the committed revision.
         let [revision] = result.effects.records.as_slice() else {
             panic!("one revision")
@@ -407,13 +459,9 @@ fn perimeter(head: CommitSeq, numerator: u64) -> SetDatasetPolicyV1 {
 #[tokio::test]
 async fn cur_018_policy_commands_authorized_and_versioned() {
     use std::sync::atomic::Ordering::SeqCst;
-    let mut world = World::new(Name::A).await;
-    let state = refresh_financial(&mut world.f, None).await;
-    let counting = std::sync::Arc::new(Counting {
-        inner: currents_service::DomainPlanner::new(state, None),
-        prepared: std::sync::atomic::AtomicUsize::new(0),
-    });
-    world.f.planner.set(counting.clone());
+    let counting = Arc::new(Counting::default());
+    let world = World::with_planner(Name::A, counting.clone()).await;
+    let prepared = counting.prepared.load(SeqCst);
     let head = world.head().await;
     let next = CommitSeq(head.0 + 1);
     let body = world.body(57_001, perimeter(head, 1)).await;
@@ -439,7 +487,7 @@ async fn cur_018_policy_commands_authorized_and_versioned() {
         .submit(world.f.ctx(), body.clone(), forged)
         .await;
     assert_eq!(refused.unwrap_err().class, ErrorClass::Unauthorized);
-    assert_eq!(counting.prepared.load(SeqCst), 0);
+    assert_eq!(counting.prepared.load(SeqCst), prepared);
     assert_eq!(world.head().await, head);
 
     // Two approved requests name the same prior version. The first commits.
@@ -464,7 +512,6 @@ async fn cur_018_policy_commands_authorized_and_versioned() {
     assert_eq!(world.head().await, next);
     // Restated at the new head, the stale prior version has no plan to
     // approve.
-    refresh_financial(&mut world.f, None).await;
     let restated = world.body(57_003, perimeter(next, 2)).await;
     let refused = world.f.service.preview(world.f.ctx(), restated).await;
     assert_eq!(refused.unwrap_err().class, ErrorClass::InvalidReference);

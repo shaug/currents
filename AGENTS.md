@@ -39,9 +39,12 @@ as a `core test start_ms=... duration_ms=...` line in the core and MSRV logs.
 
 - Reopen or restart the service only when reopening is the behavior under test.
   Each reopen replays the whole history, so a test that reopens after every
-  commit gets slower with the square of its commit count. To change a service
-  test's planner, swap it through `PlannerSlot`
-  (`crates/currents-service/tests/support/lifecycle.rs`) instead of restarting.
+  commit gets slower with the square of its commit count. The planner plans
+  from the service's verified state, so a test keeps one planner for the life
+  of its service. A test that needs a fixture planner passes it to
+  `Fixture::with_planner` or `Fixture::at_path_with_planner`
+  (`crates/currents-service/tests/support/lifecycle.rs`), which open the
+  service with it.
 - Do not start `cargo` from a test. Each nested build competes for the shared
   target directory and slows every test running beside it. The quality gate
   rejects any function under `crates/` that calls `Command::new("cargo")`,
