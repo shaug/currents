@@ -237,14 +237,7 @@ impl crate::schema::Schema for DisposalV1 {
         ]})
     }
 }
-impl From<DisposalV1> for RecordId {
-    fn from(disposal: DisposalV1) -> Self {
-        match disposal {
-            DisposalV1::Sale(trade) => trade.into(),
-            DisposalV1::CashInLieu(event) => event.into(),
-        }
-    }
-}
+
 // One adopted disposal basis: the disposal, the selection, the result, each
 // lot share in the order the disposal takes them, the gain account and the
 // recognition that moves the cost out of the carrying amount.

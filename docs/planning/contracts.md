@@ -2312,6 +2312,7 @@ KnownDisposalV1 { carrying_cost:Amount, gross_gain:Amount, fees:Amount, net_resu
 PartialDisposalV1 { quantity:Amount, carrying_cost:Amount, unknown_quantity:Amount }
 DisposalResultV1 = Known(KnownDisposalV1) | Partial(PartialDisposalV1)
 DisposalBasisRequestV1 { schema_version, id, disposal:LegId, selection:LotSelectionV1, gain_account:AccountId, terms:RecognitionTermsV1 }
+DisposalV1 = Sale(TradeId) | CashInLieu(EventId)
 DisposalBasisV1 { id, schema_version, disposal:DisposalV1, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId }
 ```
 

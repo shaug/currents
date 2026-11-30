@@ -274,7 +274,7 @@ async fn prefix_visibility() {
         .unwrap()
         .clone();
     if let AuthoritativeRecordV1::Commitment(c) = &mut commitment {
-        c.settlement = SettlementRuleV1::HolidayCalendar(PolicyReferenceV1 {
+        c.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
             id: id(500),
             version: 1,
         });

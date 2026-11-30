@@ -765,7 +765,11 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             if basis.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            m.reference(&["Trade", "FinancialEvent"], &v["trade"], None);
+            let disposal = match basis.disposal {
+                DisposalV1::Sale(_) => "Trade",
+                DisposalV1::CashInLieu(_) => "FinancialEvent",
+            };
+            m.reference(&[disposal], &v["disposal"]["value"], None);
             m.reference(&["Recognition"], &v["recognition"], None);
             m.reference(&["Account"], &v["gain_account"], None);
             for share in v["shares"].as_array().ok_or_else(EngineError::invalid)? {
@@ -1378,6 +1382,36 @@ mod tests {
                 .iter()
                 .any(|d| d.kind == "FxRates" && d.id == "00000000-0000-0000-0000-000000008090")
         );
+    }
+
+    #[test]
+    fn disposal_basis_references_the_disposal_it_names() {
+        let mut basis: DisposalBasisV1 = serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-0000-0000-000000008590",
+            "schema_version": 1,
+            "disposal": {"kind": "Sale", "value": "00000000-0000-0000-0000-000000008500"},
+            "selection": {"kind": "Fifo"},
+            "result": {"kind": "Partial", "value": {
+                "quantity": {"coefficient": "0", "scale": 0, "unit_id": "00000000-0000-0000-0000-000000000001"},
+                "carrying_cost": {"coefficient": "0", "scale": 0, "unit_id": "00000000-0000-0000-0000-000000000001"},
+                "unknown_quantity": {"coefficient": "0", "scale": 0, "unit_id": "00000000-0000-0000-0000-000000000001"}
+            }},
+            "shares": [],
+            "gain_account": "00000000-0000-0000-0000-000000008510",
+            "recognition": "00000000-0000-0000-0000-000000008520"
+        }))
+        .unwrap();
+        let names = |basis: &DisposalBasisV1, kind: &str| {
+            describe(&AuthoritativeRecordV1::DisposalBasis(basis.clone()))
+                .unwrap()
+                .references
+                .iter()
+                .any(|r| r.kinds == [kind] && r.id == "00000000-0000-0000-0000-000000008500")
+        };
+        assert!(names(&basis, "Trade"));
+        basis.disposal =
+            DisposalV1::CashInLieu(EventId::new(uuid::Uuid::from_u128(0x8500)).unwrap());
+        assert!(names(&basis, "FinancialEvent"));
     }
 
     #[test]

@@ -553,7 +553,7 @@ async fn unsupported_descriptor_preserves_upgrade_classification() {
     valid
         .records
         .push(AuthoritativeRecordV1::Commitment(commitment.clone()));
-    commitment.settlement = SettlementRuleV1::HolidayCalendar(PolicyReferenceV1 {
+    commitment.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
         id: id(1),
         version: 1,
     });
@@ -643,7 +643,7 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
         .records
         .extend(records.into_iter().map(|(_, record)| record));
     let (store, mut commit) = accepted_boundary(store, &path, &first, valid).await;
-    commitment.settlement = SettlementRuleV1::HolidayCalendar(PolicyReferenceV1 {
+    commitment.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
         id: id(1),
         version: 1,
     });

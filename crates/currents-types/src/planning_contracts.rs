@@ -58,11 +58,16 @@ impl Schema for ForecastMonthsV1 {
 }
 dto!(PlanningEmptyV1 {});
 dto!(PlanningAmountsV1 { nominal:SourceValue<Amount>, low:SourceValue<Amount>, base:SourceValue<Amount>, high:SourceValue<Amount> });
+// A holiday calendar no record kind defines yet, by ID and version.
+dto!(CalendarReferenceV1 {
+    id: RecordId,
+    version: u32
+});
 dto!(SettlementRangeV1 {
     earliest: CivilDateV1,
     latest: CivilDateV1
 });
-tagged!(SettlementRuleV1 { SameDay(PlanningEmptyV1), NextWeekday(PlanningEmptyV1), PreviousWeekday(PlanningEmptyV1), HolidayCalendar(PolicyReferenceV1), Range(SettlementRangeV1) });
+tagged!(SettlementRuleV1 { SameDay(PlanningEmptyV1), NextWeekday(PlanningEmptyV1), PreviousWeekday(PlanningEmptyV1), HolidayCalendar(CalendarReferenceV1), Range(SettlementRangeV1) });
 choices!(CommitmentKindV1 {
     Expense,
     Income,
