@@ -870,16 +870,7 @@ impl RecognitionEngine {
         let mut all = Self::audit_in(&lookup)?;
         all.push(draft.adoption);
         consumed(&prospective(state, &draft.records), &all)?;
-        Ok(DecisionPlan {
-            records: draft.records,
-            invalidations: vec![RecordId::from(request.event.id)],
-            accounting: match draft.recognition {
-                Some(r) => AccountingIntent::Recognitions(vec![r]),
-                None => AccountingIntent::NoEffect(NoEffectV1 {
-                    reason: "Explicit pending exposure; no native money".into(),
-                }),
-            },
-        })
+        Ok(adoption_plan(request, draft.records, draft.recognition))
     }
     /// Draft one adoption. A draft that replaces the legs of `retiring` may
     /// split its facts and binds facts that `retiring` adopted.
@@ -1054,16 +1045,7 @@ impl RecognitionEngine {
         if !trail.owns_none_of(&lookup, &draft.adoption) {
             return Self::adopt(state, request);
         }
-        Ok(DecisionPlan {
-            records: draft.records,
-            invalidations: vec![RecordId::from(request.event.id)],
-            accounting: match draft.recognition {
-                Some(r) => AccountingIntent::Recognitions(vec![r]),
-                None => AccountingIntent::NoEffect(NoEffectV1 {
-                    reason: "Explicit pending exposure; no native money".into(),
-                }),
-            },
-        })
+        Ok(adoption_plan(request, draft.records, draft.recognition))
     }
     /// Clock-free projection; an accepted posted link or explicit expiry consumes pending.
     pub fn pending(state: &DomainState) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
@@ -1116,6 +1098,23 @@ struct Draft {
     adoption: ActivityAdoptionV1,
     records: Vec<AuthoritativeRecordV1>,
     recognition: Option<RecognitionV1>,
+}
+/// The plan that adopts `request` through a draft's records and recognition.
+fn adoption_plan(
+    request: &ActivityRequestV1,
+    records: Vec<AuthoritativeRecordV1>,
+    recognition: Option<RecognitionV1>,
+) -> DecisionPlan {
+    DecisionPlan {
+        records,
+        invalidations: vec![RecordId::from(request.event.id)],
+        accounting: match recognition {
+            Some(r) => AccountingIntent::Recognitions(vec![r]),
+            None => AccountingIntent::NoEffect(NoEffectV1 {
+                reason: "Explicit pending exposure; no native money".into(),
+            }),
+        },
+    }
 }
 /// Check prospective immutable ownership without mutating the caller state.
 fn prospective(state: &DomainState, records: &[AuthoritativeRecordV1]) -> DomainState {
