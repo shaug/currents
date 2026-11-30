@@ -156,9 +156,7 @@ fn convert(
     let Some(rate) = FxEngine::rate(state, amount.unit_id, currency, rates.day)? else {
         return Ok(None);
     };
-    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records().get(&rate.observation.into())
-    else {
+    let Some(observation) = state.records().find(rate.observation) else {
         return Err(incomplete());
     };
     let boundary = Boundary::of(&rate.observed)
@@ -486,9 +484,7 @@ fn lines<'a>(
         );
     let mut found = Vec::new();
     for (observation, facet) in allocated {
-        let Some(AuthoritativeRecordV1::ObservationVersion(version)) =
-            state.records().get(&observation.into())
-        else {
+        let Some(version) = state.records().find(observation) else {
             return Err(incomplete());
         };
         let date = facets(state, observation)?
@@ -502,9 +498,7 @@ fn lines<'a>(
         });
     }
     for edge in head.captured_allocations.iter().filter(|e| e.leg == leg.id) {
-        let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records().get(&edge.source.capture.into())
-        else {
+        let Some(capture) = state.records().find(edge.source.capture) else {
             return Err(incomplete());
         };
         let row = IdentityEngine::retained_facet(state, &edge.source, leg.movement.unit_id)?;
@@ -695,8 +689,7 @@ fn moving_legs<'s>(
 ) -> Result<Vec<&'s FinancialLegV1>, EngineError> {
     let mut found = Vec::new();
     for id in &head.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*id).into())
-        else {
+        let Some(leg) = state.records().find(*id) else {
             return Err(incomplete());
         };
         if !fee(state, head, leg)? {
@@ -930,9 +923,7 @@ pub(crate) fn aggregate(
     let mut components = Vec::new();
     let mut held = Vec::new();
     for (component, found) in found {
-        let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records().get(&component.into())
-        else {
+        let Some(root) = state.records().find(component) else {
             return Err(EngineError::refused("component").naming(component));
         };
         let (found, holding) = holding(state, day, root, found)?;

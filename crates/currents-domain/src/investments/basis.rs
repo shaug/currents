@@ -285,8 +285,7 @@ fn posted_day(
     recognition: RecognitionId,
     account: AccountId,
 ) -> Result<Date, EngineError> {
-    let Some(AuthoritativeRecordV1::Recognition(r)) = state.records().get(&recognition.into())
-    else {
+    let Some(r) = state.records().find(recognition) else {
         return Err(incomplete());
     };
     let posting = r.postings.iter().find(|p| p.account_id == account);
@@ -602,7 +601,7 @@ fn inventory(
 ) -> Result<Inventory<'_>, EngineError> {
     let holdings = InvestmentEngine::holdings(state, position, through)?;
     let index = state.accounting().ok_or_else(incomplete)?;
-    let Some(AuthoritativeRecordV1::Position(p)) = state.records().get(&position.into()) else {
+    let Some(p) = state.records().find(position) else {
         return Err(incomplete());
     };
     let currency = unit(state, account(state, p.carrying_account)?.0.unit_id)?;
@@ -945,9 +944,7 @@ fn cash_target<'a>(
     action: &CorporateActionV1,
     paid: &CashInLieuV1,
 ) -> Result<Target<'a>, EngineError> {
-    let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
-        state.records().get(&paid.cash.leg_id.into())
-    else {
+    let Some(cash) = state.records().find(paid.cash.leg_id) else {
         return Err(incomplete());
     };
     Ok(Target {
@@ -1010,8 +1007,7 @@ fn preview(
     let Some(cash) = target.cash else {
         return unknown(UnknownBasisV1::MissingCash);
     };
-    let Some(AuthoritativeRecordV1::Position(p)) = state.records().get(&target.position.into())
-    else {
+    let Some(p) = state.records().find(target.position) else {
         return Err(incomplete());
     };
     if let Some(action) = super::actions::unresolved(state, p.security, on)?.first() {
@@ -1207,8 +1203,7 @@ pub(crate) fn transfer_request(
 
 /// The terms of the recognition `next` holds as `id`.
 fn terms(next: &DomainState, id: RecognitionId) -> Result<RecognitionTermsV1, EngineError> {
-    let Some(AuthoritativeRecordV1::Recognition(recognition)) = next.records().get(&id.into())
-    else {
+    let Some(recognition) = next.records().find(id) else {
         return Err(incomplete());
     };
     Ok(RecognitionTermsV1 {
@@ -1242,14 +1237,13 @@ fn family(state: &DomainState, root: AssociationId) -> Result<(Move<'_>, Move<'_
     }
     let mut legs = Vec::new();
     for id in &head.recognitions {
-        let Some(AuthoritativeRecordV1::Recognition(r)) = state.records().get(&(*id).into()) else {
+        let Some(r) = state.records().find(*id) else {
             return Err(incomplete());
         };
         let ([leg_id], false) = (r.leg_ids.as_slice(), index.reversed.contains(id)) else {
             return Err(EngineError::refused("family").naming(root));
         };
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*leg_id).into())
-        else {
+        let Some(leg) = state.records().find(*leg_id) else {
             return Err(incomplete());
         };
         let position = state
@@ -1372,9 +1366,7 @@ impl BasisEngine {
         let cash = disposed
             .cash
             .ok_or_else(|| EngineError::refused("disposal").naming(request.disposal))?;
-        let Some(AuthoritativeRecordV1::Position(position)) =
-            state.records().get(&disposed.position.into())
-        else {
+        let Some(position) = state.records().find(disposed.position) else {
             return Err(incomplete());
         };
         let (carrying, _) = account(state, position.carrying_account)?;
@@ -1385,9 +1377,7 @@ impl BasisEngine {
             return Err(EngineError::refused("gain_account"));
         }
         // The disposal-clearing account the disposal posted its proceeds to.
-        let Some(AuthoritativeRecordV1::Recognition(sold)) =
-            state.records().get(&disposed.recognition.into())
-        else {
+        let Some(sold) = state.records().find(disposed.recognition) else {
             return Err(incomplete());
         };
         let mut clearing = None;

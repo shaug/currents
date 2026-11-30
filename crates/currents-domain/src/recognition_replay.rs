@@ -123,9 +123,7 @@ pub(crate) fn validate_transition(
                 let (prior, next) = transition
                     .both()
                     .ok_or_else(|| EngineError::refused("records"))?;
-                let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-                    next.records().get(&revision.component_id.into())
-                else {
+                let Some(root) = next.records().find(revision.component_id) else {
                     return Err(EngineError::refused("records").naming(revision.component_id));
                 };
                 // Independent plans share the prior prefix. Their combined
@@ -319,14 +317,10 @@ pub(crate) fn validate_transition(
                 let mut legs = Vec::new();
                 let mut events = Vec::new();
                 for id in &revision.legs {
-                    let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                        next.records().get(&(*id).into())
-                    else {
+                    let Some(leg) = next.records().find(*id) else {
                         return Err(EngineError::refused("records").naming(*id));
                     };
-                    let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-                        next.records().get(&leg.event_id.into())
-                    else {
+                    let Some(event) = next.records().find(leg.event_id) else {
                         return Err(EngineError::refused("records").naming(leg.event_id));
                     };
                     if !events.contains(event) {
@@ -336,9 +330,7 @@ pub(crate) fn validate_transition(
                 }
                 let mut recognitions = Vec::new();
                 for id in &revision.recognitions {
-                    let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-                        next.records().get(&(*id).into())
-                    else {
+                    let Some(recognition) = next.records().find(*id) else {
                         return Err(EngineError::refused("records").naming(*id));
                     };
                     recognitions.push(recognition.clone());

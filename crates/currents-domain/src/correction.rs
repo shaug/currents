@@ -196,14 +196,10 @@ impl CorrectionEngine {
         // A split already posted the quantity held before it, so a quantity
         // dated before the latest split stays (#220 corrects splits).
         if let SourceValue::Known(facet) = &retired.quantity {
-            let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                state.records().get(&RecordId::from(facet.leg_id))
-            else {
+            let Some(leg) = state.records().find(facet.leg_id) else {
                 return Err(EngineError::refused("quantity").naming(facet.leg_id));
             };
-            let Some(AuthoritativeRecordV1::Position(position)) =
-                state.records().get(&retired.position.into())
-            else {
+            let Some(position) = state.records().find(retired.position) else {
                 return Err(EngineError::refused("position").naming(retired.position));
             };
             if crate::investments::actions::after_splits(state, position.security, &leg.effective)
@@ -382,9 +378,7 @@ impl CorrectionEngine {
             ),
             RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(replaced)) => {
                 let held = holding(records)?;
-                let Some(AuthoritativeRecordV1::LoanPayment(payment)) =
-                    held.records().get(&replaced.replacement.into())
-                else {
+                let Some(payment) = held.records().find(replaced.replacement) else {
                     return Err(
                         EngineError::refused("remap_disposition").naming(replaced.replacement)
                     );
@@ -394,9 +388,7 @@ impl CorrectionEngine {
             }
             RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(replaced)) => {
                 let held = holding(records)?;
-                let Some(AuthoritativeRecordV1::ActivityAdoption(adoption)) =
-                    held.records().get(&replaced.replacement.into())
-                else {
+                let Some(adoption) = held.records().find(replaced.replacement) else {
                     return Err(
                         EngineError::refused("remap_disposition").naming(replaced.replacement)
                     );
@@ -413,9 +405,7 @@ impl CorrectionEngine {
                 replacement_trade, ..
             } => {
                 let held = holding(records)?;
-                let Some(AuthoritativeRecordV1::Trade(trade)) =
-                    held.records().get(&RecordId::from(*replacement_trade))
-                else {
+                let Some(trade) = held.records().find(*replacement_trade) else {
                     return Err(
                         EngineError::refused("remap_disposition").naming(*replacement_trade)
                     );
@@ -820,9 +810,7 @@ pub(crate) fn remapped(
                 let old = next
                     .supersedes
                     .ok_or_else(|| EngineError::refused("remapping"))?;
-                let Some(AuthoritativeRecordV1::Organization(prior)) =
-                    state.records().get(&old.into())
-                else {
+                let Some(prior) = state.records().find(old) else {
                     return Err(EngineError::refused("remapping").naming(old));
                 };
                 if !prior.allocations.is_empty() || !next.allocations.is_empty() {
@@ -837,9 +825,7 @@ pub(crate) fn remapped(
                 records.push(AuthoritativeRecordV1::Organization(next.clone()));
             }
             OrganizationRemapV1::Assignment(remap) => {
-                let Some(AuthoritativeRecordV1::OrganizationAssignment(prior)) =
-                    state.records().get(&remap.supersedes.into())
-                else {
+                let Some(prior) = state.records().find(remap.supersedes) else {
                     return Err(EngineError::refused("remapping").naming(remap.supersedes));
                 };
                 // Releasing a value on several legs would drop it from legs
@@ -1181,8 +1167,7 @@ fn retained_recognition<'a>(
     id: RecognitionId,
     field: &'static str,
 ) -> Result<&'a RecognitionV1, EngineError> {
-    let Some(AuthoritativeRecordV1::Recognition(r)) = state.records().get(&RecordId::from(id))
-    else {
+    let Some(r) = state.records().find(id) else {
         return Err(EngineError::refused(field).naming(id));
     };
     let [frozen] = index

@@ -111,15 +111,11 @@ impl CommandPlanner for DomainPlanner {
                 AuthoritativeRecordV1::AccountCatalogRevision(r) => accounts.push(r.account_id),
                 AuthoritativeRecordV1::FinancialLeg(leg) => accounts.push(leg.account_id),
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
-                    let Some(AuthoritativeRecordV1::ActivityAdoption(pending)) =
-                        self.state.records().get(&expiry.pending_adoption.into())
-                    else {
+                    let Some(pending) = self.state.records().find(expiry.pending_adoption) else {
                         return Err(EngineError::invalid());
                     };
                     for leg in &pending.legs {
-                        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                            self.state.records().get(&(*leg).into())
-                        else {
+                        let Some(leg) = self.state.records().find(*leg) else {
                             return Err(EngineError::invalid());
                         };
                         accounts.push(leg.account_id);

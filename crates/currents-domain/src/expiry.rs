@@ -23,9 +23,7 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
     if expiry.interpretation.evidence.len() > 16384 {
         return Err(EngineError::refused("interpretation.evidence"));
     }
-    let Some(AuthoritativeRecordV1::ActivityAdoption(pending)) =
-        state.records().get(&expiry.pending_adoption.into())
-    else {
+    let Some(pending) = state.records().find(expiry.pending_adoption) else {
         return Err(EngineError::refused("pending_adoption").naming(expiry.pending_adoption));
     };
     if pending.id != expiry.pending_adoption || !pending.status.is_pending() {

@@ -20,9 +20,7 @@ fn source_time(
     kind: ObservationKind,
 ) -> Result<Date, EngineError> {
     fact_in(state, binding)?;
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) =
-        state.records().get(&binding.parse_product.into())
-    else {
+    let Some(p) = state.records().find(binding.parse_product) else {
         return Err(incomplete());
     };
     let f = p
@@ -61,9 +59,7 @@ fn opening_basis<'s, 'r>(
         return Err(EngineError::refused("status.kind.included_activity"));
     }
     let leg = &request.legs[0];
-    let Some(AuthoritativeRecordV1::AccountComponent(c)) =
-        state.records().get(&opening.component_id.into())
-    else {
+    let Some(c) = state.records().find(opening.component_id) else {
         return Err(incomplete());
     };
     if c.id != opening.component_id {
@@ -158,9 +154,7 @@ pub(crate) fn initial(
     if !admission {
         // Retained history must still hold one linear chain per component.
         active(state, c.id)?;
-        let Some(AuthoritativeRecordV1::AccountingSegment(anchor)) =
-            state.records().get(&opening.segment_id.into())
-        else {
+        let Some(anchor) = state.records().find(opening.segment_id) else {
             return Err(incomplete());
         };
         if anchor.component != c.id || anchor.opening != terms.recognition_id {
@@ -169,9 +163,7 @@ pub(crate) fn initial(
         if let Some(prior) = anchor.prior_segment {
             // Replay admitted this successor by deriving its whole plan again.
             // The native index proves that the opening it replaced is reversed.
-            let Some(AuthoritativeRecordV1::AccountingSegment(prior)) =
-                state.records().get(&prior.into())
-            else {
+            let Some(prior) = state.records().find(prior) else {
                 return Err(incomplete());
             };
             let index = state.accounting().ok_or_else(incomplete)?;
@@ -271,9 +263,7 @@ pub(crate) fn movement_boundary<'a>(
         let Some(opening) = a.opening() else {
             continue;
         };
-        let Some(AuthoritativeRecordV1::AccountComponent(c)) =
-            state.records().get(&opening.component_id.into())
-        else {
+        let Some(c) = state.records().find(opening.component_id) else {
             return Err(incomplete());
         };
         let cutoff = civil(&opening.cutoff)?;
@@ -508,8 +498,7 @@ impl SegmentEngine {
             // dividend is refused as corrections refuse it. No ticket replaces
             // a currency exchange or a loan payment yet.
             for again in &backfill.reemissions {
-                if let Some(AuthoritativeRecordV1::Recognition(original)) =
-                    state.records().get(&again.original.into())
+                if let Some(original) = state.records().find(again.original)
                     && (crate::investments::quantity::holds_quantity(state, original)?
                         || crate::investments::actions::reinvested(state, original.id)
                         || crate::fx::exchanges(state, original)
@@ -520,18 +509,14 @@ impl SegmentEngine {
                 }
             }
         }
-        let Some(AuthoritativeRecordV1::AccountingSegment(prior)) =
-            state.records().get(&request.prior_segment.into())
-        else {
+        let Some(prior) = state.records().find(request.prior_segment) else {
             return Err(incomplete());
         };
         // A replaced segment is no longer active, so it cannot be replaced again.
         if active(state, prior.component)? != Some(prior) {
             return Err(EngineError::refused("prior_segment").naming(prior.id));
         }
-        let Some(AuthoritativeRecordV1::AccountComponent(c)) =
-            state.records().get(&prior.component.into())
-        else {
+        let Some(c) = state.records().find(prior.component) else {
             return Err(incomplete());
         };
         let mut owners = state
@@ -545,9 +530,7 @@ impl SegmentEngine {
             return Err(EngineError::refused("prior_segment").naming(prior.id));
         };
         let old_cutoff = civil(&old_basis.cutoff)?;
-        let Some(AuthoritativeRecordV1::Recognition(old_opening)) =
-            state.records().get(&prior.opening.into())
-        else {
+        let Some(old_opening) = state.records().find(prior.opening) else {
             return Err(incomplete());
         };
         if index.reversed.contains(&prior.opening)
@@ -683,9 +666,7 @@ impl SegmentEngine {
         let mut originals = Vec::new();
         let mut reissues = Vec::new();
         for again in &backfill.reemissions {
-            let Some(AuthoritativeRecordV1::Recognition(original)) =
-                state.records().get(&again.original.into())
-            else {
+            let Some(original) = state.records().find(again.original) else {
                 return Err(incomplete());
             };
             // Activity on the account after the old cutoff keeps its IDs.
@@ -1083,7 +1064,7 @@ fn replace_quantity(
         touched.extend(r.postings.iter().map(|p| p.account_id));
     }
     for id in &allocations {
-        let Some(AuthoritativeRecordV1::Recognition(r)) = state.records().get(&(*id).into()) else {
+        let Some(r) = state.records().find(*id) else {
             return Err(incomplete());
         };
         touched.extend(r.postings.iter().map(|p| p.account_id));
@@ -1224,9 +1205,7 @@ pub(crate) fn replayed(
                 });
             }
             AuthoritativeRecordV1::SegmentReemission(link) => {
-                let Some(AuthoritativeRecordV1::Recognition(again)) =
-                    next.records().get(&link.replacement.into())
-                else {
+                let Some(again) = next.records().find(link.replacement) else {
                     return Err(EngineError::refused("replacement").naming(link.id));
                 };
                 reemissions.push(ReemissionV1 {
@@ -1238,9 +1217,7 @@ pub(crate) fn replayed(
             _ => {}
         }
     }
-    let Some(AuthoritativeRecordV1::AccountComponent(component)) =
-        prior.records().get(&successor.component.into())
-    else {
+    let Some(component) = prior.records().find(successor.component) else {
         return Err(incomplete());
     };
     let backfill = if crate::catalog::unit(prior, component.unit_id)?.kind == UnitKind::Security {

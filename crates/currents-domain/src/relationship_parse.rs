@@ -79,12 +79,10 @@ fn metadata(p: &RelationshipParseRevisionV1, r: &ImportReceiptV1) -> Result<(), 
     Ok(())
 }
 fn capture(state: &DomainState, id: CaptureId) -> Result<&RelationshipCaptureV1, EngineError> {
-    let Some(AuthoritativeRecordV1::RelationshipCapture(c)) = state.records().get(&id.into())
-    else {
+    let Some(c) = state.records().find(id) else {
         return Err(EngineError::refused("capture").naming(id));
     };
-    let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records().get(&c.receipt_id.into())
-    else {
+    let Some(r) = state.records().find(c.receipt_id) else {
         return Err(EngineError::refused("capture").naming(c.receipt_id));
     };
     crate::relationship_evidence::validate_metadata(c, r)?;
@@ -134,14 +132,10 @@ pub(crate) fn validate(
         let Some(id) = current.prior_parse else {
             break;
         };
-        let Some(AuthoritativeRecordV1::RelationshipParseRevision(prior)) =
-            state.records().get(&id.into())
-        else {
+        let Some(prior) = state.records().find(id) else {
             return Err(EngineError::refused("prior_parse").naming(id));
         };
-        let Some(AuthoritativeRecordV1::ImportReceipt(r)) =
-            state.records().get(&prior.receipt_id.into())
-        else {
+        let Some(r) = state.records().find(prior.receipt_id) else {
             return Err(EngineError::refused("receipt_id").naming(prior.receipt_id));
         };
         if prior.id != id {
@@ -177,12 +171,10 @@ pub fn retained_row(
     let Some(id) = binding.parse_revision else {
         return Ok(base.clone());
     };
-    let Some(AuthoritativeRecordV1::RelationshipParseRevision(p)) = state.records().get(&id.into())
-    else {
+    let Some(p) = state.records().find(id) else {
         return Err(EngineError::refused("parse_revision").naming(id));
     };
-    let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records().get(&p.receipt_id.into())
-    else {
+    let Some(r) = state.records().find(p.receipt_id) else {
         return Err(EngineError::refused("parse_revision").naming(p.receipt_id));
     };
     if p.id != id || p.capture != c.id {
@@ -211,9 +203,7 @@ pub(crate) fn require_current(
         {
             continue;
         }
-        let Some(AuthoritativeRecordV1::ImportReceipt(r)) =
-            state.records().get(&p.receipt_id.into())
-        else {
+        let Some(r) = state.records().find(p.receipt_id) else {
             return Err(EngineError::refused("parse_revision").naming(p.receipt_id));
         };
         validate(state, p, r)?;

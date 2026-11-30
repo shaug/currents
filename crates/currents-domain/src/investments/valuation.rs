@@ -519,7 +519,7 @@ impl ValuationEngine {
         state: &DomainState,
         position: PositionId,
     ) -> Result<Vec<ReportedValueV1>, EngineError> {
-        let Some(AuthoritativeRecordV1::Position(p)) = state.records().get(&position.into()) else {
+        let Some(p) = state.records().find(position) else {
             return Err(incomplete());
         };
         let mut found = Vec::new();

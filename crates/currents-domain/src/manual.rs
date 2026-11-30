@@ -63,9 +63,7 @@ impl ManualEngine {
         request: &ManualPositionV1,
     ) -> Result<DecisionPlan, EngineError> {
         crate::catalog::version(request.schema_version)?;
-        let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records().get(&request.component.into())
-        else {
+        let Some(root) = state.records().find(request.component) else {
             return Err(EngineError::refused("component").naming(request.component));
         };
         let current = CatalogEngine::current(state, root.id)?;

@@ -244,9 +244,7 @@ fn anchor(
     let Some(anchor) = Anchor::active(state, account)?.filter(|a| a.cutoff <= day) else {
         return Ok(None);
     };
-    let Some(AuthoritativeRecordV1::AccountingSegment(segment)) =
-        state.records().get(&anchor.segment.into())
-    else {
+    let Some(segment) = state.records().find(anchor.segment) else {
         return Err(EngineError::refused("segment").naming(anchor.segment));
     };
     Ok(Some((anchor, segment)))
@@ -479,9 +477,7 @@ fn unresolved_payment(
 ) -> bool {
     let reversed = state.accounting().map(|index| &index.reversed);
     state.records().of::<LoanPaymentRecordV1>().any(|payment| {
-        let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
-            state.records().get(&payment.cash.leg_id.into())
-        else {
+        let Some(cash) = state.records().find(payment.cash.leg_id) else {
             return false;
         };
         payment.loan == component
@@ -588,8 +584,7 @@ fn pending(
 ) -> Result<Vec<AccountMovementV1>, EngineError> {
     let mut found = Vec::new();
     for leg_id in adoptions.iter().flat_map(|a| &a.legs) {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*leg_id).into())
-        else {
+        let Some(leg) = state.records().find(*leg_id) else {
             return Err(incomplete());
         };
         if leg.account_id != account
@@ -623,7 +618,7 @@ fn coverage(state: &DomainState, sources: &[SourceIdentityV1]) -> Vec<CoverageV1
     receipts.sort();
     let mut found = Vec::new();
     for (_, id) in receipts {
-        if let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records().get(&id.into())
+        if let Some(receipt) = state.records().find(id)
             && sources.contains(&receipt.source)
         {
             found.extend(receipt.reported_coverage.iter().cloned());

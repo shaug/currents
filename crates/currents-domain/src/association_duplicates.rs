@@ -50,8 +50,7 @@ pub(crate) fn plan(
     let survivor = r
         .survivor
         .ok_or_else(|| EngineError::refused("revision.survivor"))?;
-    let Some(AuthoritativeRecordV1::FinancialLeg(chosen)) = state.records().get(&survivor.into())
-    else {
+    let Some(chosen) = state.records().find(survivor) else {
         return Err(EngineError::refused("revision.survivor").naming(survivor));
     };
     let index = state
@@ -66,8 +65,7 @@ pub(crate) fn plan(
     let mut owner = None;
     let mut covered = BTreeSet::new();
     for leg_id in &r.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*leg_id).into())
-        else {
+        let Some(leg) = state.records().find(*leg_id) else {
             return Err(EngineError::refused("revision.legs").naming(*leg_id));
         };
         if leg.account_id != chosen.account_id {

@@ -315,9 +315,7 @@ pub(crate) fn new_rows<'a>(
         if !wanted.contains(&source) {
             continue;
         }
-        let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            next.records().get(&source.into())
-        else {
+        let Some(observation) = next.records().find(source) else {
             return Err(EngineError::refused("holdings").naming(source));
         };
         let [facet] = product.product.facets.as_slice() else {

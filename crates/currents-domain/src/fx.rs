@@ -151,20 +151,14 @@ pub(crate) fn request(
     next: &DomainState,
     exchange: &FxExchangeV1,
 ) -> Result<FxRequestV1, EngineError> {
-    let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-        next.records().get(&exchange.event_id.into())
-    else {
+    let Some(event) = next.records().find(exchange.event_id) else {
         return Err(incomplete());
     };
-    let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        next.records().get(&exchange.recognition.into())
-    else {
+    let Some(recognition) = next.records().find(exchange.recognition) else {
         return Err(incomplete());
     };
     let side = |facet: &AdoptedFacetV1| {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-            next.records().get(&facet.leg_id.into())
-        else {
+        let Some(leg) = next.records().find(facet.leg_id) else {
             return Err(incomplete());
         };
         Ok(AdoptedLegV1 {

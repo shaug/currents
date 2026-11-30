@@ -36,9 +36,7 @@ pub(crate) fn facet_of(
     source: &SourceFacetBindingV1,
     whole: bool,
 ) -> Result<(Fact, Amount), EngineError> {
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records().get(&source.parse_product.into())
-    else {
+    let Some(product) = state.records().find(source.parse_product) else {
         return Err(incomplete());
     };
     product.validate()?;
@@ -92,9 +90,7 @@ pub(crate) fn facet_of(
         if products.next().is_none() {
             return Err(incomplete());
         }
-        let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            state.records().get(&current.into())
-        else {
+        let Some(observation) = state.records().find(current) else {
             return Err(incomplete());
         };
         match observation.prior_version {
@@ -134,9 +130,7 @@ pub(crate) fn revises(
     let mut current = later;
     let mut seen = BTreeSet::new();
     while current != earlier {
-        let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            state.records().get(&current.into())
-        else {
+        let Some(observation) = state.records().find(current) else {
             return Err(incomplete());
         };
         match observation.prior_version {
@@ -159,9 +153,7 @@ pub(crate) fn source_root(
         if !seen.insert(current) {
             return Err(EngineError::refused("prior_version").naming(current));
         }
-        let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-            state.records().get(&current.into())
-        else {
+        let Some(observation) = state.records().find(current) else {
             return Err(incomplete());
         };
         if observation.id != current
@@ -300,9 +292,7 @@ fn validate(
             (false, _) => ObservationKind::Movement,
         };
         for source in &item.sources {
-            let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-                state.records().get(&source.parse_product.into())
-            else {
+            let Some(product) = state.records().find(source.parse_product) else {
                 return Err(incomplete());
             };
             if !product
@@ -672,9 +662,7 @@ pub(crate) fn restore(
     adoption: &ActivityAdoptionV1,
 ) -> Result<ActivityRequestV1, EngineError> {
     version(adoption.schema_version)?;
-    let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-        state.records().get(&adoption.event_id.into())
-    else {
+    let Some(event) = state.records().find(adoption.event_id) else {
         return Err(incomplete());
     };
     if event.id != adoption.event_id {
@@ -685,8 +673,7 @@ pub(crate) fn restore(
     }
     let mut legs = Vec::new();
     for id in &adoption.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*id).into())
-        else {
+        let Some(leg) = state.records().find(*id) else {
             return Err(incomplete());
         };
         if leg.id != *id {
@@ -706,9 +693,7 @@ pub(crate) fn restore(
         ActivityStatusV1::Pending => ActivityStatusV1::Pending,
         ActivityStatusV1::Posted(posted) => {
             let id = posted.recognition;
-            let Some(AuthoritativeRecordV1::Recognition(r)) =
-                state.records().get(&RecordId::from(id))
-            else {
+            let Some(r) = state.records().find(id) else {
                 return Err(incomplete());
             };
             if r.id != id {
@@ -878,9 +863,7 @@ impl RecognitionEngine {
         // longer own their facts.
         let mut released = BTreeSet::new();
         for id in &crate::correction::replaced_adoptions(state).retired {
-            if let Some(AuthoritativeRecordV1::ActivityAdoption(a)) =
-                state.records().get(&(*id).into())
-            {
+            if let Some(a) = state.records().find(*id) {
                 released.extend(a.legs.iter().copied());
             }
         }

@@ -184,9 +184,7 @@ fn overlaps(
     let share = |o: &OwnershipV1| (u128::from(o.numerator.0), u128::from(o.denominator.0));
     let (numerator, denominator) = share(&request.ownership);
     for part in &parts {
-        let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records().get(&(*part).into())
-        else {
+        let Some(root) = state.records().find(*part) else {
             return Err(EngineError::refused("overlaps").naming(*part));
         };
         let current = CatalogEngine::current(state, *part)?;
@@ -220,9 +218,7 @@ impl CatalogEngine {
         state: &DomainState,
         component: ComponentId,
     ) -> Result<Option<AccountCatalogRevisionV1>, EngineError> {
-        let Some(AuthoritativeRecordV1::AccountComponent(root)) =
-            state.records().get(&component.into())
-        else {
+        let Some(root) = state.records().find(component) else {
             return Err(EngineError::refused("component_id").naming(component));
         };
         let revisions: Vec<_> = state

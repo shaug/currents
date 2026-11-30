@@ -1072,8 +1072,7 @@ fn relationship(
         .collect();
     let mut unit = None;
     for id in &revision.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records().get(&(*id).into())
-        else {
+        let Some(leg) = state.records().find(*id) else {
             return Err(incomplete());
         };
         let movement = leg.movement.normalized()?;

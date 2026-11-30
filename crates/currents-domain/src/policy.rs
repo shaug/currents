@@ -53,9 +53,7 @@ fn connections(state: &DomainState) -> BTreeSet<ConnectionId> {
 /// whose manual observations a freshness threshold can label (ruling G3 on
 /// #33).
 fn manual_component(state: &DomainState, source: ComponentId) -> Result<bool, EngineError> {
-    let Some(AuthoritativeRecordV1::AccountComponent(component)) =
-        state.records().get(&source.into())
-    else {
+    let Some(component) = state.records().find(source) else {
         return Ok(false);
     };
     let current = CatalogEngine::current(state, component.id)?;

@@ -101,9 +101,7 @@ impl LoanEngine {
         request: &LoanPaymentV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let Some(AuthoritativeRecordV1::AccountComponent(loan)) =
-            state.records().get(&request.loan.into())
-        else {
+        let Some(loan) = state.records().find(request.loan) else {
             return Err(incomplete());
         };
         let current = CatalogEngine::current(state, loan.id)?;
@@ -355,9 +353,7 @@ pub(crate) fn resolves(
     if retired.unresolved.is_none() {
         return Err(EngineError::version());
     }
-    let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
-        state.records().get(&retired.cash.leg_id.into())
-    else {
+    let Some(cash) = state.records().find(retired.cash.leg_id) else {
         return Err(incomplete());
     };
     let paid = &request.cash.leg;
@@ -401,13 +397,11 @@ pub(crate) fn request_of(
     next: &DomainState,
     payment: &LoanPaymentRecordV1,
 ) -> Result<LoanPaymentV1, EngineError> {
-    let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
-        next.records().get(&payment.event_id.into())
-    else {
+    let Some(event) = next.records().find(payment.event_id) else {
         return Err(incomplete());
     };
     let leg = |id: LegId, source: Option<&SourceFacetBindingV1>| {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = next.records().get(&id.into()) else {
+        let Some(leg) = next.records().find(id) else {
             return Err(incomplete());
         };
         Ok(AdoptedLegV1 {
@@ -415,9 +409,7 @@ pub(crate) fn request_of(
             sources: source.into_iter().cloned().collect(),
         })
     };
-    let Some(AuthoritativeRecordV1::Recognition(recognition)) =
-        next.records().get(&payment.recognition.into())
-    else {
+    let Some(recognition) = next.records().find(payment.recognition) else {
         return Err(incomplete());
     };
     Ok(LoanPaymentV1 {

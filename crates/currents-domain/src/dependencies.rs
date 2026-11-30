@@ -204,9 +204,7 @@ pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, Eng
             continue;
         }
         for id in &recognition.leg_ids {
-            let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                state.records().get(&RecordId::from(*id))
-            else {
+            let Some(leg) = state.records().find(*id) else {
                 return Err(incomplete());
             };
             if leg.id != *id {
@@ -270,17 +268,13 @@ fn contradictions(
     scope: &ClaimScope<'_>,
     named: ReceiptId,
 ) -> Vec<(ReceiptId, Vec<CoverageV1>)> {
-    let Some(AuthoritativeRecordV1::ImportReceipt(named_receipt)) =
-        state.records().get(&named.into())
-    else {
+    let Some(named_receipt) = state.records().find(named) else {
         return Vec::new();
     };
     let after = committed(state, named);
     let mut found = Vec::new();
     for (id, commit) in state.receipt_commits() {
-        let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-            state.records().get(&(*id).into())
-        else {
+        let Some(receipt) = state.records().find(*id) else {
             continue;
         };
         if Some(*commit) <= after || receipt.source != named_receipt.source {
@@ -347,8 +341,7 @@ pub(crate) fn quantity_read(
     let read = InvestmentEngine::holdings(state, position.id, scope.end)?;
     let mut records = crate::investments::quantity::posting(state, scope.account, scope.end)?;
     for trade in &read.missing_quantity {
-        let Some(AuthoritativeRecordV1::Trade(trade)) = state.records().get(&(*trade).into())
-        else {
+        let Some(trade) = state.records().find(*trade) else {
             return Err(incomplete());
         };
         records.insert(trade.recognition.into());

@@ -911,9 +911,7 @@ impl InvestmentEngine {
         request: &TradeRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let Some(AuthoritativeRecordV1::Position(position)) =
-            state.records().get(&request.position.into())
-        else {
+        let Some(position) = state.records().find(request.position) else {
             return Err(incomplete());
         };
         let security = Self::current(state, position.security)?;
@@ -1038,7 +1036,7 @@ impl InvestmentEngine {
         if index.prefix.through != state.through() {
             return Err(incomplete());
         }
-        let Some(AuthoritativeRecordV1::Position(p)) = state.records().get(&position.into()) else {
+        let Some(p) = state.records().find(position) else {
             return Err(incomplete());
         };
         let security = Self::current(state, p.security)?;
@@ -1051,9 +1049,7 @@ impl InvestmentEngine {
         if let Some(segment) = crate::segments::active(state, component.id)?
             && !index.reversed.contains(&segment.opening)
         {
-            let Some(AuthoritativeRecordV1::Recognition(r)) =
-                state.records().get(&segment.opening.into())
-            else {
+            let Some(r) = state.records().find(segment.opening) else {
                 return Err(incomplete());
             };
             let posted: Vec<&PostingV1> = r
@@ -1079,9 +1075,7 @@ impl InvestmentEngine {
             if trade.position != position || index.reversed.contains(&trade.recognition) {
                 continue;
             }
-            let Some(AuthoritativeRecordV1::Recognition(r)) =
-                state.records().get(&trade.recognition.into())
-            else {
+            let Some(r) = state.records().find(trade.recognition) else {
                 return Err(incomplete());
             };
             let mut by_then = false;
@@ -1107,9 +1101,7 @@ impl InvestmentEngine {
                 if index.reversed.contains(id) {
                     continue;
                 }
-                let Some(AuthoritativeRecordV1::Recognition(r)) =
-                    state.records().get(&(*id).into())
-                else {
+                let Some(r) = state.records().find(*id) else {
                     return Err(incomplete());
                 };
                 for posting in r

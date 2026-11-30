@@ -546,9 +546,7 @@ impl InvestmentEngine {
         version(request.schema_version)?;
         let index = state.accounting().ok_or_else(incomplete)?;
         let corrected = &request.corrected;
-        let Some(AuthoritativeRecordV1::CorporateAction(old)) =
-            state.records().get(&request.action.into())
-        else {
+        let Some(old) = state.records().find(request.action) else {
             return Err(EngineError::refused("action").naming(request.action));
         };
         // Only the latest live split of the security is corrected here.
@@ -716,8 +714,7 @@ impl InvestmentEngine {
         }
         let mut invalidations = Vec::new();
         for id in &retired {
-            let Some(AuthoritativeRecordV1::Recognition(r)) = state.records().get(&(*id).into())
-            else {
+            let Some(r) = state.records().find(*id) else {
                 return Err(incomplete());
             };
             invalidations.push(RecordId::from(*id));
@@ -806,7 +803,7 @@ pub(crate) fn action_request(
     action: &CorporateActionV1,
 ) -> Result<CorporateActionRequestV1, EngineError> {
     let terms = |id: RecognitionId| {
-        let Some(AuthoritativeRecordV1::Recognition(r)) = next.records().get(&id.into()) else {
+        let Some(r) = next.records().find(id) else {
             return Err(incomplete());
         };
         Ok(RecognitionTermsV1 {
@@ -882,9 +879,7 @@ pub(crate) fn replayed_correction(
     next: &DomainState,
     correction: &SplitCorrectionV1,
 ) -> Result<DecisionPlan, EngineError> {
-    let Some(AuthoritativeRecordV1::CorporateAction(action)) =
-        next.records().get(&correction.replacement_action.into())
-    else {
+    let Some(action) = next.records().find(correction.replacement_action) else {
         return Err(
             EngineError::refused("replacement_action").naming(correction.replacement_action)
         );

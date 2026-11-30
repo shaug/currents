@@ -214,8 +214,7 @@ pub(crate) fn initial(
         return Err(EngineError::refused("revision"));
     }
     for id in &revision.retired_recognitions {
-        let Some(AuthoritativeRecordV1::Recognition(original)) = state.records().get(&(*id).into())
-        else {
+        let Some(original) = state.records().find(*id) else {
             return Err(EngineError::refused("revision.retired_recognitions").naming(*id));
         };
         // Until CUR-022 (#31), a revision never reverses a security quantity,

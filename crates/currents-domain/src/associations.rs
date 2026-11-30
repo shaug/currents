@@ -124,9 +124,7 @@ impl IdentityEngine {
         binding: &CapturedFacetBindingV1,
         unit: UnitId,
     ) -> Result<ResolvedCapturedFacetV1, EngineError> {
-        let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records().get(&binding.capture.into())
-        else {
+        let Some(capture) = state.records().find(binding.capture) else {
             return Err(unresolved(binding));
         };
         if capture.id != binding.capture || capture.schema_version != 1 {
@@ -139,9 +137,7 @@ impl IdentityEngine {
             }
             RelationshipSourceRowV1::validate_all("rows", &candidate.rows)
                 .map_err(|e| e.naming(candidate.id))?;
-            let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-                state.records().get(&candidate.receipt_id.into())
-            else {
+            let Some(receipt) = state.records().find(candidate.receipt_id) else {
                 return Err(unresolved(binding).naming(candidate.receipt_id));
             };
             if candidate.schema_version != 1
@@ -206,14 +202,10 @@ impl IdentityEngine {
         binding: &CapturedFacetBindingV1,
         unit: UnitId,
     ) -> Result<ResolvedCapturedFacetV1, EngineError> {
-        let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
-            state.records().get(&binding.capture.into())
-        else {
+        let Some(capture) = state.records().find(binding.capture) else {
             return Err(unresolved(binding));
         };
-        let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
-            state.records().get(&capture.receipt_id.into())
-        else {
+        let Some(receipt) = state.records().find(capture.receipt_id) else {
             return Err(unresolved(binding).naming(capture.receipt_id));
         };
         if capture.id != binding.capture {
