@@ -36,8 +36,11 @@ This is not a claim of production native qualification.
 
 Name each integration test file after the behavior it covers, such as
 `segment_replacement.rs` or `lot_basis.rs`, not after the ticket that added it.
-The ticket gates in `xtask/src/checks.rs` list their tests by package, file and
-test name, so update them when you move or rename a test.
+`xtask/src/inventory.rs` lists the tests each ticket gate (`cargo xtask ticket
+CUR-0xx`) requires, by package, file and test name. The core gate compares that
+list with the tests the workspace binaries list, and fails when a listed test is
+missing, or when an exact list lacks a test in its file. Update the list when you
+add, move or rename a ticket's test.
 
 Core and MSRV run the same tests as `cargo test --workspace`, except the
 vendored doubleentry suite in `crates/currents-storage/tests/doubleentry_suite.rs`. Each

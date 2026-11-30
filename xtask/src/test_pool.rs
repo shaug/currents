@@ -9,7 +9,7 @@
 use crate::checks::{checked, output, recorded, root, sha};
 use serde_json::{Value, json};
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     io::Write,
     path::{Path, PathBuf},
@@ -408,6 +408,38 @@ pub(crate) fn run(
             return Err(format!(
                 "{SLOW_TESTS} lists tests that no longer exist; remove or rename them:\n  {}",
                 missing.join("\n  ")
+            ));
+        }
+        let mut listed: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        for case in &cases {
+            listed
+                .entry(case.binary.label.clone())
+                .or_default()
+                .insert(case.name.clone());
+        }
+        // The separate binaries do not run here, but their tests are listed.
+        for binary in &separate {
+            let listing = output(&binary.executable, &list, &binary.package_dir, rustc)?;
+            let listing = recorded(
+                &binary.executable,
+                &list,
+                &binary.package_dir,
+                rustc,
+                &listing,
+            )?;
+            listed.entry(binary.label.clone()).or_default().extend(
+                listing
+                    .lines()
+                    .filter_map(|line| line.strip_suffix(": test"))
+                    .map(str::to_owned),
+            );
+        }
+        let drift = crate::inventory::drift(&listed);
+        if !drift.is_empty() {
+            return Err(format!(
+                "ticket gate inventories in xtask/src/inventory.rs differ from the tests; \
+update them with the tests:\n  {}",
+                drift.join("\n  ")
             ));
         }
     }

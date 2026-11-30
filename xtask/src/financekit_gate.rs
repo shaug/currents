@@ -1,6 +1,5 @@
 //! Route-only assessment: no account, entitlement or authorization operations.
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 
 const PREREQUISITES: [&str; 5] = [
     "organization_eligibility_unverified",
@@ -57,40 +56,9 @@ pub fn qualify(args: &[String]) -> Result<Value, String> {
     Err(format!("BLOCKED: {}", reasons.join("; ")))
 }
 pub fn ticket() -> Result<Value, String> {
-    let assertions = [
-        "cur_044_1",
-        "cur_044_3",
-        "cur_044_4",
-        "cur_044_no_account_probe",
-    ];
-    let list = crate::checks::cargo(&[
-        "test",
-        "--locked",
-        "-p",
-        "currents-acquisition",
-        "--test",
-        "financekit_route",
-        "--",
-        "--list",
-    ])?;
-    let actual: BTreeSet<_> = list
-        .lines()
-        .filter_map(|line| line.strip_suffix(": test"))
-        .collect();
-    if actual != assertions.into_iter().collect() {
-        return Err("BLOCKED: CUR044 required assertion inventory mismatch".into());
-    }
-    let output = crate::checks::cargo(&[
-        "test",
-        "--locked",
-        "-p",
-        "currents-acquisition",
-        "--test",
-        "financekit_route",
-    ])?;
-    if !output.contains("4 passed; 0 failed; 0 ignored") {
-        return Err("BLOCKED: CUR044 incomplete synthetic contract execution".into());
-    }
+    let (suite, _) =
+        crate::checks::run_named("CUR-044", "currents-acquisition", "financekit_route", &[])?;
+    let assertions = suite.tests;
     Ok(json!({
         "ticket": "CUR-044", "assertions": assertions,
         "scope": "synthetic route-only fail-closed contract",
