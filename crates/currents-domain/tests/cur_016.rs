@@ -54,26 +54,26 @@ mod association_fixtures;
 mod transfers;
 use admission::{admit, invalidating, planned, refused_commit, rejected};
 
-const OLD_SEGMENT: u32 = 707;
+pub const OLD_SEGMENT: u32 = 707;
 const OLD_OPENING: u32 = 703;
-const EQUITY: u32 = 50;
-const EXPENSE: u32 = 30;
+pub const EQUITY: u32 = 50;
+pub const EXPENSE: u32 = 30;
 
-fn account(n: u32) -> AccountId {
+pub fn account(n: u32) -> AccountId {
     id::<AccountId>(n)
 }
-fn recognition(n: u32) -> RecognitionId {
+pub fn recognition(n: u32) -> RecognitionId {
     id::<RecognitionId>(n)
 }
 
-type Snapshot = (
+pub type Snapshot = (
     CommitSeq,
     Digest,
     Records,
     BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,
     BTreeSet<RecognitionId>,
 );
-fn snapshot(state: &DomainState) -> Snapshot {
+pub fn snapshot(state: &DomainState) -> Snapshot {
     let index = state.accounting().unwrap();
     (
         state.through(),
@@ -84,7 +84,7 @@ fn snapshot(state: &DomainState) -> Snapshot {
     )
 }
 /// Native balances: every frozen posting of every recognition still active.
-fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
+pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
     let index = state.accounting().unwrap();
     let mut totals = BTreeMap::new();
     for (id, entries) in &index.recognitions {
@@ -118,7 +118,7 @@ fn rebound(mut batch: AccountingBatchV1) -> AccountingBatchV1 {
 }
 
 /// The contract fixture record of `kind`.
-fn fixture_record(kind: &str) -> AuthoritativeRecordV1 {
+pub fn fixture_record(kind: &str) -> AuthoritativeRecordV1 {
     let fixtures: Vec<AuthoritativeRecordV1> =
         serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json")).unwrap();
     fixtures
@@ -126,7 +126,7 @@ fn fixture_record(kind: &str) -> AuthoritativeRecordV1 {
         .find(|r| serde_json::to_value(r).unwrap()["kind"] == kind)
         .unwrap()
 }
-fn civil(day: &str) -> Date {
+pub fn civil(day: &str) -> Date {
     let TemporalValue::Date { civil, .. } = date(day) else {
         panic!("civil date")
     };
@@ -134,7 +134,7 @@ fn civil(day: &str) -> Date {
 }
 /// Claim `n`, Proposed on account `on` from `start` through `end` by
 /// effective date, with no explicit dependencies.
-fn claim(n: u32, on: u32, start: &str, end: &str) -> ReconciliationClaimV1 {
+pub fn claim(n: u32, on: u32, start: &str, end: &str) -> ReconciliationClaimV1 {
     let AuthoritativeRecordV1::ReconciliationClaim(mut claim) =
         fixture_record("ReconciliationClaim")
     else {
@@ -151,7 +151,7 @@ fn claim(n: u32, on: u32, start: &str, end: &str) -> ReconciliationClaimV1 {
     claim
 }
 /// Note `n` on `target`.
-fn note(n: u32, target: LegId) -> AuthoritativeRecordV1 {
+pub fn note(n: u32, target: LegId) -> AuthoritativeRecordV1 {
     let AuthoritativeRecordV1::Organization(mut note) = fixture_record("Organization") else {
         panic!("organization fixture")
     };
@@ -163,7 +163,7 @@ fn note(n: u32, target: LegId) -> AuthoritativeRecordV1 {
 /// The state holding the fixed `claims`. Replay derives a committed claim
 /// again from its request, and no request evaluates to these claims, so they
 /// are placed in the state rather than committed.
-fn holding(state: &DomainState, claims: Vec<AuthoritativeRecordV1>) -> DomainState {
+pub fn holding(state: &DomainState, claims: Vec<AuthoritativeRecordV1>) -> DomainState {
     let mut state = state.clone();
     for record in claims {
         let AuthoritativeRecordV1::ReconciliationClaim(claim) = &record else {
@@ -174,7 +174,7 @@ fn holding(state: &DomainState, claims: Vec<AuthoritativeRecordV1>) -> DomainSta
     state
 }
 /// Commit `records` with no accounting effect, as their owners will.
-fn recorded(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainState {
+pub fn recorded(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainState {
     let reason = "Synthetic dependent records".into();
     let batch =
         AccountingAdapter::freeze(&AccountingIntent::NoEffect(NoEffectV1 { reason }), state)
@@ -182,12 +182,12 @@ fn recorded(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainS
     admit(state, &invalidating(state, records, &[], batch)).unwrap()
 }
 
-fn anchored() -> DomainState {
+pub fn anchored() -> DomainState {
     anchored_with(&[])
 }
 /// Account A anchored as above, its opening including the movement facts
 /// `(evidence, amount, date)`.
-fn anchored_with(included: &[(u32, i128, &str)]) -> DomainState {
+pub fn anchored_with(included: &[(u32, i128, &str)]) -> DomainState {
     let mut state = monetary_state();
     let mut opening = supported_opening(&mut state);
     let facts = included
@@ -200,7 +200,7 @@ fn anchored_with(included: &[(u32, i128, &str)]) -> DomainState {
     assert_eq!(balances(&state)[&account(10)], amount(3300));
     state
 }
-fn dated(
+pub fn dated(
     state: &mut DomainState,
     n: u32,
     value: i128,
@@ -232,7 +232,7 @@ fn dated(
     };
     binding
 }
-fn at(request: &mut ActivityRequestV1, day: &str) {
+pub fn at(request: &mut ActivityRequestV1, day: &str) {
     for leg in &mut request.legs {
         leg.leg.effective = date(day);
         leg.leg.posting = date(day);
@@ -246,7 +246,7 @@ fn at(request: &mut ActivityRequestV1, day: &str) {
 }
 /// A replacement with fresh identities from `base`: the opening draft, its
 /// successor segment (`base + 17`) and each backfill against the expense account.
-fn replacement_from(
+pub fn replacement_from(
     state: &mut DomainState,
     base: u32,
     opening: i128,
@@ -290,7 +290,7 @@ fn replacement_from(
         }),
     }
 }
-fn replacement(
+pub fn replacement(
     state: &mut DomainState,
     opening: i128,
     cutoff: &str,
@@ -298,13 +298,13 @@ fn replacement(
 ) -> SegmentReplacementV1 {
     replacement_from(state, 3000, opening, cutoff, backfill)
 }
-fn ready(state: &DomainState, request: &SegmentReplacementV1) -> DecisionPlan {
+pub fn ready(state: &DomainState, request: &SegmentReplacementV1) -> DecisionPlan {
     match SegmentEngine::replace(state, request) {
         Ok(SegmentPreviewV1::Ready(plan)) => *plan,
         other => panic!("expected a ready plan: {other:?}"),
     }
 }
-fn on_account(entry: &FrozenEntryV1, n: u32) -> Amount {
+pub fn on_account(entry: &FrozenEntryV1, n: u32) -> Amount {
     entry
         .postings
         .iter()
@@ -313,7 +313,7 @@ fn on_account(entry: &FrozenEntryV1, n: u32) -> Amount {
         .original
         .amount
 }
-fn successor(plan: &DecisionPlan) -> &AccountingSegmentV1 {
+pub fn successor(plan: &DecisionPlan) -> &AccountingSegmentV1 {
     let mut segments = plan.records.iter().filter_map(|r| match r {
         AuthoritativeRecordV1::AccountingSegment(s) => Some(s),
         _ => None,
@@ -673,17 +673,17 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
 // USD to C on 2026-10-31; C's receipt on 2026-11-02 is recognized in transfer
 // family 1650 with clearing open, because association admission refuses A's
 // leg at or before A's cutoff.
-const C: u32 = 60;
+pub const C: u32 = 60;
 const OTHER: u32 = 70;
-const CLEARING: u32 = 80;
+pub const CLEARING: u32 = 80;
 const FAMILY: u32 = 1650;
 const RECEIPT: u32 = 1610;
 
-fn declare(state: &mut DomainState, n: u32, role: Option<ControlRoleV1>) {
+pub fn declare(state: &mut DomainState, n: u32, role: Option<ControlRoleV1>) {
     declare_as(state, n, AccountClass::Asset, NormalSign::Debit, role);
 }
 /// Declare account `n` of `class`, internal with `role` when there is one.
-fn declare_as(
+pub fn declare_as(
     state: &mut DomainState,
     n: u32,
     class: AccountClass,
@@ -753,7 +753,7 @@ fn cross_account(state: &mut DomainState, opening: i128) -> SegmentReplacementV1
     request
 }
 /// Native postings on account `n` by value date, from active recognitions.
-fn dated_postings(state: &DomainState, n: u32) -> Vec<(String, Amount)> {
+pub fn dated_postings(state: &DomainState, n: u32) -> Vec<(String, Amount)> {
     let index = state.accounting().unwrap();
     let mut postings: Vec<_> = index
         .recognitions
@@ -770,7 +770,7 @@ fn dated_postings(state: &DomainState, n: u32) -> Vec<(String, Amount)> {
     postings.sort_by(|a, b| a.0.cmp(&b.0));
     postings
 }
-fn revision(plan: &DecisionPlan) -> &AssociationRevisionV1 {
+pub fn revision(plan: &DecisionPlan) -> &AssociationRevisionV1 {
     let mut revisions = plan.records.iter().filter_map(|r| match r {
         AuthoritativeRecordV1::AssociationRevision(v) => Some(v),
         _ => None,
@@ -920,7 +920,7 @@ fn cur_016_1_post_cutoff_activity_untouched() {
 }
 
 /// The movement binding that `dated` made for evidence `n`.
-fn binding_of(state: &DomainState, n: u32) -> SourceFacetBindingV1 {
+pub fn binding_of(state: &DomainState, n: u32) -> SourceFacetBindingV1 {
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
         state.records().get(&id(n + 1))
     else {
@@ -1165,15 +1165,15 @@ fn cur_016_1_cross_account_replay() {
 // Dependent records. On account A, claim K1 covers 2026-10-01 to 2026-10-31
 // and K2 covers 2026-11-05 to 2026-11-30. On C, K3 covers November. Note N1
 // targets the transfer's leg on C; note N2 targets A's old opening leg.
-const K1: u32 = 4001;
-const K2: u32 = 4002;
-const K3: u32 = 4003;
+pub const K1: u32 = 4001;
+pub const K2: u32 = 4002;
+pub const K3: u32 = 4003;
 const N1: u32 = 4011;
 const N2: u32 = 4012;
 const OLD_LEG: u32 = 701;
 const C_LEG: u32 = 1601;
 
-fn claims() -> Vec<AuthoritativeRecordV1> {
+pub fn claims() -> Vec<AuthoritativeRecordV1> {
     [
         claim(K1, 10, "2026-10-01", "2026-10-31"),
         claim(K2, 10, "2026-11-05", "2026-11-30"),
@@ -1202,11 +1202,11 @@ fn cur_016_claims_outside_change_stay_current() {
 }
 
 /// Account A without an anchor, so activity may sit in October.
-fn unanchored() -> DomainState {
+pub fn unanchored() -> DomainState {
     monetary_state()
 }
 /// A standalone -25 USD purchase on A on `day`, recognition `n + 13`.
-fn purchase(state: &DomainState, n: u32, day: &str) -> DomainState {
+pub fn purchase(state: &DomainState, n: u32, day: &str) -> DomainState {
     let mut state = state.clone();
     let source = dated(&mut state, n, -25, day, ObservationKind::Movement);
     let mut request = posted(source, n + 10, EXPENSE);
@@ -1340,13 +1340,13 @@ fn cur_016_unsupported_dependents_still_refuse() {
 
 // Reinterpretation: the legs stay and only the internal postings change.
 const UNRESOLVED: u32 = 40;
-const WAGES: u32 = 45;
-const EXPENSE_B: u32 = 35;
-const CARD: u32 = 90;
+pub const WAGES: u32 = 45;
+pub const EXPENSE_B: u32 = 35;
+pub const CARD: u32 = 90;
 const DEPOSIT: u32 = 8000;
-const CARD_PURCHASE: u32 = 8050;
+pub const CARD_PURCHASE: u32 = 8050;
 
-fn governing() -> PolicyReferenceV1 {
+pub fn governing() -> PolicyReferenceV1 {
     PolicyReferenceV1 {
         id: id(104),
         version: 1,
@@ -1354,7 +1354,7 @@ fn governing() -> PolicyReferenceV1 {
 }
 /// Unanchored checking (A) with wages income, a second expense account (B),
 /// an external card account and a clearing account.
-fn reinterpretable() -> DomainState {
+pub fn reinterpretable() -> DomainState {
     let mut state = unanchored();
     let income = Some(ControlRoleV1::IncomeFlow);
     declare_as(
@@ -1402,11 +1402,11 @@ fn deposited() -> DomainState {
 }
 /// A 96 USD card purchase on 2026-11-03, adopted to expense account A.
 /// Its recognition is `CARD_PURCHASE + 13`.
-fn card_purchase() -> DomainState {
+pub fn card_purchase() -> DomainState {
     let (state, source) = card_source();
     bought(&state, source, None)
 }
-fn card_source() -> (DomainState, SourceFacetBindingV1) {
+pub fn card_source() -> (DomainState, SourceFacetBindingV1) {
     let mut state = reinterpretable();
     let source = dated(
         &mut state,
@@ -1418,7 +1418,7 @@ fn card_source() -> (DomainState, SourceFacetBindingV1) {
     (state, source)
 }
 /// The card purchase of `source`, consuming `prior_pending` when given.
-fn bought(
+pub fn bought(
     state: &DomainState,
     source: SourceFacetBindingV1,
     prior_pending: Option<AdoptionId>,
@@ -1480,7 +1480,7 @@ fn reinterpretation(
         reason: "Reinterpret the activity; its legs stay".into(),
     }
 }
-fn reinterpret(
+pub fn reinterpret(
     state: &DomainState,
     revision: u32,
     request: &currents_types::ledger::CorrectionV1,
@@ -1494,7 +1494,7 @@ fn reinterpret(
         unresolved.map(account),
     )
 }
-fn correction_revision(plan: &DecisionPlan) -> &RecognitionCorrectionRevisionV1 {
+pub fn correction_revision(plan: &DecisionPlan) -> &RecognitionCorrectionRevisionV1 {
     let Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(revision)) = plan.records.first()
     else {
         panic!("the plan starts with its revision")
@@ -1502,7 +1502,7 @@ fn correction_revision(plan: &DecisionPlan) -> &RecognitionCorrectionRevisionV1 
     revision
 }
 /// The native balance of account `n`, zero when nothing posts to it.
-fn balance(state: &DomainState, n: u32) -> Amount {
+pub fn balance(state: &DomainState, n: u32) -> Amount {
     balances(state)
         .get(&account(n))
         .copied()
