@@ -11,7 +11,7 @@ def check(x,msg):
 ids={t['id']:t for t in m['tickets']}; epics={e['id']:e for e in m['epics']}; milestones={x['id'] for x in m['milestones']};labels={x['name'] for x in m['labels']}
 check(len(ids)==len(m['tickets']),'Duplicate ticket ID')
 check(len(epics)==len(m['epics']),'Duplicate epic ID')
-required=['id','title','issue_title','milestone','epic','labels','accountable_role','depends_on','related_to','contracts','design_sections','requirements','why','scope','non_goals','files','consumes','produces','test_package','tests','verification','done','gate','body_path','step_checklist']
+required=['id','title','issue_title','milestone','epic','labels','accountable_role','depends_on','related_to','contracts','design_sections','requirements','why','scope','non_goals','files','consumes','produces','tests','verification','done','gate','body_path','step_checklist']
 for t in ids.values():
     for k in required:check(k in t,f"{t['id']} missing {k}")
     check(t['milestone'] in milestones,f"{t['id']} bad milestone")
