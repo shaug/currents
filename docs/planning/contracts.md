@@ -773,10 +773,10 @@ in a security's unit, under that security's basis there. The journal position
 is what `InvestmentEngine::holdings` reads for the position through the
 boundary: its quantity there, under the basis there. The claim compares them
 with `compare_holdings`. A security the source lists and the position does not
-hold compares with zero, and so does the position's security when the source
-omits it. The claim compares nothing when no holding is dated at the boundary.
-It is `Proposed` only when it has no reasons. Otherwise it is
-`PartiallySupported`:
+hold compares with zero. The position's security is compared only when a
+holding lists it, because an omission asserts nothing. The claim compares
+nothing when no holding is dated at the boundary. It is `Proposed` only when
+it has no reasons. Otherwise it is `PartiallySupported`:
 
 - `QuantityMismatch` names one security's source and journal quantities,
   both in its unit. `differences` lists the source minus the journal for
@@ -784,10 +784,13 @@ It is `Proposed` only when it has no reasons. Otherwise it is
   `{"QuantityMismatch":{"source":...,"journal":...}}`.
 - `IncompatibleBoundary`: a named holding's date is not the boundary, so it is
   not compared.
+- `UnknownOpening`: the quantity account has no live opening with its cutoff
+  by the boundary, so the journal quantity is unknown, as in the household
+  aggregate (C09). The claim compares nothing.
 - `JournalQuantityUnavailable`: a trade of the position by the boundary has
   no known quantity, or an unsupported corporate action on its security is in
   effect by then. The journal quantity is unknown, as in the household
-  aggregate (C09), so nothing is compared.
+  aggregate, and the claim compares nothing.
 
 `matched_allocations` lists each compared holding whose security agreed, with
 its source quantity. `accounting_dependencies` names each live recognition

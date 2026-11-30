@@ -836,10 +836,11 @@ fn balance(
 /// holding states a known quantity in a security's unit at the end of its
 /// civil date; one as of another day than the boundary is not compared. The
 /// journal side is what `InvestmentEngine::holdings` reads through the
-/// boundary, and both sides take the security's quantity basis there. A
-/// trade by then with no known quantity, or an unsupported corporate action
-/// in effect by then, leaves the journal quantity unknown, so nothing is
-/// compared.
+/// boundary, and both sides take the security's quantity basis there. As in
+/// the household aggregate, that quantity is known only with a live opening
+/// of the account by then, no trade by then of unknown quantity and no
+/// unsupported corporate action in effect by then; otherwise the claim
+/// compares nothing.
 fn holdings(
     state: &DomainState,
     request: &ReconciliationRequestV1,
@@ -897,7 +898,9 @@ fn holdings(
     if lines.len() < named {
         reasons.push(ClaimReasonV1::IncompatibleBoundary);
     }
-    if !read.missing_quantity.is_empty() || !read.unresolved.is_empty() {
+    if read.opening.is_none() {
+        reasons.push(ClaimReasonV1::UnknownOpening);
+    } else if !read.missing_quantity.is_empty() || !read.unresolved.is_empty() {
         reasons.push(ClaimReasonV1::JournalQuantityUnavailable);
     } else if !lines.is_empty() {
         let mut source = Vec::new();
@@ -909,13 +912,21 @@ fn holdings(
                 boundary: *day,
             });
         }
-        let journal = HoldingPositionV1 {
-            quantity: read.quantity,
-            basis: read.basis,
-            boundary: scope.end,
-        };
+        // An omission asserts nothing, so the position's security is compared
+        // only when a holding lists it.
+        let listed = source
+            .iter()
+            .any(|p| p.quantity.unit_id == read.quantity.unit_id);
+        let journal: Vec<_> = listed
+            .then_some(HoldingPositionV1 {
+                quantity: read.quantity,
+                basis: read.basis,
+                boundary: scope.end,
+            })
+            .into_iter()
+            .collect();
         let mut unmatched = BTreeSet::new();
-        for difference in compare_holdings(&source, &[journal])? {
+        for difference in compare_holdings(&source, &journal)? {
             // Both sides are at the boundary, under the security's basis
             // there, so only quantities can differ.
             let HoldingDifferenceV1::Quantity(mismatch) = difference else {
