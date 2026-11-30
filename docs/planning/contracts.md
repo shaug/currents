@@ -1056,17 +1056,21 @@ forward and never refreshes itself.
 `selected_basis` lists the selected observation version IDs and manual
 observation IDs in ID order.
 
-When the component's account has an active anchor (C08) whose cutoff is on or
-before the requested date, `anchored_balance` reports, in journal sign, the
-anchor's opening converted by the account's normal sign plus every live
-Activity leg on the account dated after the cutoff and on or
-before the requested date by its effective date. It names the opening
-recognition, the requested date as `through`, and the segment and those legs
-as dependencies. Its amount is `Unknown` when a live leg on the account has
-no civil effective date. Without such an anchor, `movements` lists each live
-leg on the account dated on or before the requested date, with the leg ID and
-its allocated observations as evidence. A source balance is never rolled
-forward by later movements.
+`movements` holds one entry for each component in scope, in component order.
+Its `count` is the number of live Activity legs on the component's account
+dated on or before the requested date by their effective date and, when the
+account has an active anchor (C08) whose cutoff is on or before the requested
+date, after that cutoff. `net_movement` is their sum in journal sign. A net
+movement is a change, never a balance: it starts from the anchor's opening
+or, without one, from an unknown opening, never from zero. It is `Unknown`
+when a live leg on the account has no civil effective date. The history query lists
+the legs a page at a time; the position response never lists them.
+
+With such an anchor, `anchored_balance` reports, in journal sign, the
+anchor's opening converted by the account's normal sign plus the net
+movement. It names the opening recognition, the requested date as `through`,
+and the segment as its one dependency. Its amount is `Unknown` when the net
+movement is. A source balance is never rolled forward by later movements.
 
 `missing_inputs` lists each code that applies once, sorted:
 
@@ -1084,8 +1088,8 @@ forward by later movements.
 - `unknown_opening`: the component has no anchor at or before the requested
   date.
 - `missing_date_mapping`: a live leg on the component's account has no civil
-  effective date. It leaves the movements and makes the anchored amount
-  `Unknown`.
+  effective date. It is not counted, and the net movement and the anchored
+  amount are `Unknown`.
 - `unresolved_loan_payment`: the component's known anchored balance decides
   its amount, and a loan payment on it whose cash is dated after the anchor's
   cutoff and on or before the requested date, or has no civil date, has an
@@ -1135,7 +1139,7 @@ no `coverage` entry and no discrepancy.
 activity adoption that no expiry and no posted adoption has consumed
 (`RecognitionEngine::pending`), when the leg's civil effective date is on or
 before the requested date. Each entry names the leg ID and its allocated
-observations as evidence. A pending leg is never in `movements`, the
+observations as evidence. A pending leg is never counted in `movements`, the
 anchored balance or a selected amount.
 
 `coverage` lists the reported coverage entries of every receipt whose source
@@ -1172,8 +1176,8 @@ quantity, price, rate, ownership or value never counts as zero.
 A component's amount is its selected assertion's amount, with the selected
 observation version IDs as evidence. Without a source selection it is its
 selected manual observation's amount, with the selected observation IDs as
-evidence. Without either it is the anchored balance, with the segment and
-legs as evidence. Without any of them it is `Unknown`. Every amount is in the source's convention, so a liability's
+evidence. Without either it is the anchored balance, with the segment as
+evidence. Without any of them it is `Unknown`. Every amount is in the source's convention, so a liability's
 amount is the positive amount owed (ruling G5 on #27). A selected source
 balance and a manual observation already report it that way. The anchored balance is in journal sign
 and is converted by the account's normal sign, the same conversion C08
@@ -1335,9 +1339,9 @@ A leg's membership in a counted amount is included, excluded or unknown:
 - Several selected balances must agree; otherwise the leg is unknown.
 - The leg's own dates are journal dates, not the balance source's, so they
   never decide a reported balance's membership.
-- The anchored balance includes the legs it adds as evidence. It adds none
-  after the requested date, so it excludes a leg whose effective date is
-  after that date.
+- The anchored balance includes the legs it adds, which `movements` counts.
+  It adds none after the requested date, so it excludes a leg whose
+  effective date is after that date.
 - A leg whose effective date is at or before the anchor's cutoff is inside
   the opening when the opening's `included_activity` names one of the
   leg's movement-facet lines, compared by fact. It is outside when the
