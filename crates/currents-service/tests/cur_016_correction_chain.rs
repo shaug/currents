@@ -11,6 +11,7 @@ use std::sync::Arc;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
+use fixture::{KindMut, TermsMut};
 #[path = "support/replay.rs"]
 #[allow(dead_code)]
 mod replay;
@@ -111,13 +112,13 @@ fn moved_purchase(n: u32, prior_pending: Option<AdoptionId>) -> ActivityRequestV
         item.leg.effective = day.clone();
         item.leg.posting = day.clone();
     }
-    let terms = replacing.financial.as_mut().unwrap();
+    let terms = replacing.terms_mut();
     terms.bookkeeping_date = day.clone();
     for posting in &mut terms.postings {
         posting.effective = day.clone();
         posting.posting = day.clone();
     }
-    replacing.prior_pending = prior_pending;
+    replacing.movement_mut().prior_pending = prior_pending;
     replacing
 }
 
@@ -153,7 +154,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     declare_template(&mut f, &fixture::monetary_state()).await;
     publish_csv(&mut f, 200, "1", "2026-11-01").await;
     let purchase = fixture::posted(csv_binding(200), 300, EXPENSE);
-    let root = purchase.financial.as_ref().unwrap().recognition_id;
+    let root = purchase.terms().unwrap().recognition_id;
     let adoption = purchase.adoption_id;
     let policy = purchase.governing_policy.clone();
     submit(&mut f, 55_001, OperationV1::AdoptActivity(purchase)).await;
@@ -247,7 +248,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     declare_template(&mut f, &fixture::monetary_state()).await;
     publish_csv(&mut f, 200, "1", "2026-11-01").await;
     let purchase = fixture::posted(csv_binding(200), 300, 30);
-    let original = purchase.financial.as_ref().unwrap().recognition_id;
+    let original = purchase.terms().unwrap().recognition_id;
     let adoption = purchase.adoption_id;
     let old_leg = purchase.legs[0].leg.id;
     submit(&mut f, 56_001, OperationV1::AdoptActivity(purchase)).await;
@@ -357,10 +358,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     assert!(matches!(current.records.get(&RecordId::from(revision)),
     Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
         if r.schema_version == 3
-            && r.remap_disposition == RecognitionCorrectionRemapV1::ReplacedLegs {
-                retired_adoption: adoption.into(),
-                replacement_adoption: replacing.adoption_id.into(),
-            }));
+            && r.remap_disposition == RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(ReplacedAdoptionV1 { retired: adoption, replacement: replacing.adoption_id }))));
     use currents_domain::recognition::RecognitionEngine;
     RecognitionEngine::audit(&current).unwrap();
 
@@ -391,8 +389,8 @@ async fn cur_016_leg_pending_encrypted_commit() {
     submit(&mut f, 57_001, OperationV1::AdoptActivity(hold.clone())).await;
     refresh_financial(&mut f, None).await;
     let mut purchase = fixture::posted(csv_binding(200), 300, 30);
-    purchase.prior_pending = Some(hold.adoption_id);
-    let original = purchase.financial.as_ref().unwrap().recognition_id;
+    purchase.movement_mut().prior_pending = Some(hold.adoption_id);
+    let original = purchase.terms().unwrap().recognition_id;
     submit(&mut f, 57_002, OperationV1::AdoptActivity(purchase.clone())).await;
     let initial = refresh_financial(&mut f, None).await;
     assert!(RecognitionEngine::pending(&initial).unwrap().is_empty());
@@ -449,7 +447,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     declare_template(&mut f, &fixture::monetary_state()).await;
     publish_csv(&mut f, 200, "1", "2026-11-01").await;
     let purchase = fixture::posted(csv_binding(200), 300, 30);
-    let root = purchase.financial.as_ref().unwrap().recognition_id;
+    let root = purchase.terms().unwrap().recognition_id;
     let adoption = purchase.adoption_id;
     submit(&mut f, 53_001, OperationV1::AdoptActivity(purchase)).await;
     let initial = refresh_financial(&mut f, None).await;
@@ -610,7 +608,7 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
     declare_template(&mut f, &fixture::monetary_state()).await;
     publish_csv(&mut f, 200, "1", "2026-11-01").await;
     let purchase = fixture::posted(csv_binding(200), 300, 30);
-    let purchase_id = purchase.financial.as_ref().unwrap().recognition_id;
+    let purchase_id = purchase.terms().unwrap().recognition_id;
     let purchase_event = purchase.event.id;
     submit(&mut f, 54_001, OperationV1::AdoptActivity(purchase)).await;
     let before = refresh_financial(&mut f, None).await;
@@ -665,7 +663,7 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
     let day = fixture::date("2026-11-07");
     refund.legs[0].leg.effective = day.clone();
     refund.legs[0].leg.posting = day.clone();
-    let terms = refund.financial.as_mut().unwrap();
+    let terms = refund.terms_mut();
     let refund_id = terms.recognition_id;
     terms.bookkeeping_date = day.clone();
     for posting in &mut terms.postings {

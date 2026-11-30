@@ -72,7 +72,7 @@ while every retrieval retains its distinct receipt. Changed content creates a
 new immutable observation and prior-version edge. Publishing staged bytes,
 receipts, observations, decisions and the receipt's cursor is one transaction.
 No receipt or cursor is exposed before commit. Previously published incomplete
-sub-batches retain their incomplete/truncated flags; a later complete receipt
+sub-batches keep their partial or truncated result; a later complete receipt
 never rewrites them. Provider completeness claims and sanitization belong to the
 acquisition adapter; storage cannot infer them. Unpublished staging is not
 history. An append spends the handles it receives, along with the instruction

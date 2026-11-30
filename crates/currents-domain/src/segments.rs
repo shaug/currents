@@ -49,18 +49,14 @@ fn opening_basis<'s, 'r>(
     request: &'r ActivityRequestV1,
 ) -> Result<Option<Basis<'s, 'r>>, EngineError> {
     let state = lookup.state;
-    let Some(terms) = &request.financial else {
+    let Some(PostedActivityV1 {
+        terms,
+        kind: ActivityKindV1::Opening(opening),
+    }) = request.posted()
+    else {
         return Ok(None);
     };
-    let Some(opening) = &terms.opening else {
-        return Ok(None);
-    };
-    if request.status != ActivityStatusV1::Posted
-        || request.prior_pending.is_some()
-        || terms.unresolved_account.is_some()
-        || request.legs.len() != 1
-        || opening.included_activity.len() > 4096
-    {
+    if request.legs.len() != 1 || opening.included_activity.len() > 4096 {
         return Err(EngineError::invalid());
     }
     let leg = &request.legs[0];
@@ -229,18 +225,14 @@ pub(crate) fn activity_boundary(
     state: &DomainState,
     request: &ActivityRequestV1,
 ) -> Result<(), EngineError> {
-    if request
-        .financial
-        .as_ref()
-        .is_some_and(|f| f.opening.is_some())
-    {
+    if request.opening().is_some() {
         return Ok(());
     }
     movement_boundary(
         state,
         request
-            .financial
-            .iter()
+            .terms()
+            .into_iter()
             .flat_map(|terms| &terms.postings)
             .map(|p| (p.account_id, &p.effective))
             .chain(
@@ -261,7 +253,9 @@ pub(crate) fn movement_boundary<'a>(
         let AuthoritativeRecordV1::ActivityAdoption(a) = record else {
             continue;
         };
-        let Some(opening) = &a.opening else { continue };
+        let Some(opening) = a.opening() else {
+            continue;
+        };
         let Some(AuthoritativeRecordV1::AccountComponent(c)) =
             state.records.get(&opening.component_id.into())
         else {
@@ -287,21 +281,30 @@ pub struct SegmentReplacementV1 {
     /// A posted opening draft backed by balance evidence. Its `segment_id`
     /// names the successor segment.
     pub opening: ActivityRequestV1,
-    /// Posted movement drafts after the new cutoff and through the old one,
-    /// in plan order. A quantity replacement names none.
-    pub backfill: Vec<ActivityRequestV1>,
-    /// A quantity replacement's backfill: buys and sells of the account's
-    /// position whose quantity leg falls after the new cutoff and through
-    /// the old one, in plan order. A cash replacement names none.
-    pub trades: Vec<TradeRequestV1>,
     /// Exactly the accounts the plan touches.
     pub approved_accounts: Vec<AccountId>,
+    /// What happened after the new cutoff and through the old one.
+    pub backfill: SegmentBackfillV1,
+}
+/// A replacement's backfill. A security quantity account's backfill is
+/// trades; every other account's is posted movements.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SegmentBackfillV1 {
+    Movements(MovementBackfillV1),
+    /// Buys and sells of the account's position whose quantity leg falls
+    /// after the new cutoff and through the old one, in plan order.
+    Trades(Vec<TradeRequestV1>),
+}
+/// Posted movements after the new cutoff and through the old one, and the
+/// transfer families they join.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MovementBackfillV1 {
+    /// Posted movement drafts, in plan order.
+    pub movements: Vec<ActivityRequestV1>,
     /// Transfer families that a backfilled leg joins, one new revision each.
-    /// A quantity replacement names none.
     pub transfers: Vec<TransferJoinV1>,
     /// One re-emission for each current recognition of each joined family.
     /// With the old opening, their originals are the closure the request names.
-    /// A quantity replacement names none.
     pub reemissions: Vec<ReemissionV1>,
 }
 /// A backfilled leg that joins an existing transfer family.
@@ -475,26 +478,29 @@ impl SegmentEngine {
         if index.prefix.through != state.through
             || index.prefix.domain_digest != state.domain_digest
             || index.prefix.native_head.semantics_version != 1
-            || request.transfers.len() > 1024
-            || request.reemissions.len() > 4096
         {
             return Err(invalid());
         }
-        // CUR-022 (#31) defines how a trade's quantity and a disposal basis
-        // are replaced, so a closure that holds either is refused until then.
-        // A closure that holds either half of a reinvested dividend is refused
-        // as corrections refuse it. No ticket replaces a currency exchange or
-        // a loan payment yet.
-        for again in &request.reemissions {
-            if let Some(AuthoritativeRecordV1::Recognition(original)) =
-                state.records.get(&again.original.into())
-                && (crate::investments::quantity::holds_quantity(state, original)?
-                    || crate::investments::actions::reinvested(state, original.id)
-                    || crate::fx::exchanges(state, original)
-                    || crate::investments::basis::allocates(state, original)
-                    || crate::loans::pays(state, original))
-            {
-                return Err(EngineError::version());
+        if let SegmentBackfillV1::Movements(backfill) = &request.backfill {
+            if backfill.transfers.len() > 1024 || backfill.reemissions.len() > 4096 {
+                return Err(invalid());
+            }
+            // CUR-022 (#31) defines how a trade's quantity and a disposal
+            // basis are replaced, so a closure that holds either is refused
+            // until then. A closure that holds either half of a reinvested
+            // dividend is refused as corrections refuse it. No ticket replaces
+            // a currency exchange or a loan payment yet.
+            for again in &backfill.reemissions {
+                if let Some(AuthoritativeRecordV1::Recognition(original)) =
+                    state.records.get(&again.original.into())
+                    && (crate::investments::quantity::holds_quantity(state, original)?
+                        || crate::investments::actions::reinvested(state, original.id)
+                        || crate::fx::exchanges(state, original)
+                        || crate::investments::basis::allocates(state, original)
+                        || crate::loans::pays(state, original))
+                {
+                    return Err(EngineError::version());
+                }
             }
         }
         let Some(AuthoritativeRecordV1::AccountingSegment(prior)) =
@@ -512,7 +518,9 @@ impl SegmentEngine {
             return Err(incomplete());
         };
         let mut owners = state.records.values().filter_map(|r| match r {
-            AuthoritativeRecordV1::ActivityAdoption(a) if a.recognition == Some(prior.opening) => {
+            AuthoritativeRecordV1::ActivityAdoption(a)
+                if a.recognition() == Some(prior.opening) =>
+            {
                 Some(a)
             }
             _ => None,
@@ -520,7 +528,7 @@ impl SegmentEngine {
         let (Some(old), None) = (owners.next(), owners.next()) else {
             return Err(invalid());
         };
-        let Some(old_basis) = old.opening.as_ref().filter(|o| o.segment_id == prior.id) else {
+        let Some(old_basis) = old.opening().filter(|o| o.segment_id == prior.id) else {
             return Err(invalid());
         };
         let old_cutoff = civil(&old_basis.cutoff)?;
@@ -547,17 +555,17 @@ impl SegmentEngine {
             };
             return replace_quantity(&lookup, request, &retired);
         }
-        if !request.trades.is_empty() {
+        let SegmentBackfillV1::Movements(backfill) = &request.backfill else {
             return Err(invalid());
-        }
+        };
         // C05 reverses each native entry of a retired recognition and adds
         // one entry per replacement: the old opening for the new opening and
         // each backfill, then each re-emitted original for its re-emission.
         let entries = |id| index.recognitions.get(id).map_or(0, Vec::len);
-        let operations = request.reemissions.iter().fold(
+        let operations = backfill.reemissions.iter().fold(
             entries(&prior.opening)
                 .saturating_add(1)
-                .saturating_add(request.backfill.len()),
+                .saturating_add(backfill.movements.len()),
             |n, again| n.saturating_add(entries(&again.original)).saturating_add(1),
         );
         if operations > MAX_CLOSURE_OPERATIONS {
@@ -583,14 +591,14 @@ impl SegmentEngine {
                 Ok(())
             }
         };
-        for draft in &request.backfill {
-            let terms = draft.financial.as_ref().ok_or_else(invalid)?;
+        for draft in &backfill.movements {
+            let terms = draft.terms().ok_or_else(invalid)?;
             // A backfill's legs are on the anchored account. Its money reaches
             // another external account only by joining a transfer family.
             if draft.legs.iter().any(|l| l.leg.account_id != c.account_id) {
                 return Err(EngineError::version());
             }
-            if terms.opening.is_some() {
+            if draft.opening().is_some() {
                 return Err(invalid());
             }
             for day in draft
@@ -611,7 +619,7 @@ impl SegmentEngine {
         let mut joined = Vec::new();
         let mut derived = BTreeSet::new();
         let mut roots = BTreeSet::new();
-        for join in &request.transfers {
+        for join in &backfill.transfers {
             let head = heads
                 .values()
                 .find(|h| h.id == join.prior_revision)
@@ -620,8 +628,8 @@ impl SegmentEngine {
             if head.kind != RelationshipKind::Transfer {
                 return Err(EngineError::version());
             }
-            let mut drafts = request
-                .backfill
+            let mut drafts = backfill
+                .movements
                 .iter()
                 .filter(|d| d.legs.iter().any(|l| l.leg.id == join.leg));
             let (Some(draft), None) = (drafts.next(), drafts.next()) else {
@@ -639,7 +647,7 @@ impl SegmentEngine {
         }
         // The request names exactly the derived closure, each recognition once.
         let mut named = BTreeSet::new();
-        for again in &request.reemissions {
+        for again in &backfill.reemissions {
             if !named.insert(again.original) {
                 return Err(invalid());
             }
@@ -650,7 +658,7 @@ impl SegmentEngine {
         // Each re-emission is an identity-only correction of its original.
         let mut originals = Vec::new();
         let mut reissues = Vec::new();
-        for again in &request.reemissions {
+        for again in &backfill.reemissions {
             let Some(AuthoritativeRecordV1::Recognition(original)) =
                 state.records.get(&again.original.into())
             else {
@@ -678,8 +686,8 @@ impl SegmentEngine {
         // backfill's sources or to the new opening's inclusion map.
         let mut moved = BTreeMap::<_, usize>::new();
         for source in basis.included_activity.iter().chain(
-            request
-                .backfill
+            backfill
+                .movements
                 .iter()
                 .flat_map(|d| d.legs.iter().flat_map(|l| &l.sources)),
         ) {
@@ -693,11 +701,11 @@ impl SegmentEngine {
             }
         }
         // Every identity the plan adds beyond the drafts is fresh.
-        let added: Vec<uuid::Uuid> = request
+        let added: Vec<uuid::Uuid> = backfill
             .transfers
             .iter()
             .map(|j| j.revision.uuid())
-            .chain(request.reemissions.iter().flat_map(|r| {
+            .chain(backfill.reemissions.iter().flat_map(|r| {
                 [r.id.uuid(), r.replacement.id.uuid()]
                     .into_iter()
                     .chain(r.replacement.postings.iter().map(|p| p.id.uuid()))
@@ -722,7 +730,7 @@ impl SegmentEngine {
         }
         let drafts = adopt_drafts(
             &lookup,
-            std::iter::once(&request.opening).chain(&request.backfill),
+            std::iter::once(&request.opening).chain(&backfill.movements),
             old.id,
             &added,
         )?;
@@ -754,7 +762,7 @@ impl SegmentEngine {
                         join,
                         leg,
                         recognition.id,
-                        &request.reemissions,
+                        &backfill.reemissions,
                     )?);
                 }
                 _ => return Err(invalid()),
@@ -765,7 +773,7 @@ impl SegmentEngine {
             drafts
                 .iter()
                 .map(|(_, r)| r)
-                .chain(request.reemissions.iter().map(|r| &r.replacement))
+                .chain(backfill.reemissions.iter().map(|r| &r.replacement))
                 .flat_map(|r| &r.postings)
                 .map(|p| p.account_id),
         );
@@ -778,7 +786,7 @@ impl SegmentEngine {
             return Ok(SegmentPreviewV1::UnresolvedResidual(residual));
         }
         let (records, replacement): (Vec<_>, Vec<_>) = drafts.into_iter().unzip();
-        let Some((opening, backfill)) = replacement.split_first() else {
+        let Some((opening, included)) = replacement.split_first() else {
             return Err(invalid());
         };
         let successor = AccountingSegmentV1 {
@@ -786,9 +794,9 @@ impl SegmentEngine {
             component: c.id,
             prior_segment: Some(prior.id),
             opening: opening.id,
-            included_activity: backfill.iter().map(|r| r.id).collect(),
+            included_activity: included.iter().map(|r| r.id).collect(),
             replacement_closure: std::iter::once(prior.opening)
-                .chain(request.reemissions.iter().map(|r| r.original))
+                .chain(backfill.reemissions.iter().map(|r| r.original))
                 .collect(),
             approved_accounts: request.approved_accounts.clone(),
             residual_disposition: SourceValue::Absent,
@@ -819,12 +827,12 @@ impl SegmentEngine {
             .into_iter()
             .chain(old.legs.iter().map(|l| RecordId::from(*l)))
             .chain(retired_revisions.map(RecordId::from))
-            .chain(request.reemissions.iter().map(|r| r.original.into()))
+            .chain(backfill.reemissions.iter().map(|r| r.original.into()))
             .chain(claims)
             .collect();
         let mut records: Vec<_> = records.into_iter().flatten().collect();
         records.extend(
-            request
+            backfill
                 .reemissions
                 .iter()
                 .map(|r| AuthoritativeRecordV1::Recognition(r.replacement.clone())),
@@ -835,7 +843,7 @@ impl SegmentEngine {
                 .map(AuthoritativeRecordV1::AssociationRevision),
         );
         records.push(AuthoritativeRecordV1::AccountingSegment(successor));
-        records.extend(request.reemissions.iter().map(|r| {
+        records.extend(backfill.reemissions.iter().map(|r| {
             AuthoritativeRecordV1::SegmentReemission(SegmentReemissionV1 {
                 id: r.id,
                 schema_version: 1,
@@ -936,13 +944,11 @@ fn replace_quantity(
     let state = lookup.state;
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     let (prior, c) = (old.prior, old.component);
-    // Only trades move a security quantity, and a backfilled trade joins no
-    // transfer family.
-    if !request.backfill.is_empty()
-        || !request.transfers.is_empty()
-        || !request.reemissions.is_empty()
-        || request.trades.len() > 4096
-    {
+    // Only trades move a security quantity.
+    let SegmentBackfillV1::Trades(requested) = &request.backfill else {
+        return Err(invalid());
+    };
+    if requested.len() > 4096 {
         return Err(invalid());
     }
     let Some((component, _, basis, new_cutoff)) = opening_basis(lookup, &request.opening)? else {
@@ -972,7 +978,7 @@ fn replace_quantity(
     let operations = allocations.iter().fold(
         entries(&prior.opening)
             .saturating_add(1)
-            .saturating_add(request.trades.len()),
+            .saturating_add(requested.len()),
         |n, id| n.saturating_add(entries(id)),
     );
     if operations > MAX_CLOSURE_OPERATIONS {
@@ -987,7 +993,7 @@ fn replace_quantity(
     let within = |day: Date| day > new_cutoff && day <= old.cutoff;
     let mut trades = Vec::new();
     let mut added: Vec<uuid::Uuid> = Vec::new();
-    for trade in &request.trades {
+    for trade in requested {
         let SourceValue::Known(quantity) = &trade.quantity else {
             return Err(invalid());
         };
@@ -1020,7 +1026,7 @@ fn replace_quantity(
     // Each fact the old opening included moves exactly once: to a trade's
     // sources or to the new opening's inclusion map. No fact moves twice.
     let mut moved = BTreeMap::<_, usize>::new();
-    let sources = request.trades.iter().flat_map(|t| {
+    let sources = requested.iter().flat_map(|t| {
         let sides = [&t.cash, &t.quantity];
         sides.into_iter().filter_map(|side| match side {
             SourceValue::Known(leg) => Some(&leg.sources),
@@ -1150,7 +1156,7 @@ pub(crate) fn replayed(
     for record in next.records.values() {
         match record {
             AuthoritativeRecordV1::ActivityAdoption(a) => {
-                if let Some(id) = a.recognition {
+                if let Some(id) = a.recognition() {
                     owners.entry(id).or_default().push(a);
                 }
             }
@@ -1163,12 +1169,12 @@ pub(crate) fn replayed(
         _ => Err(invalid()),
     };
     // A quantity successor's included activity is its backfilled trades.
-    let mut backfill = Vec::new();
+    let mut movements = Vec::new();
     let mut trades = Vec::new();
     for id in &successor.included_activity {
         match traded.get(id).map(Vec::as_slice) {
             Some([trade]) => trades.push(trade_request(next, trade)?),
-            None => backfill.push(draft(*id)?),
+            None => movements.push(draft(*id)?),
             _ => return Err(invalid()),
         }
     }
@@ -1203,14 +1209,31 @@ pub(crate) fn replayed(
             _ => {}
         }
     }
+    let Some(AuthoritativeRecordV1::AccountComponent(component)) =
+        prior.records.get(&successor.component.into())
+    else {
+        return Err(incomplete());
+    };
+    let backfill = if Lookup::new(prior).unit(component.unit_id)?.kind == UnitKind::Security {
+        if !movements.is_empty() || !transfers.is_empty() || !reemissions.is_empty() {
+            return Err(invalid());
+        }
+        SegmentBackfillV1::Trades(trades)
+    } else {
+        if !trades.is_empty() {
+            return Err(invalid());
+        }
+        SegmentBackfillV1::Movements(MovementBackfillV1 {
+            movements,
+            transfers,
+            reemissions,
+        })
+    };
     let request = SegmentReplacementV1 {
         prior_segment: successor.prior_segment.ok_or_else(invalid)?,
         opening: draft(successor.opening)?,
-        backfill,
-        trades,
         approved_accounts: successor.approved_accounts.clone(),
-        transfers,
-        reemissions,
+        backfill,
     };
     match SegmentEngine::replace(prior, &request)? {
         SegmentPreviewV1::Ready(plan) => Ok(*plan),

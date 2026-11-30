@@ -484,7 +484,7 @@ impl AccountingAdapter {
                 AuthoritativeRecordV1::FrozenAccountingManifest(_),
             ] if (matches!(
                 revision.remap_disposition,
-                RecognitionCorrectionRemapV1::ReplacedLegs { .. }
+                RecognitionCorrectionRemapV1::ReplacedLegs(_)
                     | RecognitionCorrectionRemapV1::ReplacedTrade { .. }
             ) || body.len() == 1)
                 && !body.iter().any(|r| {

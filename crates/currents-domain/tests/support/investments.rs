@@ -539,14 +539,14 @@ pub fn quantity_opening(
     leg.account_id = account_id(account);
     leg.effective = on.clone();
     leg.posting = on.clone();
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account_id(account);
     for posting in &mut terms.postings {
         posting.effective = on.clone();
         posting.posting = on.clone();
     }
     terms.bookkeeping_date = on.clone();
-    terms.opening = Some(OpeningBasisV1 {
+    request.set_opening(OpeningBasisV1 {
         segment_id: id(n + 7),
         component_id: id(account + 1),
         amount: evidence.amount,
@@ -671,8 +671,6 @@ pub fn trade(
                 id: id(103),
                 version: 1,
             },
-            unresolved_account: None,
-            opening: None,
         },
         interpretation: adopted,
         governing_policy: PolicyReferenceV1 {
@@ -772,22 +770,23 @@ pub fn action_terms_on(
             id: id(103),
             version: 1,
         },
-        unresolved_account: None,
-        opening: None,
     }
 }
 
 /// `action_on` effective 2026-11-20.
-pub fn action(n: u32, security: u32, terms: CorporateActionTermsV1) -> CorporateActionRequestV1 {
+pub fn action(
+    n: u32,
+    security: u32,
+    terms: CorporateActionRequestTermsV1,
+) -> CorporateActionRequestV1 {
     action_on(n, security, terms, ACTION_DAY)
 }
 
-/// Corporate action `n` on `security` effective `day`, with no adjustment
-/// or cash in lieu.
+/// Corporate action `n` on `security` effective `day`.
 pub fn action_on(
     n: u32,
     security: u32,
-    terms: CorporateActionTermsV1,
+    terms: CorporateActionRequestTermsV1,
     day: &str,
 ) -> CorporateActionRequestV1 {
     CorporateActionRequestV1 {
@@ -796,20 +795,66 @@ pub fn action_on(
         security: id(security),
         effective: date(day),
         terms,
-        adjustments: vec![],
-        cash_in_lieu: vec![],
         interpretation: owner(vec![]),
     }
 }
 
-/// A split of `numerator` for `denominator` from basis 1 to basis 2.
-pub fn split(numerator: i64, denominator: i64) -> CorporateActionTermsV1 {
-    CorporateActionTermsV1::Split(SplitV1 {
+/// A ratio of `numerator` for `denominator` from basis 1 to basis 2.
+pub fn ratio(numerator: i64, denominator: i64) -> SplitV1 {
+    SplitV1 {
         numerator,
         denominator,
         prior_basis: 1,
         resulting_basis: 2,
+    }
+}
+
+/// A split by `ratio(numerator, denominator)` with no adjustment or cash in
+/// lieu.
+pub fn split(numerator: i64, denominator: i64) -> CorporateActionRequestTermsV1 {
+    CorporateActionRequestTermsV1::Split(SplitRequestV1 {
+        split: ratio(numerator, denominator),
+        adjustments: vec![],
+        cash_in_lieu: vec![],
     })
+}
+
+/// The split a request or record states. Each method panics on another
+/// kind of action.
+pub trait SplitOf {
+    type Split;
+    fn split_of(&self) -> &Self::Split;
+    fn split_mut(&mut self) -> &mut Self::Split;
+}
+impl SplitOf for CorporateActionRequestV1 {
+    type Split = SplitRequestV1;
+    fn split_of(&self) -> &SplitRequestV1 {
+        match &self.terms {
+            CorporateActionRequestTermsV1::Split(split) => split,
+            CorporateActionRequestTermsV1::Unsupported(_) => panic!("not a split"),
+        }
+    }
+    fn split_mut(&mut self) -> &mut SplitRequestV1 {
+        match &mut self.terms {
+            CorporateActionRequestTermsV1::Split(split) => split,
+            CorporateActionRequestTermsV1::Unsupported(_) => panic!("not a split"),
+        }
+    }
+}
+impl SplitOf for CorporateActionV1 {
+    type Split = SplitActionV1;
+    fn split_of(&self) -> &SplitActionV1 {
+        match &self.terms {
+            CorporateActionTermsV1::Split(split) => split,
+            CorporateActionTermsV1::Unsupported(_) => panic!("not a split"),
+        }
+    }
+    fn split_mut(&mut self) -> &mut SplitActionV1 {
+        match &mut self.terms {
+            CorporateActionTermsV1::Split(split) => split,
+            CorporateActionTermsV1::Unsupported(_) => panic!("not a split"),
+        }
+    }
 }
 
 /// `seca_split_on` effective 2026-11-20.
@@ -821,9 +866,12 @@ pub fn seca_split(change: Amount) -> CorporateActionRequestV1 {
 /// `change` in adjustment recognition 8501.
 pub fn seca_split_on(change: Amount, day: &str) -> CorporateActionRequestV1 {
     let mut request = action_on(8500, SECA, split(2, 1), day);
-    request.adjustments.push(SplitAdjustmentRequestV1 {
-        position: id(P),
-        terms: action_terms_on(8501, (Q, QUANTITY_CONTROL), change, day),
-    });
+    request
+        .split_mut()
+        .adjustments
+        .push(SplitAdjustmentRequestV1 {
+            position: id(P),
+            terms: action_terms_on(8501, (Q, QUANTITY_CONTROL), change, day),
+        });
     request
 }

@@ -179,7 +179,7 @@ fn cur_013_1() {
     let old = state.records.clone();
     let final_source = evidence(&mut state, 210, -96, Some(id(200)));
     let mut request = posted(final_source.clone(), 400, 30);
-    request.prior_pending = Some(id(300));
+    request.movement_mut().prior_pending = Some(id(300));
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
     let recognition = only_recognition(&plan);
     assert_eq!(recognition.postings.len(), 2);
@@ -191,7 +191,7 @@ fn cur_013_1() {
     }
     let later = evidence(&mut state, 220, -96, Some(id(210)));
     let mut duplicate = posted(later, 500, 30);
-    duplicate.prior_pending = Some(id(300));
+    duplicate.movement_mut().prior_pending = Some(id(300));
     assert!(RecognitionEngine::adopt(&state, &duplicate).is_err());
     let another = posted(final_source, 600, 30);
     assert!(RecognitionEngine::adopt(&state, &another).is_err());
@@ -208,7 +208,7 @@ fn adoption_refuses_more_postings_than_one_entry_holds() {
     // that still total 96.
     let with_postings = |count: usize| {
         let mut request = posted(binding.clone(), 300, 30);
-        let terms = request.financial.as_mut().unwrap();
+        let terms = request.terms_mut();
         let extra = u32::try_from(count - 2).unwrap();
         terms.postings[1].amount = amount(96 - i128::from(extra));
         let template = terms.postings[1].clone();
@@ -256,7 +256,7 @@ fn unknown_opening_case() {
     let mut state = monetary_state();
     let source = evidence(&mut state, 200, 3300, None);
     let mut request = posted(source, 300, 40);
-    request.financial.as_mut().unwrap().unresolved_account = Some(id::<AccountId>(40));
+    request.movement_mut().unresolved_account = Some(id::<AccountId>(40));
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
     let r = only_recognition(&plan);
     assert_eq!(r.kind, RecognitionKind::Activity);
@@ -272,7 +272,7 @@ fn unknown_opening_case() {
     };
     assert_eq!(c.opening_boundary, SourceValue::Unknown);
     let mut bad = request;
-    bad.financial.as_mut().unwrap().unresolved_account = None;
+    bad.movement_mut().unresolved_account = None;
     assert!(RecognitionEngine::adopt(&state, &bad).is_err());
 }
 #[test]
@@ -284,28 +284,27 @@ fn cur_013_4() {
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
     let mut invalid = Vec::new();
     let mut bad = valid.clone();
-    bad.financial.as_mut().unwrap().postings.pop();
+    bad.terms_mut().postings.pop();
     invalid.push(bad);
     let mut bad = valid.clone();
-    bad.financial.as_mut().unwrap().postings.clear();
+    bad.terms_mut().postings.clear();
     invalid.push(bad);
     let mut bad = valid.clone();
-    bad.financial.as_mut().unwrap().postings[1].amount = amount(95);
+    bad.terms_mut().postings[1].amount = amount(95);
     invalid.push(bad);
     let mut bad = valid.clone();
-    bad.financial.as_mut().unwrap().postings[1].amount.unit_id = id::<UnitId>(999);
+    bad.terms_mut().postings[1].amount.unit_id = id::<UnitId>(999);
     invalid.push(bad);
     let mut bad = valid.clone();
-    bad.financial.as_mut().unwrap().postings[0].amount =
-        Amount::new(-96001, 3, id::<UnitId>(1)).unwrap();
+    bad.terms_mut().postings[0].amount = Amount::new(-96001, 3, id::<UnitId>(1)).unwrap();
     invalid.push(bad);
     let mut bad = valid.clone();
-    bad.financial.as_mut().unwrap().bookkeeping_date = TemporalValue::Unknown {
+    bad.terms_mut().bookkeeping_date = TemporalValue::Unknown {
         original_text: "missing".into(),
     };
     invalid.push(bad);
     let mut bad = valid.clone();
-    bad.financial.as_mut().unwrap().date_policy = DatePolicyReferenceV1 {
+    bad.terms_mut().date_policy = DatePolicyReferenceV1 {
         id: id(104),
         version: 1,
     };
@@ -356,15 +355,7 @@ fn cur_013_3() {
     assert_eq!(segment.id, id(707));
     assert_eq!(segment.component, id(11));
     assert_eq!(segment.opening, recognition.id);
-    let inclusion = request
-        .financial
-        .as_ref()
-        .unwrap()
-        .opening
-        .as_ref()
-        .unwrap()
-        .included_activity[0]
-        .clone();
+    let inclusion = request.opening().unwrap().included_activity[0].clone();
     apply(&mut state, &plan);
     assert!(RecognitionEngine::adopt(&state, &posted(inclusion.clone(), 800, 30)).is_err());
     let revision = evidence(&mut state, 270, -96, Some(inclusion.observation));
@@ -381,46 +372,21 @@ fn unsupported_or_contradictory_opening_basis_rejects() {
     let valid = supported_opening(&mut state);
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
     let mut bad = valid.clone();
-    bad.financial
-        .as_mut()
-        .unwrap()
-        .opening
-        .as_mut()
-        .unwrap()
-        .component_id = id(31);
+    bad.opening_mut().component_id = id(31);
     assert!(RecognitionEngine::adopt(&state, &bad).is_err());
     let mut bad = valid.clone();
-    bad.financial
-        .as_mut()
-        .unwrap()
-        .opening
-        .as_mut()
-        .unwrap()
-        .amount = amount(3301);
+    bad.opening_mut().amount = amount(3301);
     assert!(RecognitionEngine::adopt(&state, &bad).is_err());
     let mut bad = valid.clone();
-    bad.financial
-        .as_mut()
-        .unwrap()
-        .opening
-        .as_mut()
-        .unwrap()
-        .cutoff = TemporalValue::Unknown {
+    bad.opening_mut().cutoff = TemporalValue::Unknown {
         original_text: "unknown".into(),
     };
     assert!(RecognitionEngine::adopt(&state, &bad).is_err());
     let mut bad = valid.clone();
-    bad.financial
-        .as_mut()
-        .unwrap()
-        .opening
-        .as_mut()
-        .unwrap()
-        .included_activity[0]
-        .amount = amount(-97);
+    bad.opening_mut().included_activity[0].amount = amount(-97);
     assert!(RecognitionEngine::adopt(&state, &bad).is_err());
     let mut bad = valid;
-    bad.financial.as_mut().unwrap().opening = None;
+    bad.set_movement();
     assert!(RecognitionEngine::adopt(&state, &bad).is_err());
 }
 
@@ -460,16 +426,10 @@ fn opening_segment_identity_cannot_alias_another_new_record() {
         RecordId::from(valid.adoption_id),
         RecordId::from(valid.event.id),
         RecordId::from(valid.legs[0].leg.id),
-        RecordId::from(valid.financial.as_ref().unwrap().recognition_id),
+        RecordId::from(valid.terms().unwrap().recognition_id),
     ] {
         let mut bad = valid.clone();
-        bad.financial
-            .as_mut()
-            .unwrap()
-            .opening
-            .as_mut()
-            .unwrap()
-            .segment_id = SegmentId::new(collision.uuid()).unwrap();
+        bad.opening_mut().segment_id = SegmentId::new(collision.uuid()).unwrap();
         assert!(RecognitionEngine::adopt(&state, &bad).is_err());
     }
 }
@@ -499,7 +459,7 @@ fn stored_initial_opening_audit_rejects_two_independent_anchors_on_one_component
     let first = supported_opening(&mut base);
     let second_source = balance_evidence(&mut base, 280, 3300);
     let mut second = posted(second_source.clone(), 800, 50);
-    second.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {
+    second.set_opening(OpeningBasisV1 {
         segment_id: id(807),
         component_id: id(11),
         amount: amount(3300),
@@ -668,7 +628,7 @@ fn anchor_posting_date_opening_must_equal_cutoff() {
     let plan = RecognitionEngine::adopt(&state, &valid).unwrap();
     for effective in [date("2026-10-31"), date("2026-11-02")] {
         let mut bad = valid.clone();
-        for posting in &mut bad.financial.as_mut().unwrap().postings {
+        for posting in &mut bad.terms_mut().postings {
             posting.effective = effective.clone();
         }
         assert!(
@@ -699,13 +659,13 @@ fn anchor_posting_date_activity_must_follow_cutoff() {
     let source = evidence(&mut state, 280, -96, None);
     let mut valid = posted(source, 800, 30);
     valid.legs[0].leg.effective = date("2026-11-02");
-    for p in &mut valid.financial.as_mut().unwrap().postings {
+    for p in &mut valid.terms_mut().postings {
         p.effective = date("2026-11-02");
     }
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
     for effective in [date("2026-10-31"), date("2026-11-01")] {
         let mut bad = valid.clone();
-        for p in &mut bad.financial.as_mut().unwrap().postings {
+        for p in &mut bad.terms_mut().postings {
             p.effective = effective.clone();
         }
         assert!(
@@ -727,7 +687,7 @@ fn reject_replayed_anchor_date(opening: bool) {
         let source = evidence(&mut prior, 280, -96, None);
         let mut request = posted(source, 800, 30);
         request.legs[0].leg.effective = date("2026-11-02");
-        for p in &mut request.financial.as_mut().unwrap().postings {
+        for p in &mut request.terms_mut().postings {
             p.effective = date("2026-11-02");
         }
         RecognitionEngine::adopt(&prior, &request).unwrap()
@@ -797,7 +757,7 @@ fn anchor_posting_date_instant_conversion_is_not_guessed() {
         precision: TemporalPrecision::Second,
         original_text: "synthetic noon".into(),
     };
-    for p in &mut request.financial.as_mut().unwrap().postings {
+    for p in &mut request.terms_mut().postings {
         p.effective = instant.clone();
     }
     assert!(RecognitionEngine::adopt(&state, &request).is_err());
@@ -807,7 +767,7 @@ fn anchor_posting_date_instant_conversion_is_not_guessed() {
     let source = evidence(&mut state, 280, -96, None);
     let mut request = posted(source, 800, 30);
     request.legs[0].leg.effective = date("2026-11-02");
-    for p in &mut request.financial.as_mut().unwrap().postings {
+    for p in &mut request.terms_mut().postings {
         p.effective = instant.clone();
     }
     assert!(RecognitionEngine::adopt(&state, &request).is_err());

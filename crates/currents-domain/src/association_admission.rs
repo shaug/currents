@@ -510,8 +510,6 @@ pub(crate) fn initial(
             postings: recognition.postings.clone(),
             bookkeeping_date: recognition.bookkeeping_date.clone(),
             date_policy: recognition.date_policy.clone(),
-            unresolved_account: None,
-            opening: None,
         };
         crate::recognition::entry(&lookup, &terms, true)?;
     }

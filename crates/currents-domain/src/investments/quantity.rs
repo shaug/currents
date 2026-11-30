@@ -451,10 +451,15 @@ pub(crate) fn holds_quantity(
 /// planned as `InvestmentEngine::recognize` plans a new one.
 pub(crate) fn released(state: &DomainState, retired: AdoptionId) -> DomainState {
     let mut released = state.clone();
-    if let Some(AuthoritativeRecordV1::ActivityAdoption(adoption)) =
-        released.records.get_mut(&retired.into())
+    if let Some(AuthoritativeRecordV1::ActivityAdoption(ActivityAdoptionV1 {
+        status: ActivityStatusV1::Posted(posted),
+        ..
+    })) = released.records.get_mut(&retired.into())
     {
-        adoption.opening = None;
+        posted.kind = ActivityKindV1::Movement(MovementActivityV1 {
+            prior_pending: None,
+            unresolved_account: None,
+        });
     }
     released
 }
@@ -520,7 +525,7 @@ pub(crate) fn bound(lookup: &Lookup, fact: (ObservationId, FacetId)) -> Result<b
     for record in lookup.state.records.values() {
         match record {
             AuthoritativeRecordV1::ActivityAdoption(a) => {
-                let opening = a.opening.iter().flat_map(|o| &o.included_activity);
+                let opening = a.opening().into_iter().flat_map(|o| &o.included_activity);
                 for source in a.facets.iter().map(|f| &f.source).chain(opening) {
                     if binds(source.observation, source.facet)? {
                         return Ok(true);
@@ -726,9 +731,6 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     }
     crate::recognition::entry(lookup, terms, true)?;
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-    if terms.unresolved_account.is_some() || terms.opening.is_some() {
-        return Err(invalid());
-    }
     // Every identity is new, and no other recognition holds the lineage or
     // a posting ID.
     let fresh = [terms.lineage.uuid(), terms.recognition_id.uuid()]

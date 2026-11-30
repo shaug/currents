@@ -575,13 +575,13 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
             })
             .collect(),
         captured_allocations: vec![],
-        recognitions: vec![requests[1].financial.as_ref().unwrap().recognition_id],
+        recognitions: vec![requests[1].terms().unwrap().recognition_id],
         residuals: vec![],
         superseded_adoptions: vec![requests[0].adoption_id, requests[2].adoption_id],
         survivor: Some(survivor),
         retired_recognitions: vec![
-            requests[0].financial.as_ref().unwrap().recognition_id,
-            requests[2].financial.as_ref().unwrap().recognition_id,
+            requests[0].terms().unwrap().recognition_id,
+            requests[2].terms().unwrap().recognition_id,
         ],
         interpretation: interpretation(),
         governing_policy: requests[0].governing_policy.clone(),
