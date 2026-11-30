@@ -1,5 +1,31 @@
 //! Foundational record shapes. Domain validation and replay belong to their owners.
-use crate::*;
+use crate::{
+    accounting::{DateConversionPolicyV1, FrozenAccountingManifestV1},
+    associations::{AssociationRevisionV1, RelationshipCaptureV1, RelationshipParseRevisionV1},
+    commands::{DecisionEnvelopeV1, ReviewRecordV1},
+    evidence::{AddressedParseProductV1, ImportReceiptV1, ObservationVersionV1},
+    fx::{FxExchangeV1, FxRatesV1},
+    ids::RecordId,
+    investments::{
+        CorporateActionV1, DisposalBasisV1, HoldingsSnapshotV1, LotTransferV1, PositionV1,
+        ReinvestmentV1, SecurityV1, SplitCorrectionV1, TradeV1,
+    },
+    ledger::{
+        AccountAliasV1, AccountComponentV1, AccountingSegmentV1, FinancialEventV1, FinancialLegV1,
+        RecognitionCorrectionRevisionV1, RecognitionV1, SegmentReemissionV1, UnitCatalogV1,
+    },
+    loans::LoanPaymentRecordV1,
+    manual::ManualObservationV1,
+    organization::{
+        OrganizationAssignmentV1, OrganizationProposalV1, OrganizationRecordV1, RuleDefinitionV1,
+        RuleGrantV1,
+    },
+    planning::{CommitmentV1, ForecastRunV1, OccurrenceMatchV1, ScenarioV1},
+    policy::{DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1, OwnershipPerimeterV1},
+    recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1, PendingExpiryV1},
+    reconciliation::{ReconciliationClaimV1, ReconciliationDispositionV1},
+    tagged,
+};
 
 tagged!(AuthoritativeRecordV1 {
  DateConversionPolicy(DateConversionPolicyV1), FrozenAccountingManifest(FrozenAccountingManifestV1), Dataset(DatasetDefinitionV1), DatasetPolicy(DatasetPolicyV1), UnitCatalog(UnitCatalogV1), AccountComponent(AccountComponentV1), AccountAlias(AccountAliasV1), OwnershipPerimeter(OwnershipPerimeterV1), ImportReceipt(ImportReceiptV1), ObservationVersion(ObservationVersionV1), AddressedParseProduct(AddressedParseProductV1), FinancialEvent(FinancialEventV1), FinancialLeg(FinancialLegV1), Decision(DecisionEnvelopeV1), Recognition(RecognitionV1), RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1), AccountingSegment(AccountingSegmentV1), SegmentReemission(SegmentReemissionV1), ReconciliationClaim(ReconciliationClaimV1), ReconciliationDisposition(ReconciliationDispositionV1), Organization(OrganizationRecordV1), Review(ReviewRecordV1), Commitment(CommitmentV1), OccurrenceMatch(OccurrenceMatchV1), Scenario(ScenarioV1), ForecastRun(ForecastRunV1), AccountCatalogRevision(AccountCatalogRevisionV1), ActivityAdoption(ActivityAdoptionV1), PendingExpiry(PendingExpiryV1), AssociationRevision(AssociationRevisionV1), RelationshipCapture(RelationshipCaptureV1), RelationshipParseRevision(RelationshipParseRevisionV1), Security(SecurityV1), Position(PositionV1), Trade(TradeV1), DatasetPolicyRevision(DatasetPolicyRevisionV1), HoldingsSnapshot(HoldingsSnapshotV1), OrganizationAssignment(OrganizationAssignmentV1), Reinvestment(ReinvestmentV1), CorporateAction(CorporateActionV1), OrganizationProposal(OrganizationProposalV1), RuleDefinition(RuleDefinitionV1), ManualObservation(ManualObservationV1), FxExchange(FxExchangeV1), RuleGrant(RuleGrantV1), FxRates(FxRatesV1), DisposalBasis(DisposalBasisV1), LoanPayment(LoanPaymentRecordV1), LotTransfer(LotTransferV1), SplitCorrection(SplitCorrectionV1)

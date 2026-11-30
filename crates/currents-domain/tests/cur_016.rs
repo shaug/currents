@@ -9,7 +9,36 @@ use currents_domain::{
     recognition::RecognitionEngine,
     segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1, TransferJoinV1},
 };
-use currents_types::*;
+use currents_types::{
+    accounting::{
+        AccountingBatchV1, AccountingExpectationsV1, FrozenEntryV1, FrozenNativeOperationV1,
+        NativeAccountMappingV1,
+    },
+    amount::Amount,
+    associations::{AssociationRequestV1, AssociationRevisionV1},
+    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
+    errors::{EngineError, ErrorClass},
+    evidence::{BalanceFacetKindV1, BalanceKindV1, EvidenceAllocationV1, ObservationKind},
+    ids::{
+        AccountId, AdoptionId, CommitSeq, Digest, LegId, PostingId, RecognitionId, RecordId, UnitId,
+    },
+    ledger::{
+        AccountClass, AccountingSegmentV1, NormalSign, PostingV1, RecognitionCorrectionRemapV1,
+        RecognitionCorrectionRevisionV1, RecognitionV1, ReplacedAdoptionV1, ReplacedLegsV1,
+        StableLegsReinterpretationV1,
+    },
+    organization::{OrganizationKind, OrganizationRecordV1, OrganizationRemapV1},
+    planning::{CivilDateV1, ForecastStartingPositionV1},
+    policy::PolicyReferenceV1,
+    recognition::{
+        AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
+        SourceFacetBindingV1,
+    },
+    reconciliation::{ReconciliationClaimV1, ReconciliationStatus},
+    records::AuthoritativeRecordV1,
+    state::{DomainState, Records},
+    time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
+};
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
@@ -1190,9 +1219,9 @@ fn identity_correction(
     state: &DomainState,
     original: u32,
     base: u32,
-) -> currents_types::CorrectionV1 {
+) -> currents_types::ledger::CorrectionV1 {
     let again = transfers::reemission(state, original, base);
-    currents_types::CorrectionV1 {
+    currents_types::ledger::CorrectionV1 {
         active_recognition: again.original,
         replacement: vec![again.replacement],
         remapping: vec![],
@@ -1426,7 +1455,7 @@ fn reinterpretation(
     original: u32,
     base: u32,
     counters: &[(u32, i128)],
-) -> currents_types::CorrectionV1 {
+) -> currents_types::ledger::CorrectionV1 {
     let AuthoritativeRecordV1::Recognition(prior) = &state.records()[&id(original)] else {
         panic!("recognition {original} missing")
     };
@@ -1444,7 +1473,7 @@ fn reinterpretation(
     for (posting, n) in replacement.postings.iter_mut().zip(base + 1..) {
         posting.id = id(n);
     }
-    currents_types::CorrectionV1 {
+    currents_types::ledger::CorrectionV1 {
         active_recognition: prior.id,
         replacement: vec![replacement],
         remapping: vec![],
@@ -1454,7 +1483,7 @@ fn reinterpretation(
 fn reinterpret(
     state: &DomainState,
     revision: u32,
-    request: &currents_types::CorrectionV1,
+    request: &currents_types::ledger::CorrectionV1,
     unresolved: Option<u32>,
 ) -> Result<DecisionPlan, EngineError> {
     currents_domain::correction::CorrectionEngine::reinterpret(
@@ -1810,7 +1839,7 @@ const OLD_CARD_LEG: u32 = CARD_PURCHASE + 11;
 const OLD_PURCHASE: u32 = CARD_PURCHASE + 13;
 const NEW_ADOPTION: u32 = 8710;
 const LEG_REVISION: u32 = 8790;
-type LegCorrection = (currents_types::CorrectionV1, ActivityRequestV1);
+type LegCorrection = (currents_types::ledger::CorrectionV1, ActivityRequestV1);
 
 /// A fresh posted adoption from `base` on `day` with one card leg per
 /// `(source, amount, counter)`, each bound to `source` for its amount and
@@ -1858,7 +1887,7 @@ fn leg_correction(
         });
     }
     at(&mut adoption, day);
-    let request = currents_types::CorrectionV1 {
+    let request = currents_types::ledger::CorrectionV1 {
         active_recognition: recognition(OLD_PURCHASE),
         replacement: vec![recognized(&adoption)],
         remapping: vec![],
@@ -2080,7 +2109,7 @@ fn cur_016_leg_split() {
     }
     swapped.postings[1].account_id = account(EXPENSE_B);
     swapped.postings[3].account_id = account(EXPENSE);
-    let request = currents_types::CorrectionV1 {
+    let request = currents_types::ledger::CorrectionV1 {
         active_recognition: split.id,
         replacement: vec![swapped],
         remapping: vec![],
@@ -2283,7 +2312,7 @@ fn cur_016_leg_pending_date_correction() {
     // The replacement is the live tip: a second leg correction takes the
     // consumption over again.
     let (again, adoption) = pending_correction(8910, "2026-11-03", &source);
-    let again = currents_types::CorrectionV1 {
+    let again = currents_types::ledger::CorrectionV1 {
         active_recognition: recognition(NEW_ADOPTION + 3),
         ..again
     };

@@ -2,7 +2,25 @@
 use currents_service as service_api;
 
 use currents_service::ImportEvidence;
-use currents_types::*;
+use currents_types::{
+    accounting::{AccountingPrefixV1, FrozenPostingV1},
+    associations::{
+        AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
+        QuantifiedFacetAllocationV1, RelationshipAmountCorrectionV1, RelationshipCaptureBatchV1,
+        RelationshipCorrectionProfileV1, RelationshipSourceRowV1, RelationshipSourceStatusV1,
+    },
+    commands::AccountingIntent,
+    errors::ErrorClass,
+    evidence::{ImportContextV1, ImportResult, RelationshipKind, SourceAliasV1, SourceIdentityV1},
+    ids::{
+        AccountId, CaptureId, CommitSeq, DatasetId, Digest, Id, InstanceId, ReceiptId,
+        RecognitionId,
+    },
+    recognition::{OpeningBasisV1, PendingExpiryV1, SourceFacetBindingV1},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::SourceValue,
+};
 fn id<T: Id>(n: u128) -> T {
     T::new(uuid::Uuid::from_u128(n)).unwrap()
 }

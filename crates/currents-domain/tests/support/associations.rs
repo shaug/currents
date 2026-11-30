@@ -1,6 +1,26 @@
 //! Synthetic request templates only; integration tests use a separately verified real prefix.
 use super::fixture;
-use currents_types::*;
+use currents_types::{
+    accounting::NativeAccountMappingV1,
+    associations::{
+        AssociationRequestV1, AssociationRevisionV1, CapturedFacetAllocationV1,
+        CapturedFacetBindingV1, FacetAllocationModeV1, RELATIONSHIP_SOURCE_MEDIA,
+        RelationshipCaptureV1, RelationshipSourceRowV1,
+    },
+    evidence::{
+        ContentReferenceV1, ImportReceiptV1, ImportResult, RelationshipKind, SourceIdentityV1,
+    },
+    ids::{AccountId, CaptureId, CommitSeq, Digest, LegId, RecognitionId, UnitId},
+    ledger::{
+        AccountClass, AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1,
+        InterpretationV1, NormalSign, PostingV1, RecognitionKind, RecognitionV1,
+    },
+    policy::{DatePolicyReferenceV1, PolicyReferenceV1},
+    recognition::{AccountOriginV1, ControlRoleV1, InternalAccountV1},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::{DateBasis, DateScope, SourceValue},
+};
 pub(crate) fn retained_relationships(
     projection: &mut DomainState,
     n: u32,

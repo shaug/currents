@@ -1,5 +1,9 @@
 //! Exact scope selection shared by the domain Activity comparison.
-use currents_types::{AccountId, Date, DateBasis, EngineError, TemporalValue};
+use currents_types::{
+    errors::EngineError,
+    ids::AccountId,
+    time::{Date, DateBasis, TemporalValue},
+};
 
 /// Pure posting-membership descriptor. This does not certify a claim producer,
 /// interpret referenced record IDs, or constitute a persisted dependency index.

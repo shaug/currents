@@ -2,7 +2,20 @@
 use crate::{CommitFailure, StagedBatchHandle, Writer, schema, staging};
 use currents_accounting::{AtomicFailure, verify_native_checkpoint};
 use currents_cipher::{CipherPool, Rejection};
-use currents_types::*;
+#[cfg(any(test, feature = "synthetic-test-fixtures"))]
+use currents_types::{
+    accounting::AccountingIndexV1,
+    commands::{AccountingIntent, MetadataDeclarationV1, NoEffectV1},
+    ids::ManifestId,
+    state::DomainState,
+};
+use currents_types::{
+    accounting::{AccountingPrefixV1, FrozenAccountingManifestV1, MAX_COMMIT_ITEMS},
+    commands::{CommandResultV1, CommandState, DecisionEnvelopeV1, DomainCommitV1},
+    errors::{EngineError, ErrorClass},
+    ids::{CommandId, CommitSeq, Digest, UnitCatalogId},
+    records::AuthoritativeRecordV1,
+};
 use sha2::{Digest as _, Sha256};
 use sqlx::{Row, Sqlite, SqlitePool, Transaction};
 use std::collections::BTreeMap;

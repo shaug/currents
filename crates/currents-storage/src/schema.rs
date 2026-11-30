@@ -1,6 +1,6 @@
 //! Exact schema-object attestation, including native indexes and triggers.
 use currents_cipher::{CipherError, Rejection};
-use currents_types::{EngineError, ErrorClass, SafeNextAction};
+use currents_types::errors::{EngineError, ErrorClass, SafeNextAction};
 use sha2::{Digest, Sha256};
 use sqlx::{Row, SqlitePool};
 

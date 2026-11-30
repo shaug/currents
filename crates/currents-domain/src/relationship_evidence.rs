@@ -1,5 +1,17 @@
 //! Retained synthetic source descriptions, with no financial or revision authority.
-use currents_types::*;
+use currents_types::{
+    associations::{
+        RELATIONSHIP_SOURCE_MEDIA, RelationshipCaptureBatchV1, RelationshipCaptureV1,
+        RelationshipSourceRowV1,
+    },
+    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
+    errors::EngineError,
+    evidence::{EvidenceContentV1, ImportReceiptV1, ImportResult},
+    ids::{Digest, RecordId},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::SourceValue,
+};
 use sha2::{Digest as _, Sha256};
 pub struct ValidatedRelationshipCaptureV1(RelationshipCaptureBatchV1);
 impl ValidatedRelationshipCaptureV1 {

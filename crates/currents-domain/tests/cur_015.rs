@@ -1,6 +1,23 @@
 //! CUR015 association behavior, using synthetic identities and exact public interfaces.
 use currents_domain::catalog::CatalogEngine;
-use currents_types::*;
+use currents_types::{
+    accounting::{FrozenEntryV1, FrozenPostingV1},
+    associations::{
+        AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FacetAllocationModeV1,
+        QuantifiedFacetAllocationV1, RelationshipFacetRoleV1, RelationshipSourceRowV1,
+        RelationshipSourceStatusV1,
+    },
+    commands::AccountingIntent,
+    errors::ErrorClass,
+    evidence::{ContentReferenceV1, RelationshipKind, SourceAliasV1, SourceIdentityV1},
+    ids::{AccountId, CommitSeq, Digest, LegId, RecordId, UnitId},
+    ledger::{AccountClass, RecognitionV1},
+    policy::PolicyReferenceV1,
+    recognition::{AccountOriginV1, CatalogRequestV1},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::{SourceValue, TemporalValue},
+};
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;

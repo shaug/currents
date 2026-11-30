@@ -1,6 +1,22 @@
 //! Synthetic transfer families recognized against a clearing account.
 use super::fixture;
-use currents_types::*;
+use currents_types::{
+    amount::Amount,
+    associations::{
+        AssociationRequestV1, AssociationRevisionV1, CapturedFacetAllocationV1,
+        CapturedFacetBindingV1, FacetAllocationModeV1, RelationshipSourceRowV1,
+    },
+    evidence::RelationshipKind,
+    ids::{AccountId, CaptureId, LegId, RecognitionId},
+    ledger::{
+        AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1, InterpretationV1, PostingV1,
+        RecognitionKind, RecognitionV1,
+    },
+    policy::{DatePolicyReferenceV1, PolicyReferenceV1},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::{DateBasis, DateScope, SourceValue},
+};
 /// Retained transfer rows: account 10 sends 1,000 USD to account 60 on
 /// 2026-10-31, received on 2026-11-02, then sends 200 USD on 2026-11-04,
 /// received on 2026-11-05.

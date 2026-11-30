@@ -3,7 +3,19 @@
 use currents_protocol::{CommandBodyV1, OperationV1, RequestContext};
 // The lifecycle support names the service crate this way.
 use currents_service as service_api;
-use currents_types::*;
+use currents_types::{
+    accounting::FrozenEntryV1,
+    commands::{CommandResultV1, CommandState, NativeHead},
+    errors::ErrorClass,
+    evidence::ObservationKind,
+    ids::{AccountId, CommitSeq, Digest, RecognitionId, RecordId},
+    ledger::{AccountClass, DecisionKind, NormalSign},
+    policy::{OwnershipShareV1, OwnershipV1},
+    recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
+    records::AuthoritativeRecordV1,
+    state::{DomainState, Records},
+    time::SourceValue,
+};
 use std::sync::atomic::Ordering::SeqCst;
 
 #[path = "support/counting.rs"]
@@ -98,7 +110,7 @@ fn control(role: ControlRoleV1) -> AccountOriginV1 {
 
 /// The six accounts, each declared by an owner command. H is half owned.
 fn declarations() -> [CatalogRequestV1; 6] {
-    use AccountClass::*;
+    use currents_types::ledger::AccountClass::*;
     let external = AccountOriginV1::External;
     [
         declaration(C, Asset, external.clone(), 1, "Synthetic checking"),

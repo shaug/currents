@@ -1,5 +1,14 @@
 //! C11 currency exchange records. CUR-023 owns their validation.
-use crate::*;
+use crate::{
+    choices, dto,
+    ids::{AccountId, EventId, FxExchangeId, FxRatesId, ObservationId, ReceiptId, RecognitionId},
+    ledger::{FinancialEventV1, InterpretationV1},
+    measure::{Money, Rate},
+    policy::PolicyReferenceV1,
+    recognition::{AdoptedFacetV1, AdoptedLegV1, RecognitionTermsV1},
+    tagged,
+    time::TemporalValue,
+};
 // The rate `source` quoted at `quoted_at`: the price of one unit of the
 // source currency in the destination currency. Its direction is destination
 // per source.

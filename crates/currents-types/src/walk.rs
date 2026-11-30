@@ -1,7 +1,21 @@
 //! A typed walk over the account identifiers, amounts and read bases nested
 //! anywhere in a value. `dto!`, `tagged!` and `choices!` types walk their
 //! fields and variants; the hand-written types below say what they hold.
-use crate::*;
+use crate::{
+    accounting::{AccountingBatchV1, DateConversionV1},
+    amount::Amount,
+    errors::{EngineError, ErrorClass, Health, SafeNextAction},
+    ids::{AccountId, CommitSeq, Digest},
+    investments::{DisposalV1, LotSelectionV1},
+    ledger::{RecognitionCorrectionRemapV1, UnitDefinition},
+    organization::{OrganizationSourceV1, RuleScopeV1},
+    planning::{CivilDateV1, ForecastMonthsV1},
+    policy::{FreshnessSourceV1, PolicyChangeV1, PolicySettingV1},
+    queries::AggregateV1,
+    recognition::{AccountOriginV1, ActivityStatusV1},
+    reconciliation::{ClaimReasonV1, EvidenceLineV1, QuantityMismatchV1},
+    time::{DateScope, ReadBasis, RecordedInstant, SourceValue, TemporalValue},
+};
 
 /// Receives each account identifier, amount and read basis a walk reaches.
 pub trait Walker {

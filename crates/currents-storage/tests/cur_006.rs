@@ -403,7 +403,7 @@ fn cur_006_4() {
         assert!(
             EncryptedStore::open_with_key_result(
                 &unavailable,
-                Err(currents_types::EngineError::invalid()),
+                Err(currents_types::errors::EngineError::invalid()),
                 profile()
             )
             .await

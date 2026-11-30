@@ -1,7 +1,13 @@
 //! Replay derives each trade commit again from the prior prefix, from the
 //! request its records restore.
 use crate::catalog::incomplete;
-use currents_types::*;
+use currents_types::{
+    errors::EngineError,
+    investments::{TradeRequestV1, TradeV1},
+    recognition::{AdoptedFacetV1, AdoptedLegV1, RecognitionTermsV1},
+    state::DomainState,
+    time::SourceValue,
+};
 
 /// The request whose plan holds `trade` and the records `next` holds for it:
 /// its event, each known side's leg and its recognition.

@@ -1,5 +1,8 @@
 //! Private native composition adapter. CUR-009 supplies frozen operation construction.
-use currents_types::{CommandId, EngineError, ErrorClass, SafeNextAction};
+use currents_types::{
+    errors::{EngineError, ErrorClass, SafeNextAction},
+    ids::CommandId,
+};
 use doubleentry::store::{Op, SqlStore, Sqlite};
 
 /// Opaque prepared native input; no public raw native constructor or import decoder.

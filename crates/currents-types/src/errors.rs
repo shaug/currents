@@ -1,5 +1,5 @@
 //! Safe typed errors: no arbitrary diagnostic string crosses this boundary.
-use crate::{RecordId, schema::Schema};
+use crate::{ids::RecordId, schema::Schema};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::borrow::Cow;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

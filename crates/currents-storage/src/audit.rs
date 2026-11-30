@@ -1,6 +1,12 @@
 //! C06 typed full-correspondence report.
 use currents_accounting::AtomicStore;
-use currents_types::*;
+use currents_types::{
+    accounting::{AccountingBatchV1, FrozenNativeOperationV1},
+    commands::{DomainCommitV1, NativeHead},
+    errors::EngineError,
+    ids::{CommitSeq, Digest},
+    records::AuthoritativeRecordV1,
+};
 use sha2::{Digest as _, Sha256};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReplayReport {

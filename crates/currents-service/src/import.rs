@@ -1,7 +1,16 @@
 //! Trusted, bounded import content. Raw bytes never enter command/preview DTOs.
 use currents_domain::evidence::{EvidenceEngine, ValidatedEvidenceBatchV1};
 use currents_protocol::{CanonicalLimits, canonical_bytes_with_limits};
-use currents_types::*;
+use currents_types::{
+    associations::{RelationshipCaptureBatchV1, RelationshipParseBatchV1},
+    commands::{DecisionPlan, PublishImportV1},
+    errors::EngineError,
+    evidence::{CaptureBatchV1, EvidenceContentV1},
+    ids::{CommitSeq, Digest},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::SourceValue,
+};
 use sha2::{Digest as _, Sha256};
 
 #[derive(Clone)]

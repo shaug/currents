@@ -2,7 +2,16 @@
 //! validation. Every currency, rate and venue is invented.
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::evidence::ValidatedEvidenceBatchV1;
-use currents_types::*;
+use currents_types::{
+    amount::Amount,
+    evidence::{
+        ImportContextV1, ImportFormatV1, ImportRowIdsV1, ObservationKind, ParserProfileV1,
+        RatesProfileV1, SourceIdentityV1,
+    },
+    ids::Id,
+    ledger::{UnitDefinition, UnitKind},
+    time::{SourceValue, TemporalValue},
+};
 
 fn id<T: Id>(n: u32) -> T {
     T::new(format!("00000000-0000-0000-0000-{n:012}").parse().unwrap()).unwrap()

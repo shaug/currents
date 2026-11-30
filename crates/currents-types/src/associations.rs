@@ -1,5 +1,20 @@
 //! Explicit synthetic source grammar. Descriptions carry no financial authority.
-use crate::*;
+use crate::{
+    amount::Amount,
+    choices, dto,
+    errors::EngineError,
+    evidence::{
+        ContentReferenceV1, EvidenceContentV1, ImportReceiptV1, RelationshipKind, SourceIdentityV1,
+    },
+    ids::{
+        AdoptionId, AssociationId, CaptureId, LegId, ReceiptId, RecognitionId, RelationshipParseId,
+    },
+    ledger::{FinancialEventV1, FinancialLegV1, InterpretationV1, RecognitionV1, UnitDefinition},
+    organization::OrganizationRemapV1,
+    policy::PolicyReferenceV1,
+    recognition::SourceFacetBindingV1,
+    time::{RecordedInstant, TemporalValue},
+};
 choices!(RelationshipFacetRoleV1 {
     Movement,
     GrossPay,

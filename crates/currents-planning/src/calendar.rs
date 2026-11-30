@@ -1,5 +1,16 @@
 //! Deterministic civil expansion from explicitly retained calendar evidence.
-use currents_types::*;
+use currents_types::{
+    errors::EngineError,
+    evidence::ContentReferenceV1,
+    ids::{CommitSeq, Digest},
+    ledger::{AuthorityKind, DecisionKind},
+    planning::{
+        CivilDateV1, CommitmentV1, ForecastCalendarDataV1, OccurrenceKeyV1, OccurrenceV1,
+        PlanningAmountsV1, PlanningExceptionActionV1, RecurrenceCadenceV1, RecurrenceDayV1,
+        SettlementRangeV1, SettlementRuleV1,
+    },
+    time::{Date, OffsetDateTime, SourceValue},
+};
 use jiff::{Span, civil, civil::Weekday, tz::TimeZone};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeSet;

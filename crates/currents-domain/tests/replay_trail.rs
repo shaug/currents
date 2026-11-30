@@ -4,7 +4,14 @@
 //! ones the trail must not clear on its own: a new record that an earlier
 //! adoption's audit reads, and an adoption that reuses owned evidence.
 use currents_domain::recognition::RecognitionEngine;
-use currents_types::*;
+use currents_types::{
+    commands::{AccountingIntent, DecisionPlan},
+    errors::ErrorClass,
+    ids::RecordId,
+    recognition::ActivityRequestV1,
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+};
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;

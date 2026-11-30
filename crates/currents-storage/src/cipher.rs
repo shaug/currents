@@ -5,7 +5,7 @@ use crate::{
 };
 use currents_accounting::AtomicStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey, open_pool};
-use currents_types::{EngineError, SafeNextAction};
+use currents_types::errors::{EngineError, SafeNextAction};
 use std::path::Path;
 
 pub struct EncryptedStore {

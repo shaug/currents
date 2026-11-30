@@ -1,6 +1,10 @@
 //! Read-only native correspondence evidence; no native handle escapes this boundary.
 use crate::{AtomicStore, atomic::unavailable_or};
-use currents_types::{Digest, EngineError, ErrorClass, NativeHead, SafeNextAction};
+use currents_types::{
+    commands::NativeHead,
+    errors::{EngineError, ErrorClass, SafeNextAction},
+    ids::Digest,
+};
 use doubleentry::store::Store;
 use doubleentry::{
     Ledger, LedgerId,

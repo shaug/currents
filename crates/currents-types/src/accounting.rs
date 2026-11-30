@@ -1,5 +1,13 @@
 //! Versioned C05 instructions, with no storage or native-kernel types.
-use crate::*;
+use crate::{
+    choices,
+    commands::NativeHead,
+    dto,
+    evidence::ContentReferenceV1,
+    ids::{AccountId, CommitSeq, DatePolicyId, Digest, ManifestId, RecognitionId, UnitId},
+    ledger::{AccountClass, PostingV1, UnitDefinition},
+    schema, tagged,
+};
 use std::collections::BTreeMap;
 choices!(BookkeepingFallbackV1 {
     RequirePosting,

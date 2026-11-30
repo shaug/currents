@@ -1,6 +1,13 @@
 //! Public synthetic source descriptions only. Financial adoption remains domain-owned.
 use currents_acquisition::identity::RelationshipSourceParser;
-use currents_types::*;
+use currents_types::{
+    associations::RelationshipFacetRoleV1,
+    commands::{AccountingIntent, CommandResultV1, CommandState, EffectsV1},
+    evidence::{ImportContextV1, SourceIdentityV1},
+    ids::{CommitSeq, Digest, Id},
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+};
 
 #[test]
 fn relationship_source_keeps_payroll_facets_and_net_only_unknowns() {

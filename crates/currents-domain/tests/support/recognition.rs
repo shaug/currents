@@ -1,7 +1,35 @@
 //! Synthetic pure-domain fixtures. Service tests persist real content and declare actual native accounts.
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1, SegmentReplacementV1};
-use currents_types::*;
+use currents_types::{
+    accounting::{
+        AccountingIndexV1, BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1,
+        NativeAccountMappingV1,
+    },
+    amount::Amount,
+    commands::{AccountingIntent, DecisionPlan, NativeHead, SetAccountCatalogV1},
+    evidence::{
+        AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, EvidenceAllocationV1,
+        MovementFacetV1, ObservationKind, ObservationVersionV1, ParseProductV1, SourceIdentityV1,
+    },
+    ids::{
+        AccountId, CommitSeq, DatasetId, Digest, Id, LegId, ObservationId, RecognitionId, UnitId,
+    },
+    ledger::{
+        AccountClass, AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1,
+        InterpretationV1, Lifecycle, NormalSign, PostingV1, RecognitionKind, RecognitionV1,
+        UnitCatalogV1, UnitDefinition, UnitKind,
+    },
+    policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
+    recognition::{
+        AccountOriginV1, ActivityAdoptionV1, ActivityKindV1, ActivityRequestV1, ActivityStatusV1,
+        AdoptedLegV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, MovementActivityV1,
+        OpeningBasisV1, PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
+    },
+    records::AuthoritativeRecordV1,
+    state::DomainState,
+    time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
+};
 use serde_json::json;
 pub fn id<T: Id>(n: u32) -> T {
     T::new(uuid::Uuid::parse_str(&format!("00000000-0000-0000-0000-{n:012}")).unwrap()).unwrap()

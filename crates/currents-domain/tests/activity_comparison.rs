@@ -2,7 +2,11 @@
 use currents_domain::reconciliation::{
     ActivityDifferenceV1, ActivityLineV1, EvidenceLineIdV1, compare_activity_allocations,
 };
-use currents_types::{AccountId, Amount, DateBasis, Id, TemporalValue, UnitId};
+use currents_types::{
+    amount::Amount,
+    ids::{AccountId, Id, UnitId},
+    time::{DateBasis, TemporalValue},
+};
 use serde_json::json;
 
 fn id<T: Id>(n: &str) -> T {

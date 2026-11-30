@@ -1,5 +1,6 @@
 //! Stored-record integrity remains independent of caller digest matching.
 use super::*;
+use currents_types::{commands::EffectsV1, commands::NativeHead};
 
 fn commit() -> DomainCommitV1 {
     DomainCommitV1 {

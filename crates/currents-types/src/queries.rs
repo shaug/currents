@@ -1,5 +1,18 @@
 //! Position, history and explanation query outputs.
-use crate::{schema::Schema, *};
+use crate::schema::Schema;
+use crate::{
+    amount::Amount,
+    choices, dto,
+    evidence::{BalanceKindV1, CoverageV1, SourceIdentityV1},
+    ids::{
+        AccountId, AssociationId, CommitSeq, ComponentId, LegId, ManualObservationId,
+        ObservationId, OrganizationId, PositionId, RecognitionId, RecordId,
+    },
+    measure::{Money, Quantity, Rate},
+    policy::OwnershipShareV1,
+    reconciliation::ReconciliationClaimV1,
+    time::{DateScope, ReadBasis, SourceValue, TemporalValue},
+};
 
 // C09 outputs preserve known movements, anchoring and uncertainty independently.
 dto!(AccountScope { accounts:Vec<AccountId>, components:Vec<ComponentId> });

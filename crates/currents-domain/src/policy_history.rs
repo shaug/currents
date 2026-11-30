@@ -1,6 +1,9 @@
 //! Exact governing policy projection from already validated ordered history.
 //! This index is derived, never a new authority or a latest-policy fallback.
-use currents_types::*;
+use currents_types::{
+    errors::EngineError, ids::DatasetPolicyId, policy::DatasetPolicyV1,
+    records::AuthoritativeRecordV1, state::DomainState,
+};
 use std::collections::BTreeMap;
 pub struct PolicyHistory;
 impl PolicyHistory {

@@ -1,5 +1,13 @@
 //! Loan payments and their portions (C11).
-use crate::*;
+use crate::{
+    amount::Amount,
+    choices, dto,
+    ids::{AccountId, ComponentId, EventId, LegId, LoanPaymentId, RecognitionId},
+    ledger::{FinancialEventV1, InterpretationV1},
+    policy::PolicyReferenceV1,
+    recognition::{AdoptedFacetV1, AdoptedLegV1, RecognitionTermsV1, SourceFacetBindingV1},
+    time::SourceValue,
+};
 // The leg that moves a loan by a payment's principal, and the lender's
 // movement row it binds when the owner retains one.
 dto!(LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> });

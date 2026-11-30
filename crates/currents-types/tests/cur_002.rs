@@ -39,8 +39,11 @@ use currents_protocol::{
     decode,
 };
 use currents_types::{
-    Amount, AuthoritativeRecordV1, CommitSeq, DecisionEnvelopeV1, SourceValue, TemporalValue,
-    UnitId,
+    amount::Amount,
+    commands::DecisionEnvelopeV1,
+    ids::{CommitSeq, UnitId},
+    records::AuthoritativeRecordV1,
+    time::{SourceValue, TemporalValue},
 };
 use serde_json::{Value, json};
 fn amount(coefficient: i128, scale: u8) -> Amount {
@@ -99,46 +102,53 @@ fn strict_bounds() {
     assert_eq!(serde_json::to_value(position).unwrap(), specified);
     let outputs: Value = serde_json::from_str(&fixture("query-outputs.json")).unwrap();
     for aggregate in outputs["aggregate"].as_array().unwrap() {
-        let a: currents_protocol::AggregateV1 =
+        let a: currents_types::queries::AggregateV1 =
             decode(&serde_json::to_vec(aggregate).unwrap()).unwrap();
         assert_eq!(serde_json::to_value(a).unwrap(), *aggregate);
     }
-    let h: currents_protocol::HistoryResponseV1 =
+    let h: currents_types::queries::HistoryResponseV1 =
         decode(&serde_json::to_vec(&outputs["history"]).unwrap()).unwrap();
     assert!(h.unknown_date_bucket.is_empty());
     assert!(h.incomplete_buckets.is_empty());
-    let e: currents_protocol::ExplanationV1 =
+    let e: currents_types::queries::ExplanationV1 =
         decode(&serde_json::to_vec(&outputs["explanation"]).unwrap()).unwrap();
     assert!(e.nodes.is_empty());
     // Every listed position assertion states its balance kind.
     let assertion = &outputs["position_assertion"];
-    let a: currents_types::PositionAssertionV1 =
+    let a: currents_types::queries::PositionAssertionV1 =
         decode(&serde_json::to_vec(assertion).unwrap()).unwrap();
-    assert_eq!(a.kind, currents_types::BalanceKindV1::Payoff);
+    assert_eq!(a.kind, currents_types::evidence::BalanceKindV1::Payoff);
     assert_eq!(serde_json::to_value(a).unwrap(), *assertion);
     // An ownership effect states both shares and the household change.
     let effect = &outputs["ownership_effect"];
-    let o: currents_types::OwnershipEffectV1 =
+    let o: currents_types::queries::OwnershipEffectV1 =
         decode(&serde_json::to_vec(effect).unwrap()).unwrap();
     assert_eq!(serde_json::to_value(o).unwrap(), *effect);
     let mut unkinded = assertion.clone();
     unkinded.as_object_mut().unwrap().remove("kind");
     assert!(
-        decode::<currents_types::PositionAssertionV1>(&serde_json::to_vec(&unkinded).unwrap())
-            .is_err()
+        decode::<currents_types::queries::PositionAssertionV1>(
+            &serde_json::to_vec(&unkinded).unwrap()
+        )
+        .is_err()
     );
 
     let unit = json!({"id":"00000000-0000-0000-0000-000000000001","exponent":18,"native_code":"USD","kind":"Currency"});
-    assert!(decode::<currents_types::UnitDefinition>(&serde_json::to_vec(&unit).unwrap()).is_ok());
+    assert!(
+        decode::<currents_types::ledger::UnitDefinition>(&serde_json::to_vec(&unit).unwrap())
+            .is_ok()
+    );
     let mut bad_unit = unit.clone();
     bad_unit["exponent"] = json!(19);
     assert!(
-        decode::<currents_types::UnitDefinition>(&serde_json::to_vec(&bad_unit).unwrap()).is_err()
+        decode::<currents_types::ledger::UnitDefinition>(&serde_json::to_vec(&bad_unit).unwrap())
+            .is_err()
     );
     bad_unit = unit;
     bad_unit["native_code"] = json!("usd");
     assert!(
-        decode::<currents_types::UnitDefinition>(&serde_json::to_vec(&bad_unit).unwrap()).is_err()
+        decode::<currents_types::ledger::UnitDefinition>(&serde_json::to_vec(&bad_unit).unwrap())
+            .is_err()
     );
     let dtos: Value = serde_json::from_str(&fixture("dtos.json")).unwrap();
     macro_rules! roundtrip {
@@ -150,20 +160,21 @@ fn strict_bounds() {
             );
         };
     }
-    roundtrip!(currents_types::ReadBasis, "ReadBasis");
-    roundtrip!(currents_types::DomainCommitV1, "DomainCommitV1");
-    roundtrip!(currents_types::CommandResultV1, "CommandResultV1");
+    roundtrip!(currents_types::time::ReadBasis, "ReadBasis");
+    roundtrip!(currents_types::commands::DomainCommitV1, "DomainCommitV1");
+    roundtrip!(currents_types::commands::CommandResultV1, "CommandResultV1");
     roundtrip!(currents_protocol::PreviewV1, "PreviewV1");
     roundtrip!(currents_protocol::QueryV1, "QueryV1");
     roundtrip!(currents_protocol::QueryResponseV1, "QueryResponseV1");
-    roundtrip!(currents_types::DecisionPlan, "DecisionPlan");
+    roundtrip!(currents_types::commands::DecisionPlan, "DecisionPlan");
     let requests: Vec<currents_protocol::RequestV1> =
         decode(fixture("requests.json").as_bytes()).unwrap();
     assert_eq!(requests.len(), 5);
     let mut missing = dtos["CommandResultV1"].clone();
     missing.as_object_mut().unwrap().remove("commit");
     assert!(
-        decode::<currents_types::CommandResultV1>(&serde_json::to_vec(&missing).unwrap()).is_err()
+        decode::<currents_types::commands::CommandResultV1>(&serde_json::to_vec(&missing).unwrap())
+            .is_err()
     );
 
     let bounds: Value = serde_json::from_str(&fixture("bounds.json")).unwrap();
@@ -282,12 +293,12 @@ fn temporal_precision() {
 }
 fn digest_auth() {
     let dtos: Value = serde_json::from_str(&fixture("dtos.json")).unwrap();
-    let mut commit: currents_types::DomainCommitV1 =
+    let mut commit: currents_types::commands::DomainCommitV1 =
         decode(&serde_json::to_vec(&dtos["DomainCommitV1"]).unwrap()).unwrap();
     let digest = currents_protocol::commit_digest(&commit).unwrap();
-    commit.digest = currents_types::Digest([7; 32]);
+    commit.digest = currents_types::ids::Digest([7; 32]);
     assert_eq!(currents_protocol::commit_digest(&commit).unwrap(), digest);
-    commit.native_head_after.checkpoint = currents_types::Digest([8; 32]);
+    commit.native_head_after.checkpoint = currents_types::ids::Digest([8; 32]);
     assert_ne!(currents_protocol::commit_digest(&commit).unwrap(), digest);
     let golden: Value = serde_json::from_str(&fixture("command-digest.json")).unwrap();
     let body: CommandBodyV1 = decode(fixture("command.json").as_bytes()).unwrap();
@@ -389,7 +400,7 @@ fn history_preimage_budget() {
         CanonicalLimits, canonical_bytes_with_limits, commit_digest_with_limits,
     };
     let dtos: Value = serde_json::from_str(&fixture("dtos.json")).unwrap();
-    let mut commit: currents_types::DomainCommitV1 =
+    let mut commit: currents_types::commands::DomainCommitV1 =
         decode(&serde_json::to_vec(&dtos["DomainCommitV1"]).unwrap()).unwrap();
     // Synthetic history larger than a transport message, not a production history policy.
     let records: Vec<AuthoritativeRecordV1> = decode(fixture("records.json").as_bytes()).unwrap();
@@ -403,7 +414,7 @@ fn history_preimage_budget() {
     commit.records.push(record);
     let wire = serde_json::to_vec(&commit).unwrap();
     assert!(wire.len() > MAX_MESSAGE_BYTES);
-    assert!(decode::<currents_types::DomainCommitV1>(&wire).is_err());
+    assert!(decode::<currents_types::commands::DomainCommitV1>(&wire).is_err());
     assert!(canonical_bytes(&commit).is_err());
     assert!(currents_protocol::commit_digest(&commit).is_err());
     let limits = CanonicalLimits {
@@ -413,7 +424,7 @@ fn history_preimage_budget() {
     let bytes = canonical_bytes_with_limits(&commit, limits).unwrap();
     assert_eq!(bytes.len(), wire.len());
     let digest = commit_digest_with_limits(&commit, limits).unwrap();
-    commit.digest = currents_types::Digest([9; 32]);
+    commit.digest = currents_types::ids::Digest([9; 32]);
     assert_eq!(digest, commit_digest_with_limits(&commit, limits).unwrap());
     let too_small = CanonicalLimits {
         max_bytes: wire.len() - 1,
@@ -451,7 +462,7 @@ fn history_preimage_budget() {
 }
 
 fn error_contracts() {
-    use currents_types::{EngineError, ErrorClass, SafeNextAction};
+    use currents_types::errors::{EngineError, ErrorClass, SafeNextAction};
     let vectors: Value = serde_json::from_str(&fixture("errors.json")).unwrap();
     let schema: Value = serde_json::from_str(
         &fs::read_to_string(
@@ -576,7 +587,7 @@ fn canonical_boundary_limits() {
 
 /// No identifier names the nil UUID: construction and decoding refuse it.
 fn nil_identifiers() {
-    use currents_types::{Id, RecordId, TradeId};
+    use currents_types::ids::{Id, RecordId, TradeId};
     let nil = uuid::Uuid::nil();
     assert!(RecordId::new(nil).is_err());
     assert!(<TradeId as Id>::new(nil).is_err());

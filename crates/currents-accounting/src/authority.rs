@@ -1,6 +1,10 @@
 //! Narrow C04 authority transaction; C05 operation freezing is not implemented here.
 use crate::{AtomicFailure, AtomicStore, PreparedNativeOperation};
-use currents_types::{CommandId, Digest, EngineError, NativeHead};
+use currents_types::{
+    commands::NativeHead,
+    errors::EngineError,
+    ids::{CommandId, Digest},
+};
 use doubleentry::{
     LedgerId,
     store::CurrentsAuthorityTransaction,
