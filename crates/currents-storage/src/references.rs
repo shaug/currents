@@ -699,6 +699,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                     "FinancialLeg",
                     "AssociationRevision",
                     "AccountingSegment",
+                    "CorporateAction",
                 ],
                 &v["accounting_dependencies"],
             );

@@ -744,32 +744,63 @@ interval now starts before it.
 
 ```text
 compare_holdings(source:&[HoldingPositionV1],journal:&[HoldingPositionV1])->Result<Vec<HoldingDifferenceV1>,EngineError>
-HoldingPositionV1 { quantity:Amount, basis:RecordId, boundary:Date }
-HoldingDifferenceV1 = Quantity(Amount) | IncompatibleBasis(UnitId) | IncompatibleBoundary(UnitId)
+HoldingPositionV1 { quantity:Amount, basis:u32, boundary:Date }
+HoldingDifferenceV1 = Quantity(QuantityMismatchV1) | IncompatibleBasis(UnitId) | IncompatibleBoundary(UnitId)
+QuantityMismatchV1 { source:Amount, journal:Amount }
 ```
 
 `currents_domain::holdings::compare_holdings` is a pure comparison. A
-position states a quantity in its security's unit, under one
-corporate-action basis, at the end of one day; it has no price, so equal
-market value never makes positions agree. Each side names a security at most
-once, or the comparison refuses with `InvalidReference`. Per security, in
-unit order, it reports `IncompatibleBasis` and `IncompatibleBoundary` when
-the sides differ in basis or boundary, and then compares no quantity.
-Otherwise it reports `Quantity` with the source quantity minus the journal
-quantity when they differ. A security on one side only compares with a zero
-quantity. An empty list is agreement.
+position states a quantity in its security's unit, under the security's
+quantity basis (CUR-021) on one day, at the end of that day; it has no price,
+so equal market value never makes positions agree. Each side names a security
+at most once, or the comparison refuses with `InvalidReference`. Per
+security, in unit order, it reports `IncompatibleBasis` and
+`IncompatibleBoundary` when the sides differ in basis or boundary, and then
+compares no quantity. Otherwise it reports `Quantity` with both quantities,
+normalized, when they differ. A security on one side only compares with a
+zero quantity. An empty list is agreement.
 
-A `Holdings` request names one account and a `cutoffs` scope with no start
-and an end, the boundary. Its `evidence` names import receipts and current
-observation versions whose facets are all `Holding` facets, at least one in
-all, and it has no exclusions. The journal records no security quantities
-until CUR-021 (#30), so the claim is always `PartiallySupported` with the one
-reason `JournalQuantityUnavailable`, no differences, no matched allocations
-and no accounting dependencies. It records comparison version 1 and the
+A `Holdings` request names the quantity account of one position (CUR-021) and
+a `cutoffs` scope by `Effective` date with no start and an end, the boundary.
+Another account or date basis is refused with `InvalidReference`. Its
+`evidence` names import receipts and current observation versions whose
+facets are all `Holding` facets with a known quantity and a civil date, at
+least one in all, and it has no exclusions. A facet of unknown quantity is
+refused as incomplete.
+
+Each holding facet dated at the boundary is a source position: its quantity,
+in a security's unit, under that security's basis there. The journal position
+is what `InvestmentEngine::holdings` reads for the position through the
+boundary: its quantity there, under the basis there. The claim compares them
+with `compare_holdings`. A security the source lists and the position does not
+hold compares with zero. The position's security is compared only when a
+holding lists it, because an omission asserts nothing. The claim compares
+nothing when no holding is dated at the boundary. It is `Proposed` only when
+it has no reasons. Otherwise it is `PartiallySupported`:
+
+- `QuantityMismatch` names one security's source and journal quantities,
+  both in its unit. `differences` lists the source minus the journal for
+  each, in unit order. It serializes as
+  `{"QuantityMismatch":{"source":...,"journal":...}}`.
+- `IncompatibleBoundary`: a named holding's date is not the boundary, so it is
+  not compared.
+- `UnknownOpening`: the quantity account has no live opening with its cutoff
+  by the boundary, so the journal quantity is unknown, as in the household
+  aggregate (C09). The claim compares nothing.
+- `JournalQuantityUnavailable`: a trade of the position by the boundary has
+  no known quantity, or an unsupported corporate action on its security is in
+  effect by then. The journal quantity is unknown, as in the household
+  aggregate, and the claim compares nothing.
+
+`matched_allocations` lists each compared holding whose security agreed, with
+its source quantity. `accounting_dependencies` names each live recognition
+that posts the quantity account by the boundary, the recognition of each trade
+by then whose quantity is missing, and each unsupported corporate action on
+the security in effect by then. The claim records comparison version 1 and the
 account's unit. Its digest covers the named observations with their latest
-revisions, the account and boundary, and the account's catalog terms, under
-its own domain tag; no leg or anchor enters it. `applicability` rechecks it
-the same way.
+revisions, the account and boundary, the account's catalog terms and those
+records, under its own domain tag; no anchor enters it. `applicability`
+rechecks it the same way.
 
 ### CUR-017 relationship settlement checkpoint
 
@@ -853,7 +884,9 @@ computed at `state` differs from the claim's recorded digest, or when
 
 - `ScopeActivity`: the live legs in the claim's scope differ from the legs it
   names, such as a newly recognized backdated line on the account inside the
-  interval.
+  interval. For a Holdings claim, the recognitions and corporate actions its
+  journal quantity reads differ from the ones it names, such as a later buy
+  by the boundary.
 - `EvidenceRevision`: a named observation has a later explicit revision.
   Evaluation refuses a revised observation, so the revision came after the
   claim.
