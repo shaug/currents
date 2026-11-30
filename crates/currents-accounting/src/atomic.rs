@@ -1,4 +1,5 @@
 //! Private native composition adapter. CUR-009 supplies frozen operation construction.
+use currents_cipher::CipherError;
 use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
     ids::CommandId,
@@ -23,6 +24,24 @@ pub enum AtomicFailure {
     RolledBack(EngineError),
     Unknown(CommandId),
 }
+/// Stored data that fails a check: retrying cannot help.
+pub(crate) fn failure() -> EngineError {
+    EngineError {
+        class: ErrorClass::IntegrityFailure,
+        affected_scope: vec![],
+        field: None,
+        next_action: SafeNextAction::Recover,
+    }
+}
+/// How the store reports a driver error. A pool timeout, a lock, a full
+/// disk or an I/O error never showed the data to be damaged, so a retry can
+/// work. Every other failure is damage.
+pub fn cipher_failure(error: CipherError) -> EngineError {
+    match error {
+        CipherError::Unavailable => EngineError::unavailable(),
+        CipherError::Rejected => failure(),
+    }
+}
 /// doubleentry marks a timeout or a locked file transient: nothing was
 /// judged, so a retry can work. Any other failure keeps its own class.
 pub(crate) fn unavailable_or(transient: bool, other: EngineError) -> EngineError {
@@ -38,12 +57,7 @@ impl AtomicStore {
     pub async fn from_existing_pool(pool: sqlx::SqlitePool) -> Result<Self, EngineError> {
         use doubleentry::store::Store;
         let store = SqlStore::<Sqlite, 18>::currents_from_initialized_pool(pool);
-        store.open().await.map_err(|_| EngineError {
-            class: ErrorClass::IntegrityFailure,
-            affected_scope: vec![],
-            field: None,
-            next_action: SafeNextAction::Recover,
-        })?;
+        store.open().await.map_err(|_| failure())?;
         Ok(Self { store })
     }
 
