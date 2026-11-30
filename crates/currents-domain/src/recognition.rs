@@ -5,10 +5,10 @@ use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct RecognitionEngine;
-fn duplicate() -> EngineError {
+fn duplicate(field: &'static str) -> EngineError {
     EngineError {
         class: ErrorClass::DuplicateRecognition,
-        ..EngineError::invalid()
+        ..EngineError::refused(field)
     }
 }
 fn equal(a: Amount, b: Amount) -> Result<bool, EngineError> {
@@ -43,7 +43,7 @@ pub(crate) fn facet_of(
     product.validate()?;
     if product.id != source.parse_product || product.product.source_version_id != source.observation
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("parse_product").naming(source.parse_product));
     }
     let mut facets = product
         .product
@@ -57,17 +57,17 @@ pub(crate) fn facet_of(
             ObservationKind::Movement | ObservationKind::Balance | ObservationKind::Holding
         )
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("facet").naming(source.parse_product));
     }
     let SourceValue::Known(value) = facet.amount else {
         return Err(incomplete());
     };
     if whole && !equal(value, source.amount)? {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("amount").naming(source.parse_product));
     }
     let (root, kind) = lookup.root(source.observation)?;
     if kind != facet.kind {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("observation").naming(source.observation));
     }
     // Delivered C07 admits one stable facet per observation. A reparse or
     // explicit source revision cannot invent a fresh ownership key for the
@@ -85,7 +85,7 @@ pub(crate) fn facet_of(
                 .first()
                 .is_none_or(|f| f.lineage_key != source.facet || f.kind != kind)
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("facet").naming(current));
             }
         }
         if products.is_empty() {
@@ -118,7 +118,7 @@ pub(crate) fn portions<'a>(
         let zero = Amount::new(0, 0, value.unit_id)?;
         let (first, _, total) = portions.entry(key).or_insert((source, value, zero));
         if (first.observation, first.parse_product) != (source.observation, source.parse_product) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("parse_product").naming(source.parse_product));
         }
         *total = total.checked_add(&source.amount)?;
     }
@@ -140,7 +140,7 @@ pub(crate) fn revises(
         };
         match observation.prior_version {
             Some(prior) if seen.insert(current) => current = prior,
-            Some(_) => return Err(EngineError::invalid()),
+            Some(_) => return Err(EngineError::refused("prior_version").naming(current)),
             None => return Ok(false),
         }
     }
@@ -156,7 +156,7 @@ pub(crate) fn source_root(
     let mut kind = None;
     loop {
         if !seen.insert(current) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("prior_version").naming(current));
         }
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
             state.records.get(&current.into())
@@ -172,7 +172,7 @@ pub(crate) fn source_root(
             || kind.is_some_and(|k| k != observation.semantic_kind)
             || identity.as_ref().is_some_and(|s| s != &observation.source)
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("semantic_kind").naming(current));
         }
         identity = Some(observation.source.clone());
         kind = Some(observation.semantic_kind);
@@ -198,7 +198,7 @@ fn validate(
         ActivityStatusV1::Pending
             if request.financial.is_none() && request.prior_pending.is_none() => {}
         ActivityStatusV1::Posted if request.financial.is_some() => {}
-        _ => return Err(EngineError::invalid()),
+        _ => return Err(EngineError::refused("status")),
     }
     let policy = state
         .dataset_policies
@@ -213,15 +213,18 @@ fn validate(
     {
         return Err(incomplete());
     }
-    if request.legs.is_empty()
-        || request.legs.len() > 1024
-        || request.interpretation.authority != AuthorityKind::Owner
+    if request.legs.is_empty() || request.legs.len() > 1024 {
+        return Err(EngineError::refused("legs"));
+    }
+    if request.interpretation.authority != AuthorityKind::Owner
         || request.interpretation.kind != DecisionKind::Interpretation
         || request.interpretation.reason.is_empty()
         || request.interpretation.reason.len() > 4096
-        || request.event.interpretation != SourceValue::Known(request.interpretation.clone())
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("interpretation"));
+    }
+    if request.event.interpretation != SourceValue::Known(request.interpretation.clone()) {
+        return Err(EngineError::refused("event.interpretation"));
     }
     for id in &request.interpretation.evidence {
         if !matches!(
@@ -238,34 +241,40 @@ fn validate(
     let mut ids = BTreeSet::new();
     for id in [request.adoption_id.into(), request.event.id.into()] {
         if !ids.insert(id) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("event.id"));
         }
     }
     if request.event.legs != request.legs.iter().map(|l| l.leg.id).collect::<Vec<_>>() {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("event.legs"));
     }
     let mut facts = BTreeSet::new();
     let mut adopted = Vec::new();
     for item in &request.legs {
         let leg = &item.leg;
-        if !ids.insert(RecordId::from(leg.id))
-            || leg.event_id != request.event.id
-            || !matches!(leg.unresolved_residual, SourceValue::Absent)
-            || leg.interpretation != SourceValue::Known(request.interpretation.clone())
-            || item.sources.is_empty()
-            || item.sources.len() > 256
-        {
-            return Err(EngineError::invalid());
+        if !ids.insert(RecordId::from(leg.id)) {
+            return Err(EngineError::refused("legs.leg.id").naming(leg.id));
+        }
+        if leg.event_id != request.event.id {
+            return Err(EngineError::refused("legs.leg.event_id").naming(leg.id));
+        }
+        if !matches!(leg.unresolved_residual, SourceValue::Absent) {
+            return Err(EngineError::refused("legs.leg.unresolved_residual").naming(leg.id));
+        }
+        if leg.interpretation != SourceValue::Known(request.interpretation.clone()) {
+            return Err(EngineError::refused("legs.leg.interpretation").naming(leg.id));
+        }
+        if item.sources.is_empty() || item.sources.len() > 256 {
+            return Err(EngineError::refused("legs.sources").naming(leg.id));
         }
         let component = component(lookup, leg.account_id)?;
         if component.unit_id != leg.movement.unit_id {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("legs.leg.movement").naming(leg.id));
         }
         let current = lookup.current(component.id)?;
         if (admission && current.catalog.lifecycle != Lifecycle::Open)
             || current.origin != AccountOriginV1::External
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("legs.leg.account_id").naming(component.id));
         }
         let opening = request
             .financial
@@ -280,7 +289,7 @@ fn validate(
         }
         leg.movement.checked_rescale(definition.exponent)?;
         if leg.movement.coefficient == 0 {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("legs.leg.movement").naming(leg.id));
         }
         let expected = item
             .sources
@@ -292,7 +301,7 @@ fn validate(
             })
             .collect::<Vec<_>>();
         if leg.allocations != expected {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("legs.leg.allocations").naming(leg.id));
         }
         let expected_kind = match (opening, quantity) {
             (true, true) => ObservationKind::Holding,
@@ -311,7 +320,7 @@ fn validate(
                 .iter()
                 .any(|f| f.lineage_key == source.facet && f.kind == expected_kind)
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("legs.sources.facet").naming(source.parse_product));
             }
             // An opening's balance evidence is in the source's convention.
             let posted = if opening {
@@ -320,15 +329,15 @@ fn validate(
                 source.amount
             };
             if !equal(posted, leg.movement)? {
-                return Err(duplicate());
+                return Err(duplicate("legs.sources.amount"));
             }
             if split {
                 let (key, _) = facet_of(lookup, source, false)?;
                 if !facts.insert((key, Some(leg.id))) {
-                    return Err(duplicate());
+                    return Err(duplicate("legs.sources"));
                 }
             } else if !facts.insert((fact_in(lookup, source)?, None)) {
-                return Err(duplicate());
+                return Err(duplicate("legs.sources"));
             }
             adopted.push(AdoptedFacetV1 {
                 leg_id: leg.id,
@@ -339,7 +348,7 @@ fn validate(
     if split {
         for (_, value, total) in portions(lookup, adopted.iter().map(|a| &a.source))?.values() {
             if !equal(*value, *total)? {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("legs.sources.amount"));
             }
         }
     }
@@ -353,7 +362,7 @@ fn component<'a>(
     match lookup.components(account) {
         [] => Err(incomplete()),
         [c] => Ok(c),
-        _ => Err(EngineError::invalid()),
+        _ => Err(EngineError::refused("account_id")),
     }
 }
 /// Which opening and boundary rules apply to one adoption's money.
@@ -402,19 +411,19 @@ fn monetary(
         return Err(incomplete());
     }
     if terms.postings.len() < 2 || terms.postings.len() > 4096 {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("financial.postings"));
     }
     let mut identities = BTreeSet::from([request.adoption_id.uuid(), request.event.id.uuid()]);
     identities.extend(request.event.legs.iter().map(|l| l.uuid()));
     for id in [terms.recognition_id.uuid(), terms.lineage.uuid()] {
         if !identities.insert(id) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("financial.recognition_id"));
         }
     }
     if let Some(opening) = &terms.opening
         && !identities.insert(opening.segment_id.uuid())
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("financial.opening.segment_id"));
     }
     // A quantity opening posts only in its security's unit: the quantity
     // account against quantity control, with no currency amount.
@@ -428,17 +437,22 @@ fn monetary(
     let mut external = BTreeMap::<AccountId, Amount>::new();
     let mut unresolved = false;
     for posting in &terms.postings {
-        if !identities.insert(posting.id.uuid())
-            || posting.amount.coefficient == 0
-            || !known_time(&posting.effective)
-            || !known_time(&posting.posting)
-        {
-            return Err(EngineError::invalid());
+        if !identities.insert(posting.id.uuid()) {
+            return Err(EngineError::refused("financial.postings.id"));
+        }
+        if posting.amount.coefficient == 0 {
+            return Err(EngineError::refused("financial.postings.amount"));
+        }
+        if !known_time(&posting.effective) {
+            return Err(EngineError::refused("financial.postings.effective"));
+        }
+        if !known_time(&posting.posting) {
+            return Err(EngineError::refused("financial.postings.posting"));
         }
         let c = component(lookup, posting.account_id)?;
         let catalog = lookup.current(c.id)?;
         if admission && catalog.catalog.lifecycle != Lifecycle::Open {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("financial.postings.account_id"));
         }
         let mapping = index
             .accounts
@@ -446,7 +460,9 @@ fn monetary(
             .ok_or_else(incomplete)?;
         let u = lookup.unit(posting.amount.unit_id)?;
         match quantity {
-            Some(unit) if unit != u.id => return Err(EngineError::invalid()),
+            Some(unit) if unit != u.id => {
+                return Err(EngineError::refused("financial.postings.amount"));
+            }
             Some(_) => {}
             None => crate::investments::quantity::ordinary_unit(&u)?,
         }
@@ -456,7 +472,7 @@ fn monetary(
             || mapping.account_class != c.account_class
             || index.units.get(&u.id) != Some(&u)
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("financial.postings.account_id"));
         }
         posting.amount.checked_rescale(u.exponent)?;
         let sum = sums.entry(u.id).or_insert(Amount::new(0, 0, u.id)?);
@@ -478,10 +494,12 @@ fn monetary(
                 ControlRoleV1::IncomeFlow | ControlRoleV1::ExpenseFlow
                     if terms.opening.is_none() => {}
                 ControlRoleV1::IncomeFlow | ControlRoleV1::ExpenseFlow => {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("financial.postings.account_id"));
                 }
                 ControlRoleV1::OpeningEquity if terms.opening.is_some() => {}
-                ControlRoleV1::OpeningEquity => return Err(EngineError::invalid()),
+                ControlRoleV1::OpeningEquity => {
+                    return Err(EngineError::refused("financial.postings.account_id"));
+                }
                 ControlRoleV1::QuantityControl if quantity.is_some() => {}
                 ControlRoleV1::Clearing
                     if terms.opening.is_none()
@@ -507,11 +525,11 @@ fn monetary(
     if sums.values().any(|a| a.coefficient != 0) {
         return Err(EngineError {
             class: ErrorClass::Unbalanced,
-            ..EngineError::invalid()
+            ..EngineError::refused("financial.postings")
         });
     }
     if terms.unresolved_account.is_some() != unresolved {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("financial.unresolved_account"));
     }
     let mut legs = BTreeMap::<AccountId, Amount>::new();
     for item in &request.legs {
@@ -523,14 +541,16 @@ fn monetary(
         *sum = sum.checked_add(&item.leg.movement)?;
     }
     if legs.len() != external.len() {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("legs"));
     }
     for (account, value) in legs {
         if !equal(
             value,
-            *external.get(&account).ok_or_else(EngineError::invalid)?,
+            *external
+                .get(&account)
+                .ok_or_else(|| EngineError::refused("legs"))?,
         )? {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("legs"));
         }
     }
     let dates = terms
@@ -645,8 +665,11 @@ pub(crate) fn restore(
     else {
         return Err(incomplete());
     };
-    if event.id != adoption.event_id || event.legs != adoption.legs {
-        return Err(EngineError::invalid());
+    if event.id != adoption.event_id {
+        return Err(EngineError::refused("event_id").naming(adoption.event_id));
+    }
+    if event.legs != adoption.legs {
+        return Err(EngineError::refused("legs").naming(adoption.event_id));
     }
     let mut legs = Vec::new();
     for id in &adoption.legs {
@@ -655,7 +678,7 @@ pub(crate) fn restore(
             return Err(incomplete());
         };
         if leg.id != *id {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("legs").naming(*id));
         }
         legs.push(AdoptedLegV1 {
             leg: leg.clone(),
@@ -669,8 +692,11 @@ pub(crate) fn restore(
     }
     let financial = match adoption.recognition {
         None => {
-            if adoption.opening.is_some() || adoption.unresolved_account.is_some() {
-                return Err(EngineError::invalid());
+            if adoption.opening.is_some() {
+                return Err(EngineError::refused("opening").naming(adoption.id));
+            }
+            if adoption.unresolved_account.is_some() {
+                return Err(EngineError::refused("unresolved_account").naming(adoption.id));
             }
             None
         }
@@ -681,7 +707,7 @@ pub(crate) fn restore(
                 return Err(incomplete());
             };
             if r.id != id {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("recognition").naming(id));
             }
             Some(RecognitionTermsV1 {
                 recognition_id: id,
@@ -731,25 +757,25 @@ fn consumed(
     for a in adoptions {
         for leg in &a.legs {
             if !legs.insert(*leg) {
-                return Err(duplicate());
+                return Err(duplicate("legs").naming(*leg));
             }
         }
         if let Some(r) = a.recognition
             && !recognitions.insert(r)
         {
-            return Err(duplicate());
+            return Err(duplicate("recognition").naming(r));
         }
         // A retired adoption released its consumption to its replacement.
         if let Some(prior) = a.prior_pending.filter(|_| !released.contains(&a.id.into())) {
             if a.status != ActivityStatusV1::Posted || !consumed.insert(prior) {
-                return Err(duplicate());
+                return Err(duplicate("prior_pending").naming(prior));
             }
             let pending = adoptions
                 .iter()
                 .find(|p| p.id == prior)
                 .ok_or_else(incomplete)?;
             if pending.status != ActivityStatusV1::Pending {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("prior_pending").naming(prior));
             }
             let accounts =
                 |adoption: &ActivityAdoptionV1| -> Result<BTreeSet<AccountId>, EngineError> {
@@ -763,7 +789,7 @@ fn consumed(
                         .collect()
                 };
             if accounts(pending)? != accounts(a)? {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("legs").naming(a.id));
             }
         }
         // A split replacement binds one fact to several legs; it owns it once.
@@ -787,7 +813,7 @@ fn consumed(
         if let AuthoritativeRecordV1::PendingExpiry(expiry) = record {
             crate::expiry::validate(state, expiry)?;
             if !consumed.insert(expiry.pending_adoption) {
-                return Err(duplicate());
+                return Err(duplicate("pending_adoption").naming(expiry.pending_adoption));
             }
         }
     }
@@ -798,13 +824,13 @@ fn consumed(
         let pending = list
             .iter()
             .find(|p| p.status == ActivityStatusV1::Pending)
-            .ok_or_else(duplicate)?;
+            .ok_or_else(|| duplicate("facets"))?;
         if list.len() != 2
             || !list.iter().any(|a| {
                 a.status == ActivityStatusV1::Posted && a.prior_pending == Some(pending.id)
             })
         {
-            return Err(duplicate());
+            return Err(duplicate("facets"));
         }
     }
     Ok(consumed)
@@ -853,7 +879,7 @@ impl RecognitionEngine {
         let mut new_ids = BTreeSet::new();
         for id in ids {
             if !new_ids.insert(id) || state.records.contains_key(&id) {
-                return Err(duplicate());
+                return Err(duplicate("adoption_id").naming(id));
             }
         }
         // Legs whose adoption a correction retired, or this draft retires, no
@@ -881,7 +907,7 @@ impl RecognitionEngine {
                             .any(|p| old.postings.iter().any(|q| p.id == q.id))
                 })
             {
-                return Err(duplicate());
+                return Err(duplicate("event.legs").naming(old.id));
             }
             if !old.leg_ids.is_empty() && old.leg_ids.iter().all(|l| released.contains(l)) {
                 continue;
@@ -891,7 +917,7 @@ impl RecognitionEngine {
                     if lookup.root(allocation.observation)?.0 == root.clone()?
                         && allocation.facet == binding.source.facet
                     {
-                        return Err(duplicate());
+                        return Err(duplicate("legs.sources.facet").naming(old.id));
                     }
                 }
             }
@@ -955,26 +981,26 @@ impl RecognitionEngine {
                 continue;
             };
             if *key != RecordId::from(a.id) {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("id").naming(a.id));
             }
             let request = restore(state, a)?;
             if validate(lookup, &request, false, split.contains(&a.id.into()))? != a.facets {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("facets").naming(a.id));
             }
             if let Some(segment) = crate::segments::initial(lookup, &request, false)?
                 && state.records.get(&segment.id.into())
                     != Some(&AuthoritativeRecordV1::AccountingSegment(segment))
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("opening").naming(a.id));
             }
             if let Some(r) = monetary(lookup, &request, Admission::Audit)? {
                 if lineage_owners.get(&r.lineage).map(Vec::as_slice) != Some([r.id].as_slice()) {
-                    return Err(duplicate());
+                    return Err(duplicate("financial.lineage").naming(r.id));
                 }
                 if state.records.get(&RecordId::from(r.id))
                     != Some(&AuthoritativeRecordV1::Recognition(r))
                 {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("recognition").naming(a.id));
                 }
             }
             adoptions.push(a.clone());
@@ -1035,7 +1061,7 @@ pub(crate) fn adopt_drafts<'a>(
     for request in requests {
         let draft = RecognitionEngine::draft(lookup, request, Admission::Replacement, None)?;
         let Some(recognition) = draft.recognition else {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("financial"));
         };
         let segment = request.financial.iter().flat_map(|f| &f.opening);
         let fresh = [
@@ -1050,18 +1076,18 @@ pub(crate) fn adopt_drafts<'a>(
         .chain(segment.map(|opening| opening.segment_id.uuid()));
         for id in fresh {
             if !ids.insert(id) {
-                return Err(duplicate());
+                return Err(duplicate("adoption_id"));
             }
         }
         if request.prior_pending.is_some() {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("prior_pending"));
         }
         records.extend(draft.records.iter().cloned());
         all.push(draft.adoption);
         planned.push((draft.records, recognition));
     }
     if added.iter().any(|id| !ids.insert(*id)) {
-        return Err(duplicate());
+        return Err(duplicate("adoption_id"));
     }
     consumed(&prospective(lookup.state, &records), &all)?;
     Ok(planned)
@@ -1085,18 +1111,24 @@ pub(crate) fn replace_adoption(
     ),
     EngineError,
 > {
-    if request.status != ActivityStatusV1::Posted
-        || request.prior_pending != retired.prior_pending
-        || request
-            .financial
-            .as_ref()
-            .is_none_or(|f| f.opening.is_some())
+    if request.status != ActivityStatusV1::Posted {
+        return Err(EngineError::refused("status").naming(retired.id));
+    }
+    if request.prior_pending != retired.prior_pending {
+        return Err(EngineError::refused("prior_pending").naming(retired.id));
+    }
+    if request
+        .financial
+        .as_ref()
+        .is_none_or(|f| f.opening.is_some())
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("financial").naming(retired.id));
     }
     let lookup = Lookup::new(state);
     let draft = RecognitionEngine::draft(&lookup, request, Admission::Ordinary, Some(retired))?;
-    let recognition = draft.recognition.ok_or_else(EngineError::invalid)?;
+    let recognition = draft
+        .recognition
+        .ok_or_else(|| EngineError::refused("financial"))?;
     let mut all = RecognitionEngine::audit_in(&lookup)?;
     for adoption in all.iter_mut().filter(|a| a.id == retired.id) {
         adoption.facets.clear();

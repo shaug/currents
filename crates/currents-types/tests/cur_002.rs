@@ -462,10 +462,11 @@ fn error_contracts() {
     .unwrap();
     let expected = json!({
         "type":"object", "additionalProperties":false,
-        "required":["class","affected_scope","next_action"],
+        "required":["class","affected_scope","field","next_action"],
         "properties":{
             "class":{"type":"string","enum":vectors["classes"]},
             "affected_scope":{"type":"array","maxItems":16384,"items":{"type":"string","format":"uuid","not":{"const":"00000000-0000-0000-0000-000000000000"}}},
+            "field":{"anyOf":[{"type":"string","pattern":"^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$","maxLength":128},{"type":"null"}]},
             "next_action":{"type":"string","enum":vectors["next_actions"]}
         }
     });
@@ -494,10 +495,22 @@ fn error_contracts() {
             decode::<EngineError>(&canonical_bytes(&error).unwrap()).unwrap(),
             error
         );
-        for field in ["class", "affected_scope", "next_action"] {
+        for field in ["class", "affected_scope", "field", "next_action"] {
             let mut missing = value.clone();
             missing.as_object_mut().unwrap().remove(field);
             assert!(decode::<EngineError>(&serde_json::to_vec(&missing).unwrap()).is_err());
+        }
+        // A field path names fields; it cannot carry caller text.
+        for text in [
+            "SYNTHETIC-PRIVATE-CANARY",
+            "a..b",
+            "a b",
+            "",
+            "a".repeat(129).as_str(),
+        ] {
+            let mut free_text = value.clone();
+            free_text["field"] = json!(text);
+            assert!(decode::<EngineError>(&serde_json::to_vec(&free_text).unwrap()).is_err());
         }
         for field in ["sql", "path", "capability", "diagnostic"] {
             let mut unsafe_field = value.clone();

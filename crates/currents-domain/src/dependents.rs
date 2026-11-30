@@ -61,7 +61,7 @@ pub(crate) fn organized(questions: &[OrganizationQuestionV1]) -> EngineError {
             .iter()
             .flat_map(|q| [q.record, RecordId::from(q.leg)])
             .collect(),
-        ..EngineError::invalid()
+        ..EngineError::refused("remapping")
     }
 }
 
@@ -91,11 +91,11 @@ enum Day {
     Civil(Date),
     Other(String),
 }
-fn day(value: &TemporalValue) -> Result<Day, EngineError> {
+fn day(field: &'static str, value: &TemporalValue) -> Result<Day, EngineError> {
     match value {
         TemporalValue::Date { civil, .. } => Ok(Day::Civil(*civil)),
         other => Ok(Day::Other(
-            serde_json::to_string(other).map_err(|_| EngineError::invalid())?,
+            serde_json::to_string(other).map_err(|_| EngineError::refused(field))?,
         )),
     }
 }
@@ -132,7 +132,8 @@ impl Change {
         for correction in corrections {
             let key = RecordId::from(correction.active_recognition);
             let Some(AuthoritativeRecordV1::Recognition(original)) = state.records.get(&key) else {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("active_recognition")
+                    .naming(correction.active_recognition));
             };
             change.retired.insert(key.uuid());
             for posting in &original.postings {
@@ -150,8 +151,8 @@ impl Change {
         let key = (
             posting.account_id,
             amount.unit_id,
-            day(&posting.effective)?,
-            day(&posting.posting)?,
+            day("effective", &posting.effective)?,
+            day("posting", &posting.posting)?,
         );
         let total = match self.net.get(&key) {
             Some(total) => total.checked_add(&amount)?,
@@ -281,7 +282,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
             }
             AuthoritativeRecordV1::ReconciliationClaim(claim) => {
                 if *key != RecordId::from(claim.id) {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("id").naming(claim.id));
                 }
                 if !state.claim_invalidated(claim.id)
                     && (change.named(claim) || change.in_scope(claim)?)
@@ -299,7 +300,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
 }
 
 fn serialized(record: &AuthoritativeRecordV1) -> Result<serde_json::Value, EngineError> {
-    serde_json::to_value(record).map_err(|_| EngineError::invalid())
+    serde_json::to_value(record).map_err(|_| EngineError::refused("id"))
 }
 fn names_any(value: &serde_json::Value, ids: &BTreeSet<String>) -> bool {
     match value {

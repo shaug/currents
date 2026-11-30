@@ -14,7 +14,7 @@ pub(crate) fn trade_request(
     else {
         return Err(incomplete());
     };
-    let side = |facet: &SourceValue<AdoptedFacetV1>| match facet {
+    let side = |field: &'static str, facet: &SourceValue<AdoptedFacetV1>| match facet {
         SourceValue::Known(facet) => {
             let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
                 next.records.get(&facet.leg_id.into())
@@ -27,7 +27,7 @@ pub(crate) fn trade_request(
             }))
         }
         SourceValue::Missing => Ok(SourceValue::Missing),
-        _ => Err(EngineError::invalid()),
+        _ => Err(EngineError::refused(field).naming(trade.id)),
     };
     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
         next.records.get(&trade.recognition.into())
@@ -40,8 +40,8 @@ pub(crate) fn trade_request(
         position: trade.position,
         side: trade.side,
         event: event.clone(),
-        cash: side(&trade.cash)?,
-        quantity: side(&trade.quantity)?,
+        cash: side("cash", &trade.cash)?,
+        quantity: side("quantity", &trade.quantity)?,
         fee: trade.fee,
         terms: RecognitionTermsV1 {
             recognition_id: trade.recognition,

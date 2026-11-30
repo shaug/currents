@@ -74,7 +74,7 @@ pub(crate) fn validate_transition(
                 )
             })
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("command_result.effects.invalidations"));
     }
     let mut emitted = Vec::new();
     for record in &commit.records {
@@ -83,7 +83,7 @@ pub(crate) fn validate_transition(
                 let Some(AuthoritativeRecordV1::AccountComponent(root)) =
                     next.records.get(&revision.component_id.into())
                 else {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(revision.component_id));
                 };
                 // Independent plans share the prior prefix. Their combined
                 // projection must still have one chain and unambiguous aliases.
@@ -100,7 +100,7 @@ pub(crate) fn validate_transition(
                         matches!(r, AuthoritativeRecordV1::AccountComponent(t) if t.overlapping_components.contains(part))
                     });
                     if listed.count() != 1 {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("records").naming(revision.component_id));
                     }
                 }
                 Some(CatalogEngine::set(
@@ -121,7 +121,9 @@ pub(crate) fn validate_transition(
                     .records
                     .get(&RecordId::from(revision.replacement_recognition))
                 else {
-                    return Err(EngineError::invalid());
+                    return Err(
+                        EngineError::refused("records").naming(revision.replacement_recognition)
+                    );
                 };
                 // The bounded slice is one owner and replacement, in a fixed order.
                 let [
@@ -130,12 +132,12 @@ pub(crate) fn validate_transition(
                     AuthoritativeRecordV1::FrozenAccountingManifest(_),
                 ] = commit.records.as_slice()
                 else {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records"));
                 };
                 if owner != record
                     || adopted != &AuthoritativeRecordV1::Recognition(replacement.clone())
                 {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records"));
                 }
                 // A reinterpretation is derived again under the governing
                 // policy and unresolved account its revision records.
@@ -152,7 +154,7 @@ pub(crate) fn validate_transition(
                 )?;
                 // The commit records exactly the invalidations derived again.
                 if commit.command_result.effects.invalidations != plan.invalidations {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("command_result.effects.invalidations"));
                 }
                 Some(plan)
             }
@@ -220,7 +222,7 @@ pub(crate) fn validate_transition(
             // projection must keep exactly this one.
             AuthoritativeRecordV1::DatasetPolicyRevision(revision) => {
                 if next.records.get(&revision.id.into()) != Some(record) {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(revision.id));
                 }
                 Some(PolicyEngine::set(prior, &request_of(revision))?)
             }
@@ -228,7 +230,7 @@ pub(crate) fn validate_transition(
                 let Some(AuthoritativeRecordV1::ImportReceipt(r)) =
                     next.records.get(&p.receipt_id.into())
                 else {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(p.receipt_id));
                 };
                 Some(crate::relationship_parse::plan(prior, p, r)?)
             }
@@ -236,13 +238,13 @@ pub(crate) fn validate_transition(
                 let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
                     next.records.get(&capture.receipt_id.into())
                 else {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(capture.receipt_id));
                 };
                 crate::relationship_evidence::validate_metadata(capture, receipt)?;
                 if prior.records.contains_key(&capture.id.into())
                     || prior.records.contains_key(&receipt.id.into())
                 {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records").naming(capture.id));
                 }
                 Some(DecisionPlan {
                     records: vec![
@@ -276,12 +278,12 @@ pub(crate) fn validate_transition(
                     let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
                         next.records.get(&(*id).into())
                     else {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("records").naming(*id));
                     };
                     let Some(AuthoritativeRecordV1::FinancialEvent(event)) =
                         next.records.get(&leg.event_id.into())
                     else {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("records").naming(leg.event_id));
                     };
                     if !events.contains(event) {
                         events.push(event.clone());
@@ -293,7 +295,7 @@ pub(crate) fn validate_transition(
                     let Some(AuthoritativeRecordV1::Recognition(recognition)) =
                         next.records.get(&(*id).into())
                     else {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("records").naming(*id));
                     };
                     recognitions.push(recognition.clone());
                 }
@@ -315,7 +317,7 @@ pub(crate) fn validate_transition(
         if let Some(plan) = plan {
             for expected in plan.records {
                 if !commit.records.contains(&expected) || emitted.contains(&expected) {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("records"));
                 }
                 emitted.push(expected);
             }

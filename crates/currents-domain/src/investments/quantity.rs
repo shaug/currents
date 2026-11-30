@@ -11,15 +11,11 @@ pub struct InvestmentEngine;
 
 const MAX_IDENTIFIERS: usize = 256;
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 /// The ordinary activity and association routes refuse a security unit;
 /// only the investment engine moves quantities.
 pub(crate) fn ordinary_unit(unit: &UnitDefinition) -> Result<(), EngineError> {
     if unit.kind == UnitKind::Security {
-        Err(invalid())
+        Err(EngineError::refused("kind"))
     } else {
         Ok(())
     }
@@ -72,25 +68,33 @@ fn extends(old: &SecurityV1, new: &SecurityV1) -> bool {
 /// of its identifiers.
 fn validate(state: &DomainState, security: &SecurityV1) -> Result<(), EngineError> {
     version(security.schema_version)?;
-    if state.records.contains_key(&security.id.into())
-        || security.source_identifiers.is_empty()
+    if state.records.contains_key(&security.id.into()) {
+        return Err(EngineError::refused("id").naming(security.id));
+    }
+    if security.source_identifiers.is_empty()
         || identifiers(security).count() > MAX_IDENTIFIERS
         || !security.source_identifiers.iter().all(valid_identifier)
-        || !security
-            .local_mappings
-            .iter()
-            .all(|m| valid_identifier(&m.identifier) && text(&m.reason, 4096))
-        || security
-            .display_symbol
-            .as_deref()
-            .is_some_and(|symbol| !text(symbol, 64))
     {
-        return Err(invalid());
+        return Err(EngineError::refused("source_identifiers"));
+    }
+    if !security
+        .local_mappings
+        .iter()
+        .all(|m| valid_identifier(&m.identifier) && text(&m.reason, 4096))
+    {
+        return Err(EngineError::refused("local_mappings"));
+    }
+    if security
+        .display_symbol
+        .as_deref()
+        .is_some_and(|symbol| !text(symbol, 64))
+    {
+        return Err(EngineError::refused("display_symbol"));
     }
     let mut named = BTreeSet::new();
     for identifier in identifiers(security) {
         if !named.insert((identifier.source.as_str(), identifier.identifier.as_str())) {
-            return Err(invalid());
+            return Err(EngineError::refused("source_identifiers"));
         }
     }
     for root in roots(state) {
@@ -100,7 +104,7 @@ fn validate(state: &DomainState, security: &SecurityV1) -> Result<(), EngineErro
         let other = InvestmentEngine::current(state, root)?;
         if identifiers(&other).any(|i| named.contains(&(i.source.as_str(), i.identifier.as_str())))
         {
-            return Err(invalid());
+            return Err(EngineError::refused("source_identifiers").naming(other.id));
         }
     }
     Ok(())
@@ -112,7 +116,7 @@ pub(crate) fn security_of(state: &DomainState, unit: UnitId) -> Result<SecurityI
     for root in roots(state) {
         if InvestmentEngine::current(state, root)?.unit_id == unit {
             if found.is_some() {
-                return Err(invalid());
+                return Err(EngineError::refused("unit_id").naming(root));
             }
             found = Some(root);
         }
@@ -130,8 +134,8 @@ pub(crate) fn account(
         _ => None,
     });
     let component = found.next().ok_or_else(incomplete)?;
-    if found.next().is_some() {
-        return Err(invalid());
+    if let Some(second) = found.next() {
+        return Err(EngineError::refused("account_id").naming(second.id));
     }
     let current = CatalogEngine::current(state, component.id)?;
     Ok((component.clone(), current))
@@ -152,8 +156,8 @@ pub(crate) fn declaration_in(
         _ => None,
     });
     let (unit_catalog, unit) = found.next().ok_or_else(incomplete)?;
-    if found.next().is_some() {
-        return Err(invalid());
+    if let Some((second, _)) = found.next() {
+        return Err(EngineError::refused("unit_id").naming(second));
     }
     Ok(SecurityDeclarationV1 {
         security: security.clone(),
@@ -174,14 +178,22 @@ impl InvestmentEngine {
         let unit = &request.unit;
         validate(state, security)?;
         unit.validate()?;
-        if security.prior_revision.is_some()
-            || security.id != security.root
-            || unit.kind != UnitKind::Security
-            || security.unit_id != unit.id
-            || RecordId::from(request.unit_catalog) == security.id.into()
+        if security.prior_revision.is_some() {
+            return Err(EngineError::refused("security.prior_revision"));
+        }
+        if security.id != security.root {
+            return Err(EngineError::refused("security.id").naming(security.id));
+        }
+        if unit.kind != UnitKind::Security {
+            return Err(EngineError::refused("unit.kind"));
+        }
+        if security.unit_id != unit.id {
+            return Err(EngineError::refused("security.unit_id"));
+        }
+        if RecordId::from(request.unit_catalog) == security.id.into()
             || state.records.contains_key(&request.unit_catalog.into())
         {
-            return Err(invalid());
+            return Err(EngineError::refused("unit_catalog").naming(request.unit_catalog));
         }
         for record in state.records.values() {
             if let AuthoritativeRecordV1::UnitCatalog(catalog) = record
@@ -190,7 +202,7 @@ impl InvestmentEngine {
                     .iter()
                     .any(|old| old.id == unit.id || old.native_code == unit.native_code)
             {
-                return Err(invalid());
+                return Err(EngineError::refused("unit").naming(catalog.id));
             }
         }
         Ok(DecisionPlan {
@@ -218,12 +230,17 @@ impl InvestmentEngine {
     ) -> Result<DecisionPlan, EngineError> {
         validate(state, security)?;
         let head = Self::current(state, security.root)?;
-        if security.prior_revision != Some(head.id)
-            || security.id == security.root
-            || security.unit_id != head.unit_id
-            || !extends(&head, security)
-        {
-            return Err(invalid());
+        if security.prior_revision != Some(head.id) {
+            return Err(EngineError::refused("prior_revision").naming(head.id));
+        }
+        if security.id == security.root {
+            return Err(EngineError::refused("id").naming(security.id));
+        }
+        if security.unit_id != head.unit_id {
+            return Err(EngineError::refused("unit_id").naming(head.id));
+        }
+        if !extends(&head, security) {
+            return Err(EngineError::refused("source_identifiers").naming(head.id));
         }
         Ok(DecisionPlan {
             records: vec![AuthoritativeRecordV1::Security(security.clone())],
@@ -249,16 +266,20 @@ impl InvestmentEngine {
             if next.next().is_some()
                 || !seen.insert(revision.id)
                 || prior.is_none() != (revision.id == root)
-                || head
-                    .is_some_and(|old| old.unit_id != revision.unit_id || !extends(old, revision))
             {
-                return Err(invalid());
+                return Err(EngineError::refused("prior_revision").naming(revision.id));
+            }
+            if head.is_some_and(|old| old.unit_id != revision.unit_id) {
+                return Err(EngineError::refused("unit_id").naming(revision.id));
+            }
+            if head.is_some_and(|old| !extends(old, revision)) {
+                return Err(EngineError::refused("source_identifiers").naming(revision.id));
             }
             version(revision.schema_version)?;
             head = Some(revision);
         }
         if seen.len() != chain.len() {
-            return Err(invalid());
+            return Err(EngineError::refused("root").naming(root));
         }
         head.map(|s| (*s).clone()).ok_or_else(incomplete)
     }
@@ -274,7 +295,7 @@ impl InvestmentEngine {
             let head = Self::current(state, root)?;
             if identifiers(&head).any(|i| i == identifier) {
                 if found.is_some() {
-                    return Err(invalid());
+                    return Err(EngineError::refused("identifier").naming(head.id));
                 }
                 found = Some(head);
             }
@@ -290,10 +311,11 @@ impl InvestmentEngine {
         position: &PositionV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(position.schema_version)?;
-        if state.records.contains_key(&position.id.into())
-            || position.quantity_account == position.carrying_account
-        {
-            return Err(invalid());
+        if state.records.contains_key(&position.id.into()) {
+            return Err(EngineError::refused("id").naming(position.id));
+        }
+        if position.quantity_account == position.carrying_account {
+            return Err(EngineError::refused("carrying_account"));
         }
         let security = Self::current(state, position.security)?;
         let (quantity, quantity_catalog) = account(state, position.quantity_account)?;
@@ -301,18 +323,23 @@ impl InvestmentEngine {
         let carrying_unit = crate::catalog::unit(state, carrying.unit_id)?;
         if quantity.unit_id != security.unit_id
             || quantity_catalog.origin != AccountOriginV1::External
-            || carrying_unit.kind != UnitKind::Currency
+        {
+            return Err(EngineError::refused("quantity_account"));
+        }
+        if carrying_unit.kind != UnitKind::Currency
             || !matches!(carrying_catalog.origin, AccountOriginV1::Internal(control)
                 if control.role == ControlRoleV1::InvestmentCarrying)
         {
-            return Err(invalid());
+            return Err(EngineError::refused("carrying_account"));
         }
         for record in state.records.values() {
-            if let AuthoritativeRecordV1::Position(other) = record
-                && (other.quantity_account == position.quantity_account
-                    || other.carrying_account == position.carrying_account)
-            {
-                return Err(invalid());
+            if let AuthoritativeRecordV1::Position(other) = record {
+                if other.quantity_account == position.quantity_account {
+                    return Err(EngineError::refused("quantity_account").naming(other.id));
+                }
+                if other.carrying_account == position.carrying_account {
+                    return Err(EngineError::refused("carrying_account").naming(other.id));
+                }
             }
         }
         Ok(DecisionPlan {
@@ -480,11 +507,14 @@ pub(crate) enum Slot {
 pub(crate) type Expected<'a> = BTreeMap<Slot, (Amount, &'a TemporalValue, &'a TemporalValue)>;
 
 /// A side's leg when it is known; refused unless known or missing.
-fn side(value: &SourceValue<AdoptedLegV1>) -> Result<Option<&AdoptedLegV1>, EngineError> {
+fn side<'a>(
+    field: &'static str,
+    value: &'a SourceValue<AdoptedLegV1>,
+) -> Result<Option<&'a AdoptedLegV1>, EngineError> {
     match value {
         SourceValue::Known(leg) => Ok(Some(leg)),
         SourceValue::Missing => Ok(None),
-        _ => Err(invalid()),
+        _ => Err(EngineError::refused(field)),
     }
 }
 
@@ -552,41 +582,53 @@ pub(crate) fn known_leg(
 ) -> Result<(ObservationId, FacetId), EngineError> {
     let leg = &item.leg;
     let [source] = item.sources.as_slice() else {
-        return Err(invalid());
+        return Err(EngineError::refused("sources"));
     };
     let allocation = EvidenceAllocationV1 {
         observation: source.observation,
         facet: source.facet,
         amount: source.amount,
     };
-    if leg.event_id != event
-        || leg.unresolved_residual != SourceValue::Absent
-        || leg.interpretation != SourceValue::Known(interpretation.clone())
-        || leg.allocations != [allocation]
-        || leg.movement.coefficient == 0
-        || leg.movement.normalized()? != source.amount.normalized()?
-        || !known_time(&leg.effective)
-        || !known_time(&leg.posting)
-    {
-        return Err(invalid());
+    if leg.event_id != event {
+        return Err(EngineError::refused("leg.event_id").naming(leg.id));
+    }
+    if leg.unresolved_residual != SourceValue::Absent {
+        return Err(EngineError::refused("leg.unresolved_residual").naming(leg.id));
+    }
+    if leg.interpretation != SourceValue::Known(interpretation.clone()) {
+        return Err(EngineError::refused("leg.interpretation").naming(leg.id));
+    }
+    if leg.allocations != [allocation] {
+        return Err(EngineError::refused("leg.allocations").naming(leg.id));
+    }
+    if leg.movement.coefficient == 0 || leg.movement.normalized()? != source.amount.normalized()? {
+        return Err(EngineError::refused("leg.movement").naming(leg.id));
+    }
+    if !known_time(&leg.effective) {
+        return Err(EngineError::refused("leg.effective").naming(leg.id));
+    }
+    if !known_time(&leg.posting) {
+        return Err(EngineError::refused("leg.posting").naming(leg.id));
     }
     let unit = exact(lookup, &leg.movement)?;
     let (component, catalog) = account(lookup.state, leg.account_id)?;
-    if unit.kind != kind
-        || component.unit_id != unit.id
+    if unit.kind != kind {
+        return Err(EngineError::refused("leg.movement").naming(leg.id));
+    }
+    if component.unit_id != unit.id
         || catalog.origin != AccountOriginV1::External
         || catalog.catalog.lifecycle != Lifecycle::Open
     {
-        return Err(invalid());
+        return Err(EngineError::refused("leg.account_id").naming(leg.id));
     }
     let (fact, _) = crate::recognition::facet_of(lookup, source, true)?;
     if lookup.root(source.observation)?.1 != ObservationKind::Movement {
-        return Err(invalid());
+        return Err(EngineError::refused("sources").naming(source.observation));
     }
     if owned(lookup, fact)? {
         return Err(EngineError {
             class: ErrorClass::DuplicateRecognition,
-            ..invalid()
+            ..EngineError::refused("sources").naming(source.observation)
         });
     }
     Ok(fact)
@@ -613,9 +655,9 @@ fn slot(
             ControlRoleV1::ExpenseFlow => Ok(Slot::Fee),
             ControlRoleV1::DisposalClearing => Ok(Slot::Disposal),
             ControlRoleV1::QuantityControl => Ok(Slot::QuantityControl),
-            _ => Err(invalid()),
+            _ => Err(EngineError::refused("postings")),
         },
-        AccountOriginV1::External => Err(invalid()),
+        AccountOriginV1::External => Err(EngineError::refused("postings")),
     }
 }
 
@@ -631,7 +673,7 @@ fn expected<'a>(
     let buy = request.side == TradeSideV1::Buy;
     let fee = request.fee;
     if fee.coefficient < 0 || (cash.is_none() && fee.coefficient != 0) {
-        return Err(invalid());
+        return Err(EngineError::refused("fee"));
     }
     let mut expected = Expected::new();
     if let Some(cash) = cash {
@@ -642,12 +684,12 @@ fn expected<'a>(
         if buy {
             // The cost, the cash paid less the fee, is positive.
             if movement.coefficient >= 0 || gross.coefficient >= 0 {
-                return Err(invalid());
+                return Err(EngineError::refused("cash"));
             }
             expected.insert(Slot::Carrying, (movement.checked_neg()?, dates.0, dates.1));
         } else {
             if movement.coefficient <= 0 {
-                return Err(invalid());
+                return Err(EngineError::refused("cash"));
             }
             if fee.coefficient != 0 {
                 expected.insert(Slot::Fee, (fee, dates.0, dates.1));
@@ -660,7 +702,7 @@ fn expected<'a>(
         let leg = &quantity.leg;
         let movement = leg.movement;
         if (movement.coefficient > 0) != buy {
-            return Err(invalid());
+            return Err(EngineError::refused("quantity"));
         }
         expected.insert(Slot::Quantity, (movement, &leg.effective, &leg.posting));
         expected.insert(
@@ -733,17 +775,23 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     {
         return Err(incomplete());
     }
-    if terms.unresolved_account.is_some() || terms.opening.is_some() {
-        return Err(invalid());
+    if terms.unresolved_account.is_some() {
+        return Err(EngineError::refused("unresolved_account"));
+    }
+    if terms.opening.is_some() {
+        return Err(EngineError::refused("opening"));
     }
     // Every identity is new, and no other recognition holds the lineage or
     // a posting ID.
-    let fresh = [terms.lineage.uuid(), terms.recognition_id.uuid()]
-        .into_iter()
-        .chain(terms.postings.iter().map(|p| p.id.uuid()));
-    for id in fresh {
+    let fresh = [
+        ("lineage", terms.lineage.uuid()),
+        ("recognition_id", terms.recognition_id.uuid()),
+    ]
+    .into_iter()
+    .chain(terms.postings.iter().map(|p| ("postings", p.id.uuid())));
+    for (field, id) in fresh {
         if !fresh_id(state, ids, id) {
-            return Err(invalid());
+            return Err(EngineError::refused(field));
         }
     }
     let taken = lookup.recognitions().iter().any(|r| {
@@ -756,7 +804,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
                 .any(|p| ids.contains(&p.original.id.uuid()))
         });
     if taken {
-        return Err(invalid());
+        return Err(EngineError::refused("recognition_id").naming(terms.recognition_id));
     }
 
     // Each posting is in its account's unit and fills one slot once; the
@@ -776,7 +824,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
             || !known_time(&posting.effective)
             || !known_time(&posting.posting)
         {
-            return Err(invalid());
+            return Err(EngineError::refused("postings"));
         }
         exact(lookup, &posting.amount)?;
         let sum = sums.entry(posting.amount.unit_id).or_insert(Amount::new(
@@ -792,13 +840,13 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
             &posting.posting,
         );
         if actual.insert(at, filled).is_some() {
-            return Err(invalid());
+            return Err(EngineError::refused("postings"));
         }
     }
     if sums.values().any(|sum| sum.coefficient != 0) {
         return Err(EngineError {
             class: ErrorClass::Unbalanced,
-            ..invalid()
+            ..EngineError::refused("postings")
         });
     }
     let mut normal = BTreeMap::new();
@@ -806,7 +854,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
         normal.insert(*slot, (amount.normalized()?, *effective, *posting));
     }
     if actual != normal {
-        return Err(invalid());
+        return Err(EngineError::refused("postings"));
     }
     // Activity at or before a supported opening is already in it.
     crate::segments::movement_boundary(
@@ -849,12 +897,14 @@ pub(crate) fn owner_interpretation(
     state: &DomainState,
     interpretation: &InterpretationV1,
 ) -> Result<(), EngineError> {
-    if interpretation.authority != AuthorityKind::Owner
-        || interpretation.kind != DecisionKind::Interpretation
-        || interpretation.reason.trim().is_empty()
-        || interpretation.reason.len() > 4096
-    {
-        return Err(invalid());
+    if interpretation.authority != AuthorityKind::Owner {
+        return Err(EngineError::refused("authority"));
+    }
+    if interpretation.kind != DecisionKind::Interpretation {
+        return Err(EngineError::refused("kind"));
+    }
+    if interpretation.reason.trim().is_empty() || interpretation.reason.len() > 4096 {
+        return Err(EngineError::refused("reason"));
     }
     for id in &interpretation.evidence {
         if !matches!(
@@ -907,23 +957,24 @@ impl InvestmentEngine {
         let interpretation = &request.interpretation;
         owner_interpretation(state, interpretation)?;
         if request.event.interpretation != SourceValue::Known(interpretation.clone()) {
-            return Err(invalid());
+            return Err(EngineError::refused("event.interpretation"));
         }
 
-        let cash = side(&request.cash)?;
-        let quantity = side(&request.quantity)?;
+        let cash = side("cash", &request.cash)?;
+        let quantity = side("quantity", &request.quantity)?;
         let known: Vec<&AdoptedLegV1> = cash.iter().chain(&quantity).copied().collect();
-        if known.is_empty()
-            || request.event.legs != known.iter().map(|l| l.leg.id).collect::<Vec<_>>()
-        {
-            return Err(invalid());
+        if known.is_empty() {
+            return Err(EngineError::refused("cash"));
+        }
+        if request.event.legs != known.iter().map(|l| l.leg.id).collect::<Vec<_>>() {
+            return Err(EngineError::refused("event.legs"));
         }
         let event = request.event.id;
         let mut facts = BTreeSet::new();
         if let Some(cash) = cash {
             let fact = known_leg(&lookup, event, interpretation, cash, UnitKind::Currency)?;
             if cash.leg.movement.unit_id != carrying.unit_id || !facts.insert(fact) {
-                return Err(invalid());
+                return Err(EngineError::refused("cash"));
             }
         }
         if let Some(quantity) = quantity {
@@ -932,24 +983,24 @@ impl InvestmentEngine {
                 || quantity.leg.movement.unit_id != security.unit_id
                 || !facts.insert(fact)
             {
-                return Err(invalid());
+                return Err(EngineError::refused("quantity"));
             }
             // A quantity on an earlier basis than the security's latest
             // split would change what that split posted.
             super::actions::after_splits(state, position.security, &quantity.leg.effective)?;
         }
         if request.fee.unit_id != carrying.unit_id {
-            return Err(invalid());
+            return Err(EngineError::refused("fee"));
         }
         exact(&lookup, &request.fee)?;
 
         let mut ids = BTreeSet::new();
-        let fresh = [request.id.uuid(), event.uuid()]
+        let fresh = [("id", request.id.uuid()), ("event.id", event.uuid())]
             .into_iter()
-            .chain(known.iter().map(|l| l.leg.id.uuid()));
-        for id in fresh {
+            .chain(known.iter().map(|l| ("event.legs", l.leg.id.uuid())));
+        for (field, id) in fresh {
             if !fresh_id(state, &mut ids, id) {
-                return Err(invalid());
+                return Err(EngineError::refused(field));
             }
         }
         let required = expected(request, cash, quantity)?;

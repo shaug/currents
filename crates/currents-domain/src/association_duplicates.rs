@@ -2,43 +2,64 @@
 use crate::{associations::IdentityEngine, recognition::RecognitionEngine};
 use currents_types::*;
 use std::collections::BTreeSet;
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
 pub(crate) fn plan(
     state: &DomainState,
     request: &AssociationRequestV1,
 ) -> Result<DecisionPlan, EngineError> {
     let r = &request.revision;
     IdentityEngine::revision_chain(std::slice::from_ref(r), r.root)?;
-    if r.kind != RelationshipKind::Duplicate
-        || r.prior_revision.is_some()
-        || !request.events.is_empty()
-        || !request.legs.is_empty()
-        || !request.recognitions.is_empty()
-        || !r.captured_allocations.is_empty()
-        || !r.residuals.is_empty()
-        || !request.remapping.is_empty()
-        || r.legs.len() < 2
-        || r.allocations.len() != r.legs.len()
-        || state.records.contains_key(&r.id.into())
-    {
-        return Err(invalid());
+    if r.kind != RelationshipKind::Duplicate {
+        return Err(EngineError::refused("revision.kind"));
+    }
+    if r.prior_revision.is_some() {
+        return Err(EngineError::refused("revision.prior_revision"));
+    }
+    if !request.events.is_empty() {
+        return Err(EngineError::refused("events"));
+    }
+    if !request.legs.is_empty() {
+        return Err(EngineError::refused("legs"));
+    }
+    if !request.recognitions.is_empty() {
+        return Err(EngineError::refused("recognitions"));
+    }
+    if !r.captured_allocations.is_empty() {
+        return Err(EngineError::refused("revision.captured_allocations"));
+    }
+    if !r.residuals.is_empty() {
+        return Err(EngineError::refused("revision.residuals"));
+    }
+    if !request.remapping.is_empty() {
+        return Err(EngineError::refused("remapping"));
+    }
+    if r.legs.len() < 2 {
+        return Err(EngineError::refused("revision.legs"));
+    }
+    if r.allocations.len() != r.legs.len() {
+        return Err(EngineError::refused("revision.allocations"));
+    }
+    if state.records.contains_key(&r.id.into()) {
+        return Err(EngineError::refused("revision.id").naming(r.id));
     }
     if !state
         .dataset_policies
         .contains_key(&(r.governing_policy.id, r.governing_policy.version))
     {
-        return Err(invalid());
+        return Err(EngineError::refused("revision.governing_policy"));
     }
-    let survivor = r.survivor.ok_or_else(invalid)?;
+    let survivor = r
+        .survivor
+        .ok_or_else(|| EngineError::refused("revision.survivor"))?;
     let Some(AuthoritativeRecordV1::FinancialLeg(chosen)) = state.records.get(&survivor.into())
     else {
-        return Err(invalid());
+        return Err(EngineError::refused("revision.survivor").naming(survivor));
     };
-    let index = state.accounting.as_ref().ok_or_else(invalid)?;
+    let index = state
+        .accounting
+        .as_ref()
+        .ok_or_else(|| EngineError::refused("revision"))?;
     if index.prefix.through != state.through {
-        return Err(invalid());
+        return Err(EngineError::refused("revision"));
     }
     let adoptions = RecognitionEngine::audit(state)?;
     let mut retired = BTreeSet::new();
@@ -48,20 +69,21 @@ pub(crate) fn plan(
     for leg_id in &r.legs {
         let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*leg_id).into())
         else {
-            return Err(invalid());
+            return Err(EngineError::refused("revision.legs").naming(*leg_id));
         };
-        if leg.account_id != chosen.account_id
-            || leg.movement.normalized()? != chosen.movement.normalized()?
-        {
-            return Err(invalid());
+        if leg.account_id != chosen.account_id {
+            return Err(EngineError::refused("revision.legs").naming(*leg_id));
         }
-        if state.records.values().any(|record|matches!(record,AuthoritativeRecordV1::AssociationRevision(v) if v.legs.contains(leg_id))) {return Err(invalid());}
+        if leg.movement.normalized()? != chosen.movement.normalized()? {
+            return Err(EngineError::refused("revision.legs").naming(*leg_id));
+        }
+        if state.records.values().any(|record|matches!(record,AuthoritativeRecordV1::AssociationRevision(v) if v.legs.contains(leg_id))) {return Err(EngineError::refused("revision.legs").naming(*leg_id));}
         let owners: Vec<_> = adoptions
             .iter()
             .filter(|a| a.legs.contains(leg_id))
             .collect();
         if owners.len() != 1 {
-            return Err(invalid());
+            return Err(EngineError::refused("revision.legs").naming(*leg_id));
         }
         let adoption = owners[0];
         if adoption.status != ActivityStatusV1::Posted
@@ -69,49 +91,65 @@ pub(crate) fn plan(
             || adoption.facets.len() != 1
             || adoption.opening.is_some()
         {
-            return Err(invalid());
+            return Err(EngineError::refused("revision.legs").naming(adoption.id));
         }
-        let recognition = adoption.recognition.ok_or_else(invalid)?;
+        let recognition = adoption
+            .recognition
+            .ok_or_else(|| EngineError::refused("revision.legs").naming(adoption.id))?;
         if index.reversed.contains(&recognition)
             || index
                 .recognitions
                 .get(&recognition)
                 .is_none_or(Vec::is_empty)
         {
-            return Err(invalid());
+            return Err(EngineError::refused("revision.legs").naming(adoption.id));
         }
         if *leg_id == survivor {
             owner = Some(recognition);
         } else {
-            if !retired.insert(recognition) || !superseded.insert(adoption.id) {
-                return Err(invalid());
+            if !retired.insert(recognition) {
+                return Err(
+                    EngineError::refused("revision.retired_recognitions").naming(recognition)
+                );
+            }
+            if !superseded.insert(adoption.id) {
+                return Err(
+                    EngineError::refused("revision.superseded_adoptions").naming(adoption.id)
+                );
             }
         }
         let source = &adoption.facets[0].source;
         let fact = crate::recognition::fact(state, source)?;
         if !covered.insert(fact) {
-            return Err(invalid());
+            return Err(EngineError::refused("revision.allocations").naming(*leg_id));
         }
         let edges: Vec<_> = r
             .allocations
             .iter()
             .filter(|edge| edge.source == *source)
             .collect();
-        if edges.len() != 1
-            || edges[0].leg != survivor
+        if edges.len() != 1 {
+            return Err(EngineError::refused("revision.allocations").naming(*leg_id));
+        }
+        if edges[0].leg != survivor
             || edges[0].mode != FacetAllocationModeV1::Corroborating
             || edges[0].allocated.normalized()? != chosen.movement.normalized()?
         {
-            return Err(invalid());
+            return Err(EngineError::refused("revision.allocations").naming(*leg_id));
         }
     }
-    if r.recognitions != vec![owner.ok_or_else(invalid)?]
-        || retired != r.retired_recognitions.iter().copied().collect()
+    if r.recognitions != vec![owner.ok_or_else(|| EngineError::refused("revision.recognitions"))?] {
+        return Err(EngineError::refused("revision.recognitions"));
+    }
+    if retired != r.retired_recognitions.iter().copied().collect()
         || retired.len() != r.retired_recognitions.len()
-        || superseded != r.superseded_adoptions.iter().copied().collect()
+    {
+        return Err(EngineError::refused("revision.retired_recognitions"));
+    }
+    if superseded != r.superseded_adoptions.iter().copied().collect()
         || superseded.len() != r.superseded_adoptions.len()
     {
-        return Err(invalid());
+        return Err(EngineError::refused("revision.superseded_adoptions"));
     }
     // A merge retires each redundant leg's recognition as a correction does,
     // so it refuses either half of a reinvested dividend just as corrections

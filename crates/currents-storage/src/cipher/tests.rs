@@ -75,6 +75,7 @@ fn locked_open_is_retryable_and_wrong_key_is_damage() {
         EngineError {
             class: ErrorClass::StorageFailure,
             affected_scope: vec![],
+            field: None,
             next_action: SafeNextAction::RetrySameCommand,
         }
     );
@@ -176,6 +177,7 @@ fn a_timeout_while_creating_asks_for_recovery_not_retry() {
         EngineError {
             class: ErrorClass::StorageFailure,
             affected_scope: vec![],
+            field: None,
             next_action: SafeNextAction::Recover,
         }
     );

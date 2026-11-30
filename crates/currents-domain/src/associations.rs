@@ -2,11 +2,15 @@
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 pub struct IdentityEngine;
-fn conflict() -> EngineError {
+fn conflict(field: &'static str) -> EngineError {
     EngineError {
         class: ErrorClass::AllocationConflict,
-        ..EngineError::invalid()
+        ..EngineError::refused(field)
     }
+}
+/// A captured binding that no current, complete capture resolves.
+fn unresolved(binding: &CapturedFacetBindingV1) -> EngineError {
+    conflict("revision.captured_allocations.source").naming(binding.capture)
 }
 impl IdentityEngine {
     /// Validate an explicitly supplied immutable revision family without
@@ -17,7 +21,7 @@ impl IdentityEngine {
         root: AssociationId,
     ) -> Result<Vec<AssociationRevisionV1>, EngineError> {
         if revisions.is_empty() || revisions.len() > 16384 {
-            return Err(conflict());
+            return Err(conflict("revision"));
         }
         let mut by_id = BTreeMap::new();
         let mut successors = BTreeMap::new();
@@ -25,53 +29,79 @@ impl IdentityEngine {
             if revision.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            if revision.root != root
-                || revision.legs.is_empty()
-                || revision.legs.len() > 1024
-                || revision.allocations.len() > 16384
-                || revision.retired_recognitions.len() > 16384
-                || revision.governing_policy.version == 0
-                || revision.interpretation.authority != AuthorityKind::Owner
-                || revision.interpretation.kind != DecisionKind::Interpretation
-                || revision.interpretation.reason.trim().is_empty()
+            let named = |field: &'static str| conflict(field).naming(revision.id);
+            if revision.root != root {
+                return Err(named("revision.root"));
+            }
+            if revision.legs.is_empty() || revision.legs.len() > 1024 {
+                return Err(named("revision.legs"));
+            }
+            if revision.allocations.len() > 16384 {
+                return Err(named("revision.allocations"));
+            }
+            if revision.retired_recognitions.len() > 16384 {
+                return Err(named("revision.retired_recognitions"));
+            }
+            if revision.governing_policy.version == 0 {
+                return Err(named("revision.governing_policy"));
+            }
+            if revision.interpretation.authority != AuthorityKind::Owner {
+                return Err(named("revision.interpretation.authority"));
+            }
+            if revision.interpretation.kind != DecisionKind::Interpretation {
+                return Err(named("revision.interpretation.kind"));
+            }
+            if revision.interpretation.reason.trim().is_empty()
                 || revision.interpretation.reason.len() > 4096
-                || by_id.insert(revision.id, revision).is_some()
             {
-                return Err(conflict());
+                return Err(named("revision.interpretation.reason"));
+            }
+            if by_id.insert(revision.id, revision).is_some() {
+                return Err(named("revision.id"));
             }
             let legs: BTreeSet<_> = revision.legs.iter().copied().collect();
             let retired: BTreeSet<_> = revision.retired_recognitions.iter().copied().collect();
-            if legs.len() != revision.legs.len()
-                || retired.len() != revision.retired_recognitions.len()
-                || revision
-                    .allocations
-                    .iter()
-                    .any(|edge| !legs.contains(&edge.leg))
-                || revision.survivor.is_some_and(|id| !legs.contains(&id))
+            if legs.len() != revision.legs.len() {
+                return Err(named("revision.legs"));
+            }
+            if retired.len() != revision.retired_recognitions.len() {
+                return Err(named("revision.retired_recognitions"));
+            }
+            if revision
+                .allocations
+                .iter()
+                .any(|edge| !legs.contains(&edge.leg))
             {
-                return Err(conflict());
+                return Err(named("revision.allocations"));
+            }
+            if revision.survivor.is_some_and(|id| !legs.contains(&id)) {
+                return Err(named("revision.survivor"));
             }
             match revision.prior_revision {
                 None if revision.id == root => {}
                 Some(prior) if revision.id != root && prior != revision.id => {
                     if successors.insert(prior, revision.id).is_some() {
-                        return Err(conflict());
+                        return Err(named("revision.prior_revision"));
                     }
                 }
-                _ => return Err(conflict()),
+                _ => return Err(named("revision.prior_revision")),
             }
         }
-        let first = by_id.get(&root).ok_or_else(conflict)?;
+        let first = by_id
+            .get(&root)
+            .ok_or_else(|| conflict("revision.root").naming(root))?;
         let mut current = root;
         let mut seen = BTreeSet::new();
         let mut ordered = Vec::with_capacity(revisions.len());
         loop {
             if !seen.insert(current) {
-                return Err(conflict());
+                return Err(conflict("revision.prior_revision").naming(current));
             }
-            let revision = by_id.get(&current).ok_or_else(conflict)?;
+            let revision = by_id
+                .get(&current)
+                .ok_or_else(|| conflict("revision.prior_revision").naming(current))?;
             if revision.kind != first.kind {
-                return Err(conflict());
+                return Err(conflict("revision.kind").naming(revision.id));
             }
             ordered.push((*revision).clone());
             match successors.get(&current) {
@@ -80,7 +110,7 @@ impl IdentityEngine {
             }
         }
         if ordered.len() != revisions.len() {
-            return Err(conflict());
+            return Err(conflict("revision.prior_revision"));
         }
         Ok(ordered)
     }
@@ -97,10 +127,10 @@ impl IdentityEngine {
         let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
             state.records.get(&binding.capture.into())
         else {
-            return Err(conflict());
+            return Err(unresolved(binding));
         };
         if capture.id != binding.capture || capture.schema_version != 1 {
-            return Err(conflict());
+            return Err(unresolved(binding));
         }
         let mut versions = BTreeMap::<String, RelationshipSourceRowV1>::new();
         for record in state.records.values() {
@@ -114,7 +144,7 @@ impl IdentityEngine {
             let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
                 state.records.get(&candidate.receipt_id.into())
             else {
-                return Err(conflict());
+                return Err(unresolved(binding).naming(candidate.receipt_id));
             };
             if candidate.schema_version != 1
                 || receipt.source != candidate.source
@@ -125,7 +155,7 @@ impl IdentityEngine {
                 || receipt.truncated
                 || receipt.result != ImportResult::Complete
             {
-                return Err(conflict());
+                return Err(unresolved(binding).naming(candidate.receipt_id));
             }
             for row in &candidate.rows {
                 if row.source_record != binding.source_record {
@@ -135,11 +165,11 @@ impl IdentityEngine {
                     .get(&row.source_revision)
                     .is_some_and(|old| old != row)
                 {
-                    return Err(conflict());
+                    return Err(unresolved(binding));
                 }
                 versions.insert(row.source_revision.clone(), row.clone());
                 if versions.len() > 16384 {
-                    return Err(conflict());
+                    return Err(unresolved(binding));
                 }
             }
         }
@@ -147,28 +177,28 @@ impl IdentityEngine {
         for row in versions.values() {
             if let Some(prior) = &row.prior_revision {
                 if !versions.contains_key(prior) {
-                    return Err(conflict());
+                    return Err(unresolved(binding));
                 }
                 heads.remove(prior);
             }
         }
         if heads.len() != 1 || !heads.contains(&binding.source_revision) {
-            return Err(conflict());
+            return Err(unresolved(binding));
         }
         let mut seen = BTreeSet::new();
         let mut current = Some(binding.source_revision.as_str());
         while let Some(version) = current {
             if !seen.insert(version) {
-                return Err(conflict());
+                return Err(unresolved(binding));
             }
             current = versions
                 .get(version)
-                .ok_or_else(conflict)?
+                .ok_or_else(|| unresolved(binding))?
                 .prior_revision
                 .as_deref();
         }
         if seen.len() != versions.len() {
-            return Err(conflict());
+            return Err(unresolved(binding));
         }
         crate::relationship_parse::require_current(state, binding)?;
         Self::retained_facet(state, binding, unit)
@@ -183,15 +213,15 @@ impl IdentityEngine {
         let Some(AuthoritativeRecordV1::RelationshipCapture(capture)) =
             state.records.get(&binding.capture.into())
         else {
-            return Err(conflict());
+            return Err(unresolved(binding));
         };
         let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
             state.records.get(&capture.receipt_id.into())
         else {
-            return Err(conflict());
+            return Err(unresolved(binding).naming(capture.receipt_id));
         };
         if capture.id != binding.capture {
-            return Err(conflict());
+            return Err(unresolved(binding));
         }
         crate::relationship_evidence::validate_metadata(capture, receipt)?;
         let row = crate::relationship_parse::retained_row(state, binding)?;
@@ -199,15 +229,15 @@ impl IdentityEngine {
             .facets
             .iter()
             .find(|facet| facet.lineage == binding.facet)
-            .ok_or_else(conflict)?;
+            .ok_or_else(|| unresolved(binding))?;
         let definition = crate::catalog::unit(state, unit)?;
         let date: TemporalValue = serde_json::from_value(
             serde_json::json!({"kind":"Date","civil":row.effective,"original_text":row.effective}),
         )
-        .map_err(|_| conflict())?;
+        .map_err(|_| unresolved(binding))?;
         Ok(ResolvedCapturedFacetV1 {
             fact_key: serde_json::to_string(&(&capture.source, &row.source_record, &facet.lineage))
-                .map_err(|_| conflict())?,
+                .map_err(|_| unresolved(binding))?,
             amount: facet.exact_amount(&definition)?,
             role: facet.role,
             group: facet.group.clone(),
@@ -230,7 +260,7 @@ pub(crate) fn current_heads(
     for (root, revisions) in families {
         let head = IdentityEngine::revision_chain(&revisions, root)?
             .pop()
-            .ok_or_else(EngineError::invalid)?;
+            .ok_or_else(|| EngineError::refused("revision"))?;
         heads.insert(root, head);
     }
     Ok(heads)
@@ -272,7 +302,7 @@ impl IdentityEngine {
             match record {
                 AuthoritativeRecordV1::AssociationRevision(revision) => {
                     if *id != RecordId::from(revision.id) {
-                        return Err(conflict());
+                        return Err(conflict("id").naming(revision.id));
                     }
                     families
                         .entry(revision.root)
@@ -286,11 +316,14 @@ impl IdentityEngine {
         if families.is_empty() && reemissions.is_empty() {
             return Ok(());
         }
-        let index = state.accounting.as_ref().ok_or_else(conflict)?;
+        let index = state
+            .accounting
+            .as_ref()
+            .ok_or_else(|| conflict("revision"))?;
         if index.prefix.through != state.through
             || index.prefix.domain_digest != state.domain_digest
         {
-            return Err(conflict());
+            return Err(conflict("revision"));
         }
         // A segment replacement reversed each original and issued it again.
         // One family revision retires the original and names the re-emission,
@@ -304,7 +337,7 @@ impl IdentityEngine {
                 state.records.get(&link.replacement.into()),
             )
             else {
-                return Err(conflict());
+                return Err(conflict("original").naming(link.original));
             };
             if !index.reversed.contains(&original.id)
                 || !crate::correction::same_economics(original, again)
@@ -313,7 +346,7 @@ impl IdentityEngine {
                         && revision.recognitions.contains(&again.id)
                 })
             {
-                return Err(conflict());
+                return Err(conflict("original").naming(original.id));
             }
         }
         let mut facts = BTreeMap::new();
@@ -329,7 +362,7 @@ impl IdentityEngine {
                     .collect::<BTreeSet<_>>()
                     != pair[0].recognitions.iter().copied().collect()
                 {
-                    return Err(conflict());
+                    return Err(conflict("revision.retired_recognitions").naming(pair[1].id));
                 }
             }
             for revision in &chain {
@@ -338,18 +371,18 @@ impl IdentityEngine {
                         || !index.reversed.contains(id)
                         || !index.recognitions.contains_key(id)
                     {
-                        return Err(conflict());
+                        return Err(conflict("revision.retired_recognitions").naming(*id));
                     }
                 }
             }
-            let current = chain.last().ok_or_else(conflict)?;
+            let current = chain.last().ok_or_else(|| conflict("revision"))?;
             for id in &current.recognitions {
                 if !active.insert(*id)
                     || index.reversed.contains(id)
                     || index.recognitions.get(id).is_none_or(Vec::is_empty)
                     || !matches!(state.records.get(&(*id).into()),Some(AuthoritativeRecordV1::Recognition(r)) if r.id == *id)
                 {
-                    return Err(conflict());
+                    return Err(conflict("revision.recognitions").naming(*id));
                 }
             }
             for edge in &current.captured_allocations {
@@ -358,12 +391,12 @@ impl IdentityEngine {
                     .insert(fact.fact_key, root)
                     .is_some_and(|owner| owner != root)
                 {
-                    return Err(conflict());
+                    return Err(conflict("revision.captured_allocations").naming(current.id));
                 }
             }
         }
         if !active.is_disjoint(&retired) {
-            return Err(conflict());
+            return Err(conflict("revision.recognitions"));
         }
         Ok(())
     }

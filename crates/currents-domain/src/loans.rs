@@ -16,10 +16,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct LoanEngine;
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 /// The amount of `portion`, in `unit`, never negative and within the unit's
 /// exponent, or `None` for a principal or interest that is `Unknown`.
 /// Portions on one expense account post as one sum, so each is checked on
@@ -32,10 +28,10 @@ fn amount(
     let amount = match portion.amount {
         SourceValue::Known(amount) => amount,
         SourceValue::Unknown if portion.class != LoanPortionClassV1::Fee => return Ok(None),
-        _ => return Err(invalid()),
+        _ => return Err(EngineError::refused("portions")),
     };
     if amount.unit_id != unit || amount.coefficient < 0 {
-        return Err(invalid());
+        return Err(EngineError::refused("portions"));
     }
     exact(lookup, &amount)?;
     Ok(Some(amount))
@@ -53,20 +49,32 @@ fn principal_leg(
     principal: Amount,
 ) -> Result<Option<(ObservationId, FacetId)>, EngineError> {
     let leg = &item.leg;
-    if leg.account_id != loan || leg.movement.normalized()? != principal.normalized()? {
-        return Err(invalid());
+    if leg.account_id != loan {
+        return Err(EngineError::refused("principal_leg.leg.account_id").naming(leg.id));
+    }
+    if leg.movement.normalized()? != principal.normalized()? {
+        return Err(EngineError::refused("principal_leg.leg.movement").naming(leg.id));
     }
     if !item.sources.is_empty() {
         return known_leg(lookup, event, interpretation, item, UnitKind::Currency).map(Some);
     }
-    if leg.event_id != event
-        || !leg.allocations.is_empty()
-        || leg.unresolved_residual != SourceValue::Absent
-        || leg.interpretation != SourceValue::Known(interpretation.clone())
-        || !known_time(&leg.effective)
-        || !known_time(&leg.posting)
-    {
-        return Err(invalid());
+    if leg.event_id != event {
+        return Err(EngineError::refused("principal_leg.leg.event_id").naming(leg.id));
+    }
+    if !leg.allocations.is_empty() {
+        return Err(EngineError::refused("principal_leg.leg.allocations").naming(leg.id));
+    }
+    if leg.unresolved_residual != SourceValue::Absent {
+        return Err(EngineError::refused("principal_leg.leg.unresolved_residual").naming(leg.id));
+    }
+    if leg.interpretation != SourceValue::Known(interpretation.clone()) {
+        return Err(EngineError::refused("principal_leg.leg.interpretation").naming(leg.id));
+    }
+    if !known_time(&leg.effective) {
+        return Err(EngineError::refused("principal_leg.leg.effective").naming(leg.id));
+    }
+    if !known_time(&leg.posting) {
+        return Err(EngineError::refused("principal_leg.leg.posting").naming(leg.id));
     }
     Ok(None)
 }
@@ -107,7 +115,7 @@ impl LoanEngine {
             || current.catalog.lifecycle != Lifecycle::Open
             || unit.kind != UnitKind::Currency
         {
-            return Err(invalid());
+            return Err(EngineError::refused("loan").naming(request.loan));
         }
         let policy = state
             .dataset_policies
@@ -125,7 +133,7 @@ impl LoanEngine {
         owner_interpretation(state, interpretation)?;
         let event = &request.event;
         if event.interpretation != SourceValue::Known(interpretation.clone()) {
-            return Err(invalid());
+            return Err(EngineError::refused("event.interpretation").naming(event.id));
         }
 
         // The cash leaves another external account in the loan's unit.
@@ -138,12 +146,12 @@ impl LoanEngine {
             UnitKind::Currency,
         )?]);
         if cash.leg.account_id == loan.account_id {
-            return Err(invalid());
+            return Err(EngineError::refused("cash.leg.account_id").naming(cash.leg.id));
         }
         // An all-unknown split adds no portion to the cash, so the unit
         // needs its own check.
         if cash.leg.movement.unit_id != loan.unit_id {
-            return Err(invalid());
+            return Err(EngineError::refused("cash.leg.movement").naming(cash.leg.id));
         }
 
         // The principal, then the interest, then each fee. They are never
@@ -151,14 +159,14 @@ impl LoanEngine {
         // payment, or, with an unknown one, leave a positive rest of it, so
         // the payment is an outflow in that unit.
         let [principal, interest, fees @ ..] = request.portions.as_slice() else {
-            return Err(invalid());
+            return Err(EngineError::refused("portions"));
         };
         if principal.class != LoanPortionClassV1::Principal
             || principal.account != loan.account_id
             || interest.class != LoanPortionClassV1::Interest
             || fees.iter().any(|f| f.class != LoanPortionClassV1::Fee)
         {
-            return Err(invalid());
+            return Err(EngineError::refused("portions"));
         }
         let payment = cash.leg.movement;
         let mut total = payment;
@@ -183,14 +191,14 @@ impl LoanEngine {
                         ..
                     })
                 ) {
-                    return Err(invalid());
+                    return Err(EngineError::refused("terms.unresolved_account"));
                 }
                 Some(LoanUnresolvedPortionV1 {
                     account: unresolved,
                     amount: total.checked_neg()?,
                 })
             }
-            _ => return Err(invalid()),
+            _ => return Err(EngineError::refused("terms.unresolved_account")),
         };
 
         // The cash leg posts the payment and the principal leg the
@@ -211,7 +219,7 @@ impl LoanEngine {
                     principal,
                 )? && !facts.insert(fact)
                 {
-                    return Err(invalid());
+                    return Err(EngineError::refused("principal_leg"));
                 }
                 let dates = (&item.leg.effective, &item.leg.posting);
                 required.insert(loan.account_id, (principal, dates.0, dates.1));
@@ -219,7 +227,7 @@ impl LoanEngine {
             }
             (None, None) => {}
             (None, Some(principal)) if principal.coefficient == 0 => {}
-            _ => return Err(invalid()),
+            _ => return Err(EngineError::refused("principal_leg")),
         }
         for (charge, amount) in std::iter::once(interest).chain(fees).zip(&amounts[1..]) {
             let (_, catalog) = account(state, charge.account)?;
@@ -230,7 +238,7 @@ impl LoanEngine {
                     ..
                 })
             ) {
-                return Err(invalid());
+                return Err(EngineError::refused("portions"));
             }
             let Some(amount) = amount.filter(|a| a.coefficient != 0) else {
                 continue;
@@ -246,7 +254,7 @@ impl LoanEngine {
             required.insert(rest.account, (rest.amount, cash_dates.0, cash_dates.1));
         }
         if event.legs != legs.iter().map(|l| l.leg.id).collect::<Vec<_>>() {
-            return Err(invalid());
+            return Err(EngineError::refused("event.legs").naming(event.id));
         }
         let mut ids = BTreeSet::new();
         let fresh = [request.id.uuid(), event.id.uuid()]
@@ -254,7 +262,7 @@ impl LoanEngine {
             .chain(legs.iter().map(|l| l.leg.id.uuid()));
         for id in fresh {
             if !fresh_id(state, &mut ids, id) {
-                return Err(invalid());
+                return Err(EngineError::refused("id").naming(request.id));
             }
         }
         // The recognition keeps no unresolved account; the record names it.
@@ -321,7 +329,7 @@ pub(crate) fn payment_of(
     });
     match (payments.next(), payments.next()) {
         (payment, None) => Ok(payment),
-        _ => Err(invalid()),
+        _ => Err(EngineError::refused("recognition").naming(recognition)),
     }
 }
 
@@ -348,25 +356,34 @@ pub(crate) fn resolves(
         return Err(incomplete());
     };
     let paid = &request.cash.leg;
-    if request.loan != retired.loan
-        || paid.account_id != cash.account_id
-        || paid.movement.normalized()? != cash.movement.normalized()?
-        || paid.effective != cash.effective
-        || paid.posting != cash.posting
-        || request.portions.len() < retired.portions.len()
-    {
-        return Err(invalid());
+    if request.loan != retired.loan {
+        return Err(EngineError::refused("loan").naming(retired.id));
+    }
+    if paid.account_id != cash.account_id {
+        return Err(EngineError::refused("cash.leg.account_id").naming(retired.id));
+    }
+    if paid.movement.normalized()? != cash.movement.normalized()? {
+        return Err(EngineError::refused("cash.leg.movement").naming(retired.id));
+    }
+    if paid.effective != cash.effective {
+        return Err(EngineError::refused("cash.leg.effective").naming(retired.id));
+    }
+    if paid.posting != cash.posting {
+        return Err(EngineError::refused("cash.leg.posting").naming(retired.id));
+    }
+    if request.portions.len() < retired.portions.len() {
+        return Err(EngineError::refused("portions").naming(retired.id));
     }
     for (old, new) in retired.portions.iter().zip(&request.portions) {
         let SourceValue::Known(amount) = new.amount else {
-            return Err(invalid());
+            return Err(EngineError::refused("portions").naming(retired.id));
         };
         let kept = match old.amount {
             SourceValue::Known(prior) => prior.normalized()? == amount.normalized()?,
             _ => true,
         };
         if old.class != new.class || old.account != new.account || !kept {
-            return Err(invalid());
+            return Err(EngineError::refused("portions").naming(retired.id));
         }
     }
     Ok(())

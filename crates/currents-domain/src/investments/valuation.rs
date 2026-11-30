@@ -15,10 +15,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct ValuationEngine;
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 /// A value a source reports as of one day. It is an assertion: valuation
 /// never computes it and never adds it to a computed value.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -254,7 +250,7 @@ fn converted(
         return Ok(None);
     };
     let TemporalValue::Date { civil, .. } = rate.observed else {
-        return Err(invalid());
+        return Err(EngineError::refused("currency"));
     };
     let (value, remainder) = rounded(amount, rate.rate, currency)?;
     Ok(Some(ConvertedValueV1 {
@@ -337,7 +333,7 @@ fn totals(
 fn scope_of(accounts: &[AccountId]) -> Result<BTreeSet<AccountId>, EngineError> {
     let scope: BTreeSet<AccountId> = accounts.iter().copied().collect();
     if scope.is_empty() || scope.len() != accounts.len() {
-        return Err(invalid());
+        return Err(EngineError::refused("accounts"));
     }
     Ok(scope)
 }
@@ -366,7 +362,7 @@ impl ValuationEngine {
         }
         let currency = unit(state, currency)?;
         if currency.kind != UnitKind::Currency {
-            return Err(invalid());
+            return Err(EngineError::refused("currency"));
         }
         let scope = scope_of(accounts)?;
         let mut positions = Vec::new();
@@ -388,7 +384,7 @@ impl ValuationEngine {
             if unit(state, component.unit_id)?.kind != UnitKind::Currency
                 || current.origin != AccountOriginV1::External
             {
-                return Err(invalid());
+                return Err(EngineError::refused("accounts").naming(component.id));
             }
             let balance = posted(state, id, component.unit_id, on)?;
             let converted = if balance.unit_id == currency.id {
@@ -487,7 +483,7 @@ impl ValuationEngine {
             }
         }
         if valuation.known.coefficient <= 0 {
-            return Err(invalid());
+            return Err(EngineError::refused("known"));
         }
         let mut shares = Vec::new();
         for (security, value) in values {

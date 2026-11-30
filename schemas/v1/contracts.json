@@ -87680,6 +87680,18 @@
           ],
           "type": "string"
         },
+        "field": {
+          "anyOf": [
+            {
+              "maxLength": 128,
+              "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "next_action": {
           "enum": [
             "authenticate",
@@ -87697,6 +87709,7 @@
       "required": [
         "class",
         "affected_scope",
+        "field",
         "next_action"
       ],
       "type": "object"

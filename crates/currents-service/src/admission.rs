@@ -83,6 +83,7 @@ pub(crate) fn error(class: ErrorClass) -> EngineError {
     EngineError {
         class,
         affected_scope: vec![],
+        field: None,
         next_action: match class {
             ErrorClass::Unauthorized => SafeNextAction::Authenticate,
             ErrorClass::Locked => SafeNextAction::Unlock,

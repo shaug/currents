@@ -1,6 +1,7 @@
 //! Safe typed errors: no arbitrary diagnostic string crosses this boundary.
 use crate::RecordId;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use std::borrow::Cow;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorClass {
@@ -31,12 +32,50 @@ pub enum SafeNextAction {
     RetrySameCommand,
     Recover,
 }
+/// The field a refusal rejected: JSON field names joined by dots, such as
+/// `basis.quote`, read from the request or record the check reads. Code
+/// names every field, so no caller text crosses the boundary here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FieldPath(Cow<'static, str>);
+impl FieldPath {
+    const MAX_BYTES: usize = 128;
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+    fn valid(path: &str) -> bool {
+        path.len() <= Self::MAX_BYTES
+            && path.split('.').all(|name| {
+                name.starts_with(|c: char| c.is_ascii_lowercase())
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+            })
+    }
+}
+impl Serialize for FieldPath {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(s)
+    }
+}
+impl<'de> Deserialize<'de> for FieldPath {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let path = String::deserialize(d)?;
+        if Self::valid(&path) {
+            Ok(Self(Cow::Owned(path)))
+        } else {
+            Err(serde::de::Error::custom("invalid field path"))
+        }
+    }
+}
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, thiserror::Error)]
 #[error("{class:?}; {next_action:?}")]
 #[serde(deny_unknown_fields)]
 pub struct EngineError {
     pub class: ErrorClass,
     pub affected_scope: Vec<RecordId>,
+    /// The field a refusal rejected, when it rejected one.
+    #[serde(deserialize_with = "crate::schema::required")]
+    pub field: Option<FieldPath>,
     pub next_action: SafeNextAction,
 }
 impl EngineError {
@@ -44,8 +83,24 @@ impl EngineError {
         Self {
             class: ErrorClass::InvalidReference,
             affected_scope: vec![],
+            field: None,
             next_action: SafeNextAction::CorrectInput,
         }
+    }
+    /// The refusal of the input in `field`: JSON field names joined by dots.
+    /// [`Self::naming`] adds the record it rejected.
+    pub fn refused(field: &'static str) -> Self {
+        debug_assert!(FieldPath::valid(field), "field path {field:?}");
+        Self {
+            field: Some(FieldPath(Cow::Borrowed(field))),
+            ..Self::invalid()
+        }
+    }
+    /// This error, with `record` added to its scope.
+    #[must_use]
+    pub fn naming(mut self, record: impl Into<RecordId>) -> Self {
+        self.affected_scope.push(record.into());
+        self
     }
     /// The store did not finish in time, for example because another
     /// connection held the file. Nothing failed a check, so a retry can work.
@@ -53,6 +108,7 @@ impl EngineError {
         Self {
             class: ErrorClass::StorageFailure,
             affected_scope: vec![],
+            field: None,
             next_action: SafeNextAction::RetrySameCommand,
         }
     }
@@ -67,6 +123,7 @@ impl EngineError {
             class: ErrorClass::UnsupportedVersion,
             next_action: SafeNextAction::Upgrade,
             affected_scope: vec![],
+            field: None,
         }
     }
 }
@@ -95,15 +152,26 @@ impl crate::schema::Schema for SafeNextAction {
     }
 }
 
+impl crate::schema::Schema for FieldPath {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({
+            "type":"string",
+            "pattern":"^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)*$",
+            "maxLength":FieldPath::MAX_BYTES
+        })
+    }
+}
+
 impl crate::schema::Schema for EngineError {
     fn schema() -> serde_json::Value {
         serde_json::json!({
             "type":"object",
             "additionalProperties":false,
-            "required":["class","affected_scope","next_action"],
+            "required":["class","affected_scope","field","next_action"],
             "properties":{
                 "class":ErrorClass::schema(),
                 "affected_scope":Vec::<RecordId>::schema(),
+                "field":Option::<FieldPath>::schema(),
                 "next_action":SafeNextAction::schema()
             }
         })

@@ -8,6 +8,7 @@ pub(crate) fn incomplete() -> EngineError {
         class: ErrorClass::IncompleteBasis,
         next_action: SafeNextAction::InspectEvidence,
         affected_scope: vec![],
+        field: None,
     }
 }
 pub(crate) fn version(version: u32) -> Result<(), EngineError> {
@@ -48,7 +49,7 @@ pub(crate) fn unit_in(
                 if unit.id == id {
                     unit.validate()?;
                     if found.as_ref().is_some_and(|old| old != unit) {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("units").naming(catalog.id));
                     }
                     found = Some(unit.clone());
                 }
@@ -64,7 +65,7 @@ fn origin(
     match origin {
         AccountOriginV1::External => {
             if !matches!(class, AccountClass::Asset | AccountClass::Liability) {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("catalog.account_class"));
             }
             Ok(SourceValue::Unknown)
         }
@@ -81,8 +82,11 @@ fn origin(
                 | ControlRoleV1::TaxPrepayment
                 | ControlRoleV1::InvestmentCarrying => AccountClass::Asset,
             };
-            if class != expected || !known_time(&control.created_at) {
-                return Err(EngineError::invalid());
+            if class != expected {
+                return Err(EngineError::refused("catalog.account_class"));
+            }
+            if !known_time(&control.created_at) {
+                return Err(EngineError::refused("origin.created_at"));
             }
             Ok(SourceValue::Known(control.created_at.clone()))
         }
@@ -108,7 +112,7 @@ fn role_unit(origin: &AccountOriginV1, unit: &UnitDefinition) -> Result<(), Engi
     if fits {
         Ok(())
     } else {
-        Err(EngineError::invalid())
+        Err(EngineError::refused("catalog.unit_id"))
     }
 }
 fn same_identity(root: &AccountComponentV1, catalog: &SetAccountCatalogV1) -> bool {
@@ -120,7 +124,7 @@ fn same_identity(root: &AccountComponentV1, catalog: &SetAccountCatalogV1) -> bo
 }
 fn validate_aliases(state: &DomainState, request: &SetAccountCatalogV1) -> Result<(), EngineError> {
     if request.aliases.len() > 256 {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("catalog.aliases"));
     }
     for (i, alias) in request.aliases.iter().enumerate() {
         if alias.source.source.is_empty()
@@ -129,7 +133,7 @@ fn validate_aliases(state: &DomainState, request: &SetAccountCatalogV1) -> Resul
             || alias.source.source.len() > 128
             || request.aliases[..i].contains(alias)
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("catalog.aliases"));
         }
         for record in state.records.values() {
             let binding = match record {
@@ -142,14 +146,14 @@ fn validate_aliases(state: &DomainState, request: &SetAccountCatalogV1) -> Resul
                 AuthoritativeRecordV1::AccountAlias(a)
                     if a.alias == *alias && a.account_id != request.account_id =>
                 {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("catalog.aliases").naming(a.id));
                 }
                 _ => None,
             };
             if binding.is_some_and(|(account, aliases)| {
                 account != request.account_id && aliases.contains(alias)
             }) {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("catalog.aliases"));
             }
         }
     }
@@ -164,7 +168,7 @@ fn overlaps(
 ) -> Result<Vec<ComponentId>, EngineError> {
     let parts: BTreeSet<ComponentId> = request.overlaps.iter().copied().collect();
     if parts.len() != request.overlaps.len() || parts.len() > 256 {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("overlaps"));
     }
     let share = |o: &OwnershipV1| (u128::from(o.numerator.0), u128::from(o.denominator.0));
     let (numerator, denominator) = share(&request.ownership);
@@ -172,7 +176,7 @@ fn overlaps(
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
             state.records.get(&(*part).into())
         else {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("overlaps").naming(*part));
         };
         let current = CatalogEngine::current(state, *part)?;
         let (n, d) = share(&root.ownership);
@@ -184,20 +188,30 @@ fn overlaps(
             || listed
             || n.checked_mul(denominator) != numerator.checked_mul(d)
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("overlaps").naming(*part));
         }
     }
     Ok(parts.into_iter().collect())
 }
 impl CatalogEngine {
+    /// The current catalog revision of `component`. A component with no
+    /// revision yet has an incomplete basis.
     pub fn current(
         state: &DomainState,
         component: ComponentId,
     ) -> Result<AccountCatalogRevisionV1, EngineError> {
+        Self::latest(state, component)?.ok_or_else(incomplete)
+    }
+    /// The current catalog revision of `component`, or `None` when it has
+    /// no revision yet.
+    pub(crate) fn latest(
+        state: &DomainState,
+        component: ComponentId,
+    ) -> Result<Option<AccountCatalogRevisionV1>, EngineError> {
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
             state.records.get(&component.into())
         else {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("component_id").naming(component));
         };
         let revisions: Vec<_> = state
             .records
@@ -210,7 +224,7 @@ impl CatalogEngine {
             })
             .collect();
         if revisions.is_empty() {
-            return Err(incomplete());
+            return Ok(None);
         }
         let mut prior = None;
         let mut seen = BTreeSet::new();
@@ -220,47 +234,54 @@ impl CatalogEngine {
             let Some((id, revision)) = next.next() else {
                 break;
             };
-            if next.next().is_some()
-                || !seen.insert(revision.id)
-                || **id != RecordId::from(revision.id)
+            if next.next().is_some() || !seen.insert(revision.id) {
+                return Err(EngineError::refused("prior_revision").naming(revision.id));
+            }
+            if **id != RecordId::from(revision.id)
                 || RecordId::from(revision.id) == component.into()
-                || revision.account_id != root.account_id
-                || !same_identity(root, &revision.catalog)
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("id").naming(revision.id));
+            }
+            if revision.account_id != root.account_id {
+                return Err(EngineError::refused("account_id").naming(revision.id));
+            }
+            if !same_identity(root, &revision.catalog) {
+                return Err(EngineError::refused("catalog").naming(revision.id));
             }
             version(revision.schema_version)?;
             let boundary = origin(&revision.origin, root.account_class)?;
             if matches!(revision.origin, AccountOriginV1::Internal(_))
                 && root.opening_boundary != boundary
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("origin").naming(revision.id));
             }
             if let Some(old) = current {
-                if old.origin != revision.origin
-                    || old
-                        .catalog
-                        .aliases
-                        .iter()
-                        .any(|a| !revision.catalog.aliases.contains(a))
+                if old.origin != revision.origin {
+                    return Err(EngineError::refused("origin").naming(revision.id));
+                }
+                if old
+                    .catalog
+                    .aliases
+                    .iter()
+                    .any(|a| !revision.catalog.aliases.contains(a))
                 {
-                    return Err(EngineError::invalid());
+                    return Err(EngineError::refused("catalog.aliases").naming(revision.id));
                 }
             } else if root
                 .aliases
                 .iter()
                 .any(|a| !revision.catalog.aliases.contains(a))
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("catalog.aliases").naming(revision.id));
             }
             validate_aliases(state, &revision.catalog)?;
             current = Some(revision);
             prior = Some(revision.id);
         }
         if seen.len() != revisions.len() {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("prior_revision").naming(component));
         }
-        current.cloned().ok_or_else(incomplete)
+        Ok(current.cloned())
     }
     pub fn set(
         state: &DomainState,
@@ -274,14 +295,22 @@ impl CatalogEngine {
         };
         if RecordId::from(c.component_id) == request.revision_id.into()
             || state.records.contains_key(&request.revision_id.into())
-            || c.normal_sign != expected_sign
-            || c.display_name.trim().is_empty()
-            || c.display_name.len() > 1024
-            || request.ownership.account_id != c.account_id
-            || request.ownership.denominator.0 == 0
+        {
+            return Err(EngineError::refused("revision_id").naming(request.revision_id));
+        }
+        if c.normal_sign != expected_sign {
+            return Err(EngineError::refused("catalog.normal_sign"));
+        }
+        if c.display_name.trim().is_empty() || c.display_name.len() > 1024 {
+            return Err(EngineError::refused("catalog.display_name"));
+        }
+        if request.ownership.account_id != c.account_id {
+            return Err(EngineError::refused("ownership.account_id"));
+        }
+        if request.ownership.denominator.0 == 0
             || request.ownership.numerator.0 > request.ownership.denominator.0
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("ownership"));
         }
         let u = unit(state, c.unit_id)?;
         let boundary = origin(&request.origin, c.account_class)?;
@@ -290,40 +319,58 @@ impl CatalogEngine {
         let mut records = vec![];
         let accounting = if let Some(record) = state.records.get(&c.component_id.into()) {
             let AuthoritativeRecordV1::AccountComponent(root) = record else {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("catalog.component_id").naming(c.component_id));
             };
             // Overlaps are declared only when the total is created.
-            if !same_identity(root, c)
-                || root.ownership != request.ownership
-                || !request.overlaps.is_empty()
-            {
-                return Err(EngineError::invalid());
+            if !same_identity(root, c) {
+                return Err(EngineError::refused("catalog").naming(c.component_id));
+            }
+            if root.ownership != request.ownership {
+                return Err(EngineError::refused("ownership").naming(c.component_id));
+            }
+            if !request.overlaps.is_empty() {
+                return Err(EngineError::refused("overlaps").naming(c.component_id));
             }
             let has_revision = state.records.values().any(|r| matches!(r, AuthoritativeRecordV1::AccountCatalogRevision(r) if r.component_id == c.component_id));
             if has_revision {
                 let current = Self::current(state, c.component_id)?;
-                if request.prior_revision != Some(current.id)
-                    || request.origin != current.origin
-                    || current
-                        .catalog
-                        .aliases
-                        .iter()
-                        .any(|a| !c.aliases.contains(a))
-                {
-                    return Err(EngineError::invalid());
+                if request.prior_revision != Some(current.id) {
+                    return Err(EngineError::refused("prior_revision").naming(current.id));
                 }
-            } else if request.prior_revision.is_some()
-                || root.aliases.iter().any(|a| !c.aliases.contains(a))
-                || matches!(request.origin, AccountOriginV1::Internal(_))
+                if request.origin != current.origin {
+                    return Err(EngineError::refused("origin").naming(current.id));
+                }
+                if current
+                    .catalog
+                    .aliases
+                    .iter()
+                    .any(|a| !c.aliases.contains(a))
+                {
+                    return Err(EngineError::refused("catalog.aliases").naming(current.id));
+                }
+            } else {
+                if request.prior_revision.is_some() {
+                    return Err(EngineError::refused("prior_revision").naming(c.component_id));
+                }
+                if root.aliases.iter().any(|a| !c.aliases.contains(a)) {
+                    return Err(EngineError::refused("catalog.aliases").naming(c.component_id));
+                }
+                if matches!(request.origin, AccountOriginV1::Internal(_))
                     && root.opening_boundary != boundary
-            {
-                return Err(EngineError::invalid());
+                {
+                    return Err(EngineError::refused("origin").naming(c.component_id));
+                }
             }
             AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "Immutable catalog metadata revision only".into(),
             })
         } else {
-            if request.prior_revision.is_some() || state.records.values().any(|r| matches!(r, AuthoritativeRecordV1::AccountComponent(a) if a.account_id == c.account_id)) { return Err(EngineError::invalid()); }
+            if request.prior_revision.is_some() {
+                return Err(EngineError::refused("prior_revision"));
+            }
+            if state.records.values().any(|r| matches!(r, AuthoritativeRecordV1::AccountComponent(a) if a.account_id == c.account_id)) {
+                return Err(EngineError::refused("catalog.account_id"));
+            }
             if request.origin == AccountOriginV1::External {
                 let datasets: Vec<_> = state
                     .records

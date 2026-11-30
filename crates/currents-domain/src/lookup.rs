@@ -1,5 +1,5 @@
 //! Record lookups that one plan repeats against a single prior prefix.
-use crate::catalog::{CatalogEngine, unit};
+use crate::catalog::{CatalogEngine, incomplete, unit};
 use crate::correction::{ReplacedAdoptions, replaced_adoptions};
 use currents_types::*;
 use std::cell::{OnceCell, RefCell};
@@ -18,7 +18,7 @@ pub(crate) struct Lookup<'a> {
     parsed: OnceCell<BTreeMap<ObservationId, Vec<&'a AddressedParseProductV1>>>,
     recognitions: OnceCell<Vec<&'a RecognitionV1>>,
     replaced: OnceCell<ReplacedAdoptions>,
-    catalogs: Memo<ComponentId, AccountCatalogRevisionV1>,
+    catalogs: Memo<ComponentId, Option<AccountCatalogRevisionV1>>,
     units: Memo<UnitId, UnitDefinition>,
     roots: Memo<ObservationId, (ObservationId, ObservationKind)>,
 }
@@ -98,12 +98,22 @@ impl<'a> Lookup<'a> {
     pub(crate) fn replaced(&self) -> &ReplacedAdoptions {
         self.replaced.get_or_init(|| replaced_adoptions(self.state))
     }
+    /// The current catalog revision of `component`. A component with no
+    /// revision yet has an incomplete basis.
     pub(crate) fn current(
         &self,
         component: ComponentId,
     ) -> Result<AccountCatalogRevisionV1, EngineError> {
+        self.latest(component)?.ok_or_else(incomplete)
+    }
+    /// The current catalog revision of `component`, or `None` when it has
+    /// no revision yet.
+    pub(crate) fn latest(
+        &self,
+        component: ComponentId,
+    ) -> Result<Option<AccountCatalogRevisionV1>, EngineError> {
         memo(&self.catalogs, component, || {
-            CatalogEngine::current(self.state, component)
+            CatalogEngine::latest(self.state, component)
         })
     }
     pub(crate) fn unit(&self, id: UnitId) -> Result<UnitDefinition, EngineError> {

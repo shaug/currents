@@ -25,10 +25,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct BasisEngine;
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 /// One acquisition lot on a day. `recognition` is the buy's or the
 /// opening's recognition. `quantity` and `cost` are what it acquired;
 /// `remaining` is in the security's quantity basis on the read's day. A
@@ -302,7 +298,9 @@ fn posted_day(
         return Err(incomplete());
     };
     let posting = r.postings.iter().find(|p| p.account_id == account);
-    day(&posting.ok_or_else(invalid)?.effective)
+    day(&posting
+        .ok_or_else(|| EngineError::refused("postings").naming(recognition))?
+        .effective)
 }
 
 /// The departure and arrival days of `moved`.
@@ -326,7 +324,8 @@ fn acquired(state: &DomainState, lot: RecognitionId) -> Result<SourceValue<Date>
     });
     match bought {
         Some(trade) => {
-            let quantity = leg(state, &trade.quantity)?.ok_or_else(invalid)?;
+            let quantity = leg(state, &trade.quantity)?
+                .ok_or_else(|| EngineError::refused("quantity").naming(trade.id))?;
             Ok(SourceValue::Known(day(&quantity.effective)?))
         }
         None => Ok(SourceValue::Unknown),
@@ -345,12 +344,10 @@ pub(crate) fn moves_basis(
         let component = match lookup.components(posting.account_id) {
             [] => continue,
             [component] => component,
-            _ => return Err(invalid()),
+            _ => return Err(EngineError::refused("postings").naming(recognition.id)),
         };
-        let catalog = match lookup.current(component.id) {
-            Ok(catalog) => catalog,
-            Err(e) if e.class == ErrorClass::IncompleteBasis => continue,
-            Err(e) => return Err(e),
+        let Some(catalog) = lookup.latest(component.id)? else {
+            continue;
         };
         if let AccountOriginV1::Internal(control) = catalog.origin
             && matches!(
@@ -543,7 +540,9 @@ fn pick(
         let held = lots
             .iter_mut()
             .find(|h| h.lot.recognition == choice.lot && h.available <= on)
-            .ok_or_else(invalid)?;
+            .ok_or_else(|| {
+                EngineError::refused("selection.value.acquisitions").naming(choice.lot)
+            })?;
         let lot = &mut held.lot;
         if !named.insert(choice.lot)
             || matches!(lot.acquired, SourceValue::Unknown)
@@ -551,14 +550,14 @@ fn pick(
             || choice.quantity.coefficient <= 0
             || compare(&choice.quantity, &lot.remaining)? == Ordering::Greater
         {
-            return Err(invalid());
+            return Err(EngineError::refused("selection.value.acquisitions").naming(choice.lot));
         }
         let part = choice.quantity.normalized()?;
         take_part(lot, part, &mut taken, currency)?;
         total = total.checked_add(&part)?;
     }
     if compare(&total, &sold)? != Ordering::Equal {
-        return Err(invalid());
+        return Err(EngineError::refused("selection.value.acquisitions"));
     }
     Ok(taken)
 }
@@ -569,19 +568,19 @@ fn apply(lots: &mut [Held], shares: &[LotShareV1]) -> Result<(), EngineError> {
         let lot = &mut lots
             .iter_mut()
             .find(|held| held.lot.recognition == share.lot)
-            .ok_or_else(invalid)?
+            .ok_or_else(|| EngineError::refused("shares").naming(share.lot))?
             .lot;
         if share.quantity.coefficient <= 0
             || compare(&share.quantity, &lot.remaining)? == Ordering::Greater
         {
-            return Err(invalid());
+            return Err(EngineError::refused("shares").naming(share.lot));
         }
         lot.remaining_cost = match (&lot.remaining_cost, &share.cost) {
             (SourceValue::Known(left), SourceValue::Known(cost)) => {
                 SourceValue::Known(minus(left, cost)?)
             }
             (SourceValue::Unknown, SourceValue::Unknown) => SourceValue::Unknown,
-            _ => return Err(invalid()),
+            _ => return Err(EngineError::refused("shares").naming(share.lot)),
         };
         lot.remaining = minus(&lot.remaining, &share.quantity)?;
     }
@@ -929,8 +928,8 @@ fn adopted_target<'a>(
         },
         DisposalV1::CashInLieu(event) => match state.records.get(&(*event).into()) {
             Some(AuthoritativeRecordV1::FinancialEvent(_)) => {
-                let (action, paid) =
-                    cash_in_lieu(state, |paid| paid.event_id == *event).ok_or_else(invalid)?;
+                let (action, paid) = cash_in_lieu(state, |paid| paid.event_id == *event)
+                    .ok_or_else(|| EngineError::refused("disposal").naming(*event))?;
                 cash_target(state, action, paid)?
             }
             _ => return Err(incomplete()),
@@ -943,9 +942,10 @@ fn adopted_target<'a>(
 /// day's cash in lieu.
 fn sale_target<'a>(state: &'a DomainState, trade: &TradeV1) -> Result<Target<'a>, EngineError> {
     if trade.side != TradeSideV1::Sell {
-        return Err(invalid());
+        return Err(EngineError::refused("disposal").naming(trade.id));
     }
-    let quantity = leg(state, &trade.quantity)?.ok_or_else(invalid)?;
+    let quantity = leg(state, &trade.quantity)?
+        .ok_or_else(|| EngineError::refused("disposal").naming(trade.id))?;
     Ok(Target {
         id: DisposalV1::Sale(trade.id),
         position: trade.position,
@@ -985,7 +985,7 @@ fn cash_target<'a>(
 /// `found`, unless its recognition is reversed.
 fn live<'a>(index: &AccountingIndexV1, found: Target<'a>) -> Result<Target<'a>, EngineError> {
     if index.reversed.contains(&found.recognition) {
-        return Err(invalid());
+        return Err(EngineError::refused("disposal").naming(found.recognition));
     }
     Ok(found)
 }
@@ -1010,7 +1010,7 @@ fn preview(
     let (on, kind, record) = target.order;
     // A cash in lieu's fraction is consumed FIFO.
     if chosen.is_some() && kind == Kind::CashInLieu {
-        return Err(invalid());
+        return Err(EngineError::refused("selection"));
     }
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     if let Some(basis) = adoptions(state, index).get(&target.id) {
@@ -1063,7 +1063,7 @@ fn preview(
     if exact.is_none() {
         return unknown(UnknownBasisV1::Split);
     }
-    let (short, taken) = found.ok_or_else(invalid)?;
+    let (short, taken) = found.ok_or_else(|| EngineError::refused("disposal").naming(disposal))?;
     if short || taken.short {
         return unknown(UnknownBasisV1::NoLot);
     }
@@ -1103,7 +1103,7 @@ fn disposal_leg(state: &DomainState, disposal: &DisposalV1) -> Result<LegId, Eng
         DisposalV1::Sale(trade) => match state.records.get(&(*trade).into()) {
             Some(AuthoritativeRecordV1::Trade(trade)) => match &trade.quantity {
                 SourceValue::Known(quantity) => Ok(quantity.leg_id),
-                _ => Err(invalid()),
+                _ => Err(EngineError::refused("disposal").naming(trade.id)),
             },
             _ => Err(incomplete()),
         },
@@ -1111,7 +1111,7 @@ fn disposal_leg(state: &DomainState, disposal: &DisposalV1) -> Result<LegId, Eng
             Some(AuthoritativeRecordV1::FinancialEvent(_)) => {
                 cash_in_lieu(state, |paid| paid.event_id == *event)
                     .map(|(_, paid)| paid.cash.leg_id)
-                    .ok_or_else(invalid)
+                    .ok_or_else(|| EngineError::refused("disposal").naming(*event))
             }
             _ => Err(incomplete()),
         },
@@ -1253,9 +1253,11 @@ struct Move<'a> {
 fn family(state: &DomainState, root: AssociationId) -> Result<(Move<'_>, Move<'_>), EngineError> {
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     let heads = current_heads(state)?;
-    let head = heads.get(&root).ok_or_else(invalid)?;
+    let head = heads
+        .get(&root)
+        .ok_or_else(|| EngineError::refused("family").naming(root))?;
     if head.kind != RelationshipKind::Transfer {
-        return Err(invalid());
+        return Err(EngineError::refused("family").naming(root));
     }
     let mut legs = Vec::new();
     for id in &head.recognitions {
@@ -1263,7 +1265,7 @@ fn family(state: &DomainState, root: AssociationId) -> Result<(Move<'_>, Move<'_
             return Err(incomplete());
         };
         let ([leg_id], false) = (r.leg_ids.as_slice(), index.reversed.contains(id)) else {
-            return Err(invalid());
+            return Err(EngineError::refused("family").naming(root));
         };
         let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*leg_id).into())
         else {
@@ -1275,7 +1277,7 @@ fn family(state: &DomainState, root: AssociationId) -> Result<(Move<'_>, Move<'_
         });
         legs.push(Move {
             recognition: *id,
-            position: position.ok_or_else(invalid)?,
+            position: position.ok_or_else(|| EngineError::refused("family").naming(root))?,
             leg,
         });
     }
@@ -1376,18 +1378,20 @@ impl BasisEngine {
         for basis in adoptions(state, index).values() {
             let other = adopted_target(state, index, &basis.disposal)?;
             if other.position == disposed.position && other.order >= disposed.order {
-                return Err(invalid());
+                return Err(EngineError::refused("disposal").naming(basis.id));
             }
         }
         for moved in transfers(state) {
             let (departure, _) = transit(state, moved)?;
             let order = (departure, Kind::Departure, moved.id.into());
             if moved.source == disposed.position && order >= disposed.order {
-                return Err(invalid());
+                return Err(EngineError::refused("disposal").naming(moved.id));
             }
         }
         let preview = preview(state, request.disposal, &request.selection)?;
-        let cash = disposed.cash.ok_or_else(invalid)?;
+        let cash = disposed
+            .cash
+            .ok_or_else(|| EngineError::refused("disposal").naming(request.disposal))?;
         let Some(AuthoritativeRecordV1::Position(position)) =
             state.records.get(&disposed.position.into())
         else {
@@ -1398,7 +1402,7 @@ impl BasisEngine {
         let gain_role = matches!(gain_catalog.origin,
             AccountOriginV1::Internal(c) if c.role == ControlRoleV1::RealizedGain);
         if !gain_role || gain.unit_id != carrying.unit_id {
-            return Err(invalid());
+            return Err(EngineError::refused("gain_account"));
         }
         // The disposal-clearing account the disposal posted its proceeds to.
         let Some(AuthoritativeRecordV1::Recognition(sold)) =
@@ -1414,7 +1418,8 @@ impl BasisEngine {
                 clearing = Some(posting.account_id);
             }
         }
-        let clearing = clearing.ok_or_else(invalid)?;
+        let clearing = clearing
+            .ok_or_else(|| EngineError::refused("disposal").naming(disposed.recognition))?;
 
         let dates = (&cash.effective, &cash.posting);
         let mut required = BTreeMap::new();
@@ -1447,7 +1452,7 @@ impl BasisEngine {
                 unknown_quantity,
             } => {
                 if known.carrying_cost.coefficient == 0 {
-                    return Err(invalid());
+                    return Err(EngineError::refused("disposal").naming(request.disposal));
                 }
                 post(Slot::Disposal, known.carrying_cost)?;
                 post(Slot::Carrying, known.carrying_cost.checked_neg()?)?;
@@ -1457,17 +1462,19 @@ impl BasisEngine {
                     unknown_quantity: *unknown_quantity,
                 })
             }
-            BasisResultV1::Unknown { .. } => return Err(invalid()),
+            BasisResultV1::Unknown { .. } => {
+                return Err(EngineError::refused("disposal").naming(request.disposal));
+            }
         };
         let mut ids = BTreeSet::new();
         if !fresh_id(state, &mut ids, request.id.uuid()) {
-            return Err(invalid());
+            return Err(EngineError::refused("id").naming(request.id));
         }
         let slot = |account_id: AccountId| match account_id {
             a if a == clearing => Ok(Slot::Disposal),
             a if a == position.carrying_account => Ok(Slot::Carrying),
             a if a == request.gain_account => Ok(Slot::Gain),
-            _ => Err(invalid()),
+            _ => Err(EngineError::refused("terms.postings")),
         };
         let recognition = slotted_entry(&lookup, slot, &[], &request.terms, &required, &mut ids)?;
         let basis = DisposalBasisV1 {
@@ -1521,13 +1528,16 @@ impl BasisEngine {
         let (source, destination) = (out.position, into.position);
         let departure = day(&out.leg.effective)?;
         let arrival = day(&into.leg.effective)?;
-        if destination.id != request.destination
-            || source.id == destination.id
-            || moves_lots_of(state, request.family)
-            || account(state, source.carrying_account)?.0.unit_id
-                != account(state, destination.carrying_account)?.0.unit_id
+        if destination.id != request.destination || source.id == destination.id {
+            return Err(EngineError::refused("destination").naming(destination.id));
+        }
+        if moves_lots_of(state, request.family) {
+            return Err(EngineError::refused("family").naming(request.family));
+        }
+        if account(state, source.carrying_account)?.0.unit_id
+            != account(state, destination.carrying_account)?.0.unit_id
         {
-            return Err(invalid());
+            return Err(EngineError::refused("destination").naming(destination.id));
         }
         // No later disposal of the source, and no disposal of the
         // destination from the arrival on, has taken lots yet.
@@ -1539,13 +1549,13 @@ impl BasisEngine {
         for basis in adoptions(state, index).values() {
             let other = adopted_target(state, index, &basis.disposal)?;
             if later(other.position, other.order) {
-                return Err(invalid());
+                return Err(EngineError::refused("family").naming(basis.id));
             }
         }
         for moved in transfers(state) {
             let (day, _) = transit(state, moved)?;
             if later(moved.source, (day, Kind::Departure, moved.id.into())) {
-                return Err(invalid());
+                return Err(EngineError::refused("family").naming(moved.id));
             }
         }
         let chosen = match &request.selection {
@@ -1575,7 +1585,7 @@ impl BasisEngine {
             || !stock.holdings.missing_quantity.is_empty()
             || untraced(state, &stock, departure, Some(out.recognition))?
         {
-            return Err(invalid());
+            return Err(EngineError::refused("family").naming(request.family));
         }
         stock.disposals.push(Disposal {
             kind: Kind::Departure,
@@ -1595,18 +1605,17 @@ impl BasisEngine {
             }
             Ok(())
         })?;
-        let taken = found.ok_or_else(invalid)?;
-        if exact.is_none()
-            || short
-            || taken.short
-            || taken.shares.iter().any(|s| held.contains(&s.lot))
-        {
-            return Err(invalid());
+        let taken = found.ok_or_else(|| EngineError::refused("id").naming(request.id))?;
+        if exact.is_none() || short || taken.short {
+            return Err(EngineError::refused("selection"));
+        }
+        if taken.shares.iter().any(|s| held.contains(&s.lot)) {
+            return Err(EngineError::refused("destination").naming(destination.id));
         }
 
         let mut ids = BTreeSet::new();
         if !fresh_id(state, &mut ids, request.id.uuid()) {
-            return Err(invalid());
+            return Err(EngineError::refused("id").naming(request.id));
         }
         let recognition = match &request.terms {
             Some(terms) if taken.cost.coefficient != 0 => {
@@ -1619,7 +1628,7 @@ impl BasisEngine {
                 let side = |account_id: AccountId| match account_id {
                     a if a == destination.carrying_account => Ok(Side::Destination),
                     a if a == source.carrying_account => Ok(Side::Source),
-                    _ => Err(invalid()),
+                    _ => Err(EngineError::refused("terms.postings")),
                 };
                 Some(slotted_entry(
                     &lookup,
@@ -1631,7 +1640,7 @@ impl BasisEngine {
                 )?)
             }
             None if taken.cost.coefficient == 0 => None,
-            _ => return Err(invalid()),
+            _ => return Err(EngineError::refused("terms")),
         };
         let moved = LotTransferV1 {
             id: request.id,
@@ -1677,12 +1686,12 @@ impl BasisEngine {
     ) -> Result<UnrealizedV1, EngineError> {
         let inventory = inventory(state, position, on)?;
         if inventory.currency.id != currency {
-            return Err(invalid());
+            return Err(EngineError::refused("currency"));
         }
         let valuation =
             ValuationEngine::value(state, &[inventory.position.quantity_account], currency, on)?;
         let [valued] = valuation.positions.as_slice() else {
-            return Err(invalid());
+            return Err(EngineError::refused("position").naming(position));
         };
         let unavailable = |reason| Ok(UnrealizedV1::Unavailable { reason });
         let value = match &valued.value {

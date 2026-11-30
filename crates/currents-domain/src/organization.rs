@@ -112,10 +112,6 @@ pub enum ResolvedFieldV1 {
     Unknown,
 }
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 pub(crate) fn kind_of(field: OrganizationFieldV1) -> OrganizationKind {
     match field {
         OrganizationFieldV1::Party => OrganizationKind::Party,
@@ -140,7 +136,8 @@ pub(crate) fn assignment_id(
     leg: LegId,
     supersedes: Option<AssignmentId>,
 ) -> Result<AssignmentId, EngineError> {
-    let bytes = serde_json::to_vec(&(field, leg, supersedes)).map_err(|_| invalid())?;
+    let bytes = serde_json::to_vec(&(field, leg, supersedes))
+        .map_err(|_| EngineError::refused("field").naming(leg))?;
     derived_id(b"currents/organization-assignment/v1\0", &bytes)
 }
 
@@ -153,11 +150,14 @@ impl OrganizationEngine {
         state: &DomainState,
         change: &OrganizationChangeV1,
     ) -> Result<OrganizationPreviewV1, EngineError> {
-        if (change.records.is_empty() && change.values.is_empty())
-            || change.authority != AuthorityKind::Owner
-            || change.grant.is_some()
-        {
-            return Err(invalid());
+        if change.records.is_empty() && change.values.is_empty() {
+            return Err(EngineError::refused("values"));
+        }
+        if change.authority != AuthorityKind::Owner {
+            return Err(EngineError::refused("authority"));
+        }
+        if change.grant.is_some() {
+            return Err(EngineError::refused("grant"));
         }
         let resolver = Resolver::new(&state.records);
         let mut records: Vec<AuthoritativeRecordV1> = change
@@ -169,11 +169,11 @@ impl OrganizationEngine {
         let mut skipped = Vec::new();
         for request in &change.values {
             let mut seen = BTreeSet::new();
-            if request.legs.is_empty()
-                || !request.legs.iter().all(|leg| seen.insert(*leg))
-                || (request.action == OverrideActionV1::Clear) != request.value.is_none()
-            {
-                return Err(invalid());
+            if request.legs.is_empty() || !request.legs.iter().all(|leg| seen.insert(*leg)) {
+                return Err(EngineError::refused("values.legs"));
+            }
+            if (request.action == OverrideActionV1::Clear) != request.value.is_none() {
+                return Err(EngineError::refused("values.value"));
             }
             for &leg in &request.legs {
                 let prior = state.owner_assignment(leg, request.field);
@@ -186,13 +186,18 @@ impl OrganizationEngine {
                         continue;
                     }
                     // There is no value to release.
-                    OverrideActionV1::Clear if !held => return Err(invalid()),
+                    OverrideActionV1::Clear if !held => {
+                        return Err(EngineError::refused("values.action").naming(leg));
+                    }
                     _ => {}
                 }
                 let supersedes = prior.map(|a| a.id);
                 let version = match prior {
                     None => 1,
-                    Some(a) => a.version.checked_add(1).ok_or_else(invalid)?,
+                    Some(a) => a
+                        .version
+                        .checked_add(1)
+                        .ok_or_else(|| EngineError::refused("values.legs").naming(leg))?,
                 };
                 let value = match &request.value {
                     None => None,
@@ -272,7 +277,7 @@ impl OrganizationEngine {
             Some(o) if o.supersedes.is_none() && o.kind == OrganizationKind::Tag => {
                 OrganizationFieldV1::Tag
             }
-            _ => return Err(invalid()),
+            _ => return Err(EngineError::refused("definition").naming(definition)),
         };
         let under = descendants(records, definition);
         let resolver = Resolver::new(records);
@@ -336,7 +341,7 @@ fn assigned(
             AssignedValueV1::Tags(tags)
         }
         LegValueV1::Amounts(portions) => {
-            let (amount, _) = leg_amount(records, leg)?;
+            let (amount, _) = leg_amount(records, leg, "values.legs")?;
             let mut portions = portions
                 .iter()
                 .map(|p| {
@@ -355,10 +360,10 @@ fn assigned(
             })
         }
         LegValueV1::Ratios(ratios) => {
-            let (amount, exponent) = leg_amount(records, leg)?;
+            let (amount, exponent) = leg_amount(records, leg, "values.legs")?;
             let mut ratios = ratios.clone();
             ratios.sort_by_key(|r| r.category);
-            AssignedValueV1::Split(by_ratio(amount, exponent, ratios)?)
+            AssignedValueV1::Split(by_ratio(amount, exponent, ratios, "values.value")?)
         }
     })
 }
@@ -367,9 +372,10 @@ fn assigned(
 fn leg_amount(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     leg: LegId,
+    field: &'static str,
 ) -> Result<(Amount, u8), EngineError> {
     let Some(AuthoritativeRecordV1::FinancialLeg(record)) = records.get(&leg.into()) else {
-        return Err(invalid());
+        return Err(EngineError::refused(field).naming(leg));
     };
     let unit = crate::catalog::unit_in(records, record.movement.unit_id)?;
     Ok((record.movement, unit.exponent))
@@ -383,43 +389,57 @@ fn by_ratio(
     amount: Amount,
     exponent: u8,
     ratios: Vec<CategoryRatioV1>,
+    field: &'static str,
 ) -> Result<CategorySplitV1, EngineError> {
     let total = amount.checked_rescale(exponent)?;
     let sign = total.coefficient.signum();
-    let magnitude = total.coefficient.checked_abs().ok_or_else(invalid)?;
+    let magnitude = total
+        .coefficient
+        .checked_abs()
+        .ok_or_else(|| EngineError::refused(field))?;
     let weights = ratios
         .iter()
         .try_fold(0i128, |sum, r| sum.checked_add(i128::from(r.weight)))
-        .ok_or_else(invalid)?;
+        .ok_or_else(|| EngineError::refused(field))?;
     // Each share's whole smallest units and its fraction over `weights`.
     let mut shares = Vec::with_capacity(ratios.len());
     for ratio in &ratios {
         let exact = magnitude
             .checked_mul(i128::from(ratio.weight))
-            .ok_or_else(invalid)?;
-        let whole = exact.checked_div(weights).ok_or_else(invalid)?;
-        let fraction = exact.checked_rem(weights).ok_or_else(invalid)?;
+            .ok_or_else(|| EngineError::refused(field))?;
+        let whole = exact
+            .checked_div(weights)
+            .ok_or_else(|| EngineError::refused(field))?;
+        let fraction = exact
+            .checked_rem(weights)
+            .ok_or_else(|| EngineError::refused(field))?;
         shares.push((whole, fraction));
     }
     let allotted = shares
         .iter()
         .try_fold(0i128, |sum, (whole, _)| sum.checked_add(*whole))
-        .ok_or_else(invalid)?;
-    let left = magnitude.checked_sub(allotted).ok_or_else(invalid)?;
+        .ok_or_else(|| EngineError::refused(field))?;
+    let left = magnitude
+        .checked_sub(allotted)
+        .ok_or_else(|| EngineError::refused(field))?;
     let mut order: Vec<usize> = (0..shares.len()).collect();
     order.sort_by_key(|&i| std::cmp::Reverse(shares.get(i).map(|s| s.1)));
     let extra: BTreeSet<usize> = order
         .into_iter()
-        .take(usize::try_from(left).map_err(|_| invalid())?)
+        .take(usize::try_from(left).map_err(|_| EngineError::refused(field))?)
         .collect();
     let signed = |units: i128| -> Result<Amount, EngineError> {
-        let coefficient = units.checked_mul(sign).ok_or_else(invalid)?;
+        let coefficient = units
+            .checked_mul(sign)
+            .ok_or_else(|| EngineError::refused(field))?;
         Amount::new(coefficient, exponent, amount.unit_id)?.normalized()
     };
     let mut portions = Vec::with_capacity(ratios.len());
     for (i, (ratio, (whole, _))) in ratios.iter().zip(shares).enumerate() {
         let units = if extra.contains(&i) {
-            whole.checked_add(1).ok_or_else(invalid)?
+            whole
+                .checked_add(1)
+                .ok_or_else(|| EngineError::refused(field))?
         } else {
             whole
         };
@@ -617,7 +637,7 @@ impl<'a> Resolver<'a> {
     ) -> Result<(&'a FinancialLegV1, Vec<&'a ObservationVersionV1>), EngineError> {
         let Some(AuthoritativeRecordV1::FinancialLeg(record)) = self.records.get(&leg.into())
         else {
-            return Err(invalid());
+            return Err(EngineError::refused("legs").naming(leg));
         };
         let bound: BTreeSet<ObservationId> =
             record.allocations.iter().map(|a| a.observation).collect();
@@ -665,7 +685,9 @@ impl<'a> Resolver<'a> {
                 OrganizationFieldV1::Party => {
                     let matched = reported("description").and_then(|text| self.aliases.get(text));
                     for alias in matched.into_iter().flatten() {
-                        let party = alias.parent.ok_or_else(invalid)?;
+                        let party = alias
+                            .parent
+                            .ok_or_else(|| EngineError::refused("parent").naming(alias.id))?;
                         propose(
                             OrganizationValueV1::Reference(party),
                             &[observation.id.into(), alias.id.into()],
@@ -705,12 +727,12 @@ impl<'a> Resolver<'a> {
                 None => break,
                 Some([next]) if seen.insert(*next) => current = *next,
                 // A fork or a cycle has no latest version.
-                Some(_) => return Err(invalid()),
+                Some(_) => return Err(EngineError::refused("prior_version").naming(current)),
             }
         }
         match self.records.get(&current.into()) {
             Some(AuthoritativeRecordV1::ObservationVersion(o)) => Ok(o),
-            _ => Err(invalid()),
+            _ => Err(EngineError::refused("prior_version").naming(current)),
         }
     }
 }
@@ -814,7 +836,7 @@ pub(crate) fn first_version(
 }
 
 /// Each version's one successor. A second successor of one version is a fork.
-fn successors<T: Id>(
+fn successors<T: Id + Into<RecordId>>(
     versions: impl Iterator<Item = (T, Option<T>)>,
 ) -> Result<BTreeMap<T, T>, EngineError> {
     let mut found = BTreeMap::new();
@@ -822,7 +844,7 @@ fn successors<T: Id>(
         if let Some(prior) = supersedes
             && found.insert(prior, id).is_some()
         {
-            return Err(invalid());
+            return Err(EngineError::refused("supersedes").naming(id));
         }
     }
     Ok(found)
@@ -865,7 +887,7 @@ pub(crate) fn validate(
             continue;
         };
         if prior.contains_key(&id) || !fresh.insert(id) || next.get(&id) != Some(record) {
-            return Err(invalid());
+            return Err(EngineError::refused("id").naming(id));
         }
         match record {
             AuthoritativeRecordV1::Organization(o) => {
@@ -877,13 +899,13 @@ pub(crate) fn validate(
                 crate::proposals::adopted(prior, a)?;
                 let retired = retired.get_or_insert_with(|| crate::dependents::retired_legs(state));
                 if a.legs.iter().any(|leg| retired.contains(leg)) {
-                    return Err(invalid());
+                    return Err(EngineError::refused("legs").naming(a.id));
                 }
                 if a.source.is_owner() && a.override_action == OverrideActionV1::Preserve {
                     let before = before.get_or_insert_with(|| Resolver::new(prior));
                     for leg in &a.legs {
                         if is_leg(prior, (*leg).into()) && rule_held(before, *leg, a.field)? {
-                            return Err(invalid());
+                            return Err(EngineError::refused("override_action").naming(a.id));
                         }
                     }
                 }
@@ -916,7 +938,7 @@ pub(crate) fn validate(
         for leg in &a.legs {
             let key = (*leg, a.field as u8);
             if touched.contains(&key) && !current.insert(key) {
-                return Err(invalid());
+                return Err(EngineError::refused("legs").naming(a.id));
             }
         }
     }
@@ -935,12 +957,13 @@ fn definition(
     match o.supersedes {
         None if o.version == 1 => {}
         Some(prior) if prior != o.id => {
-            let prior = organization(next, prior).ok_or_else(invalid)?;
+            let prior = organization(next, prior)
+                .ok_or_else(|| EngineError::refused("supersedes").naming(o.id))?;
             if prior.kind != o.kind || prior.version.checked_add(1) != Some(o.version) {
-                return Err(invalid());
+                return Err(EngineError::refused("supersedes").naming(o.id));
             }
         }
-        _ => return Err(invalid()),
+        _ => return Err(EngineError::refused("supersedes").naming(o.id)),
     }
     let parent = |kind| o.parent.is_some_and(|p| first_version(next, p, kind));
     let valid = match o.kind {
@@ -960,7 +983,13 @@ fn definition(
         OrganizationKind::ReportingAllocation => false,
     };
     if !valid {
-        return Err(invalid());
+        let field = match o.kind {
+            OrganizationKind::Note if o.parent.is_none() => "targets",
+            OrganizationKind::Note => "parent",
+            _ if !o.targets.is_empty() => "targets",
+            _ => "parent",
+        };
+        return Err(EngineError::refused(field).naming(o.id));
     }
     Ok(())
 }
@@ -982,11 +1011,13 @@ fn assignment(
             .iter()
             .all(|leg| seen.insert(*leg) && is_leg(next, (*leg).into()))
     {
-        return Err(invalid());
+        return Err(EngineError::refused("legs").naming(a.id));
     }
     match (a.override_action, &a.value) {
         (OverrideActionV1::Clear, None) => {}
-        (OverrideActionV1::Clear, Some(_)) | (_, None) => return Err(invalid()),
+        (OverrideActionV1::Clear, Some(_)) | (_, None) => {
+            return Err(EngineError::refused("value").naming(a.id));
+        }
         (_, Some(value)) => holdable(next, a, value)?,
     }
     let prior = match a.supersedes {
@@ -1000,14 +1031,18 @@ fn assignment(
             {
                 Some(p)
             }
-            _ => return Err(invalid()),
+            _ => return Err(EngineError::refused("supersedes").naming(a.id)),
         },
-        _ => return Err(invalid()),
+        _ => return Err(EngineError::refused("supersedes").naming(a.id)),
     };
     let held = prior.is_some_and(|p| p.value.is_some());
     match a.override_action {
-        OverrideActionV1::Preserve if held => Err(invalid()),
-        OverrideActionV1::Clear if !held => Err(invalid()),
+        OverrideActionV1::Preserve if held => {
+            Err(EngineError::refused("override_action").naming(a.id))
+        }
+        OverrideActionV1::Clear if !held => {
+            Err(EngineError::refused("override_action").naming(a.id))
+        }
         _ => Ok(()),
     }
 }
@@ -1040,7 +1075,7 @@ fn holdable(
         || !named.windows(2).all(|pair| pair.first() < pair.get(1))
         || !named.iter().all(|id| first_version(next, *id, kind))
     {
-        return Err(invalid());
+        return Err(EngineError::refused("value").naming(a.id));
     }
     Ok(())
 }
@@ -1055,7 +1090,7 @@ fn exact_split(
     leg: LegId,
     split: &CategorySplitV1,
 ) -> Result<bool, EngineError> {
-    let (amount, exponent) = leg_amount(next, leg)?;
+    let (amount, exponent) = leg_amount(next, leg, "legs")?;
     if split.portions.len() < 2 {
         return Ok(false);
     }
@@ -1084,7 +1119,7 @@ fn exact_split(
                     .iter()
                     .zip(&split.portions)
                     .all(|(r, p)| r.weight > 0 && r.category == p.category)
-                && by_ratio(amount, exponent, split.ratios.clone())? == *split
+                && by_ratio(amount, exponent, split.ratios.clone(), "value")? == *split
         }
     })
 }
@@ -1101,17 +1136,22 @@ fn acyclic(
         for _ in 0..=definitions.len() {
             match successor.get(&id) {
                 Some(next_id) => id = *next_id,
-                None => return organization(next, id).ok_or_else(invalid),
+                None => {
+                    return organization(next, id)
+                        .ok_or_else(|| EngineError::refused("parent").naming(id));
+                }
             }
         }
-        Err(invalid())
+        Err(EngineError::refused("parent").naming(first))
     };
     for start in definitions.iter().filter(|o| o.supersedes.is_none()) {
         let mut at = start.id;
         for _ in 0..=definitions.len() {
             match latest(at)?.parent {
                 None => break,
-                Some(parent) if parent == start.id => return Err(invalid()),
+                Some(parent) if parent == start.id => {
+                    return Err(EngineError::refused("parent").naming(start.id));
+                }
                 Some(parent) => at = parent,
             }
         }

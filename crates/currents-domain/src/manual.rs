@@ -8,10 +8,6 @@ use std::collections::BTreeSet;
 
 pub struct ManualEngine;
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 /// Every manual observation the state holds, in ID order.
 pub(crate) fn observations(state: &DomainState) -> impl Iterator<Item = &ManualObservationV1> {
     state.records.values().filter_map(|record| match record {
@@ -73,41 +69,51 @@ impl ManualEngine {
         let Some(AuthoritativeRecordV1::AccountComponent(root)) =
             state.records.get(&request.component.into())
         else {
-            return Err(invalid());
+            return Err(EngineError::refused("component").naming(request.component));
         };
         let current = CatalogEngine::current(state, root.id)?;
         let unit = unit(state, root.unit_id)?;
         let TemporalValue::Date { civil, .. } = &request.as_of else {
-            return Err(invalid());
+            return Err(EngineError::refused("as_of"));
         };
         let mut evidence = BTreeSet::new();
-        if state.records.contains_key(&request.id.into())
-            // The catalog declares only assets and liabilities external.
-            || current.origin != AccountOriginV1::External
+        if state.records.contains_key(&request.id.into()) {
+            return Err(EngineError::refused("id").naming(request.id));
+        }
+        // The catalog declares only assets and liabilities external.
+        if current.origin != AccountOriginV1::External
             || current.catalog.lifecycle == Lifecycle::Closed
             || unit.kind == UnitKind::Security
-            || request.amount.unit_id != root.unit_id
-            || request.amount.scale > unit.exponent
-            || request.method.trim().is_empty()
-            || !request.evidence.iter().all(|id| {
-                evidence.insert(*id)
-                    && matches!(
-                        state.records.get(id),
-                        Some(
-                            AuthoritativeRecordV1::ImportReceipt(_)
-                                | AuthoritativeRecordV1::ObservationVersion(_)
-                        )
-                    )
-            })
         {
-            return Err(invalid());
+            return Err(EngineError::refused("component").naming(request.component));
+        }
+        if request.amount.unit_id != root.unit_id {
+            return Err(EngineError::refused("amount.unit_id"));
+        }
+        if request.amount.scale > unit.exponent {
+            return Err(EngineError::refused("amount.scale"));
+        }
+        if request.method.trim().is_empty() {
+            return Err(EngineError::refused("method"));
+        }
+        if !request.evidence.iter().all(|id| {
+            evidence.insert(*id)
+                && matches!(
+                    state.records.get(id),
+                    Some(
+                        AuthoritativeRecordV1::ImportReceipt(_)
+                            | AuthoritativeRecordV1::ObservationVersion(_)
+                    )
+                )
+        }) {
+            return Err(EngineError::refused("evidence"));
         }
         if let SourceValue::Known(share) = &request.ownership_share
             && (share.denominator.0 == 0
                 || share.numerator > share.denominator
                 || !governs(state, root, *civil, share)?)
         {
-            return Err(invalid());
+            return Err(EngineError::refused("ownership_share"));
         }
         // A revision names the current observation of the same component, so
         // a revision chain never forks.
@@ -117,7 +123,7 @@ impl ManualEngine {
                 Some(AuthoritativeRecordV1::ManualObservation(o)) if o.component == request.component
             );
             if !same || observations(state).any(|o| o.prior_observation == Some(prior)) {
-                return Err(invalid());
+                return Err(EngineError::refused("prior_observation").naming(prior));
             }
         }
         Ok(DecisionPlan {
@@ -161,7 +167,7 @@ pub(crate) fn readmit(
             != 1
     });
     if !held || forks {
-        return Err(invalid());
+        return Err(EngineError::refused("id").naming(observation.id));
     }
     ManualEngine::observe(prior, &request_of(observation))
 }

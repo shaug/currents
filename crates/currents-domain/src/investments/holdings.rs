@@ -13,10 +13,6 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Each listed observation and its one facet.
 pub(crate) type Rows<'a> = BTreeMap<ObservationId, (&'a ObservationVersionV1, &'a MovementFacetV1)>;
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 pub(crate) fn snapshots(state: &DomainState) -> impl Iterator<Item = &HoldingsSnapshotV1> {
     state.records.values().filter_map(|record| match record {
         AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => Some(snapshot),
@@ -67,22 +63,30 @@ pub(crate) fn derive(
         original_text,
     } = &draft.as_of
     else {
-        return Err(invalid());
+        return Err(EngineError::refused("as_of"));
     };
     let currency = unit(state, draft.currency)?;
     let scope: BTreeSet<AccountId> = draft.scope.iter().copied().collect();
-    if state.records.contains_key(&draft.id.into())
-        || civil.to_string() != *original_text
-        || currency.kind != UnitKind::Currency
-        || scope.is_empty()
-        || scope.len() > 256
-        || scope.len() != draft.scope.len()
-        || rows.len() != draft.holdings.len().saturating_add(draft.prices.len())
-        || draft
-            .market_value
-            .is_some_and(|m| m.unit_id != currency.id || m.scale > currency.exponent)
+    if state.records.contains_key(&draft.id.into()) {
+        return Err(EngineError::refused("id").naming(draft.id));
+    }
+    if civil.to_string() != *original_text {
+        return Err(EngineError::refused("as_of"));
+    }
+    if currency.kind != UnitKind::Currency {
+        return Err(EngineError::refused("currency"));
+    }
+    if scope.is_empty() || scope.len() > 256 || scope.len() != draft.scope.len() {
+        return Err(EngineError::refused("scope"));
+    }
+    if rows.len() != draft.holdings.len().saturating_add(draft.prices.len()) {
+        return Err(EngineError::refused("holdings"));
+    }
+    if draft
+        .market_value
+        .is_some_and(|m| m.unit_id != currency.id || m.scale > currency.exponent)
     {
-        return Err(invalid());
+        return Err(EngineError::refused("market_value"));
     }
     for account in &scope {
         let declared = state.records.values().any(|record| {
@@ -94,9 +98,12 @@ pub(crate) fn derive(
     }
     let mut listed = BTreeSet::new();
     for holding in &draft.holdings {
-        let (observation, facet) = rows.get(&holding.observation).ok_or_else(invalid)?;
+        let (observation, facet) = rows
+            .get(&holding.observation)
+            .ok_or_else(|| EngineError::refused("holdings").naming(holding.observation))?;
         let row: SyntheticHoldingRowV1 =
-            serde_json::from_str(&observation.sanitized_representation).map_err(|_| invalid())?;
+            serde_json::from_str(&observation.sanitized_representation)
+                .map_err(|_| EngineError::refused("holdings").naming(observation.id))?;
         let identifier = SecuritySourceIdV1 {
             source: row.source.clone(),
             identifier: row.identifier.clone(),
@@ -128,13 +135,15 @@ pub(crate) fn derive(
             || *holding != expected
             || security.is_some_and(|s| !listed.insert(s))
         {
-            return Err(invalid());
+            return Err(EngineError::refused("holdings").naming(observation.id));
         }
     }
     for price in &draft.prices {
-        let (observation, facet) = rows.get(&price.observation).ok_or_else(invalid)?;
-        let row: SyntheticPriceRowV1 =
-            serde_json::from_str(&observation.sanitized_representation).map_err(|_| invalid())?;
+        let (observation, facet) = rows
+            .get(&price.observation)
+            .ok_or_else(|| EngineError::refused("prices").naming(price.observation))?;
+        let row: SyntheticPriceRowV1 = serde_json::from_str(&observation.sanitized_representation)
+            .map_err(|_| EngineError::refused("prices").naming(observation.id))?;
         let identifier = SecuritySourceIdV1 {
             source: row.source.clone(),
             identifier: row.identifier.clone(),
@@ -168,7 +177,7 @@ pub(crate) fn derive(
             || row.precision > 18
             || row.basis == 0
         {
-            return Err(invalid());
+            return Err(EngineError::refused("prices").naming(observation.id));
         }
     }
     // The position each security in scope belongs to.
@@ -178,7 +187,7 @@ pub(crate) fn derive(
             && scope.contains(&p.quantity_account)
             && held.insert(p.security, p.id).is_some()
         {
-            return Err(invalid());
+            return Err(EngineError::refused("scope").naming(p.id));
         }
     }
     let mut snapshot = draft.clone();
@@ -194,7 +203,10 @@ pub(crate) fn derive(
                 .filter(|(_, a)| a.position == position)
                 .max_by_key(|(_, a)| a.version);
             let version = match prior {
-                Some((_, a)) => a.version.checked_add(1).ok_or_else(invalid)?,
+                Some((_, a)) => a
+                    .version
+                    .checked_add(1)
+                    .ok_or_else(|| EngineError::refused("absences"))?,
                 None => 1,
             };
             snapshot.absences.push(HoldingAbsenceV1 {
@@ -219,7 +231,7 @@ pub(crate) fn position_of(
     });
     match (positions.next(), positions.next()) {
         (Some(position), None) => Ok(position),
-        _ => Err(invalid()),
+        _ => Err(EngineError::refused("quantity_account")),
     }
 }
 
@@ -242,15 +254,17 @@ pub(crate) fn opening_evidence(
             .map(|holding| (snapshot, holding))
     });
     let (Some((snapshot, holding)), None) = (listed.next(), listed.next()) else {
-        return Err(invalid());
+        return Err(EngineError::refused("evidence").naming(evidence.observation));
     };
-    let quantity = holding.quantity.ok_or_else(invalid)?;
+    let quantity = holding
+        .quantity
+        .ok_or_else(|| EngineError::refused("evidence").naming(snapshot.id))?;
     if !matches!(snapshot.as_of, TemporalValue::Date { civil, .. } if civil == cutoff)
         || !snapshot.scope.contains(&position.quantity_account)
         || holding.security != Some(position.security)
         || quantity.normalized()? != evidence.amount.normalized()?
     {
-        return Err(invalid());
+        return Err(EngineError::refused("evidence").naming(snapshot.id));
     }
     Ok(())
 }
@@ -294,7 +308,7 @@ pub(crate) fn new_rows<'a>(
             Some(AuthoritativeRecordV1::ImportReceipt(_))
         )
     {
-        return Err(invalid());
+        return Err(EngineError::refused("receipt").naming(receipt));
     }
     let mut rows = Rows::new();
     for record in next.records.values() {
@@ -308,15 +322,15 @@ pub(crate) fn new_rows<'a>(
         let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
             next.records.get(&source.into())
         else {
-            return Err(invalid());
+            return Err(EngineError::refused("holdings").naming(source));
         };
         let [facet] = product.product.facets.as_slice() else {
-            return Err(invalid());
+            return Err(EngineError::refused("holdings").naming(source));
         };
         if prior.records.contains_key(&source.into())
             || rows.insert(source, (observation, facet)).is_some()
         {
-            return Err(invalid());
+            return Err(EngineError::refused("holdings").naming(source));
         }
     }
     Ok(rows)
@@ -376,7 +390,7 @@ pub(crate) fn latest(
     let mut covering: Keyed<(&HoldingsSnapshotV1, Date)> = None;
     for snapshot in snapshots(state) {
         let TemporalValue::Date { civil, .. } = snapshot.as_of else {
-            return Err(invalid());
+            return Err(EngineError::refused("as_of").naming(snapshot.id));
         };
         if civil > through || !snapshot.scope.contains(&position.quantity_account) {
             continue;
@@ -395,7 +409,9 @@ pub(crate) fn latest(
             let value = SnapshotQuantityV1 {
                 snapshot: snapshot.id,
                 as_of: civil,
-                quantity: holding.quantity.ok_or_else(invalid)?,
+                quantity: holding
+                    .quantity
+                    .ok_or_else(|| EngineError::refused("holdings").naming(snapshot.id))?,
                 market_value: holding.market_value,
             };
             listed = Some((key, value));

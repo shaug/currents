@@ -46,10 +46,6 @@ pub trait ProposalProducer {
     fn propose(&self, input: &ProposalInputV1) -> ProducerResultV1;
 }
 
-fn invalid() -> EngineError {
-    EngineError::invalid()
-}
-
 impl OrganizationEngine {
     /// Give `input` to `producer` once and plan its result as one proposal
     /// record with no accounting effect. The plan holds nothing else.
@@ -64,7 +60,7 @@ impl OrganizationEngine {
             .into_iter()
             .map(|output| match output {
                 ProducerOutputV1::Value(value) => Ok(value),
-                ProducerOutputV1::Grant(_) => Err(invalid()),
+                ProducerOutputV1::Grant(_) => Err(EngineError::refused("outputs")),
             })
             .collect::<Result<Vec<_>, _>>()?;
         // The ID derives from everything else the proposal holds. The same
@@ -79,7 +75,8 @@ impl OrganizationEngine {
             result.confidence,
             &result.note,
         );
-        let bytes = serde_json::to_vec(&(state.through, content)).map_err(|_| invalid())?;
+        let bytes = serde_json::to_vec(&(state.through, content))
+            .map_err(|_| EngineError::refused("outputs"))?;
         let proposal = OrganizationProposalV1 {
             id: derived_id(b"currents/organization-proposal/v1\0", &bytes)?,
             schema_version: 1,
@@ -135,7 +132,7 @@ pub(crate) fn validate(
             || !fresh.insert(p.id)
             || next.get(&p.id.into()) != Some(record)
         {
-            return Err(invalid());
+            return Err(EngineError::refused("id").naming(p.id));
         }
         proposal(next, p)?;
     }
@@ -176,11 +173,23 @@ fn proposal(
             && set.insert((output.leg, output.field as u8))
             && crate::organization::is_value(next, output.field, output.value)
     });
-    if legs_valid && inputs_valid && context_valid && outputs_valid && p.confidence <= 10_000 {
-        Ok(())
-    } else {
-        Err(invalid())
+    let refused = |field: &'static str| EngineError::refused(field).naming(p.id);
+    if !legs_valid {
+        return Err(refused("legs"));
     }
+    if !inputs_valid {
+        return Err(refused("inputs"));
+    }
+    if !context_valid {
+        return Err(refused("context"));
+    }
+    if !outputs_valid {
+        return Err(refused("outputs"));
+    }
+    if p.confidence > 10_000 {
+        return Err(refused("confidence"));
+    }
+    Ok(())
 }
 
 /// An assignment whose source names a proposal adopts it. The proposal was
@@ -196,7 +205,7 @@ pub(crate) fn adopted(
     let (Some(AuthoritativeRecordV1::OrganizationProposal(p)), Some(value)) =
         (prior.get(&id.into()), &a.value)
     else {
-        return Err(invalid());
+        return Err(EngineError::refused("source").naming(id));
     };
     let suggested = a.legs.iter().all(|&leg| {
         p.outputs.iter().any(|output| {
@@ -205,5 +214,9 @@ pub(crate) fn adopted(
                 && crate::organization::adoptable(output.field, output.value) == *value
         })
     });
-    if suggested { Ok(()) } else { Err(invalid()) }
+    if suggested {
+        Ok(())
+    } else {
+        Err(EngineError::refused("value").naming(id))
+    }
 }

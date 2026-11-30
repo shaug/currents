@@ -127,6 +127,7 @@ impl ClosureControl {
             Err(EngineError {
                 class: ErrorClass::Canceled,
                 affected_scope: vec![],
+                field: None,
                 next_action: SafeNextAction::RetrySameCommand,
             })
         } else {

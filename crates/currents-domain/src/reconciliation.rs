@@ -213,7 +213,7 @@ impl ReconciliationEngine {
     ) -> Result<DecisionPlan, EngineError> {
         let recorded = Self::claim(state, claim)?;
         if Self::lifecycle(state, claim)? != ReconciliationStatus::Proposed {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("claim").naming(claim));
         }
         if digest != recorded.dependency_digest
             || Self::applicability(state, claim)? != ClaimApplicabilityV1::Current
@@ -240,9 +240,11 @@ impl ReconciliationEngine {
         if !matches!(
             Self::lifecycle(state, claim)?,
             ReconciliationStatus::Proposed | ReconciliationStatus::PartiallySupported
-        ) || reason.trim().is_empty()
-        {
-            return Err(EngineError::invalid());
+        ) {
+            return Err(EngineError::refused("claim").naming(claim));
+        }
+        if reason.trim().is_empty() {
+            return Err(EngineError::refused("reason").naming(claim));
         }
         if digest != recorded.dependency_digest {
             return Err(dependencies::stale());
@@ -278,7 +280,7 @@ impl ReconciliationEngine {
                 }
                 AuthoritativeRecordV1::ReconciliationDisposition(d) if d.claim == claim => {
                     if decided.is_some() {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("claim").naming(claim));
                     }
                     decided = Some(match d.disposition {
                         ClaimDispositionV1::ConfirmedForScope => {
@@ -307,7 +309,7 @@ impl ReconciliationEngine {
         }
         let mut reasons = if recorded.kind == ReconciliationKindV1::Relationship {
             let [named] = recorded.accounting_dependencies.as_slice() else {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("accounting_dependencies").naming(claim));
             };
             let current = dependencies::association(state, *named)?;
             let digest = dependencies::relationship_digest(&current, recorded.comparison_version)?;
@@ -338,7 +340,7 @@ impl ReconciliationEngine {
     fn claim(state: &DomainState, id: ClaimId) -> Result<&ReconciliationClaimV1, EngineError> {
         match state.records.get(&id.into()) {
             Some(AuthoritativeRecordV1::ReconciliationClaim(claim)) if claim.id == id => Ok(claim),
-            _ => Err(EngineError::invalid()),
+            _ => Err(EngineError::refused("claim").naming(id)),
         }
     }
 }
@@ -350,7 +352,7 @@ pub(crate) fn readmit(prior: &DomainState, commit: &DomainCommitV1) -> Result<()
     let Some((AuthoritativeRecordV1::FrozenAccountingManifest(_), held)) =
         commit.records.split_last()
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("records"));
     };
     let plan = match held {
         [AuthoritativeRecordV1::ReconciliationClaim(claim)] => {
@@ -364,16 +366,19 @@ pub(crate) fn readmit(prior: &DomainState, commit: &DomainCommitV1) -> Result<()
                 ReconciliationEngine::dispute(prior, d.claim, d.dependency_digest, &d.reason)?
             }
         },
-        _ => return Err(EngineError::invalid()),
+        _ => return Err(EngineError::refused("records")),
     };
     let [decision] = commit.decisions.as_slice() else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("decisions"));
     };
-    if plan.records != held
-        || decision.decision_type != DecisionKind::Reconciliation
-        || !commit.command_result.effects.invalidations.is_empty()
-    {
-        return Err(EngineError::invalid());
+    if plan.records != held {
+        return Err(EngineError::refused("records"));
+    }
+    if decision.decision_type != DecisionKind::Reconciliation {
+        return Err(EngineError::refused("decisions").naming(decision.id));
+    }
+    if !commit.command_result.effects.invalidations.is_empty() {
+        return Err(EngineError::refused("command_result.effects.invalidations"));
     }
     Ok(())
 }
@@ -395,7 +400,8 @@ fn disposition(
     reason: &str,
 ) -> Result<DecisionPlan, EngineError> {
     // A claim takes at most one confirmation or dispute.
-    let bytes = serde_json::to_vec(&(claim, disposition)).map_err(|_| EngineError::invalid())?;
+    let bytes = serde_json::to_vec(&(claim, disposition))
+        .map_err(|_| EngineError::refused("claim").naming(claim))?;
     let record = ReconciliationDispositionV1 {
         id: derived_id(b"currents/reconciliation-disposition/v1\0", &bytes)?,
         claim,
@@ -456,11 +462,11 @@ impl<'a> Statement<'a> {
                                 temporal: &facet.temporal,
                                 kind,
                             }),
-                            _ => return Err(EngineError::invalid()),
+                            _ => return Err(EngineError::refused("evidence").naming(o.id)),
                         }
                     }
                 }
-                _ => return Err(EngineError::invalid()),
+                _ => return Err(EngineError::refused("evidence").naming(*id)),
             }
         }
         Ok(statement)
@@ -514,7 +520,9 @@ fn activity(
         &request.cutoffs,
         &evidence,
     )?;
-    let start = scope.start.ok_or_else(EngineError::invalid)?;
+    let start = scope
+        .start
+        .ok_or_else(|| EngineError::refused("cutoffs.start"))?;
     let inputs = ClaimInputs::read(state, &scope)?;
     let catalog = dependencies::catalog(state, scope.account)?;
     let unit = catalog.unit_id;
@@ -527,7 +535,7 @@ fn activity(
             .any(|(l, ..)| RecordId::from(l.observation) == *id);
         let names_leg = legs.iter().any(|leg| RecordId::from(leg.id) == *id);
         if !names_line && !names_leg {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("exclusions").naming(*id));
         }
     }
     let excluded = |id: RecordId| exclusions.binary_search(&id).is_ok();
@@ -725,10 +733,10 @@ fn balance(
     )?;
     let statement = Statement::read(state, &evidence)?;
     let ([source], []) = (statement.balances.as_slice(), statement.lines.as_slice()) else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("evidence"));
     };
     if !request.exclusions.is_empty() {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("exclusions"));
     }
     let catalog = dependencies::catalog(state, scope.account)?;
     let unit = catalog.unit_id;
@@ -874,7 +882,7 @@ fn holdings(
         &evidence,
     )?;
     if !request.exclusions.is_empty() {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("exclusions"));
     }
     let mut lines = Vec::new();
     for id in &evidence {
@@ -886,10 +894,10 @@ fn holdings(
                 }
                 for (facet, _) in facets(state, o.id)? {
                     let TemporalValue::Date { civil, .. } = facet.temporal else {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("evidence").naming(o.id));
                     };
                     if facet.kind != ObservationKind::Holding {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("evidence").naming(o.id));
                     }
                     let SourceValue::Known(quantity) = facet.amount else {
                         return Err(incomplete());
@@ -901,11 +909,11 @@ fn holdings(
                     lines.push((line, quantity, civil));
                 }
             }
-            _ => return Err(EngineError::invalid()),
+            _ => return Err(EngineError::refused("evidence").naming(*id)),
         }
     }
     if lines.is_empty() {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("evidence"));
     }
     let inputs = ClaimInputs::read(state, &scope)?;
     let (read, accounting) = dependencies::quantity_read(state, &scope)?;
@@ -951,7 +959,7 @@ fn holdings(
             // Both sides are at the boundary, under the security's basis
             // there, so only quantities can differ.
             let HoldingDifferenceV1::Quantity(mismatch) = difference else {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("evidence"));
             };
             unmatched.insert(mismatch.source.unit_id);
             let difference = mismatch
@@ -1030,14 +1038,14 @@ fn relationship(
         request.evidence.as_slice(),
         request.exclusions.as_slice(),
     ) else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("evidence"));
     };
     let revision = dependencies::association(state, *named)?;
     if !matches!(
         revision.kind,
         RelationshipKind::Transfer | RelationshipKind::Payroll
     ) {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("evidence").naming(*named));
     }
     let mut reasons = Vec::new();
     let mut differences = Vec::new();
@@ -1105,7 +1113,7 @@ fn relationship(
             "Relationship settlement is partial for the listed reasons.",
         )
     };
-    let unit = unit.ok_or_else(EngineError::invalid)?;
+    let unit = unit.ok_or_else(|| EngineError::refused("evidence").naming(revision.id))?;
     let dependency_digest =
         dependencies::relationship_digest(&revision, RELATIONSHIP_COMPARISON_VERSION)?;
     let recorded = recorded_request(
@@ -1182,7 +1190,7 @@ pub(crate) fn facets(
                 .insert(facet.lineage_key, (facet, kind))
                 .is_some_and(|old| old != (facet, kind))
             {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("evidence").naming(observation));
             }
         }
     }
@@ -1235,7 +1243,7 @@ fn recorded_request(
 /// A claim's ID derives from the request it records, so the same request at
 /// the same basis yields the same claim, and replay derives the ID again.
 fn claim_id(recorded: &ReconciliationRequestV1) -> Result<ClaimId, EngineError> {
-    let bytes = serde_json::to_vec(recorded).map_err(|_| EngineError::invalid())?;
+    let bytes = serde_json::to_vec(recorded).map_err(|_| EngineError::refused("evidence"))?;
     derived_id(b"currents/reconciliation-claim/v1\0", &bytes)
 }
 
