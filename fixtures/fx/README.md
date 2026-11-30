@@ -55,7 +55,7 @@ rate to 4 decimal places.
 
 ## Household conversion
 
-The household conversion tests in `cur_023.rs` write their rates files
+The household conversion tests in `currency_exchange.rs` write their rates files
 inline, one row each, from the same `synthetic-bank` venue and connection.
 Checking A reports 1,000.00 USD, savings S 250.00 USD and EU, cash account
 E, 100.00 EUR, each as of 2026-11-10. The household reports in USD on
