@@ -1465,7 +1465,7 @@ impl BasisEngine {
                 AuthoritativeRecordV1::Recognition(recognition.clone()),
             ],
             invalidations: vec![],
-            accounting: AccountingIntent::Recognition(recognition),
+            accounting: AccountingIntent::Recognitions(vec![recognition]),
         })
     }
 
@@ -1631,7 +1631,7 @@ impl BasisEngine {
         let accounting = match recognition {
             Some(recognition) => {
                 records.push(AuthoritativeRecordV1::Recognition(recognition.clone()));
-                AccountingIntent::Recognition(recognition)
+                AccountingIntent::Recognitions(vec![recognition])
             }
             None => AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "every moved lot has an unknown cost".into(),

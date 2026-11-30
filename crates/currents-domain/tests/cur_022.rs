@@ -602,9 +602,7 @@ fn cur_022_1_sale_posts_basis_and_gain() {
     ];
     let request = adoption(9000, 8240, "2026-03-02", &postings);
     let plan = BasisEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let posted: Vec<(AccountId, Amount, TemporalValue)> = recognition
         .postings
         .iter()
@@ -685,18 +683,19 @@ fn cur_022_1_sale_posts_basis_and_gain() {
         AuthoritativeRecordV1::Recognition(without_gain.clone()),
     ];
     let frozen =
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(without_gain), &state).unwrap();
+        AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![without_gain]), &state)
+            .unwrap();
     rejected(&state, &candidate(&state, records, frozen));
     // And the exact records with the frozen entry of the changed
     // recognition.
     let records = plan.records.clone();
     let frozen = AccountingAdapter::freeze(
-        &AccountingIntent::Recognition({
+        &AccountingIntent::Recognitions(vec![{
             let mut changed = recognition.clone();
             changed.postings.retain(|p| p.account_id != account_id(G));
             changed.postings[0].amount = usd(&"36.00".into());
             changed
-        }),
+        }]),
         &state,
     )
     .unwrap();
@@ -1538,9 +1537,7 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
 
     let request = explicit_adoption(selection.clone());
     let plan = BasisEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let posted: Vec<(AccountId, Amount)> = recognition
         .postings
         .iter()
@@ -1993,10 +1990,10 @@ fn cur_022_4_cost_correction_reverses_gain() {
     // Replay refuses the commit without the allocation's reversal, and a
     // revision that does not list it.
     let alone = AccountingAdapter::freeze(
-        &AccountingIntent::Correction(match &plan.accounting {
+        &AccountingIntent::Corrections(vec![match &plan.accounting {
             AccountingIntent::Corrections(all) => all[0].clone(),
             other => panic!("several corrections, not {other:?}"),
-        }),
+        }]),
         &state,
     )
     .unwrap();
@@ -2162,7 +2159,7 @@ fn cur_022_4_quantity_correction_reverses_later_allocations() {
         panic!("a trade correction")
     };
     assert!(retired_allocations.is_empty());
-    assert!(matches!(plan.accounting, AccountingIntent::Correction(_)));
+    assert!(matches!(&plan.accounting, AccountingIntent::Corrections(c) if c.len() == 1));
     let next = admit(&both, &corrected(&both, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), Some(usd(&o["gain_before"])));
     assert_eq!(balance_of(&next, K), Some(usd(&o["carrying_before"])));
@@ -2515,9 +2512,7 @@ fn cur_022_transfer_keeps_acquisition_dates() {
     let cost = usd(&o["moved_cost"]);
     let request = lot_transfer(9100, LotSelectionV1::Fifo, Some(cost));
     let plan = BasisEngine::transfer(&state, &request).unwrap();
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let posted: Vec<(AccountId, Amount, &TemporalValue)> = recognition
         .postings
         .iter()
@@ -3562,7 +3557,7 @@ fn cur_022_backfill_replay() {
     let [retire, _] = corrections.as_slice() else {
         panic!("the retirement and the basis reversal")
     };
-    let dropped = AccountingIntent::Correction(retire.clone());
+    let dropped = AccountingIntent::Corrections(vec![retire.clone()]);
     let batch = AccountingAdapter::freeze(&dropped, &based).unwrap();
     rejected(&based, &invalidating(&based, &rebase, batch.clone()));
     // So is a commit whose closure and invalidations drop it too.
@@ -3575,11 +3570,15 @@ fn cur_022_backfill_replay() {
     rejected(&based, &invalidating(&based, &forged, batch));
 
     // A batch that emits the buy before the new opening is refused.
-    let AccountingIntent::Correction(retire) = &plan.accounting else {
+    let AccountingIntent::Corrections(corrections) = &plan.accounting else {
+        panic!("one correction")
+    };
+    let [retire] = corrections.as_slice() else {
         panic!("one correction")
     };
     let mut swapped = retire.clone();
     swapped.replacement.reverse();
-    let batch = AccountingAdapter::freeze(&AccountingIntent::Correction(swapped), &state).unwrap();
+    let batch =
+        AccountingAdapter::freeze(&AccountingIntent::Corrections(vec![swapped]), &state).unwrap();
     rejected(&state, &invalidating(&state, &plan, batch));
 }

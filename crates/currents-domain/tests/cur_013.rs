@@ -178,9 +178,7 @@ fn cur_013_1() {
     let mut request = posted(final_source.clone(), 400, 30);
     request.movement_mut().prior_pending = Some(id(300));
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("posted activity requires money")
-    };
+    let recognition = only_recognition(&plan);
     assert_eq!(recognition.postings.len(), 2);
     assert_eq!(recognition.postings[0].amount, amount(-96));
     apply(&mut state, &plan);
@@ -210,9 +208,7 @@ fn cur_013_2() {
         amount: corroboration.amount,
     });
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognition(r) = &plan.accounting else {
-        panic!()
-    };
+    let r = only_recognition(&plan);
     assert_eq!(r.postings[0].amount, amount(-96));
     assert_eq!(r.leg_ids.len(), 1);
     assert_eq!(r.evidence_allocations.len(), 2);
@@ -231,9 +227,7 @@ fn unknown_opening_case() {
     let mut request = posted(source, 300, 40);
     request.movement_mut().unresolved_account = Some(AccountId(id(40).0));
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognition(r) = &plan.accounting else {
-        panic!()
-    };
+    let r = only_recognition(&plan);
     assert_eq!(r.kind, RecognitionKind::Activity);
     assert_eq!(r.postings[0].amount, amount(3300));
     assert_eq!(r.postings[1].account_id, AccountId(id(40).0));
@@ -317,9 +311,7 @@ fn cur_013_3() {
     let mut state = monetary_state();
     let request = supported_opening(&mut state);
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!()
-    };
+    let recognition = only_recognition(&plan);
     assert_eq!(recognition.kind, RecognitionKind::Opening);
     let segment = plan
         .records

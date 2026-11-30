@@ -222,7 +222,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     receipt.result = ImportResult::Complete;
     let seed = store
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: CommitSeq(1),
             records: vec![
                 AuthoritativeRecordV1::Dataset(dataset),
@@ -230,7 +230,6 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
             ],
             decisions: vec![],
             staged: vec![staged],
-            native: None,
             result: CommandResultV1 {
                 command_id: CommandId(id(50_002).0),
                 digest: Digest([25; 32]),

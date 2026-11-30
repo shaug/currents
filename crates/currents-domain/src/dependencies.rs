@@ -5,14 +5,17 @@
 //! except its display name, the coverage report an Activity claim used and
 //! the later reports from the same source that contradict it, the account's
 //! opening anchor where it decides the claim, and the comparison version. A
-//! Holdings claim compares no journal, so its digest covers no leg or anchor.
-//! A Relationship claim's digest covers only the association's root and
-//! current revision. Legs are keyed by their stable identity, so an
-//! identity-only correction, which replaces recognition and posting IDs and
-//! keeps the legs, leaves the digest unchanged. A claim whose recorded digest
-//! differs from the digest at a later state no longer applies there.
+//! Holdings claim's digest covers, in place of legs, the recognitions and
+//! corporate actions its journal quantity read; no anchor enters it. A Relationship claim's digest
+//! covers only the association's root and current revision. Legs are keyed
+//! by their stable identity, so an identity-only correction, which replaces
+//! recognition and posting IDs and keeps the legs, leaves the digest
+//! unchanged. A claim whose recorded digest differs from the digest at a
+//! later state no longer applies there.
 use crate::activity_predicate::civil_date;
 use crate::catalog::{CatalogEngine, incomplete};
+use crate::investments::InvestmentEngine;
+use crate::investments::quantity::PositionHoldingsV1;
 use crate::reconciliation::InvalidationReasonV1;
 use currents_types::*;
 use serde_json::json;
@@ -327,6 +330,33 @@ pub(crate) fn current_version(
     }
 }
 
+/// What a Holdings claim reads of the journal at its boundary: what the one
+/// position whose quantity account is the scope account holds by then, and
+/// the records that decide it, in ID order. Those are each live recognition
+/// that posts the account by then, the recognition of each trade by then
+/// whose quantity is missing, and each unsupported corporate action on the
+/// security in effect by then. The quantity engine reads by effective date,
+/// so another basis is refused.
+pub(crate) fn quantity_read(
+    state: &DomainState,
+    scope: &ClaimScope<'_>,
+) -> Result<(PositionHoldingsV1, Vec<RecordId>), EngineError> {
+    if scope.basis != DateBasis::Effective {
+        return Err(EngineError::invalid());
+    }
+    let position = crate::investments::holdings::position_of(state, scope.account)?;
+    let read = InvestmentEngine::holdings(state, position.id, scope.end)?;
+    let mut records = crate::investments::quantity::posting(state, scope.account, scope.end)?;
+    for trade in &read.missing_quantity {
+        let Some(AuthoritativeRecordV1::Trade(trade)) = state.records.get(trade) else {
+            return Err(incomplete());
+        };
+        records.insert(RecordId(trade.recognition.0));
+    }
+    records.extend(&read.unresolved);
+    Ok((read, records.into_iter().collect()))
+}
+
 /// The account's current catalog terms.
 pub(crate) fn catalog(
     state: &DomainState,
@@ -348,7 +378,8 @@ pub(crate) fn catalog(
 pub(crate) struct ClaimInputs {
     /// Each named observation and its latest explicit revision.
     observations: Vec<(RecordId, RecordId)>,
-    /// Each relevant live leg, in leg order.
+    /// Each relevant live leg, in leg order; for a Holdings claim, each
+    /// record its journal quantity read, in ID order.
     rows: Vec<serde_json::Value>,
     /// The account's catalog terms with a blank display name.
     catalog: SetAccountCatalogV1,
@@ -371,17 +402,18 @@ impl ClaimInputs {
         }
         observations.sort();
         observations.dedup();
-        // A Holdings claim compares no journal amount, so no leg or anchor
-        // decides it.
-        let journal = scope.kind != ReconciliationKindV1::Holdings;
-        let rows = if journal {
+        let rows = if scope.kind == ReconciliationKindV1::Holdings {
+            quantity_read(state, scope)?
+                .1
+                .iter()
+                .map(|id| json!(id))
+                .collect()
+        } else {
             live_legs(state)?
                 .into_iter()
                 .filter(|leg| scope.relevant(leg))
                 .map(row)
                 .collect::<Result<_, _>>()?
-        } else {
-            Vec::new()
         };
         let mut catalog = catalog(state, scope.account)?;
         catalog.display_name = String::new();
@@ -398,11 +430,7 @@ impl ClaimInputs {
             catalog,
             coverage,
             contradictions,
-            anchor: if journal {
-                Anchor::active(state, scope.account)?.filter(|a| scope.decided_by(a))
-            } else {
-                None
-            },
+            anchor: Anchor::active(state, scope.account)?.filter(|a| scope.decided_by(a)),
         })
     }
 
@@ -479,8 +507,15 @@ impl ClaimInputs {
         let mut compared = self.clone();
         compared.rows = Vec::new();
         for id in &claim.accounting_dependencies {
-            if let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(id) {
-                compared.rows.push(row(leg)?);
+            match state.records.get(id) {
+                Some(AuthoritativeRecordV1::FinancialLeg(leg)) => compared.rows.push(row(leg)?),
+                Some(
+                    AuthoritativeRecordV1::Recognition(_)
+                    | AuthoritativeRecordV1::CorporateAction(_),
+                ) if scope.kind == ReconciliationKindV1::Holdings => {
+                    compared.rows.push(json!(id));
+                }
+                _ => {}
             }
         }
         for (named, current) in &mut compared.observations {

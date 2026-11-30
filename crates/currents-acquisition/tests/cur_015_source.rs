@@ -143,12 +143,11 @@ async fn relationship_capture_retains_exact_bytes_and_separate_times_without_mon
     };
     let commit = store
         .writer()
-        .append(currents_storage::HistoryAppend {
+        .synthetic_append_records(currents_storage::HistoryAppend {
             prior_head: CommitSeq(0),
             records: plan.records,
             decisions: vec![],
             staged: vec![staged],
-            native: None,
             result: command,
         })
         .await

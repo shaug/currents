@@ -406,7 +406,7 @@ impl FxEngine {
                 AuthoritativeRecordV1::Recognition(recognition.clone()),
             ],
             invalidations: vec![],
-            accounting: AccountingIntent::Recognition(recognition),
+            accounting: AccountingIntent::Recognitions(vec![recognition]),
         })
     }
 }

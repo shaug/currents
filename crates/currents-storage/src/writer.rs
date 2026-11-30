@@ -70,7 +70,7 @@ impl Writer {
         plan: &DecisionPlan,
         supplied: &AccountingBatchV1,
     ) -> Result<(), EngineError> {
-        if !matches!(&plan.accounting, AccountingIntent::Correction(_))
+        if !matches!(&plan.accounting, AccountingIntent::Corrections(c) if c.len() == 1)
             || !Self::is_fresh_freeze(prior, plan, supplied)?
         {
             return Err(EngineError::invalid());
@@ -89,10 +89,8 @@ impl Writer {
     ) -> Result<(), EngineError> {
         // The first correction retires the old opening for the new opening and
         // backfill; each later one issues one transfer recognition again.
-        let corrections = match &plan.accounting {
-            AccountingIntent::Correction(correction) => std::slice::from_ref(correction),
-            AccountingIntent::Corrections(corrections) => corrections.as_slice(),
-            _ => return Err(EngineError::invalid()),
+        let AccountingIntent::Corrections(corrections) = &plan.accounting else {
+            return Err(EngineError::invalid());
         };
         let mut segments = plan.records.iter().filter_map(|record| match record {
             AuthoritativeRecordV1::AccountingSegment(segment) => Some(segment),
@@ -226,13 +224,12 @@ impl Writer {
         }
         let commit = self
             .append_closure(
-                crate::HistoryAppend {
+                crate::history::HistoryAppend {
                     prior_head: prepared.prior_head,
                     records,
                     decisions: prepared.decisions,
                     result: prepared.result,
                     staged,
-                    native: None,
                 },
                 batch,
                 &prepared.control,
@@ -251,7 +248,7 @@ impl Writer {
         let audited = self.history().audited_tip().await?;
         let mut tx = self
             .accounting
-            .begin_authority(CommandId(uuid::Uuid::nil()), None)
+            .begin_authority(CommandId(uuid::Uuid::nil()))
             .await
             .map_err(|error| match error {
                 // A busy file is retryable; anything else that stops the

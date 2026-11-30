@@ -34,10 +34,9 @@ impl AtomicStore {
     pub async fn begin_authority(
         &self,
         command: CommandId,
-        operation: Option<&PreparedNativeOperation>,
     ) -> Result<AuthorityTransaction<'_>, AtomicFailure> {
         self.store
-            .currents_begin_authority(operation.map(|v| &v.operation))
+            .currents_begin_authority(None)
             .await
             .map(|inner| AuthorityTransaction { inner, command })
             .map_err(|e| {
@@ -334,7 +333,7 @@ mod tests {
         .await
         .unwrap();
         let command = CommandId("00000000-0000-0000-0000-000000000001".parse().unwrap());
-        let genesis = adapter.begin_authority(command, None).await.unwrap();
+        let genesis = adapter.begin_authority(command).await.unwrap();
         let empty = genesis.checkpoint().to_owned();
         verify_native_checkpoint(&genesis.native_head(), &empty).unwrap();
         genesis.rollback().await.unwrap();
@@ -374,10 +373,8 @@ mod tests {
                     ),
             )),
         };
-        let mut tx = adapter
-            .begin_authority(command, Some(&operation))
-            .await
-            .unwrap();
+        let mut tx = adapter.begin_authority(command).await.unwrap();
+        tx.apply_native(&operation).await.unwrap();
         let text = tx.checkpoint().to_owned();
         let head = tx.native_head();
         assert_ne!(Checkpoint::parse_text(&text).unwrap().head(), before);
@@ -397,7 +394,7 @@ mod tests {
             books.head().await.unwrap(),
             Checkpoint::parse_text(&text).unwrap().head()
         );
-        let no_effect = adapter.begin_authority(command, None).await.unwrap();
+        let no_effect = adapter.begin_authority(command).await.unwrap();
         assert_eq!(no_effect.native_head(), head);
         no_effect.rollback().await.unwrap();
         let saved: String =

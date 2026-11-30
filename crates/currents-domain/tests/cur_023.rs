@@ -115,9 +115,7 @@ fn entry_postings(batch: &AccountingBatchV1) -> BTreeMap<AccountId, Amount> {
 fn cur_023_1_currencies_balance_separately() {
     let (state, rows) = exchanging();
     let plan = FxEngine::recognize(&state, &usd_for_eur(&state, &rows)).unwrap();
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(&plan);
     let expected = amounts(&[
         (A, usd_cents(-10000)),
         (XU, usd_cents(10000)),
@@ -885,9 +883,7 @@ fn cur_023_rate_lookup_rules() {
 
 /// The postings of `plan`'s recognition by account, each account once.
 fn posted_by_account(plan: &DecisionPlan) -> BTreeMap<AccountId, Amount> {
-    let AccountingIntent::Recognition(recognition) = &plan.accounting else {
-        panic!("one recognition")
-    };
+    let recognition = only_recognition(plan);
     let mut found = BTreeMap::new();
     for p in &recognition.postings {
         let fresh = found.insert(p.account_id, p.amount.normalized().unwrap());

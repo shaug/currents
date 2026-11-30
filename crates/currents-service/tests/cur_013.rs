@@ -226,13 +226,12 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     ));
     store
         .writer()
-        .append_closure(
+        .synthetic_append(
             HistoryAppend {
                 prior_head: CommitSeq(0),
                 records,
                 decisions: vec![],
                 staged,
-                native: None,
                 result: CommandResultV1 {
                     command_id: CommandId(support::id(100_001).0),
                     digest: Digest([13; 32]),
@@ -655,12 +654,11 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
     for (i, records) in groups.into_iter().enumerate() {
         let result = store
             .writer()
-            .append(HistoryAppend {
+            .synthetic_append_records(HistoryAppend {
                 prior_head: before.through,
                 records,
                 decisions: vec![],
                 staged: vec![],
-                native: None,
                 result: CommandResultV1 {
                     command_id: CommandId(support::id(7000 + i as u128).0),
                     digest: Digest([77; 32]),
@@ -699,12 +697,11 @@ async fn append_later_enrichment(f: &mut Fixture, path: &Path, empty: NativeHead
     input.records.insert(data::id(222), receipt);
     store
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: before.through,
             records: input.records.into_values().collect(),
             decisions: vec![],
             staged: vec![staged],
-            native: None,
             result: CommandResultV1 {
                 command_id: CommandId(support::id(9000).0),
                 digest: Digest([19; 32]),
@@ -764,7 +761,7 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     // Exercise existing immutable policy-version history, not a new policy-editing command.
     store
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: prefix.through,
             records: vec![
                 AuthoritativeRecordV1::DatasetPolicy(policy),
@@ -772,7 +769,6 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
             ],
             decisions: vec![],
             staged: vec![],
-            native: None,
             result: CommandResultV1 {
                 command_id: CommandId(support::id(9100).0),
                 digest: Digest([23; 32]),
@@ -841,12 +837,11 @@ async fn coherent_catalog_corruption_cannot_activate_replay_projection() {
     // economic role/identity rejection belongs to the delivered C08 replay owner.
     store
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: before.through,
             records: vec![AuthoritativeRecordV1::AccountCatalogRevision(revision)],
             decisions: vec![],
             staged: vec![],
-            native: None,
             result: CommandResultV1 {
                 command_id: CommandId(support::id(99000).0),
                 digest: Digest([29; 32]),
@@ -1044,7 +1039,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
     }
     store
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: before.through,
             records: vec![
                 AuthoritativeRecordV1::AccountCatalogRevision(first.clone()),
@@ -1052,7 +1047,6 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
             ],
             decisions: vec![],
             staged: vec![],
-            native: None,
             result: CommandResultV1 {
                 command_id: CommandId(support::id(98000).0),
                 digest: Digest([31; 32]),

@@ -145,9 +145,12 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
     assert!(index.reversed.contains(&retired));
 
     let plan = CorrectionEngine::correct(&old, &previously_active).unwrap();
+    let AccountingIntent::Corrections(corrections) = &plan.accounting else {
+        panic!("a correction plans corrections");
+    };
     assert!(matches!(
-        plan.accounting,
-        AccountingIntent::Correction(ref correction)
+        corrections.as_slice(),
+        [correction]
             if correction.active_recognition == retired
                 && correction.replacement == previously_active.replacement
     ));
@@ -308,9 +311,11 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     let mut wrong_request = request.clone();
     wrong_request.replacement[0].postings[0].amount.coefficient -= 1;
     wrong_request.replacement[0].postings[1].amount.coefficient += 1;
-    let wrong_frozen =
-        AccountingAdapter::freeze(&AccountingIntent::Correction(wrong_request), &old_basis)
-            .expect("balanced wrong economics must pass native shape checks");
+    let wrong_frozen = AccountingAdapter::freeze(
+        &AccountingIntent::Corrections(vec![wrong_request]),
+        &old_basis,
+    )
+    .expect("balanced wrong economics must pass native shape checks");
     assert_eq!(wrong_frozen.preconditions, frozen.preconditions);
     assert_eq!(wrong_frozen.operations.len(), frozen.operations.len());
     assert_ne!(wrong_frozen, frozen);
@@ -433,9 +438,11 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
         .pop()
         .unwrap();
     let old_index = old_basis.accounting.as_ref().unwrap();
-    let valid_batch =
-        AccountingAdapter::freeze(&AccountingIntent::Correction(request.clone()), &old_basis)
-            .unwrap();
+    let valid_batch = AccountingAdapter::freeze(
+        &AccountingIntent::Corrections(vec![request.clone()]),
+        &old_basis,
+    )
+    .unwrap();
     for mutation in 0..3 {
         let mut bad_batch = valid_batch.clone();
         match mutation {
@@ -449,9 +456,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
                     .insert(0, bad_batch.operations[0].clone());
             }
         }
-        assert!(
-            AccountingAdapter::verify_correspondence(&stored, Some(&bad_batch), old_index).is_err()
-        );
+        assert!(AccountingAdapter::verify_correspondence(&stored, &bad_batch, old_index).is_err());
     }
     for malformed in 0..8 {
         let mut candidate = stored.clone();
@@ -1014,7 +1019,10 @@ async fn cur_016_segment_commit_rejects_stale_or_altered_plans() {
 
     // A balanced frozen batch that differs from the one derived again.
     let mut wrong = plan.accounting.clone();
-    let AccountingIntent::Correction(correction) = &mut wrong else {
+    let AccountingIntent::Corrections(corrections) = &mut wrong else {
+        panic!("a replacement retires the old opening");
+    };
+    let [correction] = corrections.as_mut_slice() else {
         panic!("a replacement retires the old opening");
     };
     let postings = &mut correction.replacement[1].postings;

@@ -21,13 +21,12 @@ async fn metadata(store: &EncryptedStore) -> DomainCommitV1 {
     ));
     store
         .writer()
-        .append_closure(
+        .synthetic_append(
             HistoryAppend {
                 prior_head: CommitSeq(0),
                 records,
                 decisions: vec![],
                 staged: vec![],
-                native: None,
                 result: CommandResultV1 {
                     command_id: CommandId(fixture::id(90001).0),
                     digest: Digest([1; 32]),
@@ -229,9 +228,11 @@ async fn cur_011_4() {
     let AuthoritativeRecordV1::Recognition(recognition) = records[0].clone() else {
         panic!("fixture recognition")
     };
-    let batch =
-        AccountingAdapter::freeze(&AccountingIntent::Recognition(recognition.clone()), &state)
-            .unwrap();
+    let batch = AccountingAdapter::freeze(
+        &AccountingIntent::Recognitions(vec![recognition.clone()]),
+        &state,
+    )
+    .unwrap();
     append_batch(
         &source,
         2,
@@ -357,13 +358,12 @@ async fn append_batch(
     ));
     store
         .writer()
-        .append_closure(
+        .synthetic_append(
             HistoryAppend {
                 prior_head: batch.preconditions.through,
                 records,
                 decisions: vec![],
                 staged: vec![],
-                native: None,
                 result: CommandResultV1 {
                     command_id: CommandId(fixture::id(90001 + n).0),
                     digest: Digest([n as u8; 32]),
@@ -421,9 +421,11 @@ async fn cur_011_1() {
                 .sum::<i128>(),
             0
         );
-        let batch =
-            AccountingAdapter::freeze(&AccountingIntent::Recognition(recognition.clone()), &state)
-                .unwrap();
+        let batch = AccountingAdapter::freeze(
+            &AccountingIntent::Recognitions(vec![recognition.clone()]),
+            &state,
+        )
+        .unwrap();
         if variant == 5 {
             recognition.postings[0].id = fixture::id(888888);
         }
@@ -637,12 +639,11 @@ async fn append_import_history(
     let prior_native = source.writer().audited_prefix().await.unwrap().native_head;
     let commit = source
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: CommitSeq(2),
             records,
             decisions: vec![],
             staged: vec![raw, staged_metadata],
-            native: None,
             result: result.clone(),
         })
         .await
@@ -652,12 +653,11 @@ async fn append_import_history(
     result.digest = Digest([74; 32]);
     let commit = source
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: CommitSeq(3),
             records: vec![AuthoritativeRecordV1::AddressedParseProduct(second.clone())],
             decisions: vec![],
             staged: vec![],
-            native: None,
             result,
         })
         .await

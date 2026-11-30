@@ -446,7 +446,7 @@ async fn persisted_reparse() {
     };
     let bootstrap = store
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: CommitSeq(0),
             records: vec![
                 AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
@@ -459,7 +459,6 @@ async fn persisted_reparse() {
             decisions: vec![],
             result: result(800),
             staged: vec![],
-            native: None,
         })
         .await
         .unwrap();
@@ -490,7 +489,8 @@ async fn persisted_reparse() {
         let decision = DecisionEnvelopeV1 {
             id: id(generation + 900),
             commit: CommitSeq(seq),
-            item_position: plan.records.len() as u32,
+            // The append adds the manifest after the plan's records.
+            item_position: plan.records.len() as u32 + 1,
             decision_type: DecisionKind::Interpretation,
             schema_version: 1,
             actor: id(500),
@@ -510,13 +510,12 @@ async fn persisted_reparse() {
         };
         let commit = store
             .writer()
-            .append(HistoryAppend {
+            .synthetic_append_records(HistoryAppend {
                 prior_head: CommitSeq(seq - 1),
                 records: plan.records,
                 decisions: vec![decision],
                 result: r,
                 staged,
-                native: None,
             })
             .await
             .unwrap();
@@ -596,13 +595,12 @@ async fn persisted_reparse() {
         bad.product.source_version_id = source;
         let rejected = store
             .writer()
-            .append(HistoryAppend {
+            .synthetic_append_records(HistoryAppend {
                 prior_head: CommitSeq(3),
                 records: vec![AuthoritativeRecordV1::AddressedParseProduct(bad)],
                 decisions: vec![],
                 result: result(n + 1000),
                 staged: vec![],
-                native: None,
             })
             .await;
         assert!(rejected.is_err());
@@ -669,13 +667,12 @@ async fn persisted_attachment() {
     };
     store
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: CommitSeq(0),
             records: plan.records,
             decisions: vec![],
             result,
             staged,
-            native: None,
         })
         .await
         .unwrap();
