@@ -156,7 +156,8 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &["cur_006_1", "cur_006_2", "cur_006_3", "cur_006_4"],
     ),
-    // The failed-initializer boundary plus the two rejected-open tests (#192).
+    // The failed-initializer boundary, the two rejected-open tests (#192) and
+    // the two statement-cache tests.
     Suite::exact(
         "CUR-006",
         "currents-cipher",
@@ -165,7 +166,9 @@ pub(crate) const SUITES: &[Suite] = &[
         &[
             "tests::close_leaves_nothing_for_a_rejected_open_to_write",
             "tests::failed_open_waits_for_locked_initializer",
+            "tests::pooled_connections_cache_statements",
             "tests::rejected_key_does_not_apply_a_crash_wal",
+            "tests::the_key_statement_is_never_cached",
         ],
     ),
     // Later tickets share the target; this is CUR-007's own inventory.
@@ -208,7 +211,14 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-service",
         "command_lifecycle",
         "",
-        &["cur_010_1", "cur_010_2", "cur_010_3", "cur_010_4"],
+        &[
+            "a_failed_correspondence_check_stops_writes",
+            "cur_010_1",
+            "cur_010_2",
+            "cur_010_3",
+            "cur_010_4",
+            "refuses_a_frozen_batch_that_differs_from_its_plan",
+        ],
     ),
     Suite::exact(
         "CUR-011",
@@ -310,6 +320,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_015_opening_boundary_initial_and_remap",
             "cur_015_remap_preserves_existing_recognition_lineage",
             "cur_015_3_explicit_parser_correction_orders_without_recapture_capacity",
+            "transfer_recognition_dates_are_corrected_input",
         ],
     ),
     Suite::exact(
@@ -678,6 +689,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_021_holdings_claim_supported",
             "cur_021_holdings_claim_quantity_mismatch",
             "cur_021_holdings_claim_security_without_journal_quantity",
+            "trade_posting_in_another_unit_is_corrected_input",
         ],
     ),
     Suite::exact(
