@@ -680,7 +680,7 @@ impl Report {
             }),
             AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
                 id: id(self.n + 1),
-                schema_version: 2,
+                schema_version: 1,
                 product: ParseProductV1 {
                     source_version_id: id(self.n),
                     parser_id: "synthetic".into(),
@@ -691,7 +691,6 @@ impl Report {
                         amount: SourceValue::Known(
                             Amount::new(self.value, 0, UnitId(id(self.unit).0)).unwrap(),
                         ),
-                        relationships: vec![],
                         temporal: self.as_of.clone(),
                     }],
                 },
@@ -981,7 +980,6 @@ fn movement_on(
                         lineage_key: binding.facet,
                         kind: ObservationKind::Movement,
                         amount: SourceValue::Known(amount(value)),
-                        relationships: vec![],
                         temporal: date(day),
                     }],
                 },
@@ -1503,19 +1501,7 @@ fn carded() -> DomainState {
 /// The balance evidence binds no alias, so it is never a selected
 /// assertion.
 fn card_opening(state: &mut DomainState, owed: i128, posted_to_card: i128) -> ActivityRequestV1 {
-    let balance = evidence(state, 5000, owed, None);
-    let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
-        state.records.get_mut(&id(5000))
-    else {
-        panic!()
-    };
-    observation.semantic_kind = ObservationKind::Balance;
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&id(5001))
-    else {
-        panic!()
-    };
-    product.product.facets[0].kind = ObservationKind::Balance;
+    let balance = balance_evidence(state, 5000, owed);
     let mut opening = posted(balance.clone(), 5100, 50);
     on_account(&mut opening, account(CARD));
     opening.legs[0].leg.movement = amount(posted_to_card);
@@ -2235,7 +2221,6 @@ fn line(
                     lineage_key: binding.facet,
                     kind: ObservationKind::Movement,
                     amount: SourceValue::Known(amount(value)),
-                    relationships: vec![],
                     temporal: date(day),
                 }],
             },
@@ -2274,7 +2259,6 @@ fn transfer_leg(
         allocations,
         effective: date(day),
         posting: date(day),
-        relationships: vec![],
         unresolved_residual: SourceValue::Absent,
         interpretation: SourceValue::Known(interpretation()),
     }

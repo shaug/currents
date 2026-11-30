@@ -15,7 +15,7 @@ type Memo<K, V> = RefCell<BTreeMap<K, Result<V, EngineError>>>;
 pub(crate) struct Lookup<'a> {
     pub(crate) state: &'a DomainState,
     components: OnceCell<BTreeMap<AccountId, Vec<&'a AccountComponentV1>>>,
-    parsed: OnceCell<BTreeMap<RecordId, Vec<&'a AuthoritativeRecordV1>>>,
+    parsed: OnceCell<BTreeMap<RecordId, Vec<&'a AddressedParseProductV1>>>,
     recognitions: OnceCell<Vec<&'a RecognitionV1>>,
     replaced: OnceCell<ReplacedAdoptions>,
     catalogs: Memo<RecordId, AccountCatalogRevisionV1>,
@@ -65,22 +65,16 @@ impl<'a> Lookup<'a> {
             .get(&account)
             .map_or(&[], Vec::as_slice)
     }
-    /// The parse products, addressed or not, of one observation version, in
-    /// record order.
-    pub(crate) fn parsed(&self, version: RecordId) -> &[&'a AuthoritativeRecordV1] {
+    /// The parse products of one observation version, in record order.
+    pub(crate) fn parsed(&self, version: RecordId) -> &[&'a AddressedParseProductV1] {
         let state = self.state;
         self.parsed
             .get_or_init(|| {
                 let mut all = BTreeMap::<_, Vec<_>>::new();
                 for record in state.records.values() {
-                    let version = match record {
-                        AuthoritativeRecordV1::AddressedParseProduct(p) => {
-                            p.product.source_version_id
-                        }
-                        AuthoritativeRecordV1::ParseProduct(p) => p.source_version_id,
-                        _ => continue,
-                    };
-                    all.entry(version).or_default().push(record);
+                    if let AuthoritativeRecordV1::AddressedParseProduct(p) = record {
+                        all.entry(p.product.source_version_id).or_default().push(p);
+                    }
                 }
                 all
             })

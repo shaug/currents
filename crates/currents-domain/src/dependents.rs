@@ -227,8 +227,7 @@ pub(crate) struct Dependents {
 }
 
 /// Assess every dependent record against one change. Review records,
-/// forecast runs, occurrence matches, allocations and associations that name
-/// an affected account or a retired identity refuse the change, until their
+/// forecast runs and occurrence matches that name an affected account or a retired identity refuse the change, until their
 /// owners define correction rules. So does an organization record on a
 /// retired identity other than a leg, and a live disposal basis or lot
 /// transfer on any retired identity. A disposal basis whose recognition is
@@ -255,9 +254,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         match record {
             AuthoritativeRecordV1::Review(_)
             | AuthoritativeRecordV1::ForecastRun(_)
-            | AuthoritativeRecordV1::OccurrenceMatch(_)
-            | AuthoritativeRecordV1::Allocation(_)
-            | AuthoritativeRecordV1::Association(_) => {
+            | AuthoritativeRecordV1::OccurrenceMatch(_) => {
                 if names_any(&serialized(record)?, &names) {
                     return Err(EngineError::version());
                 }

@@ -267,8 +267,7 @@ pub(crate) fn initial(
     let mut event_legs = BTreeSet::new();
     for event in &request.events {
         insert(event.id)?;
-        if !event.relationships.is_empty()
-            || event.interpretation != SourceValue::Known(revision.interpretation.clone())
+        if event.interpretation != SourceValue::Known(revision.interpretation.clone())
             || event.legs.is_empty()
         {
             return Err(invalid());
@@ -295,7 +294,6 @@ pub(crate) fn initial(
         insert(RecordId(leg.id.0))?;
         if !revision.legs.contains(&leg.id)
             || !leg.allocations.is_empty()
-            || !leg.relationships.is_empty()
             || leg.interpretation != SourceValue::Known(revision.interpretation.clone())
             || leg.unresolved_residual != SourceValue::Absent
             || leg.movement.coefficient == 0

@@ -330,7 +330,6 @@ fn observed(
                 lineage_key: ids.facet,
                 kind: row.kind,
                 amount: row.amount,
-                relationships: vec![],
                 temporal: row.temporal,
             }],
         },

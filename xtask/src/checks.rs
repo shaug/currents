@@ -514,7 +514,7 @@ const CUR_017_SUITES: &Suites = &[
             "cur_017_4_available_posted_never_compared",
             "cur_017_balance_boundary_and_unit",
             "cur_017_balance_needs_anchor",
-            "cur_017_balance_kind_product_versions",
+            "cur_017_balance_kind_product",
             "cur_017_balance_claim_replay_and_applicability",
             "cur_017_anchor_invalidates_activity_claim",
             "cur_017_4_holdings_value_match_fails",

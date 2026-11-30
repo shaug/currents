@@ -170,6 +170,12 @@ pub(super) async fn bootstrap_genesis(
         o.temporal = fixture::date(item.day);
         p.product.facets[0].kind = item.kind;
         p.product.facets[0].temporal = fixture::date(item.day);
+        if item.kind == ObservationKind::Balance {
+            p.balance_kinds = vec![BalanceFacetKindV1 {
+                facet: p.product.facets[0].lineage_key,
+                kind: BalanceKindV1::Unknown,
+            }];
+        }
         shape(n, &mut o, &mut p);
         let receipt = AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
             id: fixture::id(n + 2),

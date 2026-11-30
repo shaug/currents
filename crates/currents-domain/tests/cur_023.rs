@@ -228,7 +228,7 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 2,
+            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -237,7 +237,6 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
                     lineage_key: facet,
                     kind: ObservationKind::Balance,
                     amount: SourceValue::Known(value),
-                    relationships: vec![],
                     temporal: as_of,
                 }],
             },
@@ -324,20 +323,6 @@ fn cur_023_2_quote_direction() {
     assert_eq!(exchange.posted, eur_cents(9000).normalized().unwrap());
     assert_eq!(status.remainder, eur_cents(0).normalized().unwrap());
     assert_eq!(exchange.recognition, request.terms.recognition_id);
-
-    // A validated exchange without fees keeps its version-1 bytes: the
-    // quote, increment, exact amount and remainder at the top level, and no
-    // fees or status.
-    assert_eq!(exchange.schema_version, 1);
-    let wire = serde_json::to_value(exchange).unwrap();
-    let mut keys: Vec<_> = wire.as_object().unwrap().keys().cloned().collect();
-    keys.sort();
-    let v1 = "destination event_id exact governing_policy id increment interpretation \
-              posted quote recognition remainder schema_version source";
-    assert_eq!(keys.join(" "), v1);
-    assert_eq!(wire["quote"], serde_json::to_value(quote()).unwrap());
-    let read: FxExchangeV1 = serde_json::from_value(wire.clone()).unwrap();
-    assert_eq!(serde_json::to_value(read).unwrap(), wire);
 }
 
 #[test]
@@ -561,8 +546,6 @@ fn cur_023_replay_readmits_only_the_exact_exchange() {
         &state,
         &changed(&|x| validated_mut(x).remainder = eur_cents(1)),
     );
-    // The same exchange restated as version 2.
-    rejected(&state, &changed(&|x| x.schema_version = 2));
 
     // A frozen entry that holds only one currency's postings.
     for unit in [unit_id(1), unit_id(EUR)] {
@@ -974,7 +957,7 @@ fn cur_023_3_source_fee_charged_once() {
     let cents = [(A, -10200), (XU, 10000), (FU, 200), (E, 9000), (XE, -9000)];
     let plan = ready(&state, &request, &cents);
     let exchange = record(&plan);
-    assert_eq!(exchange.schema_version, 2);
+    assert_eq!(exchange.schema_version, 1);
     assert_eq!(exchange.fees, request.fees);
     assert_eq!(exchange.posted, norm(eur_cents(9000)));
     let status = validated(exchange);
@@ -1101,7 +1084,7 @@ fn cur_023_2_mismatch_kept_unresolved() {
     let cents = [(A, -10000), (XU, 10000), (E, 9100), (XE, -9100)];
     let request = mismatch(&state, &rows, Some(quote()));
     let mut exchange = record(&ready(&state, &request, &cents)).clone();
-    assert_eq!(exchange.schema_version, 2);
+    assert_eq!(exchange.schema_version, 1);
     assert!(exchange.fees.is_empty());
     assert_eq!(exchange.posted, norm(eur_cents(9100)));
     // The record claims no validated rate.
@@ -2186,7 +2169,6 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
             allocations: vec![],
             effective: date("2026-11-12"),
             posting: date("2026-11-12"),
-            relationships: vec![],
             unresolved_residual: SourceValue::Absent,
             interpretation: SourceValue::Known(interpretation()),
         })

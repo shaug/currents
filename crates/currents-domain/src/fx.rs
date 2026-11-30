@@ -253,7 +253,6 @@ impl FxEngine {
         let (source, destination) = (&request.source, &request.destination);
         let event = &request.event;
         if event.interpretation != SourceValue::Known(interpretation.clone())
-            || !event.relationships.is_empty()
             || event.legs != [source.leg.id, destination.leg.id]
         {
             return Err(invalid());
@@ -387,11 +386,9 @@ impl FxEngine {
             leg_id: item.leg.id,
             source: item.sources[0].clone(),
         };
-        // A validated exchange without fees keeps the version-1 record.
-        let plain = request.fees.is_empty() && matches!(status, FxStatusV1::Validated(_));
         let exchange = FxExchangeV1 {
             id: request.id,
-            schema_version: if plain { 1 } else { 2 },
+            schema_version: 1,
             event_id: event.id,
             source: bound(source),
             destination: bound(destination),
