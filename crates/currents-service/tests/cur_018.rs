@@ -398,10 +398,7 @@ async fn cur_018_policy_commands_authorized_and_versioned() {
     let mut world = World::new(Name::A).await;
     let state = refresh_financial(&mut world.f, None).await;
     let counting = std::sync::Arc::new(Counting {
-        inner: RelationshipPlanner {
-            state,
-            evidence: None,
-        },
+        inner: currents_service::DomainPlanner::new(state, None),
         prepared: std::sync::atomic::AtomicUsize::new(0),
     });
     world.f.planner.set(counting.clone());
