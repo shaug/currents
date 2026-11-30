@@ -3,7 +3,7 @@
 use currents_domain::{
     ReplayEngine,
     associations::IdentityEngine,
-    correction::{CorrectionEngine, CorrectionPreviewV1, CorrectionRequestV1},
+    correction::{CorrectionEngine, CorrectionPreviewV1},
     dependents::OrganizationQuestionV1,
     organization::{
         LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationEngine,
@@ -2134,7 +2134,7 @@ fn organized_l1() -> (DomainState, RecordId) {
 fn l1_correction(
     state: &DomainState,
     remapping: Vec<OrganizationRemapV1>,
-) -> (CorrectionRequestV1, ActivityRequestV1) {
+) -> (CorrectionV1, ActivityRequestV1) {
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
         state.records.get(&id(O1 + 1))
     else {
@@ -2168,7 +2168,7 @@ fn l1_correction(
         ..template
     });
     on_day(&mut adoption, &text("/purchases/0/date"));
-    let request = CorrectionRequestV1 {
+    let request = CorrectionV1 {
         active_recognition: RecognitionId(id(L1 + 3).0),
         replacement: vec![recognized(&adoption)],
         remapping,
@@ -2179,16 +2179,13 @@ fn l1_correction(
 
 fn correct(
     state: &DomainState,
-    (request, adoption): &(CorrectionRequestV1, ActivityRequestV1),
+    (request, adoption): &(CorrectionV1, ActivityRequestV1),
 ) -> Result<CorrectionPreviewV1, EngineError> {
     CorrectionEngine::replace_legs(state, id(CORRECTION), request, adoption)
 }
 
 /// The ready plan of `correction`.
-fn corrected(
-    state: &DomainState,
-    correction: &(CorrectionRequestV1, ActivityRequestV1),
-) -> DecisionPlan {
+fn corrected(state: &DomainState, correction: &(CorrectionV1, ActivityRequestV1)) -> DecisionPlan {
     match correct(state, correction) {
         Ok(CorrectionPreviewV1::Ready(plan)) => *plan,
         other => panic!("expected a ready plan: {other:?}"),
@@ -2393,7 +2390,7 @@ fn cur_019_edited_note_needs_one_successor() {
 }
 
 /// L7 and L8 with every definition, admitted, and the merge that keeps L7.
-fn duplicated() -> (DomainState, CompleteAssociationRequestV1) {
+fn duplicated() -> (DomainState, AssociationRequestV1) {
     let fields = serde_json::json!({
         "amount": -25,
         "date": "2026-11-14",
@@ -2442,7 +2439,7 @@ fn duplicated() -> (DomainState, CompleteAssociationRequestV1) {
             version: 1,
         },
     };
-    let merge = CompleteAssociationRequestV1 {
+    let merge = AssociationRequestV1 {
         revision,
         events: vec![],
         legs: vec![],
@@ -2499,7 +2496,7 @@ fn remapped_leg(n: u32) -> LegId {
 }
 
 /// The admitted transfer family, or the payroll family, and every definition.
-fn family_world(payroll: bool) -> (DomainState, CompleteAssociationRequestV1) {
+fn family_world(payroll: bool) -> (DomainState, AssociationRequestV1) {
     let (mut state, family) = if payroll {
         association_fixtures::payroll_request()
     } else {
@@ -2517,9 +2514,9 @@ fn family_world(payroll: bool) -> (DomainState, CompleteAssociationRequestV1) {
 /// event 7100, legs from 7200, recognitions from 7300, lineages from 7400
 /// and postings from 7500.
 fn family_remap(
-    family: &CompleteAssociationRequestV1,
+    family: &AssociationRequestV1,
     remapping: Vec<OrganizationRemapV1>,
-) -> CompleteAssociationRequestV1 {
+) -> AssociationRequestV1 {
     let mut next = family.clone();
     next.revision.id = id(7000);
     next.revision.prior_revision = Some(family.revision.id);
@@ -2570,11 +2567,7 @@ fn family_value(field: OrganizationFieldV1, n: u32, to: u32) -> LegValueRequestV
 fn organized_family(
     payroll: bool,
     last: u32,
-) -> (
-    DomainState,
-    CompleteAssociationRequestV1,
-    Vec<OrganizationRemapV1>,
-) {
+) -> (DomainState, AssociationRequestV1, Vec<OrganizationRemapV1>) {
     let (state, family) = family_world(payroll);
     let note = note_on(&[family_leg(0), family_leg(1)]);
     let state = organize(
@@ -2619,7 +2612,7 @@ fn cur_019_2_family_remap_asks_remap() {
         // keeps one of the family's leg IDs everywhere it names that leg is
         // refused for the reused ID, before any organization question.
         let fresh = serde_json::to_string(&family_remap(&family, vec![])).unwrap();
-        let kept: CompleteAssociationRequestV1 = serde_json::from_str(
+        let kept: AssociationRequestV1 = serde_json::from_str(
             &fresh.replace(&remapped_leg(1).0.to_string(), &family_leg(1).0.to_string()),
         )
         .unwrap();
