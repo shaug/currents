@@ -2003,9 +2003,6 @@ fn l1b() -> LegId {
 /// then every definition, admitted.
 fn admitted_world(purchases: &[(u32, u32, serde_json::Value)]) -> DomainState {
     let mut state = monetary_state();
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
-    }
     for (n, observation, fields) in purchases {
         let request = purchase_request(&mut state, *n, *observation, fields);
         let plan = RecognitionEngine::adopt(&state, &request).unwrap();
@@ -2460,14 +2457,11 @@ fn remapped_leg(n: u32) -> LegId {
 
 /// The admitted transfer family, or the payroll family, and every definition.
 fn family_world(payroll: bool) -> (DomainState, AssociationRequestV1) {
-    let (mut state, family) = if payroll {
+    let (state, family) = if payroll {
         association_fixtures::payroll_request()
     } else {
         association_fixtures::transfer_request()
     };
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
-    }
     let state = admitted(&state, &IdentityEngine::associate(&state, &family).unwrap());
     (organize(&state, &records(every_definition())), family)
 }

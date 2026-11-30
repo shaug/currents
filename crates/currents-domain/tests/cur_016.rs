@@ -159,9 +159,6 @@ fn anchored() -> DomainState {
 /// `(evidence, amount, date)`.
 fn anchored_with(included: &[(u32, i128, &str)]) -> DomainState {
     let mut state = monetary_state();
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
-    }
     let mut opening = supported_opening(&mut state);
     let facts = included
         .iter()
@@ -1177,11 +1174,7 @@ fn cur_016_claims_outside_change_stay_current() {
 
 /// Account A without an anchor, so activity may sit in October.
 fn unanchored() -> DomainState {
-    let mut state = monetary_state();
-    for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
-    }
-    state
+    monetary_state()
 }
 /// A standalone -25 USD purchase on A on `day`, recognition `n + 13`.
 fn purchase(state: &DomainState, n: u32, day: &str) -> DomainState {
