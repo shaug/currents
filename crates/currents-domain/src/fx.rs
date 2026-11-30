@@ -364,10 +364,15 @@ impl FxEngine {
         };
 
         let mut ids = BTreeSet::new();
-        let legs = [source, destination].map(|l| l.leg.id.uuid());
-        for id in [request.id.uuid(), event.id.uuid()].into_iter().chain(legs) {
-            if !fresh_id(state, &mut ids, id) {
-                return Err(EngineError::refused("id").naming(request.id));
+        let fresh = [
+            ("id", RecordId::from(request.id)),
+            ("event.id", event.id.into()),
+            ("source.leg.id", source.leg.id.into()),
+            ("destination.leg.id", destination.leg.id.into()),
+        ];
+        for (field, id) in fresh {
+            if !fresh_id(state, &mut ids, id.uuid()) {
+                return Err(EngineError::refused(field).naming(id));
             }
         }
         let (se, sp) = (&source.leg.effective, &source.leg.posting);

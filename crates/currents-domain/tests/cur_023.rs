@@ -488,6 +488,17 @@ fn cur_023_exchange_role_rules() {
     let adopted = admit(&state, &planned(&state, &adoption)).unwrap();
     refused(&adopted, &usd_for_eur(&adopted, &rows));
 
+    // An exchange ID that the event already uses: the event ID is checked
+    // second, so the refusal names it.
+    let mut reused = usd_for_eur(&state, &rows);
+    reused.id = FxExchangeId::new(reused.event.id.uuid()).unwrap();
+    let refusal = FxEngine::recognize(&state, &reused).unwrap_err();
+    assert_eq!(refusal.field.as_ref().map(|f| f.as_str()), Some("event.id"));
+    assert_eq!(
+        refusal.affected_scope,
+        vec![RecordId::from(reused.event.id)]
+    );
+
     // A leg at or before a supported opening's cutoff.
     let mut opened = state.clone();
     let opening = supported_opening(&mut opened);

@@ -257,12 +257,23 @@ impl LoanEngine {
             return Err(EngineError::refused("event.legs").naming(event.id));
         }
         let mut ids = BTreeSet::new();
-        let fresh = [request.id.uuid(), event.id.uuid()]
-            .into_iter()
-            .chain(legs.iter().map(|l| l.leg.id.uuid()));
-        for id in fresh {
-            if !fresh_id(state, &mut ids, id) {
-                return Err(EngineError::refused("id").naming(request.id));
+        // The cash leg comes first, then any principal leg.
+        let fresh = [
+            ("id", RecordId::from(request.id)),
+            ("event.id", event.id.into()),
+        ]
+        .into_iter()
+        .chain(legs.iter().enumerate().map(|(i, l)| {
+            let field = if i == 0 {
+                "cash.leg.id"
+            } else {
+                "principal_leg.leg.id"
+            };
+            (field, RecordId::from(l.leg.id))
+        }));
+        for (field, id) in fresh {
+            if !fresh_id(state, &mut ids, id.uuid()) {
+                return Err(EngineError::refused(field).naming(id));
             }
         }
         let recognition = slotted_entry(&lookup, Ok, &legs, &request.terms, &required, &mut ids)?;
