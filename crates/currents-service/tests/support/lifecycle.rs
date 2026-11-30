@@ -505,8 +505,8 @@ impl Fixture {
             approval,
         }
     }
-    pub fn approve(&self, b: &CommandBodyV1) -> AuthorizationEnvelope {
-        self.service.preview(self.ctx(), b.clone()).unwrap();
+    pub async fn approve(&self, b: &CommandBodyV1) -> AuthorizationEnvelope {
+        self.service.preview(self.ctx(), b.clone()).await.unwrap();
         let c = self
             .host
             .challenges
@@ -517,11 +517,11 @@ impl Fixture {
             .clone();
         self.auth(Some(c.nonce.to_string()))
     }
-    pub fn spawn(
+    pub async fn spawn(
         &self,
         b: &CommandBodyV1,
     ) -> tokio::task::JoinHandle<Result<CommandResultV1, EngineError>> {
-        let a = self.approve(b);
+        let a = self.approve(b).await;
         let s = self.service.clone();
         let c = self.ctx();
         let b = b.clone();

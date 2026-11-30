@@ -14,7 +14,7 @@ async fn commit_then_fill_pool(
     let (reached, at_advance) = oneshot::channel();
     let (resume, resumed) = oneshot::channel();
     *f.service.inner.before_advance.lock().unwrap() = Some((reached, resumed));
-    let submit = f.spawn(body);
+    let submit = f.spawn(body).await;
     at_advance.await.unwrap();
     let mut held = vec![];
     {
@@ -26,6 +26,18 @@ async fn commit_then_fill_pool(
     }
     resume.send(()).unwrap();
     (submit.await.unwrap().unwrap(), held)
+}
+
+/// A review command on top of `head`, which every planner state accepts.
+fn review_at(f: &Fixture, n: u128, head: u64) -> CommandBodyV1 {
+    let mut body = f.body(n);
+    body.expected_head = CommitSeq(head);
+    body.operation = OperationV1::SetReviewDisposition(ReviewDispositionV1 {
+        targets: vec![id(700)],
+        disposition: ReviewDisposition::Accepted,
+        reason: "synthetic".into(),
+    });
+    body
 }
 
 fn query_at(f: &Fixture, head: u64) -> QueryV1 {
@@ -67,16 +79,10 @@ async fn the_next_command_finishes_an_interrupted_step() {
     assert_eq!(result.health, vec![Health::Healthy]);
     drop(held);
 
-    let mut next = f.body(91);
-    next.expected_head = CommitSeq(1);
-    next.operation = OperationV1::SetReviewDisposition(ReviewDispositionV1 {
-        targets: vec![id(700)],
-        disposition: ReviewDisposition::Accepted,
-        reason: "synthetic".into(),
-    });
+    let next = review_at(&f, 91, 1);
     let result = f
         .service
-        .submit(f.ctx(), next.clone(), f.approve(&next))
+        .submit(f.ctx(), next.clone(), f.approve(&next).await)
         .await
         .unwrap();
     assert_eq!(result.state, CommandState::Committed);
@@ -86,5 +92,25 @@ async fn the_next_command_finishes_an_interrupted_step() {
         f.service.verified_projection().unwrap().through,
         CommitSeq(2)
     );
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_preview_finishes_an_interrupted_step() {
+    let f = Fixture::new().await;
+    let (_, held) = commit_then_fill_pool(&f, &f.body(90)).await;
+    let next = review_at(&f, 91, 1);
+    assert_eq!(
+        f.service.preview(f.ctx(), next.clone()).await.unwrap_err(),
+        EngineError::unavailable()
+    );
+
+    drop(held);
+    f.service.preview(f.ctx(), next).await.unwrap();
+    assert_eq!(
+        f.service.verified_projection().unwrap().through,
+        CommitSeq(1)
+    );
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
     f.service.close().await.unwrap();
 }

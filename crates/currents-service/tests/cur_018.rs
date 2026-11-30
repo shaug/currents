@@ -300,7 +300,12 @@ impl World {
         let prior = self.head().await;
         let before = self.query(&read_basis(prior)).await;
         let body = self.body(n, request).await;
-        let preview = self.f.service.preview(self.f.ctx(), body.clone()).unwrap();
+        let preview = self
+            .f
+            .service
+            .preview(self.f.ctx(), body.clone())
+            .await
+            .unwrap();
         let mut accounts: Vec<AccountId> = affected.iter().map(|n| n.account()).collect();
         accounts.sort();
         assert_eq!(preview.effects.accounts, accounts);
@@ -311,7 +316,7 @@ impl World {
         let result = self
             .f
             .service
-            .submit(self.f.ctx(), body.clone(), self.f.approve(&body))
+            .submit(self.f.ctx(), body.clone(), self.f.approve(&body).await)
             .await
             .unwrap();
         assert_eq!(result.commit, Some(CommitSeq(prior.0 + 1)));
@@ -409,7 +414,7 @@ async fn cur_018_policy_commands_authorized_and_versioned() {
     // plan is prepared, at preview and at submit, and so is a submit that
     // presents another capability.
     world.f.host.unrelated.store(true, SeqCst);
-    let refused = world.f.service.preview(world.f.ctx(), body.clone());
+    let refused = world.f.service.preview(world.f.ctx(), body.clone()).await;
     assert_eq!(refused.unwrap_err().class, ErrorClass::Unauthorized);
     let refused = world
         .f
@@ -433,11 +438,11 @@ async fn cur_018_policy_commands_authorized_and_versioned() {
     // The second, now naming a stale prior version, is refused at submit and
     // the head does not move.
     let rival = world.body(57_002, perimeter(head, 2)).await;
-    let rival_auth = world.f.approve(&rival);
+    let rival_auth = world.f.approve(&rival).await;
     let first = world
         .f
         .service
-        .submit(world.f.ctx(), body.clone(), world.f.approve(&body))
+        .submit(world.f.ctx(), body.clone(), world.f.approve(&body).await)
         .await
         .unwrap();
     assert_eq!(first.state, CommandState::Committed);
@@ -453,7 +458,7 @@ async fn cur_018_policy_commands_authorized_and_versioned() {
     // approve.
     refresh_financial(&mut world.f, None).await;
     let restated = world.body(57_003, perimeter(next, 2)).await;
-    let refused = world.f.service.preview(world.f.ctx(), restated);
+    let refused = world.f.service.preview(world.f.ctx(), restated).await;
     assert_eq!(refused.unwrap_err().class, ErrorClass::InvalidReference);
     assert_eq!(world.head().await, next);
 

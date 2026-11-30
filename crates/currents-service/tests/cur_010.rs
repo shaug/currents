@@ -19,7 +19,7 @@ async fn cur_010_1() {
     f.service
         .set_test_control(body.command_id, control.clone())
         .unwrap();
-    let auth = f.approve(&body);
+    let auth = f.approve(&body).await;
     let caller = tokio::spawn({
         let s = f.service.clone();
         let b = body.clone();
@@ -93,7 +93,7 @@ async fn cur_010_1() {
     let f = Fixture::new().await;
     let first = f.body(100);
     f.service
-        .submit(f.ctx(), first.clone(), f.approve(&first))
+        .submit(f.ctx(), first.clone(), f.approve(&first).await)
         .await
         .unwrap();
     for head in 1..=1025 {
@@ -106,7 +106,7 @@ async fn cur_010_1() {
         });
         let result = f
             .service
-            .submit(f.ctx(), body.clone(), f.approve(&body))
+            .submit(f.ctx(), body.clone(), f.approve(&body).await)
             .await
             .unwrap();
         assert_eq!(result.commit, Some(CommitSeq(head + 1)));
@@ -125,9 +125,9 @@ async fn cur_010_2() {
     f.service
         .set_test_control(first.command_id, held.clone())
         .unwrap();
-    let a = f.spawn(&first);
+    let a = f.spawn(&first).await;
     wait_for(|| held.commit_submitted()).await;
-    let b = f.spawn(&second);
+    let b = f.spawn(&second).await;
     wait_pending(
         &f.service,
         f.ctx(),
@@ -181,8 +181,8 @@ async fn cur_010_3() {
     let f = Fixture::new().await;
     let first = f.body(30);
     let other = f.body(31);
-    let a = f.approve(&first);
-    let b = f.approve(&other);
+    let a = f.approve(&first).await;
+    let b = f.approve(&other).await;
     let (x, y) = tokio::join!(
         f.service.submit(f.ctx(), first, a),
         f.service.submit(f.ctx(), other, b)
@@ -200,10 +200,10 @@ async fn cur_010_3() {
         f.service
             .set_test_control(first.command_id, held.clone())
             .unwrap();
-        let a = f.spawn(&first);
+        let a = f.spawn(&first).await;
         wait_for(|| held.commit_submitted()).await;
         let second = f.body(33);
-        let b = f.spawn(&second);
+        let b = f.spawn(&second).await;
         wait_pending(
             &f.service,
             f.ctx(),
@@ -229,7 +229,7 @@ async fn cur_010_3() {
     for mismatch in 0..5 {
         let f = Fixture::new().await;
         let mut b = f.body(40);
-        let mut a = f.approve(&b);
+        let mut a = f.approve(&b).await;
         match mismatch {
             0 => {
                 let OperationV1::SetDatasetPolicy(v) = &mut b.operation else {
@@ -297,7 +297,7 @@ async fn cur_010_4() {
         f.service
             .set_test_control(body.command_id, control.clone())
             .unwrap();
-        let _task = f.spawn(&body);
+        let _task = f.spawn(&body).await;
         wait_for(|| control.commit_submitted()).await;
         std::fs::write(path.with_extension("submitted"), b"submitted").unwrap();
         std::future::pending::<()>().await;
@@ -312,9 +312,9 @@ async fn cur_010_4() {
     f.service
         .set_test_control(first.command_id, held.clone())
         .unwrap();
-    let a = f.spawn(&first);
+    let a = f.spawn(&first).await;
     wait_for(|| held.commit_submitted()).await;
-    let b = f.spawn(&queued);
+    let b = f.spawn(&queued).await;
     wait_pending(
         &f.service,
         f.ctx(),
@@ -374,7 +374,7 @@ async fn cur_010_4() {
     f.service
         .set_test_control(body.command_id, control.clone())
         .unwrap();
-    let task = f.spawn(&body);
+    let task = f.spawn(&body).await;
     wait_for(|| control.completed_operations() == 5).await;
     assert_eq!(
         f.service
@@ -424,7 +424,7 @@ async fn cur_010_4() {
         f.service
             .set_test_control(first.command_id, control.clone())
             .unwrap();
-        let a = f.spawn(&first);
+        let a = f.spawn(&first).await;
         wait_for(|| {
             if submitted {
                 control.commit_submitted()
@@ -433,7 +433,7 @@ async fn cur_010_4() {
             }
         })
         .await;
-        let b = f.spawn(&queued);
+        let b = f.spawn(&queued).await;
         wait_pending(
             &f.service,
             f.ctx(),
@@ -570,7 +570,7 @@ async fn declare_catalog(f: &Fixture) {
     let body = f.body(80);
     let result = f
         .service
-        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
         .unwrap();
     assert_eq!(result.commit, Some(CommitSeq(1)));
@@ -598,7 +598,7 @@ async fn refuses_a_frozen_batch_that_differs_from_its_plan() {
     let body = review(&f, 81, 1);
     let error = f
         .service
-        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
         .unwrap_err();
     assert_eq!(error.class, ErrorClass::IntegrityFailure);
@@ -610,7 +610,7 @@ async fn refuses_a_frozen_batch_that_differs_from_its_plan() {
     let body = review(&f, 82, 1);
     let result = f
         .service
-        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
         .unwrap();
     assert_eq!(result.commit, Some(CommitSeq(2)));
@@ -637,7 +637,7 @@ async fn a_failed_correspondence_check_stops_writes() {
     let body = review(&f, 81, 1);
     let result = f
         .service
-        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
         .unwrap();
     assert_eq!(result.state, CommandState::Committed);
@@ -648,7 +648,7 @@ async fn a_failed_correspondence_check_stops_writes() {
     f.planner.set(Arc::new(Planner));
     let next = review(&f, 82, 2);
     for error in [
-        f.service.preview(f.ctx(), next.clone()).unwrap_err(),
+        f.service.preview(f.ctx(), next.clone()).await.unwrap_err(),
         f.service
             .submit(f.ctx(), next, f.auth(None))
             .await

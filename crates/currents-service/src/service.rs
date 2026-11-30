@@ -304,29 +304,45 @@ impl Service {
             }
         }
     }
+    /// The prefix and the projection behind it, while a step that a busy
+    /// store interrupted is unfinished.
+    fn behind(&self) -> Result<Option<(AccountingPrefixV1, DomainState)>, EngineError> {
+        let meta = self
+            .inner
+            .meta
+            .lock()
+            .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+        Ok(match (&meta.prefix, &meta.projection) {
+            (Some(prefix), Some(projection)) if projection.through != prefix.through => {
+                Some((prefix.clone(), projection.clone()))
+            }
+            _ => None,
+        })
+    }
     /// The verified projection at the current prefix, first finishing a step
     /// that a busy store interrupted. Callers hold the writer lock.
     async fn caught_up(&self, writer: &Writer) -> Result<DomainState, EngineError> {
-        let behind = {
-            let meta = self
-                .inner
-                .meta
-                .lock()
-                .map_err(|_| error(ErrorClass::IntegrityFailure))?;
-            match (&meta.prefix, &meta.projection) {
-                (Some(prefix), Some(projection)) if projection.through != prefix.through => {
-                    Some((prefix.clone(), projection.clone()))
-                }
-                _ => None,
-            }
-        };
-        if let Some((next, projection)) = behind {
+        if let Some((next, projection)) = self.behind()? {
             let advanced = crate::verified_prefix::advance(writer, projection, &next).await;
             self.settle_advance(next, advanced)?;
         }
         self.verified_projection()
     }
-    pub fn preview(
+    /// Finishes an interrupted step for a caller that does not hold the
+    /// writer lock. A current projection takes no lock.
+    async fn catch_up(&self) -> Result<(), EngineError> {
+        if self.behind()?.is_none() {
+            return Ok(());
+        }
+        let _writer = self.inner.serial.lock().await;
+        let store = self.inner.store.read().await;
+        let writer = store
+            .as_ref()
+            .ok_or_else(|| error(ErrorClass::Locked))?
+            .writer();
+        self.caught_up(writer).await.map(drop)
+    }
+    pub async fn preview(
         &self,
         ctx: RequestContext,
         body: CommandBodyV1,
@@ -337,6 +353,7 @@ impl Service {
             return Err(error(ErrorClass::Unauthorized));
         }
         let digest = command_digest(&body)?;
+        self.catch_up().await?;
         let prefix = self.prefix()?;
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));

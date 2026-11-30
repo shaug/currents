@@ -74,7 +74,7 @@ async fn relationship_capture_uses_real_service_staging_and_reopens_exactly() {
     let mut f = support::Fixture::at_path(path.clone()).await;
     let bootstrap = f.body(10000);
     f.service
-        .submit(f.ctx(), bootstrap.clone(), f.approve(&bootstrap))
+        .submit(f.ctx(), bootstrap.clone(), f.approve(&bootstrap).await)
         .await
         .unwrap();
     support::recover_service(&f.service).await;
@@ -106,7 +106,7 @@ async fn relationship_capture_uses_real_service_staging_and_reopens_exactly() {
     body.operation = currents_protocol::OperationV1::PublishImport(request);
     let result = f
         .service
-        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
         .unwrap();
     assert_eq!(
@@ -390,7 +390,7 @@ async fn real_service_transfer_mode(
         f.service
             .set_test_control(body.command_id, control.clone())
             .unwrap();
-        let caller = f.spawn(&body);
+        let caller = f.spawn(&body).await;
         support::wait_for(|| control.completed_operations() == 8).await;
         f.service.cancel(f.ctx(), body.command_id).await.unwrap();
         test_fixtures::release_control(&control);
@@ -406,7 +406,7 @@ async fn real_service_transfer_mode(
         refresh_financial(&mut f, None).await;
         let result = f
             .service
-            .submit(f.ctx(), body.clone(), f.approve(&body))
+            .submit(f.ctx(), body.clone(), f.approve(&body).await)
             .await
             .unwrap();
         after = refresh_financial(&mut f, None).await;
@@ -533,7 +533,11 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
         body.expected_head = before.through;
         body.operation = OperationV1::AssociateLegsComplete(net);
         assert_eq!(
-            f.service.preview(f.ctx(), body.clone()).unwrap_err().class,
+            f.service
+                .preview(f.ctx(), body.clone())
+                .await
+                .unwrap_err()
+                .class,
             ErrorClass::InvalidReference
         );
         let mut unresolved = request.clone();
@@ -541,7 +545,7 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
         unresolved.recognitions[1].postings[0].account_id = unresolved.legs[1].account_id;
         body.operation = OperationV1::AssociateLegsComplete(unresolved);
         assert_eq!(
-            f.service.preview(f.ctx(), body).unwrap_err().class,
+            f.service.preview(f.ctx(), body).await.unwrap_err().class,
             ErrorClass::InvalidReference
         );
         assert_eq!(f.prefix().await, before);
@@ -648,7 +652,7 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
     let mut rejected = f.body(39000);
     rejected.expected_head = f.prefix().await.through;
     rejected.operation = OperationV1::AdoptActivity(repeated);
-    assert!(f.service.preview(f.ctx(), rejected).is_err());
+    assert!(f.service.preview(f.ctx(), rejected).await.is_err());
     let survivor = requests[1].event.legs[0];
     let revision = AssociationRevisionV1 {
         id: fixture::id(9000),
@@ -973,7 +977,7 @@ async fn cur_015_opening_boundary_encrypted_initial_and_remap() {
                     body.expected_head = before_prefix.through;
                     body.operation = OperationV1::AssociateLegsComplete(request);
                     assert!(
-                        f.service.preview(f.ctx(), body.clone()).is_err(),
+                        f.service.preview(f.ctx(), body.clone()).await.is_err(),
                         "preview accepted remap={remap}, day={day}"
                     );
                     assert!(
@@ -1056,7 +1060,7 @@ async fn cur_015_remap_lineage_rejection_preserves_encrypted_replay() {
         let mut body = f.body(21100 + offset as u128);
         body.expected_head = before.through;
         body.operation = OperationV1::AssociateLegsComplete(colliding);
-        assert!(f.service.preview(f.ctx(), body.clone()).is_err());
+        assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
         assert!(f.service.submit(f.ctx(), body, f.auth(None)).await.is_err());
         assert_eq!(f.prefix().await, before);
         assert_eq!(f.service.verified_projection().unwrap().records, records);

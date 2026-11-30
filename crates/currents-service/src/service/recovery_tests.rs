@@ -17,7 +17,7 @@ async fn held_recovery(
     let body = f.body(90);
     let committed = f
         .service
-        .submit(f.ctx(), body.clone(), f.approve(&body))
+        .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
         .unwrap();
     assert_eq!(committed.state, CommandState::Committed);
@@ -52,7 +52,7 @@ fn ready_now<T>(future: impl Future<Output = T>) -> T {
 async fn status_and_command_cancel_answer_while_recovery_runs() {
     let f = Fixture::new().await;
     let late = f.body(91);
-    let late_auth = f.approve(&late);
+    let late_auth = f.approve(&late).await;
     let (body, _dir, recovery) = held_recovery(&f).await;
     let digest = command_digest(&body).unwrap();
 
@@ -94,7 +94,11 @@ async fn cancel_stops_recovery_and_leaves_source_unchanged() {
         Health::RecoveryInProgress
     );
     assert_eq!(
-        f.service.preview(f.ctx(), f.body(91)).unwrap_err().class,
+        f.service
+            .preview(f.ctx(), f.body(91))
+            .await
+            .unwrap_err()
+            .class,
         ErrorClass::ResultUnknown
     );
 

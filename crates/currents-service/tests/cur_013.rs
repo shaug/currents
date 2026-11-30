@@ -103,7 +103,7 @@ async fn submit(f: &mut Fixture, n: u128, operation: OperationV1) -> CommandResu
     let mut body = f.body(n);
     body.expected_head = f.prefix().await.through;
     body.operation = operation;
-    let approval = f.approve(&body);
+    let approval = f.approve(&body).await;
     f.service.submit(f.ctx(), body, approval).await.unwrap()
 }
 fn evidence_bytes(n: u32) -> String {
@@ -268,7 +268,7 @@ async fn cur_013_catalog_commands_service() {
     let mut premature = f.body(100);
     premature.expected_head = before.through;
     premature.operation = OperationV1::AdoptActivity(data::posted(binding(210, -96), 400, 30));
-    assert!(f.service.preview(f.ctx(), premature).is_err());
+    assert!(f.service.preview(f.ctx(), premature).await.is_err());
     assert_eq!(f.prefix().await, before);
     let request = data::catalog();
     let result = submit(
@@ -317,7 +317,11 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     body.operation = OperationV1::SetAccountCatalogComplete(valid.clone());
     f.host.revoked.store(true, Ordering::SeqCst);
     assert_eq!(
-        f.service.preview(f.ctx(), body.clone()).unwrap_err().class,
+        f.service
+            .preview(f.ctx(), body.clone())
+            .await
+            .unwrap_err()
+            .class,
         ErrorClass::Unauthorized
     );
     f.host.revoked.store(false, Ordering::SeqCst);
@@ -327,7 +331,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
         invalid.ownership.denominator = CommitSeq(denominator);
         invalid.ownership.account_id = AccountId(data::id(account).0);
         body.operation = OperationV1::SetAccountCatalogComplete(invalid);
-        assert!(f.service.preview(f.ctx(), body.clone()).is_err());
+        assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
         assert_eq!(f.prefix().await, before);
     }
     let mut wire = serde_json::to_value(&valid).unwrap();
@@ -348,7 +352,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     change.ownership.denominator = CommitSeq(2);
     body.expected_head = accepted.through;
     body.operation = OperationV1::SetAccountCatalogComplete(change);
-    assert!(f.service.preview(f.ctx(), body).is_err());
+    assert!(f.service.preview(f.ctx(), body).await.is_err());
     assert_eq!(f.prefix().await, accepted);
     f.service.close().await.unwrap();
 }
@@ -439,7 +443,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     let mut preview_body = f.body(202);
     preview_body.expected_head = f.prefix().await.through;
     preview_body.operation = OperationV1::AdoptActivity(posted.clone());
-    let preview = f.service.preview(f.ctx(), preview_body).unwrap();
+    let preview = f.service.preview(f.ctx(), preview_body).await.unwrap();
     assert!(preview.effects.amounts.contains(&data::amount(-96)));
     assert!(preview.effects.amounts.contains(&data::amount(96)));
     submit(&mut f, 202, OperationV1::AdoptActivity(posted.clone())).await;
@@ -467,7 +471,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
         let mut body = f.body(203);
         body.expected_head = accepted.through;
         body.operation = OperationV1::AdoptActivity(request);
-        assert!(f.service.preview(f.ctx(), body).is_err());
+        assert!(f.service.preview(f.ctx(), body).await.is_err());
         assert_eq!(f.prefix().await, accepted);
     }
     // All authority and original source content survive a second encrypted reopen.
@@ -515,7 +519,7 @@ async fn cur_013_2_service_corroboration_is_one_entry() {
         let mut body = f.body(302);
         body.expected_head = before.through;
         body.operation = OperationV1::AdoptActivity(request);
-        assert!(f.service.preview(f.ctx(), body).is_err());
+        assert!(f.service.preview(f.ctx(), body).await.is_err());
         assert_eq!(f.prefix().await, before);
     }
     f.service.close().await.unwrap();
@@ -574,7 +578,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
             let mut body = f.body(402);
             body.expected_head = before.through;
             body.operation = OperationV1::AdoptActivity(data::posted(binding(210, -96), 800, 30));
-            assert!(f.service.preview(f.ctx(), body).is_err());
+            assert!(f.service.preview(f.ctx(), body).await.is_err());
             assert_eq!(f.prefix().await, before);
         }
         f.service.close().await.unwrap();
@@ -623,7 +627,7 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
         let mut body = f.body(501);
         body.expected_head = before.through;
         body.operation = OperationV1::AdoptActivity(request);
-        assert!(f.service.preview(f.ctx(), body.clone()).is_err());
+        assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
         assert!(f.service.submit(f.ctx(), body, f.auth(None)).await.is_err());
         assert_eq!(f.prefix().await, before);
     }
@@ -912,7 +916,7 @@ async fn reject_anchor_dates(f: &mut Fixture, request: ActivityRequestV1, n: u12
     body.expected_head = before.through;
     body.operation = OperationV1::AdoptActivity(request);
     assert!(
-        f.service.preview(f.ctx(), body.clone()).is_err(),
+        f.service.preview(f.ctx(), body.clone()).await.is_err(),
         "mismatched native posting dates must not receive an approvable preview"
     );
     assert!(f.service.submit(f.ctx(), body, f.auth(None)).await.is_err());
