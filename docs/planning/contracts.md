@@ -44,6 +44,10 @@ authority and production activation remain with their named owners.
 
 `async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
+`Service::query` refuses a response that would pass the message limits, 1 MiB
+or 16,384 items in one array or object, with `ResponseTooLarge` and
+`CorrectInput`: the query is valid, and a narrower one can be answered.
+
 <a id="c04"></a>
 
 ## C04: Private transactional storage, owners CUR-005–008

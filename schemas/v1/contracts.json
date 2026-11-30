@@ -87962,7 +87962,8 @@
             "integrity_failure",
             "storage_failure",
             "canceled",
-            "result_unknown"
+            "result_unknown",
+            "response_too_large"
           ],
           "type": "string"
         },
@@ -91771,7 +91772,8 @@
               "integrity_failure",
               "storage_failure",
               "canceled",
-              "result_unknown"
+              "result_unknown",
+              "response_too_large"
             ],
             "type": "string"
           },

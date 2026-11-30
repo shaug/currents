@@ -212,6 +212,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &[
             "a_failed_correspondence_check_stops_writes",
+            "an_oversized_response_names_the_limit",
             "cur_010_1",
             "cur_010_2",
             "cur_010_3",

@@ -3,8 +3,8 @@
 mod support;
 use currents_accounting::test_fixtures::{self, ClosureFault};
 use currents_protocol::{
-    CommandBodyV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1, canonical_bytes,
-    command_digest,
+    CommandBodyV1, MAX_COLLECTION_ITEMS, MAX_MESSAGE_BYTES, OperationV1, QueryOutputV1,
+    QueryResponseV1, QueryV1, canonical_bytes, command_digest,
 };
 use currents_service::{self as service_api, CommandPlan, CommandPlanner};
 use currents_types::{
@@ -13,7 +13,7 @@ use currents_types::{
         AccountingIntent, CommandState, MetadataDeclarationV1, ReviewDisposition,
         ReviewDispositionV1,
     },
-    errors::{EngineError, ErrorClass, Health},
+    errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{CommitSeq, Digest, SessionId, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
     records::AuthoritativeRecordV1,
@@ -556,6 +556,51 @@ impl CommandPlanner for Altered {
     ) -> Result<QueryResponseV1, EngineError> {
         Planner.query(query, prefix)
     }
+}
+
+/// Answers as `Planner` does, with `rows` copies of its review row, each
+/// with `reason` as its reason.
+struct Padded {
+    rows: usize,
+    reason: String,
+}
+impl CommandPlanner for Padded {
+    fn prepare(
+        &self,
+        body: &CommandBodyV1,
+        prefix: &AccountingPrefixV1,
+    ) -> Result<CommandPlan, EngineError> {
+        Planner.prepare(body, prefix)
+    }
+    fn query(
+        &self,
+        query: &QueryV1,
+        prefix: &AccountingPrefixV1,
+    ) -> Result<QueryResponseV1, EngineError> {
+        let mut response = Planner.query(query, prefix)?;
+        if let QueryOutputV1::Review(rows) = &mut response.output {
+            let mut row = rows[0].clone();
+            row.reason.clone_from(&self.reason);
+            *rows = vec![row; self.rows];
+        }
+        Ok(response)
+    }
+}
+
+#[tokio::test]
+async fn an_oversized_response_names_the_limit() {
+    let f = Fixture::new().await;
+    // Past the item limit, then past the byte limit.
+    for (rows, reason) in [
+        (MAX_COLLECTION_ITEMS + 1, "synthetic".to_string()),
+        (1, "x".repeat(MAX_MESSAGE_BYTES)),
+    ] {
+        f.planner.set(Arc::new(Padded { rows, reason }));
+        let error = f.service.query(f.ctx(), f.query()).await.unwrap_err();
+        assert_eq!(error.class, ErrorClass::ResponseTooLarge);
+        assert_eq!(error.next_action, SafeNextAction::CorrectInput);
+    }
+    f.service.close().await.unwrap();
 }
 
 fn review(f: &Fixture, n: u128, head: u64) -> CommandBodyV1 {

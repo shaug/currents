@@ -19,6 +19,7 @@ pub enum ErrorClass {
     StorageFailure,
     Canceled,
     ResultUnknown,
+    ResponseTooLarge,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -113,6 +114,15 @@ impl EngineError {
             next_action: SafeNextAction::RetrySameCommand,
         }
     }
+    /// A query's answer would pass the message limits: 1 MiB, or 16,384
+    /// items in one array or object. The query itself was valid, and a
+    /// narrower one can be answered.
+    pub fn too_large() -> Self {
+        Self {
+            class: ErrorClass::ResponseTooLarge,
+            ..Self::invalid()
+        }
+    }
     pub fn precision() -> Self {
         Self {
             class: ErrorClass::PrecisionOrOverflow,
@@ -143,7 +153,7 @@ pub enum Health {
 
 impl crate::schema::Schema for ErrorClass {
     fn schema() -> serde_json::Value {
-        serde_json::json!({"type":"string","enum":["unauthorized","locked","unsupported_version","stale_basis","invalid_reference","duplicate_recognition","allocation_conflict","unbalanced","precision_or_overflow","incomplete_basis","integrity_failure","storage_failure","canceled","result_unknown"]})
+        serde_json::json!({"type":"string","enum":["unauthorized","locked","unsupported_version","stale_basis","invalid_reference","duplicate_recognition","allocation_conflict","unbalanced","precision_or_overflow","incomplete_basis","integrity_failure","storage_failure","canceled","result_unknown","response_too_large"]})
     }
 }
 
