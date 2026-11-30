@@ -332,7 +332,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             if p.schema_version != 1 || p.correction.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            RelationshipSourceRowV1::validate_all(std::slice::from_ref(&p.row))?;
+            RelationshipSourceRowV1::validate_all("row", std::slice::from_ref(&p.row))?;
             if RecordId::from(p.id) == p.receipt_id.into()
                 || RecordId::from(p.id) == p.capture.into()
                 || p.profile.media_type != RELATIONSHIP_CORRECTION_MEDIA
@@ -351,7 +351,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             if capture.schema_version != 1 {
                 return Err(EngineError::version());
             }
-            RelationshipSourceRowV1::validate_all(&capture.rows)?;
+            RelationshipSourceRowV1::validate_all("rows", &capture.rows)?;
             if RecordId::from(capture.id) == capture.receipt_id.into()
                 || capture.raw.media_type != RELATIONSHIP_SOURCE_MEDIA
                 || capture.raw.byte_count.0 > 1_048_576

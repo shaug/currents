@@ -38,7 +38,8 @@ impl ValidatedRelationshipParseV1 {
     }
 }
 fn metadata(p: &RelationshipParseRevisionV1, r: &ImportReceiptV1) -> Result<(), EngineError> {
-    RelationshipSourceRowV1::validate_all(std::slice::from_ref(&p.row))?;
+    RelationshipSourceRowV1::validate_all("row", std::slice::from_ref(&p.row))
+        .map_err(|e| e.naming(p.id))?;
     if p.schema_version != 1 {
         return Err(EngineError::refused("schema_version").naming(p.id));
     }
@@ -150,7 +151,10 @@ pub(crate) fn validate(
     }
     let mut expected = base.clone();
     for revision in chain.into_iter().rev() {
-        expected = revision.correction.apply(&expected)?;
+        expected = revision
+            .correction
+            .apply("correction.corrections", &expected)
+            .map_err(|e| e.naming(revision.id))?;
         if expected != revision.row {
             return Err(EngineError::refused("row").naming(revision.id));
         }

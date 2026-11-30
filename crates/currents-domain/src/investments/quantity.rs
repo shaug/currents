@@ -660,9 +660,9 @@ fn slot(
             ControlRoleV1::ExpenseFlow => Ok(Slot::Fee),
             ControlRoleV1::DisposalClearing => Ok(Slot::Disposal),
             ControlRoleV1::QuantityControl => Ok(Slot::QuantityControl),
-            _ => Err(EngineError::refused("postings")),
+            _ => Err(EngineError::refused("terms.postings")),
         },
-        AccountOriginV1::External => Err(EngineError::refused("postings")),
+        AccountOriginV1::External => Err(EngineError::refused("terms.postings")),
     }
 }
 
@@ -768,19 +768,29 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     // when its unit is unknown.
     for posting in &terms.postings {
         if posting.amount.unit_id != account(state, posting.account_id)?.0.unit_id {
-            return Err(EngineError::refused("postings.amount"));
+            return Err(EngineError::refused("terms.postings.amount"));
         }
     }
-    crate::recognition::entry(lookup, terms, true)?;
+    crate::recognition::entry(
+        lookup,
+        terms,
+        true,
+        ("terms.postings", "terms.postings.account_id"),
+    )?;
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
     // Every identity is new, and no other recognition holds the lineage or
     // a posting ID.
     let fresh = [
-        ("lineage", terms.lineage.uuid()),
-        ("recognition_id", terms.recognition_id.uuid()),
+        ("terms.lineage", terms.lineage.uuid()),
+        ("terms.recognition_id", terms.recognition_id.uuid()),
     ]
     .into_iter()
-    .chain(terms.postings.iter().map(|p| ("postings", p.id.uuid())));
+    .chain(
+        terms
+            .postings
+            .iter()
+            .map(|p| ("terms.postings.id", p.id.uuid())),
+    );
     for (field, id) in fresh {
         if !fresh_id(state, ids, id) {
             return Err(EngineError::refused(field));
@@ -796,7 +806,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
                 .any(|p| ids.contains(&p.original.id.uuid()))
         });
     if taken {
-        return Err(EngineError::refused("recognition_id").naming(terms.recognition_id));
+        return Err(EngineError::refused("terms.recognition_id").naming(terms.recognition_id));
     }
 
     // Each posting fills one slot once; the slots are exactly those required.
@@ -809,7 +819,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
             &posting.posting,
         );
         if actual.insert(at, filled).is_some() {
-            return Err(EngineError::refused("postings"));
+            return Err(EngineError::refused("terms.postings"));
         }
     }
     let mut normal = BTreeMap::new();
@@ -817,7 +827,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
         normal.insert(*slot, (amount.normalized()?, *effective, *posting));
     }
     if actual != normal {
-        return Err(EngineError::refused("postings"));
+        return Err(EngineError::refused("terms.postings"));
     }
     // Activity at or before a supported opening is already in it.
     crate::segments::movement_boundary(

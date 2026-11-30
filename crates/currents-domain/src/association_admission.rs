@@ -598,7 +598,12 @@ pub(crate) fn initial(
             bookkeeping_date: recognition.bookkeeping_date.clone(),
             date_policy: recognition.date_policy.clone(),
         };
-        crate::recognition::entry(&lookup, &terms, true)?;
+        crate::recognition::entry(
+            &lookup,
+            &terms,
+            true,
+            ("recognitions.postings", "recognitions.postings.account_id"),
+        )?;
     }
     if recognized != revision.legs.iter().copied().collect() {
         return Err(EngineError::refused("recognitions.leg_ids"));

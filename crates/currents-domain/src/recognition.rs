@@ -371,11 +371,13 @@ enum Admission {
 /// exact date policy exists and the bookkeeping date is known. It has 2
 /// to [`MAX_POSTINGS`] postings, each with its own ID, known dates and a
 /// nonzero amount in its account's unit and exponent. Each account is mapped
-/// and, when `admission` holds, open. Each unit balances.
+/// and, when `admission` holds, open. Each unit balances. A refusal names
+/// `paths`: the caller's path to the postings, then to their accounts.
 pub(crate) fn entry(
     lookup: &Lookup,
     terms: &RecognitionTermsV1,
     admission: bool,
+    paths: (&'static str, &'static str),
 ) -> Result<(), EngineError> {
     let state = lookup.state;
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
@@ -394,7 +396,7 @@ pub(crate) fn entry(
         return Err(incomplete());
     }
     if !(2..=MAX_POSTINGS).contains(&terms.postings.len()) {
-        return Err(EngineError::refused("postings"));
+        return Err(EngineError::refused(paths.0));
     }
     let mut ids = BTreeSet::new();
     let mut sums = BTreeMap::<UnitId, Amount>::new();
@@ -404,7 +406,7 @@ pub(crate) fn entry(
             || !known_time(&posting.effective)
             || !known_time(&posting.posting)
         {
-            return Err(EngineError::refused("postings"));
+            return Err(EngineError::refused(paths.0));
         }
         let c = component(lookup, posting.account_id)?;
         let mapping = index
@@ -419,7 +421,7 @@ pub(crate) fn entry(
             || mapping.account_class != c.account_class
             || index.units.get(&unit.id) != Some(&unit)
         {
-            return Err(EngineError::refused("postings.account_id"));
+            return Err(EngineError::refused(paths.1));
         }
         posting.amount.checked_rescale(unit.exponent)?;
         let sum = sums.entry(unit.id).or_insert(Amount::new(0, 0, unit.id)?);
@@ -428,7 +430,7 @@ pub(crate) fn entry(
     if sums.values().any(|a| a.coefficient != 0) {
         return Err(EngineError {
             class: ErrorClass::Unbalanced,
-            ..EngineError::refused("postings")
+            ..EngineError::refused(paths.0)
         });
     }
     Ok(())
@@ -455,7 +457,12 @@ fn monetary(
         }
         Admission::Replacement => {}
     }
-    entry(lookup, terms, mode != Admission::Audit)?;
+    entry(
+        lookup,
+        terms,
+        mode != Admission::Audit,
+        ("status.terms.postings", "status.terms.postings.account_id"),
+    )?;
     let mut identities = BTreeSet::from([request.adoption_id.uuid(), request.event.id.uuid()]);
     identities.extend(request.event.legs.iter().map(|l| l.uuid()));
     for id in [terms.recognition_id.uuid(), terms.lineage.uuid()] {

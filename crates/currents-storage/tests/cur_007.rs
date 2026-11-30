@@ -1007,7 +1007,7 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
             capture: capture.id,
             prior_parse: None,
             profile: content,
-            row: typed.apply(&capture.rows[0]).unwrap(),
+            row: typed.apply("correction", &capture.rows[0]).unwrap(),
             correction: typed,
         };
         let batch = AccountingAdapter::freeze(

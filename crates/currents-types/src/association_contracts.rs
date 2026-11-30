@@ -98,15 +98,16 @@ fn decimal(value: &str) -> Result<(), EngineError> {
 
 impl RelationshipSourceRowV1 {
     /// Shared pure DTO bounds; no source precedence or financial interpretation.
-    pub fn validate_all(rows: &[Self]) -> Result<(), EngineError> {
+    /// A refusal names `field`, the caller's path to `rows`.
+    pub fn validate_all(field: &'static str, rows: &[Self]) -> Result<(), EngineError> {
         use std::collections::BTreeSet;
         if rows.is_empty() || rows.len() > 1024 {
-            return Err(EngineError::refused("rows"));
+            return Err(EngineError::refused(field));
         }
         let mut versions = BTreeSet::new();
         let mut total = 0usize;
         let date_format = ::time::format_description::parse_borrowed::<2>("[year]-[month]-[day]")
-            .map_err(|_| EngineError::refused("rows.effective"))?;
+            .map_err(|_| EngineError::refused(field))?;
         for row in rows {
             if !key(&row.source_record)
                 || !key(&row.source_revision)
@@ -118,20 +119,20 @@ impl RelationshipSourceRowV1 {
                 || row.facets.len() > 256
                 || ::time::Date::parse(&row.effective, &date_format).is_err()
             {
-                return Err(EngineError::refused("rows"));
+                return Err(EngineError::refused(field));
             }
             total = total
                 .checked_add(row.facets.len())
-                .ok_or_else(|| EngineError::refused("rows.facets"))?;
+                .ok_or_else(|| EngineError::refused(field))?;
             if total > 16384 {
-                return Err(EngineError::refused("rows.facets"));
+                return Err(EngineError::refused(field));
             }
             match row.status {
                 RelationshipSourceStatusV1::Pending | RelationshipSourceStatusV1::Posted
                     if !row.facets.is_empty() => {}
                 RelationshipSourceStatusV1::Expired | RelationshipSourceStatusV1::Tombstone
                     if row.facets.is_empty() && row.prior_revision.is_some() => {}
-                _ => return Err(EngineError::refused("rows.status")),
+                _ => return Err(EngineError::refused(field)),
             }
             let mut facets = BTreeSet::new();
             for facet in &row.facets {
@@ -141,7 +142,7 @@ impl RelationshipSourceRowV1 {
                     || facet.unit.len() != 3
                     || !facet.unit.bytes().all(|b| b.is_ascii_uppercase())
                 {
-                    return Err(EngineError::refused("rows.facets"));
+                    return Err(EngineError::refused(field));
                 }
                 decimal(&facet.amount)?;
             }
@@ -232,37 +233,40 @@ pub const RELATIONSHIP_CORRECTION_MEDIA: &str =
     "application/vnd.currents.synthetic-amount-correction.v1+json";
 pub const RELATIONSHIP_CORRECTION_PARSER: &str = "amount-correction/1";
 impl RelationshipCorrectionProfileV1 {
+    /// `prior` with this profile's corrections. A refusal names `field`, the
+    /// caller's path to this profile.
     pub fn apply(
         &self,
+        field: &'static str,
         prior: &RelationshipSourceRowV1,
     ) -> Result<RelationshipSourceRowV1, EngineError> {
-        RelationshipSourceRowV1::validate_all(std::slice::from_ref(prior))?;
+        RelationshipSourceRowV1::validate_all(field, std::slice::from_ref(prior))?;
         if self.schema_version != 1
             || self.source_record != prior.source_record
             || self.source_revision != prior.source_revision
             || self.corrections.is_empty()
             || self.corrections.len() > 256
         {
-            return Err(EngineError::refused("corrections"));
+            return Err(EngineError::refused(field));
         }
         let mut row = prior.clone();
         let mut seen = std::collections::BTreeSet::new();
         for change in &self.corrections {
             if !seen.insert(&change.facet) || change.amount == change.expected_amount {
-                return Err(EngineError::refused("corrections"));
+                return Err(EngineError::refused(field));
             }
             decimal(&change.amount)?;
             let facet = row
                 .facets
                 .iter_mut()
                 .find(|f| f.lineage == change.facet)
-                .ok_or_else(|| EngineError::refused("corrections.facet"))?;
+                .ok_or_else(|| EngineError::refused(field))?;
             if facet.amount != change.expected_amount {
-                return Err(EngineError::refused("corrections.expected_amount"));
+                return Err(EngineError::refused(field));
             }
             facet.amount.clone_from(&change.amount);
         }
-        RelationshipSourceRowV1::validate_all(std::slice::from_ref(&row))?;
+        RelationshipSourceRowV1::validate_all(field, std::slice::from_ref(&row))?;
         Ok(row)
     }
 }

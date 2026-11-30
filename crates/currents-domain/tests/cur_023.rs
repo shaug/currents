@@ -498,6 +498,16 @@ fn cur_023_exchange_role_rules() {
         refusal.affected_scope,
         vec![RecordId::from(reused.event.id)]
     );
+    // A posting ID used twice: the shared entry check names the request's
+    // own path to it.
+    let mut twice = usd_for_eur(&state, &rows);
+    let first = twice.terms.postings[0].id;
+    twice.terms.postings[1].id = first;
+    let refusal = FxEngine::recognize(&state, &twice).unwrap_err();
+    assert_eq!(
+        refusal.field.as_ref().map(|f| f.as_str()),
+        Some("terms.postings")
+    );
 
     // A leg at or before a supported opening's cutoff.
     let mut opened = state.clone();

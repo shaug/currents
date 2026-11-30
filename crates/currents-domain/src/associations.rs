@@ -140,7 +140,8 @@ impl IdentityEngine {
             if candidate.source != capture.source {
                 continue;
             }
-            RelationshipSourceRowV1::validate_all(&candidate.rows)?;
+            RelationshipSourceRowV1::validate_all("rows", &candidate.rows)
+                .map_err(|e| e.naming(candidate.id))?;
             let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
                 state.records.get(&candidate.receipt_id.into())
             else {
@@ -236,7 +237,9 @@ impl IdentityEngine {
         Ok(ResolvedCapturedFacetV1 {
             fact_key: serde_json::to_string(&(&capture.source, &row.source_record, &facet.lineage))
                 .map_err(|_| unresolved(binding))?,
-            amount: facet.exact_amount(&definition)?,
+            amount: facet
+                .exact_amount(&definition)
+                .map_err(|e| e.naming(capture.id))?,
             role: facet.role,
             group: facet.group.clone(),
             effective: date,
