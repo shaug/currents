@@ -45,7 +45,7 @@ cargo run --release --locked -p currents-service --example replay_benchmark -- \
 The machine was an Apple M5 Max (18 cores, 128 GiB) on macOS 26, building
 from `main` at 0af6e60. Other agents shared it, and the load average ranged
 from 5 to 70 during the runs. Wall times for the same store varied up to 2.6×
-between runs, and store open up to 15×. User CPU time varied by about 10%, so
+between runs, and store open up to 19×. User CPU time varied by about 10%, so
 treat the wall times as indicative and the CPU time, the growth and the phase
 shares as the result. After #262 changed `Writer::commit`, the 5,000 and
 20,000 stores were generated and replayed again on `main` at b397ccf; their
