@@ -2013,8 +2013,8 @@ const SECURITY_X: u32 = 7000;
 const PRE_SPLIT: u32 = 1;
 const POST_SPLIT: u32 = 2;
 
-fn x(quantity: i128) -> Amount {
-    Amount::new(quantity, 0, id::<UnitId>(SECURITY_X)).unwrap()
+fn x(quantity: i128) -> Quantity {
+    Quantity::new(quantity, 0, id::<UnitId>(SECURITY_X)).unwrap()
 }
 
 /// `quantity` X under corporate-action basis `basis` at the end of `day`.

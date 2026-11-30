@@ -159,7 +159,7 @@ fn cur_021_price_rejects_bad_input() {
     };
     assert_eq!(
         (recorded.security, recorded.price, recorded.basis),
-        (Some(id(6000)), price, 1)
+        (Some(id(6000)), Price::from(price), 1)
     );
     assert!(ValidatedEvidenceBatchV1::new(batch).is_ok());
 

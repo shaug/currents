@@ -150,10 +150,10 @@ fn convert(
     state: &DomainState,
     rates: &Rates<'_>,
     component: ComponentId,
-    amount: Amount,
+    amount: Money,
     currency: UnitId,
 ) -> Result<Option<ConversionV1>, EngineError> {
-    let Some(rate) = FxEngine::rate(state, amount.unit_id, currency, rates.day)? else {
+    let Some(rate) = FxEngine::rate(state, amount.unit_id(), currency, rates.day)? else {
         return Ok(None);
     };
     let Some(AuthoritativeRecordV1::ObservationVersion(observation)) =
@@ -173,15 +173,8 @@ fn convert(
     );
     let converted = match label.status {
         FreshnessStatus::Stale | FreshnessStatus::Unknown => None,
-        // The rate is `rate.coefficient / 10^scale`, so the product is that
-        // ratio of the amount, in the reporting currency.
-        FreshnessStatus::Fresh | FreshnessStatus::NotAssessed => 10_i128
-            .checked_pow(rate.rate.scale.into())
-            .and_then(|denominator| owned(amount, (rate.rate.coefficient, denominator)))
-            .map(|c| Amount {
-                unit_id: currency,
-                ..c
-            }),
+        // A product with no decimal form within 18 places converts nothing.
+        FreshnessStatus::Fresh | FreshnessStatus::NotAssessed => amount.convert(&rate.rate).ok(),
     };
     Ok(Some(ConversionV1 {
         component,
@@ -226,7 +219,7 @@ fn holding<'s>(
         (Found::Missing("unknown_opening"), Some(opening)) => {
             if read.missing_quantity.is_empty() && read.unresolved.is_empty() {
                 let evidence = vec![opening.recognition.into()];
-                Found::Known(read.quantity, evidence, Basis::Recognized)
+                Found::Known(read.quantity.amount(), evidence, Basis::Recognized)
             } else {
                 Found::Missing("unknown_quantity")
             }
@@ -246,10 +239,10 @@ fn valued(
     state: &DomainState,
     (day, currency): (Date, UnitId),
     component: ComponentId,
-    quantity: Amount,
+    quantity: Quantity,
     basis: &Basis,
     holding: &Holding<'_>,
-) -> Result<(HoldingValuationV1, Result<Amount, &'static str>), EngineError> {
+) -> Result<(HoldingValuationV1, Result<Money, &'static str>), EngineError> {
     let prices = prices(state, currency, day)?;
     let (compatible, any) = latest(&prices, holding.position.security, holding.read.basis);
     let mut valuation = HoldingValuationV1 {
@@ -329,11 +322,12 @@ fn contribution(
         Found::Missing(reason) => return Ok(Contribution::omitted(reason)),
     };
     let mut valuation = None;
-    let amount = match (unit(state, amount.unit_id)?.kind, holding) {
-        (UnitKind::Currency, _) => amount,
+    let money = match (unit(state, amount.unit_id)?.kind, holding) {
+        (UnitKind::Currency, _) => Money::from(amount),
         (UnitKind::Security, Some(holding)) => {
             let on = (rates.day, currency);
-            let (read, value) = valued(state, on, root.id, amount, basis, holding)?;
+            let quantity = Quantity::from(amount);
+            let (read, value) = valued(state, on, root.id, quantity, basis, holding)?;
             valuation = Some(read);
             match value {
                 Ok(value) => value,
@@ -351,10 +345,10 @@ fn contribution(
         }
     };
     let mut conversion = None;
-    let amount = if amount.unit_id == currency {
-        amount
+    let money = if money.unit_id() == currency {
+        money
     } else {
-        let Some(read) = convert(state, rates, root.id, amount, currency)? else {
+        let Some(read) = convert(state, rates, root.id, money, currency)? else {
             return Ok(Contribution {
                 count: Err("missing_rate"),
                 conversion: None,
@@ -375,7 +369,7 @@ fn contribution(
         conversion = Some(read);
         converted
     };
-    let count = match owned(amount, share) {
+    let count = match owned(money.amount(), share) {
         Some(owned) if negate => Ok(owned.checked_neg()?),
         Some(owned) => Ok(owned),
         None => Err("inexact_share"),

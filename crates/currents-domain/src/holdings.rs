@@ -1,5 +1,5 @@
 //! The pure holdings comparison: security quantities at one boundary.
-use currents_types::{Amount, Date, EngineError, QuantityMismatchV1, UnitId};
+use currents_types::{Date, EngineError, Quantity, QuantityMismatchV1, UnitId};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// One security position: a quantity in the security's unit, under the
@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// no price, so market value never enters the comparison.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HoldingPositionV1 {
-    pub quantity: Amount,
+    pub quantity: Quantity,
     pub basis: u32,
     pub boundary: Date,
 }
@@ -36,7 +36,7 @@ pub fn compare_holdings(
     let journal = by_security(journal)?;
     let mut differences = Vec::new();
     for security in source.keys().chain(journal.keys()).collect::<BTreeSet<_>>() {
-        let zero = Amount::new(0, 0, *security)?;
+        let zero = Quantity::zero(*security);
         let quantity = |p: Option<&&HoldingPositionV1>| p.map_or(zero, |p| p.quantity);
         let (s, j) = (source.get(security), journal.get(security));
         if let (Some(s), Some(j)) = (s, j) {
@@ -51,7 +51,7 @@ pub fn compare_holdings(
             }
         }
         let (source, journal) = (quantity(s).normalized()?, quantity(j).normalized()?);
-        if source.checked_add(&journal.checked_neg()?)?.coefficient != 0 {
+        if source.checked_sub(&journal)?.signum() != 0 {
             differences.push(HoldingDifferenceV1::Quantity(QuantityMismatchV1 {
                 source,
                 journal,
@@ -66,7 +66,7 @@ fn by_security(
 ) -> Result<BTreeMap<UnitId, &HoldingPositionV1>, EngineError> {
     let mut map = BTreeMap::new();
     for position in positions {
-        if map.insert(position.quantity.unit_id, position).is_some() {
+        if map.insert(position.quantity.unit_id(), position).is_some() {
             return Err(EngineError::refused("positions"));
         }
     }

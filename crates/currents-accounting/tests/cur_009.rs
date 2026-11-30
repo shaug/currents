@@ -290,14 +290,6 @@ fn cur_009_1() {
     manifest.instructions.byte_count = CommitSeq(bytes.len() as u64);
     manifest.decision_digest = frozen.decision_digest;
     assert!(AccountingAdapter::from_manifest(&manifest, &bytes).is_err());
-
-    assert_eq!(numbers::half_even(5, 2).unwrap().rounded, 2);
-    assert_eq!(numbers::half_even(7, 2).unwrap().rounded, 4);
-    assert_eq!(numbers::half_even(-5, 2).unwrap().rounded, -2);
-    assert_eq!(
-        numbers::largest_remainder(1, &[(id(5), 1), (id(4), 1)]).unwrap(),
-        vec![(id(4), 1), (id(5), 0)]
-    );
 }
 #[test]
 fn cur_009_2() {

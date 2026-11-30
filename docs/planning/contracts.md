@@ -18,7 +18,7 @@ Workspace members: `currents-types`, `currents-protocol`, `currents-cipher`, `cu
 
 Files: `crates/currents-types/src/{ids,amount,time,records,errors}.rs`, `crates/currents-protocol/src/{v1,canonical}.rs`, `schemas/v1/*.json`, `fixtures/contracts/v1/*.json`.
 
-ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `AccountId`, `UnitId`, `LegId`, `RecognitionId`, `CommitmentId`, `OccurrenceId`, `GrantId`, `SessionId`, `PairingId`, and one type for each other record kind, such as `TradeId` and `ComponentId`. `RecordId` names a record of any kind; each record kind's ID converts into it, and `crates/currents-types/src/ids.rs` holds every conversion between kinds. `FacetId`, `PostingId`, `LineageId`, `PlannedLegId`, `AssumptionId`, `ConnectionId`, `DeviceId`, `ClientId` and `CalendarId` name parts of records or things outside the dataset, so they do not convert into `RecordId`. No ID is nil: construction and deserialization refuse the nil UUID. Each serializes as its UUID string; `CommitSeq(u64)` serializes as a decimal string; `Digest([u8;32])` as lowercase hex. `Amount { coefficient:i128, scale:u8, unit_id:UnitId }`; `UnitDefinition { id, exponent:u8, native_code:String, kind:Currency|Security|Analytical }`. `Amount::checked_rescale(scale:u8)->Result<Amount,EngineError>` and `canonical_bytes<T:Serialize>(&T)->Result<Vec<u8>,EngineError>` enforce design sections 5/11/16. Arithmetic multiplies/divides through bounded `BigInt` intermediates, then checked i128 conversion; do not deserialize arbitrary huge integers before size limits.
+ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `AccountId`, `UnitId`, `LegId`, `RecognitionId`, `CommitmentId`, `OccurrenceId`, `GrantId`, `SessionId`, `PairingId`, and one type for each other record kind, such as `TradeId` and `ComponentId`. `RecordId` names a record of any kind; each record kind's ID converts into it, and `crates/currents-types/src/ids.rs` holds every conversion between kinds. `FacetId`, `PostingId`, `LineageId`, `PlannedLegId`, `AssumptionId`, `ConnectionId`, `DeviceId`, `ClientId` and `CalendarId` name parts of records or things outside the dataset, so they do not convert into `RecordId`. No ID is nil: construction and deserialization refuse the nil UUID. Each serializes as its UUID string; `CommitSeq(u64)` serializes as a decimal string; `Digest([u8;32])` as lowercase hex. `Amount { coefficient:i128, scale:u8, unit_id:UnitId }`; `UnitDefinition { id, exponent:u8, native_code:String, kind:Currency|Security|Analytical }`. `Money`, `Quantity` and `Price` each wrap an `Amount` and serialize as one: money in a currency, a quantity of a security in its unit, and the price of one unit of a security as money. `Rate { per:UnitId, price:Money }` is the price of one unit of currency `per` in another currency. `Quantity::times(&Price)->Result<Money,EngineError>` and `Money::convert(&Rate)->Result<Money,EngineError>` are exact and build a new value; `convert` refuses money in any currency but `per`. `Amount` stays the unit-generic ledger amount, since an account can hold a currency or a security. `currents_types::rounding` holds the only rounding rules: `half_even` and `largest_remainder`, which gives ties to the earlier weight. `Amount::checked_rescale(scale:u8)->Result<Amount,EngineError>` and `canonical_bytes<T:Serialize>(&T)->Result<Vec<u8>,EngineError>` enforce design sections 5/11/16. Arithmetic multiplies/divides through bounded `BigInt` intermediates, then checked i128 conversion; do not deserialize arbitrary huge integers before size limits.
 
 `TemporalValue = Date { civil, original_text } | Instant { utc, original_offset, original_zone, precision, original_text } | Unknown { original_text }`; `DateScope { start:Option<Date>, end:Option<Date>, basis:Effective|Posting }`; `ReadBasis { dataset_id, through_commit, effective_scope, evaluation_instant, query_semantics_version, selection_policy_version, unit_catalog_version }`. Dates use `time::Date`; instants use `time::OffsetDateTime`; source unknown/null/absent values are distinct enums. IANA timezone data and calendar definitions are explicit versioned input, not an ambient conversion.
 
@@ -749,9 +749,9 @@ interval now starts before it.
 
 ```text
 compare_holdings(source:&[HoldingPositionV1],journal:&[HoldingPositionV1])->Result<Vec<HoldingDifferenceV1>,EngineError>
-HoldingPositionV1 { quantity:Amount, basis:u32, boundary:Date }
+HoldingPositionV1 { quantity:Quantity, basis:u32, boundary:Date }
 HoldingDifferenceV1 = Quantity(QuantityMismatchV1) | IncompatibleBasis(UnitId) | IncompatibleBoundary(UnitId)
-QuantityMismatchV1 { source:Amount, journal:Amount }
+QuantityMismatchV1 { source:Quantity, journal:Quantity }
 ```
 
 `currents_domain::holdings::compare_holdings` is a pure comparison. A
@@ -1160,9 +1160,9 @@ AggregateV1 = Exact(Amount)
   | Indeterminate { components:Vec<AggregateComponentV1>, obstructions:Vec<String> }
 AggregateComponentV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId> }
 AggregateOmissionV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String }
-ConversionV1 { component, amount:Amount, observation:ObservationId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds, converted:Option<Amount> }
+ConversionV1 { component, amount:Money, observation:ObservationId, rate:Rate, observed:TemporalValue, status:FreshnessStatus, threshold_seconds, converted:Option<Money> }
 HoldingQuantitySourceV1 = Selected | Recognized
-HoldingValuationV1 { component, position, quantity:Amount, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Amount>, remainder:Option<Amount>, reported:Option<Amount> }
+HoldingValuationV1 { component, position, quantity:Quantity, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Money>, remainder:Option<Money>, reported:Option<Money> }
 ```
 
 The aggregate counts each in-perimeter component in scope once, at its exact
@@ -1852,7 +1852,7 @@ later CUR-021 leaves; basis and lots to CUR-022. There is no command route.
 
 ```text
 TradeSideV1 = Buy | Sell
-TradeRequestV1 { schema_version, id, position, side, event:FinancialEventV1, cash:SourceValue<AdoptedLegV1>, quantity:SourceValue<AdoptedLegV1>, fee:Amount, terms:RecognitionTermsV1, interpretation, governing_policy }
+TradeRequestV1 { schema_version, id, position, side, event:FinancialEventV1, cash:SourceValue<AdoptedLegV1>, quantity:SourceValue<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation, governing_policy }
 TradeV1 { id, schema_version, position, side, event_id, cash:SourceValue<AdoptedFacetV1>, quantity:SourceValue<AdoptedFacetV1>, fee, recognition, interpretation, governing_policy }
 ```
 
@@ -1896,9 +1896,9 @@ correction checkpoint).
 ### CUR-021 holdings snapshots
 
 ```text
-SnapshotHoldingV1 { observation, security:Option<SecurityId>, quantity:Option<Amount>, market_value:Option<Amount> }
+SnapshotHoldingV1 { observation, security:Option<SecurityId>, quantity:Option<Quantity>, market_value:Option<Money> }
 HoldingAbsenceV1 { position, security, version, prior:Option<SnapshotId> }
-HoldingsSnapshotV1 { id, schema_version, receipt, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings, market_value:Option<Amount>, absences, prices }
+HoldingsSnapshotV1 { id, schema_version, receipt, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings, market_value:Option<Money>, absences, prices }
 ```
 
 A holdings snapshot is evidence of what a source reports an account scope
@@ -1953,12 +1953,12 @@ ReinvestmentRequestV1 { schema_version, id, dividend:ActivityRequestV1, purchase
 ReinvestmentV1 { id, schema_version, adoption, trade }
 SplitV1 { numerator:i64, denominator:i64, prior_basis:u32, resulting_basis:u32 }
 SplitAdjustmentV1 { position, recognition }
-CashInLieuV1 { position, event_id, cash:AdoptedFacetV1, fraction:Amount, recognition }
+CashInLieuV1 { position, event_id, cash:AdoptedFacetV1, fraction:Quantity, recognition }
 SplitActionV1 { split:SplitV1, adjustments:Vec<SplitAdjustmentV1>, cash_in_lieu:Vec<CashInLieuV1> }
 CorporateActionTermsV1 = Split(SplitActionV1) | Unsupported(String)
 CorporateActionV1 { id, schema_version, security, effective:TemporalValue, terms:CorporateActionTermsV1, interpretation }
 SplitAdjustmentRequestV1 { position, terms:RecognitionTermsV1 }
-CashInLieuRequestV1 { position, event:FinancialEventV1, cash:AdoptedLegV1, fraction:Amount, terms:RecognitionTermsV1 }
+CashInLieuRequestV1 { position, event:FinancialEventV1, cash:AdoptedLegV1, fraction:Quantity, terms:RecognitionTermsV1 }
 SplitRequestV1 { split:SplitV1, adjustments:Vec<SplitAdjustmentRequestV1>, cash_in_lieu:Vec<CashInLieuRequestV1> }
 CorporateActionRequestTermsV1 = Split(SplitRequestV1) | Unsupported(String)
 CorporateActionRequestV1 { schema_version, id, security, effective, terms:CorporateActionRequestTermsV1, interpretation }
@@ -2026,7 +2026,7 @@ sale's (see the CUR-022 lots and FIFO basis checkpoint below).
 ### CUR-021 prices and valuation
 
 ```text
-SnapshotPriceV1 { observation, security:Option<SecurityId>, venue, price:Amount, observed:TemporalValue, precision:u8, basis:u32 }
+SnapshotPriceV1 { observation, security:Option<SecurityId>, venue, price:Price, observed:TemporalValue, precision:u8, basis:u32 }
 ReportedValueV1 { snapshot, as_of, value }
 ConvertedValueV1 { value, remainder, rate:ObservationId, observed:Date }
 ComputedValueV1 { value, remainder, price, observed, converted:Option<ConvertedValueV1> }
@@ -2093,7 +2093,7 @@ commit, and hold only source assertions.
 ### CUR-021 quantity openings
 
 ```text
-OpeningCohortV1 { recognition, cutoff:Date, quantity:Amount, cost:SourceValue<Amount>, acquired:SourceValue<Date> }
+OpeningCohortV1 { recognition, cutoff:Date, quantity:Quantity, cost:SourceValue<Money>, acquired:SourceValue<Date> }
 ```
 
 A quantity account opens through the C08 opening route,
@@ -2170,7 +2170,7 @@ the frozen entry against the recognition.
 ### CUR-021 security transfers
 
 ```text
-PositionTransferV1 { family:AssociationId, recognition, effective:Date, quantity:Amount, cost:SourceValue<Amount> }
+PositionTransferV1 { family:AssociationId, recognition, effective:Date, quantity:Quantity, cost:SourceValue<Money> }
 ```
 
 Shares that move between two of the household's accounts keep their security
@@ -2207,13 +2207,13 @@ recognitions post one: a later split may already have restated it.
 ### CUR-022 lots and FIFO basis
 
 ```text
-SelectedLotV1 { lot:RecognitionId, quantity:Amount }
+SelectedLotV1 { lot:RecognitionId, quantity:Quantity }
 LotSelectionV1 = Fifo | Explicit { acquisitions:Vec<SelectedLotV1>, attributed_choice:InterpretationV1 }
-LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
+LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Quantity, remaining:Quantity, cost:SourceValue<Money>, remaining_cost:SourceValue<Money> }
 RemainderV1 { numerator:i64, denominator:i64 }
-KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
+KnownPartV1 { quantity:Quantity, carrying_cost:Money, remainder:RemainderV1 }
 UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | UnresolvedAction(CorporateActionId) | Transfer
-BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:RemainderV1 } | Partial { known:KnownPartV1, unknown_quantity:Amount } | Unknown { reason:UnknownBasisV1 }
+BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:RemainderV1 } | Partial { known:KnownPartV1, unknown_quantity:Quantity } | Unknown { reason:UnknownBasisV1 }
 UnrealizedGapV1 = NoValue(UnknownValueV1) | UntracedQuantity | UnknownCost
 UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reason:UnrealizedGapV1 }
 ```
@@ -2310,9 +2310,9 @@ analytical; it is not a realized gain, tax figure or investment return.
 ### CUR-022 disposal basis
 
 ```text
-LotShareV1 { lot:RecognitionId, quantity:Amount, cost:SourceValue<Amount>, remainder:RemainderV1 }
-KnownDisposalV1 { carrying_cost:Amount, gross_gain:Amount, fees:Amount, net_result:Amount }
-PartialDisposalV1 { quantity:Amount, carrying_cost:Amount, unknown_quantity:Amount }
+LotShareV1 { lot:RecognitionId, quantity:Quantity, cost:SourceValue<Money>, remainder:RemainderV1 }
+KnownDisposalV1 { carrying_cost:Money, gross_gain:Money, fees:Money, net_result:Money }
+PartialDisposalV1 { quantity:Quantity, carrying_cost:Money, unknown_quantity:Quantity }
 DisposalResultV1 = Known(KnownDisposalV1) | Partial(PartialDisposalV1)
 DisposalBasisRequestV1 { schema_version, id, disposal:LegId, selection:LotSelectionV1, gain_account:AccountId, terms:RecognitionTermsV1 }
 DisposalV1 = Sale(TradeId) | CashInLieu(EventId)
@@ -2531,19 +2531,19 @@ Manual observations and loan payments follow below. These create no institution 
 ### CUR-023 currency exchange
 
 ```text
-FxQuoteV1 { price:Amount, per:UnitId, quoted_at:TemporalValue, source }
-FxFeeV1 { side:FxSideV1, amount:Amount, account:AccountId }
+FxQuoteV1 { rate:Rate, quoted_at:TemporalValue, source }
+FxFeeV1 { side:FxSideV1, amount:Money, account:AccountId }
 FxSideV1 = Source | Destination
-FxBasisV1 = Validated(FxRateTermsV1 { quote:FxQuoteV1, increment:Amount }) | Unresolved(FxUnresolvedTermsV1 { quote:Option<FxQuoteV1>, explanation })
+FxBasisV1 = Validated(FxRateTermsV1 { quote:FxQuoteV1, increment:Money }) | Unresolved(FxUnresolvedTermsV1 { quote:Option<FxQuoteV1>, explanation })
 FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, fees:Vec<FxFeeV1>, basis:FxBasisV1, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
 FxExchangeV1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, fees:Vec<FxFeeV1>, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
 FxStatusV1 = Validated(FxValidatedV1 { quote, increment, exact, remainder }) | Unresolved(FxUnresolvedV1 { stated:Option<FxStatedQuoteV1 { quote, implied, difference }>, explanation })
 ```
 
 `FxEngine::recognize(state,&FxRequestV1)->Result<DecisionPlan,EngineError>`
-plans one currency exchange. The quote is the price of one unit of the source
-currency (`per`) as an amount in the destination currency, so its direction
-is destination per source. It also holds the quote time and the quoting
+plans one currency exchange. The quote's rate is the price of one unit of
+the source currency (`per`) as money in the destination currency, so its
+direction is destination per source. It also holds the quote time and the quoting
 source. Each leg is bound to one movement fact that no other adoption or
 recognition binds. The source leg is a negative movement of an open external
 account in the source currency, and the destination leg is a positive
@@ -2599,7 +2599,7 @@ to no leaf. There is no command route.
 ### CUR-023 FX rates
 
 ```text
-FxRateV1 { observation, base:UnitId, rate:Amount, observed:TemporalValue, venue, precision:u8 }
+FxRateV1 { observation, rate:Rate, observed:TemporalValue, venue, precision:u8 }
 FxRatesV1 { id, schema_version, receipt, rates:Vec<FxRateV1> }
 ```
 
@@ -2611,9 +2611,9 @@ them with a version 1 `FxRatesV1` and `NoEffect` accounting.
 `AuthoritativeRecordV1` adds `FxRates(FxRatesV1)`, and C04 checks its
 receipt, observation and unit references.
 
-Each rate prices one unit of `base` as an amount in the quote currency, which
-is the rate's unit, and keeps the day observed, the venue and the decimal
-places the venue quotes. The planner refuses a base equal to its quote, a unit
+Each rate prices one unit of the base currency, its `per`, as money in the
+quote currency, and keeps the day observed, the venue and the decimal places
+the venue quotes. The planner refuses a base equal to its quote, a unit
 that is not a declared currency with the row's code, a rate that is not
 positive, a rate with more places than its precision, a precision beyond 18,
 and one pair observed twice on one day in one file. Replay derives the record

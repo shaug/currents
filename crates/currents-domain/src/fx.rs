@@ -10,8 +10,8 @@ use crate::investments::holdings::{Rows, new_rows};
 use crate::investments::quantity::{
     account, fresh_id, known_leg, owner_interpretation, slotted_entry,
 };
-use crate::investments::valuation::half_even;
 use crate::lookup::Lookup;
+use currents_types::rounding::half_even;
 use currents_types::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -42,35 +42,25 @@ pub(crate) fn exchanges(state: &DomainState, recognition: &RecognitionV1) -> boo
     })
 }
 
-/// The source amount `paid` times `quote`, exactly, in the quote's unit.
-fn product(paid: Amount, quote: Amount) -> Result<Amount, EngineError> {
-    let precision = EngineError::precision;
-    let scale = paid.scale.checked_add(quote.scale).ok_or_else(precision)?;
-    let coefficient = paid
-        .coefficient
-        .checked_mul(quote.coefficient)
-        .ok_or_else(precision)?;
-    Amount::new(coefficient, scale, quote.unit_id)?.normalized()
-}
-
 /// `exact` rounded half to even to a multiple of `increment`, a positive
 /// amount in the same unit.
-fn quantize(exact: Amount, increment: Amount) -> Result<Amount, EngineError> {
+fn quantize(exact: Money, increment: Money) -> Result<Money, EngineError> {
+    let (exact, increment) = (exact.amount(), increment.amount());
     let scale = exact.scale.max(increment.scale);
     let step = increment.checked_rescale(scale)?.coefficient;
     let steps = half_even(exact.checked_rescale(scale)?.coefficient, step)?;
     let coefficient = steps.checked_mul(step).ok_or_else(EngineError::precision)?;
-    Amount::new(coefficient, scale, exact.unit_id)?.normalized()
+    Money::new(coefficient, scale, exact.unit_id)?.normalized()
 }
 
 /// The quoting source and quote time are known, the price is positive and
 /// its direction is destination per source.
 fn check_quote(quote: &FxQuoteV1, source: UnitId, destination: UnitId) -> Result<(), EngineError> {
-    if quote.per != source {
-        return Err(EngineError::refused("basis.quote.per"));
+    if quote.rate.per != source {
+        return Err(EngineError::refused("basis.quote.rate.per"));
     }
-    if quote.price.unit_id != destination || quote.price.coefficient <= 0 {
-        return Err(EngineError::refused("basis.quote.price"));
+    if quote.rate.price.unit_id() != destination || quote.rate.price.signum() <= 0 {
+        return Err(EngineError::refused("basis.quote.rate.price"));
     }
     if !known_time(&quote.quoted_at) {
         return Err(EngineError::refused("basis.quote.quoted_at"));
@@ -103,8 +93,8 @@ fn fee(
     state: &DomainState,
     fees: &[FxFeeV1],
     side: FxSideV1,
-    row: Amount,
-) -> Result<Option<Amount>, EngineError> {
+    row: Money,
+) -> Result<Option<Money>, EngineError> {
     if fees.len() > 2 || (fees.len() == 2 && fees[0].side != FxSideV1::Source) {
         return Err(EngineError::refused("fees"));
     }
@@ -114,14 +104,14 @@ fn fee(
         (Some(fee), None) => fee,
         (Some(_), Some(_)) => return Err(EngineError::refused("fees")),
     };
-    let size = if row.coefficient < 0 {
+    let size = if row.signum() < 0 {
         row.checked_neg()?
     } else {
         row
     };
-    if fee.amount.unit_id != row.unit_id
-        || fee.amount.coefficient <= 0
-        || size.checked_add(&fee.amount.checked_neg()?)?.coefficient <= 0
+    if fee.amount.unit_id() != row.unit_id()
+        || fee.amount.signum() <= 0
+        || size.checked_sub(&fee.amount)?.signum() <= 0
     {
         return Err(EngineError::refused("fees"));
     }
@@ -130,7 +120,7 @@ fn fee(
         "fees",
         fee.account,
         ControlRoleV1::ExpenseFlow,
-        row.unit_id,
+        row.unit_id(),
     )?;
     Ok(Some(fee.amount))
 }
@@ -278,17 +268,19 @@ impl FxEngine {
             destination,
             UnitKind::Currency,
         )?;
-        let (paid, received) = (source.leg.movement, destination.leg.movement);
+        // Both legs move currency accounts.
+        let paid = Money::from(source.leg.movement);
+        let received = Money::from(destination.leg.movement);
         if from == to {
             return Err(EngineError::refused("destination").naming(destination.leg.id));
         }
-        if paid.unit_id == received.unit_id {
+        if paid.unit_id() == received.unit_id() {
             return Err(EngineError::refused("destination.leg.movement").naming(destination.leg.id));
         }
-        if paid.coefficient >= 0 {
+        if paid.signum() >= 0 {
             return Err(EngineError::refused("source.leg.movement").naming(source.leg.id));
         }
-        if received.coefficient <= 0 {
+        if received.signum() <= 0 {
             return Err(EngineError::refused("destination.leg.movement").naming(destination.leg.id));
         }
         let control = ControlRoleV1::ExchangeControl;
@@ -297,14 +289,14 @@ impl FxEngine {
             "source_control",
             request.source_control,
             control,
-            paid.unit_id,
+            paid.unit_id(),
         )?;
         check_role(
             state,
             "destination_control",
             request.destination_control,
             control,
-            received.unit_id,
+            received.unit_id(),
         )?;
         let source_fee = fee(state, &request.fees, FxSideV1::Source, paid)?;
         let destination_fee = fee(state, &request.fees, FxSideV1::Destination, received)?;
@@ -317,22 +309,22 @@ impl FxEngine {
 
         let status = match &request.basis {
             FxBasisV1::Validated(terms) => {
-                check_quote(&terms.quote, paid.unit_id, received.unit_id)?;
+                check_quote(&terms.quote, paid.unit_id(), received.unit_id())?;
                 // The increment is a positive multiple of the destination
                 // unit's smallest step.
                 let increment = terms.increment;
-                let unit = lookup.unit(received.unit_id)?;
-                if increment.unit_id != received.unit_id || increment.coefficient <= 0 {
+                let unit = lookup.unit(received.unit_id())?;
+                if increment.unit_id() != received.unit_id() || increment.signum() <= 0 {
                     return Err(EngineError::refused("basis.increment"));
                 }
                 increment.checked_rescale(unit.exponent)?;
-                let exact = product(outflow.checked_neg()?, terms.quote.price)?;
+                let exact = outflow.checked_neg()?.convert(&terms.quote.rate)?;
                 if quantize(exact, increment)? != posted {
                     return Err(
                         EngineError::refused("destination.leg.movement").naming(destination.leg.id)
                     );
                 }
-                let remainder = exact.checked_add(&posted.checked_neg()?)?.normalized()?;
+                let remainder = exact.checked_sub(&posted)?.normalized()?;
                 FxStatusV1::Validated(FxValidatedV1 {
                     quote: terms.quote.clone(),
                     increment,
@@ -344,10 +336,9 @@ impl FxEngine {
                 check_explanation(&terms.explanation)?;
                 let stated = match &terms.quote {
                     Some(quote) => {
-                        check_quote(quote, paid.unit_id, received.unit_id)?;
-                        let implied = product(outflow.checked_neg()?, quote.price)?;
-                        let difference =
-                            posted.checked_add(&implied.checked_neg()?)?.normalized()?;
+                        check_quote(quote, paid.unit_id(), received.unit_id())?;
+                        let implied = outflow.checked_neg()?.convert(&quote.rate)?;
+                        let difference = posted.checked_sub(&implied)?.normalized()?;
                         Some(FxStatedQuoteV1 {
                             quote: quote.clone(),
                             implied,
@@ -378,16 +369,22 @@ impl FxEngine {
         let (se, sp) = (&source.leg.effective, &source.leg.posting);
         let (de, dp) = (&destination.leg.effective, &destination.leg.posting);
         let mut required = BTreeMap::from([
-            (Slot::Source, (paid, se, sp)),
-            (Slot::SourceControl, (outflow.checked_neg()?, se, sp)),
-            (Slot::Destination, (received, de, dp)),
-            (Slot::DestinationControl, (posted.checked_neg()?, de, dp)),
+            (Slot::Source, (paid.amount(), se, sp)),
+            (
+                Slot::SourceControl,
+                (outflow.checked_neg()?.amount(), se, sp),
+            ),
+            (Slot::Destination, (received.amount(), de, dp)),
+            (
+                Slot::DestinationControl,
+                (posted.checked_neg()?.amount(), de, dp),
+            ),
         ]);
         if let Some(f) = source_fee {
-            required.insert(Slot::SourceFee, (f, se, sp));
+            required.insert(Slot::SourceFee, (f.amount(), se, sp));
         }
         if let Some(f) = destination_fee {
-            required.insert(Slot::DestinationFee, (f, de, dp));
+            required.insert(Slot::DestinationFee, (f.amount(), de, dp));
         }
         let slot = |account_id: AccountId| match account_id {
             a if a == source.leg.account_id => Ok(Slot::Source),
@@ -482,10 +479,15 @@ pub(crate) fn rates(
         let row: SyntheticRateRowV1 =
             serde_json::from_str(&observation.sanitized_representation)
                 .map_err(|_| EngineError::refused("rates.observation").naming(rate.observation))?;
-        let base = currency(state, "rates.base", rate.base, &row.base)?;
-        let quote = currency(state, "rates.rate", rate.rate.unit_id, &row.quote)?;
+        let base = currency(state, "rates.rate.per", rate.rate.per, &row.base)?;
+        let quote = currency(
+            state,
+            "rates.rate.price",
+            rate.rate.price.unit_id(),
+            &row.quote,
+        )?;
         if base.id == quote.id {
-            return Err(EngineError::refused("rates.base").naming(rate.observation));
+            return Err(EngineError::refused("rates.rate.per").naming(rate.observation));
         }
         if row.precision > 18 {
             return Err(EngineError::refused("rates.precision").naming(rate.observation));
@@ -506,10 +508,13 @@ pub(crate) fn rates(
         else {
             return Err(EngineError::refused("rates.observed").naming(rate.observation));
         };
+        let price = decimal("rate", &row.rate, &quoted)?;
         let expected = FxRateV1 {
             observation: observation.id,
-            base: base.id,
-            rate: decimal("rate", &row.rate, &quoted)?,
+            rate: Rate {
+                per: base.id,
+                price: price.into(),
+            },
             observed: observed.clone(),
             venue: row.venue.clone(),
             precision: row.precision,
@@ -517,8 +522,8 @@ pub(crate) fn rates(
         if *original_text != row.observed || civil.to_string() != row.observed {
             return Err(EngineError::refused("rates.observed").naming(rate.observation));
         }
-        if expected.rate.coefficient <= 0 {
-            return Err(EngineError::refused("rates.rate").naming(rate.observation));
+        if price.coefficient <= 0 {
+            return Err(EngineError::refused("rates.rate.price").naming(rate.observation));
         }
         if observation.semantic_kind != ObservationKind::Valuation
             || observation.reported_fields != row.reported_fields()
@@ -529,11 +534,11 @@ pub(crate) fn rates(
         if facet.temporal != observed {
             return Err(EngineError::refused("rates.observed").naming(rate.observation));
         }
-        if facet.amount != SourceValue::Known(expected.rate) || *rate != expected {
+        if facet.amount != SourceValue::Known(price) || *rate != expected {
             return Err(EngineError::refused("rates.rate").naming(rate.observation));
         }
         if !pairs.insert((base.id, quoted.id, *civil)) {
-            return Err(EngineError::refused("rates.base").naming(rate.observation));
+            return Err(EngineError::refused("rates.rate.per").naming(rate.observation));
         }
     }
     Ok(draft.clone())
@@ -580,8 +585,8 @@ impl FxEngine {
                     return Err(EngineError::refused("rates.observed").naming(rate.observation));
                 };
                 let key = (*civil, commit);
-                if rate.base == base
-                    && rate.rate.unit_id == quote
+                if rate.rate.per == base
+                    && rate.rate.price.unit_id() == quote
                     && *civil <= on
                     && latest.as_ref().is_none_or(|(old, _)| key > *old)
                 {

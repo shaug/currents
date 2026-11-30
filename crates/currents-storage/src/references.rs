@@ -672,7 +672,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                     unresolved.stated.as_ref().map(|stated| &stated.quote)
                 }
             };
-            m.optional(&["Unit"], quote.map(|quote| quote.per));
+            m.optional(&["Unit"], quote.map(|quote| quote.rate.per));
             for side in [&exchange.source, &exchange.destination] {
                 m.adopted_leg(side.leg_id, Some(&side.source));
             }
@@ -700,7 +700,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.reference(&["ImportReceipt"], rates.receipt, None);
             for rate in &rates.rates {
                 m.reference(&["ObservationVersion"], rate.observation, None);
-                m.reference(&["Unit"], rate.base, None);
+                m.reference(&["Unit"], rate.rate.per, None);
             }
         }
         AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => {

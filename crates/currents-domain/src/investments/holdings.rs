@@ -84,7 +84,7 @@ pub(crate) fn derive(
     }
     if draft
         .market_value
-        .is_some_and(|m| m.unit_id != currency.id || m.scale > currency.exponent)
+        .is_some_and(|m| m.unit_id() != currency.id || m.amount().scale > currency.exponent)
     {
         return Err(EngineError::refused("market_value"));
     }
@@ -111,18 +111,18 @@ pub(crate) fn derive(
         let (security, quantity) = match InvestmentEngine::resolve(state, &identifier)? {
             Some(security) => (
                 Some(security.root),
-                Some(decimal(
+                Some(Quantity::from(decimal(
                     "quantity",
                     &row.quantity,
                     &unit(state, security.unit_id)?,
-                )?),
+                )?)),
             ),
             None => (None, None),
         };
         let market_value = row
             .market_value
             .as_deref()
-            .map(|text| decimal("market_value", text, &currency))
+            .map(|text| decimal("market_value", text, &currency).map(Money::from))
             .transpose()?;
         let expected = SnapshotHoldingV1 {
             observation: observation.id,
@@ -135,7 +135,8 @@ pub(crate) fn derive(
             || observation.reported_fields != fields(&row)
             || facet.kind != ObservationKind::Holding
             || facet.temporal != draft.as_of
-            || facet.amount != quantity.map_or(SourceValue::Unknown, SourceValue::Known)
+            || facet.amount
+                != quantity.map_or(SourceValue::Unknown, |q| SourceValue::Known(q.amount()))
             || *holding != expected
             || security.is_some_and(|s| !listed.insert(s))
         {
@@ -164,7 +165,7 @@ pub(crate) fn derive(
             observation: observation.id,
             security: InvestmentEngine::resolve(state, &identifier)?.map(|s| s.root),
             venue: row.venue.clone(),
-            price: decimal("price", &row.price, &quoted)?,
+            price: decimal("price", &row.price, &quoted)?.into(),
             observed: observed.clone(),
             precision: row.precision,
             basis: row.basis,
@@ -174,7 +175,7 @@ pub(crate) fn derive(
             || observation.reported_fields != row.reported_fields()
             || facet.kind != ObservationKind::Valuation
             || facet.temporal != observed
-            || facet.amount != SourceValue::Known(expected.price)
+            || facet.amount != SourceValue::Known(expected.price.amount())
             || *price != expected
             || row.venue.trim().is_empty()
             || row.currency != currency.native_code
@@ -266,7 +267,7 @@ pub(crate) fn opening_evidence(
     if !matches!(snapshot.as_of, TemporalValue::Date { civil, .. } if civil == cutoff)
         || !snapshot.scope.contains(&position.quantity_account)
         || holding.security != Some(position.security)
-        || quantity.normalized()? != evidence.amount.normalized()?
+        || quantity.normalized()? != Quantity::from(evidence.amount).normalized()?
     {
         return Err(EngineError::refused("evidence").naming(snapshot.id));
     }
@@ -347,8 +348,8 @@ pub(crate) fn new_rows<'a>(
 pub struct SnapshotQuantityV1 {
     pub snapshot: SnapshotId,
     pub as_of: Date,
-    pub quantity: Amount,
-    pub market_value: Option<Amount>,
+    pub quantity: Quantity,
+    pub market_value: Option<Money>,
 }
 
 /// An absence assertion no later snapshot contradicts by listing the
