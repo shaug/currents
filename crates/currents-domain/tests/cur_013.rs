@@ -196,6 +196,31 @@ fn cur_013_1() {
     assert!(RecognitionEngine::adopt(&state, &another).is_err());
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
 }
+/// An adoption's recognition holds at most the 1,024 postings one native
+/// entry allows.
+#[test]
+fn adoption_refuses_more_postings_than_one_entry_holds() {
+    use currents_domain::recognition::RecognitionEngine;
+    let mut state = monetary_state();
+    let binding = evidence(&mut state, 200, -96, None);
+    // Offsetting pairs on the counter account keep the recognition balanced.
+    let with_postings = |count: usize| {
+        let mut request = posted(binding.clone(), 300, 30);
+        let terms = request.financial.as_mut().unwrap();
+        let template = terms.postings[1].clone();
+        for k in 0..count - 2 {
+            let sign = if k % 2 == 0 { 1 } else { -1 };
+            terms.postings.push(PostingV1 {
+                id: id(10_000 + u32::try_from(k).unwrap()),
+                amount: amount(sign),
+                ..template.clone()
+            });
+        }
+        request
+    };
+    assert!(RecognitionEngine::adopt(&state, &with_postings(1_024)).is_ok());
+    assert!(RecognitionEngine::adopt(&state, &with_postings(1_026)).is_err());
+}
 #[test]
 fn cur_013_2() {
     use currents_domain::recognition::RecognitionEngine;

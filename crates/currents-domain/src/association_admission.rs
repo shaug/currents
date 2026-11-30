@@ -431,7 +431,18 @@ pub(crate) fn initial(
             _ => None,
         })
         .collect();
+    let lookup = Lookup::new(state);
     for recognition in &request.recognitions {
+        let terms = RecognitionTermsV1 {
+            recognition_id: recognition.id,
+            lineage: recognition.lineage,
+            postings: recognition.postings.clone(),
+            bookkeeping_date: recognition.bookkeeping_date.clone(),
+            date_policy: recognition.date_policy.clone(),
+            unresolved_account: None,
+            opening: None,
+        };
+        crate::recognition::entry(&lookup, &terms, true)?;
         insert(RecordId(recognition.id.0))?;
         insert(recognition.lineage)?;
         if retained_lineages.contains(&recognition.lineage)

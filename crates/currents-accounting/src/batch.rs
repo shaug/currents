@@ -340,11 +340,7 @@ impl AccountingAdapter {
         {
             return Err(EngineError::version());
         }
-        if batch.operations.len() > 20_000
-            || batch
-                .operations
-                .iter()
-                .any(|op| matches!(op,FrozenNativeOperationV1::Entry(e) if e.postings.len()>1024))
+        if batch.operations.len() > MAX_CLOSURE_OPERATIONS
             || Self::instruction_bytes(batch)?.len() > MAX_BYTES
             || Self::prebinding_digest(batch)? != batch.decision_digest
         {
@@ -392,7 +388,7 @@ impl AccountingAdapter {
                 FrozenNativeOperationV1::Entry(e) => {
                     if e.generated_document != batch.decision_digest
                         || e.postings.len() < 2
-                        || e.postings.len() > 1024
+                        || e.postings.len() > MAX_POSTINGS
                         || !keys.insert(&e.key)
                     {
                         return Err(EngineError::invalid());

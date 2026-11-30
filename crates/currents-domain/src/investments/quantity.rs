@@ -681,10 +681,9 @@ pub(crate) fn entry(
 /// `required` slots, each once; `slot` names the slot a posting to an
 /// account fills. `legs` are the known legs it recognizes. `ids` holds the
 /// identities the caller's plan already uses; the recognition, its lineage
-/// and each posting must be new to it and to the state. Each unit balances
-/// on its own; a posting in another unit than its account's, beyond its
-/// unit's exponent, to a closed account or at or before a supported
-/// opening's cutoff is refused.
+/// and each posting must be new to it and to the state. The terms meet the
+/// rules of every recognition, and no posting is at or before a supported
+/// opening's cutoff.
 pub(crate) fn slotted_entry<K: Copy + Ord>(
     lookup: &Lookup,
     slot: impl Fn(AccountId) -> Result<K, EngineError>,
@@ -694,20 +693,8 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     ids: &mut BTreeSet<RecordId>,
 ) -> Result<RecognitionV1, EngineError> {
     let state = lookup.state;
+    crate::recognition::entry(lookup, terms, true)?;
     let index = state.accounting.as_ref().ok_or_else(incomplete)?;
-    if index.prefix.through != state.through || !index.calendar_declared {
-        return Err(incomplete());
-    }
-    let dates = index
-        .date_policies
-        .get(&(terms.date_policy.id, terms.date_policy.version))
-        .ok_or_else(incomplete)?;
-    if dates.id != terms.date_policy.id
-        || dates.version != terms.date_policy.version
-        || !known_time(&terms.bookkeeping_date)
-    {
-        return Err(incomplete());
-    }
     if terms.unresolved_account.is_some() || terms.opening.is_some() {
         return Err(invalid());
     }
@@ -735,32 +722,9 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
         return Err(invalid());
     }
 
-    // Each posting is in its account's unit and fills one slot once; the
-    // slots are exactly those required.
-    let mut sums = BTreeMap::<UnitId, Amount>::new();
+    // Each posting fills one slot once; the slots are exactly those required.
     let mut actual = BTreeMap::new();
     for posting in &terms.postings {
-        let (component, catalog) = account(state, posting.account_id)?;
-        let mapping = index
-            .accounts
-            .get(&posting.account_id)
-            .ok_or_else(incomplete)?;
-        if posting.amount.coefficient == 0
-            || posting.amount.unit_id != component.unit_id
-            || mapping.unit_id != component.unit_id
-            || catalog.catalog.lifecycle != Lifecycle::Open
-            || !known_time(&posting.effective)
-            || !known_time(&posting.posting)
-        {
-            return Err(invalid());
-        }
-        exact(lookup, &posting.amount)?;
-        let sum = sums.entry(posting.amount.unit_id).or_insert(Amount::new(
-            0,
-            0,
-            posting.amount.unit_id,
-        )?);
-        *sum = sum.checked_add(&posting.amount)?;
         let at = slot(posting.account_id)?;
         let filled = (
             posting.amount.normalized()?,
@@ -770,12 +734,6 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
         if actual.insert(at, filled).is_some() {
             return Err(invalid());
         }
-    }
-    if sums.values().any(|sum| sum.coefficient != 0) {
-        return Err(EngineError {
-            class: ErrorClass::Unbalanced,
-            ..invalid()
-        });
     }
     let mut normal = BTreeMap::new();
     for (slot, (amount, effective, posting)) in required {
