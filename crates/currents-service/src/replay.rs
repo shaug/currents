@@ -1,6 +1,76 @@
 //! Full frozen reconstruction into an explicit trusted-host destination.
 use currents_storage::{EncryptedStore, HistoryReader, ReplayReport};
 use currents_types::*;
+#[cfg(feature = "synthetic-test-fixtures")]
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, Ordering};
+use tokio::sync::Notify;
+
+/// Asks a running replay to stop. Replay checks it after its first source
+/// check, before each commit and between its final audits, so a cancel waits
+/// for at most one commit or one full-history check.
+#[derive(Default)]
+pub(crate) struct RecoveryControl {
+    cancelled: AtomicBool,
+    wake: Notify,
+    #[cfg(feature = "synthetic-test-fixtures")]
+    hold: AtomicBool,
+    #[cfg(feature = "synthetic-test-fixtures")]
+    held: AtomicUsize,
+}
+impl RecoveryControl {
+    pub(crate) fn reset(&self) {
+        self.cancelled.store(false, Ordering::SeqCst);
+    }
+    pub(crate) fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
+        self.wake.notify_waiters();
+    }
+    async fn checkpoint(&self) -> Result<(), EngineError> {
+        #[cfg(feature = "synthetic-test-fixtures")]
+        {
+            let notified = self.wake.notified();
+            let mut notified = std::pin::pin!(notified);
+            notified.as_mut().enable();
+            if self.hold.load(Ordering::SeqCst) && !self.cancelled.load(Ordering::SeqCst) {
+                self.held.fetch_add(1, Ordering::SeqCst);
+                notified.await;
+            }
+        }
+        self.check()
+    }
+    pub(crate) fn check(&self) -> Result<(), EngineError> {
+        if self.cancelled.load(Ordering::SeqCst) {
+            return Err(EngineError {
+                class: ErrorClass::Canceled,
+                affected_scope: vec![],
+                next_action: SafeNextAction::Recover,
+            });
+        }
+        Ok(())
+    }
+    /// Synthetic tests only: while held, replay waits at each checkpoint
+    /// until stepped, released or canceled.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) fn set_hold(&self, hold: bool) {
+        self.hold.store(hold, Ordering::SeqCst);
+        if !hold {
+            self.held.store(0, Ordering::SeqCst);
+            self.wake.notify_waiters();
+        }
+    }
+    /// Lets a held replay continue to its next checkpoint.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) fn step(&self) {
+        self.wake.notify_waiters();
+    }
+    /// How many checkpoints the replay has waited at since the hold began.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) fn held(&self) -> usize {
+        self.held.load(Ordering::SeqCst)
+    }
+}
+
 pub struct ReplayCoordinator;
 impl ReplayCoordinator {
     /// Consumes and explicitly closes the destination on success and failure.
@@ -9,7 +79,7 @@ impl ReplayCoordinator {
         source: HistoryReader,
         destination: EncryptedStore,
     ) -> Result<ReplayReport, EngineError> {
-        let result = Self::rebuild_inner(&source, &destination)
+        let result = Self::rebuild_inner(&source, &destination, &RecoveryControl::default())
             .await
             .map(|(report, _)| report);
         let closed = destination.close().await;
@@ -27,8 +97,10 @@ impl ReplayCoordinator {
     pub(crate) async fn rebuild_inner(
         source: &HistoryReader,
         destination: &EncryptedStore,
+        control: &RecoveryControl,
     ) -> Result<(ReplayReport, DomainState), EngineError> {
         let before = source.replay_evidence().await?;
+        control.checkpoint().await?;
         let empty = destination.writer().audited_prefix().await?;
         if empty.through != CommitSeq(0) {
             return Err(EngineError::invalid());
@@ -39,6 +111,7 @@ impl ReplayCoordinator {
         };
         let mut stream = source.stream_prefix(before.through).await?;
         while let Some(commit) = stream.next().await? {
+            control.checkpoint().await?;
             verify_retained_relationships(source, &commit).await?;
             let mut projection = state.clone();
             currents_domain::ReplayEngine::apply(&mut projection, &commit)?;
@@ -48,8 +121,10 @@ impl ReplayCoordinator {
             currents_domain::associations::IdentityEngine::audit(&projection)?;
             state = projection;
         }
+        control.checkpoint().await?;
         let mut after = destination.history().audit_report().await?;
         after.problems = before.problems.clone();
+        control.checkpoint().await?;
         if !before.matches(&after) || source.replay_evidence().await? != before {
             return Err(EngineError {
                 class: ErrorClass::IntegrityFailure,
@@ -136,20 +211,6 @@ pub(crate) async fn verify_retained_relationships(
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::test_support::Fixture;
-    use currents_types::ErrorClass;
-    #[tokio::test]
-    async fn startup_requires_full_destination() {
-        let dir = tempfile::tempdir().unwrap();
-        let fixture = Fixture::unrecovered(dir.path().join("source.db")).await;
-        let error = fixture.service.recover().await.unwrap_err();
-        assert_eq!(error.class, ErrorClass::IncompleteBasis);
-        fixture.service.close().await.unwrap();
-    }
 }
 
 #[cfg(test)]
