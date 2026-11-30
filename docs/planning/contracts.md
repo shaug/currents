@@ -235,16 +235,16 @@ policy version.
 The plan holds a version-2 `RecognitionCorrectionRevisionV1` whose
 `ReinterpretedStableLegs` disposition records the governing policy, the
 unresolved account and `changed_accounts`: every account whose net change is
-nonzero on some date, in ID order. Its accounting intent is one `Correction`,
-so C05 reverses the original once at its own dates and adds the replacement.
-The old adoption, legs and recognition stay byte-identical. Replay derives the
-plan again from the revision, and the chain audit checks each reinterpreted
-link with the rules for retained history. A later identity correction or
-reinterpretation starts from the live tip. Claims and organization follow the
-dependent invalidation checkpoint. Corrections that change amounts, dates or
-leg splits follow the leg correction checkpoint. Transfer, payroll and duplicate
-families stay with CUR-015 association remaps, and openings with segment
-replacement. There is no command route.
+nonzero on some date, in ID order. Its accounting intent is `Corrections` with
+one correction, so C05 reverses the original once at its own dates and adds the
+replacement. The old adoption, legs and recognition stay byte-identical. Replay
+derives the plan again from the revision, and the chain audit checks each
+reinterpreted link with the rules for retained history. A later identity
+correction or reinterpretation starts from the live tip. Claims and organization
+follow the dependent invalidation checkpoint. Corrections that change amounts,
+dates or leg splits follow the leg correction checkpoint. Transfer, payroll and
+duplicate families stay with CUR-015 association remaps, and openings with
+segment replacement. There is no command route.
 
 ### CUR-016 leg correction checkpoint
 
@@ -290,15 +290,16 @@ retired leg is refused, and so are records with allocations. The old records
 stay byte-identical.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
-both adoptions, then the new event, legs, adoption and recognition, then the
+`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names both
+adoptions, then the new event, legs, adoption and recognition, then the
 organization records of each answer in request order. The planner and replay
-check those records with C10's rules. Its accounting intent is one `Correction`, so C05
-reverses the original once at its own dates and adds the replacement at its
-dates. The plan invalidates the original recognition, its legs and the claims
-the change reaches; the old adoption, event and legs also retire for the
-dependent check. The old adoption, event, legs and recognition stay
-byte-identical, so replay through an earlier commit still shows them active.
+check those records with C10's rules. Its accounting intent is `Corrections`
+with one correction, so C05 reverses the original once at its own dates and adds
+the replacement at its dates. The plan invalidates the original recognition, its
+legs and the claims the change reaches; the old adoption, event and legs also
+retire for the dependent check. The old adoption, event, legs and recognition
+stay byte-identical, so replay through an earlier commit still shows them
+active.
 
 Replay derives the whole commit again from the prior prefix and the commit's
 own records. An adoption is retired once a `ReplacedLegs` revision names it
@@ -340,15 +341,15 @@ approved accounts must equal the accounts the plan touches.
 
 `SegmentPreviewV1` is `Ready(Box<DecisionPlan>)`, `UnresolvedResidual(Amount)`,
 `NeedsOrganizationDecision` (see the dependent invalidation checkpoint),
-`TooLarge { operations, limit }` or `TooManyRecords { records, limit }` (see
-the large closure checkpoint).
-The residual is the new opening plus backfill on the account, minus the old
-opening; the preview reports it and returns no plan. A ready plan holds each
-draft's event, legs, adoption and recognition, then a successor
-`AccountingSegmentV1` naming the prior segment, the new opening, the backfill
-in order and the retired opening as its only closure. Its accounting intent is
-one `Correction` that reverses the old opening once with its original dates,
-then adds the new opening and each backfill with their own dates.
+`TooLarge { operations, limit }` or `TooManyRecords { records, limit }` (see the
+large closure checkpoint). The residual is the new opening plus backfill on the
+account, minus the old opening; the preview reports it and returns no plan. A
+ready plan holds each draft's event, legs, adoption and recognition, then a
+successor `AccountingSegmentV1` naming the prior segment, the new opening, the
+backfill in order and the retired opening as its only closure. Its accounting
+intent is `Corrections` with one correction that reverses the old opening once
+with its original dates, then adds the new opening and each backfill with their
+own dates.
 
 Replay re-admits a successor segment only by deriving the same plan again from
 the prior prefix; the commit holds exactly that plan, then its frozen
@@ -2090,28 +2091,26 @@ quantity side is missing or falls outside the window, reinvested dividends,
 security transfers and corporate actions as backfill.
 
 A ready plan holds the new opening's records, each trade's event, legs,
-`TradeV1` and recognition, then the successor segment, whose
-`included_activity` lists the trades' recognitions. In the same commit it
-reverses, at their own dates, every live allocation that read the position's
-lots on or after the new cutoff (ruling G4 on #31): each `DisposalBasisV1` in
-disposal order, then each `LotTransferV1` out of the position by departure,
-with the receiving position's own allocations from the arrival. The
-successor's `replacement_closure` lists the old opening, then the reversed
-basis recognitions, then the reversed lot transfer recognitions. The
-accounting intent is one `Correction` when nothing depends on the lots, and
-otherwise `Corrections`: the old opening's reversal with the new opening and
-each trade as its replacements, then one reversal with no replacement per
-allocation. The approved accounts must equal every account those entries
-touch. The plan invalidates the prior segment, the old opening and its legs,
-each reversed allocation recognition, each reversed lot transfer and the
-claims the change reaches. Each reversed record stays byte-identical; the
-owner adopts fresh previews, and the engine never adopts on the owner's
-behalf. The operation limit counts the old opening's entries, the new
-opening, each trade and each reversed allocation's entries; the record limit
-counts every record. Replay restores each trade's request with its records
-and derives the whole commit again. The new opening cohort keeps an `Unknown`
-cost and acquisition date, and the backfilled buys become known-cost lots in
-FIFO order. A new cutoff before a live split stays refused; a follow-up
+`TradeV1` and recognition, then the successor segment, whose `included_activity`
+lists the trades' recognitions. In the same commit it reverses, at their own
+dates, every live allocation that read the position's lots on or after the new
+cutoff (ruling G4 on #31): each `DisposalBasisV1` in disposal order, then each
+`LotTransferV1` out of the position by departure, with the receiving position's
+own allocations from the arrival. The successor's `replacement_closure` lists
+the old opening, then the reversed basis recognitions, then the reversed lot
+transfer recognitions. The accounting intent is `Corrections`: the old opening's
+reversal with the new opening and each trade as its replacements, then one
+reversal with no replacement per allocation, if any. The approved accounts must
+equal every account those entries touch. The plan invalidates the prior segment,
+the old opening and its legs, each reversed allocation recognition, each
+reversed lot transfer and the claims the change reaches. Each reversed record
+stays byte-identical; the owner adopts fresh previews, and the engine never
+adopts on the owner's behalf. The operation limit counts the old opening's
+entries, the new opening, each trade and each reversed allocation's entries; the
+record limit counts every record. Replay restores each trade's request with its
+records and derives the whole commit again. The new opening cohort keeps an
+`Unknown` cost and acquisition date, and the backfilled buys become known-cost
+lots in FIFO order. A new cutoff before a live split stays refused; a follow-up
 handles it if a journey needs it.
 
 The opening's segment anchors no CUR-018 position balance or balance claim for
@@ -2347,22 +2346,21 @@ account's segment replacement backfills new trades and reverses the same
 dependent allocations (see the CUR-021 quantity openings checkpoint).
 
 The plan holds a version-4 `RecognitionCorrectionRevisionV1` whose
-`ReplacedTrade` disposition names both trades, then the new trade's event,
-legs, `TradeV1` and recognition. In the same commit it reverses, at its own
-dates, the recognition of every live `DisposalBasisV1` of the position whose
-sale or cash in lieu is dated on or after the earlier of the two trades' first
-posting dates (ruling G4 on #31), and lists each in `retired_allocations` in
-disposal order: by day, cash in lieu before that day's sales, then record ID.
-The accounting intent is one `Correction` when no basis depends on the trade,
-and otherwise `Corrections`: the trade's reversal and replacement, then one
-reversal with no replacement per listed basis. C05 checks those entries in
-that order. A reversed basis is no longer current: its disposal previews FIFO
-again and may be adopted again; the engine never adopts it on its own. The
-plan invalidates the old recognition, its legs, each reversed basis
-recognition and the claims the net posting change reaches, which includes the
-reversed allocations. The old trade, its event and legs, and each reversed
-basis stay byte-identical, so replay through an earlier commit still shows the
-adopted result.
+`ReplacedTrade` disposition names both trades, then the new trade's event, legs,
+`TradeV1` and recognition. In the same commit it reverses, at its own dates, the
+recognition of every live `DisposalBasisV1` of the position whose sale or cash
+in lieu is dated on or after the earlier of the two trades' first posting dates
+(ruling G4 on #31), and lists each in `retired_allocations` in disposal order:
+by day, cash in lieu before that day's sales, then record ID. The accounting
+intent is `Corrections`: the trade's reversal and replacement, then one reversal
+with no replacement per listed basis, if any. C05 checks those entries in that
+order. A reversed basis is no longer current: its disposal previews FIFO again
+and may be adopted again; the engine never adopts it on its own. The plan
+invalidates the old recognition, its legs, each reversed basis recognition and
+the claims the net posting change reaches, which includes the reversed
+allocations. The old trade, its event and legs, and each reversed basis stay
+byte-identical, so replay through an earlier commit still shows the adopted
+result.
 
 Replay derives the whole commit again from the prior prefix and the commit's
 own records. The chain audit follows each trade correction as one edge from
@@ -2757,14 +2755,14 @@ portions to sum exactly to the payment, so the new amounts sum exactly to the
 unresolved portion, and the new record has no `unresolved` entry.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
-the retired and the new payment record, then the new payment's records. Its
-accounting intent is one `Correction`, so C05 reverses the original once at
-its own dates and adds the replacement at its dates: the unresolved amount
-leaves the `UnresolvedEquity` account, the principal reduces the loan, and
-interest and fees reach their expense accounts. The plan invalidates the
-original recognition, its legs and the claims the change reaches. The old
-payment, event, legs and recognition stay byte-identical.
+`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names the
+retired and the new payment record, then the new payment's records. Its
+accounting intent is `Corrections` with one correction, so C05 reverses the
+original once at its own dates and adds the replacement at its dates: the
+unresolved amount leaves the `UnresolvedEquity` account, the principal reduces
+the loan, and interest and fees reach their expense accounts. The plan
+invalidates the original recognition, its legs and the claims the change
+reaches. The old payment, event, legs and recognition stay byte-identical.
 
 The planner refuses a payment with no `unresolved` entry (`UnsupportedVersion`),
 a resolved payment, a reversed recognition, any `remapping`, organization
