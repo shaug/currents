@@ -14,8 +14,8 @@ Service imports the already-owned C03 DTOs from currents-protocol. Protocol stil
 depends only on types; service has no SQLx, cipher or accounting dependency.
 Storage exposes PreparedCommit, CommitControl, CommitReceipt, command_record and
 audited_prefix. These are private typed adapters over existing history and native
-transactions, not public SQL, native commands or callbacks. Existing wire types,
-schema attestation, source pins and checkpoint codec v1 are unchanged.
+transactions, not public SQL, native commands or callbacks. The service uses the existing wire types,
+schema attestation, source pins and checkpoint codec v1.
 
 CommandPlanner prepares a typed DecisionPlan and C05 AccountingBatchV1 at the
 exact supplied AccountingPrefixV1, with effects, warnings, approval scope,

@@ -107,8 +107,8 @@ a client-facing API.
 
 Run `cargo test --locked -p currents-storage --test cur_006` for four behavioral
 assertions. `cargo xtask qualify cipher` additionally verifies source/features,
-exact assertion execution, all seven lifecycle regressions plus seven unchanged
-upstream driver tests, and one SQLite/codec definition in the actual host
+exact assertion execution, all seven lifecycle regressions plus seven upstream
+driver tests, and one SQLite/codec definition in the actual host
 test executable and transfer static library. Independently run on macOS arm64
 (CommonCrypto) and Linux x86_64 (vendored OpenSSL). Gate reports bind the current
 host and exact artifact digests; neither cross compilation nor a report from
