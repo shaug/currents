@@ -21,7 +21,7 @@ pub(crate) fn plan(
         || !request.remapping.is_empty()
         || r.legs.len() < 2
         || r.allocations.len() != r.legs.len()
-        || state.records.contains_key(&r.id)
+        || state.records.contains_key(&r.id.into())
     {
         return Err(invalid());
     }
@@ -32,8 +32,7 @@ pub(crate) fn plan(
         return Err(invalid());
     }
     let survivor = r.survivor.ok_or_else(invalid)?;
-    let Some(AuthoritativeRecordV1::FinancialLeg(chosen)) =
-        state.records.get(&RecordId(survivor.0))
+    let Some(AuthoritativeRecordV1::FinancialLeg(chosen)) = state.records.get(&survivor.into())
     else {
         return Err(invalid());
     };
@@ -47,7 +46,7 @@ pub(crate) fn plan(
     let mut owner = None;
     let mut covered = BTreeSet::new();
     for leg_id in &r.legs {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(leg_id.0))
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*leg_id).into())
         else {
             return Err(invalid());
         };
@@ -137,7 +136,7 @@ pub(crate) fn plan(
     }
     Ok(DecisionPlan {
         records: vec![AuthoritativeRecordV1::AssociationRevision(r.clone())],
-        invalidations: r.legs.iter().map(|id| RecordId(id.0)).collect(),
+        invalidations: r.legs.iter().map(|id| RecordId::from(*id)).collect(),
         accounting: AccountingIntent::Corrections(
             r.retired_recognitions
                 .iter()

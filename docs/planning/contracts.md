@@ -18,7 +18,7 @@ Workspace members: `currents-types`, `currents-protocol`, `currents-cipher`, `cu
 
 Files: `crates/currents-types/src/{ids,amount,time,records,errors}.rs`, `crates/currents-protocol/src/{v1,canonical}.rs`, `schemas/v1/*.json`, `fixtures/contracts/v1/*.json`.
 
-ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `AccountId`, `UnitId`, `LegId`, `RecognitionId`, `CommitmentId`, `OccurrenceId`, `GrantId`, `SessionId`, `PairingId`; `CommitSeq(u64)` serializes as a decimal string; `Digest([u8;32])` as lowercase hex. `Amount { coefficient:i128, scale:u8, unit_id:UnitId }`; `UnitDefinition { id, exponent:u8, native_code:String, kind:Currency|Security|Analytical }`. `Amount::checked_rescale(scale:u8)->Result<Amount,EngineError>` and `canonical_bytes<T:Serialize>(&T)->Result<Vec<u8>,EngineError>` enforce design sections 5/11/16. Arithmetic multiplies/divides through bounded `BigInt` intermediates, then checked i128 conversion; do not deserialize arbitrary huge integers before size limits.
+ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `AccountId`, `UnitId`, `LegId`, `RecognitionId`, `CommitmentId`, `OccurrenceId`, `GrantId`, `SessionId`, `PairingId`, and one type for each other record kind, such as `TradeId` and `ComponentId`. `RecordId` names a record of any kind; each record kind's ID converts into it, and `crates/currents-types/src/ids.rs` holds every conversion between kinds. `FacetId`, `PostingId`, `LineageId`, `PlannedLegId`, `AssumptionId`, `ConnectionId`, `DeviceId`, `ClientId` and `CalendarId` name parts of records or things outside the dataset, so they do not convert into `RecordId`. No ID is nil: construction and deserialization refuse the nil UUID. Each serializes as its UUID string; `CommitSeq(u64)` serializes as a decimal string; `Digest([u8;32])` as lowercase hex. `Amount { coefficient:i128, scale:u8, unit_id:UnitId }`; `UnitDefinition { id, exponent:u8, native_code:String, kind:Currency|Security|Analytical }`. `Amount::checked_rescale(scale:u8)->Result<Amount,EngineError>` and `canonical_bytes<T:Serialize>(&T)->Result<Vec<u8>,EngineError>` enforce design sections 5/11/16. Arithmetic multiplies/divides through bounded `BigInt` intermediates, then checked i128 conversion; do not deserialize arbitrary huge integers before size limits.
 
 `TemporalValue = Date { civil, original_text } | Instant { utc, original_offset, original_zone, precision, original_text } | Unknown { original_text }`; `DateScope { start:Option<Date>, end:Option<Date>, basis:Effective|Posting }`; `ReadBasis { dataset_id, through_commit, effective_scope, evaluation_instant, query_semantics_version, selection_policy_version, unit_catalog_version }`. Dates use `time::Date`; instants use `time::OffsetDateTime`; source unknown/null/absent values are distinct enums. IANA timezone data and calendar definitions are explicit versioned input, not an ambient conversion.
 
@@ -33,13 +33,12 @@ CUR-008 structural reference clarification (new foundational contract): `Decisio
 ## C03: Protocol, preview and service, owners CUR-002, CUR-010
 
 The implemented synthetic C03 lifecycle and private trusted-host/planning seams
-are specified in [serialized commands](../serialized-commands.md). Service consumes
-the existing protocol DTOs through service→protocol→types; it has no direct
-accounting, SQLx or native dependency. Public wire DTOs are unchanged. The
-service's `DomainPlanner` (`crates/currents-service/src/planner.rs`) routes each
-supported operation to its domain engine, whose owner defines its financial
-meaning. Signed-host authority and production activation remain with their
-named owners.
+are specified in [serialized commands](../serialized-commands.md). Service
+consumes the existing protocol DTOs through service→protocol→types; it has no
+direct accounting, SQLx or native dependency. The service's `DomainPlanner`
+(`crates/currents-service/src/planner.rs`) routes each supported operation to
+its domain engine, whose owner defines its financial meaning. Signed-host
+authority and production activation remain with their named owners.
 
 `CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
@@ -61,7 +60,7 @@ CUR-006 implementation details and qualification limits are in [encrypted storag
 
 ## C05: Accounting adapter, owner CUR-009
 
-Versioned C05 wire instructions, bounded content manifests, exact date-role definitions and source-prefix-bound nonauthoritative indexes are specified in [accounting freeze](../accounting-freeze.md). Native checkpoint codec v1 is unchanged. C04 executes only validated opaque operations. Large instructions are encrypted content references, never oversized inline records.
+Versioned C05 wire instructions, bounded content manifests, exact date-role definitions and source-prefix-bound nonauthoritative indexes are specified in [accounting freeze](../accounting-freeze.md). C04 executes only validated opaque operations. Large instructions are encrypted content references, never oversized inline records.
 
 Files: `crates/currents-accounting/src/{batch,numbers,catalog,dates,templates}.rs`.
 
@@ -91,11 +90,11 @@ Files: `crates/currents-acquisition/src/{adapter,capture,parse,identity,refresh}
 
 `AdapterCapabilitiesV1` defines endpoint allowlist, credential scopes, IDs/revision order, deletion/lifecycle, history, units/components/balance semantics, paging and freshness; unknown is explicit. `CaptureBatchV1 { connection_id, source_identity, parser_version, coverage, cursor, observations, sanitized_contract, original_capture_time }`; `ParseProductV1 { source_version_id, parser_id, parser_version, facets:Vec<MovementFacetV1> }`; `MovementFacetV1 { lineage_key, kind, amount, temporal }`. Facet lineage survives parse/provider revisions; payroll has separate net/gross/withholding/contribution facets.
 
-CUR012 adds the authoritative `AddressedParseProductV1 { id:RecordId, schema_version:u32, product:ParseProductV1, balance_kinds:Vec<BalanceFacetKindV1> }` under the `AddressedParseProduct` record kind, at schema version 1. IDs are frozen trusted acceptance input and distinct from source/facet IDs. This is a new explicit decision/evidence reference role with same/prior-prefix closure. The bounded in-process profile/context/batch types and rejection policy are documented in [synthetic import profiles](../formats/import-profiles.md). No provider precedence policy is introduced.
+CUR012 adds the authoritative `AddressedParseProductV1 { id:ParseProductId, schema_version:u32, product:ParseProductV1, balance_kinds:Vec<BalanceFacetKindV1> }` under the `AddressedParseProduct` record kind, at schema version 1. IDs are frozen trusted acceptance input and distinct from source/facet IDs. This is a new explicit decision/evidence reference role with same/prior-prefix closure. The bounded in-process profile/context/batch types and rejection policy are documented in [synthetic import profiles](../formats/import-profiles.md). No provider precedence policy is introduced.
 
 ### CUR-017 balance kind
 
-`BalanceFacetKindV1 { facet:RecordId, kind:BalanceKindV1 }` names one balance facet's kind, where `BalanceKindV1` is `Posted`, `Available`, `Statement`, `Payoff`, `AccruedInterest` or `Unknown`. `Payoff` is a lender's payoff quote and `AccruedInterest` is a lender's accrued-interest figure (CUR-024); neither is a posted balance. A product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. Every other schema version is refused with `UnsupportedVersion`. Domain replay and storage check products through `AddressedParseProductV1::validate`. The synthetic import profiles emit movement, holding and valuation products, which name no kinds. Every addressed product of one observation must report the same kind for a facet. Reconciliation refuses an observation whose products disagree.
+`BalanceFacetKindV1 { facet:FacetId, kind:BalanceKindV1 }` names one balance facet's kind, where `BalanceKindV1` is `Posted`, `Available`, `Statement`, `Payoff`, `AccruedInterest` or `Unknown`. `Payoff` is a lender's payoff quote and `AccruedInterest` is a lender's accrued-interest figure (CUR-024); neither is a posted balance. A product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. Every other schema version is refused with `UnsupportedVersion`. Domain replay and storage check products through `AddressedParseProductV1::validate`. The synthetic import profiles emit movement, holding and valuation products, which name no kinds. Every addressed product of one observation must report the same kind for a facet. Reconciliation refuses an observation whose products disagree.
 
 CUR-021 adds the `SyntheticHoldings` profile,
 `FileParser::parse_holdings(input,HoldingsProfileV1)`, and
@@ -111,7 +110,7 @@ set only by that profile. Evidence batch admission accepts `Valuation`
 observations from that profile, one per rate, and `EvidenceEngine::publish`
 refuses a rates batch; see [CUR-023 FX rates](#cur-023-fx-rates).
 
-`FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `IdentityEngine::associate(state:&DomainState,request:&AssociationRequestV1)->Result<DecisionPlan,EngineError>`; the CUR015 relationship route below defines the request. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:RecordId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
+`FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `IdentityEngine::associate(state:&DomainState,request:&AssociationRequestV1)->Result<DecisionPlan,EngineError>`; the CUR015 relationship route below defines the request. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:ReceiptId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
 ### CUR015 relationship route
 
@@ -125,7 +124,7 @@ content closure as ordinary imports; no wire bytes or provider authority leak
 through this trusted in-process seam. C06 checks original bytes before projection
 activation.
 
-The additive `RelationshipParseRevisionV1` retains an exact original capture,
+`RelationshipParseRevisionV1` retains an exact original capture,
 explicit optional prior parse, content-addressed correction profile and derived
 row. `RelationshipSourceParser::correct` supports only the bounded synthetic
 `amount-correction/1` profile: exact facet, expected prior amount and explicit new
@@ -163,8 +162,8 @@ existing C08 posted single-leg survivor and reverses all other approved original
 It refuses while the current version of an organization record, or a current
 owner assignment that holds a value, targets a redundant leg; the error's
 `affected_scope` names each such record and then its leg. The owner moves or
-releases that organization with an ordinary C10 change first, so the request
-shape is unchanged. Same-family transfer/payroll remaps replace the entire current revision with fresh
+releases that organization with an ordinary C10 change first. Same-family
+transfer/payroll remaps replace the entire current revision with fresh
 identities; historical legs and evidence are never overwritten. A remap
 retires every leg of the prior revision, so it asks the C08 leg correction's
 organization question about them. `AssociationRequestV1.remapping`
@@ -189,7 +188,7 @@ catalog aliases. See [qualification and limits](../qualification/associations.md
 
 Files: `crates/currents-domain/src/{recognition,segments,correction}.rs`.
 
-`SetAccountCatalogV1 { account_id, component_id:RecordId, account_class, unit_id, normal_sign, aliases, lifecycle, display_name }` is the catalog payload that `CatalogRequestV1` carries; immutable native paths/unit codes/classes cannot be silently changed. `CatalogEngine::set(state:&DomainState,request:&CatalogRequestV1)->Result<DecisionPlan,EngineError>` produces a metadata-only native declaration plan when needed; separate financial preview follows committed declaration head. `CorrectionV1 { active_recognition, replacement, remapping, reason }`; `RecognitionEngine::adopt(state:&DomainState,request:&ActivityRequestV1)->Result<DecisionPlan,EngineError>`; `CorrectionEngine::correct(state,&CorrectionV1)->Result<DecisionPlan,EngineError>`; `SegmentEngine::replace(state:&DomainState,request:&SegmentReplacementV1)->Result<SegmentPreviewV1,EngineError>`. Each enforces facet and leg ownership, whole-entry closure, explicit dates, supported anchors, no overlapping segments, no silent residual plug; atomically invalidates dependent claims and guards organization mapping. It refuses a change that occurrence matches, basis results, saved forecast runs or review records depend on, until CUR-026, CUR-022, CUR-027 and CUR-020 define their correction rules.
+`SetAccountCatalogV1 { account_id, component_id:ComponentId, account_class, unit_id, normal_sign, aliases, lifecycle, display_name }` is the catalog payload that `CatalogRequestV1` carries; immutable native paths/unit codes/classes cannot be silently changed. `CatalogEngine::set(state:&DomainState,request:&CatalogRequestV1)->Result<DecisionPlan,EngineError>` produces a metadata-only native declaration plan when needed; separate financial preview follows committed declaration head. `CorrectionV1 { active_recognition, replacement, remapping, reason }`; `RecognitionEngine::adopt(state:&DomainState,request:&ActivityRequestV1)->Result<DecisionPlan,EngineError>`; `CorrectionEngine::correct(state,&CorrectionV1)->Result<DecisionPlan,EngineError>`; `SegmentEngine::replace(state:&DomainState,request:&SegmentReplacementV1)->Result<SegmentPreviewV1,EngineError>`. Each enforces facet and leg ownership, whole-entry closure, explicit dates, supported anchors, no overlapping segments, no silent residual plug; atomically invalidates dependent claims and guards organization mapping. It refuses a change that occurrence matches, basis results, saved forecast runs or review records depend on, until CUR-026, CUR-022, CUR-027 and CUR-020 define their correction rules.
 
 
 ### CUR013 command route
@@ -204,7 +203,7 @@ Financial terms separately identify recognition and lineage, postings, bookkeepi
 
 ### CUR-016 bounded correction checkpoint
 
-`CorrectionEngine::correct` previews an identity-only, one-for-one replacement against a validated prefix; it is not a write route. The private durable test path additionally emits a version-1 `RecognitionCorrectionRevisionV1` naming a previously adopted standalone recognition and its fresh replacement in the same commit. It declares `UnchangedStableLegs`; the old adoption, recognition, historical dates, amounts, postings and ownership stay unchanged. Replay re-admits exactly one revision and one replacement against the prior prefix, and C05 binds the whole reversal and replacement to the frozen native closure. Existing records and command tags are unchanged. A reader that does not recognize the new record cannot silently consume it.
+`CorrectionEngine::correct` previews an identity-only, one-for-one replacement against a validated prefix; it is not a write route. The private durable test path additionally emits a version-1 `RecognitionCorrectionRevisionV1` naming a previously adopted standalone recognition and its fresh replacement in the same commit. It declares `UnchangedStableLegs`; the old adoption, recognition, historical dates, amounts, postings and ownership stay unchanged. Replay re-admits exactly one revision and one replacement against the prior prefix, and C05 binds the whole reversal and replacement to the frozen native closure.
 
 The feature-gated synthetic host path rehydrates the exact prior from the same
 Writer's audited retained history, then re-admits and re-freezes the proposed
@@ -236,16 +235,16 @@ policy version.
 The plan holds a version-2 `RecognitionCorrectionRevisionV1` whose
 `ReinterpretedStableLegs` disposition records the governing policy, the
 unresolved account and `changed_accounts`: every account whose net change is
-nonzero on some date, in ID order. Its accounting intent is one `Correction`,
-so C05 reverses the original once at its own dates and adds the replacement.
-The old adoption, legs and recognition stay byte-identical. Replay derives the
-plan again from the revision, and the chain audit checks each reinterpreted
-link with the rules for retained history. A later identity correction or
-reinterpretation starts from the live tip. Claims and organization follow the
-dependent invalidation checkpoint. Corrections that change amounts, dates or
-leg splits follow the leg correction checkpoint. Transfer, payroll and duplicate
-families stay with CUR-015 association remaps, and openings with segment
-replacement. There is no command route.
+nonzero on some date, in ID order. Its accounting intent is `Corrections` with
+one correction, so C05 reverses the original once at its own dates and adds the
+replacement. The old adoption, legs and recognition stay byte-identical. Replay
+derives the plan again from the revision, and the chain audit checks each
+reinterpreted link with the rules for retained history. A later identity
+correction or reinterpretation starts from the live tip. Claims and organization
+follow the dependent invalidation checkpoint. Corrections that change amounts,
+dates or leg splits follow the leg correction checkpoint. Transfer, payroll and
+duplicate families stay with CUR-015 association remaps, and openings with
+segment replacement. There is no command route.
 
 ### CUR-016 leg correction checkpoint
 
@@ -272,7 +271,7 @@ its value, ask nothing. The owner answers through
 
 ```text
 OrganizationRemapV1 = Record(OrganizationRecordV1) | Assignment(AssignmentRemapV1)
-AssignmentRemapV1 { supersedes:RecordId, values:Vec<LegAssignedValueV1> }
+AssignmentRemapV1 { supersedes:AssignmentId, values:Vec<LegAssignedValueV1> }
 LegAssignedValueV1 { leg:LegId, value:AssignedValueV1 }
 CorrectionV1 { active_recognition, replacement, remapping:Vec<OrganizationRemapV1>, reason }
 ```
@@ -291,15 +290,16 @@ retired leg is refused, and so are records with allocations. The old records
 stay byte-identical.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
-both adoptions, then the new event, legs, adoption and recognition, then the
+`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names both
+adoptions, then the new event, legs, adoption and recognition, then the
 organization records of each answer in request order. The planner and replay
-check those records with C10's rules. Its accounting intent is one `Correction`, so C05
-reverses the original once at its own dates and adds the replacement at its
-dates. The plan invalidates the original recognition, its legs and the claims
-the change reaches; the old adoption, event and legs also retire for the
-dependent check. The old adoption, event, legs and recognition stay
-byte-identical, so replay through an earlier commit still shows them active.
+check those records with C10's rules. Its accounting intent is `Corrections`
+with one correction, so C05 reverses the original once at its own dates and adds
+the replacement at its dates. The plan invalidates the original recognition, its
+legs and the claims the change reaches; the old adoption, event and legs also
+retire for the dependent check. The old adoption, event, legs and recognition
+stay byte-identical, so replay through an earlier commit still shows them
+active.
 
 Replay derives the whole commit again from the prior prefix and the commit's
 own records. An adoption is retired once a `ReplacedLegs` revision names it
@@ -341,15 +341,15 @@ approved accounts must equal the accounts the plan touches.
 
 `SegmentPreviewV1` is `Ready(Box<DecisionPlan>)`, `UnresolvedResidual(Amount)`,
 `NeedsOrganizationDecision` (see the dependent invalidation checkpoint),
-`TooLarge { operations, limit }` or `TooManyRecords { records, limit }` (see
-the large closure checkpoint).
-The residual is the new opening plus backfill on the account, minus the old
-opening; the preview reports it and returns no plan. A ready plan holds each
-draft's event, legs, adoption and recognition, then a successor
-`AccountingSegmentV1` naming the prior segment, the new opening, the backfill
-in order and the retired opening as its only closure. Its accounting intent is
-one `Correction` that reverses the old opening once with its original dates,
-then adds the new opening and each backfill with their own dates.
+`TooLarge { operations, limit }` or `TooManyRecords { records, limit }` (see the
+large closure checkpoint). The residual is the new opening plus backfill on the
+account, minus the old opening; the preview reports it and returns no plan. A
+ready plan holds each draft's event, legs, adoption and recognition, then a
+successor `AccountingSegmentV1` naming the prior segment, the new opening, the
+backfill in order and the retired opening as its only closure. Its accounting
+intent is `Corrections` with one correction that reverses the old opening once
+with its original dates, then adds the new opening and each backfill with their
+own dates.
 
 Replay re-admits a successor segment only by deriving the same plan again from
 the prior prefix; the commit holds exactly that plan, then its frozen
@@ -567,7 +567,7 @@ CUR-021 quantity openings checkpoint in C11).
 
 ### CUR-018 overlap declarations
 
-`CatalogRequestV1.overlaps:Vec<RecordId>` lists the components that a new
+`CatalogRequestV1.overlaps:Vec<ComponentId>` lists the components that a new
 total component contains, such as a brokerage total's cash and holdings (ruling
 G6 on #27).
 
@@ -593,7 +593,7 @@ creates, and refuses a commit where two totals list one part.
 
 Files: `crates/currents-domain/src/{reconciliation,position,aggregation,history,review}.rs`.
 
-`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:RecordId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:RecordId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and holding valuations, and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
+`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:ClaimId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:DatasetPolicyId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:ComponentId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and holding valuations, and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
 
 `ReconciliationClaimV1 { id, kind:ReconciliationKindV1, comparison_version, basis:ReadBasis, scope, unit, cutoffs, evidence_dependencies, decision_dependencies, accounting_dependencies, dependency_digest, matched_allocations, differences, exclusions, status, reasons:Vec<ClaimReasonV1>, reason }`.
 `status` is `Proposed`, `PartiallySupported`, `ConfirmedForScope`, `Disputed`
@@ -833,9 +833,9 @@ association.
 
 ```text
 ReconciliationEngine::record(state,&request)->Result<DecisionPlan,EngineError>
-ReconciliationEngine::confirm(state,claim:RecordId,digest:Digest)->Result<DecisionPlan,EngineError>
-ReconciliationEngine::dispute(state,claim:RecordId,digest:Digest,reason:&str)->Result<DecisionPlan,EngineError>
-ReconciliationEngine::lifecycle(state,claim:RecordId)->Result<ReconciliationStatus,EngineError>
+ReconciliationEngine::confirm(state,claim:ClaimId,digest:Digest)->Result<DecisionPlan,EngineError>
+ReconciliationEngine::dispute(state,claim:ClaimId,digest:Digest,reason:&str)->Result<DecisionPlan,EngineError>
+ReconciliationEngine::lifecycle(state,claim:ClaimId)->Result<ReconciliationStatus,EngineError>
 ```
 
 `record` evaluates the request and returns a plan with the one claim, no
@@ -872,7 +872,7 @@ operations belong to later work.
 ### CUR-017 claim applicability checkpoint
 
 ```text
-ReconciliationEngine::applicability(state,claim:RecordId)->Result<ClaimApplicabilityV1,EngineError>
+ReconciliationEngine::applicability(state,claim:ClaimId)->Result<ClaimApplicabilityV1,EngineError>
 ClaimApplicabilityV1 = Current | Invalidated(Vec<InvalidationReasonV1>)
 InvalidationReasonV1 = ScopeActivity | EvidenceRevision | AccountMapping | Coverage | Anchor | Relationship | RetiredDependency
 ```
@@ -920,7 +920,7 @@ or Balance claim whose accounting index lags the state with `StaleBasis`.
 DatasetPolicyRevisionV1 { id, policy_id, version, prior_version:Option<u32>, effective_scope:DateScope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }
 PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>
 PolicyEngine::governing(state:&DomainState,day:Date)->Result<GoverningPolicyV1,EngineError>
-PolicyEngine::affected(state:&DomainState,request:&SetDatasetPolicyV1,basis:&ReadBasis)->Result<Vec<RecordId>,EngineError>
+PolicyEngine::affected(state:&DomainState,request:&SetDatasetPolicyV1,basis:&ReadBasis)->Result<Vec<ComponentId>,EngineError>
 GoverningPolicyV1 { ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }
 PolicySettingV1<T> = NotSet | Set { version, value:SourceValue<T> }
 ```
@@ -952,9 +952,9 @@ record. The plan holds the one revision, no invalidations and
 - a known source priority that names a connection no import receipt or
   account alias uses, or names one connection twice;
 - a known freshness threshold list that names one source twice, holds a
-  threshold of zero seconds, or names a source that is neither such a
-  connection nor a declared external asset or liability component (ruling G3
-  on #33); and
+  threshold of zero seconds, or names a `Connection` that is not such a
+  connection or a `Component` that is not a declared external asset or
+  liability component (ruling G3 on #33); and
 - a known reporting currency that is not a declared `Currency` unit.
 
 `governing` gives, for each field, the value of the highest-version revision
@@ -968,9 +968,7 @@ revisions committed by then.
 Replay re-admits a revision only when `PolicyEngine::set` at the prior state
 yields the same record, so a stale prior version, a second revision on the
 same prior version and a share above one are refused. Storage checks that
-`policy_id` names a `DatasetPolicy` record. `DatasetPolicyV1` records,
-`PolicyHistory` and the exact `(id, version)` policy a recognition or
-adoption names are unchanged.
+`policy_id` names a `DatasetPolicy` record.
 
 `affected` compares each component's position response at `basis`
 (`PositionEngine::query` for that component alone) without and with the
@@ -1123,7 +1121,7 @@ requested date (`PolicyEngine::governing`) decide the status:
 A selected manual observation has one entry too, after its component's
 place in component order. `source` is the observation's ID and `as_of` is
 its as-of date. Its threshold is the governing entry whose `source` is the
-component's ID (ruling G3 on #33), and the rules above decide its status.
+component (ruling G3 on #33), and the rules above decide its status.
 The status depends only on the as-of date and `basis.evaluation_instant`,
 so reading the position again never refreshes it. A manual observation adds
 no `coverage` entry and no discrepancy.
@@ -1157,9 +1155,9 @@ AggregateV1 = Exact(Amount)
   | Indeterminate { components:Vec<AggregateComponentV1>, obstructions:Vec<String> }
 AggregateComponentV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId> }
 AggregateOmissionV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String }
-ConversionV1 { component, amount:Amount, observation:RecordId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds, converted:Option<Amount> }
+ConversionV1 { component, amount:Amount, observation:ObservationId, rate:Amount, observed:TemporalValue, status:FreshnessStatus, threshold_seconds, converted:Option<Amount> }
 HoldingQuantitySourceV1 = Selected | Recognized
-HoldingValuationV1 { component, position, quantity:Amount, source:HoldingQuantitySourceV1, price:Option<RecordId>, value:Option<Amount>, remainder:Option<Amount>, reported:Option<Amount> }
+HoldingValuationV1 { component, position, quantity:Amount, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Amount>, remainder:Option<Amount>, reported:Option<Amount> }
 ```
 
 The aggregate counts each in-perimeter component in scope once, at its exact
@@ -1438,7 +1436,7 @@ empty.
 ### CUR-018 position explanation checkpoint
 
 ```text
-PositionEngine::explain(state:&DomainState,basis:&ReadBasis,component:RecordId)->Result<ExplanationV1,EngineError>
+PositionEngine::explain(state:&DomainState,basis:&ReadBasis,component:ComponentId)->Result<ExplanationV1,EngineError>
 ```
 
 An explanation names the inputs behind one component's position at one
@@ -1511,34 +1509,34 @@ Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`.
 ```text
 OrganizationRecordV1 { id, version, kind, targets, parent, text, allocations, supersedes }
 OrganizationFieldV1 = Party | Category | Tag
-OrganizationSourceV1 = Owner | Rule(RuleSourceV1 { rule, version, grant:Option<GrantId> }) | Proposal(RecordId)
-OrganizationAssignmentV1 { id, schema_version, version, supersedes:Option<RecordId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<AssignedValueV1>, override_action:OverrideActionV1, source:OrganizationSourceV1 }
-AssignedValueV1 = Definition(RecordId) | Tags(Vec<RecordId>) | Split(CategorySplitV1)
+OrganizationSourceV1 = Owner | Rule(RuleSourceV1 { rule, version, grant:Option<GrantId> }) | Proposal(ProposalId)
+OrganizationAssignmentV1 { id, schema_version, version, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<AssignedValueV1>, override_action:OverrideActionV1, source:OrganizationSourceV1 }
+AssignedValueV1 = Definition(OrganizationId) | Tags(Vec<OrganizationId>) | Split(CategorySplitV1)
 CategorySplitV1 { portions:Vec<CategoryPortionV1>, ratios:Vec<CategoryRatioV1>, remainder:Amount, rule:SplitRuleV1 }
-CategoryPortionV1 { category:RecordId, amount:Amount }
-CategoryRatioV1 { category:RecordId, weight:u32 }
+CategoryPortionV1 { category:OrganizationId, amount:Amount }
+CategoryRatioV1 { category:OrganizationId, weight:u32 }
 SplitRuleV1 = ExactAmounts | LargestRemainder
 OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueRequestV1>, authority:AuthorityKind, grant:Option<GrantId> }
-LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<LegValueV1>, action:OverrideActionV1, adopts:Option<RecordId> }
-LegValueV1 = Definition(RecordId) | Tags(Vec<RecordId>) | Amounts(Vec<CategoryPortionV1>) | Ratios(Vec<CategoryRatioV1>)
+LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<LegValueV1>, action:OverrideActionV1, adopts:Option<ProposalId> }
+LegValueV1 = Definition(OrganizationId) | Tags(Vec<OrganizationId>) | Amounts(Vec<CategoryPortionV1>) | Ratios(Vec<CategoryRatioV1>)
 OrganizationPreviewV1 { plan:DecisionPlan, skipped:Vec<LegId>, party_changes:Vec<LegId> }
 DomainState::owner_assignment(leg,field)->Option<&OrganizationAssignmentV1>
 DomainState::owner_value(leg,field)->Option<OwnerValueV1 { record, version, value:AssignedValueV1 }>
 OrganizationTierV1 = Owner | AccountRule | DatasetRule | Provider
-ResolvedFieldV1 = Known { tier, value:OrganizationValueV1, sources:Vec<RecordId> } | Conflict { tier, sources:Vec<RecordId> } | Tags { tier, tags:Vec<RecordId>, sources } | Split { tier, portions:Vec<CategoryPortionV1>, sources } | Unknown
+ResolvedFieldV1 = Known { tier, value:OrganizationValueV1, sources:Vec<RecordId> } | Conflict { tier, sources:Vec<RecordId> } | Tags { tier, tags:Vec<OrganizationId>, sources } | Split { tier, portions:Vec<CategoryPortionV1>, sources } | Unknown
 OrganizationEngine::resolve(state,leg,field)->Result<ResolvedFieldV1,EngineError>
 OrganizationEngine::provider(state,leg,field)->Result<ResolvedFieldV1,EngineError>
 SelectionV1 { legs:Vec<LegId>, totals:Vec<Amount> }
 OrganizationEngine::select(state,definition)->Result<SelectionV1,EngineError>
 RuleScopeV1 = Account(AccountId) | Dataset
-RuleDefinitionV1 { id, version, supersedes:Option<RecordId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:RecordId }
+RuleDefinitionV1 { id, version, supersedes:Option<RuleId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:OrganizationId }
 RulePreviewV1 { plan:DecisionPlan, changed:Vec<LegId>, skipped:Vec<HeldLegV1>, conflicts:Vec<HeldLegV1> }
 HeldLegV1 { leg:LegId, held:ResolvedFieldV1 }
 RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>
-RuleGrantV1 { id, version, supersedes:Option<RecordId>, grant_id:GrantId, rule_id:RecordId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1>, revoked:bool }
+RuleGrantV1 { id, version, supersedes:Option<RuleGrantId>, grant_id:GrantId, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1>, revoked:bool }
 RuleEvaluator::grant(state,&RuleGrantV1)->Result<DecisionPlan,EngineError>
 RuleAdoptionV1 { plan:DecisionPlan, adopted:Vec<LegId>, skipped:Vec<HeldLegV1>, proposals:Vec<HeldLegV1> }
-RuleEvaluator::adopt(state,rule:RecordId)->Result<RuleAdoptionV1,EngineError>
+RuleEvaluator::adopt(state,rule:RuleId)->Result<RuleAdoptionV1,EngineError>
 ```
 
 Parties, aliases, categories, tags and notes are `OrganizationRecordV1`
@@ -1564,7 +1562,7 @@ twice, and a request whose `value` is null for any action but `Clear`. Only
 the internal rule evaluator exercises standing-rule authority.
 It and replay both refuse:
 
-- a record whose ID is nil, already recorded, or used twice in the commit;
+- a record whose ID is already recorded or used twice in the commit;
 - a first version other than version 1, or a revision that is not the next
   version of the version it supersedes, changes its kind or field, or forks a
   version another record already supersedes;
@@ -1746,8 +1744,8 @@ belong to later work. `OrganizationRecordV1.allocations` stay refused.
 ### CUR-019 organization proposals
 
 ```text
-ProposalInputFieldV1 { leg, observation:RecordId, name, text }
-ProposedValueV1 { leg, field:OrganizationFieldV1, value:RecordId }
+ProposalInputFieldV1 { leg, observation:ObservationId, name, text }
+ProposedValueV1 { leg, field:OrganizationFieldV1, value:OrganizationId }
 OrganizationProposalV1 { id, schema_version, legs:Vec<LegId>, inputs:Vec<ProposalInputFieldV1>, model, model_version, context:Vec<RecordId>, outputs:Vec<ProposedValueV1>, confidence:u32, note }
 ProposalInputV1 { legs, fields:Vec<ProposalInputFieldV1>, context }
 ProducerResultV1 { model, model_version, outputs:Vec<ProducerOutputV1>, confidence, note }
@@ -1770,7 +1768,7 @@ instruction to the engine.
 proposal record, with no invalidations and `AccountingIntent::NoEffect`. Its
 ID derives from the prefix and the record. A proposal holds no grant and sets
 no value, whatever its confidence. `propose` refuses a result that names a
-grant. It and replay both refuse a proposal whose ID is nil, recorded or
+grant. It and replay both refuse a proposal whose ID is recorded or
 repeated; whose legs are empty, repeated or not `FinancialLeg` records; whose
 input field is not on its legs or is not reported with that exact text by the
 named observation version; whose context entry is missing or repeated; whose
@@ -1809,7 +1807,7 @@ Files: `crates/currents-domain/src/investments/{quantity,holdings,basis,valuatio
 SecuritySourceIdV1 { source, identifier }
 SecurityMappingV1 { identifier:SecuritySourceIdV1, reason }
 SecurityV1 { id, schema_version, root, prior_revision, unit_id, source_identifiers, display_symbol, local_mappings }
-SecurityDeclarationV1 { security:SecurityV1, unit:UnitDefinition, unit_catalog:RecordId }
+SecurityDeclarationV1 { security:SecurityV1, unit:UnitDefinition, unit_catalog:UnitCatalogId }
 PositionV1 { id, schema_version, security, quantity_account, carrying_account }
 ```
 
@@ -1893,8 +1891,8 @@ correction checkpoint).
 ### CUR-021 holdings snapshots
 
 ```text
-SnapshotHoldingV1 { observation, security:Option<RecordId>, quantity:Option<Amount>, market_value:Option<Amount> }
-HoldingAbsenceV1 { position, security, version, prior:Option<RecordId> }
+SnapshotHoldingV1 { observation, security:Option<SecurityId>, quantity:Option<Amount>, market_value:Option<Amount> }
+HoldingAbsenceV1 { position, security, version, prior:Option<SnapshotId> }
 HoldingsSnapshotV1 { id, schema_version, receipt, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings, market_value:Option<Amount>, absences, prices }
 ```
 
@@ -2020,17 +2018,17 @@ sale's (see the CUR-022 lots and FIFO basis checkpoint below).
 ### CUR-021 prices and valuation
 
 ```text
-SnapshotPriceV1 { observation, security:Option<RecordId>, venue, price:Amount, observed:TemporalValue, precision:u8, basis:u32 }
+SnapshotPriceV1 { observation, security:Option<SecurityId>, venue, price:Amount, observed:TemporalValue, precision:u8, basis:u32 }
 ReportedValueV1 { snapshot, as_of, value }
-ConvertedValueV1 { value, remainder, rate:RecordId, observed:Date }
+ConvertedValueV1 { value, remainder, rate:ObservationId, observed:Date }
 ComputedValueV1 { value, remainder, price, observed, converted:Option<ConvertedValueV1> }
 UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis } | MissingRate { price }
 HoldingValueV1 = Computed(Box<ComputedValueV1>) | Unknown(UnknownValueV1)
 PositionValueV1 { position, security, quantity, basis, value:HoldingValueV1, reported:Option<ReportedValueV1> }
 CashValueV1 { account, balance, converted:Option<ConvertedValueV1> }
-AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<RecordId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> }
+AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<PositionId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> }
 ShareV1 { security, value, share }
-AllocationV1 { shares, unknown:Vec<RecordId> }
+AllocationV1 { shares, unknown:Vec<SecurityId> }
 ```
 
 A holdings file may list prices after its positions. Each price becomes one
@@ -2126,28 +2124,26 @@ quantity side is missing or falls outside the window, reinvested dividends,
 security transfers and corporate actions as backfill.
 
 A ready plan holds the new opening's records, each trade's event, legs,
-`TradeV1` and recognition, then the successor segment, whose
-`included_activity` lists the trades' recognitions. In the same commit it
-reverses, at their own dates, every live allocation that read the position's
-lots on or after the new cutoff (ruling G4 on #31): each `DisposalBasisV1` in
-disposal order, then each `LotTransferV1` out of the position by departure,
-with the receiving position's own allocations from the arrival. The
-successor's `replacement_closure` lists the old opening, then the reversed
-basis recognitions, then the reversed lot transfer recognitions. The
-accounting intent is one `Correction` when nothing depends on the lots, and
-otherwise `Corrections`: the old opening's reversal with the new opening and
-each trade as its replacements, then one reversal with no replacement per
-allocation. The approved accounts must equal every account those entries
-touch. The plan invalidates the prior segment, the old opening and its legs,
-each reversed allocation recognition, each reversed lot transfer and the
-claims the change reaches. Each reversed record stays byte-identical; the
-owner adopts fresh previews, and the engine never adopts on the owner's
-behalf. The operation limit counts the old opening's entries, the new
-opening, each trade and each reversed allocation's entries; the record limit
-counts every record. Replay restores each trade's request with its records
-and derives the whole commit again. The new opening cohort keeps an `Unknown`
-cost and acquisition date, and the backfilled buys become known-cost lots in
-FIFO order. A new cutoff before a live split stays refused; a follow-up
+`TradeV1` and recognition, then the successor segment, whose `included_activity`
+lists the trades' recognitions. In the same commit it reverses, at their own
+dates, every live allocation that read the position's lots on or after the new
+cutoff (ruling G4 on #31): each `DisposalBasisV1` in disposal order, then each
+`LotTransferV1` out of the position by departure, with the receiving position's
+own allocations from the arrival. The successor's `replacement_closure` lists
+the old opening, then the reversed basis recognitions, then the reversed lot
+transfer recognitions. The accounting intent is `Corrections`: the old opening's
+reversal with the new opening and each trade as its replacements, then one
+reversal with no replacement per allocation, if any. The approved accounts must
+equal every account those entries touch. The plan invalidates the prior segment,
+the old opening and its legs, each reversed allocation recognition, each
+reversed lot transfer and the claims the change reaches. Each reversed record
+stays byte-identical; the owner adopts fresh previews, and the engine never
+adopts on the owner's behalf. The operation limit counts the old opening's
+entries, the new opening, each trade and each reversed allocation's entries; the
+record limit counts every record. Replay restores each trade's request with its
+records and derives the whole commit again. The new opening cohort keeps an
+`Unknown` cost and acquisition date, and the backfilled buys become known-cost
+lots in FIFO order. A new cutoff before a live split stays refused; a follow-up
 handles it if a journey needs it.
 
 The opening's segment anchors no CUR-018 position balance or balance claim for
@@ -2167,7 +2163,7 @@ the frozen entry against the recognition.
 ### CUR-021 security transfers
 
 ```text
-PositionTransferV1 { family:RecordId, recognition, effective:Date, quantity:Amount, cost:SourceValue<Amount> }
+PositionTransferV1 { family:AssociationId, recognition, effective:Date, quantity:Amount, cost:SourceValue<Amount> }
 ```
 
 Shares that move between two of the household's accounts keep their security
@@ -2209,7 +2205,7 @@ LotSelectionV1 = Fifo | Explicit { acquisitions:Vec<SelectedLotV1>, attributed_c
 LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Amount, remaining:Amount, cost:SourceValue<Amount>, remaining_cost:SourceValue<Amount> }
 RemainderV1 { numerator:i64, denominator:i64 }
 KnownPartV1 { quantity:Amount, carrying_cost:Amount, remainder:RemainderV1 }
-UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | UnresolvedAction(RecordId) | Transfer
+UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | UnresolvedAction(CorporateActionId) | Transfer
 BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:RemainderV1 } | Partial { known:KnownPartV1, unknown_quantity:Amount } | Unknown { reason:UnknownBasisV1 }
 UnrealizedGapV1 = NoValue(UnknownValueV1) | UntracedQuantity | UnknownCost
 UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reason:UnrealizedGapV1 }
@@ -2312,7 +2308,8 @@ KnownDisposalV1 { carrying_cost:Amount, gross_gain:Amount, fees:Amount, net_resu
 PartialDisposalV1 { quantity:Amount, carrying_cost:Amount, unknown_quantity:Amount }
 DisposalResultV1 = Known(KnownDisposalV1) | Partial(PartialDisposalV1)
 DisposalBasisRequestV1 { schema_version, id, disposal:LegId, selection:LotSelectionV1, gain_account:AccountId, terms:RecognitionTermsV1 }
-DisposalBasisV1 { id, schema_version, trade:RecordId, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId }
+DisposalV1 = Sale(TradeId) | CashInLieu(EventId)
+DisposalBasisV1 { id, schema_version, disposal:DisposalV1, selection:LotSelectionV1, result:DisposalResultV1, shares:Vec<LotShareV1>, gain_account:AccountId, recognition:RecognitionId }
 ```
 
 Basis is a separate decision after the sale (ruling G1 on #31).
@@ -2340,8 +2337,8 @@ with another role or currency, and a posting to any other account. A sale
 whose cash side is missing previews `Unknown`, so it is refused too. A cash in
 lieu that takes only unknown-cost lots previews `Unknown` and is never
 adopted; later disposals still count its FIFO consumption. The plan holds a
-version 1 `DisposalBasisV1` and the recognition. The record's `trade` names
-the sale's trade or the cash in lieu's event. It also keeps the selection (an
+version 1 `DisposalBasisV1` and the recognition. The record's `disposal` is
+`Sale` with the sale's trade or `CashInLieu` with the cash in lieu's event. It also keeps the selection (an
 explicit one with its attributed choice), the result, each lot share in the
 order the disposal takes them (the lot's recognition, the quantity taken, the
 cost taken or `Unknown`, and the rounding remainder of a partly consumed lot)
@@ -2364,7 +2361,7 @@ Security transfers follow in the CUR-022 lot transfer checkpoint.
 ### CUR-022 trade correction
 
 ```text
-RecognitionCorrectionRemapV1 += ReplacedTrade { retired_trade:RecordId, replacement_trade:RecordId, retired_allocations:Vec<RecognitionId> }
+RecognitionCorrectionRemapV1 += ReplacedTrade { retired_trade:TradeId, replacement_trade:TradeId, retired_allocations:Vec<RecognitionId> }
 ```
 
 `CorrectionEngine::replace_trade(state,revision_id,&CorrectionV1,&TradeRequestV1)->Result<DecisionPlan,EngineError>`
@@ -2383,22 +2380,21 @@ account's segment replacement backfills new trades and reverses the same
 dependent allocations (see the CUR-021 quantity openings checkpoint).
 
 The plan holds a version-4 `RecognitionCorrectionRevisionV1` whose
-`ReplacedTrade` disposition names both trades, then the new trade's event,
-legs, `TradeV1` and recognition. In the same commit it reverses, at its own
-dates, the recognition of every live `DisposalBasisV1` of the position whose
-sale or cash in lieu is dated on or after the earlier of the two trades' first
-posting dates (ruling G4 on #31), and lists each in `retired_allocations` in
-disposal order: by day, cash in lieu before that day's sales, then record ID.
-The accounting intent is one `Correction` when no basis depends on the trade,
-and otherwise `Corrections`: the trade's reversal and replacement, then one
-reversal with no replacement per listed basis. C05 checks those entries in
-that order. A reversed basis is no longer current: its disposal previews FIFO
-again and may be adopted again; the engine never adopts it on its own. The
-plan invalidates the old recognition, its legs, each reversed basis
-recognition and the claims the net posting change reaches, which includes the
-reversed allocations. The old trade, its event and legs, and each reversed
-basis stay byte-identical, so replay through an earlier commit still shows the
-adopted result.
+`ReplacedTrade` disposition names both trades, then the new trade's event, legs,
+`TradeV1` and recognition. In the same commit it reverses, at its own dates, the
+recognition of every live `DisposalBasisV1` of the position whose sale or cash
+in lieu is dated on or after the earlier of the two trades' first posting dates
+(ruling G4 on #31), and lists each in `retired_allocations` in disposal order:
+by day, cash in lieu before that day's sales, then record ID. The accounting
+intent is `Corrections`: the trade's reversal and replacement, then one reversal
+with no replacement per listed basis, if any. C05 checks those entries in that
+order. A reversed basis is no longer current: its disposal previews FIFO again
+and may be adopted again; the engine never adopts it on its own. The plan
+invalidates the old recognition, its legs, each reversed basis recognition and
+the claims the net posting change reaches, which includes the reversed
+allocations. The old trade, its event and legs, and each reversed basis stay
+byte-identical, so replay through an earlier commit still shows the adopted
+result.
 
 Replay derives the whole commit again from the prior prefix and the commit's
 own records. The chain audit follows each trade correction as one edge from
@@ -2408,8 +2404,8 @@ trade correction starts from the live tip.
 ### CUR-022 lot transfers
 
 ```text
-LotTransferRequestV1 { schema_version, id, family:RecordId, selection:LotSelectionV1, destination:RecordId, terms:Option<RecognitionTermsV1> }
-LotTransferV1 { id, schema_version, family:RecordId, source:RecordId, destination:RecordId, departure:RecognitionId, arrival:RecognitionId, selection:LotSelectionV1, shares:Vec<LotShareV1>, recognition:Option<RecognitionId> }
+LotTransferRequestV1 { schema_version, id, family:AssociationId, selection:LotSelectionV1, destination:PositionId, terms:Option<RecognitionTermsV1> }
+LotTransferV1 { id, schema_version, family:AssociationId, source:PositionId, destination:PositionId, departure:RecognitionId, arrival:RecognitionId, selection:LotSelectionV1, shares:Vec<LotShareV1>, recognition:Option<RecognitionId> }
 ```
 
 When shares move between two household positions in one security (the
@@ -2474,8 +2470,8 @@ command route are out of scope.
 ### CUR-022 split correction
 
 ```text
-SplitCorrectionRequestV1 { schema_version, id, action:RecordId, corrected:CorporateActionRequestV1, reason }
-SplitCorrectionV1 { id, schema_version, retired_action:RecordId, replacement_action:RecordId, retired_recognitions:Vec<RecognitionId>, retired_allocations:Vec<RecognitionId>, reason }
+SplitCorrectionRequestV1 { schema_version, id, action:CorporateActionId, corrected:CorporateActionRequestV1, reason }
+SplitCorrectionV1 { id, schema_version, retired_action:CorporateActionId, replacement_action:CorporateActionId, retired_recognitions:Vec<RecognitionId>, retired_allocations:Vec<RecognitionId>, reason }
 ```
 
 `InvestmentEngine::correct_split(state,&SplitCorrectionRequestV1)->Result<DecisionPlan,EngineError>`
@@ -2628,7 +2624,7 @@ with it (see CUR-021 prices and valuation).
 ### CUR-024 manual observations
 
 ```text
-ManualPositionV1 { schema_version, id, prior_observation:Option<RecordId>, component, amount:Amount, as_of:TemporalValue, method, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> }
+ManualPositionV1 { schema_version, id, prior_observation:Option<ManualObservationId>, component, amount:Amount, as_of:TemporalValue, method, evidence:Vec<RecordId>, ownership_share:SourceValue<OwnershipShareV1> }
 ManualObservationV1 { id, schema_version, prior_observation, component, amount, as_of, method, evidence, ownership_share }
 ```
 
@@ -2793,14 +2789,14 @@ portions to sum exactly to the payment, so the new amounts sum exactly to the
 unresolved portion, and the new record has no `unresolved` entry.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names
-the retired and the new payment record, then the new payment's records. Its
-accounting intent is one `Correction`, so C05 reverses the original once at
-its own dates and adds the replacement at its dates: the unresolved amount
-leaves the `UnresolvedEquity` account, the principal reduces the loan, and
-interest and fees reach their expense accounts. The plan invalidates the
-original recognition, its legs and the claims the change reaches. The old
-payment, event, legs and recognition stay byte-identical.
+`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names the
+retired and the new payment record, then the new payment's records. Its
+accounting intent is `Corrections` with one correction, so C05 reverses the
+original once at its own dates and adds the replacement at its dates: the
+unresolved amount leaves the `UnresolvedEquity` account, the principal reduces
+the loan, and interest and fees reach their expense accounts. The plan
+invalidates the original recognition, its legs and the claims the change
+reaches. The old payment, event, legs and recognition stay byte-identical.
 
 The planner refuses a payment with no `unresolved` entry (`UnsupportedVersion`),
 a resolved payment, a reversed recognition, any `remapping`, organization
@@ -2819,22 +2815,22 @@ OperationV1::RecordManualPosition(ManualPositionV1)
 OperationV1::RecordLoanPayment(LoanPaymentV1)
 ```
 
-An owner records a manual observation or a loan payment through the C03
-service with one of these two tags (ruling G1 on #33). Each tag holds the
-domain request unchanged, so the caller supplies every identity, and the
-command keeps the service's authorization, preview, approval, retry and
-stale-head rules. The service's `DomainPlanner` prepares an observation with
-`ManualEngine::observe` and a payment with `LoanEngine::recognize` at the
-verified prefix. An observation posts nothing, so its approval scope names its component's account as an
-`Interpretation` decision. A payment's approval scope names every account its
-recognition posts to as a `Recognition` decision. An engine refusal returns no
-preview.
+An owner records a manual observation or a loan payment through the C03 service
+with one of these two tags (ruling G1 on #33). Each tag holds the domain request
+unchanged, so the caller supplies every identity, and the command keeps the
+service's authorization, preview, approval, retry and stale-head rules. The
+service's `DomainPlanner` prepares an observation with `ManualEngine::observe`
+and a payment with `LoanEngine::recognize` at the verified prefix. An
+observation posts nothing, so its approval scope names its component's account
+as an `Interpretation` decision. A payment's approval scope names every account
+its recognition posts to as a `Recognition` decision. An engine refusal returns
+no preview.
 
-Golden vectors for both tags are in `fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
+Golden vectors for both tags are in
+`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
 their command digests recorded in the CUR-024 contract test. Two clients that
-send the same bytes get the same preview and the same result. The native and
-CLI clients (#47, #48) send these bytes; this route adds no transport (ruling
-G2).
+send the same bytes get the same preview and the same result. The native and CLI
+clients (#47, #48) send these bytes; this route adds no transport (ruling G2).
 
 <a id="c12"></a>
 
@@ -2846,7 +2842,7 @@ Files: `crates/currents-planning/src/{commitments,calendar,matches,forecast,recu
 
 `CommitmentV1` records all design section 9 fields: ID/version, low/base/high/nominal amounts, typed account legs, due/settlement rules, recurrence version, calendar data, start/end/exceptions/provenance. `OccurrenceKeyV1 { commitment_id,series_generation,ordinal }`; `OccurrenceV1 { key,version,legs,due_date,settlement_range }`; `OccurrenceMatchV1 { occurrence,planned_leg,economic_leg,allocation_version,amount,inclusion,pending }`. `CommitmentEngine::set(state,&CommitmentV1)->Result<DecisionPlan,EngineError>`; `CalendarEngine::expand(commitment:&CommitmentV1,start:Date,months:u8)->Result<Vec<OccurrenceV1>,EngineError>`; months only1/3/12 for product forecasts. `MatchEngine::set(state,&OccurrenceMatchV1)->Result<DecisionPlan,EngineError>` conserves per-leg actual and expectation allocations.
 
-`ForecastRequestV1 { basis,start,months,commitment_versions,assumption_versions,scenario }`; `ForecastRunV1 { id,request,expanded_inputs,calendar_data,algorithm_version,outputs }`; `ForecastEngine::run(state:&DomainState,request:&ForecastRequestV1)->Result<ForecastRunV1,EngineError>`; `ForecastEngine::save(state,&ForecastRunV1)->Result<DecisionPlan,EngineError>`; `ForecastEngine::compare(state,saved:RecordId,basis:&ReadBasis)->Result<ForecastComparisonV1,EngineError>`. Outputs include daily per-account amounts/min/date, unknowns/omissions, inclusion maps, assumptions, variants and matching conflicts. Planning has no AccountingAdapter/native-storage dependency. `RecurrenceEngine::suggest(state,basis:&ReadBasis)->Result<Vec<RecurrenceProposalV1>,EngineError>`; `VariableRateEngine::suggest(state,basis,account,category)->Result<VariableAssumptionV1,EngineError>` follow exact deterministic design section 9 thresholds. Proposals cannot mutate commitments.
+`ForecastRequestV1 { basis,start,months,commitment_versions,assumption_versions,scenario }`; `ForecastRunV1 { id,request,expanded_inputs,calendar_data,algorithm_version,outputs }`; `ForecastEngine::run(state:&DomainState,request:&ForecastRequestV1)->Result<ForecastRunV1,EngineError>`; `ForecastEngine::save(state,&ForecastRunV1)->Result<DecisionPlan,EngineError>`; `ForecastEngine::compare(state,saved:ForecastRunId,basis:&ReadBasis)->Result<ForecastComparisonV1,EngineError>`. Outputs include daily per-account amounts/min/date, unknowns/omissions, inclusion maps, assumptions, variants and matching conflicts. Planning has no AccountingAdapter/native-storage dependency. `RecurrenceEngine::suggest(state,basis:&ReadBasis)->Result<Vec<RecurrenceProposalV1>,EngineError>`; `VariableRateEngine::suggest(state,basis,account,category)->Result<VariableAssumptionV1,EngineError>` follow exact deterministic design section 9 thresholds. Proposals cannot mutate commitments.
 
 <a id="c13"></a>
 

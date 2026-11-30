@@ -4,8 +4,8 @@ use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use std::path::Path;
 
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x47; 32]), CipherProfileV1)
@@ -26,7 +26,7 @@ fn append_input(prior: u64, records: Vec<AuthoritativeRecordV1>) -> HistoryAppen
         records,
         decisions: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(id(u128::from(prior) + 100).0),
+            command_id: id::<CommandId>(u128::from(prior) + 100),
             digest: hash(&prior.to_be_bytes()),
             state: CommandState::Committed,
             commit: None,
@@ -34,7 +34,6 @@ fn append_input(prior: u64, records: Vec<AuthoritativeRecordV1>) -> HistoryAppen
             health: vec![],
         },
         staged: vec![],
-        native: None,
     }
 }
 fn review(n: u128) -> AuthoritativeRecordV1 {
@@ -46,14 +45,14 @@ fn review(n: u128) -> AuthoritativeRecordV1 {
     })
 }
 fn definitions(base: u128) -> Vec<AuthoritativeRecordV1> {
-    let account = AccountId(id(base + 4).0);
+    let account = id::<AccountId>(base + 4);
     // The account's unit is defined later in this same commit.
     vec![
         AuthoritativeRecordV1::AccountComponent(AccountComponentV1 {
             id: id(base + 3),
             account_id: account,
             account_class: AccountClass::Asset,
-            unit_id: UnitId(id(base + 2).0),
+            unit_id: id::<UnitId>(base + 2),
             normal_sign: NormalSign::Debit,
             aliases: vec![],
             ownership: OwnershipV1 {
@@ -71,7 +70,7 @@ fn definitions(base: u128) -> Vec<AuthoritativeRecordV1> {
             id: id(base + 1),
             version: 1,
             units: vec![UnitDefinition {
-                id: UnitId(id(base + 2).0),
+                id: id::<UnitId>(base + 2),
                 exponent: 2,
                 native_code: "USD".into(),
                 kind: UnitKind::Currency,
@@ -108,8 +107,11 @@ impl Role {
     fn set(self, effects: &mut EffectsV1, target: RecordId) {
         match self {
             Self::Records => effects.records = vec![target],
-            Self::Accounts => effects.accounts = vec![AccountId(target.0)],
-            Self::Amounts => effects.amounts = vec![Amount::new(125, 2, UnitId(target.0)).unwrap()],
+            Self::Accounts => effects.accounts = vec![AccountId::new(target.uuid()).unwrap()],
+            Self::Amounts => {
+                effects.amounts =
+                    vec![Amount::new(125, 2, UnitId::new(target.uuid()).unwrap()).unwrap()]
+            }
             Self::Invalidations => effects.invalidations = vec![target],
         }
     }
@@ -137,8 +139,16 @@ async fn command_effects_roundtrip_same_and_prior_prefix_families() {
     let store = open(&path).await;
     let mut input = append_input(0, definitions(1000));
     input.result.effects = all_effects(1000);
-    input.result.effects.records.extend([id(1001), id(1003)]);
-    let first = store.writer().append(input).await.unwrap();
+    input
+        .result
+        .effects
+        .records
+        .extend([id::<RecordId>(1001), id(1003)]);
+    let first = store
+        .writer()
+        .synthetic_append_records(input)
+        .await
+        .unwrap();
     let mut pinned = store.history().stream_prefix(first.seq).await.unwrap();
 
     let mut later_definitions = definitions(1000);
@@ -153,11 +163,19 @@ async fn command_effects_roundtrip_same_and_prior_prefix_families() {
     later_definitions.pop();
     let mut input = append_input(1, later_definitions);
     input.result.effects = first.command_result.effects.clone();
-    let second = store.writer().append(input).await.unwrap();
+    let second = store
+        .writer()
+        .synthetic_append_records(input)
+        .await
+        .unwrap();
     // Results may refer to prior families with no changed records or native effect.
     let mut input = append_input(2, vec![]);
     input.result.effects = first.command_result.effects.clone();
-    let third = store.writer().append(input).await.unwrap();
+    let third = store
+        .writer()
+        .synthetic_append_records(input)
+        .await
+        .unwrap();
     assert_eq!(pinned.next().await.unwrap(), Some(first.clone()));
     assert!(pinned.next().await.unwrap().is_none());
     drop(pinned);
@@ -178,7 +196,7 @@ async fn command_effects_roundtrip_same_and_prior_prefix_families() {
     // the end of the requested stream.
     let fourth = reopened
         .writer()
-        .append(append_input(3, vec![review(1001)]))
+        .synthetic_append_records(append_input(3, vec![review(1001)]))
         .await
         .unwrap();
     assert_eq!(fourth.seq, CommitSeq(4));
@@ -248,7 +266,7 @@ async fn rejects_invalid_effects_and_native_operation(role: Role) {
         let store = open(&path).await;
         let baseline = store
             .writer()
-            .append(append_input(0, vec![]))
+            .synthetic_append_records(append_input(0, vec![]))
             .await
             .unwrap();
         let mut records = definitions(1000);
@@ -257,8 +275,7 @@ async fn rejects_invalid_effects_and_native_operation(role: Role) {
         }
         let mut input = append_input(1, records);
         role.set(&mut input.result.effects, target);
-        input.native = Some(currents_accounting::test_fixtures::currency_declaration());
-        let rejected = store.writer().append(input).await;
+        let rejected = store.writer().synthetic_append_native(input).await;
         if !matches!(&rejected, Err(CommitFailure::DefinitelyRolledBack(e)) if e.class == ErrorClass::InvalidReference)
         {
             failures.push(format!("{role:?} {case}: {rejected:?}"));
@@ -273,7 +290,7 @@ async fn rejects_invalid_effects_and_native_operation(role: Role) {
         let probe = store
             .writer()
             .accounting
-            .begin_authority(CommandId(id(500).0), None)
+            .begin_authority(id::<CommandId>(500))
             .await
             .unwrap();
         assert_eq!(
@@ -287,8 +304,7 @@ async fn rejects_invalid_effects_and_native_operation(role: Role) {
         // or native currency declaration survived the rejected transaction.
         let mut retry = append_input(1, definitions(1000));
         retry.result.effects = all_effects(1000);
-        retry.native = Some(currents_accounting::test_fixtures::currency_declaration());
-        let committed = store.writer().append(retry).await.unwrap();
+        let committed = store.writer().synthetic_append_native(retry).await.unwrap();
         assert_ne!(committed.native_head_after, baseline.native_head_after);
         store.close().await.unwrap();
         let reopened = open(&path).await;
@@ -356,10 +372,14 @@ async fn rejects_rehashed_effects_in_read_and_reopen(role: Role) {
         }
         let mut input = append_input(0, records);
         input.result.effects = all_effects(1000);
-        let first = store.writer().append(input).await.unwrap();
+        let first = store
+            .writer()
+            .synthetic_append_records(input)
+            .await
+            .unwrap();
         let second = store
             .writer()
-            .append(append_input(1, definitions(2000)))
+            .synthetic_append_records(append_input(1, definitions(2000)))
             .await
             .unwrap();
         let mut commits = vec![first, second];
@@ -437,7 +457,7 @@ async fn command_effects_cannot_resolve_another_dataset() {
     let other = open(&directory.path().join("other.db")).await;
     other
         .writer()
-        .append(append_input(0, definitions(1000)))
+        .synthetic_append_records(append_input(0, definitions(1000)))
         .await
         .unwrap();
     let mut failures = vec![];
@@ -451,7 +471,7 @@ async fn command_effects_cannot_resolve_another_dataset() {
         let mut input = append_input(0, vec![]);
         role.set(&mut input.result.effects, role.target(1000));
         if !matches!(
-            local.writer().append(input).await,
+            local.writer().synthetic_append_records(input).await,
             Err(CommitFailure::DefinitelyRolledBack(_))
         ) {
             failures.push(format!("{role:?}"));
@@ -473,18 +493,18 @@ async fn command_effect_amount_validation_is_preserved() {
         Amount {
             coefficient: 1,
             scale: 19,
-            unit_id: UnitId(id(1002).0),
+            unit_id: id::<UnitId>(1002),
         },
         Amount {
             coefficient: i128::MIN,
             scale: 0,
-            unit_id: UnitId(id(1002).0),
+            unit_id: id::<UnitId>(1002),
         },
     ] {
         let mut input = append_input(0, definitions(1000));
         input.result.effects.amounts.push(amount);
         assert!(matches!(
-            store.writer().append(input).await,
+            store.writer().synthetic_append_records(input).await,
             Err(CommitFailure::DefinitelyRolledBack(_))
         ));
     }
@@ -519,7 +539,7 @@ async fn lookups_beyond_one_chunk_keep_every_check() {
             .result
             .effects
             .records
-            .extend(reviews.iter().map(|n| id(*n)));
+            .extend(reviews.iter().map(|n| id::<RecordId>(*n)));
         *input.result.effects.records.last_mut().unwrap() = last;
         input
     };
@@ -528,7 +548,7 @@ async fn lookups_beyond_one_chunk_keep_every_check() {
     let store = open(&path).await;
     let error = store
         .writer()
-        .append(commit_input(id(9999)))
+        .synthetic_append_records(commit_input(id(9999)))
         .await
         .unwrap_err();
     assert!(
@@ -538,7 +558,7 @@ async fn lookups_beyond_one_chunk_keep_every_check() {
     assert!(store.history().stream_prefix(CommitSeq(1)).await.is_err());
     let first = store
         .writer()
-        .append(commit_input(id(*reviews.last().unwrap())))
+        .synthetic_append_records(commit_input(id(*reviews.last().unwrap())))
         .await
         .unwrap();
     let mut commits = vec![first];

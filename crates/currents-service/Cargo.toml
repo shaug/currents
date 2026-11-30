@@ -19,6 +19,7 @@ currents-storage.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+currents-storage = { workspace = true, features = ["synthetic-test-fixtures"] }
 currents-planning.workspace = true
 currents-acquisition.workspace = true
 jiff-tzdb.workspace = true

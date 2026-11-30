@@ -26,7 +26,7 @@ impl schema::Schema for DateConversionV1 {
     }
 }
 dto!(DateConversionPolicyV1 {
-    id: RecordId,
+    id: DatePolicyId,
     version: u32,
     conversion: DateConversionV1,
     bookkeeping: BookkeepingFallbackV1
@@ -80,7 +80,7 @@ impl schema::Schema for AccountingBatchV1 {
     }
 }
 dto!(FrozenAccountingManifestV1 {
-    id: RecordId,
+    id: ManifestId,
     schema_version: u32,
     native_semantics: u32,
     instructions: ContentReferenceV1,
@@ -93,7 +93,7 @@ dto!(FrozenAccountingManifestV1 {
 pub struct AccountingIndexV1 {
     pub prefix: AccountingPrefixV1,
     pub calendar_declared: bool,
-    pub date_policies: BTreeMap<(RecordId, u32), DateConversionPolicyV1>,
+    pub date_policies: BTreeMap<(DatePolicyId, u32), DateConversionPolicyV1>,
     pub units: BTreeMap<UnitId, UnitDefinition>,
     pub accounts: BTreeMap<AccountId, NativeAccountMappingV1>,
     pub recognitions: BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,

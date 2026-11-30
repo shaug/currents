@@ -15,8 +15,8 @@ pub(super) fn record_chunk_verification() {
 fn take_chunk_verifications() -> usize {
     CHUNK_VERIFICATIONS.with(|count| count.replace(0))
 }
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x47; 32]), CipherProfileV1)
@@ -87,12 +87,12 @@ async fn append_shared(store: &EncryptedStore, prior: u64) -> DomainCommitV1 {
     }));
     store
         .writer()
-        .append(HistoryAppend {
+        .synthetic_append_records(HistoryAppend {
             prior_head: CommitSeq(prior),
             records,
             decisions: vec![],
             result: CommandResultV1 {
-                command_id: CommandId(id(base + 200).0),
+                command_id: id::<CommandId>(base + 200),
                 digest: hash(&prior.to_be_bytes()),
                 state: CommandState::Committed,
                 commit: None,
@@ -105,7 +105,6 @@ async fn append_shared(store: &EncryptedStore, prior: u64) -> DomainCommitV1 {
                 health: vec![],
             },
             staged: vec![first, second],
-            native: None,
         })
         .await
         .unwrap()
@@ -127,9 +126,10 @@ async fn shared_content_is_verified_once_per_commit() {
     let second = append_shared(&store, 1).await;
     take_chunk_verifications();
     assert_eq!(pinned.next().await.unwrap(), Some(first.clone()));
+    // Four chunks of shared content, plus the manifest's instructions.
     assert_eq!(
         take_chunk_verifications(),
-        4,
+        5,
         "hash each distinct blob once"
     );
     assert!(pinned.next().await.unwrap().is_none());
@@ -138,9 +138,9 @@ async fn shared_content_is_verified_once_per_commit() {
 
     let mut both = store.history().stream_prefix(second.seq).await.unwrap();
     assert_eq!(both.next().await.unwrap(), Some(first.clone()));
-    assert_eq!(take_chunk_verifications(), 4);
+    assert_eq!(take_chunk_verifications(), 5);
     assert_eq!(both.next().await.unwrap(), Some(second.clone()));
-    assert_eq!(take_chunk_verifications(), 4, "reuse ends at each commit");
+    assert_eq!(take_chunk_verifications(), 5, "reuse ends at each commit");
     assert!(both.next().await.unwrap().is_none());
     drop(both);
 
@@ -148,7 +148,7 @@ async fn shared_content_is_verified_once_per_commit() {
         store.history().read_prefix(first.seq).await.unwrap(),
         vec![first]
     );
-    assert_eq!(take_chunk_verifications(), 4, "fresh readers verify again");
+    assert_eq!(take_chunk_verifications(), 5, "fresh readers verify again");
     let mut content = store
         .history()
         .stream_content(CommitSeq(1), shared_digest(&second))
@@ -163,7 +163,11 @@ async fn shared_content_is_verified_once_per_commit() {
     drop(content);
     store.close().await.unwrap();
     let reopened = open(&path).await;
-    assert_eq!(take_chunk_verifications(), 8, "startup audits both commits");
+    assert_eq!(
+        take_chunk_verifications(),
+        10,
+        "startup audits both commits"
+    );
     reopened.close().await.unwrap();
 }
 
@@ -288,7 +292,7 @@ async fn pinned_verification_does_not_cross_snapshot_boundaries() {
     let mut pinned = store.history().stream_prefix(second.seq).await.unwrap();
     take_chunk_verifications();
     assert_eq!(pinned.next().await.unwrap(), Some(first.clone()));
-    assert_eq!(take_chunk_verifications(), 4);
+    assert_eq!(take_chunk_verifications(), 5);
 
     // A privileged writer changes a chunk and its matching chunk digest. Only
     // the whole-file digest now detects corruption. The already pinned reader
@@ -308,7 +312,7 @@ async fn pinned_verification_does_not_cross_snapshot_boundaries() {
     assert_eq!(pinned.next().await.unwrap(), Some(second.clone()));
     assert_eq!(
         take_chunk_verifications(),
-        4,
+        5,
         "same pinned snapshot at next commit"
     );
     assert!(pinned.next().await.unwrap().is_none());

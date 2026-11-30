@@ -4,8 +4,8 @@ use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use std::path::Path;
 
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 fn fixture(kind: &str) -> AuthoritativeRecordV1 {
     let records: Vec<AuthoritativeRecordV1> = serde_json::from_str(include_str!(
@@ -28,7 +28,7 @@ fn input(prior: u64) -> HistoryAppend {
         records: vec![],
         decisions: vec![],
         result: CommandResultV1 {
-            command_id: CommandId(id(u128::from(prior) + 100).0),
+            command_id: id::<CommandId>(u128::from(prior) + 100),
             digest: hash(&prior.to_be_bytes()),
             state: CommandState::Committed,
             commit: None,
@@ -41,7 +41,6 @@ fn input(prior: u64) -> HistoryAppend {
             health: vec![],
         },
         staged: vec![],
-        native: None,
     }
 }
 fn review(n: u128) -> AuthoritativeRecordV1 {
@@ -80,11 +79,16 @@ async fn baseline(store: &EncryptedStore) -> DomainCommitV1 {
     let mut initial = input(0);
     initial.records.push(fixture("DatasetPolicy"));
     // Distribute large Decision references among these real prior definitions.
+    // The policy and the appended manifest hold positions 0 and 1.
     initial.decisions = (0..256)
-        .map(|n| decision(1000 + n, n as u32 + 1, 0))
+        .map(|n| decision(1000 + n, n as u32 + 2, 0))
         .collect();
     initial.staged.push(store.stage(b"shared").await.unwrap());
-    store.writer().append(initial).await.unwrap()
+    store
+        .writer()
+        .synthetic_append_records(initial)
+        .await
+        .unwrap()
 }
 fn copy_input(source: &HistoryAppend) -> HistoryAppend {
     let mut copy = input(source.prior_head.0);
@@ -95,11 +99,14 @@ fn copy_input(source: &HistoryAppend) -> HistoryAppend {
 async fn rejected_native_is_rolled_back(
     store: &EncryptedStore,
     first: &DomainCommitV1,
-    mut invalid: HistoryAppend,
+    invalid: HistoryAppend,
     class: ErrorClass,
 ) {
-    invalid.native = Some(currents_accounting::test_fixtures::currency_declaration());
-    let error = store.writer().append(invalid).await.unwrap_err();
+    let error = store
+        .writer()
+        .synthetic_append_native(invalid)
+        .await
+        .unwrap_err();
     assert!(matches!(error, CommitFailure::DefinitelyRolledBack(error) if error.class == class));
     assert_eq!(
         store.history().read_prefix(first.seq).await.unwrap(),
@@ -109,7 +116,7 @@ async fn rejected_native_is_rolled_back(
     let probe = store
         .writer()
         .accounting
-        .begin_authority(CommandId(id(700).0), None)
+        .begin_authority(id::<CommandId>(700))
         .await
         .unwrap();
     assert_eq!(probe.native_head(), first.native_head_after);
@@ -119,10 +126,9 @@ async fn accepted_boundary(
     store: EncryptedStore,
     path: &Path,
     first: &DomainCommitV1,
-    mut valid: HistoryAppend,
+    valid: HistoryAppend,
 ) -> (EncryptedStore, DomainCommitV1) {
-    valid.native = Some(currents_accounting::test_fixtures::currency_declaration());
-    let second = store.writer().append(valid).await.unwrap();
+    let second = store.writer().synthetic_append_native(valid).await.unwrap();
     assert_ne!(second.native_head_after, first.native_head_after);
     assert_eq!(
         store.history().read_prefix(second.seq).await.unwrap(),
@@ -317,15 +323,16 @@ async fn count_boundary(bound: CountBound) {
         CountBound::Observations => 10_000,
         _ => 20_000,
     };
+    // The append adds one manifest record, which counts toward the item limit.
     let extra = match bound {
         CountBound::Records => {
-            valid.records = (0..limit).map(|n| review(10_000 + n as u128)).collect();
+            valid.records = (0..limit - 1).map(|n| review(10_000 + n as u128)).collect();
             review(90_000)
         }
         CountBound::Decisions => {
             valid.records.push(review(90_000));
-            valid.decisions = (1..limit)
-                .map(|n| decision(10_000 + n as u128, n as u32, 1))
+            valid.decisions = (1..limit - 1)
+                .map(|n| decision(10_000 + n as u128, n as u32 + 1, 1))
                 .collect();
             AuthoritativeRecordV1::Decision(decision(90_001, limit as u32, 1))
         }
@@ -346,7 +353,11 @@ async fn count_boundary(bound: CountBound) {
             AuthoritativeRecordV1::ObservationVersion(observation)
         }
     };
-    assert_eq!(valid.records.len() + valid.decisions.len(), limit);
+    let items = valid.records.len() + valid.decisions.len();
+    match bound {
+        CountBound::Observations => assert_eq!(valid.records.len(), limit),
+        _ => assert_eq!(items + 1, limit),
+    }
     let mut invalid = copy_input(&valid);
     if let (CountBound::Decisions, AuthoritativeRecordV1::Decision(d)) = (bound, &extra) {
         invalid.decisions.push(d.clone());
@@ -355,13 +366,14 @@ async fn count_boundary(bound: CountBound) {
     }
     rejected_native_is_rolled_back(&store, &first, invalid, ErrorClass::InvalidReference).await;
     let (store, mut commit) = accepted_boundary(store, &path, &first, valid).await;
+    let position = commit.records.len() + commit.decisions.len();
     if let (CountBound::Decisions, AuthoritativeRecordV1::Decision(d)) = (bound, &extra) {
         commit.decisions.push(d.clone());
     } else {
         commit.records.push(extra);
     }
     let pool = tamper_pool(&path).await;
-    rewrite_item(&pool, &mut commit, limit, true).await;
+    rewrite_item(&pool, &mut commit, position, true).await;
     pool.close().await;
     assert_eq!(
         store.history().read_prefix(first.seq).await.unwrap(),
@@ -399,7 +411,7 @@ fn large_decision() -> DecisionEnvelopeV1 {
             DecisionKind::Correction,
         ] {
             d.decision_type = kind;
-            for grant in [None, Some(GrantId(id(800).0))] {
+            for grant in [None, Some(id::<GrantId>(800))] {
                 d.grant_id = grant;
                 for digits in 0..9 {
                     d.schema_version = 10_u32.pow(digits);
@@ -455,7 +467,13 @@ async fn item_boundary(form: ItemForm) {
             review.reason = "a".repeat(padding);
             record
         }
-        _ => AuthoritativeRecordV1::Decision(large_decision()),
+        ItemForm::RecordDecision => AuthoritativeRecordV1::Decision(large_decision()),
+        // An appended decision follows the manifest the append adds at position 0.
+        ItemForm::AppendedDecision => {
+            let mut d = large_decision();
+            d.item_position = 1;
+            AuthoritativeRecordV1::Decision(d)
+        }
     };
     assert_eq!(canonical(&item).unwrap().len(), staging::CHUNK);
     if let (ItemForm::AppendedDecision, AuthoritativeRecordV1::Decision(d)) = (form, &item) {
@@ -477,13 +495,16 @@ async fn item_boundary(form: ItemForm) {
     }
     rejected_native_is_rolled_back(&store, &first, invalid, ErrorClass::InvalidReference).await;
     let (store, mut commit) = accepted_boundary(store, &path, &first, valid).await;
-    if let (ItemForm::AppendedDecision, AuthoritativeRecordV1::Decision(d)) = (form, &item) {
-        commit.decisions[0] = d.clone();
-    } else {
-        commit.records[0] = item;
-    }
+    let position =
+        if let (ItemForm::AppendedDecision, AuthoritativeRecordV1::Decision(d)) = (form, &item) {
+            commit.decisions[0] = d.clone();
+            commit.records.len()
+        } else {
+            commit.records[0] = item;
+            0
+        };
     let pool = tamper_pool(&path).await;
-    rewrite_item(&pool, &mut commit, 0, false).await;
+    rewrite_item(&pool, &mut commit, position, false).await;
     pool.close().await;
     assert_read_and_reopen_error(store, &path, ErrorClass::IntegrityFailure).await;
 }
@@ -549,11 +570,11 @@ async fn unsupported_descriptor_preserves_upgrade_classification() {
     let AuthoritativeRecordV1::Commitment(mut commitment) = fixture("Commitment") else {
         unreachable!()
     };
-    commitment.id = CommitmentId(id(90_000).0);
+    commitment.id = id::<CommitmentId>(90_000);
     valid
         .records
         .push(AuthoritativeRecordV1::Commitment(commitment.clone()));
-    commitment.settlement = SettlementRuleV1::HolidayCalendar(PolicyReferenceV1 {
+    commitment.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
         id: id(1),
         version: 1,
     });
@@ -619,7 +640,7 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
     let AuthoritativeRecordV1::Commitment(mut commitment) = fixture("Commitment") else {
         unreachable!()
     };
-    commitment.id = CommitmentId(id(90_000).0);
+    commitment.id = id::<CommitmentId>(90_000);
     let targeting = |target: u128| {
         AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(80_002),
@@ -643,7 +664,7 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
         .records
         .extend(records.into_iter().map(|(_, record)| record));
     let (store, mut commit) = accepted_boundary(store, &path, &first, valid).await;
-    commitment.settlement = SettlementRuleV1::HolidayCalendar(PolicyReferenceV1 {
+    commitment.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
         id: id(1),
         version: 1,
     });

@@ -126,7 +126,7 @@ revision order. `prior_version` and `tombstone_of` are not inferred from receipt
 time. Similar observations from different files are returned as review candidates,
 never silently merged or recognized.
 
-`AddressedParseProductV1` adds an explicit accepted RecordId, schema_version 1 and
+`AddressedParseProductV1` adds an explicit accepted `ParseProductId`, schema_version 1 and
 the balance facets' kinds around `ParseProductV1`. Its authoritative record kind is
 `AddressedParseProduct`. Its ID cannot alias its source or facet identity. It is an
 explicit reference role in decisions and interpretation evidence. Storage validates

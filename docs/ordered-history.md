@@ -3,20 +3,20 @@
 This private synthetic storage boundary extends C04. It does not implement C05
 financial freezing, C03 (CUR-010) admission/idempotency/restart resolution, C07 parsing,
 semantic replay, archive activation, or a production host. Public clients receive
-neither SQL nor native handles. The old storage `write_record` shortcut is retired;
-its maintained native/accounting regression fixture remains below this boundary.
+neither SQL nor native handles.
 
 ## Transaction and order
 
-One initialized SQLCipher file is one dataset. `Writer::append(HistoryAppend)`
-accepts canonical typed records, decisions, the expected prior domain head, a
-committed result, opaque staged handles, and an optional already-prepared private
-native operation. It does not construct native operations. The native-owned opaque
-transaction runs at most one operation, obtains its checkpoint in the same
-transaction, then performs only named Currents writes. Any failed record/reference
-check rolls back the native effect too. Commit/rollback I/O uncertainty is not
-reported as definite noncommit. CUR007 will extend native execution to multiple
-ordered operations, without changing this transaction ownership.
+One initialized SQLCipher file is one dataset. `Writer::commit` appends one commit:
+canonical typed records, decisions, the expected prior domain head, a committed
+result, staged content, and exactly one frozen accounting manifest whose native
+closure runs in the same transaction (see [atomic closures](atomic-closures.md)).
+The native-owned transaction applies the closure, obtains its checkpoint, then
+performs only named Currents writes. Any failed record/reference check rolls back
+the native effect too. Commit/rollback I/O uncertainty is not reported as definite
+noncommit. Tests that need history `commit` would refuse use raw appends that
+compile only with the `synthetic-test-fixtures` feature, which only
+dev-dependencies enable.
 
 Positions are all records in vector order, followed by decision envelopes in their
 vector order. Explicit decision commit/item/command bindings must agree. Every

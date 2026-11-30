@@ -82,7 +82,7 @@ impl Boundary {
 
 /// A balance that can be selected for a component.
 struct Candidate {
-    observation: RecordId,
+    observation: ObservationId,
     source: SourceIdentityV1,
     as_of: TemporalValue,
     boundary: Boundary,
@@ -96,7 +96,7 @@ struct Candidate {
 /// conflict.
 type Selection<'a> = Result<Vec<&'a Candidate>, Vec<&'a Candidate>>;
 
-fn select<'a>(candidates: &'a [Candidate], priority: &[RecordId]) -> Selection<'a> {
+fn select<'a>(candidates: &'a [Candidate], priority: &[ConnectionId]) -> Selection<'a> {
     let latest: Vec<&Candidate> = candidates
         .iter()
         .filter(|c| !candidates.iter().any(|o| o.boundary.after(c.boundary)))
@@ -132,13 +132,13 @@ struct Manual<'s> {
 /// it as its prior.
 fn manual<'s>(
     state: &'s DomainState,
-    components: &BTreeMap<RecordId, SetAccountCatalogV1>,
+    components: &BTreeMap<ComponentId, SetAccountCatalogV1>,
     day: Date,
-) -> Result<BTreeMap<RecordId, Vec<Manual<'s>>>, EngineError> {
-    let revised: BTreeSet<RecordId> = crate::manual::observations(state)
+) -> Result<BTreeMap<ComponentId, Vec<Manual<'s>>>, EngineError> {
+    let revised: BTreeSet<ManualObservationId> = crate::manual::observations(state)
         .filter_map(|o| o.prior_observation)
         .collect();
-    let mut found: BTreeMap<RecordId, Vec<Manual<'s>>> = BTreeMap::new();
+    let mut found: BTreeMap<ComponentId, Vec<Manual<'s>>> = BTreeMap::new();
     for observation in crate::manual::observations(state) {
         if !components.contains_key(&observation.component) || revised.contains(&observation.id) {
             continue;
@@ -224,7 +224,7 @@ fn requested<'s>(
 }
 
 /// The governing source priority, or none.
-fn priority(policy: &GoverningPolicyV1) -> Vec<RecordId> {
+fn priority(policy: &GoverningPolicyV1) -> Vec<ConnectionId> {
     match &policy.source_priority {
         PolicySettingV1::Set {
             value: SourceValue::Known(order),
@@ -245,7 +245,7 @@ fn anchor(
         return Ok(None);
     };
     let Some(AuthoritativeRecordV1::AccountingSegment(segment)) =
-        state.records.get(&anchor.segment)
+        state.records.get(&anchor.segment.into())
     else {
         return Err(EngineError::invalid());
     };
@@ -257,12 +257,12 @@ fn anchor(
 fn components(
     state: &DomainState,
     scope: &AccountScope,
-) -> Result<BTreeMap<RecordId, SetAccountCatalogV1>, EngineError> {
+) -> Result<BTreeMap<ComponentId, SetAccountCatalogV1>, EngineError> {
     let named = scope.components.len().saturating_add(scope.accounts.len());
     if named == 0 || named > MAX_POSITION_COMPONENTS {
         return Err(EngineError::invalid());
     }
-    let mut ids: BTreeSet<RecordId> = scope.components.iter().copied().collect();
+    let mut ids: BTreeSet<ComponentId> = scope.components.iter().copied().collect();
     for account in &scope.accounts {
         ids.insert(dependencies::catalog(state, *account)?.component_id);
     }
@@ -273,7 +273,7 @@ fn components(
 
 /// Every declared alias, with the component that declares it. Catalog
 /// revisions only add aliases, so the union is each component's current set.
-fn aliases(state: &DomainState) -> Vec<(&SourceAliasV1, RecordId)> {
+fn aliases(state: &DomainState) -> Vec<(&SourceAliasV1, ComponentId)> {
     let mut found = Vec::new();
     for record in state.records.values() {
         match record {
@@ -302,17 +302,17 @@ struct Reading {
 /// its code to `codes`.
 fn balances(
     state: &DomainState,
-    components: &BTreeMap<RecordId, SetAccountCatalogV1>,
+    components: &BTreeMap<ComponentId, SetAccountCatalogV1>,
     requested: Boundary,
     codes: &mut BTreeSet<&'static str>,
-) -> Result<BTreeMap<RecordId, Reading>, EngineError> {
+) -> Result<BTreeMap<ComponentId, Reading>, EngineError> {
     let aliases = aliases(state);
-    let mut readings: BTreeMap<RecordId, Reading> = BTreeMap::new();
+    let mut readings: BTreeMap<ComponentId, Reading> = BTreeMap::new();
     for record in state.records.values() {
         let AuthoritativeRecordV1::ObservationVersion(observation) = record else {
             continue;
         };
-        let bound: BTreeSet<RecordId> = aliases
+        let bound: BTreeSet<ComponentId> = aliases
             .iter()
             .filter(|(alias, _)| {
                 alias.source == observation.source
@@ -322,7 +322,8 @@ fn balances(
             .collect();
         if !bound.iter().any(|c| components.contains_key(c))
             || observation.tombstone_of.is_some()
-            || dependencies::current_version(state, observation.id)? != observation.id
+            || RecordId::from(dependencies::current_version(state, observation.id)?)
+                != RecordId::from(observation.id)
         {
             continue;
         }
@@ -402,7 +403,7 @@ fn balances(
 fn journal(
     state: &DomainState,
     legs: &[&FinancialLegV1],
-    component: RecordId,
+    component: ComponentId,
     catalog: &SetAccountCatalogV1,
     day: Date,
     codes: &mut BTreeSet<&'static str>,
@@ -414,7 +415,7 @@ fn journal(
         .as_ref()
         .map(|(a, _)| journal_sign(catalog.normal_sign, a.opening.amount))
         .transpose()?;
-    let mut dependencies: Vec<RecordId> = anchored.iter().map(|(a, _)| a.segment).collect();
+    let mut dependencies: Vec<RecordId> = anchored.iter().map(|(a, _)| a.segment.into()).collect();
     let mut unmapped = false;
     for leg in legs.iter().filter(|l| l.account_id == account) {
         let Some(leg_day) = civil_date(DateBasis::Effective, &leg.effective, &leg.posting) else {
@@ -427,7 +428,7 @@ fn journal(
         match &anchored {
             Some((anchor, _)) if leg_day > anchor.cutoff => {
                 amount = amount.map(|a| a.checked_add(&leg.movement)).transpose()?;
-                dependencies.push(RecordId(leg.id.0));
+                dependencies.push(leg.id.into());
             }
             Some(_) => {}
             None => movements.push(AccountMovementV1 {
@@ -436,8 +437,8 @@ fn journal(
                 amount: leg.movement,
                 effective: leg.effective.clone(),
                 posting: leg.posting.clone(),
-                evidence: std::iter::once(RecordId(leg.id.0))
-                    .chain(leg.allocations.iter().map(|a| a.observation))
+                evidence: std::iter::once(RecordId::from(leg.id))
+                    .chain(leg.allocations.iter().map(|a| a.observation.into()))
                     .collect(),
             }),
         }
@@ -451,7 +452,7 @@ fn journal(
     };
     Ok(Some(AnchoredBalanceV1 {
         component,
-        opening: RecordId(segment.opening.0),
+        opening: segment.opening,
         amount: match (amount, unmapped) {
             (Some(amount), false) => SourceValue::Known(amount.normalized()?),
             _ => SourceValue::Unknown,
@@ -469,14 +470,19 @@ fn journal(
 /// with no civil effective date may fall in that span, so it counts. A
 /// payment whose recognition the owner's resolution reversed no longer
 /// counts; its replacement has no unresolved portion.
-fn unresolved_payment(state: &DomainState, component: RecordId, cutoff: Date, day: Date) -> bool {
+fn unresolved_payment(
+    state: &DomainState,
+    component: ComponentId,
+    cutoff: Date,
+    day: Date,
+) -> bool {
     let reversed = state.accounting.as_ref().map(|index| &index.reversed);
     state.records.values().any(|record| {
         let AuthoritativeRecordV1::LoanPayment(payment) = record else {
             return false;
         };
         let Some(AuthoritativeRecordV1::FinancialLeg(cash)) =
-            state.records.get(&RecordId(payment.cash.leg_id.0))
+            state.records.get(&payment.cash.leg_id.into())
         else {
             return false;
         };
@@ -498,7 +504,7 @@ fn unresolved_payment(state: &DomainState, component: RecordId, cutoff: Date, da
 /// `Unknown`.
 pub(crate) fn freshness(
     thresholds: &PolicySettingV1<Vec<FreshnessThresholdV1>>,
-    key: RecordId,
+    key: FreshnessSourceV1,
     selected: RecordId,
     as_of: &TemporalValue,
     boundary: Boundary,
@@ -564,7 +570,7 @@ fn discrepancy(
                 end: Some(day),
                 basis: DateBasis::Effective,
             },
-            evidence: vec![candidate.observation],
+            evidence: vec![candidate.observation.into()],
             exclusions: vec![],
             basis: basis.clone(),
         },
@@ -578,13 +584,13 @@ fn discrepancy(
 fn pending(
     state: &DomainState,
     adoptions: &[ActivityAdoptionV1],
-    component: RecordId,
+    component: ComponentId,
     account: AccountId,
     day: Date,
 ) -> Result<Vec<AccountMovementV1>, EngineError> {
     let mut found = Vec::new();
     for leg_id in adoptions.iter().flat_map(|a| &a.legs) {
-        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&RecordId(leg_id.0))
+        let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = state.records.get(&(*leg_id).into())
         else {
             return Err(incomplete());
         };
@@ -600,8 +606,8 @@ fn pending(
             amount: leg.movement,
             effective: leg.effective.clone(),
             posting: leg.posting.clone(),
-            evidence: std::iter::once(RecordId(leg.id.0))
-                .chain(leg.allocations.iter().map(|a| a.observation))
+            evidence: std::iter::once(RecordId::from(leg.id))
+                .chain(leg.allocations.iter().map(|a| a.observation.into()))
                 .collect(),
         });
     }
@@ -611,7 +617,7 @@ fn pending(
 /// The reported coverage of every receipt from one of `sources`, in the
 /// order the receipts were committed.
 fn coverage(state: &DomainState, sources: &[SourceIdentityV1]) -> Vec<CoverageV1> {
-    let mut receipts: Vec<(CommitSeq, RecordId)> = state
+    let mut receipts: Vec<(CommitSeq, ReceiptId)> = state
         .receipt_commits
         .iter()
         .map(|(id, commit)| (*commit, *id))
@@ -619,7 +625,7 @@ fn coverage(state: &DomainState, sources: &[SourceIdentityV1]) -> Vec<CoverageV1
     receipts.sort();
     let mut found = Vec::new();
     for (_, id) in receipts {
-        if let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(&id)
+        if let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) = state.records.get(&id.into())
             && sources.contains(&receipt.source)
         {
             found.extend(receipt.reported_coverage.iter().cloned());
@@ -672,8 +678,8 @@ impl PositionEngine {
             for candidate in chosen.iter().flatten() {
                 labels.push(freshness(
                     &policy.freshness_thresholds,
-                    candidate.source.connection_id,
-                    candidate.observation,
+                    FreshnessSourceV1::Connection(candidate.source.connection_id),
+                    candidate.observation.into(),
                     &candidate.as_of,
                     candidate.boundary,
                     evaluated,
@@ -688,8 +694,8 @@ impl PositionEngine {
             for m in manual_chosen.iter().flatten() {
                 labels.push(freshness(
                     &policy.freshness_thresholds,
-                    *component,
-                    m.observation.id,
+                    FreshnessSourceV1::Component(*component),
+                    m.observation.id.into(),
                     &m.observation.as_of,
                     Boundary::Date(m.day),
                     evaluated,
@@ -711,7 +717,8 @@ impl PositionEngine {
             let amount = match (chosen, manual_chosen, &anchored) {
                 (None, ..) => Found::Missing("conflict"),
                 (Some(chosen), ..) if !chosen.is_empty() => {
-                    let ids: BTreeSet<RecordId> = chosen.iter().map(|c| c.observation).collect();
+                    let ids: BTreeSet<RecordId> =
+                        chosen.iter().map(|c| c.observation.into()).collect();
                     selected.extend(ids.iter().copied());
                     Found::Known(
                         chosen[0].amount,
@@ -726,7 +733,8 @@ impl PositionEngine {
                 }
                 (_, Err(_), _) => Found::Missing("manual_conflict"),
                 (_, Ok(manual), _) if !manual.is_empty() => {
-                    let ids: BTreeSet<RecordId> = manual.iter().map(|m| m.observation.id).collect();
+                    let ids: BTreeSet<RecordId> =
+                        manual.iter().map(|m| m.observation.id.into()).collect();
                     selected.extend(ids.iter().copied());
                     let unknown_share = manual
                         .iter()
@@ -794,7 +802,7 @@ impl PositionEngine {
     pub fn explain(
         state: &DomainState,
         basis: &ReadBasis,
-        component: RecordId,
+        component: ComponentId,
     ) -> Result<ExplanationV1, EngineError> {
         let (day, _) = requested(state, basis)?;
         let scope = AccountScope {
@@ -847,8 +855,8 @@ impl PositionEngine {
         }
         let picked: Vec<RecordId> = selected
             .iter()
-            .map(|c| c.observation)
-            .chain(manual_selected.iter().map(|m| m.observation.id))
+            .map(|c| RecordId::from(c.observation))
+            .chain(manual_selected.iter().map(|m| m.observation.id.into()))
             .collect();
         for id in &picked {
             graph.edge(component, *id, "selected");
@@ -861,7 +869,7 @@ impl PositionEngine {
             }
         }
         if let Some((anchor, segment)) = anchor(state, account, day)? {
-            let opening = RecordId(segment.opening.0);
+            let opening = RecordId::from(segment.opening);
             let cutoff = anchor.cutoff;
             graph.node(
                 anchor.segment,
@@ -914,7 +922,7 @@ impl PositionEngine {
         }
         Ok(ExplanationV1 {
             basis: basis.clone(),
-            roots: vec![component],
+            roots: vec![component.into()],
             nodes: graph.nodes.into_values().collect(),
             edges: graph
                 .edges
@@ -938,14 +946,20 @@ struct Graph {
 }
 
 impl Graph {
-    fn node(&mut self, id: RecordId, kind: ExplanationNodeKindV1, summary: String) {
+    fn node(&mut self, id: impl Into<RecordId>, kind: ExplanationNodeKindV1, summary: String) {
+        let id = id.into();
         self.nodes
             .entry(id)
             .or_insert(ExplanationNodeV1 { id, kind, summary });
     }
 
-    fn edge(&mut self, from: RecordId, to: RecordId, relationship: &'static str) {
-        self.edges.insert((from, to, relationship));
+    fn edge(
+        &mut self,
+        from: impl Into<RecordId>,
+        to: impl Into<RecordId>,
+        relationship: &'static str,
+    ) {
+        self.edges.insert((from.into(), to.into(), relationship));
     }
 
     /// Add the dataset policy revision with `version` as a node, and return
@@ -966,7 +980,7 @@ impl Graph {
         );
         let summary = format!("policy revision {version} effective {from}");
         self.node(revision.id, ExplanationNodeKindV1::Policy, summary);
-        Ok(revision.id)
+        Ok(revision.id.into())
     }
 }
 

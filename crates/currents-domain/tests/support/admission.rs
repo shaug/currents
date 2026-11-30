@@ -36,7 +36,7 @@ fn candidate(
             checkpoint: Digest([u8::try_from(seq.0 % 256).unwrap(); 32]),
         },
         command_result: CommandResultV1 {
-            command_id: CommandId(id(6000 + n).0),
+            command_id: id::<CommandId>(6000 + n),
             digest: Digest([9; 32]),
             state: CommandState::Committed,
             commit: Some(seq),
@@ -82,7 +82,7 @@ pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineEr
     let mut native = state.clone();
     AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
     let index = native.accounting.ok_or_else(EngineError::invalid)?;
-    AccountingAdapter::verify_correspondence(&c.commit, Some(&c.batch), &index)?;
+    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
     projection.accounting = Some(index);
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;

@@ -9,9 +9,9 @@ impl PolicyHistory {
     pub fn project(
         state: &DomainState,
         records: &[AuthoritativeRecordV1],
-    ) -> Result<BTreeMap<(RecordId, u32), DatasetPolicyV1>, EngineError> {
+    ) -> Result<BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>, EngineError> {
         for ((id, version), policy) in &state.dataset_policies {
-            if *id != policy.id || *version != policy.version || id.0.is_nil() {
+            if *id != policy.id || *version != policy.version {
                 return Err(EngineError::invalid());
             }
             if *version == 0 {
@@ -21,9 +21,6 @@ impl PolicyHistory {
         let mut prospective = state.dataset_policies.clone();
         for record in records {
             if let AuthoritativeRecordV1::DatasetPolicy(policy) = record {
-                if policy.id.0.is_nil() {
-                    return Err(EngineError::invalid());
-                }
                 if policy.version == 0 {
                     return Err(EngineError::version());
                 }

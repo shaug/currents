@@ -33,18 +33,13 @@ fn metadata(p: &RelationshipParseRevisionV1, r: &ImportReceiptV1) -> Result<(), 
     RelationshipSourceRowV1::validate_all(std::slice::from_ref(&p.row))?;
     if p.schema_version != 1
         || p.correction.schema_version != 1
-        || p.id.0.is_nil()
-        || p.receipt_id.0.is_nil()
-        || p.capture.0.is_nil()
-        || p.id == p.receipt_id
-        || p.id == p.capture
-        || p.receipt_id == p.capture
+        || RecordId::from(p.id) == p.receipt_id.into()
+        || RecordId::from(p.id) == p.capture.into()
+        || RecordId::from(p.receipt_id) == p.capture.into()
         || p.receipt_id != r.id
         || p.prior_parse == Some(p.id)
-        || p.prior_parse.is_some_and(|id| id.0.is_nil())
         || r.source.source != "synthetic"
         || r.source.device_id.is_some()
-        || r.source.connection_id.0.is_nil()
         || r.adapter_version != "synthetic-relationships/1"
         || r.parser_version != RELATIONSHIP_CORRECTION_PARSER
         || r.requested_coverage != r.reported_coverage
@@ -61,11 +56,12 @@ fn metadata(p: &RelationshipParseRevisionV1, r: &ImportReceiptV1) -> Result<(), 
     }
     Ok(())
 }
-fn capture(state: &DomainState, id: RecordId) -> Result<&RelationshipCaptureV1, EngineError> {
-    let Some(AuthoritativeRecordV1::RelationshipCapture(c)) = state.records.get(&id) else {
+fn capture(state: &DomainState, id: CaptureId) -> Result<&RelationshipCaptureV1, EngineError> {
+    let Some(AuthoritativeRecordV1::RelationshipCapture(c)) = state.records.get(&id.into()) else {
         return Err(EngineError::invalid());
     };
-    let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&c.receipt_id) else {
+    let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&c.receipt_id.into())
+    else {
         return Err(EngineError::invalid());
     };
     crate::relationship_evidence::validate_metadata(c, r)?;
@@ -111,11 +107,13 @@ pub(crate) fn validate(
         let Some(id) = current.prior_parse else {
             break;
         };
-        let Some(AuthoritativeRecordV1::RelationshipParseRevision(prior)) = state.records.get(&id)
+        let Some(AuthoritativeRecordV1::RelationshipParseRevision(prior)) =
+            state.records.get(&id.into())
         else {
             return Err(EngineError::invalid());
         };
-        let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&prior.receipt_id)
+        let Some(AuthoritativeRecordV1::ImportReceipt(r)) =
+            state.records.get(&prior.receipt_id.into())
         else {
             return Err(EngineError::invalid());
         };
@@ -149,10 +147,12 @@ pub fn retained_row(
     let Some(id) = binding.parse_revision else {
         return Ok(base.clone());
     };
-    let Some(AuthoritativeRecordV1::RelationshipParseRevision(p)) = state.records.get(&id) else {
+    let Some(AuthoritativeRecordV1::RelationshipParseRevision(p)) = state.records.get(&id.into())
+    else {
         return Err(EngineError::invalid());
     };
-    let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&p.receipt_id) else {
+    let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&p.receipt_id.into())
+    else {
         return Err(EngineError::invalid());
     };
     if p.id != id
@@ -182,7 +182,8 @@ pub(crate) fn require_current(
         {
             continue;
         }
-        let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&p.receipt_id) else {
+        let Some(AuthoritativeRecordV1::ImportReceipt(r)) = state.records.get(&p.receipt_id.into())
+        else {
             return Err(EngineError::invalid());
         };
         validate(state, p, r)?;
@@ -241,7 +242,7 @@ pub(crate) fn plan(
     p: &RelationshipParseRevisionV1,
     r: &ImportReceiptV1,
 ) -> Result<DecisionPlan, EngineError> {
-    if state.records.contains_key(&p.id) || state.records.contains_key(&r.id) {
+    if state.records.contains_key(&p.id.into()) || state.records.contains_key(&r.id.into()) {
         return Err(EngineError::invalid());
     }
     validate(state, p, r)?;

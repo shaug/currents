@@ -67,8 +67,21 @@ impl OrganizationEngine {
                 ProducerOutputV1::Grant(_) => Err(invalid()),
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let mut proposal = OrganizationProposalV1 {
-            id: RecordId(uuid::Uuid::nil()),
+        // The ID derives from everything else the proposal holds. The same
+        // result at a later prefix is a new proposal.
+        let content = (
+            &input.legs,
+            &input.fields,
+            &result.model,
+            &result.model_version,
+            &input.context,
+            &outputs,
+            result.confidence,
+            &result.note,
+        );
+        let bytes = serde_json::to_vec(&(state.through, content)).map_err(|_| invalid())?;
+        let proposal = OrganizationProposalV1 {
+            id: derived_id(b"currents/organization-proposal/v1\0", &bytes)?,
             schema_version: 1,
             legs: input.legs.clone(),
             inputs: input.fields.clone(),
@@ -79,12 +92,9 @@ impl OrganizationEngine {
             confidence: result.confidence,
             note: result.note,
         };
-        // The same result at a later prefix is a new proposal.
-        let bytes = serde_json::to_vec(&(state.through, &proposal)).map_err(|_| invalid())?;
-        proposal.id = derived_id(b"currents/organization-proposal/v1\0", &bytes);
         let record = AuthoritativeRecordV1::OrganizationProposal(proposal.clone());
         let mut next = state.records.clone();
-        next.insert(proposal.id, record.clone());
+        next.insert(proposal.id.into(), record.clone());
         let records = vec![record];
         validate(&state.records, &next, &records)?;
         Ok(DecisionPlan {
@@ -121,10 +131,9 @@ pub(crate) fn validate(
         if p.schema_version != 1 {
             return Err(EngineError::version());
         }
-        if p.id.0.is_nil()
-            || prior.contains_key(&p.id)
+        if prior.contains_key(&p.id.into())
             || !fresh.insert(p.id)
-            || next.get(&p.id) != Some(record)
+            || next.get(&p.id.into()) != Some(record)
         {
             return Err(invalid());
         }
@@ -142,14 +151,14 @@ fn proposal(
         && p.legs.iter().all(|leg| {
             legs.insert(*leg)
                 && matches!(
-                    next.get(&RecordId(leg.0)),
+                    next.get(&(*leg).into()),
                     Some(AuthoritativeRecordV1::FinancialLeg(_))
                 )
         });
     let inputs_valid = p.inputs.iter().all(|input| {
         legs.contains(&input.leg)
             && matches!(
-                next.get(&input.observation),
+                next.get(&input.observation.into()),
                 Some(AuthoritativeRecordV1::ObservationVersion(o))
                     if o.reported_fields.iter().any(|f| {
                         f.name == input.name && f.value == SourceValue::Known(input.text.clone())
@@ -185,7 +194,7 @@ pub(crate) fn adopted(
         return Ok(());
     };
     let (Some(AuthoritativeRecordV1::OrganizationProposal(p)), Some(value)) =
-        (prior.get(&id), &a.value)
+        (prior.get(&id.into()), &a.value)
     else {
         return Err(invalid());
     };

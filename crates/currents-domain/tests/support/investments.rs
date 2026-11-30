@@ -50,11 +50,11 @@ pub const G: u32 = 6160;
 pub const P: u32 = 6200;
 
 pub fn unit_id(n: u32) -> UnitId {
-    UnitId(id(n).0)
+    id::<UnitId>(n)
 }
 
 pub fn account_id(n: u32) -> AccountId {
-    AccountId(id(n).0)
+    id::<AccountId>(n)
 }
 
 pub fn source_id(source: &str, identifier: &str) -> SecuritySourceIdV1 {
@@ -152,7 +152,7 @@ pub fn commit_metadata(state: &mut DomainState, plan: &DecisionPlan) {
                 account_id: account.account_id,
                 unit_id: account.unit_id,
                 account_class: account.account_class,
-                path: format!("fixture/{}", account.account_id.0),
+                path: format!("fixture/{}", account.account_id.uuid()),
             },
         );
     }
@@ -219,8 +219,9 @@ pub fn units(amount: i128, unit: u32) -> Amount {
 pub fn quantity_evidence(state: &mut DomainState, n: u32, amount: Amount) -> SourceFacetBindingV1 {
     let mut binding = evidence(state, n, 1, None);
     binding.amount = amount;
-    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get_mut(&binding.parse_product)
+    let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) = state
+        .records
+        .get_mut(&RecordId::from(binding.parse_product))
     else {
         panic!("evidence product")
     };
@@ -275,7 +276,7 @@ pub fn import(
     let input = BoundedEvidence::new("synthetic.csv", csv.as_bytes().to_vec(), context).unwrap();
     let batch = FileParser::parse(input, profile).unwrap();
     state.records.insert(
-        batch.receipt.id,
+        batch.receipt.id.into(),
         AuthoritativeRecordV1::ImportReceipt(batch.receipt.clone()),
     );
     let mut bindings = BTreeMap::new();
@@ -295,11 +296,11 @@ pub fn import(
             },
         );
         state.records.insert(
-            observation.id,
+            observation.id.into(),
             AuthoritativeRecordV1::ObservationVersion(observation),
         );
         state.records.insert(
-            product.id,
+            product.id.into(),
             AuthoritativeRecordV1::AddressedParseProduct(product),
         );
     }
@@ -348,7 +349,7 @@ pub fn basis_trading_of(
         .accounts
         .get_mut(&account_id(G))
         .unwrap();
-    mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+    mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     (state, rows)
 }
 
@@ -369,7 +370,7 @@ fn trading_of(
     commit_metadata(&mut state, &plan);
     // Frozen entries name each account by its native path.
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let cash = import(&mut state, cash, usd(), 8000);
     let quantity = import(&mut state, quantity, declaration.unit.clone(), 8100);
@@ -561,7 +562,7 @@ pub fn quantity_opening(
 /// The date the imported row `binding` reports.
 pub fn row_date(state: &DomainState, binding: &SourceFacetBindingV1) -> TemporalValue {
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
-        state.records.get(&binding.parse_product)
+        state.records.get(&RecordId::from(binding.parse_product))
     else {
         panic!("an imported row")
     };
@@ -596,11 +597,11 @@ pub fn trade(
     adopted.evidence = cash
         .iter()
         .chain(&quantity)
-        .map(|b| b.observation)
+        .map(|b| b.observation.into())
         .collect();
     let leg = |k: u32, binding: &SourceFacetBindingV1, account: u32| AdoptedLegV1 {
         leg: FinancialLegV1 {
-            id: LegId(id(n + k).0),
+            id: id::<LegId>(n + k),
             event_id: id(n + 1),
             account_id: account_id(account),
             movement: binding.amount,
@@ -664,11 +665,11 @@ pub fn trade(
         quantity: known(quantity),
         fee,
         terms: RecognitionTermsV1 {
-            recognition_id: RecognitionId(id(n + 4).0),
+            recognition_id: id::<RecognitionId>(n + 4),
             lineage: id(n + 5),
             postings,
             bookkeeping_date: bookkeeping,
-            date_policy: PolicyReferenceV1 {
+            date_policy: DatePolicyReferenceV1 {
                 id: id(103),
                 version: 1,
             },
@@ -723,7 +724,7 @@ pub fn candidate(
         decisions: vec![],
         native_head_after,
         command_result: CommandResultV1 {
-            command_id: CommandId(id(9600 + n).0),
+            command_id: id::<CommandId>(9600 + n),
             digest: Digest([9; 32]),
             state: CommandState::Committed,
             commit: Some(seq),
@@ -761,7 +762,7 @@ pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineEr
     let mut native = state.clone();
     AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
     let index = native.accounting.ok_or_else(EngineError::invalid)?;
-    AccountingAdapter::verify_correspondence(&c.commit, Some(&c.batch), &index)?;
+    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
     projection.accounting = Some(index);
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;
@@ -857,14 +858,14 @@ pub fn action_terms_on(
         posting: on.clone(),
     };
     RecognitionTermsV1 {
-        recognition_id: RecognitionId(id(n).0),
+        recognition_id: id::<RecognitionId>(n),
         lineage: id(n + 1),
         postings: vec![
             posting(2, account, change),
             posting(3, counter, change.checked_neg().unwrap()),
         ],
         bookkeeping_date: on.clone(),
-        date_policy: PolicyReferenceV1 {
+        date_policy: DatePolicyReferenceV1 {
             id: id(103),
             version: 1,
         },

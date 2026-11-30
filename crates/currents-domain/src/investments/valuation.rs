@@ -23,7 +23,7 @@ fn invalid() -> EngineError {
 /// never computes it and never adds it to a computed value.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReportedValueV1 {
-    pub snapshot: RecordId,
+    pub snapshot: SnapshotId,
     pub as_of: Date,
     pub value: Amount,
 }
@@ -35,7 +35,7 @@ pub struct ReportedValueV1 {
 pub struct ConvertedValueV1 {
     pub value: Amount,
     pub remainder: Amount,
-    pub rate: RecordId,
+    pub rate: ObservationId,
     pub observed: Date,
 }
 
@@ -47,7 +47,7 @@ pub struct ConvertedValueV1 {
 pub struct ComputedValueV1 {
     pub value: Amount,
     pub remainder: Amount,
-    pub price: RecordId,
+    pub price: ObservationId,
     pub observed: Date,
     pub converted: Option<ConvertedValueV1>,
 }
@@ -67,13 +67,13 @@ pub enum UnknownValueV1 {
     /// Prices exist by then, but none on the position's quantity basis.
     /// `price` is the latest of them, on basis `price_basis`.
     BasisMismatch {
-        price: RecordId,
+        price: ObservationId,
         price_basis: u32,
         position_basis: u32,
     },
     /// The chosen price is in another currency, with no rate from it to the
     /// valuation currency on or before the day.
-    MissingRate { price: RecordId },
+    MissingRate { price: ObservationId },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,8 +86,8 @@ pub enum HoldingValueV1 {
 /// unknown value, and the value the latest snapshot that lists it reports.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PositionValueV1 {
-    pub position: RecordId,
-    pub security: RecordId,
+    pub position: PositionId,
+    pub security: SecurityId,
     pub quantity: Amount,
     pub basis: u32,
     pub value: HoldingValueV1,
@@ -116,7 +116,7 @@ pub struct AccountValuationV1 {
     pub cash: Vec<CashValueV1>,
     pub positions: Vec<PositionValueV1>,
     pub known: Amount,
-    pub unknown: Vec<RecordId>,
+    pub unknown: Vec<PositionId>,
     pub unconverted: Vec<AccountId>,
     pub source_total: Option<ReportedValueV1>,
 }
@@ -125,7 +125,7 @@ pub struct AccountValuationV1 {
 /// of the known subtotal, in hundredths of a percent rounded half to even.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShareV1 {
-    pub security: RecordId,
+    pub security: SecurityId,
     pub value: Amount,
     pub share: i128,
 }
@@ -135,7 +135,7 @@ pub struct ShareV1 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AllocationV1 {
     pub shares: Vec<ShareV1>,
-    pub unknown: Vec<RecordId>,
+    pub unknown: Vec<SecurityId>,
 }
 
 /// `numerator / denominator` rounded half to even; `denominator` is
@@ -228,7 +228,7 @@ pub(crate) fn prices(
 /// and the latest price of `security` on any basis.
 pub(crate) fn latest<'a, 's>(
     prices: &'a [Dated<'s>],
-    security: RecordId,
+    security: SecurityId,
     basis: u32,
 ) -> (Option<&'a Dated<'s>>, Option<&'a Dated<'s>>) {
     let quoted = || {
@@ -472,7 +472,7 @@ impl ValuationEngine {
     /// security with a position of unknown value. A known subtotal that is
     /// not positive has no shares and is refused.
     pub fn allocation(valuation: &AccountValuationV1) -> Result<AllocationV1, EngineError> {
-        let mut values: BTreeMap<RecordId, Amount> = BTreeMap::new();
+        let mut values: BTreeMap<SecurityId, Amount> = BTreeMap::new();
         let mut unknown = BTreeSet::new();
         for position in &valuation.positions {
             match &position.value {
@@ -523,9 +523,9 @@ impl ValuationEngine {
     /// security with a market value.
     pub fn position_history(
         state: &DomainState,
-        position: RecordId,
+        position: PositionId,
     ) -> Result<Vec<ReportedValueV1>, EngineError> {
-        let Some(AuthoritativeRecordV1::Position(p)) = state.records.get(&position) else {
+        let Some(AuthoritativeRecordV1::Position(p)) = state.records.get(&position.into()) else {
             return Err(incomplete());
         };
         let mut found = Vec::new();
