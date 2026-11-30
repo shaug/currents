@@ -26,7 +26,7 @@ use currents_types::{
         RecognitionTermsV1,
     },
     records::AuthoritativeRecordV1,
-    state::DomainState,
+    state::{DomainState, bound_sources},
     time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -546,14 +546,9 @@ fn owned(state: &DomainState, fact: (ObservationId, FacetId)) -> Result<bool, En
     for record in state.records().binding(fact.1) {
         if let AuthoritativeRecordV1::AssociationRevision(head) = record
             && !state.records().superseded(head.id)
+            && binds(state, record, fact)?
         {
-            for edge in &head.allocations {
-                if edge.source.facet == fact.1
-                    && crate::recognition::source_root(state, edge.source.observation)?.0 == fact.0
-                {
-                    return Ok(true);
-                }
-            }
+            return Ok(true);
         }
     }
     bound(state, fact)
@@ -565,27 +560,25 @@ pub(crate) fn bound(
     state: &DomainState,
     fact: (ObservationId, FacetId),
 ) -> Result<bool, EngineError> {
-    let binds = |observation: ObservationId, facet: FacetId| -> Result<bool, EngineError> {
-        Ok(facet == fact.1 && crate::recognition::source_root(state, observation)?.0 == fact.0)
-    };
     for record in state.records().binding(fact.1) {
-        match record {
-            AuthoritativeRecordV1::ActivityAdoption(a) => {
-                let opening = a.opening().into_iter().flat_map(|o| &o.included_activity);
-                for source in a.facets.iter().map(|f| &f.source).chain(opening) {
-                    if binds(source.observation, source.facet)? {
-                        return Ok(true);
-                    }
-                }
-            }
-            AuthoritativeRecordV1::Recognition(r) => {
-                for allocation in &r.evidence_allocations {
-                    if binds(allocation.observation, allocation.facet)? {
-                        return Ok(true);
-                    }
-                }
-            }
-            _ => {}
+        if !matches!(record, AuthoritativeRecordV1::AssociationRevision(_))
+            && binds(state, record, fact)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether a source `record` binds is the fact `(root, facet)`.
+fn binds(
+    state: &DomainState,
+    record: &AuthoritativeRecordV1,
+    fact: (ObservationId, FacetId),
+) -> Result<bool, EngineError> {
+    for (observation, facet) in bound_sources(record) {
+        if facet == fact.1 && crate::recognition::source_root(state, observation)?.0 == fact.0 {
+            return Ok(true);
         }
     }
     Ok(false)

@@ -157,10 +157,11 @@ fn parsed_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
 fn opens(record: &AuthoritativeRecordV1) -> bool {
     matches!(record, AuthoritativeRecordV1::ActivityAdoption(a) if a.opening().is_some())
 }
-/// The facets `record` binds: an adoption's facets and its opening's
-/// inclusion map, a recognition's evidence allocations, or an association
-/// revision's allocations.
-fn bound_facets(record: &AuthoritativeRecordV1) -> BTreeSet<FacetId> {
+/// The observation and facet of each source `record` binds, in record
+/// order: an adoption's facets and then its opening's inclusion map, a
+/// recognition's evidence allocations, or an association revision's
+/// allocations. Other kinds bind none.
+pub fn bound_sources(record: &AuthoritativeRecordV1) -> Vec<(ObservationId, FacetId)> {
     match record {
         AuthoritativeRecordV1::ActivityAdoption(a) => {
             let opening = a.opening().into_iter().flat_map(|o| &o.included_activity);
@@ -168,16 +169,20 @@ fn bound_facets(record: &AuthoritativeRecordV1) -> BTreeSet<FacetId> {
                 .iter()
                 .map(|f| &f.source)
                 .chain(opening)
-                .map(|source| source.facet)
+                .map(|source| (source.observation, source.facet))
                 .collect()
         }
-        AuthoritativeRecordV1::Recognition(r) => {
-            r.evidence_allocations.iter().map(|a| a.facet).collect()
-        }
-        AuthoritativeRecordV1::AssociationRevision(r) => {
-            r.allocations.iter().map(|edge| edge.source.facet).collect()
-        }
-        _ => BTreeSet::new(),
+        AuthoritativeRecordV1::Recognition(r) => r
+            .evidence_allocations
+            .iter()
+            .map(|a| (a.observation, a.facet))
+            .collect(),
+        AuthoritativeRecordV1::AssociationRevision(r) => r
+            .allocations
+            .iter()
+            .map(|edge| (edge.source.observation, edge.source.facet))
+            .collect(),
+        _ => Vec::new(),
     }
 }
 fn prior_revision(record: &AuthoritativeRecordV1) -> Option<AssociationId> {
@@ -203,7 +208,7 @@ impl Index {
         if opens(record) {
             self.openings.insert(id);
         }
-        for facet in bound_facets(record) {
+        for (_, facet) in bound_sources(record) {
             self.bindings.entry(facet).or_default().insert(id);
         }
         if let Some(prior) = prior_revision(record) {
@@ -216,7 +221,7 @@ impl Index {
             drop_id(&mut self.parsed, version, id);
         }
         self.openings.remove(&id);
-        for facet in bound_facets(record) {
+        for (_, facet) in bound_sources(record) {
             drop_id(&mut self.bindings, facet, id);
         }
         if let Some(prior) = prior_revision(record) {
