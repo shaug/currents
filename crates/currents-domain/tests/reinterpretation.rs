@@ -1,38 +1,19 @@
 //! Reinterpretation of a recognition whose legs stay: only its internal
 //! postings change, through the public preview, replay and C05 adapter.
-use currents_accounting::AccountingAdapter;
-use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
-use currents_domain::{
-    catalog::CatalogEngine,
-    recognition::RecognitionEngine,
-    segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1},
-};
+use currents_domain::recognition::RecognitionEngine;
 use currents_types::{
-    accounting::{FrozenEntryV1, FrozenNativeOperationV1, NativeAccountMappingV1},
+    accounting::{FrozenEntryV1, FrozenNativeOperationV1},
     amount::Amount,
-    associations::AssociationRevisionV1,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
-    errors::EngineError,
-    evidence::{BalanceFacetKindV1, BalanceKindV1, ObservationKind},
-    ids::{
-        AccountId, AdoptionId, CommitSeq, Digest, LegId, PostingId, RecognitionId, RecordId, UnitId,
-    },
+    evidence::ObservationKind,
+    ids::{AccountId, PostingId, RecordId},
     ledger::{
-        AccountClass, AccountingSegmentV1, NormalSign, PostingV1, RecognitionCorrectionRemapV1,
-        RecognitionCorrectionRevisionV1, RecognitionV1, StableLegsReinterpretationV1,
+        PostingV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1, RecognitionV1,
+        StableLegsReinterpretationV1,
     },
-    organization::OrganizationKind,
     policy::PolicyReferenceV1,
-    recognition::{
-        AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
-        SourceFacetBindingV1,
-    },
-    reconciliation::{ReconciliationClaimV1, ReconciliationStatus},
     records::AuthoritativeRecordV1,
-    state::{DomainState, Records},
-    time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
+    state::DomainState,
 };
-use std::collections::{BTreeMap, BTreeSet};
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;

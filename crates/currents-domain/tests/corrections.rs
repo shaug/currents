@@ -1,40 +1,26 @@
 //! Corrections that give a recognition fresh identities or replace its legs,
 //! through the public preview, replay and C05 adapter.
 use currents_accounting::AccountingAdapter;
-use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
-    catalog::CatalogEngine,
-    dependents::OrganizationQuestionV1,
-    recognition::RecognitionEngine,
-    segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1},
+    dependents::OrganizationQuestionV1, recognition::RecognitionEngine, segments::SegmentEngine,
 };
 use currents_types::{
-    accounting::{
-        AccountingBatchV1, FrozenEntryV1, FrozenNativeOperationV1, NativeAccountMappingV1,
-    },
-    amount::Amount,
-    associations::AssociationRevisionV1,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
+    accounting::{AccountingBatchV1, FrozenEntryV1, FrozenNativeOperationV1},
+    commands::DecisionPlan,
     errors::EngineError,
-    evidence::{BalanceFacetKindV1, BalanceKindV1, EvidenceAllocationV1, ObservationKind},
-    ids::{AccountId, AdoptionId, CommitSeq, Digest, LegId, RecognitionId, RecordId, UnitId},
+    evidence::{EvidenceAllocationV1, ObservationKind},
+    ids::{LegId, RecordId},
     ledger::{
-        AccountClass, AccountingSegmentV1, NormalSign, PostingV1, RecognitionCorrectionRemapV1,
-        RecognitionCorrectionRevisionV1, ReplacedAdoptionV1, ReplacedLegsV1,
+        PostingV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1,
+        ReplacedAdoptionV1, ReplacedLegsV1,
     },
-    organization::{OrganizationKind, OrganizationRecordV1, OrganizationRemapV1},
+    organization::{OrganizationRecordV1, OrganizationRemapV1},
     planning::{CivilDateV1, ForecastStartingPositionV1},
-    policy::PolicyReferenceV1,
-    recognition::{
-        AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
-        SourceFacetBindingV1,
-    },
-    reconciliation::{ReconciliationClaimV1, ReconciliationStatus},
+    recognition::{ActivityRequestV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
-    state::{DomainState, Records},
-    time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
+    state::DomainState,
+    time::SourceValue,
 };
-use std::collections::{BTreeMap, BTreeSet};
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;

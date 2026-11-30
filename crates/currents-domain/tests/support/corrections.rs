@@ -1,7 +1,37 @@
 //! Synthetic fixtures shared by the segment replacement, reinterpretation and
 //! correction tests. Account A (id 10) is anchored at 3,300 USD at the end of
-//! 2026-11-01.
-use super::*;
+//! 2026-11-01. Include it beside `support/recognition.rs` as `fixture` and
+//! `support/admission.rs` as `admission`.
+use super::admission::{admit, invalidating, planned};
+use super::fixture::*;
+use currents_accounting::AccountingAdapter;
+use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
+use currents_domain::{
+    catalog::CatalogEngine,
+    recognition::RecognitionEngine,
+    segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1},
+};
+use currents_types::{
+    accounting::{FrozenEntryV1, NativeAccountMappingV1},
+    amount::Amount,
+    associations::AssociationRevisionV1,
+    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
+    errors::EngineError,
+    evidence::{BalanceFacetKindV1, BalanceKindV1, ObservationKind},
+    ids::{AccountId, AdoptionId, CommitSeq, Digest, LegId, RecognitionId, RecordId, UnitId},
+    ledger::{AccountClass, AccountingSegmentV1, NormalSign, RecognitionCorrectionRevisionV1},
+    organization::OrganizationKind,
+    policy::PolicyReferenceV1,
+    recognition::{
+        AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
+        SourceFacetBindingV1,
+    },
+    reconciliation::{ReconciliationClaimV1, ReconciliationStatus},
+    records::AuthoritativeRecordV1,
+    state::{DomainState, Records},
+    time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
+};
+use std::collections::{BTreeMap, BTreeSet};
 pub const OLD_SEGMENT: u32 = 707;
 pub const EQUITY: u32 = 50;
 pub const EXPENSE: u32 = 30;
