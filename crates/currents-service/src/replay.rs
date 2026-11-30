@@ -1,14 +1,16 @@
 //! Full frozen reconstruction into an explicit trusted-host destination.
-use currents_storage::{EncryptedStore, HistoryReader, ReplayReport};
+use currents_storage::{
+    EncryptedStore, EvidenceHashes, HistoryReader, ReplayEvidence, ReplayReport,
+};
 use currents_types::*;
 #[cfg(feature = "synthetic-test-fixtures")]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::Notify;
 
-/// Asks a running replay to stop. Replay checks it after its first source
-/// check, before each commit and between its final audits, so a cancel waits
-/// for at most one commit or one full-history check.
+/// Asks a running replay to stop. Replay checks it when it starts, before
+/// each commit, after the last commit and between its final audits, so a
+/// cancel waits for at most one commit or one full-history check.
 #[derive(Default)]
 pub(crate) struct RecoveryControl {
     cancelled: AtomicBool,
@@ -80,9 +82,13 @@ impl ReplayCoordinator {
         source: HistoryReader,
         destination: EncryptedStore,
     ) -> Result<ReplayReport, EngineError> {
-        let result = Self::rebuild_inner(&source, &destination, &RecoveryControl::default())
-            .await
-            .map(|(report, _)| report);
+        let result = async {
+            let replayed =
+                Self::rebuild_inner(&source, &destination, &RecoveryControl::default()).await?;
+            replayed.close(source.replay_evidence().await?)
+        }
+        .await
+        .map(|(report, _)| report);
         let closed = destination.close().await;
         match result {
             Ok(report) => {
@@ -95,12 +101,15 @@ impl ReplayCoordinator {
             }
         }
     }
+    /// Replays the source into the destination in one pass over the source
+    /// history, then audits the destination once. The caller still has to
+    /// check the source's closing evidence with `Replayed::close`.
     pub(crate) async fn rebuild_inner(
         source: &HistoryReader,
         destination: &EncryptedStore,
         control: &RecoveryControl,
-    ) -> Result<(ReplayReport, DomainState), EngineError> {
-        let before = source.replay_evidence().await?;
+    ) -> Result<Replayed, EngineError> {
+        let through = source.head().await?;
         control.checkpoint().await?;
         let empty = destination.writer().audited_prefix().await?;
         if empty.through != CommitSeq(0) {
@@ -110,23 +119,60 @@ impl ReplayCoordinator {
             accounting: Some(AccountingIndexV1::empty(empty.native_head)),
             ..DomainState::default()
         };
-        let mut stream = source.stream_prefix(before.through).await?;
+        let mut hashes = EvidenceHashes::new();
+        let mut stream = source.stream_prefix(through).await?;
         while let Some(commit) = stream.next().await? {
             control.checkpoint().await?;
             verify_retained_relationships(source, &commit).await?;
             let mut projection = state.clone();
             currents_domain::ReplayEngine::apply(&mut projection, &commit)?;
-            let next = source.rebuild_commit(destination, &state, &commit).await?;
+            let next = source
+                .rebuild_commit(destination, &state, &commit, &mut hashes)
+                .await?;
             projection.accounting = Some(next);
             currents_domain::recognition::RecognitionEngine::audit(&projection)?;
             currents_domain::associations::IdentityEngine::audit(&projection)?;
             state = projection;
         }
+        drop(stream);
         control.checkpoint().await?;
-        let mut after = destination.history().audit_report().await?;
-        after.problems = before.problems.clone();
+        let report = destination.history().audit_report().await?;
         control.checkpoint().await?;
-        if !before.matches(&after) || source.replay_evidence().await? != before {
+        Ok(Replayed {
+            through,
+            hashes: hashes.digests(),
+            report,
+            state,
+        })
+    }
+}
+
+/// One replay pass: the destination's audited report, the projection it
+/// built, and the hashes of the source commits it read.
+pub(crate) struct Replayed {
+    through: CommitSeq,
+    hashes: [Digest; 3],
+    report: ReplayReport,
+    state: DomainState,
+}
+impl Replayed {
+    /// Checks the source's closing evidence, read after the replay. It must
+    /// hold exactly the commits the replay read, so the source did not change
+    /// while it ran, and it must correspond to the destination. The report
+    /// keeps the source's native-projection problems.
+    pub(crate) fn close(
+        self,
+        source: ReplayEvidence,
+    ) -> Result<(ReplayReport, DomainState), EngineError> {
+        let mut report = self.report;
+        if source.through != self.through
+            || [
+                source.domain_hash,
+                source.posting_hash,
+                source.identity_map_hash,
+            ] != self.hashes
+            || !source.matches(&report)
+        {
             return Err(EngineError {
                 class: ErrorClass::IntegrityFailure,
                 affected_scope: vec![],
@@ -134,7 +180,8 @@ impl ReplayCoordinator {
                 next_action: SafeNextAction::Recover,
             });
         }
-        Ok((after, state))
+        report.problems = source.problems;
+        Ok((report, self.state))
     }
 }
 

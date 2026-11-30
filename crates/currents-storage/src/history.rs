@@ -597,20 +597,46 @@ impl HistoryReader {
         self.audited_tip().await.map(|_| ())
     }
     pub(crate) async fn audited_tip(&self) -> Result<Option<DomainCommitV1>, EngineError> {
-        let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
-            .fetch_one(&self.pool)
-            .await
-            .map_err(|error| schema::pool_failure(&self.rejection, error))?;
-        let mut stream = self
-            .stream_prefix(CommitSeq(
-                u64::try_from(head).map_err(|_| schema::failure())?,
-            ))
-            .await?;
+        let mut stream = self.stream_prefix(self.head().await?).await?;
         let mut tip = None;
         while let Some(commit) = stream.next().await? {
             tip = Some(commit);
         }
         Ok(tip)
+    }
+    /// The last commit's sequence number, without verifying any commit.
+    pub async fn head(&self) -> Result<CommitSeq, EngineError> {
+        let head: i64 = sqlx::query_scalar("SELECT coalesce(max(seq),0) FROM currents_commits")
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|error| schema::pool_failure(&self.rejection, error))?;
+        Ok(CommitSeq(
+            u64::try_from(head).map_err(|_| schema::failure())?,
+        ))
+    }
+    /// Fails unless the history still ends at `tip`, a commit a verified pass
+    /// just read: nothing was appended and the last row still holds it.
+    pub(crate) async fn still_ends_at(
+        &self,
+        tip: Option<&DomainCommitV1>,
+    ) -> Result<(), EngineError> {
+        let through = tip.map_or(CommitSeq(0), |c| c.seq);
+        if self.head().await? != through {
+            return Err(schema::failure());
+        }
+        if let Some(tip) = tip {
+            let stored: Vec<u8> =
+                sqlx::query_scalar("SELECT canonical FROM currents_commits WHERE seq=?")
+                    .bind(seq(through)?)
+                    .fetch_optional(&self.pool)
+                    .await
+                    .map_err(|error| schema::pool_failure(&self.rejection, error))?
+                    .ok_or_else(schema::failure)?;
+            if stored != canonical(tip)? {
+                return Err(schema::failure());
+            }
+        }
+        Ok(())
     }
     /// A fixed database snapshot. Each next() holds at most one bounded commit.
     pub async fn stream_prefix(&self, through: CommitSeq) -> Result<HistoryStream, EngineError> {

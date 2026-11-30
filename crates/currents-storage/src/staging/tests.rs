@@ -282,7 +282,12 @@ async fn replay_leaves_staging_empty() {
     let empty = empty_state(&destination).await;
     source
         .history()
-        .rebuild_commit(&destination, &empty, &commit)
+        .rebuild_commit(
+            &destination,
+            &empty,
+            &commit,
+            &mut crate::EvidenceHashes::new(),
+        )
         .await
         .unwrap();
     assert_eq!(staging_rows(&destination).await, (0, 0));
