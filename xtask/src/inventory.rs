@@ -1,0 +1,933 @@
+//! The tests each ticket gate requires, in one list.
+//!
+//! `cargo xtask ticket CUR-0xx` reads its tests from here, and the core gate's
+//! test pool checks every entry against the tests the workspace binaries list,
+//! so an inventory that drifts from its tests fails CI without a nested build.
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The tests one ticket gate requires from one test binary.
+#[derive(Debug)]
+pub(crate) struct Suite {
+    pub ticket: &'static str,
+    pub package: &'static str,
+    /// The binary's target name: a `tests/` file name, or the library's crate
+    /// name for its unit tests.
+    pub target: &'static str,
+    /// The `cargo test` name filter the gate passes; empty for none.
+    pub filter: &'static str,
+    pub tests: &'static [&'static str],
+    /// Whether the binary's tests that match `filter` must be exactly `tests`.
+    /// Otherwise each of `tests` must exist and others may sit beside them.
+    pub exact: bool,
+}
+
+impl Suite {
+    const fn exact(
+        ticket: &'static str,
+        package: &'static str,
+        target: &'static str,
+        filter: &'static str,
+        tests: &'static [&'static str],
+    ) -> Self {
+        Self {
+            ticket,
+            package,
+            target,
+            filter,
+            tests,
+            exact: true,
+        }
+    }
+
+    const fn subset(
+        ticket: &'static str,
+        package: &'static str,
+        target: &'static str,
+        tests: &'static [&'static str],
+    ) -> Self {
+        Self {
+            ticket,
+            package,
+            target,
+            filter: "",
+            tests,
+            exact: false,
+        }
+    }
+
+    /// The test pool's name for the binary: package directory and target.
+    pub fn label(&self) -> String {
+        format!("{}/{}", self.package, self.target)
+    }
+
+    /// Why `listed`, the binary's tests, does not satisfy this suite.
+    fn drift(&self, listed: &BTreeSet<String>) -> Option<String> {
+        let matching: BTreeSet<&str> = listed
+            .iter()
+            .map(String::as_str)
+            .filter(|name| name.contains(self.filter))
+            .collect();
+        let required: BTreeSet<&str> = self.tests.iter().copied().collect();
+        let missing: Vec<_> = required.difference(&matching).copied().collect();
+        let extra: Vec<_> = if self.exact {
+            matching.difference(&required).copied().collect()
+        } else {
+            Vec::new()
+        };
+        if missing.is_empty() && extra.is_empty() {
+            return None;
+        }
+        let mut why = format!("{} {}:", self.ticket, self.label());
+        if !missing.is_empty() {
+            why.push_str(&format!(" missing {}", missing.join(", ")));
+        }
+        if !extra.is_empty() {
+            why.push_str(&format!(" unlisted {}", extra.join(", ")));
+        }
+        Some(why)
+    }
+}
+
+/// One ticket's suites, in list order.
+pub(crate) fn of(ticket: &str) -> impl Iterator<Item = &'static Suite> {
+    SUITES.iter().filter(move |suite| suite.ticket == ticket)
+}
+
+/// The one suite a ticket requires from `package`'s `target`.
+pub(crate) fn suite(ticket: &str, package: &str, target: &str) -> Result<&'static Suite, String> {
+    of(ticket)
+        .find(|suite| suite.package == package && suite.target == target)
+        .ok_or_else(|| format!("{ticket} has no inventory for {package}/{target}"))
+}
+
+/// Every way the inventories differ from the tests the binaries list, keyed
+/// by the pool's binary label. Empty when they agree.
+pub(crate) fn drift(listed: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
+    let none = BTreeSet::new();
+    SUITES
+        .iter()
+        .filter_map(|suite| {
+            let label = suite.label();
+            match listed.get(&label) {
+                Some(tests) => suite.drift(tests),
+                None => suite
+                    .drift(&none)
+                    .map(|why| format!("{why} (no test binary {label})")),
+            }
+        })
+        .collect()
+}
+
+pub(crate) const SUITES: &[Suite] = &[
+    Suite::exact(
+        "CUR-001",
+        "currents-types",
+        "workspace_gates",
+        "",
+        &["cur_001_1", "cur_001_2", "cur_001_3", "cur_001_4"],
+    ),
+    Suite::exact(
+        "CUR-002",
+        "currents-types",
+        "contracts",
+        "",
+        &["cur_002_1", "cur_002_2", "cur_002_3", "cur_002_4"],
+    ),
+    Suite::exact(
+        "CUR-003",
+        "currents-types",
+        "quality_gates",
+        "",
+        &["cur_003_1", "cur_003_2", "cur_003_3", "cur_003_4"],
+    ),
+    // The native gate runs this one test by its exact name.
+    Suite::subset("CUR-004", "currents-ffi", "native_platform", &["cur_004_3"]),
+    Suite::exact(
+        "CUR-005",
+        "currents-storage",
+        "doubleentry_suite",
+        "",
+        &["cur_005_1", "cur_005_2", "cur_005_3", "cur_005_4"],
+    ),
+    Suite::exact(
+        "CUR-006",
+        "currents-storage",
+        "encrypted_files",
+        "",
+        &["cur_006_1", "cur_006_2", "cur_006_3", "cur_006_4"],
+    ),
+    // The failed-initializer boundary plus the two rejected-open tests (#192).
+    Suite::exact(
+        "CUR-006",
+        "currents-cipher",
+        "currents_cipher",
+        "",
+        &[
+            "tests::close_leaves_nothing_for_a_rejected_open_to_write",
+            "tests::failed_open_waits_for_locked_initializer",
+            "tests::rejected_key_does_not_apply_a_crash_wal",
+        ],
+    ),
+    // Later tickets share the target; this is CUR-007's own inventory.
+    Suite::exact(
+        "CUR-007",
+        "currents-storage",
+        "atomic_closures",
+        "cur_007_",
+        &["cur_007_1", "cur_007_2", "cur_007_3", "cur_007_4"],
+    ),
+    Suite::exact(
+        "CUR-008",
+        "currents-storage",
+        "authority",
+        "",
+        &[
+            "chain_tamper",
+            "duplicate_bytes",
+            "prefix_visibility",
+            "staging_failure",
+        ],
+    ),
+    Suite::exact(
+        "CUR-008",
+        "currents-accounting",
+        "currents_accounting",
+        "authority::tests::native_head_mapping",
+        &["authority::tests::native_head_mapping"],
+    ),
+    // Later tickets share the target; this is CUR-009's own inventory.
+    Suite::exact(
+        "CUR-009",
+        "currents-accounting",
+        "adapter",
+        "cur_009_",
+        &["cur_009_1", "cur_009_2", "cur_009_3", "cur_009_4"],
+    ),
+    Suite::exact(
+        "CUR-010",
+        "currents-service",
+        "command_lifecycle",
+        "",
+        &["cur_010_1", "cur_010_2", "cur_010_3", "cur_010_4"],
+    ),
+    Suite::exact(
+        "CUR-011",
+        "currents-storage",
+        "replay",
+        "",
+        &["cur_011_1", "cur_011_2", "cur_011_3", "cur_011_4"],
+    ),
+    Suite::exact(
+        "CUR-012",
+        "currents-acquisition",
+        "file_import",
+        "",
+        &["cur_012_1", "cur_012_2", "cur_012_3", "cur_012_4"],
+    ),
+    Suite::subset(
+        "CUR-013",
+        "currents-domain",
+        "recognition",
+        &[
+            "cur_013_1",
+            "cur_013_2",
+            "cur_013_3",
+            "cur_013_4",
+            "cur_013_catalog_commands",
+        ],
+    ),
+    Suite::subset(
+        "CUR-013",
+        "currents-service",
+        "recognition",
+        &[
+            "cur_013_1_service_pending_posted_reopen_and_no_double_money",
+            "cur_013_2_service_corroboration_is_one_entry",
+            "cur_013_3_service_unknown_and_supported_openings_are_distinct",
+            "cur_013_4_service_invalid_money_never_changes_domain_or_native_head",
+            "cur_013_catalog_commands_service",
+            "catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged",
+            "historical_adoption_keeps_exact_policy_versions_after_later_policy_records",
+            "coherent_catalog_corruption_cannot_activate_replay_projection",
+        ],
+    ),
+    Suite::subset(
+        "CUR-013",
+        "currents-protocol",
+        "recognition_commands",
+        &["cur_013_complete_command_goldens"],
+    ),
+    Suite::exact(
+        "CUR-014",
+        "currents-service",
+        "synthetic_slice",
+        "",
+        &[
+            "cur_014_1_import_retains_real_parsed_evidence",
+            "cur_014_1_slice_end_to_end",
+            "cur_014_2_slice_fault",
+            "cur_014_2_import_rejection_and_cancel",
+            "cur_014_3_synthetic_enforcement",
+        ],
+    ),
+    Suite::exact(
+        "CUR-015",
+        "currents-types",
+        "relationship_parse",
+        "",
+        &["cur_015_3_parser_binding_addresses_correction"],
+    ),
+    Suite::exact(
+        "CUR-015",
+        "currents-acquisition",
+        "relationship_sources",
+        "",
+        &[
+            "relationship_source_keeps_payroll_facets_and_net_only_unknowns",
+            "relationship_source_rejects_ambiguous_identity_and_secret_bodies",
+            "relationship_profile_is_explicit_bounded_and_never_orders_by_arrival",
+            "relationship_capture_retains_exact_bytes_and_separate_times_without_money",
+        ],
+    ),
+    Suite::exact(
+        "CUR-015",
+        "currents-domain",
+        "associations",
+        "",
+        &[
+            "explicit_clearing_and_prepayment_are_declared_assets_not_external_openings",
+            "cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry",
+            "association_revision_prefixes_are_immutable_and_forks_are_rejected",
+            "captured_facets_have_exact_typed_identity_and_explicit_revision_order",
+            "cur_015_1_complete_transfer_preserves_dates_and_separate_fee",
+            "transfer_source_arrival_permutations_have_identical_financial_plan",
+            "cur_015_2_payroll_requires_distinct_facets_and_explicit_withholding_choice",
+            "complete_association_replay_rejects_balanced_wrong_role_atomically",
+            "cur_015_3_source_revision_replaces_all_old_claims_without_mutating_history",
+            "cur_015_4_source_tombstone_retains_history_and_never_reverses_money",
+            "explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_original",
+            "cur_015_4_reconnect_is_an_explicit_stable_account_alias_not_new_money",
+            "cur_015_opening_boundary_initial_and_remap",
+            "cur_015_remap_preserves_existing_recognition_lineage",
+            "cur_015_3_explicit_parser_correction_orders_without_recapture_capacity",
+        ],
+    ),
+    Suite::exact(
+        "CUR-015",
+        "currents-protocol",
+        "association_commands",
+        "",
+        &["association_command_round_trips_and_rejects_incomplete_bindings"],
+    ),
+    Suite::exact(
+        "CUR-015",
+        "currents-service",
+        "associations",
+        "",
+        &[
+            "relationship_import_identity_binds_complete_retained_metadata",
+            "relationship_capture_uses_real_service_staging_and_reopens_exactly",
+            "cur_015_1_real_service_transfer_keeps_dates_and_only_separate_fee_is_spending",
+            "cur_015_1_separate_arrival_permutations_rebuild_same_economic_postings",
+            "cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice",
+            "cur_015_3_real_service_remap_cancellation_reopen_and_tombstone",
+            "cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect",
+            "cur_015_opening_boundary_encrypted_initial_and_remap",
+            "cur_015_remap_lineage_rejection_preserves_encrypted_replay",
+            "cur_015_3_real_parser_remap_preserves_raw_cancellation_retry_and_reopen",
+            "cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire",
+        ],
+    ),
+    Suite::exact(
+        "CUR-015",
+        "currents-accounting",
+        "adapter",
+        "cur_015",
+        &[
+            "cur_015_atomic_multiple_corrections_use_one_prior_prefix",
+            "cur_015_initial_recognition_set_preserves_each_effective_date",
+            "cur_015_remap_requires_exact_native_retirement_set",
+        ],
+    ),
+    Suite::exact(
+        "CUR-015",
+        "currents-storage",
+        "atomic_closures",
+        "cur_015",
+        &[
+            "cur_015_multiple_corrections_never_publish_a_partial_native_prefix",
+            "cur_015_initial_multidate_batch_is_atomic_and_replayable",
+            "cur_015_revision_family_preserves_prefix_and_rejects_forks",
+            "cur_015_replay_checks_retained_capture_bytes_before_activation",
+            "cur_015_replay_checks_retained_parser_profile_bytes_before_activation",
+        ],
+    ),
+    Suite::exact(
+        "CUR-016",
+        "currents-domain",
+        "segment_replacement",
+        "",
+        &[
+            "cur_016_1_replacement_proves_old_boundary",
+            "cur_016_1_unresolved_residual_blocks_without_plug",
+            "cur_016_anchor_correction_at_same_boundary",
+            "cur_016_2_overlapping_active_segments_rejected",
+            "cur_016_replacement_rejects_bad_drafts",
+            "cur_016_replay_readmits_only_the_exact_plan",
+            "cur_016_replacement_refuses_cross_account_and_dependents",
+            "cur_016_1_cross_account_backfill",
+            "cur_016_1_post_cutoff_activity_untouched",
+            "cur_016_1_old_inclusion_map_moves",
+            "cur_016_1_partial_or_changed_reemission_refused",
+            "cur_016_1_cross_account_residual_blocks",
+            "cur_016_1_cross_account_replay",
+            "cur_016_claims_outside_change_stay_current",
+            "cur_016_organization_on_stable_leg_survives",
+            "cur_016_organization_on_retired_leg_asks_owner",
+            "cur_016_4_20001_operations_fail_visibly",
+            "cur_016_4_commit_record_limit",
+        ],
+    ),
+    Suite::exact(
+        "CUR-016",
+        "currents-domain",
+        "reinterpretation",
+        "",
+        &[
+            "cur_016_reinterpret_deposit_as_income",
+            "cur_016_reinterpret_split_purchase",
+            "cur_016_reinterpret_refuses_leg_changes",
+            "cur_016_reinterpretation_invalidates_claims_in_scope",
+            "cur_016_reinterpretation_keeps_organization",
+        ],
+    ),
+    Suite::exact(
+        "CUR-016",
+        "currents-domain",
+        "corrections",
+        "",
+        &[
+            "cur_016_identity_correction_and_claims",
+            "cur_016_unsupported_dependents_still_refuse",
+            "cur_016_leg_provider_revision",
+            "cur_016_leg_date_correction",
+            "cur_016_leg_split",
+            "cur_016_leg_split_asks_organization_remap",
+            "cur_016_leg_guards",
+            "cur_016_leg_pending_date_correction",
+            "cur_016_leg_pending_second_consumer_refused",
+        ],
+    ),
+    Suite::exact(
+        "CUR-016",
+        "currents-service",
+        "durable_corrections",
+        "",
+        &[
+            "cur_016_2_replayed_retirement_blocks_correction",
+            "cur_016_durable_correction_rebuilds_immutable_lineage",
+            "cur_016_segment_commit_reopens_and_rebuilds",
+            "cur_016_segment_commit_rejects_stale_or_altered_plans",
+            "cur_016_segment_cancel_and_retry",
+            "cur_016_3_2024_backfill_after_2026_declaration",
+            "cur_016_1_encrypted_cross_account_commit",
+            "cur_016_backfill_invalidates_claim_in_scope",
+            "cur_016_replay_checks_invalidations",
+            "cur_016_reinterpretation_encrypted_commit",
+            "cur_016_4_1200_operation_replacement_is_atomic",
+        ],
+    ),
+    Suite::exact(
+        "CUR-016",
+        "currents-service",
+        "correction_chain",
+        "",
+        &[
+            "cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle",
+            "cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal",
+            "cur_016_2_reinterpreted_tip_chain",
+            "cur_016_leg_correction_encrypted_commit",
+            "cur_016_leg_pending_encrypted_commit",
+        ],
+    ),
+    Suite::exact(
+        "CUR-017",
+        "currents-domain",
+        "reconciliation_claims",
+        "",
+        &[
+            "cur_017_claim_record_round_trip",
+            "cur_017_1_offsetting_omissions",
+            "cur_017_1_complete_coverage_is_proposed",
+            "cur_017_activity_explicit_exclusion",
+            "cur_017_activity_needs_complete_interval",
+            "cur_017_activity_scope_and_basis",
+            "cur_017_activity_digest_ignores_posting_ids",
+            "cur_017_activity_refuses_other_bases",
+            "cur_017_record_and_replay_claim",
+            "cur_017_confirm_rechecks_digest",
+            "cur_017_partial_claim_cannot_be_confirmed",
+            "cur_017_supersession",
+            "cur_017_original_confirmation_reproducible",
+            "cur_017_replay_rejects_forged_confirmation",
+            "cur_017_3_backdated_posting_invalidates",
+            "cur_017_3_outside_scope_keeps_claim",
+            "cur_017_3_cosmetic_tag_keeps_claim",
+            "cur_017_input_changes_invalidate",
+            "cur_017_replay_rejects_claim_invalidation_elsewhere",
+            "cur_017_invalidated_claim_cannot_be_confirmed",
+            "cur_017_later_partial_import_invalidates",
+            "cur_017_later_complete_import_keeps_claim",
+            "cur_017_other_source_import_keeps_claim",
+            "cur_017_retry_after_partial",
+            "cur_017_2_circular_anchor",
+            "cur_017_balance_agreement_proposed",
+            "cur_017_balance_difference_is_partial",
+            "cur_017_4_available_posted_never_compared",
+            "cur_017_balance_boundary_and_unit",
+            "cur_017_balance_needs_anchor",
+            "cur_017_balance_kind_product",
+            "cur_017_balance_claim_replay_and_applicability",
+            "cur_017_anchor_invalidates_activity_claim",
+            "cur_017_4_holdings_value_match_fails",
+            "cur_017_holdings_exact_match",
+            "cur_017_relationship_settled",
+            "cur_017_relationship_residual_is_partial",
+        ],
+    ),
+    Suite::exact(
+        "CUR-017",
+        "currents-service",
+        "reconciliation_claims",
+        "",
+        &[
+            "cur_017_storage_checks_dependency_kinds",
+            "cur_017_identity_correction_keeps_claims_current",
+        ],
+    ),
+    Suite::exact(
+        "CUR-018",
+        "currents-domain",
+        "positions",
+        "",
+        &[
+            "cur_018_policy_revision_round_trip",
+            "cur_018_policy_unknown_stays_unknown",
+            "cur_018_policy_later_revision_wins_inside_its_dates",
+            "cur_018_policy_rejects_bad_requests",
+            "cur_018_policy_replay_rejects_forged_revision",
+            "cur_018_1_older_as_of_received_later_does_not_replace_newer",
+            "cur_018_1_requested_date_limits_candidates",
+            "cur_018_1_overlapping_boundaries_conflict",
+            "cur_018_1_equal_boundary_needs_adopted_priority",
+            "cur_018_unknown_opening_returns_movements_only",
+            "cur_018_anchored_balance_is_not_rolled_forward",
+            "cur_018_incompatible_candidates_never_selected",
+            "cur_018_query_refuses_stale_basis",
+            "cur_018_query_refuses_bad_scope",
+            "cur_018_3_exact_total_needs_every_input",
+            "cur_018_3_missing_opening_is_not_zero",
+            "cur_018_3_missing_rate_is_not_zero",
+            "cur_018_3_missing_value_is_not_zero",
+            "cur_018_3_unknown_ownership_is_not_full",
+            "cur_018_ownership_is_effective_dated",
+            "cur_018_inexact_share_is_omitted",
+            "cur_018_liability_subtracts",
+            "cur_018_liability_opening_credits_the_amount_owed",
+            "cur_018_card_opening_purchase_claim_and_aggregate_agree",
+            "cur_018_outside_perimeter_contributes_nothing",
+            "cur_018_brokerage_total_counts_once",
+            "cur_018_brokerage_parts_when_total_unknown",
+            "cur_018_brokerage_unresolved_overlap",
+            "cur_018_brokerage_total_wins_when_parts_disagree",
+            "cur_018_overlap_declaration_rules",
+            "cur_018_1_no_freshness_threshold_is_not_assessed",
+            "cur_018_freshness_of_an_instant",
+            "cur_018_freshness_of_a_date",
+            "cur_018_3_stale_assertion_stays_labeled",
+            "cur_018_pending_stays_separate",
+            "cur_018_discrepancy_only_for_comparable_balances",
+            "cur_018_coverage_of_selected_source",
+            "cur_018_4_pages_and_explanation_share_basis",
+            "cur_018_4_explanation_names_selection_inputs",
+            "cur_018_4_refuses_another_commit",
+            "cur_018_4_lagging_index_refused",
+            "cur_018_2_sender_included_receiver_excluded_adds_clearing_once",
+            "cur_018_2_receiver_included_suppresses_clearing",
+            "cur_018_2_both_included_removes_overlap_once",
+            "cur_018_2_balance_receipt_before_feed",
+            "cur_018_2_partial_receipts",
+            "cur_018_2_unknown_amount_is_indeterminate",
+            "cur_018_journal_balance_membership",
+            "cur_018_transfer_beside_an_omission",
+            "cur_018_transfer_into_a_represented_part",
+            "cur_018_transfer_inside_one_counted_total",
+            "cur_018_transfer_fee_leg_moves_no_funds",
+            "cur_018_transfer_between_unequal_shares",
+            "cur_018_senders_at_different_shares",
+            "cur_018_later_transfer_needs_coverage",
+            "cur_018_admitted_transfer_rows_decide_membership",
+            "cur_018_matched_bank_lines_decide_admitted_membership",
+            "cur_018_admission_checks_matched_bank_lines",
+            "cur_018_opening_inclusion_decides_earlier_legs",
+            "cur_018_uncounted_sender_leaves_amount_unknown",
+        ],
+    ),
+    Suite::exact(
+        "CUR-018",
+        "currents-service",
+        "positions",
+        "",
+        &[
+            "cur_018_4_service_query_uses_one_basis",
+            "cur_018_policy_commands_authorized_and_versioned",
+            "cur_018_policy_freshness_edit_affects_only_its_source",
+            "cur_018_policy_priority_edit_affects_only_ties",
+            "cur_018_policy_ownership_edit_affects_only_named_account",
+            "cur_018_policy_unknown_not_defaulted",
+        ],
+    ),
+    Suite::exact(
+        "CUR-019",
+        "currents-domain",
+        "organization",
+        "",
+        &[
+            "cur_019_owner_meaning_replays_identically",
+            "cur_019_revisions_keep_prior_meaning",
+            "cur_019_revision_guards",
+            "cur_019_override_actions",
+            "cur_019_1_processor_change_maps_stable_merchant",
+            "cur_019_1_category_exception_survives_import",
+            "cur_019_precedence_owner_provider_unknown",
+            "cur_019_alias_conflict_is_explicit",
+            "cur_019_s6_journey_rebuilds_identical_meaning",
+            "cur_019_2_split_sums_exactly",
+            "cur_019_2_largest_remainder_is_deterministic",
+            "cur_019_2_parent_and_child_tags_count_leg_once",
+            "cur_019_2_category_selector_sums_portions",
+            "cur_019_4_injected_source_text_stays_data",
+            "cur_019_4_proposal_retains_provenance",
+            "cur_019_4_proposal_cannot_adopt_or_run_commands",
+            "cur_019_4_owner_adopts_proposal",
+            "cur_019_2_correction_split_asks_remap",
+            "cur_019_2_remap_refuses_dropping_or_duplicating",
+            "cur_019_2_merge_asks_remap",
+            "cur_019_edited_note_needs_one_successor",
+            "cur_019_2_family_remap_asks_remap",
+            "cur_019_2_family_remap_refuses_wrong_answers",
+            "cur_019_1_category_exception_survives_rule_version",
+            "cur_019_rule_tiers_order",
+            "cur_019_equal_priority_conflict_is_explicit",
+            "cur_019_bulk_preview_lists_exact_identities",
+            "cur_019_owner_preserve_skips_rule_value",
+            "cur_019_3_internal_rule_adopts_with_attribution",
+            "cur_019_3_external_caller_cannot_claim_rule_authority",
+            "cur_019_3_conflicting_rule_returns_proposal",
+            "cur_019_3_revoked_or_changed_version_grant_cannot_adopt",
+            "cur_019_3_replay_rejects_forged_rule_authority",
+        ],
+    ),
+    Suite::exact(
+        "CUR-021",
+        "currents-domain",
+        "securities",
+        "",
+        &[
+            "cur_021_security_identity_requires_source_identifier",
+            "cur_021_local_mapping_joins_sources",
+            "cur_021_control_roles_follow_unit_kind",
+            "cur_021_position_links_security_accounts",
+            "cur_021_ordinary_adoption_refuses_security_postings",
+            "cur_021_replay_readmits_declarations",
+            "cur_021_1_buy_commits_cash_and_quantity",
+            "cur_021_1_sale_holds_proceeds_in_disposal_clearing",
+            "cur_021_1_buy_fee_capitalized_once",
+            "cur_021_1_missing_side_stays_explicit",
+            "cur_021_1_no_sum_of_dollars_and_shares",
+            "cur_021_corrections_refuse_trades",
+            "cur_021_3_incomplete_snapshot_keeps_missing_security",
+            "cur_021_3_complete_snapshot_records_absence_assertion",
+            "cur_021_3_absence_follows_scope",
+            "cur_021_snapshot_keeps_unmapped_positions",
+            "cur_021_3_unmapped_position_withholds_absences",
+            "cur_021_3_absence_versions_follow_publication_order",
+            "cur_021_snapshot_replay",
+            "cur_021_2_reinvested_dividend_is_one_pair",
+            "cur_021_reinvested_dividend_corrections_refused",
+            "cur_021_duplicate_merge_refuses_reinvested_dividend",
+            "cur_021_family_remap_refuses_reinvested_dividend",
+            "cur_021_2_split_keeps_carrying_amount",
+            "cur_021_2_fractional_cash_in_lieu_is_distinct",
+            "cur_021_unsupported_corporate_action_stays_unresolved",
+            "cur_021_actions_replay",
+            "cur_021_4_pre_split_price_rejected",
+            "cur_021_4_compatible_price_values_holding",
+            "cur_021_4_source_total_never_double_counts",
+            "cur_021_allocation_by_known_value",
+            "cur_021_source_value_history",
+            "cur_021_quantity_opening_from_holdings",
+            "cur_021_quantity_opening_boundary",
+            "cur_021_quantity_opening_refusals",
+            "cur_021_quantity_segment_replacement_refused",
+            "cur_021_quantity_opening_replay",
+            "cur_021_transfer_keeps_security_identity",
+            "cur_021_transfer_partial_arrivals",
+            "cur_021_transfer_refuses_mixed_units",
+            "cur_021_transfer_owns_arrival_row",
+            "cur_021_holdings_claim_supported",
+            "cur_021_holdings_claim_quantity_mismatch",
+            "cur_021_holdings_claim_security_without_journal_quantity",
+        ],
+    ),
+    Suite::exact(
+        "CUR-021",
+        "currents-acquisition",
+        "holdings_sources",
+        "",
+        &[
+            "cur_021_snapshot_rejects_bad_input",
+            "cur_021_price_rejects_bad_input",
+        ],
+    ),
+    Suite::exact(
+        "CUR-022",
+        "currents-domain",
+        "lot_basis",
+        "",
+        &[
+            "cur_022_1_fractional_fifo_basis",
+            "cur_022_1_unrealized_needs_compatible_price",
+            "cur_022_2_unknown_cohort_blocks_fifo",
+            "cur_022_2_future_purchase_unavailable",
+            "cur_022_3_fee_and_unknown_cost_read",
+            "cur_022_basis_read_writes_nothing",
+            "cur_022_1_sale_posts_basis_and_gain",
+            "cur_022_3_gross_and_net_gain_once",
+            "cur_022_3_unknown_basis_posts_no_gain",
+            "cur_022_4_partial_cents_sum_to_cost",
+            "cur_022_adoption_order_and_refusals",
+            "cur_022_corrections_refuse_allocations",
+            "cur_022_unresolved_action_leaves_basis_unknown",
+            "cur_022_split_keeps_aggregate_cost",
+            "cur_022_cash_in_lieu_allocates_fraction",
+            "cur_022_sale_after_split_uses_new_quantities",
+            "cur_022_unsupported_action_keeps_basis_unknown",
+            "cur_022_inexact_split_leaves_basis_unknown",
+            "cur_022_unknown_cash_in_lieu_still_consumes",
+            "cur_022_2_explicit_choice_needs_support_and_preview",
+            "cur_022_2_explicit_choice_refusals",
+            "cur_022_explicit_then_fifo",
+            "cur_022_4_cost_correction_reverses_gain",
+            "cur_022_4_date_correction_reorders_fifo",
+            "cur_022_4_quantity_correction_reverses_later_allocations",
+            "cur_022_4_sale_correction_reverses_own_allocation",
+            "cur_022_4_correction_keeps_earlier_cash_in_lieu",
+            "cur_022_trade_correction_refusals",
+            "cur_022_transfer_keeps_acquisition_dates",
+            "cur_022_transfer_partial_and_unknown_lots",
+            "cur_022_transfer_lots_not_before_arrival",
+            "cur_022_trade_correction_reaches_transfer",
+            "cur_022_4_split_correction_reverses_gain",
+            "cur_022_split_correction_refusals",
+            "cur_022_split_correction_keeps_basis_number",
+            "cur_022_split_correction_reaches_transfer",
+            "cur_022_backfill_rebuilds_cohorts",
+            "cur_022_backfill_residual",
+            "cur_022_backfill_reverses_dependent_basis",
+            "cur_022_backfill_reaches_transfer",
+            "cur_022_backfill_refusals",
+            "cur_022_backfill_replay",
+        ],
+    ),
+    Suite::exact(
+        "CUR-023",
+        "currents-domain",
+        "currency_exchange",
+        "",
+        &[
+            "cur_023_1_currencies_balance_separately",
+            "cur_023_1_exchange_control_excluded_from_wealth",
+            "cur_023_2_quote_direction",
+            "cur_023_2_reciprocal_quote_refused",
+            "cur_023_2_inconsistent_amount_refused",
+            "cur_023_2_quantization_within_increment",
+            "cur_023_exchange_role_rules",
+            "cur_023_replay_readmits_only_the_exact_exchange",
+            "cur_023_corrections_refuse_exchanges",
+            "cur_023_3_source_fee_charged_once",
+            "cur_023_3_destination_fee_charged_once",
+            "cur_023_3_both_fees",
+            "cur_023_3_no_rounding_plug",
+            "cur_023_2_mismatch_kept_unresolved",
+            "cur_023_unresolved_needs_owner_choice",
+            "cur_023_rates_publish_and_replay",
+            "cur_023_rate_rows_refused",
+            "cur_023_rate_lookup_rules",
+            "cur_023_4_fresh_rate_converts",
+            "cur_023_4_missing_rate_stays_unconverted",
+            "cur_023_4_stale_rate_labeled_unconverted",
+            "cur_023_4_future_rate_cannot_answer_old_basis",
+            "cur_023_exchange_quote_never_converts",
+            "cur_023_converted_share_is_exact",
+            "cur_023_liability_in_other_currency_subtracts",
+            "cur_023_transfer_in_other_currency_stays_unknown",
+            "cur_023_explanation_names_the_rate",
+            "cur_023_oracle_fixtures_match_engine",
+            "cur_023_oracle_journals_need_no_price",
+            "cur_023_valuation_converts_other_currency_cash",
+            "cur_023_valuation_missing_rate_leaves_cash_unknown",
+            "cur_023_valuation_converts_price_in_other_currency",
+            "cur_023_valuation_price_without_rate_is_unknown",
+            "cur_023_valuation_price_choice",
+            "cur_023_allocation_uses_converted_values",
+            "cur_023_holdings_valued_in_aggregate",
+            "cur_023_holdings_without_opening_stay_unknown",
+            "cur_023_holdings_without_price_missing_value",
+            "cur_023_holdings_price_basis_mismatch",
+            "cur_023_holdings_unknown_quantity",
+            "cur_023_holdings_priced_in_other_currency",
+            "cur_023_reported_market_value_not_counted",
+            "cur_023_brokerage_parts_count_once",
+        ],
+    ),
+    Suite::exact(
+        "CUR-023",
+        "currents-acquisition",
+        "rate_sources",
+        "",
+        &["cur_023_rates_parse_rows"],
+    ),
+    Suite::exact(
+        "CUR-024",
+        "currents-domain",
+        "manual_positions_and_loans",
+        "",
+        &[
+            "cur_024_manual_observation_recorded",
+            "cur_024_manual_observation_refusals",
+            "cur_024_manual_revision_replaces_prior",
+            "cur_024_2_manual_age_stays_at_as_of",
+            "cur_024_manual_selection_order",
+            "cur_024_4_manual_liability_sign",
+            "cur_024_manual_threshold_policy",
+            "cur_024_loan_balance_kinds_kept_apart",
+            "cur_024_loan_payoff_not_reconciled",
+            "cur_024_3_half_owned_asset_counts_half",
+            "cur_024_3_unknown_ownership_not_counted",
+            "cur_024_3_boundary_transfer_classified",
+            "cur_024_1_known_payment_decomposed",
+            "cur_024_loan_payment_refusals",
+            "cur_024_4_loan_liability_sign",
+            "cur_024_loan_payment_replay",
+            "cur_024_1_unknown_payment_never_reduces_principal",
+            "cur_024_1_known_principal_unknown_interest",
+            "cur_024_unresolved_payment_with_lender_balance",
+            "cur_024_unresolved_account_refusals",
+            "cur_024_1_unresolved_portion_resolved",
+            "cur_024_loan_payment_resolution_refusals",
+            "cur_024_loan_payment_resolution_replay",
+        ],
+    ),
+    Suite::exact(
+        "CUR-024",
+        "currents-service",
+        "manual_positions_and_loans",
+        "",
+        &["cur_024_wire_commands", "cur_024_wire_commands_refused"],
+    ),
+    Suite::exact(
+        "CUR-024",
+        "currents-protocol",
+        "manual_and_loan_commands",
+        "",
+        &["cur_024_wire_vectors_round_trip"],
+    ),
+    Suite::exact(
+        "CUR-025",
+        "currents-planning",
+        "portable_planning",
+        "",
+        &["cur_025_1", "cur_025_2", "cur_025_3", "cur_025_4"],
+    ),
+    Suite::exact(
+        "CUR-025",
+        "currents-service",
+        "durable_planning",
+        "",
+        &["cur_025_service_durable_revisions_and_no_recognition"],
+    ),
+    Suite::exact(
+        "CUR-044",
+        "currents-acquisition",
+        "financekit_route",
+        "",
+        &[
+            "cur_044_1",
+            "cur_044_3",
+            "cur_044_4",
+            "cur_044_no_account_probe",
+        ],
+    ),
+    Suite::exact(
+        "CUR-047",
+        "currents-service",
+        "household_readiness",
+        "",
+        &["cur_047_1", "cur_047_2", "cur_047_3"],
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::{BTreeMap, BTreeSet, SUITES, Suite, drift};
+
+    fn listed(names: &[&str]) -> BTreeSet<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    const EXACT: Suite = Suite::exact("CUR-900", "pkg", "target", "cur_900_", &["cur_900_1"]);
+    const SUBSET: Suite = Suite::subset("CUR-901", "pkg", "target", &["cur_901_1"]);
+
+    #[test]
+    fn exact_suites_refuse_missing_and_unlisted_tests_inside_their_filter() {
+        assert_eq!(EXACT.drift(&listed(&["cur_900_1", "other"])), None);
+        let missing = EXACT.drift(&listed(&["cur_900_1_renamed"])).unwrap();
+        assert!(missing.contains("missing cur_900_1"), "{missing}");
+        assert!(missing.contains("unlisted cur_900_1_renamed"), "{missing}");
+        let extra = EXACT.drift(&listed(&["cur_900_1", "cur_900_2"])).unwrap();
+        assert!(extra.contains("unlisted cur_900_2"), "{extra}");
+    }
+
+    #[test]
+    fn subset_suites_refuse_only_missing_tests() {
+        assert_eq!(SUBSET.drift(&listed(&["cur_901_1", "cur_901_2"])), None);
+        let missing = SUBSET.drift(&listed(&["cur_901_2"])).unwrap();
+        assert!(missing.contains("missing cur_901_1"), "{missing}");
+    }
+
+    #[test]
+    fn a_missing_binary_is_drift() {
+        let found = drift(&BTreeMap::new());
+        assert_eq!(found.len(), SUITES.len());
+        assert!(found[0].contains("no test binary currents-types/workspace_gates"));
+    }
+
+    #[test]
+    fn no_two_suites_check_the_same_tests() {
+        let mut seen = BTreeSet::new();
+        for suite in SUITES {
+            let key = (suite.package, suite.target, suite.filter);
+            assert!(seen.insert(key), "{} {} twice", suite.label(), suite.filter);
+        }
+    }
+
+    #[test]
+    fn every_suite_names_its_tests_once() {
+        for suite in SUITES {
+            let unique: BTreeSet<_> = suite.tests.iter().collect();
+            assert_eq!(unique.len(), suite.tests.len(), "{}", suite.label());
+            assert!(!suite.tests.is_empty(), "{}", suite.label());
+        }
+    }
+}

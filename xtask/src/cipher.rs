@@ -3,11 +3,9 @@ use crate::checks::{cargo, check_native_environment, checked, native_source, roo
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeSet,
     env, fs,
     path::{Path, PathBuf},
 };
-const ASSERTIONS: [&str; 4] = ["cur_006_1", "cur_006_2", "cur_006_3", "cur_006_4"];
 fn sha(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -198,19 +196,12 @@ pub fn qualify() -> Result<Value, String> {
     check_native_environment()?;
     let source = native_source()?;
     let driver = driver(Path::new("cargo"), None)?;
-    let boundary = cargo(&[
-        "test",
-        "--locked",
-        "-p",
+    let (_, boundary) = crate::checks::run_named(
+        "CUR-006",
         "currents-cipher",
-        "--lib",
-        "--",
-        "--test-threads=1",
-    ])?;
-    // The failed-initializer boundary plus the two rejected-open tests (#192).
-    if !boundary.contains("3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out") {
-        return Err("private cipher boundary tests were not qualified".into());
-    }
+        "currents_cipher",
+        &["--test-threads=1"],
+    )?;
     let provenance = root().join("patches/doubleentry/verify.py");
     checked(
         Path::new("python3"),
@@ -230,36 +221,12 @@ pub fn qualify() -> Result<Value, String> {
     if cfg!(target_os = "macos") && tree.contains("bundled-sqlcipher-vendored-openssl") {
         return Err("Mac must use Apple crypto".into());
     }
-    let list = cargo(&[
-        "test",
-        "--locked",
-        "-p",
+    let (suite, _) = crate::checks::run_named(
+        "CUR-006",
         "currents-storage",
-        "--test",
         "encrypted_files",
-        "--",
-        "--list",
-    ])?;
-    let tests: BTreeSet<_> = list
-        .lines()
-        .filter_map(|l| l.strip_suffix(": test"))
-        .collect();
-    if tests != ASSERTIONS.into_iter().collect() {
-        return Err(format!("CUR-006 missing assertions: {list}"));
-    }
-    let run = cargo(&[
-        "test",
-        "--locked",
-        "-p",
-        "currents-storage",
-        "--test",
-        "encrypted_files",
-        "--",
-        "--test-threads=1",
-    ])?;
-    if !run.contains("4 passed; 0 failed; 0 ignored") {
-        return Err("CUR-006 incomplete execution".into());
-    }
+        &["--test-threads=1"],
+    )?;
     let artifacts = cargo(&[
         "test",
         "--locked",
@@ -291,6 +258,6 @@ pub fn qualify() -> Result<Value, String> {
         .unwrap_or_else(|| root().join("target"));
     let library = target.join("debug/libcurrents_transfer.a");
     Ok(
-        json!({"assertions":ASSERTIONS,"driver":driver,"private_boundary_output_sha256":sha(boundary.as_bytes()),"host":{"os":env::consts::OS,"arch":env::consts::ARCH},"source":source,"feature_graph_sha256":sha(tree.as_bytes()),"host_artifact":symbols(&executable)?,"shared_library":symbols(&library)?,"production_enabled":false,"limits":["Synthetic host libraries only; not iOS/device or signed production qualification.","Process-exit artifacts are tested; privileged memory dumps and physical power loss are not certified."]}),
+        json!({"assertions":suite.tests,"driver":driver,"private_boundary_output_sha256":sha(boundary.as_bytes()),"host":{"os":env::consts::OS,"arch":env::consts::ARCH},"source":source,"feature_graph_sha256":sha(tree.as_bytes()),"host_artifact":symbols(&executable)?,"shared_library":symbols(&library)?,"production_enabled":false,"limits":["Synthetic host libraries only; not iOS/device or signed production qualification.","Process-exit artifacts are tested; privileged memory dumps and physical power loss are not certified."]}),
     )
 }

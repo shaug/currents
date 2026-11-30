@@ -1,6 +1,7 @@
 mod checks;
 mod cipher;
 mod financekit_gate;
+mod inventory;
 mod native;
 mod quality;
 mod readiness;

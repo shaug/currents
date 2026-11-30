@@ -280,37 +280,9 @@ pub fn inspect_stdin() -> Result<(), String> {
 }
 /// Synthetic contract qualification is deliberately separate from private activation.
 pub fn qualify() -> Result<Value, String> {
-    let assertions = ["cur_047_1", "cur_047_2", "cur_047_3"];
-    let list = crate::checks::cargo(&[
-        "test",
-        "--locked",
-        "-p",
-        "currents-service",
-        "--test",
-        "household_readiness",
-        "--",
-        "--list",
-    ])?;
-    let found: BTreeSet<_> = list
-        .lines()
-        .filter_map(|s| s.strip_suffix(": test"))
-        .collect();
-    if found != assertions.into_iter().collect() {
-        return Err(
-            "BLOCKED: household-inputs requires exactly cur_047_1, cur_047_2 and cur_047_3".into(),
-        );
-    }
-    let output = crate::checks::cargo(&[
-        "test",
-        "--locked",
-        "-p",
-        "currents-service",
-        "--test",
-        "household_readiness",
-    ])?;
-    if !output.contains("3 passed; 0 failed; 0 ignored") {
-        return Err("BLOCKED: incomplete household-inputs execution".into());
-    }
+    let (suite, _) =
+        crate::checks::run_named("CUR-047", "currents-service", "household_readiness", &[])?;
+    let assertions = suite.tests;
     use sha2::{Digest, Sha256};
     let mut inputs = Vec::new();
     for path in [

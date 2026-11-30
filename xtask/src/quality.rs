@@ -703,38 +703,13 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
     }
 }
 pub fn ticket() -> Result<Value> {
-    let assertions = ["cur_003_1", "cur_003_2", "cur_003_3", "cur_003_4"];
-    let list = cargo(&[
-        "test",
-        "--locked",
-        "-p",
+    let (suite, _) = crate::checks::run_named(
+        "CUR-003",
         "currents-types",
-        "--test",
         "quality_gates",
-        "--",
-        "--list",
-    ])?;
-    let tests: BTreeSet<_> = list
-        .lines()
-        .filter_map(|l| l.strip_suffix(": test"))
-        .collect();
-    if tests != assertions.into_iter().collect() {
-        return Err("CUR-003 missing or unexpected test assertions".into());
-    }
-    let out = cargo(&[
-        "test",
-        "--locked",
-        "-p",
-        "currents-types",
-        "--test",
-        "quality_gates",
-        "--",
-        "--test-threads=1",
-    ])?;
-    if !out.contains("4 passed; 0 failed; 0 ignored") {
-        return Err("CUR-003 incomplete execution".into());
-    }
-    Ok(json!({"assertions":assertions}))
+        &["--test-threads=1"],
+    )?;
+    Ok(json!({"assertions":suite.tests}))
 }
 
 #[cfg(test)]
