@@ -263,11 +263,11 @@ pub(crate) fn describe_in(
     };
     let replaces = |record: &AuthoritativeRecordV1| {
         matches!(record, AuthoritativeRecordV1::RecognitionCorrectionRevision(r)
-            if matches!(r.remap_disposition,
-                RecognitionCorrectionRemapV1::ReplacedLegs { replacement_adoption, .. }
-                    if replacement_adoption == a.id.into()))
+            if matches!(&r.remap_disposition,
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(adoptions))
+                    if adoptions.replacement == a.id))
     };
-    if a.prior_pending.is_some() && items.iter().any(replaces) {
+    if a.prior_pending().is_some() && items.iter().any(replaces) {
         let at = m
             .definitions
             .iter()
@@ -433,21 +433,13 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             {
                 return Err(EngineError::invalid());
             }
-            match a.status {
+            match &a.status {
                 ActivityStatusV1::Pending => {
-                    if a.recognition.is_some()
-                        || a.prior_pending.is_some()
-                        || a.opening.is_some()
-                        || a.unresolved_account.is_some()
-                    {
-                        return Err(EngineError::invalid());
-                    }
                     m.define("PendingAdoption", a.id, 0, false);
                 }
-                ActivityStatusV1::Posted => {
-                    let recognition = a.recognition.ok_or_else(EngineError::invalid)?;
-                    m.reference(&["Recognition"], recognition, None);
-                    if let Some(prior) = a.prior_pending {
+                ActivityStatusV1::Posted(posted) => {
+                    m.reference(&["Recognition"], posted.recognition, None);
+                    if let Some(prior) = posted.kind.prior_pending() {
                         m.reference(&["PendingAdoption"], prior, None);
                         m.define("PendingConsumption", prior, 0, false);
                     }
@@ -463,8 +455,8 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.policy(&a.governing_policy);
             m.interpretation(&a.interpretation);
-            if let Some(opening) = &a.opening {
-                if a.prior_pending.is_some() || opening.included_activity.len() > 4096 {
+            if let Some(opening) = a.opening() {
+                if opening.included_activity.len() > 4096 {
                     return Err(EngineError::invalid());
                 }
                 m.reference(&["AccountingSegment"], opening.segment_id, None);
@@ -513,9 +505,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         }
         AuthoritativeRecordV1::AccountAlias(_) | AuthoritativeRecordV1::OwnershipPerimeter(_) => {}
         AuthoritativeRecordV1::ImportReceipt(receipt) => {
-            if receipt.complete && (receipt.truncated || receipt.result != ImportResult::Complete) {
-                return Err(EngineError::invalid());
-            }
             for content in &receipt.contents {
                 m.content(content)?;
             }
@@ -570,18 +559,23 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 RecognitionCorrectionRemapV1::ReinterpretedStableLegs(new) => {
                     m.policy(&new.governing_policy);
                 }
-                RecognitionCorrectionRemapV1::ReplacedLegs {
-                    retired_adoption,
-                    replacement_adoption,
-                } => {
-                    if retired_adoption == replacement_adoption {
-                        return Err(EngineError::invalid());
-                    }
-                    // A loan payment resolution names the two payments.
-                    let owners = ["ActivityAdoption", "LoanPayment"];
-                    m.reference(&owners, retired_adoption, None);
-                    m.reference(&owners, replacement_adoption, None);
-                    m.define("ReplacedAdoption", retired_adoption, 0, false);
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(adoptions))
+                    if adoptions.retired != adoptions.replacement =>
+                {
+                    m.reference(&["ActivityAdoption"], adoptions.retired, None);
+                    m.reference(&["ActivityAdoption"], adoptions.replacement, None);
+                    m.define("ReplacedAdoption", adoptions.retired, 0, false);
+                }
+                // A loan payment resolution names the two payments.
+                RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(
+                    payments,
+                )) if payments.retired != payments.replacement => {
+                    m.reference(&["LoanPayment"], payments.retired, None);
+                    m.reference(&["LoanPayment"], payments.replacement, None);
+                    m.define("ReplacedLoanPayment", payments.retired, 0, false);
+                }
+                RecognitionCorrectionRemapV1::ReplacedLegs(_) => {
+                    return Err(EngineError::invalid());
                 }
                 RecognitionCorrectionRemapV1::ReplacedTrade {
                     retired_trade,
@@ -734,15 +728,18 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         }
         AuthoritativeRecordV1::CorporateAction(action) => {
             m.reference(&["Security"], action.security, None);
-            for adjustment in &action.adjustments {
-                m.reference(&["Position"], adjustment.position, None);
-                m.reference(&["Recognition"], adjustment.recognition, None);
-            }
-            for paid in &action.cash_in_lieu {
-                m.reference(&["Position"], paid.position, None);
-                m.reference(&["FinancialEvent"], paid.event_id, None);
-                m.reference(&["Recognition"], paid.recognition, None);
-                m.adopted_leg(paid.cash.leg_id, Some(&paid.cash.source));
+            // An unsupported action states neither list.
+            if let CorporateActionTermsV1::Split(split) = &action.terms {
+                for adjustment in &split.adjustments {
+                    m.reference(&["Position"], adjustment.position, None);
+                    m.reference(&["Recognition"], adjustment.recognition, None);
+                }
+                for paid in &split.cash_in_lieu {
+                    m.reference(&["Position"], paid.position, None);
+                    m.reference(&["FinancialEvent"], paid.event_id, None);
+                    m.reference(&["Recognition"], paid.recognition, None);
+                    m.adopted_leg(paid.cash.leg_id, Some(&paid.cash.source));
+                }
             }
             m.interpretation(&action.interpretation);
         }
@@ -1276,33 +1273,39 @@ mod tests {
     fn leg_correction_references_adoptions_or_loan_payments() {
         let retired = "00000000-0000-0000-0000-000000001300";
         let replacement = "00000000-0000-0000-0000-000000001400";
-        let revision: RecognitionCorrectionRevisionV1 = serde_json::from_value(serde_json::json!({
-            "id": "00000000-0000-0000-0000-000000001450",
-            "schema_version": 3,
-            "prior_recognition": "00000000-0000-0000-0000-000000001304",
-            "replacement_recognition": "00000000-0000-0000-0000-000000001404",
-            "reason": "Synthetic resolution",
-            "remap_disposition": {"ReplacedLegs": {
-                "retired_adoption": retired,
-                "replacement_adoption": replacement
-            }}
-        }))
-        .unwrap();
-        let m = describe(&AuthoritativeRecordV1::RecognitionCorrectionRevision(
-            revision,
-        ))
-        .unwrap();
-        for id in [retired, replacement] {
+        for (kind, owner, replaced) in [
+            ("Adoption", "ActivityAdoption", "ReplacedAdoption"),
+            ("LoanPayment", "LoanPayment", "ReplacedLoanPayment"),
+        ] {
+            let revision: RecognitionCorrectionRevisionV1 =
+                serde_json::from_value(serde_json::json!({
+                    "id": "00000000-0000-0000-0000-000000001450",
+                    "schema_version": 3,
+                    "prior_recognition": "00000000-0000-0000-0000-000000001304",
+                    "replacement_recognition": "00000000-0000-0000-0000-000000001404",
+                    "reason": "Synthetic resolution",
+                    "remap_disposition": {"ReplacedLegs": {
+                        "kind": kind,
+                        "value": {"retired": retired, "replacement": replacement}
+                    }}
+                }))
+                .unwrap();
+            let m = describe(&AuthoritativeRecordV1::RecognitionCorrectionRevision(
+                revision,
+            ))
+            .unwrap();
+            for id in [retired, replacement] {
+                assert!(
+                    m.references
+                        .iter()
+                        .any(|r| r.kinds == [owner] && r.id == id)
+                );
+            }
             assert!(
-                m.references
+                m.definitions
                     .iter()
-                    .any(|r| r.kinds == ["ActivityAdoption", "LoanPayment"] && r.id == id)
+                    .any(|d| d.kind == replaced && d.id == retired)
             );
         }
-        assert!(
-            m.definitions
-                .iter()
-                .any(|d| d.kind == "ReplacedAdoption" && d.id == retired)
-        );
     }
 }

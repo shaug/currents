@@ -72,7 +72,7 @@ while every retrieval retains its distinct receipt. Changed content creates a
 new immutable observation and prior-version edge. Publishing staged bytes,
 receipts, observations, decisions and the receipt's cursor is one transaction.
 No receipt or cursor is exposed before commit. Previously published incomplete
-sub-batches retain their incomplete/truncated flags; a later complete receipt
+sub-batches keep their partial or truncated result; a later complete receipt
 never rewrites them. Provider completeness claims and sanitization belong to the
 acquisition adapter; storage cannot infer them. Unpublished staging is not
 history. An append spends the handles it receives, along with the instruction
@@ -95,13 +95,13 @@ are provenance identities, not nonexistent authoritative actor/device tables.
 
 Storage reads references from the typed record, never from its JSON. The
 exhaustive AuthoritativeRecordV1 match in storage/references.rs documents
-record-specific edges, and a typed walk adds the account, unit, dataset and
-catalog version of every account ID, amount and read basis a record holds.
-Every record kind that states a schema version must state the one storage
-accepts. It checks observation predecessor/tombstone, parse source,
+record-specific edges. It checks observation predecessor/tombstone, parse source,
 facets, allocations, event/leg/recognition/segment closure, decision and review
 references, policies, account/unit roles, organization and planning references.
-A missing ID or wrong kind fails the transaction. Storage does not claim that
+A typed walk adds the account, unit, dataset and catalog version of every
+account ID, amount and read basis a record holds. Every record kind that states
+a schema version must state the one storage accepts. A missing ID or wrong kind
+fails the transaction. Storage does not claim that
 absent provenance contract or semantic allocation conservation is implemented.
 
 Committed CommandResultV1 effects receive the same structural checks on append,

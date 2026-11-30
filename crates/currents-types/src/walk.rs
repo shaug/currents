@@ -104,7 +104,15 @@ impl Walk for RecognitionCorrectionRemapV1 {
     fn walk(&self, walker: &mut dyn Walker) {
         match self {
             Self::ReinterpretedStableLegs(reinterpretation) => reinterpretation.walk(walker),
-            Self::UnchangedStableLegs | Self::ReplacedLegs { .. } | Self::ReplacedTrade { .. } => {}
+            Self::ReplacedLegs(legs) => legs.walk(walker),
+            Self::UnchangedStableLegs | Self::ReplacedTrade { .. } => {}
+        }
+    }
+}
+impl<T: Walk> Walk for ActivityStatusV1<T> {
+    fn walk(&self, walker: &mut dyn Walker) {
+        if let Self::Posted(posted) = self {
+            posted.walk(walker);
         }
     }
 }

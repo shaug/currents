@@ -197,7 +197,7 @@ Catalog and activity commands use `SetAccountCatalog(CatalogRequestV1)` and `Ado
 
 `CatalogRequestV1` combines the existing catalog payload with a fresh revision ID, exact prior revision, explicit ownership and `AccountOriginV1`. A complete owner-approved creation request explicitly asserts new-account ownership and retains an unknown opening; any applicable accepted perimeter assertions must agree. No dangling predeclared Account reference, default share or perimeter rewrite is introduced. Internal control accounts require an explicit role (unresolved equity, opening equity, income flow or expense flow) and creation boundary. An immutable `AccountCatalogRevisionV1` binds metadata to the original component/account. Revision chains cannot fork, drop aliases or change native class/unit/sign/account identity. Creation freezes metadata declarations only; later metadata changes have no financial effect. Declaration must commit before financial preview at the new head.
 
-`ActivityRequestV1` supplies an adoption ID, explicit event and legs, exact source observation/addressed parse product/facet/amount bindings, owner interpretation and an exact governing DatasetPolicy reference. `Pending` is an explicit adopted assertion, not inferred from source age, absence or arbitrary text. Pending activity has no native entry or hold. A posted adoption may name one exact prior pending adoption; consuming that exposure does not recognize its earlier amount. Immutable `ActivityAdoptionV1` records the approved sources and pending relationship, so reparsing or enrichment cannot silently replace the adopted meaning. This initial route retains C07's one-facet-per-observation boundary: retained parser products and explicit source-revision ancestors must preserve that facet lineage. Multi-facet decomposition is unsupported rather than guessed.
+`ActivityRequestV1` supplies an adoption ID, explicit event and legs, exact source observation/addressed parse product/facet/amount bindings, owner interpretation and an exact governing DatasetPolicy reference. `Pending` is an explicit adopted assertion, not inferred from source age, absence or arbitrary text. Pending activity has no native entry or hold. A posted adoption may name one exact prior pending adoption; consuming that exposure does not recognize its earlier amount. Immutable `ActivityAdoptionV1` records the approved sources and pending relationship, so reparsing or enrichment cannot silently replace the adopted meaning. A request's `status` is `Pending` or `Posted(PostedActivityV1 { terms:RecognitionTermsV1, kind })`, and `kind` is `Movement(MovementActivityV1 { prior_pending, unresolved_account })` or `Opening(OpeningBasisV1)`. An adoption's `status` has the same form, with `PostedAdoptionV1 { recognition, kind }` in place of the terms. A pending activity therefore has no terms or recognition, and an opening names no pending adoption or unresolved account. This initial route retains C07's one-facet-per-observation boundary: retained parser products and explicit source-revision ancestors must preserve that facet lineage. Multi-facet decomposition is unsupported rather than guessed.
 
 Financial terms separately identify recognition and lineage, postings, bookkeeping date and exact DateConversionPolicy. Governing DatasetPolicy and date conversion policy are distinct typed roles, never a latest-policy default. Reconstructed DomainState retains DatasetPolicy by exact (id, version), atomically with its processed prefix; date policies use C05's verified exact-version index. Later policy records do not reinterpret earlier adopted meaning. Unexplained movement requires an explicitly named unresolved-equity control account; it does not imply income or an absolute opening balance. Supported initial opening terms contain exact component, amount, evidence, cutoff and inclusion map. The opening amount equals its balance evidence in the source's convention, where a liability's balance is the positive amount owed. The opening leg posts that amount converted by the account's normal sign: a debit-normal account posts it unchanged, and a credit-normal account, such as a liability, posts its negation, a credit. This initial-anchor path supports civil-date boundaries: every opening posting effective date must equal the cutoff, and subsequent postings to the anchored account must be strictly after it independently of leg dates. Instant-valued posting dates needing conversion are rejected for these boundary checks rather than guessed; unrelated unanchored C05 date-policy conversion is unchanged. Replacement/correction and general association inference remain later owners' contracts. All new records require typed persisted reference closure and exact-prefix replay validation; a merely deserializable or unsupported version is not healthy history.
 
@@ -290,8 +290,9 @@ retired leg is refused, and so are records with allocations. The old records
 stay byte-identical.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names both
-adoptions, then the new event, legs, adoption and recognition, then the
+`ReplacedLegs(Adoption(ReplacedAdoptionV1 { retired, replacement }))`
+disposition names both adoptions, then the new event, legs, adoption and
+recognition, then the
 organization records of each answer in request order. The planner and replay
 check those records with C10's rules. Its accounting intent is `Corrections`
 with one correction, so C05 reverses the original once at its own dates and adds
@@ -315,8 +316,9 @@ stay unsupported. Every path above refuses a recognition with a security-unit
 posting; a trade's cost, quantity or date changes only through
 `replace_trade` (see the CUR-022 trade correction checkpoint in C11). A loan
 payment's recognition changes only through the C11 resolution of its
-unresolved portion, whose revision uses this disposition with the two payment
-records in place of the adoptions. There is no command route.
+unresolved portion, whose revision names the two payment records in a
+`ReplacedLegs(LoanPayment(ReplacedLoanPaymentV1 { retired, replacement }))`
+disposition. There is no command route.
 
 A purchase that consumed a pending adoption keeps it consumed exactly once.
 The new adoption names the same pending adoption, and the same commit
@@ -330,11 +332,13 @@ still shows the retired adoption consuming it.
 ### CUR-016 segment replacement checkpoint
 
 `SegmentEngine::replace` previews the replacement of one account component's
-active segment. `SegmentReplacementV1 { prior_segment, opening, backfill,
-approved_accounts }` names the active segment, a posted opening draft
+active segment. `SegmentReplacementV1 { prior_segment, opening,
+approved_accounts, backfill }` names the active segment, a posted opening draft
 (`ActivityRequestV1` with balance evidence, whose `segment_id` names the
-successor), ordered posted backfill drafts and the approved accounts. The new
-cutoff may equal the old one (an anchor correction) or come before it.
+successor), the approved accounts and the backfill. A cash account's backfill
+is `Movements(MovementBackfillV1 { movements, transfers, reemissions })`, whose
+`movements` are ordered posted drafts. The new cutoff may equal the old one (an
+anchor correction) or come before it.
 Each backfill posts to the anchored account, after the new cutoff and through
 the old one, with retained movement evidence in the account's unit. The
 approved accounts must equal the accounts the plan touches.
@@ -361,11 +365,12 @@ still refuses activity at or before every opening cutoff.
 
 The preview refuses a backfill leg on another external account unless it joins
 a transfer family (see the cross-account closure checkpoint). A quantity
-account's replacement takes its backfill from `trades` instead and reverses the
+account's backfill is `Trades` instead, and its replacement reverses the
 allocations that read its lots (see the CUR-021 quantity openings checkpoint in
-C11). A cash replacement with `trades` is refused. Dependent records follow the
-CUR-016 dependent invalidation checkpoint. There is no command route,
-`OperationV1` variant or owner residual decision.
+C11). The preview refuses a cash account's `Trades` backfill and a quantity
+account's `Movements` backfill. Dependent records follow the CUR-016 dependent
+invalidation checkpoint. There is no command route, `OperationV1` variant or
+owner residual decision.
 
 ### CUR-016 cross-account closure checkpoint
 
@@ -377,7 +382,7 @@ opening cutoff, so no other recognition on the account can sit at or before
 it. Ordinary adoption also keeps refusing activity at or before a replaced
 opening's cutoff.
 
-`SegmentReplacementV1` adds `transfers` and `reemissions`. A
+A movement backfill also names `transfers` and `reemissions`. A
 `TransferJoinV1 { revision, prior_revision, leg, source }` names a family's
 current revision, the fresh ID of its next revision, the backfilled leg that
 joins it and that leg's captured relationship fact. The fact decides the
@@ -1947,13 +1952,16 @@ forged holding or absence is refused. Holdings claims stay with CUR-017.
 ReinvestmentRequestV1 { schema_version, id, dividend:ActivityRequestV1, purchase:TradeRequestV1 }
 ReinvestmentV1 { id, schema_version, adoption, trade }
 SplitV1 { numerator:i64, denominator:i64, prior_basis:u32, resulting_basis:u32 }
-CorporateActionTermsV1 = Split(SplitV1) | Unsupported(String)
 SplitAdjustmentV1 { position, recognition }
 CashInLieuV1 { position, event_id, cash:AdoptedFacetV1, fraction:Amount, recognition }
-CorporateActionV1 { id, schema_version, security, effective:TemporalValue, terms, adjustments, cash_in_lieu, interpretation }
+SplitActionV1 { split:SplitV1, adjustments:Vec<SplitAdjustmentV1>, cash_in_lieu:Vec<CashInLieuV1> }
+CorporateActionTermsV1 = Split(SplitActionV1) | Unsupported(String)
+CorporateActionV1 { id, schema_version, security, effective:TemporalValue, terms:CorporateActionTermsV1, interpretation }
 SplitAdjustmentRequestV1 { position, terms:RecognitionTermsV1 }
 CashInLieuRequestV1 { position, event:FinancialEventV1, cash:AdoptedLegV1, fraction:Amount, terms:RecognitionTermsV1 }
-CorporateActionRequestV1 { schema_version, id, security, effective, terms, adjustments, cash_in_lieu, interpretation }
+SplitRequestV1 { split:SplitV1, adjustments:Vec<SplitAdjustmentRequestV1>, cash_in_lieu:Vec<CashInLieuRequestV1> }
+CorporateActionRequestTermsV1 = Split(SplitRequestV1) | Unsupported(String)
+CorporateActionRequestV1 { schema_version, id, security, effective, terms:CorporateActionRequestTermsV1, interpretation }
 ```
 
 `AuthoritativeRecordV1` adds `Reinvestment(ReinvestmentV1)` and
@@ -2002,8 +2010,8 @@ dated before it is refused.
 
 Any other action, such as a merger or spin-off, is `Unsupported` with a short
 kind. It names its retained evidence in its interpretation and has no
-adjustment or cash in lieu; a request with either is refused. It commits with
-`NoEffect` and changes no quantity.
+adjustment or cash in lieu. It commits with `NoEffect` and changes no
+quantity.
 
 `InvestmentEngine::holdings` adds `basis`, the security's quantity basis on the
 read's day, and `unresolved`, each unsupported action on the security effective
@@ -2103,14 +2111,13 @@ second opening of the account. A split after a committed opening adjusts its
 quantity as usual. After the opening, a trade on the account dated at or before
 the cutoff is refused, as cash activity is.
 
-`SegmentReplacementV1` adds `trades:Vec<TradeRequestV1>`. A quantity
-account's segment replacement swaps its holdings-based opening for an earlier
-or same-date one and backfills the buys and sells between the two cutoffs as
-trades, in plan order. Its `backfill`, `transfers` and `reemissions` must be
-empty, and a cash replacement's `trades` must be empty. Each trade is a buy or
-sale of the account's position with a known quantity side whose leg and
-source fall after the new cutoff and on or before the old one; its cash side
-may be known or missing. The planner plans each trade as
+A quantity account's backfill is `Trades(Vec<TradeRequestV1>)`. Its segment
+replacement swaps its holdings-based opening for an earlier or same-date one
+and backfills the buys and sells between the two cutoffs as trades, in plan
+order. Each trade is a buy or sale of the account's position with a known
+quantity side whose leg and source fall after the new cutoff and on or before
+the old one; its cash side may be known or missing. The planner plans each
+trade as
 `InvestmentEngine::recognize` does against the prior prefix, except that the
 old opening's cutoff no longer refuses it and its inclusion map no longer owns
 a fact. Every other opening boundary, the cash account's included, still
@@ -2680,7 +2687,7 @@ service.
 ```text
 LoanPortionClassV1 = Principal | Interest | Fee
 LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceValue<Amount> }
-LoanPaymentV1 { schema_version, id, loan, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, terms:RecognitionTermsV1, interpretation, governing_policy }
+LoanPaymentV1 { schema_version, id, loan, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, unresolved_account:Option<AccountId>, terms:RecognitionTermsV1, interpretation, governing_policy }
 LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> }
 LoanUnresolvedPortionV1 { account:AccountId, amount:Amount }
 LoanPaymentRecordV1 { id, schema_version, loan, event_id, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation, governing_policy }
@@ -2743,12 +2750,12 @@ payment.
 A payment's principal, its interest or both may be `Unknown` (technical design
 section 8). The loan then moves only by a principal the owner states, never by
 a guess. The unknown portion is the payment minus the known portions. It posts
-to the account `terms.unresolved_account` names, which must be an open
+to the account `unresolved_account` names, which must be an open
 `UnresolvedEquity` account (ruling G7 on #33), on the cash leg's dates. The
 record's `unresolved` names that account and the amount, and each unknown
 portion keeps its class, its account and `Unknown`. An unknown principal posts
 nothing to the loan and has no principal leg. A payment whose portions are all
-known has no `unresolved` entry. Replay restores `terms.unresolved_account`
+known has no `unresolved` entry. Replay restores `unresolved_account`
 from `unresolved`.
 
 The planner also refuses:
@@ -2789,8 +2796,9 @@ portions to sum exactly to the payment, so the new amounts sum exactly to the
 unresolved portion, and the new record has no `unresolved` entry.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
-`ReplacedLegs { retired_adoption, replacement_adoption }` disposition names the
-retired and the new payment record, then the new payment's records. Its
+`ReplacedLegs(LoanPayment(ReplacedLoanPaymentV1 { retired, replacement }))`
+disposition names the retired and the new payment record, then the new
+payment's records. Its
 accounting intent is `Corrections` with one correction, so C05 reverses the
 original once at its own dates and adds the replacement at its dates: the
 unresolved amount leaves the `UnresolvedEquity` account, the principal reduces
@@ -2804,9 +2812,7 @@ records or owner values on a retired leg, and every dependent family the leg
 correction refuses. Replay derives the whole commit again from the prior
 prefix, so it refuses a commit whose amounts do not sum exactly or whose
 revision names another record. The chain audit follows each resolution as one
-edge from the retired payment to the new one. Storage lets a `ReplacedLegs`
-revision name an `ActivityAdoption` or a `LoanPayment`. There is no command
-route.
+edge from the retired payment to the new one. There is no command route.
 
 ### CUR-024 command routes
 
