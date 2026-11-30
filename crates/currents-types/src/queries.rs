@@ -107,4 +107,3 @@ dto!(ExplanationEdgeV1 {
     relationship: String
 });
 dto!(ExplanationV1 { basis:ReadBasis, roots:Vec<RecordId>, nodes:Vec<ExplanationNodeV1>, edges:Vec<ExplanationEdgeV1> });
-choices!(MatchKind { Manual, Rule });
