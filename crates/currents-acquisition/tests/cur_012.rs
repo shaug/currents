@@ -64,7 +64,7 @@ fn cur_012_1() {
         attachment.receipt.contents[0].byte_count,
         CommitSeq(104_857_600)
     );
-    assert!(attachment.receipt.complete);
+    assert_eq!(attachment.receipt.result, ImportResult::Complete);
     drop(attachment);
     let mut message = b"[]".to_vec();
     message.resize(1_048_576, b' ');

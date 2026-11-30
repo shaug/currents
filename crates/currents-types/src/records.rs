@@ -211,9 +211,12 @@ choices!(ReviewDisposition {
     Rejected,
     NeedsEvidence
 });
+// How a retrieval ended: complete, partial, cut short by the source, or
+// failed. Only a complete receipt is evidence of complete retrieval.
 choices!(ImportResult {
     Complete,
     Partial,
+    Truncated,
     Failed
 });
 choices!(MatchKind { Manual, Rule });
@@ -266,7 +269,7 @@ dto!(AccountAliasV1 {
     alias: SourceAliasV1
 });
 dto!(OwnershipPerimeterV1 { id:RecordId, version:u32, ownership:Vec<OwnershipV1> });
-dto!(ImportReceiptV1 { id:RecordId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, truncated:bool, complete:bool, contents:Vec<ContentReferenceV1> });
+dto!(ImportReceiptV1 { id:RecordId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, contents:Vec<ContentReferenceV1> });
 dto!(ReportedFieldV1 { name:String, value:SourceValue<String> });
 dto!(ObservationVersionV1 { id:RecordId, source:SourceIdentityV1, original_ids:Vec<String>, sanitized_representation:String, reported_fields:Vec<ReportedFieldV1>, temporal:TemporalValue, semantic_kind:ObservationKind, prior_version:Option<RecordId>, tombstone_of:Option<RecordId>, content_digest:Digest });
 dto!(MovementFacetV1 { lineage_key:RecordId, kind:ObservationKind, amount:SourceValue<Amount>, temporal:TemporalValue });

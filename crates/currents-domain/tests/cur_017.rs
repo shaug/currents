@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
-use fixture::{amount, date, id};
+use fixture::{KindMut, TermsMut, amount, date, id};
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -393,8 +393,6 @@ fn import_receipt(n: u32, from: SourceIdentityV1, coverage: &Value) -> ImportRec
         received_time: serde_json::from_value(json!("2026-12-01T00:00:00Z")).unwrap(),
         result: ImportResult::Complete,
         cursor: SourceValue::Absent,
-        truncated: false,
-        complete: true,
         contents: vec![],
     }
 }
@@ -1220,7 +1218,7 @@ impl World {
             item.leg.effective = date(day);
             item.leg.posting = date(day);
         }
-        let terms = request.financial.as_mut().unwrap();
+        let terms = request.terms_mut();
         terms.bookkeeping_date = date(day);
         terms.postings[0].account_id = account(on);
         for posting in &mut terms.postings {
@@ -1735,13 +1733,13 @@ impl World {
             item.leg.effective = date(day);
             item.leg.posting = date(day);
         }
-        let terms = request.financial.as_mut().unwrap();
+        let terms = request.terms_mut();
         terms.bookkeeping_date = date(day);
         for posting in &mut terms.postings {
             posting.effective = date(day);
             posting.posting = date(day);
         }
-        terms.opening = Some(OpeningBasisV1 {
+        request.set_opening(OpeningBasisV1 {
             segment_id: id(SEGMENT),
             component_id: id(ACCOUNT_A + 1),
             amount: amount(value),

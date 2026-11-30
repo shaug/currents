@@ -438,7 +438,6 @@
           },
           "legs": []
         },
-        "financial": null,
         "governing_policy": {
           "id": "00000000-0000-0000-0000-000000000001",
           "version": 1
@@ -450,9 +449,10 @@
           "reason": "synthetic"
         },
         "legs": [],
-        "prior_pending": null,
         "schema_version": 1,
-        "status": "Pending"
+        "status": {
+          "kind": "Pending"
+        }
       }
     },
     "protocol_version": 1
@@ -713,6 +713,7 @@
             }
           }
         ],
+        "unresolved_account": "00000000-0000-0000-0000-000000005140",
         "terms": {
           "recognition_id": "00000000-0000-0000-0000-000000005304",
           "lineage": "00000000-0000-0000-0000-000000005305",
@@ -802,9 +803,7 @@
           "date_policy": {
             "id": "00000000-0000-0000-0000-000000000103",
             "version": 1
-          },
-          "unresolved_account": "00000000-0000-0000-0000-000000005140",
-          "opening": null
+          }
         },
         "interpretation": {
           "kind": "Interpretation",

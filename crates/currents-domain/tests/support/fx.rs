@@ -236,8 +236,6 @@ pub fn charged(
                 id: id(103),
                 version: 1,
             },
-            unresolved_account: None,
-            opening: None,
         },
         source,
         destination,

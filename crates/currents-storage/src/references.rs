@@ -271,7 +271,7 @@ pub(crate) fn describe_in(
                 RecognitionCorrectionRemapV1::ReplacedLegs { replacement_adoption, .. }
                     if replacement_adoption == a.id))
     };
-    if a.prior_pending.is_some() && items.iter().any(replaces) {
+    if a.prior_pending().is_some() && items.iter().any(replaces) {
         let at = m
             .definitions
             .iter()
@@ -473,25 +473,17 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             {
                 return Err(EngineError::invalid());
             }
-            match a.status {
+            let posted = &v["status"]["value"];
+            let kind = &posted["kind"]["value"];
+            match &a.status {
                 ActivityStatusV1::Pending => {
-                    if a.recognition.is_some()
-                        || a.prior_pending.is_some()
-                        || a.opening.is_some()
-                        || a.unresolved_account.is_some()
-                    {
-                        return Err(EngineError::invalid());
-                    }
                     m.define("PendingAdoption", &v["id"], 0, false);
                 }
-                ActivityStatusV1::Posted => {
-                    if a.recognition.is_none() {
-                        return Err(EngineError::invalid());
-                    }
-                    m.reference(&["Recognition"], &v["recognition"], None);
-                    if a.prior_pending.is_some() {
-                        m.reference(&["PendingAdoption"], &v["prior_pending"], None);
-                        m.define("PendingConsumption", &v["prior_pending"], 0, false);
+                ActivityStatusV1::Posted(_) => {
+                    m.reference(&["Recognition"], &posted["recognition"], None);
+                    if a.prior_pending().is_some() {
+                        m.reference(&["PendingAdoption"], &kind["prior_pending"], None);
+                        m.define("PendingConsumption", &kind["prior_pending"], 0, false);
                     }
                 }
             }
@@ -505,12 +497,12 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             m.policy(&v["governing_policy"]);
             m.interpretation(&v["interpretation"]);
-            m.reference(&["Account"], &v["unresolved_account"], None);
-            if let Some(opening) = &a.opening {
-                if a.prior_pending.is_some() || opening.included_activity.len() > 4096 {
+            m.reference(&["Account"], &kind["unresolved_account"], None);
+            if let Some(opening) = a.opening() {
+                if opening.included_activity.len() > 4096 {
                     return Err(EngineError::invalid());
                 }
-                let opening = &v["opening"];
+                let opening = kind;
                 m.reference(&["AccountingSegment"], &opening["segment_id"], None);
                 m.reference(&["AccountComponent"], &opening["component_id"], None);
                 m.adopted_source(&opening["evidence"]);
@@ -560,10 +552,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.many(&["AccountComponent"], &v["overlapping_components"]);
         }
         AuthoritativeRecordV1::AccountAlias(_) | AuthoritativeRecordV1::OwnershipPerimeter(_) => {}
-        AuthoritativeRecordV1::ImportReceipt(receipt) => {
-            if receipt.complete && (receipt.truncated || receipt.result != ImportResult::Complete) {
-                return Err(EngineError::invalid());
-            }
+        AuthoritativeRecordV1::ImportReceipt(_) => {
             for c in v["contents"].as_array().ok_or_else(EngineError::invalid)? {
                 m.content(c)?;
             }
@@ -859,17 +848,13 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 return Err(EngineError::version());
             }
             m.reference(&["Security"], &v["security"], None);
-            for adjustment in v["adjustments"]
-                .as_array()
-                .ok_or_else(EngineError::invalid)?
-            {
+            // An unsupported action's terms are a string with neither list.
+            let split = &v["terms"]["value"];
+            for adjustment in split["adjustments"].as_array().into_iter().flatten() {
                 m.reference(&["Position"], &adjustment["position"], None);
                 m.reference(&["Recognition"], &adjustment["recognition"], None);
             }
-            for paid in v["cash_in_lieu"]
-                .as_array()
-                .ok_or_else(EngineError::invalid)?
-            {
+            for paid in split["cash_in_lieu"].as_array().into_iter().flatten() {
                 m.reference(&["Position"], &paid["position"], None);
                 m.reference(&["FinancialEvent"], &paid["event_id"], None);
                 m.reference(&["Recognition"], &paid["recognition"], None);

@@ -1,5 +1,6 @@
 //! Synthetic pure-domain fixtures. Service tests persist real content and declare actual native accounts.
 use currents_domain::catalog::CatalogEngine;
+use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1, SegmentReplacementV1};
 use currents_types::*;
 use serde_json::json;
 pub fn id(n: u32) -> RecordId {
@@ -205,13 +206,11 @@ pub fn pending(binding: SourceFacetBindingV1, n: u32) -> ActivityRequestV1 {
             sources: vec![binding],
         }],
         status: ActivityStatusV1::Pending,
-        prior_pending: None,
         interpretation: adopted_interpretation,
         governing_policy: PolicyReferenceV1 {
             id: id(104),
             version: 1,
         },
-        financial: None,
     }
 }
 
@@ -296,7 +295,7 @@ pub fn monetary_state() -> DomainState {
 /// The activity recognition that posted `request` derives: its postings,
 /// its legs' allocations, and a scope over its civil effective dates.
 pub fn recognized(request: &ActivityRequestV1) -> RecognitionV1 {
-    let terms = request.financial.as_ref().unwrap();
+    let terms = request.terms().unwrap();
     let days: Vec<Date> = terms
         .postings
         .iter()
@@ -328,8 +327,7 @@ pub fn recognized(request: &ActivityRequestV1) -> RecognitionV1 {
 
 pub fn posted(binding: SourceFacetBindingV1, n: u32, counter: u32) -> ActivityRequestV1 {
     let mut request = pending(binding.clone(), n);
-    request.status = ActivityStatusV1::Posted;
-    request.financial = Some(RecognitionTermsV1 {
+    let terms = RecognitionTermsV1 {
         recognition_id: RecognitionId(id(n + 3).0),
         lineage: id(n + 4),
         postings: vec![
@@ -353,10 +351,92 @@ pub fn posted(binding: SourceFacetBindingV1, n: u32, counter: u32) -> ActivityRe
             id: id(103),
             version: 1,
         },
-        unresolved_account: None,
-        opening: None,
+    };
+    request.status = ActivityStatusV1::Posted(PostedActivityV1 {
+        terms,
+        kind: ActivityKindV1::Movement(MovementActivityV1 {
+            prior_pending: None,
+            unresolved_account: None,
+        }),
     });
     request
+}
+
+/// Mutable access to what a posted request or adoption recognizes. Each
+/// method panics on a pending one.
+pub trait KindMut {
+    fn kind_mut(&mut self) -> &mut ActivityKindV1;
+    fn movement_mut(&mut self) -> &mut MovementActivityV1 {
+        match self.kind_mut() {
+            ActivityKindV1::Movement(movement) => movement,
+            ActivityKindV1::Opening(_) => panic!("an opening, not movements"),
+        }
+    }
+    fn opening_mut(&mut self) -> &mut OpeningBasisV1 {
+        match self.kind_mut() {
+            ActivityKindV1::Opening(opening) => opening,
+            ActivityKindV1::Movement(_) => panic!("movements, not an opening"),
+        }
+    }
+    /// Recognize an opening on `opening` instead.
+    fn set_opening(&mut self, opening: OpeningBasisV1) {
+        *self.kind_mut() = ActivityKindV1::Opening(Box::new(opening));
+    }
+    /// Recognize movements with no pending adoption or unresolved account.
+    fn set_movement(&mut self) {
+        *self.kind_mut() = ActivityKindV1::Movement(MovementActivityV1 {
+            prior_pending: None,
+            unresolved_account: None,
+        });
+    }
+}
+impl KindMut for ActivityRequestV1 {
+    fn kind_mut(&mut self) -> &mut ActivityKindV1 {
+        self.terms_and_kind().1
+    }
+}
+impl KindMut for ActivityAdoptionV1 {
+    fn kind_mut(&mut self) -> &mut ActivityKindV1 {
+        match &mut self.status {
+            ActivityStatusV1::Posted(posted) => &mut posted.kind,
+            ActivityStatusV1::Pending => panic!("a pending adoption"),
+        }
+    }
+}
+/// The movements, transfers and re-emissions of a replacement that backfills
+/// movements. Each method panics on a trade backfill.
+pub trait MovementsOf {
+    fn movements(&self) -> &MovementBackfillV1;
+    fn movements_mut(&mut self) -> &mut MovementBackfillV1;
+}
+impl MovementsOf for SegmentReplacementV1 {
+    fn movements(&self) -> &MovementBackfillV1 {
+        match &self.backfill {
+            SegmentBackfillV1::Movements(backfill) => backfill,
+            SegmentBackfillV1::Trades(_) => panic!("a trade backfill"),
+        }
+    }
+    fn movements_mut(&mut self) -> &mut MovementBackfillV1 {
+        match &mut self.backfill {
+            SegmentBackfillV1::Movements(backfill) => backfill,
+            SegmentBackfillV1::Trades(_) => panic!("a trade backfill"),
+        }
+    }
+}
+/// Mutable access to a posted request's recognition terms.
+pub trait TermsMut {
+    fn terms_and_kind(&mut self) -> (&mut RecognitionTermsV1, &mut ActivityKindV1);
+    fn terms_mut(&mut self) -> &mut RecognitionTermsV1 {
+        self.terms_and_kind().0
+    }
+}
+impl TermsMut for ActivityRequestV1 {
+    fn terms_and_kind(&mut self) -> (&mut RecognitionTermsV1, &mut ActivityKindV1) {
+        match &mut self.status {
+            ActivityStatusV1::Posted(posted) => (&mut posted.terms, &mut posted.kind),
+            ActivityStatusV1::Pending => panic!("a pending request"),
+        }
+    }
 }
 
 /// Observation `n` reporting one balance of `value`, of unknown kind, parsed
@@ -386,7 +466,7 @@ pub fn supported_opening(state: &mut DomainState) -> ActivityRequestV1 {
     let balance = balance_evidence(state, 250, 3300);
     let included = evidence(state, 260, -96, None);
     let mut request = posted(balance.clone(), 700, 50);
-    request.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {
+    request.set_opening(OpeningBasisV1 {
         segment_id: id(707),
         component_id: id(11),
         amount: balance.amount,

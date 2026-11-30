@@ -2,14 +2,14 @@
 use crate::dependents::{self, Change, Dependents, OrganizationQuestionV1};
 use crate::investments::{InvestmentEngine, basis, quantity::day};
 use currents_types::{
-    AccountId, AccountingIndexV1, AccountingIntent, ActivityAdoptionV1, ActivityRequestV1,
-    ActivityStatusV1, AssignmentRemapV1, AuthoritativeRecordV1, CorrectionV1, Date, DecisionPlan,
-    DomainCommitV1, DomainState, EngineError, LegAssignedValueV1, LegId, LoanPaymentRecordV1,
-    LoanPaymentV1, OrganizationAssignmentV1, OrganizationRemapV1, OrganizationSourceV1,
-    OverrideActionV1, PolicyReferenceV1, RecognitionCorrectionRemapV1,
-    RecognitionCorrectionRevisionV1, RecognitionId, RecognitionKind, RecognitionTermsV1,
-    RecognitionV1, RecordId, SourceFacetBindingV1, SourceValue, StableLegsReinterpretationV1,
-    TradeRequestV1, TradeV1,
+    AccountId, AccountingIndexV1, AccountingIntent, ActivityAdoptionV1, ActivityKindV1,
+    ActivityRequestV1, ActivityStatusV1, AssignmentRemapV1, AuthoritativeRecordV1, CorrectionV1,
+    Date, DecisionPlan, DomainCommitV1, DomainState, EngineError, LegAssignedValueV1, LegId,
+    LoanPaymentRecordV1, LoanPaymentV1, MovementActivityV1, OrganizationAssignmentV1,
+    OrganizationRemapV1, OrganizationSourceV1, OverrideActionV1, PolicyReferenceV1,
+    PostedActivityV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1, RecognitionId,
+    RecognitionKind, RecognitionTermsV1, RecognitionV1, RecordId, SourceFacetBindingV1,
+    SourceValue, StableLegsReinterpretationV1, TradeRequestV1, TradeV1,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -1029,14 +1029,18 @@ fn reinterpreted(
 ) -> Result<(), EngineError> {
     let mut request = crate::recognition::restore(state, owner)?;
     request.governing_policy = governing_policy.clone();
-    request.financial = Some(RecognitionTermsV1 {
-        recognition_id: replacement.id,
-        lineage: prior.lineage,
-        postings: replacement.postings.clone(),
-        bookkeeping_date: prior.bookkeeping_date.clone(),
-        date_policy: prior.date_policy.clone(),
-        unresolved_account,
-        opening: None,
+    request.status = ActivityStatusV1::Posted(PostedActivityV1 {
+        terms: RecognitionTermsV1 {
+            recognition_id: replacement.id,
+            lineage: prior.lineage,
+            postings: replacement.postings.clone(),
+            bookkeeping_date: prior.bookkeeping_date.clone(),
+            date_policy: prior.date_policy.clone(),
+        },
+        kind: ActivityKindV1::Movement(MovementActivityV1 {
+            prior_pending: owner.prior_pending(),
+            unresolved_account,
+        }),
     });
     let derived = crate::recognition::readopt(state, &request, admission)?;
     if derived.as_ref() != Some(replacement)
@@ -1086,7 +1090,7 @@ fn original_adoption(
         .records
         .iter()
         .filter_map(|(key, record)| match record {
-            AuthoritativeRecordV1::ActivityAdoption(a) if a.recognition == Some(root) => {
+            AuthoritativeRecordV1::ActivityAdoption(a) if a.recognition() == Some(root) => {
                 Some((key, a))
             }
             _ => None,
@@ -1094,8 +1098,8 @@ fn original_adoption(
     let (key, owner) = owners.next().ok_or_else(EngineError::version)?;
     if owners.next().is_some()
         || *key != owner.id
-        || owner.opening.is_some()
-        || owner.status != ActivityStatusV1::Posted
+        || owner.opening().is_some()
+        || owner.posted().is_none()
     {
         return Err(EngineError::version());
     }
@@ -1234,7 +1238,7 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
                     if owner.id != *retired_adoption
                         || successor.id != *replacement_adoption
                         || next.leg_ids != successor.legs
-                        || successor.prior_pending != owner.prior_pending
+                        || successor.prior_pending() != owner.prior_pending()
                     {
                         return Err(invalid());
                     }
@@ -1260,7 +1264,7 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
         || state.records.values().any(|record| {
             matches!(record,
             AuthoritativeRecordV1::ActivityAdoption(adoption)
-                if adoption.recognition.is_some_and(|id| chains.is_replacement(id)))
+                if adoption.recognition().is_some_and(|id| chains.is_replacement(id)))
         })
     {
         return Err(invalid());

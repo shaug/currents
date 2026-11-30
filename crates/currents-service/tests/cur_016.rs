@@ -2,6 +2,7 @@
 use currents_domain::reconciliation::{
     ClaimApplicabilityV1, InvalidationReasonV1, ReconciliationEngine,
 };
+use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::segments::{
     SegmentEngine, SegmentPreviewV1, SegmentReplacementV1, TransferJoinV1,
 };
@@ -15,6 +16,7 @@ mod claims;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
+use fixture::{KindMut, MovementsOf, TermsMut};
 #[path = "support/replay.rs"]
 mod replay;
 #[path = "support/lifecycle.rs"]
@@ -45,7 +47,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         let mut request = fixture::posted(csv_binding(n), n + 100, 30);
         request.legs[0].leg.effective = fixture::date(day);
         request.legs[0].leg.posting = fixture::date(day);
-        let terms = request.financial.as_mut().unwrap();
+        let terms = request.terms_mut();
         terms.bookkeeping_date = fixture::date(day);
         for p in &mut terms.postings {
             p.effective = fixture::date(day);
@@ -78,13 +80,13 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
             })
             .collect(),
         captured_allocations: vec![],
-        recognitions: vec![requests[1].financial.as_ref().unwrap().recognition_id],
+        recognitions: vec![requests[1].terms().unwrap().recognition_id],
         residuals: vec![],
         superseded_adoptions: vec![requests[0].adoption_id, requests[2].adoption_id],
         survivor: Some(survivor),
         retired_recognitions: vec![
-            requests[0].financial.as_ref().unwrap().recognition_id,
-            requests[2].financial.as_ref().unwrap().recognition_id,
+            requests[0].terms().unwrap().recognition_id,
+            requests[2].terms().unwrap().recognition_id,
         ],
         interpretation: fixture::interpretation(),
         governing_policy: requests[0].governing_policy.clone(),
@@ -251,12 +253,12 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     declare_template(&mut f, &fixture::monetary_state()).await;
     publish_csv(&mut f, 200, "1", "2026-11-01").await;
     let activity = fixture::posted(csv_binding(200), 300, 30);
-    let original_id = activity.financial.as_ref().unwrap().recognition_id;
+    let original_id = activity.terms().unwrap().recognition_id;
     submit(&mut f, 30200, OperationV1::AdoptActivity(activity.clone())).await;
     refresh_financial(&mut f, None).await;
     publish_csv(&mut f, 220, "1", "2026-11-01").await;
     let unrelated = fixture::posted(csv_binding(220), 320, 30);
-    let unrelated_id = unrelated.financial.as_ref().unwrap().recognition_id;
+    let unrelated_id = unrelated.terms().unwrap().recognition_id;
     submit(&mut f, 30220, OperationV1::AdoptActivity(unrelated)).await;
     let old_basis = refresh_financial(&mut f, None).await;
     let original_key = RecordId(original_id.0);
@@ -587,7 +589,7 @@ fn dated_draft(
     leg.account_id = account(on);
     leg.effective = effective.clone();
     leg.posting = booking.clone();
-    let terms = draft.financial.as_mut().unwrap();
+    let terms = draft.terms_mut();
     terms.bookkeeping_date = booking.clone();
     terms.postings[0].account_id = account(on);
     for posting in &mut terms.postings {
@@ -606,7 +608,7 @@ fn opening_draft(
     cutoff: &str,
 ) -> ActivityRequestV1 {
     let mut draft = dated_draft(source.clone(), n, on, EQUITY, cutoff, cutoff);
-    draft.financial.as_mut().unwrap().opening = Some(OpeningBasisV1 {
+    draft.set_opening(OpeningBasisV1 {
         segment_id: fixture::id(segment),
         component_id: fixture::id(on + 1),
         amount: source.amount,
@@ -635,18 +637,19 @@ fn replacement_request(
             base + 17,
             opening.1,
         ),
-        backfill: vec![dated_draft(
-            retained(base + 100, backfill.0),
-            base + 110,
-            on,
-            EXPENSE,
-            backfill.1,
-            backfill.2,
-        )],
-        trades: vec![],
         approved_accounts: vec![account(on), account(EQUITY), account(EXPENSE)],
-        transfers: vec![],
-        reemissions: vec![],
+        backfill: SegmentBackfillV1::Movements(MovementBackfillV1 {
+            movements: vec![dated_draft(
+                retained(base + 100, backfill.0),
+                base + 110,
+                on,
+                EXPENSE,
+                backfill.1,
+                backfill.2,
+            )],
+            transfers: vec![],
+            reemissions: vec![],
+        }),
     }
 }
 
@@ -793,7 +796,7 @@ fn large_replacement() -> SegmentReplacementV1 {
         3017,
         "2026-10-30",
     );
-    request.backfill = (0..LARGE_BACKFILL)
+    request.movements_mut().movements = (0..LARGE_BACKFILL)
         .map(|i| {
             let n = LARGE + 20 * i;
             dated_draft(
@@ -856,9 +859,9 @@ fn segment_cutoff(state: &DomainState, segment: &AccountingSegmentV1) -> Tempora
         .values()
         .find_map(|r| match r {
             AuthoritativeRecordV1::ActivityAdoption(a)
-                if a.recognition == Some(segment.opening) =>
+                if a.recognition() == Some(segment.opening) =>
             {
-                a.opening.as_ref().map(|o| o.cutoff.clone())
+                a.opening().map(|o| o.cutoff.clone())
             }
             _ => None,
         })
@@ -1149,7 +1152,7 @@ async fn cur_016_segment_cancel_and_retry() {
     // the same evidence form another ready plan at the same prior.
     let mut other = a_replacement();
     other.opening = opening_draft(retained(3000, 3400), 3510, ACCOUNT_A, 3517, "2026-10-30");
-    other.backfill[0] = dated_draft(
+    other.movements_mut().movements[0] = dated_draft(
         retained(3100, -100),
         3610,
         ACCOUNT_A,
@@ -1432,20 +1435,20 @@ fn cross_account_request(state: &DomainState) -> SegmentReplacementV1 {
         (4300, "2026-10-30"),
         (-1000, "2026-10-31", "2026-10-31"),
     );
-    request.backfill[0].financial.as_mut().unwrap().postings[1].account_id = account(CLEARING);
+    request.movements_mut().movements[0].terms_mut().postings[1].account_id = account(CLEARING);
     request.approved_accounts = vec![
         account(ACCOUNT_A),
         account(EQUITY),
         account(CLEARING),
         account(COUNTER),
     ];
-    request.transfers = vec![TransferJoinV1 {
+    request.movements_mut().transfers = vec![TransferJoinV1 {
         revision: fixture::id(3500),
         prior_revision: fixture::id(1650),
         leg: LegId(fixture::id(3111).0),
         source: transfers::row_fact(fixture::id(1501), "send-a"),
     }];
-    request.reemissions = vec![transfers::reemission(state, 1610, 3600)];
+    request.movements_mut().reemissions = vec![transfers::reemission(state, 1610, 3600)];
     request
 }
 
@@ -1770,8 +1773,8 @@ async fn cur_016_reinterpretation_encrypted_commit() {
         day,
         day,
     );
-    deposit.financial.as_mut().unwrap().unresolved_account = Some(unresolved);
-    let original = deposit.financial.as_ref().unwrap().recognition_id;
+    deposit.movement_mut().unresolved_account = Some(unresolved);
+    let original = deposit.terms().unwrap().recognition_id;
     let adoption = deposit.adoption_id;
     let governing = deposit.governing_policy.clone();
     submit(&mut f, 53_200, OperationV1::AdoptActivity(deposit)).await;

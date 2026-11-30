@@ -252,7 +252,12 @@ fn cash_in_lieu(
     found: impl Fn(&CashInLieuV1) -> bool,
 ) -> Option<(&CorporateActionV1, &CashInLieuV1)> {
     state.records.values().find_map(|record| match record {
-        AuthoritativeRecordV1::CorporateAction(action) => action
+        AuthoritativeRecordV1::CorporateAction(
+            action @ CorporateActionV1 {
+                terms: CorporateActionTermsV1::Split(split),
+                ..
+            },
+        ) => split
             .cash_in_lieu
             .iter()
             .find(|paid| found(paid))
@@ -645,16 +650,12 @@ fn inventory(
         }
         splits.push(Ratio {
             day: on,
-            numerator: split.numerator,
-            denominator: split.denominator,
+            numerator: split.split.numerator,
+            denominator: split.split.denominator,
         });
-        let own = action.adjustments.iter().filter(|a| a.position == position);
+        let own = split.adjustments.iter().filter(|a| a.position == position);
         adjustments.extend(own.map(|a| a.recognition));
-        for paid in action
-            .cash_in_lieu
-            .iter()
-            .filter(|c| c.position == position)
-        {
+        for paid in split.cash_in_lieu.iter().filter(|c| c.position == position) {
             disposals.push(Disposal {
                 kind: Kind::CashInLieu,
                 id: paid.event_id,
@@ -1212,8 +1213,6 @@ fn terms(next: &DomainState, id: RecognitionId) -> Result<RecognitionTermsV1, En
         postings: recognition.postings.clone(),
         bookkeeping_date: recognition.bookkeeping_date.clone(),
         date_policy: recognition.date_policy.clone(),
-        unresolved_account: None,
-        opening: None,
     })
 }
 

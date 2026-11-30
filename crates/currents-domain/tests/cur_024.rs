@@ -3,6 +3,7 @@
 //! `fixtures/positions/loans-manual`, a synthetic loan whose lender reports
 //! posted, statement, payoff and accrued-interest balances, and loan payments
 //! on the synthetic mortgage whose split is known or partly unknown.
+use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
     ReplayEngine,
     catalog::CatalogEngine,
@@ -712,8 +713,6 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
                 "received_time": "2026-11-27T00:00:00Z",
                 "result": "Complete",
                 "cursor": {"state": "Absent"},
-                "truncated": false,
-                "complete": true,
                 "contents": []
             }))
             .unwrap(),
@@ -805,14 +804,14 @@ fn open(state: &mut DomainState, n: u32, opening: Amount, cutoff: &str, ids: (u3
             allocation.amount = opening;
         }
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account(n);
     terms.bookkeeping_date = date(cutoff);
     for posting in &mut terms.postings {
         posting.effective = date(cutoff);
         posting.posting = date(cutoff);
     }
-    terms.opening = Some(OpeningBasisV1 {
+    request.set_opening(OpeningBasisV1 {
         segment_id: id(segment),
         component_id: component(n),
         amount: opening,
@@ -1159,8 +1158,6 @@ fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeR
         "received_time": "2026-12-01T00:00:00Z",
         "result": "Complete",
         "cursor": {"state": "Absent"},
-        "truncated": false,
-        "complete": true,
         "contents": []
     }))
     .unwrap();
@@ -1254,11 +1251,11 @@ fn loan_world(reports: &[(u32, &str, BalanceKindV1)]) -> DomainState {
         item.leg.account_id = account(M);
         item.leg.movement = amount(-9450);
     }
-    let terms = opening.financial.as_mut().unwrap();
+    let terms = opening.terms_mut();
     terms.postings[0].account_id = account(M);
     terms.postings[0].amount = amount(-9450);
     terms.postings[1].amount = amount(9450);
-    terms.opening = Some(OpeningBasisV1 {
+    opening.set_opening(OpeningBasisV1 {
         segment_id: id(5200),
         component_id: component(M),
         amount: balance.amount,
@@ -1500,7 +1497,7 @@ fn recognize(state: &mut DomainState, base: u32, n: u32, movement: Amount, day: 
         item.leg.effective = date(day);
         item.leg.posting = date(day);
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account(n);
     terms.bookkeeping_date = date(day);
     for posting in &mut terms.postings {
@@ -1926,7 +1923,7 @@ fn loan_opening(state: &mut DomainState, name: &str, n: u32) -> ActivityRequestV
         item.leg.effective = date(cutoff);
         item.leg.posting = date(cutoff);
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account(target);
     terms.postings[0].amount = journal;
     terms.postings[1].amount = journal.checked_neg().unwrap();
@@ -1935,7 +1932,7 @@ fn loan_opening(state: &mut DomainState, name: &str, n: u32) -> ActivityRequestV
         posting.posting = date(cutoff);
     }
     terms.bookkeeping_date = date(cutoff);
-    terms.opening = Some(OpeningBasisV1 {
+    request.set_opening(OpeningBasisV1 {
         segment_id: id(n + 20),
         component_id: component(target),
         amount: balance.amount,
@@ -2094,6 +2091,7 @@ fn loan_payment(
         cash: cash_leg,
         principal_leg: Some(principal_leg),
         portions,
+        unresolved_account: None,
         terms: RecognitionTermsV1 {
             recognition_id: RecognitionId(id(n + 4).0),
             lineage: id(n + 5),
@@ -2103,8 +2101,6 @@ fn loan_payment(
                 id: id(103),
                 version: 1,
             },
-            unresolved_account: None,
-            opening: None,
         },
         interpretation: adopted,
         governing_policy: PolicyReferenceV1 {
@@ -2138,7 +2134,7 @@ fn interest_charge(state: &mut DomainState, n: u32) -> ActivityRequestV1 {
         item.leg.effective = date(day);
         item.leg.posting = date(day);
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account(ledger(&spec["account"]));
     for posting in &mut terms.postings {
         posting.effective = date(day);
@@ -2449,7 +2445,7 @@ fn cur_024_loan_payment_refusals() {
         item.leg.effective = date("2026-11-15");
         item.leg.posting = date("2026-11-15");
     }
-    let terms = adoption.financial.as_mut().unwrap();
+    let terms = adoption.terms_mut();
     terms.bookkeeping_date = date("2026-11-15");
     for posting in &mut terms.postings {
         posting.effective = date("2026-11-15");
@@ -2639,25 +2635,26 @@ fn cur_024_loan_payment_replay() {
         item.leg.effective = cutoff.clone();
         item.leg.posting = cutoff.clone();
     }
-    let terms = opening.financial.as_mut().unwrap();
+    let terms = opening.terms_mut();
     for posting in &mut terms.postings {
         posting.effective = cutoff.clone();
         posting.posting = cutoff.clone();
     }
     terms.bookkeeping_date = cutoff.clone();
-    terms.opening.as_mut().unwrap().cutoff = cutoff;
+    opening.opening_mut().cutoff = cutoff;
     let replacement = SegmentReplacementV1 {
         prior_segment: id(1020),
         opening,
-        backfill: vec![],
-        trades: vec![],
         approved_accounts: vec![account(MORTGAGE)],
-        transfers: vec![],
-        reemissions: vec![ReemissionV1 {
-            id: id(1760),
-            original,
-            replacement: again,
-        }],
+        backfill: SegmentBackfillV1::Movements(MovementBackfillV1 {
+            movements: vec![],
+            transfers: vec![],
+            reemissions: vec![ReemissionV1 {
+                id: id(1760),
+                original,
+                replacement: again,
+            }],
+        }),
     };
     match SegmentEngine::replace(&earlier, &replacement) {
         Err(error) => unsupported(error),
@@ -2692,7 +2689,7 @@ fn unknown_split(mut request: LoanPaymentV1, principal: Option<&str>) -> LoanPay
         })
         .collect();
     let unresolved = account(ledger(&spec["unresolved_account"]));
-    request.terms.unresolved_account = Some(unresolved);
+    request.unresolved_account = Some(unresolved);
     let mut rest = request.cash.leg.movement.checked_neg().unwrap();
     let mut postings = vec![request.terms.postings[0].clone()];
     match principal {
@@ -2953,14 +2950,14 @@ fn cur_024_unresolved_account_refusals() {
     for bad in [
         // An `ExpenseFlow` account named as the unresolved account.
         mutated(&valid, &|r| {
-            r.terms.unresolved_account = Some(account(OTHER_EXPENSE));
+            r.unresolved_account = Some(account(OTHER_EXPENSE));
             r.terms.postings[2].account_id = account(OTHER_EXPENSE);
         }),
         // A fully known payment that names U.
-        mutated(&known, &|r| r.terms.unresolved_account = Some(account(U))),
+        mutated(&known, &|r| r.unresolved_account = Some(account(U))),
         // An unknown interest whose rest posts to U with no unresolved
         // account named, and one that names U but posts the rest elsewhere.
-        mutated(&valid, &|r| r.terms.unresolved_account = None),
+        mutated(&valid, &|r| r.unresolved_account = None),
         mutated(&valid, &|r| {
             r.terms.postings[2].account_id = account(OTHER_EXPENSE)
         }),
@@ -3023,7 +3020,7 @@ fn cur_024_unresolved_account_refusals() {
         "2026-11-15",
     );
     let mut bad = unknown_split(loan_payment(&euros, PAYMENT, n, EURO, None), None);
-    bad.terms.unresolved_account = Some(account(EURO_UNRESOLVED));
+    bad.unresolved_account = Some(account(EURO_UNRESOLVED));
     bad.terms.postings[1].account_id = account(EURO_UNRESOLVED);
     bad.terms.postings[1].amount = decimal("1000.00", EUR);
     let before = (euros.through, euros.domain_digest, euros.records.clone());

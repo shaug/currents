@@ -36,8 +36,7 @@ choices!(TradeSideV1 { Buy, Sell });
 // bound to one movement fact, or explicitly `Missing`: `cash` moves an
 // external currency account and `quantity` moves the position's quantity
 // account. `fee` is in the cash side's unit and is zero when there is none.
-// `terms` carries the recognition's identities, postings and dates, and has
-// no unresolved account or opening.
+// `terms` carries the recognition's identities, postings and dates.
 dto!(TradeRequestV1 { schema_version:u32, id:RecordId, position:RecordId, side:TradeSideV1, event:FinancialEventV1, cash:SourceValue<AdoptedLegV1>, quantity:SourceValue<AdoptedLegV1>, fee:Amount, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 // One recognized trade: its position and side, each side's leg and source
 // or its explicit absence, the fee and the recognition of the known sides.
@@ -82,9 +81,6 @@ dto!(SplitV1 {
     prior_basis: u32,
     resulting_basis: u32
 });
-// What a corporate action states: complete split terms, or another kind of
-// action the engine cannot apply, kept as evidence and unresolved.
-tagged!(CorporateActionTermsV1 { Split(SplitV1), Unsupported(String) });
 // The recognition that posts one position's split quantity change.
 dto!(SplitAdjustmentV1 {
     position: RecordId,
@@ -100,8 +96,25 @@ dto!(CashInLieuV1 {
     fraction: Amount,
     recognition: RecognitionId
 });
+// A recorded split: its terms, each position's quantity change and each
+// position's cash in lieu.
+dto!(SplitActionV1 {
+    split: SplitV1,
+    adjustments: Vec<SplitAdjustmentV1>,
+    cash_in_lieu: Vec<CashInLieuV1>
+});
+// What a corporate action states: a complete split, or another kind of action
+// the engine cannot apply, kept as evidence and unresolved.
+tagged!(CorporateActionTermsV1 { Split(SplitActionV1), Unsupported(String) });
 // One corporate action on a security, effective on one day.
-dto!(CorporateActionV1 { id:RecordId, schema_version:u32, security:RecordId, effective:TemporalValue, terms:CorporateActionTermsV1, adjustments:Vec<SplitAdjustmentV1>, cash_in_lieu:Vec<CashInLieuV1>, interpretation:InterpretationV1 });
+dto!(CorporateActionV1 {
+    id: RecordId,
+    schema_version: u32,
+    security: RecordId,
+    effective: TemporalValue,
+    terms: CorporateActionTermsV1,
+    interpretation: InterpretationV1
+});
 // The postings of one position's split quantity change.
 dto!(SplitAdjustmentRequestV1 {
     position: RecordId,
@@ -116,9 +129,25 @@ dto!(CashInLieuRequestV1 {
     fraction: Amount,
     terms: RecognitionTermsV1
 });
-// A corporate action to record. A split names each position's quantity
-// change and cash in lieu; an unsupported action names neither.
-dto!(CorporateActionRequestV1 { schema_version:u32, id:RecordId, security:RecordId, effective:TemporalValue, terms:CorporateActionTermsV1, adjustments:Vec<SplitAdjustmentRequestV1>, cash_in_lieu:Vec<CashInLieuRequestV1>, interpretation:InterpretationV1 });
+// A split to record: its terms, each position's quantity change and each
+// position's cash in lieu.
+dto!(SplitRequestV1 {
+    split: SplitV1,
+    adjustments: Vec<SplitAdjustmentRequestV1>,
+    cash_in_lieu: Vec<CashInLieuRequestV1>
+});
+// What a corporate action request states: a complete split, or another kind
+// of action, which names no quantity change or cash in lieu.
+tagged!(CorporateActionRequestTermsV1 { Split(SplitRequestV1), Unsupported(String) });
+// A corporate action to record.
+dto!(CorporateActionRequestV1 {
+    schema_version: u32,
+    id: RecordId,
+    security: RecordId,
+    effective: TemporalValue,
+    terms: CorporateActionRequestTermsV1,
+    interpretation: InterpretationV1
+});
 // A correction of a security's latest split: the action it retires, the
 // corrected split request for the same security and basis numbers, and why.
 dto!(SplitCorrectionRequestV1 {
@@ -209,8 +238,7 @@ tagged!(DisposalResultV1 {
 // The adoption of one disposal's previewed basis. `disposal` is a sale's
 // quantity leg or a split's cash in lieu cash leg, and `gain_account` a
 // realized-gain account in the carrying currency. `terms` carries the
-// recognition's identities, postings and dates, and has no unresolved account
-// or opening.
+// recognition's identities, postings and dates.
 dto!(DisposalBasisRequestV1 {
     schema_version: u32,
     id: RecordId,

@@ -1,6 +1,7 @@
 //! CUR-021 security and position declarations, trades and holdings
 //! snapshots, using synthetic identities and exact public interfaces.
 use currents_accounting::AccountingAdapter;
+use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
     ReplayEngine,
     associations::IdentityEngine,
@@ -245,15 +246,15 @@ fn cur_021_ordinary_adoption_refuses_security_postings() {
     let binding = quantity_evidence(&mut state, 200, units(10, SECA_UNIT));
     let mut request = posted(binding.clone(), 300, 40);
     request.legs[0].leg.account_id = account_id(Q);
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.postings[0].account_id = account_id(Q);
-    terms.unresolved_account = Some(account_id(40));
+    request.movement_mut().unresolved_account = Some(account_id(40));
     assert!(RecognitionEngine::adopt(&state, &request).is_err());
     // Nor against quantity control in the same unit.
     let mut controlled = request.clone();
-    let terms = controlled.financial.as_mut().unwrap();
+    let terms = controlled.terms_mut();
     terms.postings[1].account_id = account_id(QUANTITY_CONTROL);
-    terms.unresolved_account = None;
+    controlled.movement_mut().unresolved_account = None;
     assert!(RecognitionEngine::adopt(&state, &controlled).is_err());
     // Nor as pending exposure.
     let mut exposure = pending(binding, 300);
@@ -684,15 +685,16 @@ fn cur_021_corrections_refuse_trades() {
     let replacement = SegmentReplacementV1 {
         prior_segment: id(707),
         opening,
-        backfill: vec![],
-        trades: vec![],
         approved_accounts: vec![account_id(B)],
-        transfers: vec![],
-        reemissions: vec![ReemissionV1 {
-            id: id(8960),
-            original,
-            replacement: again.replacement[0].clone(),
-        }],
+        backfill: SegmentBackfillV1::Movements(MovementBackfillV1 {
+            movements: vec![],
+            transfers: vec![],
+            reemissions: vec![ReemissionV1 {
+                id: id(8960),
+                original,
+                replacement: again.replacement[0].clone(),
+            }],
+        }),
     };
     assert!(SegmentEngine::replace(&state, &replacement).is_err());
 }
@@ -1157,7 +1159,7 @@ fn reinvestment(state: &DomainState, rows: &ActionRows) -> ReinvestmentRequestV1
     let leg = &mut dividend.legs[0].leg;
     leg.effective = day.clone();
     leg.posting = day.clone();
-    let terms = dividend.financial.as_mut().unwrap();
+    let terms = dividend.terms_mut();
     terms.bookkeeping_date = day.clone();
     for posting in &mut terms.postings {
         posting.effective = day.clone();
@@ -1186,10 +1188,13 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
     let interpretation = owner(vec![binding.observation]);
     let mut request = action(8600, SECW, split(3, 2));
     request.interpretation = interpretation.clone();
-    request.adjustments.push(SplitAdjustmentRequestV1 {
-        position: id(PW),
-        terms: action_terms(8601, (QW, QW_CONTROL), units(2, SECW_UNIT)),
-    });
+    request
+        .split_mut()
+        .adjustments
+        .push(SplitAdjustmentRequestV1 {
+            position: id(PW),
+            terms: action_terms(8601, (QW, QW_CONTROL), units(2, SECW_UNIT)),
+        });
     let day = row_date(state, binding);
     let leg = FinancialLegV1 {
         id: LegId(id(8611).0),
@@ -1211,7 +1216,7 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
         posting.effective = day.clone();
         posting.posting = day.clone();
     }
-    request.cash_in_lieu.push(CashInLieuRequestV1 {
+    request.split_mut().cash_in_lieu.push(CashInLieuRequestV1 {
         position: id(PW),
         event: FinancialEventV1 {
             id: id(8610),
@@ -1230,7 +1235,7 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
 
 /// The merger of SECA its source reports, as unsupported action 8700.
 fn merger(rows: &ActionRows) -> CorporateActionRequestV1 {
-    let terms = CorporateActionTermsV1::Unsupported("merger".into());
+    let terms = CorporateActionRequestTermsV1::Unsupported("merger".into());
     let mut request = action(8700, SECA, terms);
     request.effective = date("2026-11-25");
     request.interpretation = owner(vec![rows.quantity["merger"].observation]);
@@ -1305,7 +1310,7 @@ fn on_day(adoption: &mut ActivityRequestV1, day: &str) {
         item.leg.effective = date(day);
         item.leg.posting = date(day);
     }
-    let terms = adoption.financial.as_mut().unwrap();
+    let terms = adoption.terms_mut();
     terms.bookkeeping_date = date(day);
     for posting in &mut terms.postings {
         posting.effective = date(day);
@@ -1317,7 +1322,7 @@ fn on_day(adoption: &mut ActivityRequestV1, day: &str) {
 fn cur_021_reinvested_dividend_corrections_refused() {
     let (state, rows) = acting();
     let request = reinvestment(&state, &rows);
-    let dividend = request.dividend.financial.as_ref().unwrap().recognition_id;
+    let dividend = request.dividend.terms().unwrap().recognition_id;
     // The same 50 USD dividend on B, adopted alone and reinvested.
     let alone = RecognitionEngine::adopt(&state, &request.dividend).unwrap();
     let ordinary = committed(&state, &alone);
@@ -1371,15 +1376,16 @@ fn cur_021_reinvested_dividend_corrections_refused() {
     let replacement = SegmentReplacementV1 {
         prior_segment: id(707),
         opening,
-        backfill: vec![],
-        trades: vec![],
         approved_accounts: vec![account_id(B)],
-        transfers: vec![],
-        reemissions: vec![ReemissionV1 {
-            id: id(8960),
-            original: dividend,
-            replacement: again.replacement[0].clone(),
-        }],
+        backfill: SegmentBackfillV1::Movements(MovementBackfillV1 {
+            movements: vec![],
+            transfers: vec![],
+            reemissions: vec![ReemissionV1 {
+                id: id(8960),
+                original: dividend,
+                replacement: again.replacement[0].clone(),
+            }],
+        }),
     };
     assert_eq!(
         SegmentEngine::replace(&state, &replacement),
@@ -1391,7 +1397,7 @@ fn cur_021_reinvested_dividend_corrections_refused() {
 /// leg of `adoptions[survivor]`.
 fn merge(adoptions: &[&ActivityRequestV1], survivor: usize) -> AssociationRequestV1 {
     let leg = |a: &ActivityRequestV1| a.event.legs[0];
-    let recognition = |a: &ActivityRequestV1| a.financial.as_ref().unwrap().recognition_id;
+    let recognition = |a: &ActivityRequestV1| a.terms().unwrap().recognition_id;
     let kept = adoptions[survivor];
     let redundant: Vec<_> = adoptions
         .iter()
@@ -1471,7 +1477,7 @@ fn cur_021_duplicate_merge_refuses_reinvested_dividend() {
             .iter()
             .map(|c| c.active_recognition)
             .collect::<Vec<_>>(),
-        vec![dividend.financial.as_ref().unwrap().recognition_id]
+        vec![dividend.terms().unwrap().recognition_id]
     );
     assert_eq!(
         IdentityEngine::associate(&reinvested, &retiring),
@@ -1513,7 +1519,7 @@ fn cur_021_family_remap_refuses_reinvested_dividend() {
     on_day(&mut copy, "2026-11-15");
     let request = reinvestment(&state, &rows);
     let dividend = &request.dividend;
-    let recognition = dividend.financial.as_ref().unwrap().recognition_id;
+    let recognition = dividend.terms().unwrap().recognition_id;
     // The dividend, adopted alone or reinvested, then its copy merged into
     // it as duplicate family 8950, which holds the dividend's recognition.
     let merged = |state: &DomainState, plan: DecisionPlan| {
@@ -1573,8 +1579,8 @@ fn cur_021_2_split_keeps_carrying_amount() {
     let Some(AuthoritativeRecordV1::CorporateAction(record)) = plan.records.last() else {
         panic!("a corporate action record")
     };
-    assert_eq!(record.terms, split(2, 1));
-    assert_eq!(record.adjustments.len(), 1);
+    assert_eq!(record.split_of().split, ratio(2, 1));
+    assert_eq!(record.split_of().adjustments.len(), 1);
     // The split posts Q +6 against quantity control and nothing in USD.
     let next = committed(&state, &plan);
     assert_eq!(
@@ -1592,12 +1598,12 @@ fn cur_021_2_split_keeps_carrying_amount() {
     let wrong = seca_split(units(5, SECA_UNIT));
     assert!(InvestmentEngine::act(&state, &wrong).is_err());
     let mut skipped = request.clone();
-    skipped.terms = CorporateActionTermsV1::Split(SplitV1 {
+    skipped.split_mut().split = SplitV1 {
         numerator: 2,
         denominator: 1,
         prior_basis: 2,
         resulting_basis: 3,
-    });
+    };
     assert!(InvestmentEngine::act(&state, &skipped).is_err());
     // A quantity dated before the split is refused once the split commits.
     let late = quantity_buy(
@@ -1612,11 +1618,11 @@ fn cur_021_2_split_keeps_carrying_amount() {
     // A split dated before a quantity already recognized is refused.
     let mut early = request.clone();
     early.effective = date("2026-11-09");
-    for posting in &mut early.adjustments[0].terms.postings {
+    for posting in &mut early.split_mut().adjustments[0].terms.postings {
         posting.effective = date("2026-11-09");
         posting.posting = date("2026-11-09");
     }
-    early.adjustments[0].terms.bookkeeping_date = date("2026-11-09");
+    early.split_mut().adjustments[0].terms.bookkeeping_date = date("2026-11-09");
     assert!(InvestmentEngine::act(&state, &early).is_ok());
     let later = traded(&state, &late);
     assert!(InvestmentEngine::act(&later, &early).is_err());
@@ -1638,7 +1644,7 @@ fn cur_021_2_fractional_cash_in_lieu_is_distinct() {
     let Some(AuthoritativeRecordV1::CorporateAction(record)) = plan.records.last() else {
         panic!("a corporate action record")
     };
-    let [paid] = record.cash_in_lieu.as_slice() else {
+    let [paid] = record.split_of().cash_in_lieu.as_slice() else {
         panic!("one cash in lieu")
     };
     assert_eq!(
@@ -1663,23 +1669,29 @@ fn cur_021_2_fractional_cash_in_lieu_is_distinct() {
 
     // The same split without its cash in lieu has no plan.
     let mut bare = request.clone();
-    bare.cash_in_lieu.clear();
+    bare.split_mut().cash_in_lieu.clear();
     assert!(InvestmentEngine::act(&state, &bare).is_err());
     // Nor does a split entry that holds the 30 USD itself, with or without
     // the separate event.
     let mut holding = bare.clone();
-    let cash = request.cash_in_lieu[0].terms.postings.clone();
-    holding.adjustments[0].terms.postings.extend(cash.clone());
+    let cash = request.split_of().cash_in_lieu[0].terms.postings.clone();
+    holding.split_mut().adjustments[0]
+        .terms
+        .postings
+        .extend(cash.clone());
     assert!(InvestmentEngine::act(&state, &holding).is_err());
     let mut twice = request.clone();
     for (k, mut posting) in (8690..).zip(cash) {
         posting.id = id(k);
-        twice.adjustments[0].terms.postings.push(posting);
+        twice.split_mut().adjustments[0]
+            .terms
+            .postings
+            .push(posting);
     }
     assert!(InvestmentEngine::act(&state, &twice).is_err());
     // Nor cash in lieu of another fraction.
     let mut fraction = request.clone();
-    fraction.cash_in_lieu[0].fraction = Amount::new(25, 2, unit_id(SECW_UNIT)).unwrap();
+    fraction.split_mut().cash_in_lieu[0].fraction = Amount::new(25, 2, unit_id(SECW_UNIT)).unwrap();
     assert!(InvestmentEngine::act(&state, &fraction).is_err());
 }
 
@@ -1706,15 +1718,11 @@ fn cur_021_unsupported_corporate_action_stays_unresolved() {
     assert!(holdings_of(&next, P, "2026-11-24").unresolved.is_empty());
     assert!(holdings_of(&next, PW, "2026-11-30").unresolved.is_empty());
 
-    // No quantity change is recognized for it.
-    let mut changed = request.clone();
-    changed.adjustments = seca_split(units(-6, SECA_UNIT)).adjustments;
-    assert!(InvestmentEngine::act(&state, &changed).is_err());
     // A split needs a positive numerator and denominator, even with the
     // change its ratio would give.
     for (numerator, denominator, change) in [(0, 1, -6), (2, -1, -18)] {
         let mut bad = seca_split(units(change, SECA_UNIT));
-        bad.terms = split(numerator, denominator);
+        bad.split_mut().split = ratio(numerator, denominator);
         assert!(InvestmentEngine::act(&state, &bad).is_err());
     }
 }
@@ -2188,10 +2196,13 @@ fn cur_021_quantity_opening_refusals() {
     );
     // A split after the opening doubles it, and the history still audits.
     let mut request = action(7800, SECA, split(2, 1));
-    request.adjustments.push(SplitAdjustmentRequestV1 {
-        position: id(PY),
-        terms: action_terms(7810, (QY, QUANTITY_CONTROL), units(25, SECA_UNIT)),
-    });
+    request
+        .split_mut()
+        .adjustments
+        .push(SplitAdjustmentRequestV1 {
+            position: id(PY),
+            terms: action_terms(7810, (QY, QUANTITY_CONTROL), units(25, SECA_UNIT)),
+        });
     let plan = InvestmentEngine::act(&state, &request).unwrap();
     let state = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(
@@ -2231,15 +2242,16 @@ fn cur_021_quantity_segment_replacement_refused() {
     let rows = qy_rows(&mut state, &[("backfill", 5, "2026-10-20")], 7600);
     let state = adopted(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY));
     let mut backfill = quantity_opening(&rows["backfill"], 7540, "2026-10-20", QY);
-    backfill.financial.as_mut().unwrap().opening = None;
+    backfill.set_movement();
     let replacement = SegmentReplacementV1 {
         prior_segment: id(7507),
         opening: quantity_opening(&earlier, 7520, "2026-10-15", QY),
-        backfill: vec![backfill],
-        trades: vec![],
         approved_accounts: vec![account_id(QY), account_id(QUANTITY_CONTROL)],
-        transfers: vec![],
-        reemissions: vec![],
+        backfill: SegmentBackfillV1::Movements(MovementBackfillV1 {
+            movements: vec![backfill],
+            transfers: vec![],
+            reemissions: vec![],
+        }),
     };
     // An activity draft cannot backfill a quantity account; only trades do.
     assert!(SegmentEngine::replace(&state, &replacement).is_err());
@@ -2465,10 +2477,13 @@ fn cur_021_transfer_keeps_security_identity() {
     assert!(InvestmentEngine::act(&after, &transit).is_err());
     // The same split after the arrival doubles Y's 10 shares.
     let mut arrived = action(8520, SECA, split(2, 1));
-    arrived.adjustments.push(SplitAdjustmentRequestV1 {
-        position: id(PY),
-        terms: action_terms(8521, (QY, QUANTITY_CONTROL), units(10, SECA_UNIT)),
-    });
+    arrived
+        .split_mut()
+        .adjustments
+        .push(SplitAdjustmentRequestV1 {
+            position: id(PY),
+            terms: action_terms(8521, (QY, QUANTITY_CONTROL), units(10, SECA_UNIT)),
+        });
     assert!(InvestmentEngine::act(&after, &arrived).is_ok());
 
     // As with a trade's quantity, a transfer dated before the security's

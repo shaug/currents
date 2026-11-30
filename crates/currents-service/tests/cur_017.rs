@@ -14,6 +14,7 @@ mod claims;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
+use fixture::TermsMut;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -38,7 +39,7 @@ async fn purchase_on_a(path: &Path) -> (support::Fixture, DomainState, Recogniti
         item.leg.effective = day.clone();
         item.leg.posting = day.clone();
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.bookkeeping_date = day.clone();
     for posting in &mut terms.postings {
         posting.effective = day.clone();

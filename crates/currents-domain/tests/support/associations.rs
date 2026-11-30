@@ -29,8 +29,6 @@ pub(crate) fn retained_relationships(
             received_time: serde_json::from_str("\"2026-11-02T00:00:00Z\"").unwrap(),
             result: ImportResult::Complete,
             cursor: SourceValue::Absent,
-            truncated: false,
-            complete: true,
             contents: vec![raw.clone()],
         }),
     );

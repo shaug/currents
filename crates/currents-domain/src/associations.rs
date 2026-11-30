@@ -125,8 +125,6 @@ impl IdentityEngine {
                 || receipt.adapter_version != "synthetic-relationships/1"
                 || !matches!(receipt.parser_version.as_str(), "1" | "2")
                 || receipt.contents != vec![candidate.raw.clone()]
-                || !receipt.complete
-                || receipt.truncated
                 || receipt.result != ImportResult::Complete
             {
                 return Err(conflict());

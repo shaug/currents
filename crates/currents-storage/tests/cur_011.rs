@@ -602,8 +602,6 @@ async fn append_import_history(
             received_time: serde_json::from_str("\"2026-11-13T14:00:00Z\"").unwrap(),
             result: ImportResult::Complete,
             cursor: SourceValue::Unknown,
-            truncated: false,
-            complete: true,
             contents: vec![
                 ContentReferenceV1 {
                     digest: raw.digest(),

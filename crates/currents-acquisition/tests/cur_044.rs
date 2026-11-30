@@ -83,7 +83,7 @@ fn cur_044_1() {
 #[test]
 fn cur_044_3() {
     let batch = parse(CSV.as_bytes().to_vec(), 1).unwrap();
-    assert!(batch.receipt.complete);
+    assert_eq!(batch.receipt.result, ImportResult::Complete);
     assert_eq!(batch.receipt.source.source, "synthetic");
     let report = gate();
     let error = report["evidence"]["error"].as_str().unwrap();

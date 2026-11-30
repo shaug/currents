@@ -38,11 +38,9 @@ fn receipt(n: u128, digest: Digest, size: usize, complete: bool) -> Authoritativ
         result: if complete {
             ImportResult::Complete
         } else {
-            ImportResult::Partial
+            ImportResult::Truncated
         },
         cursor: SourceValue::Known(format!("cursor-{n}")),
-        truncated: !complete,
-        complete,
         contents: vec![ContentReferenceV1 {
             digest,
             byte_count: CommitSeq(size as u64),
@@ -448,7 +446,7 @@ async fn staging_failure() {
     let AuthoritativeRecordV1::ImportReceipt(r) = &c.records[0] else {
         panic!("receipt missing")
     };
-    assert!(!r.complete);
+    assert_eq!(r.result, ImportResult::Truncated);
     store.close().await.unwrap();
     assert!(
         !std::fs::read(path)

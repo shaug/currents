@@ -181,7 +181,7 @@ pub(crate) fn reinvested(state: &DomainState, recognition: RecognitionId) -> boo
             return false;
         };
         let income = matches!(state.records.get(&link.adoption),
-            Some(AuthoritativeRecordV1::ActivityAdoption(a)) if a.recognition == Some(recognition));
+            Some(AuthoritativeRecordV1::ActivityAdoption(a)) if a.recognition() == Some(recognition));
         let buy = matches!(state.records.get(&link.trade),
             Some(AuthoritativeRecordV1::Trade(t)) if t.recognition == recognition);
         income || buy
@@ -335,27 +335,22 @@ impl InvestmentEngine {
             return Err(invalid());
         }
         let mut ids = BTreeSet::from([request.id]);
-        let mut record = CorporateActionV1 {
+        let record = |terms| CorporateActionV1 {
             id: request.id,
             schema_version: 1,
             security: request.security,
             effective: request.effective.clone(),
-            terms: request.terms.clone(),
-            adjustments: vec![],
-            cash_in_lieu: vec![],
+            terms,
             interpretation: interpretation.clone(),
         };
-        let split = match &request.terms {
-            CorporateActionTermsV1::Split(split) => split,
-            CorporateActionTermsV1::Unsupported(kind) => {
-                if kind.trim().is_empty()
-                    || kind.len() > 256
-                    || interpretation.evidence.is_empty()
-                    || !request.adjustments.is_empty()
-                    || !request.cash_in_lieu.is_empty()
+        let requested = match &request.terms {
+            CorporateActionRequestTermsV1::Split(requested) => requested,
+            CorporateActionRequestTermsV1::Unsupported(kind) => {
+                if kind.trim().is_empty() || kind.len() > 256 || interpretation.evidence.is_empty()
                 {
                     return Err(invalid());
                 }
+                let record = record(CorporateActionTermsV1::Unsupported(kind.clone()));
                 return Ok(DecisionPlan {
                     records: vec![AuthoritativeRecordV1::CorporateAction(record)],
                     invalidations: vec![],
@@ -365,6 +360,7 @@ impl InvestmentEngine {
                 });
             }
         };
+        let split = &requested.split;
         let prior = split_days(state, request.security)?;
         if split.numerator <= 0
             || split.denominator <= 0
@@ -376,8 +372,13 @@ impl InvestmentEngine {
             return Err(invalid());
         }
         let exponent = lookup.unit(security.unit_id)?.exponent;
-        let adjustments = by_position(&request.adjustments, |a| a.position)?;
-        let cash_in_lieu = by_position(&request.cash_in_lieu, |c| c.position)?;
+        let adjustments = by_position(&requested.adjustments, |a| a.position)?;
+        let cash_in_lieu = by_position(&requested.cash_in_lieu, |c| c.position)?;
+        let mut action = SplitActionV1 {
+            split: split.clone(),
+            adjustments: vec![],
+            cash_in_lieu: vec![],
+        };
         let mut recognitions = Vec::new();
         let mut records = Vec::new();
         let mut facts = BTreeSet::new();
@@ -411,7 +412,7 @@ impl InvestmentEngine {
                     &required,
                     &mut ids,
                 )?;
-                record.adjustments.push(SplitAdjustmentV1 {
+                action.adjustments.push(SplitAdjustmentV1 {
                     position: position.id,
                     recognition: r.id,
                 });
@@ -461,7 +462,7 @@ impl InvestmentEngine {
                     &required,
                     &mut ids,
                 )?;
-                record.cash_in_lieu.push(CashInLieuV1 {
+                action.cash_in_lieu.push(CashInLieuV1 {
                     position: position.id,
                     event_id: event.id,
                     cash: AdoptedFacetV1 {
@@ -477,8 +478,8 @@ impl InvestmentEngine {
             }
         }
         // Every adjustment and cash in lieu belongs to a position that needs it.
-        if record.adjustments.len() != adjustments.len()
-            || record.cash_in_lieu.len() != cash_in_lieu.len()
+        if action.adjustments.len() != adjustments.len()
+            || action.cash_in_lieu.len() != cash_in_lieu.len()
         {
             return Err(invalid());
         }
@@ -488,7 +489,9 @@ impl InvestmentEngine {
                 .cloned()
                 .map(AuthoritativeRecordV1::Recognition),
         );
-        records.push(AuthoritativeRecordV1::CorporateAction(record));
+        records.push(AuthoritativeRecordV1::CorporateAction(record(
+            CorporateActionTermsV1::Split(action),
+        )));
         Ok(DecisionPlan {
             records,
             invalidations: vec![],
@@ -529,7 +532,7 @@ impl InvestmentEngine {
             return Err(invalid());
         };
         // Only the latest live split of the security is corrected here.
-        let CorporateActionTermsV1::Split(_) = old.terms else {
+        let CorporateActionTermsV1::Split(old_split) = &old.terms else {
             return Err(EngineError::version());
         };
         let old_day = day(&old.effective)?;
@@ -552,15 +555,15 @@ impl InvestmentEngine {
             || request.id == corrected.id
             || request.reason.trim().is_empty()
             || corrected.security != old.security
-            || !matches!(corrected.terms, CorporateActionTermsV1::Split(_))
+            || !matches!(corrected.terms, CorporateActionRequestTermsV1::Split(_))
         {
             return Err(invalid());
         }
-        let retired: Vec<RecognitionId> = old
+        let retired: Vec<RecognitionId> = old_split
             .adjustments
             .iter()
             .map(|a| a.recognition)
-            .chain(old.cash_in_lieu.iter().map(|c| c.recognition))
+            .chain(old_split.cash_in_lieu.iter().map(|c| c.recognition))
             .collect();
         // Plan the corrected split as though the retired one had never been
         // recorded: its recognitions reversed and its cash rows released. An
@@ -582,8 +585,12 @@ impl InvestmentEngine {
             .records
             .values()
             .filter_map(|record| match record {
-                AuthoritativeRecordV1::CorporateAction(a) if earlier.contains(&a.id) => {
-                    Some(a.cash_in_lieu.iter().map(|c| c.recognition))
+                AuthoritativeRecordV1::CorporateAction(CorporateActionV1 {
+                    id,
+                    terms: CorporateActionTermsV1::Split(split),
+                    ..
+                }) if earlier.contains(id) => {
+                    Some(split.cash_in_lieu.iter().map(|c| c.recognition))
                 }
                 _ => None,
             })
@@ -678,9 +685,9 @@ impl InvestmentEngine {
         let change = Change::new(
             state,
             &corrections,
-            old.cash_in_lieu.iter().map(|c| c.cash.leg_id),
+            old_split.cash_in_lieu.iter().map(|c| c.cash.leg_id),
             std::iter::once(old.id)
-                .chain(old.cash_in_lieu.iter().map(|c| c.event_id))
+                .chain(old_split.cash_in_lieu.iter().map(|c| c.event_id))
                 .chain(bases.iter().map(|b| b.id))
                 .chain(moved.iter().map(|t| t.id)),
         )?;
@@ -786,19 +793,30 @@ pub(crate) fn action_request(
             postings: r.postings.clone(),
             bookkeeping_date: r.bookkeeping_date.clone(),
             date_policy: r.date_policy.clone(),
-            unresolved_account: None,
-            opening: None,
         })
     };
+    let split = match &action.terms {
+        CorporateActionTermsV1::Split(split) => split,
+        CorporateActionTermsV1::Unsupported(kind) => {
+            return Ok(CorporateActionRequestV1 {
+                schema_version: action.schema_version,
+                id: action.id,
+                security: action.security,
+                effective: action.effective.clone(),
+                terms: CorporateActionRequestTermsV1::Unsupported(kind.clone()),
+                interpretation: action.interpretation.clone(),
+            });
+        }
+    };
     let mut adjustments = Vec::new();
-    for adjustment in &action.adjustments {
+    for adjustment in &split.adjustments {
         adjustments.push(SplitAdjustmentRequestV1 {
             position: adjustment.position,
             terms: terms(adjustment.recognition)?,
         });
     }
     let mut cash_in_lieu = Vec::new();
-    for paid in &action.cash_in_lieu {
+    for paid in &split.cash_in_lieu {
         let (
             Some(AuthoritativeRecordV1::FinancialEvent(event)),
             Some(AuthoritativeRecordV1::FinancialLeg(leg)),
@@ -825,9 +843,11 @@ pub(crate) fn action_request(
         id: action.id,
         security: action.security,
         effective: action.effective.clone(),
-        terms: action.terms.clone(),
-        adjustments,
-        cash_in_lieu,
+        terms: CorporateActionRequestTermsV1::Split(SplitRequestV1 {
+            split: split.split.clone(),
+            adjustments,
+            cash_in_lieu,
+        }),
         interpretation: action.interpretation.clone(),
     })
 }

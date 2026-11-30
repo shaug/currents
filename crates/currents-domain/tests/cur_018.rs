@@ -625,8 +625,6 @@ fn receipt(n: u32, connection: u32, coverage: Vec<CoverageV1>) -> AuthoritativeR
             "received_time": "2026-11-07T00:00:00Z",
             "result": "Complete",
             "cursor": {"state": "Absent"},
-            "truncated": false,
-            "complete": true,
             "contents": []
         }))
         .unwrap(),
@@ -930,7 +928,7 @@ fn on_account(request: &mut ActivityRequestV1, account: AccountId) {
     for item in &mut request.legs {
         item.leg.account_id = account;
     }
-    request.financial.as_mut().unwrap().postings[0].account_id = account;
+    request.terms_mut().postings[0].account_id = account;
 }
 
 /// Commit a posted activity on A of `value` on `day` against expense,
@@ -993,7 +991,7 @@ fn movement_on(
         item.leg.effective = date(day);
         item.leg.posting = date(day);
     }
-    let terms = request.financial.as_mut().unwrap();
+    let terms = request.terms_mut();
     terms.bookkeeping_date = date(day);
     for posting in &mut terms.postings {
         posting.effective = date(day);
@@ -1049,7 +1047,7 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
     assert_eq!(anchored.component, id(CHECKING + 1));
     assert_eq!(
         anchored.opening,
-        RecordId(opening.financial.as_ref().unwrap().recognition_id.0)
+        RecordId(opening.terms().unwrap().recognition_id.0)
     );
     assert_eq!(anchored.amount, SourceValue::Known(amount(3200)));
     assert_eq!(anchored.through, date("2026-11-06"));
@@ -1505,10 +1503,10 @@ fn card_opening(state: &mut DomainState, owed: i128, posted_to_card: i128) -> Ac
     let mut opening = posted(balance.clone(), 5100, 50);
     on_account(&mut opening, account(CARD));
     opening.legs[0].leg.movement = amount(posted_to_card);
-    let terms = opening.financial.as_mut().unwrap();
+    let terms = opening.terms_mut();
     terms.postings[0].amount = amount(posted_to_card);
     terms.postings[1].amount = amount(-posted_to_card);
-    terms.opening = Some(OpeningBasisV1 {
+    opening.set_opening(OpeningBasisV1 {
         segment_id: id(5200),
         component_id: id(CARD + 1),
         amount: balance.amount,
@@ -1946,7 +1944,7 @@ fn dated(request: &mut ActivityRequestV1, day: &str) {
         item.leg.effective = date(day);
         item.leg.posting = date(day);
     }
-    if let Some(terms) = request.financial.as_mut() {
+    if let ActivityStatusV1::Posted(PostedActivityV1 { terms, .. }) = &mut request.status {
         terms.bookkeeping_date = date(day);
         for posting in &mut terms.postings {
             posting.effective = date(day);
@@ -1996,7 +1994,7 @@ fn cur_018_pending_stays_separate() {
     // A posted adoption consumes it.
     let source = evidence(&mut state, 3210, -80, Some(id(3200)));
     let mut request = posted(source, 3400, EXPENSE);
-    request.prior_pending = Some(id(3300));
+    request.movement_mut().prior_pending = Some(id(3300));
     dated(&mut request, "2026-11-04");
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
     apply(&mut state, &plan);
@@ -2837,8 +2835,7 @@ fn opened_transfer(line_day: &str, named: bool) -> DomainState {
     publish(&mut state, records);
     let mut opening = supported_opening(&mut state);
     if named {
-        let terms = opening.financial.as_mut().unwrap();
-        let basis = terms.opening.as_mut().unwrap();
+        let basis = opening.opening_mut();
         basis.included_activity.push(binding.clone());
     }
     let plan = RecognitionEngine::adopt(&state, &opening).unwrap();

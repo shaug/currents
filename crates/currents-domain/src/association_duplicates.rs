@@ -65,14 +65,14 @@ pub(crate) fn plan(
             return Err(invalid());
         }
         let adoption = owners[0];
-        if adoption.status != ActivityStatusV1::Posted
+        if adoption.posted().is_none()
             || adoption.legs != vec![*leg_id]
             || adoption.facets.len() != 1
-            || adoption.opening.is_some()
+            || adoption.opening().is_some()
         {
             return Err(invalid());
         }
-        let recognition = adoption.recognition.ok_or_else(invalid)?;
+        let recognition = adoption.recognition().ok_or_else(invalid)?;
         if index.reversed.contains(&recognition)
             || index
                 .recognitions
