@@ -1113,7 +1113,7 @@ mod tests {
         };
         // Each fee names its account, and the status names its quote,
         // validated or stated.
-        let quote = serde_json::json!({"price": eur("9", 1), "per": id(1), "quoted_at": day, "source": "synthetic-bank"});
+        let quote = serde_json::json!({"rate": {"per": id(1), "price": eur("9", 1)}, "quoted_at": day, "source": "synthetic-bank"});
         let statuses = [
             serde_json::json!({"kind": "Validated", "value": {"quote": quote, "increment": eur("1", 2), "exact": eur("90", 0), "remainder": eur("0", 0)}}),
             serde_json::json!({"kind": "Unresolved", "value": {"stated": {"quote": quote, "implied": eur("90", 0), "difference": eur("1", 0)}, "explanation": "synthetic"}}),
@@ -1174,8 +1174,7 @@ mod tests {
             "receipt": "00000000-0000-0000-0000-000000008000",
             "rates": [{
                 "observation": "00000000-0000-0000-0000-000000008001",
-                "base": eur,
-                "rate": {"coefficient": "110", "scale": 2, "unit_id": usd},
+                "rate": {"per": eur, "price": {"coefficient": "110", "scale": 2, "unit_id": usd}},
                 "observed": day,
                 "venue": "synthetic-bank",
                 "precision": 4

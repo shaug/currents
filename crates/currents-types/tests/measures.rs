@@ -71,10 +71,11 @@ fn rounding_rules() {
             remainder: 1
         }
     );
+    // 2.5 and 7.5 tie on their fractions, so the earlier weight gets the unit.
     assert_eq!(
         largest_remainder(10, &[1, 3]).unwrap(),
         Apportioned {
-            shares: vec![2, 8],
+            shares: vec![3, 7],
             remainder: 1
         }
     );
@@ -84,7 +85,7 @@ fn rounding_rules() {
 
 #[test]
 fn measures_serialize_as_amounts_and_a_rate_names_its_currency() {
-    let amount = Amount::new(110, 2, unit(USD)).unwrap();
+    let amount = Amount::new(11, 1, unit(USD)).unwrap();
     let money = Money::from(amount);
     assert_eq!(
         serde_json::to_value(money).unwrap(),
