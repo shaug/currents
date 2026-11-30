@@ -218,3 +218,51 @@ fn rejected_key_does_not_apply_a_crash_wal() {
     });
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// The connection's worker updates its cached-statement count after it hands
+/// back a statement's rows. A ping runs after that update, so the count read
+/// next includes every earlier statement.
+async fn cached(connection: &mut SqliteConnection) -> usize {
+    connection.ping().await.unwrap();
+    connection.cached_statements_size()
+}
+
+#[test]
+fn pooled_connections_cache_statements() {
+    let dir = scratch("cached");
+    let path = dir.join("cached.db");
+    runtime().block_on(async {
+        let secured = open_pool(&path, key(), CipherProfileV1, 1).await.unwrap();
+        let mut pooled = secured.pool().acquire().await.unwrap();
+        let before = cached(&mut pooled).await;
+        let _: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema WHERE type='table'")
+            .fetch_one(&mut *pooled)
+            .await
+            .unwrap();
+        assert_eq!(cached(&mut pooled).await, before + 1);
+        drop(pooled);
+        secured.close().await;
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn the_key_statement_is_never_cached() {
+    let dir = scratch("uncached-key");
+    let path = dir.join("uncached-key.db");
+    runtime().block_on(async {
+        let mut connection = connection_options(&path).connect().await.unwrap();
+        apply_key(&mut connection, &Arc::new(Mutex::new(Some(key()))))
+            .await
+            .unwrap();
+        assert_eq!(cached(&mut connection).await, 0);
+        // The same connection caches the next statement, so the cache is on.
+        let _: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_schema")
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+        assert_eq!(cached(&mut connection).await, 1);
+        connection.close().await.unwrap();
+    });
+    std::fs::remove_dir_all(dir).unwrap();
+}

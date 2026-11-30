@@ -248,6 +248,14 @@ impl Service {
     /// Returns only an exact-current verified projection. A later append makes
     /// this snapshot unavailable until replay catches up; it never reads stale.
     pub fn verified_projection(&self) -> Result<DomainState, EngineError> {
+        self.with_verified_projection(DomainState::clone)
+    }
+    /// Runs `read` on the exact-current verified projection under the meta
+    /// lock, without copying it.
+    fn with_verified_projection<T>(
+        &self,
+        read: impl FnOnce(&DomainState) -> T,
+    ) -> Result<T, EngineError> {
         let meta = self
             .inner
             .meta
@@ -267,7 +275,7 @@ impl Service {
         {
             return Err(error(ErrorClass::IncompleteBasis));
         }
-        Ok(projection.clone())
+        Ok(read(projection))
     }
     /// Installs the projection that `advance` moved to `next`, the prefix of
     /// a commit already in history. A busy store checked nothing, so the
@@ -317,13 +325,19 @@ impl Service {
             _ => None,
         })
     }
-    /// The verified projection at the current prefix, first finishing a step
-    /// that a busy store interrupted. Callers hold the writer lock.
-    async fn caught_up(&self, writer: &Writer) -> Result<DomainState, EngineError> {
+    /// Finishes a step that a busy store interrupted. Callers hold the writer
+    /// lock.
+    async fn finish_step(&self, writer: &Writer) -> Result<(), EngineError> {
         if let Some((next, projection)) = self.behind()? {
             let advanced = crate::verified_prefix::advance(writer, projection, &next).await;
             self.settle_advance(next, advanced)?;
         }
+        Ok(())
+    }
+    /// The verified projection at the current prefix, first finishing a step
+    /// that a busy store interrupted. Callers hold the writer lock.
+    async fn caught_up(&self, writer: &Writer) -> Result<DomainState, EngineError> {
+        self.finish_step(writer).await?;
         self.verified_projection()
     }
     /// Finishes an interrupted step for a caller that does not hold the
@@ -864,8 +878,9 @@ impl Service {
                 .as_ref()
                 .ok_or_else(|| error(ErrorClass::Locked))?
                 .writer();
-            self.caught_up(writer).await?;
+            self.finish_step(writer).await?;
         }
+        self.with_verified_projection(|_| ())?;
         let response = self.inner.planner.query(&query, &prefix)?;
         if response.processed_head != prefix.through || response.basis != query.basis {
             return Err(error(ErrorClass::IntegrityFailure));
