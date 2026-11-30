@@ -21,7 +21,6 @@ use currents_domain::{
     segments::{ReemissionV1, SegmentEngine, SegmentReplacementV1},
 };
 use currents_types::*;
-use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
@@ -2694,33 +2693,7 @@ fn claimed(
     let [AuthoritativeRecordV1::ReconciliationClaim(claim)] = plan.records.as_slice() else {
         panic!("one claim")
     };
-    let mut c = planned(state, &plan);
-    let commit = &mut c.commit;
-    let n = 9900 + u32::try_from(commit.seq.0).unwrap();
-    commit.decisions.push(DecisionEnvelopeV1 {
-        id: id(n),
-        commit: commit.seq,
-        item_position: u32::try_from(commit.records.len()).unwrap() + 1,
-        decision_type: DecisionKind::Reconciliation,
-        schema_version: 1,
-        actor: id(102),
-        authority: AuthorityKind::Owner,
-        grant_id: None,
-        command_id: commit.command_result.command_id,
-        command_digest: commit.command_result.digest,
-        references: vec![],
-        recorded_time: serde_json::from_value(serde_json::json!("2026-12-01T00:00:00Z")).unwrap(),
-        adopted_result: vec![claim.id],
-        policy: PolicyReferenceV1 {
-            id: id(104),
-            version: 1,
-        },
-        corrections: vec![],
-        supersedes: vec![],
-    });
-    commit.digest = Digest([0; 32]);
-    commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&*commit).unwrap()).into());
+    let c = decided(state, &plan, DecisionKind::Reconciliation);
     (claim.clone(), admit(state, &c).unwrap())
 }
 

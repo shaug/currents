@@ -271,7 +271,7 @@ impl CorrectionEngine {
         let mut plan = revised(
             (original, replacement),
             request,
-            (revision_id, 4, disposition),
+            (revision_id, disposition),
             &planned.records,
             invalidations,
         )?;
@@ -330,7 +330,7 @@ impl CorrectionEngine {
         revised(
             (original, replacement),
             request,
-            (revision_id, 3, disposition),
+            (revision_id, disposition),
             &planned.records,
             claims,
         )
@@ -511,18 +511,18 @@ fn retired_claims(
 }
 
 /// The plan that reverses `original` and adds `replacement`: a revision with
-/// `schema_version` and `disposition`, then the new owner's `records`. It
-/// also invalidates `invalidations`.
+/// `disposition`, then the new owner's `records`. It also invalidates
+/// `invalidations`.
 fn revised(
     (original, replacement): (&RecognitionV1, &RecognitionV1),
     request: &CorrectionV1,
-    (revision_id, schema_version, disposition): (RecordId, u32, RecognitionCorrectionRemapV1),
+    (revision_id, disposition): (RecordId, RecognitionCorrectionRemapV1),
     records: &[AuthoritativeRecordV1],
     invalidations: impl IntoIterator<Item = RecordId>,
 ) -> Result<DecisionPlan, EngineError> {
     let revision = RecognitionCorrectionRevisionV1 {
         id: revision_id,
-        schema_version,
+        schema_version: disposition.schema_version(),
         prior_recognition: original.id,
         replacement_recognition: replacement.id,
         reason: request.reason.clone(),
@@ -562,26 +562,24 @@ fn holding(records: &[AuthoritativeRecordV1]) -> Result<DomainState, EngineError
 pub(crate) fn replayed(
     prior: &DomainState,
     commit: &DomainCommitV1,
-    revision: &RecognitionCorrectionRevisionV1,
 ) -> Result<DecisionPlan, EngineError> {
-    let invalid = EngineError::invalid;
     let [
-        AuthoritativeRecordV1::RecognitionCorrectionRevision(first),
+        AuthoritativeRecordV1::RecognitionCorrectionRevision(revision),
         body @ ..,
         AuthoritativeRecordV1::FrozenAccountingManifest(_),
     ] = commit.records.as_slice()
     else {
-        return Err(invalid());
+        return Err(EngineError::invalid());
     };
-    let replacement = body.iter().find_map(|record| match record {
-        AuthoritativeRecordV1::Recognition(r) if r.id == revision.replacement_recognition => {
-            Some(r)
-        }
-        _ => None,
-    });
-    let (Some(replacement), true) = (replacement, first == revision) else {
-        return Err(invalid());
-    };
+    let replacement = body
+        .iter()
+        .find_map(|record| match record {
+            AuthoritativeRecordV1::Recognition(r) if r.id == revision.replacement_recognition => {
+                Some(r)
+            }
+            _ => None,
+        })
+        .ok_or_else(EngineError::invalid)?;
     let request = CorrectionV1 {
         active_recognition: revision.prior_recognition,
         replacement: vec![replacement.clone()],

@@ -308,8 +308,8 @@ fn whole_commit_plan(
             AuthoritativeRecordV1::AccountingSegment(s) if s.prior_segment.is_some() => {
                 crate::segments::replayed(prior, next, commit, s)?
             }
-            AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) => {
-                crate::correction::replayed(prior, commit, revision)?
+            AuthoritativeRecordV1::RecognitionCorrectionRevision(_) => {
+                crate::correction::replayed(prior, commit)?
             }
             AuthoritativeRecordV1::SplitCorrection(correction) => {
                 crate::investments::actions::replayed_correction(prior, next, correction)?
