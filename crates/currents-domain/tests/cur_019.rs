@@ -1,7 +1,6 @@
 //! CUR-019 versioned owner organization on economic legs, using synthetic
 //! identities and the exact public interfaces.
 use currents_domain::{
-    ReplayEngine,
     associations::IdentityEngine,
     correction::{CorrectionEngine, CorrectionPreviewV1},
     dependents::OrganizationQuestionV1,
@@ -20,8 +19,9 @@ use std::cell::RefCell;
 mod fixture;
 use fixture::*;
 #[path = "support/admission.rs"]
+#[allow(dead_code)]
 mod admission;
-use admission::{admit, admitted, planned};
+use admission::{admit, admitted, commit, planned, refuses_records, replayed};
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -308,36 +308,6 @@ fn category(legs: &[u32], to: Option<u32>, action: OverrideActionV1) -> Organiza
     }
 }
 
-/// The committed commit after `state` that holds `records`.
-fn commit(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainCommitV1 {
-    let seq = CommitSeq(state.through.0 + 1);
-    let n = u32::try_from(seq.0).unwrap();
-    DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records,
-        decisions: vec![],
-        native_head_after: NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([0; 32]),
-        },
-        digest: Digest([u8::try_from(seq.0 % 256).unwrap(); 32]),
-        command_result: CommandResultV1 {
-            command_id: CommandId(id(9000 + n).0),
-            digest: Digest([88; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    }
-}
-
 /// An organized state and the history of organization commits after `base`.
 struct Organized {
     base: DomainState,
@@ -381,7 +351,7 @@ impl Organized {
     fn through(&self, commits: usize) -> DomainState {
         let mut state = self.base.clone();
         for next in &self.history[..commits] {
-            ReplayEngine::apply(&mut state, next).unwrap();
+            state = replayed(&state, next).unwrap();
         }
         state
     }
@@ -393,14 +363,7 @@ impl Organized {
     /// Replay refuses a commit holding `records`, and the state stays at its
     /// prior head.
     fn replay_refuses(&self, records: Vec<AuthoritativeRecordV1>) {
-        let mut copy = self.state.clone();
-        assert!(
-            ReplayEngine::apply(&mut copy, &commit(&self.state, records.clone())).is_err(),
-            "replayed {records:?}"
-        );
-        assert_eq!(copy.through, self.state.through);
-        assert_eq!(copy.domain_digest, self.state.domain_digest);
-        assert_eq!(copy.records, self.state.records);
+        refuses_records(&self.state, records);
     }
     /// Both the engine and replay refuse a change that is exactly `records`.
     fn refuses_records(&self, records: Vec<OrganizationRecordV1>) {
@@ -437,8 +400,8 @@ impl Organized {
     }
     /// Commit `records`, which no organization engine plans, and replay them.
     fn commit_records(&mut self, records: Vec<AuthoritativeRecordV1>) {
-        let next = commit(&self.state, records);
-        ReplayEngine::apply(&mut self.state, &next).unwrap();
+        let next = commit(&self.state, records, &[], None);
+        self.state = replayed(&self.state, &next).unwrap();
         self.history.push(next);
     }
 }

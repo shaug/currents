@@ -2,7 +2,6 @@
 //! snapshots, using synthetic identities and exact public interfaces.
 use currents_accounting::AccountingAdapter;
 use currents_domain::{
-    ReplayEngine,
     associations::IdentityEngine,
     catalog::CatalogEngine,
     correction::{CorrectionEngine, CorrectionPreviewV1},
@@ -26,6 +25,10 @@ use std::collections::BTreeMap;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
+use admission::*;
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
@@ -266,49 +269,16 @@ fn cur_021_ordinary_adoption_refuses_security_postings() {
     assert!(matches!(plan.accounting, AccountingIntent::Recognition(_)));
 }
 
-/// A committed commit after `state` that holds `records`.
-fn commit(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainCommitV1 {
-    let seq = CommitSeq(state.through.0 + 1);
-    DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records,
-        decisions: vec![],
-        native_head_after: NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([0; 32]),
-        },
-        digest: Digest([u8::try_from(seq.0).unwrap(); 32]),
-        command_result: CommandResultV1 {
-            command_id: CommandId(id(9000 + u32::try_from(seq.0).unwrap()).0),
-            digest: Digest([88; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    }
-}
-
 /// Replay refuses `records` after `state` and keeps the prior head.
 fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    let mut copy = state.clone();
-    assert!(ReplayEngine::apply(&mut copy, &commit(state, records)).is_err());
-    assert_eq!(copy.through, state.through);
-    assert_eq!(copy.domain_digest, state.domain_digest);
-    assert_eq!(copy.records, state.records);
+    refuses_records(state, records);
 }
 
 #[test]
 fn cur_021_replay_readmits_declarations() {
     let mut state = monetary_state();
     let replay = |state: &mut DomainState, plan: DecisionPlan| {
-        ReplayEngine::apply(state, &commit(state, plan.records)).unwrap();
+        *state = admitted(state, &plan);
     };
     let plan = InvestmentEngine::declare_security(&state, &seca()).unwrap();
     replay(&mut state, plan);
@@ -364,7 +334,7 @@ fn cur_021_replay_readmits_declarations() {
         vec![AuthoritativeRecordV1::Position(position(6201, SECB, 10, K))],
     );
     // The declaration itself still replays at this head.
-    ReplayEngine::apply(&mut state.clone(), &commit(&state, plan.records)).unwrap();
+    admitted(&state, &plan);
 }
 
 /// The buy of 10 SECA for 1,000 USD on 2026-11-03, as trade 8200.

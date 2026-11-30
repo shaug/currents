@@ -282,7 +282,7 @@ pub fn monetary_state() -> DomainState {
                         account_id: c.account_id,
                         unit_id: c.unit_id,
                         account_class: c.account_class,
-                        path: format!("fixture/{}", c.account_id.0),
+                        path: format!("Currents:A{}", c.account_id.0.simple()),
                     },
                 );
             }

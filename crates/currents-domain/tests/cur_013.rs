@@ -5,6 +5,9 @@ use currents_types::*;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 
 #[test]
 fn cur_013_catalog_commands() {
@@ -631,33 +634,7 @@ fn replay_recognition_rejects_future_policy_and_orphan_authority_atomically() {
     let source = evidence(&mut prior, 200, -96, None);
     let plan = RecognitionEngine::adopt(&prior, &posted(source, 300, 30)).unwrap();
     let seq = CommitSeq(prior.through.0 + 1);
-    let commit = DomainCommitV1 {
-        seq,
-        previous_digest: prior.domain_digest,
-        records: plan.records,
-        decisions: vec![],
-        native_head_after: prior
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([77; 32]),
-        command_result: CommandResultV1 {
-            command_id: CommandId(id(999).0),
-            digest: Digest([88; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    };
+    let commit = admission::commit(&prior, plan.records, &[], None);
     let mut positive = prior.clone();
     ReplayEngine::apply(&mut positive, &commit).unwrap();
     assert_eq!(positive.through, seq);
@@ -760,34 +737,7 @@ fn reject_replayed_anchor_date(opening: bool) {
         }
         RecognitionEngine::adopt(&prior, &request).unwrap()
     };
-    let seq = CommitSeq(prior.through.0 + 1);
-    let mut commit = DomainCommitV1 {
-        seq,
-        previous_digest: prior.domain_digest,
-        records: plan.records,
-        decisions: vec![],
-        native_head_after: prior
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([77; 32]),
-        command_result: CommandResultV1 {
-            command_id: CommandId(id(999).0),
-            digest: Digest([88; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    };
+    let mut commit = admission::commit(&prior, plan.records, &[], None);
     let mut positive = prior.clone();
     ReplayEngine::apply(&mut positive, &commit).unwrap();
     for r in &mut commit.records {
@@ -908,37 +858,11 @@ fn catalog_batch_commit(
         )
         .unwrap();
     }
-    let seq = CommitSeq(prior.through.0 + 1);
-    DomainCommitV1 {
-        seq,
-        previous_digest: prior.domain_digest,
-        records: vec![
-            AuthoritativeRecordV1::AccountCatalogRevision(first),
-            AuthoritativeRecordV1::AccountCatalogRevision(second),
-        ],
-        decisions: vec![],
-        native_head_after: prior
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([77; 32]),
-        command_result: CommandResultV1 {
-            command_id: CommandId(id(98000).0),
-            digest: Digest([88; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    }
+    let records = vec![
+        AuthoritativeRecordV1::AccountCatalogRevision(first),
+        AuthoritativeRecordV1::AccountCatalogRevision(second),
+    ];
+    admission::commit(prior, records, &[], None)
 }
 fn assert_catalog_batch_rejected(component: RecordId, collision: bool) {
     let prior = monetary_state();

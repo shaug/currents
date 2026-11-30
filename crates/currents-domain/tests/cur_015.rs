@@ -5,6 +5,9 @@ use currents_types::*;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 #[path = "support/associations.rs"]
 mod association_fixtures;
 use association_fixtures::*;
@@ -341,34 +344,7 @@ fn cur_015_2_payroll_requires_distinct_facets_and_explicit_withholding_choice() 
 fn complete_association_replay_rejects_balanced_wrong_role_atomically() {
     let (state, request) = transfer_request();
     let plan = currents_domain::associations::IdentityEngine::associate(&state, &request).unwrap();
-    let seq = CommitSeq(state.through.0 + 1);
-    let commit = DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records: plan.records,
-        decisions: vec![],
-        native_head_after: state
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([8; 32]),
-        command_result: CommandResultV1 {
-            command_id: CommandId(fixture::id(9999).0),
-            digest: Digest([9; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    };
+    let commit = admission::commit(&state, plan.records, &[], None);
     let mut positive = state.clone();
     currents_domain::ReplayEngine::apply(&mut positive, &commit).unwrap();
     let mut bad = commit.clone();
@@ -605,34 +581,7 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
             request.revision.clone()
         )]
     );
-    let seq = CommitSeq(projection.through.0 + 1);
-    let commit = DomainCommitV1 {
-        seq,
-        previous_digest: projection.domain_digest,
-        records: plan.records.clone(),
-        decisions: vec![],
-        native_head_after: projection
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        digest: Digest([42; 32]),
-        command_result: CommandResultV1 {
-            command_id: CommandId(id(9999).0),
-            digest: Digest([1; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: vec![],
-            },
-            health: vec![],
-        },
-    };
+    let commit = admission::commit(&projection, plan.records.clone(), &[], None);
     let mut replayed = projection.clone();
     currents_domain::ReplayEngine::apply(&mut replayed, &commit).unwrap();
     for id in &request.revision.retired_recognitions {

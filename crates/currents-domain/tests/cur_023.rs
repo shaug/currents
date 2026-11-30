@@ -26,14 +26,17 @@ use std::collections::BTreeMap;
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 #[path = "support/investments.rs"]
 #[allow(dead_code)]
 mod investments;
+use admission::{admit, candidate, planned, rejected};
 use investments::{
-    K, P, Q, QUANTITY_CONTROL, SECA, SECA_UNIT, account, account_id, action_on, admit, balances,
-    candidate, commit_metadata, control, holding_binding, holdings_batch_in, holdings_batch_of,
-    import, owner, planned, quantity_opening, rebound, rejected, seca_split_on, snapshot_of, trade,
-    traded, unit_id, units,
+    K, P, Q, QUANTITY_CONTROL, SECA, SECA_UNIT, account, account_id, action_on, balances,
+    commit_metadata, control, holding_binding, holdings_batch_in, holdings_batch_of, import, owner,
+    quantity_opening, rebound, seca_split_on, snapshot_of, trade, traded, unit_id, units,
 };
 #[path = "support/fx.rs"]
 #[allow(dead_code)]
@@ -506,7 +509,7 @@ fn changed(
     state: &DomainState,
     plan: &DecisionPlan,
     change: &dyn Fn(&mut FxExchangeV1),
-) -> investments::Candidate {
+) -> admission::Candidate {
     let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
     let mut records = plan.records.clone();
     for r in &mut records {

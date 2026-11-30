@@ -1,42 +1,97 @@
-//! Commits admitted as the service admits them: domain replay, the C05 native
-//! index and its correspondence, then the recognition and association audits.
-//! Include it beside `support/recognition.rs` as `fixture`.
+//! The one test commit builder, and commits admitted as the service admits
+//! them: domain replay, the C05 native index and its correspondence, then the
+//! recognition and association audits. Include it beside
+//! `support/recognition.rs` as `fixture`.
 use super::fixture::id;
 use currents_accounting::AccountingAdapter;
 use currents_domain::{ReplayEngine, associations::IdentityEngine, recognition::RecognitionEngine};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
 
-/// One proposed commit and the frozen operations its manifest names.
-pub struct Candidate {
-    pub commit: DomainCommitV1,
-    bytes: Vec<u8>,
-    batch: AccountingBatchV1,
+/// `state` with an empty native index that holds the units of its unit
+/// catalogs, so commits after it can be admitted.
+pub fn indexed(mut state: DomainState) -> DomainState {
+    let mut index = AccountingIndexV1::empty(NativeHead {
+        semantics_version: 1,
+        checkpoint: Digest([0; 32]),
+    });
+    index.prefix.through = state.through;
+    index.prefix.domain_digest = state.domain_digest;
+    for record in state.records.values() {
+        if let AuthoritativeRecordV1::UnitCatalog(catalog) = record {
+            for unit in &catalog.units {
+                index.units.insert(unit.id, unit.clone());
+            }
+        }
+    }
+    state.accounting = Some(index);
+    state
 }
 
-/// The commit after `state` that holds `records`, the manifest of `batch` and
-/// the invalidations its result records.
-fn candidate(
+/// The plan that declares `units` in a unit catalog with ID `catalog`,
+/// beside the other no-money `records`.
+pub fn declaring(
+    catalog: RecordId,
+    units: Vec<UnitDefinition>,
+    mut records: Vec<AuthoritativeRecordV1>,
+) -> DecisionPlan {
+    records.push(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+        id: catalog,
+        version: 1,
+        units: units.clone(),
+    }));
+    DecisionPlan {
+        records,
+        invalidations: vec![],
+        accounting: AccountingIntent::MetadataDeclaration(MetadataDeclarationV1 {
+            accounts: vec![],
+            units,
+        }),
+    }
+}
+
+/// One proposed commit and the frozen operations its manifest names.
+#[derive(Clone)]
+pub struct Candidate {
+    pub commit: DomainCommitV1,
+    pub bytes: Vec<u8>,
+    pub batch: AccountingBatchV1,
+}
+
+/// The committed commit after `state` that holds `records`, records
+/// `invalidations` and, when there is a `batch`, ends with its manifest.
+pub fn commit(
     state: &DomainState,
     mut records: Vec<AuthoritativeRecordV1>,
     invalidations: &[RecordId],
-    batch: AccountingBatchV1,
-) -> Candidate {
+    batch: Option<&AccountingBatchV1>,
+) -> DomainCommitV1 {
     let seq = CommitSeq(state.through.0 + 1);
     let n = u32::try_from(seq.0).unwrap();
-    let manifest = AccountingAdapter::manifest(id(5000 + n), &batch).unwrap();
-    records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
+    if let Some(batch) = batch {
+        let manifest = AccountingAdapter::manifest(id(7_000_000 + n), batch).unwrap();
+        records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
+    }
+    // A commit with no native operations leaves the native head where it was.
+    let native_head_after = match (batch, &state.accounting) {
+        (Some(batch), _) if !batch.operations.is_empty() => NativeHead {
+            semantics_version: 1,
+            checkpoint: Digest([u8::try_from(seq.0 % 256).unwrap(); 32]),
+        },
+        (_, Some(index)) => index.prefix.native_head.clone(),
+        (_, None) => NativeHead {
+            semantics_version: 1,
+            checkpoint: Digest([0; 32]),
+        },
+    };
     let mut commit = DomainCommitV1 {
         seq,
         previous_digest: state.domain_digest,
         records,
         decisions: vec![],
-        native_head_after: NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([u8::try_from(seq.0 % 256).unwrap(); 32]),
-        },
+        native_head_after,
         command_result: CommandResultV1 {
-            command_id: CommandId(id(6000 + n).0),
+            command_id: CommandId(id(7_100_000 + n).0),
             digest: Digest([9; 32]),
             state: CommandState::Committed,
             commit: Some(seq),
@@ -50,46 +105,153 @@ fn candidate(
         },
         digest: Digest([0; 32]),
     };
-    if batch.operations.is_empty() {
-        commit.native_head_after = state
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone();
-    }
+    seal(&mut commit);
+    commit
+}
+
+/// Bind `commit`'s digest again after a change.
+pub fn seal(commit: &mut DomainCommitV1) {
+    commit.digest = Digest([0; 32]);
     commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&commit).unwrap()).into());
-    let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
+        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&*commit).unwrap()).into());
+}
+
+/// The commit after `state` that holds `records`, records `invalidations`
+/// and ends with the manifest of `batch`.
+pub fn invalidating(
+    state: &DomainState,
+    records: Vec<AuthoritativeRecordV1>,
+    invalidations: &[RecordId],
+    batch: AccountingBatchV1,
+) -> Candidate {
     Candidate {
-        commit,
-        bytes,
+        commit: commit(state, records, invalidations, Some(&batch)),
+        bytes: AccountingAdapter::instruction_bytes(&batch).unwrap(),
         batch,
     }
 }
 
-/// The commit of `plan` after `state`.
-pub fn planned(state: &DomainState, plan: &DecisionPlan) -> Candidate {
-    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
-    candidate(state, plan.records.clone(), &plan.invalidations, batch)
+/// The commit after `state` that holds `records`, invalidates nothing and
+/// ends with the manifest of `batch`.
+pub fn candidate(
+    state: &DomainState,
+    records: Vec<AuthoritativeRecordV1>,
+    batch: AccountingBatchV1,
+) -> Candidate {
+    invalidating(state, records, &[], batch)
 }
 
-/// The state after admitting `c`, or the first refusal.
-pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
+/// `plan` frozen against `state` and proposed as the next commit.
+pub fn planned(state: &DomainState, plan: &DecisionPlan) -> Candidate {
+    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
+    invalidating(state, plan.records.clone(), &plan.invalidations, batch)
+}
+
+/// `plan` proposed as the next commit with one owner decision of `kind`
+/// that adopts its records.
+pub fn decided(state: &DomainState, plan: &DecisionPlan, kind: DecisionKind) -> Candidate {
+    let mut c = planned(state, plan);
+    let adopted: Vec<RecordId> = plan
+        .records
+        .iter()
+        .map(|r| serde_json::from_value(serde_json::to_value(r).unwrap()["value"]["id"].clone()))
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let seq = c.commit.seq;
+    c.commit.decisions = vec![DecisionEnvelopeV1 {
+        id: id(7_200_000 + u32::try_from(seq.0).unwrap()),
+        commit: seq,
+        item_position: u32::try_from(c.commit.records.len() + 1).unwrap(),
+        decision_type: kind,
+        schema_version: 1,
+        actor: id(102),
+        authority: AuthorityKind::Owner,
+        grant_id: None,
+        command_id: c.commit.command_result.command_id,
+        command_digest: c.commit.command_result.digest,
+        references: vec![],
+        recorded_time: serde_json::from_value(serde_json::json!("2026-12-01T00:00:00Z")).unwrap(),
+        adopted_result: adopted.clone(),
+        policy: PolicyReferenceV1 {
+            id: id(104),
+            version: 1,
+        },
+        corrections: vec![],
+        supersedes: vec![],
+    }];
+    c.commit.command_result.effects.records = adopted;
+    seal(&mut c.commit);
+    c
+}
+
+/// The state after admitting `commit`, whose manifest names `batch`, or the
+/// first refusal. A state with no native index has no native closure to
+/// check; every other state checks the index and its correspondence.
+fn admit_commit(
+    state: &DomainState,
+    commit: &DomainCommitV1,
+    bytes: &[u8],
+    batch: Option<&AccountingBatchV1>,
+) -> Result<DomainState, EngineError> {
     let mut projection = state.clone();
-    ReplayEngine::apply(&mut projection, &c.commit)?;
-    let mut native = state.clone();
-    AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
-    let index = native.accounting.ok_or_else(EngineError::invalid)?;
-    AccountingAdapter::verify_correspondence(&c.commit, Some(&c.batch), &index)?;
-    projection.accounting = Some(index);
+    ReplayEngine::apply(&mut projection, commit)?;
+    if state.accounting.is_some() {
+        let mut native = state.clone();
+        AccountingAdapter::advance_index(&mut native, commit, bytes)?;
+        let index = native.accounting.ok_or_else(EngineError::invalid)?;
+        AccountingAdapter::verify_correspondence(commit, batch, &index)?;
+        projection.accounting = Some(index);
+    }
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;
     Ok(projection)
 }
 
+/// The state after admitting `c`, or the first refusal.
+pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
+    admit_commit(state, &c.commit, &c.bytes, Some(&c.batch))
+}
+
+/// The state after admitting `commit`, which has no manifest, or the first
+/// refusal.
+pub fn replayed(state: &DomainState, commit: &DomainCommitV1) -> Result<DomainState, EngineError> {
+    admit_commit(state, commit, &[], None)
+}
+
+/// The state after admitting a commit of `records` with no manifest, or the
+/// first refusal.
+pub fn unfrozen(
+    state: &DomainState,
+    records: Vec<AuthoritativeRecordV1>,
+) -> Result<DomainState, EngineError> {
+    replayed(state, &commit(state, records, &[], None))
+}
+
 /// The state after committing and admitting `plan`.
 pub fn admitted(state: &DomainState, plan: &DecisionPlan) -> DomainState {
     admit(state, &planned(state, plan)).unwrap()
+}
+
+/// Admission refuses `c`.
+pub fn rejected(state: &DomainState, c: &Candidate) {
+    assert!(admit(state, c).is_err());
+}
+
+/// Domain replay refuses `commit` after `state` and keeps the prior head.
+pub fn refused(state: &DomainState, commit: &DomainCommitV1) {
+    let mut copy = state.clone();
+    assert!(
+        ReplayEngine::apply(&mut copy, commit).is_err(),
+        "replayed {:?}",
+        commit.records
+    );
+    assert_eq!(copy.through, state.through);
+    assert_eq!(copy.domain_digest, state.domain_digest);
+    assert_eq!(copy.records, state.records);
+    assert_eq!(copy.dataset_policies, state.dataset_policies);
+}
+
+/// Domain replay refuses a commit after `state` that holds only `records`.
+pub fn refuses_records(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
+    refused(state, &commit(state, records, &[], None));
 }

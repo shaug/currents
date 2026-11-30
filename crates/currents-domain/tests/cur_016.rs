@@ -10,17 +10,20 @@ use currents_domain::{
     segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1, TransferJoinV1},
 };
 use currents_types::*;
-use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
 use fixture::*;
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
 #[path = "support/transfers.rs"]
 mod transfers;
+use admission::{Candidate, admit, invalidating, planned};
 
 const OLD_SEGMENT: u32 = 707;
 const OLD_OPENING: u32 = 703;
@@ -34,74 +37,6 @@ fn recognition(n: u32) -> RecognitionId {
     RecognitionId(id(n).0)
 }
 
-/// One proposed commit with the exact frozen operations its manifest names
-/// and the invalidations its result records.
-#[derive(Clone)]
-struct Candidate {
-    commit: DomainCommitV1,
-    bytes: Vec<u8>,
-    batch: AccountingBatchV1,
-}
-fn candidate(
-    state: &DomainState,
-    mut records: Vec<AuthoritativeRecordV1>,
-    invalidations: &[RecordId],
-    batch: AccountingBatchV1,
-) -> Candidate {
-    let seq = CommitSeq(state.through.0 + 1);
-    let manifest = AccountingAdapter::manifest(id(5000 + seq.0 as u32), &batch).unwrap();
-    records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
-    let mut commit = DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records,
-        decisions: vec![],
-        native_head_after: NativeHead {
-            semantics_version: 1,
-            checkpoint: Digest([seq.0 as u8; 32]),
-        },
-        command_result: CommandResultV1 {
-            command_id: CommandId(id(6000 + seq.0 as u32).0),
-            digest: Digest([9; 32]),
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: vec![],
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: invalidations.to_vec(),
-            },
-            health: vec![],
-        },
-        digest: Digest([0; 32]),
-    };
-    commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&commit).unwrap()).into());
-    let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
-    Candidate {
-        commit,
-        bytes,
-        batch,
-    }
-}
-fn planned(state: &DomainState, plan: &DecisionPlan) -> Candidate {
-    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
-    candidate(state, plan.records.clone(), &plan.invalidations, batch)
-}
-/// Replay one commit as the service does: domain re-admission, the native
-/// index and its correspondence, then the C08 audit of the whole projection.
-fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
-    let mut projection = state.clone();
-    ReplayEngine::apply(&mut projection, &c.commit)?;
-    let mut native = state.clone();
-    AccountingAdapter::advance_index(&mut native, &c.commit, &c.bytes)?;
-    let index = native.accounting.ok_or_else(EngineError::invalid)?;
-    AccountingAdapter::verify_correspondence(&c.commit, Some(&c.batch), &index)?;
-    projection.accounting = Some(index);
-    RecognitionEngine::audit(&projection)?;
-    IdentityEngine::audit(&projection)?;
-    Ok(projection)
-}
 type Snapshot = (
     CommitSeq,
     Digest,
@@ -226,18 +161,7 @@ fn recorded(state: &DomainState, records: Vec<AuthoritativeRecordV1>) -> DomainS
     let batch =
         AccountingAdapter::freeze(&AccountingIntent::NoEffect(NoEffectV1 { reason }), state)
             .unwrap();
-    let mut c = candidate(state, records, &[], batch);
-    c.commit.native_head_after = state
-        .accounting
-        .as_ref()
-        .unwrap()
-        .prefix
-        .native_head
-        .clone();
-    c.commit.digest = Digest([0; 32]);
-    c.commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&c.commit).unwrap()).into());
-    admit(state, &c).unwrap()
+    admit(state, &invalidating(state, records, &[], batch)).unwrap()
 }
 
 fn anchored() -> DomainState {
@@ -494,7 +418,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
     assert!(SegmentEngine::replace(&replaced, &other).is_err());
     assert_eq!(snapshot(&replaced), before);
     // History cannot add a second successor to the same prior segment.
-    let fork = candidate(
+    let fork = invalidating(
         &replaced,
         other_plan.records.clone(),
         &other_plan.invalidations,
@@ -523,7 +447,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
     }
     replay_refused(
         &state,
-        &candidate(&state, records, &plan.invalidations, first.batch.clone()),
+        &invalidating(&state, records, &plan.invalidations, first.batch.clone()),
     );
 
     // A commit that would leave two active segments for account A.
@@ -534,7 +458,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
     records.push(AuthoritativeRecordV1::AccountingSegment(second));
     replay_refused(
         &state,
-        &candidate(&state, records, &plan.invalidations, first.batch.clone()),
+        &invalidating(&state, records, &plan.invalidations, first.batch.clone()),
     );
     assert_eq!(snapshot(&state), before);
 }
@@ -617,7 +541,7 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
     }
     replay_refused(
         &state,
-        &candidate(&state, records, &plan.invalidations, good.batch.clone()),
+        &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
     );
 
     // Native operations that differ from the plan derived again. The adapter
@@ -629,7 +553,7 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
         );
         refused(
             &state,
-            &candidate(&state, plan.records.clone(), &plan.invalidations, batch),
+            &invalidating(&state, plan.records.clone(), &plan.invalidations, batch),
         );
     };
     let mut missing = good.batch.clone();
@@ -1179,7 +1103,7 @@ fn cur_016_1_cross_account_replay() {
         .insert(position + 1, FrozenNativeOperationV1::Entry(repeat));
     refused(
         &state,
-        &candidate(
+        &invalidating(
             &state,
             plan.records.clone(),
             &plan.invalidations,
@@ -1204,7 +1128,7 @@ fn cur_016_1_cross_account_replay() {
     assert!(AccountingAdapter::verify_correspondence(&good.commit, Some(&other), index).is_err());
     refused(
         &state,
-        &candidate(&state, plan.records.clone(), &plan.invalidations, other),
+        &invalidating(&state, plan.records.clone(), &plan.invalidations, other),
     );
 
     // Domain history whose new revision or re-emission link differs.
@@ -1219,7 +1143,7 @@ fn cur_016_1_cross_account_replay() {
     for records in [residual, unlinked] {
         replay_refused(
             &state,
-            &candidate(&state, records, &plan.invalidations, good.batch.clone()),
+            &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
         );
     }
 }
@@ -1322,7 +1246,7 @@ fn cur_016_identity_correction_and_claims() {
         let records = plan.records.clone();
         replay_refused(
             &state,
-            &candidate(&state, records, invalidations, good.batch.clone()),
+            &invalidating(&state, records, invalidations, good.batch.clone()),
         );
     }
     assert!(
@@ -1684,7 +1608,7 @@ fn cur_016_reinterpret_deposit_as_income() {
             panic!("reinterpreted")
         };
         change(interpretation);
-        candidate(&state, records, &plan.invalidations, good.batch.clone())
+        invalidating(&state, records, &plan.invalidations, good.batch.clone())
     };
     replay_refused(&state, &forged(|i| i.changed_accounts.truncate(1)));
     replay_refused(
@@ -2099,7 +2023,7 @@ fn cur_016_leg_provider_revision() {
     };
     replay_refused(
         &state,
-        &candidate(&state, records, &plan.invalidations, good.batch.clone()),
+        &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
     );
     // The new recognition is the live tip, and its adoption owns it.
     let again = identity_correction(&corrected, NEW_ADOPTION + 3, 8800);
@@ -2258,7 +2182,7 @@ fn cur_016_leg_split_asks_organization_remap() {
     let dropped = plan.records[..plan.records.len() - 1].to_vec();
     replay_refused(
         &state,
-        &candidate(&state, dropped, &plan.invalidations, good.batch.clone()),
+        &invalidating(&state, dropped, &plan.invalidations, good.batch.clone()),
     );
 
     // A remap that drops or duplicates the note, or targets a retired leg, is
@@ -2324,7 +2248,7 @@ fn cur_016_leg_guards() {
 
     // The original cannot be reversed a second time.
     assert!(AccountingAdapter::freeze(&plan.accounting, &corrected).is_err());
-    let replayed = candidate(
+    let replayed = invalidating(
         &corrected,
         plan.records.clone(),
         &plan.invalidations,
@@ -2386,7 +2310,7 @@ fn cur_016_leg_pending_date_correction() {
     }
     replay_refused(
         &state,
-        &candidate(&state, records, &plan.invalidations, good.batch),
+        &invalidating(&state, records, &plan.invalidations, good.batch),
     );
 
     // The replacement is the live tip: a second leg correction takes the

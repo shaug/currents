@@ -2,7 +2,6 @@
 //! relationship claim evaluation, recording, confirming and replaying
 //! claims, and when a claim stops applying.
 use currents_accounting::AccountingAdapter;
-use currents_domain::ReplayEngine;
 use currents_domain::associations::IdentityEngine;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
@@ -15,19 +14,27 @@ use currents_domain::reconciliation::{
 };
 use currents_types::*;
 use serde_json::{Value, json};
-use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
 use fixture::{amount, date, id};
+#[path = "support/admission.rs"]
+#[allow(dead_code)]
+mod admission;
 #[path = "support/associations.rs"]
 #[allow(dead_code)]
 mod association_fixtures;
 #[path = "support/transfers.rs"]
 #[allow(dead_code)]
 mod transfers;
+use admission::{Candidate, admit, decided, seal};
+
+/// The domain replay refuses `c` after `state` and keeps the prior head.
+fn refused(state: &DomainState, c: &Candidate) {
+    admission::refused(state, &c.commit);
+}
 
 /// The claim golden vector from the contract fixtures.
 fn golden() -> Value {
@@ -751,109 +758,6 @@ fn cur_017_activity_refuses_other_bases() {
 // Recording, confirming and replaying claims. K is the November activity
 // claim on A with every statement line recognized, so it is `Proposed`.
 
-/// One commit of `plan` after `state` with one decision of `kind`, and the
-/// frozen instruction bytes its manifest names.
-fn proposed(
-    state: &DomainState,
-    plan: &DecisionPlan,
-    kind: DecisionKind,
-) -> (DomainCommitV1, Vec<u8>) {
-    let seq = CommitSeq(state.through.0 + 1);
-    let n = 8000 + 10 * seq.0 as u32;
-    let batch = AccountingAdapter::freeze(&plan.accounting, state).unwrap();
-    let mut records = plan.records.clone();
-    records.push(AuthoritativeRecordV1::FrozenAccountingManifest(
-        AccountingAdapter::manifest(id(n), &batch).unwrap(),
-    ));
-    let command_id = CommandId(id(n + 1).0);
-    let command_digest = Digest([9; 32]);
-    let adopted: Vec<RecordId> = plan
-        .records
-        .iter()
-        .map(|r| serde_json::from_value(serde_json::to_value(r).unwrap()["value"]["id"].clone()))
-        .collect::<Result<_, _>>()
-        .unwrap();
-    let decision = DecisionEnvelopeV1 {
-        id: id(n + 2),
-        commit: seq,
-        item_position: records.len() as u32 + 1,
-        decision_type: kind,
-        schema_version: 1,
-        actor: id(102),
-        authority: AuthorityKind::Owner,
-        grant_id: None,
-        command_id,
-        command_digest,
-        references: vec![],
-        recorded_time: serde_json::from_value(json!("2026-12-01T00:00:00Z")).unwrap(),
-        adopted_result: adopted.clone(),
-        policy: PolicyReferenceV1 {
-            id: id(104),
-            version: 1,
-        },
-        corrections: vec![],
-        supersedes: vec![],
-    };
-    let mut commit = DomainCommitV1 {
-        seq,
-        previous_digest: state.domain_digest,
-        records,
-        decisions: vec![decision],
-        native_head_after: state
-            .accounting
-            .as_ref()
-            .unwrap()
-            .prefix
-            .native_head
-            .clone(),
-        command_result: CommandResultV1 {
-            command_id,
-            digest: command_digest,
-            state: CommandState::Committed,
-            commit: Some(seq),
-            effects: EffectsV1 {
-                records: adopted,
-                accounts: vec![],
-                amounts: vec![],
-                invalidations: plan.invalidations.clone(),
-            },
-            health: vec![],
-        },
-        digest: Digest([0; 32]),
-    };
-    seal(&mut commit);
-    let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
-    (commit, bytes)
-}
-
-/// Bind `commit`'s digest again after a change.
-fn seal(commit: &mut DomainCommitV1) {
-    commit.digest = Digest([0; 32]);
-    commit.digest =
-        Digest(Sha256::digest(serde_json_canonicalizer::to_vec(&*commit).unwrap()).into());
-}
-
-/// Replay `commit` after `state`; the native index follows it.
-fn admit(
-    state: &DomainState,
-    (commit, bytes): &(DomainCommitV1, Vec<u8>),
-) -> Result<DomainState, EngineError> {
-    let mut next = state.clone();
-    ReplayEngine::apply(&mut next, commit)?;
-    let mut native = state.clone();
-    AccountingAdapter::advance_index(&mut native, commit, bytes)?;
-    next.accounting = native.accounting;
-    Ok(next)
-}
-
-/// The domain replay refuses `commit` after `state` and keeps the prior head.
-fn refused(state: &DomainState, (commit, _): &(DomainCommitV1, Vec<u8>)) {
-    let mut copy = state.clone();
-    assert!(ReplayEngine::apply(&mut copy, commit).is_err());
-    assert_eq!(copy.through, state.through);
-    assert_eq!(copy.records, state.records);
-}
-
 fn only_claim(plan: &DecisionPlan) -> ReconciliationClaimV1 {
     let [AuthoritativeRecordV1::ReconciliationClaim(claim)] = plan.records.as_slice() else {
         panic!("one claim")
@@ -878,8 +782,8 @@ fn bytes(state: &DomainState, record: RecordId) -> Vec<u8> {
 
 impl World {
     /// Commit `plan` with one `Reconciliation` decision.
-    fn commit(&mut self, plan: &DecisionPlan) -> (DomainCommitV1, Vec<u8>) {
-        let commit = proposed(&self.state, plan, DecisionKind::Reconciliation);
+    fn commit(&mut self, plan: &DecisionPlan) -> Candidate {
+        let commit = decided(&self.state, plan, DecisionKind::Reconciliation);
         self.state = admit(&self.state, &commit).unwrap();
         commit
     }
@@ -916,17 +820,17 @@ fn cur_017_record_and_replay_claim() {
     assert!(batch.operations.is_empty());
 
     // The commit holds one claim and one `Reconciliation` decision.
-    let good = proposed(&world.state, &plan, DecisionKind::Reconciliation);
+    let good = decided(&world.state, &plan, DecisionKind::Reconciliation);
     let claims = good
-        .0
+        .commit
         .records
         .iter()
         .filter(|r| matches!(r, AuthoritativeRecordV1::ReconciliationClaim(_)))
         .count();
     assert_eq!(claims, 1);
-    assert_eq!(good.0.decisions.len(), 1);
+    assert_eq!(good.commit.decisions.len(), 1);
     assert_eq!(
-        good.0.decisions[0].decision_type,
+        good.commit.decisions[0].decision_type,
         DecisionKind::Reconciliation
     );
     let recorded = admit(&world.state, &good).unwrap();
@@ -941,7 +845,7 @@ fn cur_017_record_and_replay_claim() {
         change(&mut claim);
         let mut plan = plan.clone();
         plan.records = vec![AuthoritativeRecordV1::ReconciliationClaim(claim)];
-        proposed(&world.state, &plan, DecisionKind::Reconciliation)
+        decided(&world.state, &plan, DecisionKind::Reconciliation)
     };
     refused(
         &world.state,
@@ -965,19 +869,19 @@ fn cur_017_record_and_replay_claim() {
     // or an invalidation.
     refused(
         &world.state,
-        &proposed(&world.state, &plan, DecisionKind::Correction),
+        &decided(&world.state, &plan, DecisionKind::Correction),
     );
     let mut twice = good.clone();
-    let mut second = twice.0.decisions[0].clone();
+    let mut second = twice.commit.decisions[0].clone();
     second.id = id(8999);
-    twice.0.decisions.push(second);
-    seal(&mut twice.0);
+    twice.commit.decisions.push(second);
+    seal(&mut twice.commit);
     refused(&world.state, &twice);
     let mut invalidating = plan.clone();
     invalidating.invalidations = vec![k.id];
     refused(
         &world.state,
-        &proposed(&world.state, &invalidating, DecisionKind::Reconciliation),
+        &decided(&world.state, &invalidating, DecisionKind::Reconciliation),
     );
     // A claim whose basis is not the prior commit cannot be derived again.
     let mut later = world.state.clone();
@@ -985,7 +889,7 @@ fn cur_017_record_and_replay_claim() {
     later.accounting.as_mut().unwrap().prefix.through = later.through;
     refused(
         &later,
-        &proposed(&later, &plan, DecisionKind::Reconciliation),
+        &decided(&later, &plan, DecisionKind::Reconciliation),
     );
 }
 
@@ -1155,7 +1059,7 @@ fn cur_017_replay_rejects_forged_confirmation() {
         plan.records = vec![AuthoritativeRecordV1::ReconciliationDisposition(
             confirmation,
         )];
-        proposed(&world.state, &plan, DecisionKind::Reconciliation)
+        decided(&world.state, &plan, DecisionKind::Reconciliation)
     };
     refused(
         &world.state,
@@ -1168,7 +1072,7 @@ fn cur_017_replay_rejects_forged_confirmation() {
     refused(&world.state, &with(&|c| c.claim = id(9999)));
     admit(
         &world.state,
-        &proposed(&world.state, &plan, DecisionKind::Reconciliation),
+        &decided(&world.state, &plan, DecisionKind::Reconciliation),
     )
     .unwrap();
 
@@ -1178,7 +1082,7 @@ fn cur_017_replay_rejects_forged_confirmation() {
     world.backdate();
     refused(
         &world.state,
-        &proposed(&world.state, &plan, DecisionKind::Reconciliation),
+        &decided(&world.state, &plan, DecisionKind::Reconciliation),
     );
 }
 
@@ -1232,7 +1136,7 @@ impl World {
 
     /// Commit `plan` with one decision of `kind`.
     fn commit_as(&mut self, plan: &DecisionPlan, kind: DecisionKind) {
-        let commit = proposed(&self.state, plan, kind);
+        let commit = decided(&self.state, plan, kind);
         self.state = admit(&self.state, &commit).unwrap();
     }
 
@@ -1421,7 +1325,7 @@ fn cur_017_replay_rejects_claim_invalidation_elsewhere() {
     plan.invalidations.push(k.id);
     refused(
         &world.state,
-        &proposed(&world.state, &plan, DecisionKind::Interpretation),
+        &decided(&world.state, &plan, DecisionKind::Interpretation),
     );
     // The same adoption without the invalidation is admitted.
     plan.invalidations.clear();
@@ -2230,7 +2134,7 @@ impl World {
 
     fn associate(&mut self, request: &AssociationRequestV1) {
         let plan = IdentityEngine::associate(&self.state, request).unwrap();
-        fixture::apply(&mut self.state, &plan);
+        self.state = admission::admitted(&self.state, &plan);
     }
 
     /// A relationship claim on the association revision `named`.
