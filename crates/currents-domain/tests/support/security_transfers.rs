@@ -21,7 +21,7 @@ pub(crate) fn movement_rows(rows: &[(&str, &str, &str, &str)]) -> Vec<Relationsh
 /// clearing)`, each recognized against its clearing account on its row's
 /// date, and one residual per unit.
 pub(crate) fn security_family(
-    capture: RecordId,
+    capture: CaptureId,
     rows: &[RelationshipSourceRowV1],
     base: u32,
     legs: &[(u32, usize, u32, u32)],
@@ -30,14 +30,14 @@ pub(crate) fn security_family(
     let mut family = clearing_family(capture, rows, base, &plain);
     let mut residuals = BTreeMap::<UnitId, Amount>::new();
     for (i, &(_, _, unit, clearing)) in legs.iter().enumerate() {
-        let unit = UnitId(id(unit).0);
+        let unit = id::<UnitId>(unit);
         let leg = &mut family.legs[i];
         leg.movement.unit_id = unit;
         family.revision.captured_allocations[i].allocated.unit_id = unit;
         for posting in &mut family.recognitions[i].postings {
             posting.amount.unit_id = unit;
-            if posting.account_id == AccountId(id(80).0) {
-                posting.account_id = AccountId(id(clearing).0);
+            if posting.account_id == id::<AccountId>(80) {
+                posting.account_id = id::<AccountId>(clearing);
             }
         }
         let zero = Amount::new(0, 0, unit).unwrap();

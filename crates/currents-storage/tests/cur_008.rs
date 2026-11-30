@@ -4,12 +4,12 @@ use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::*;
 use sha2::{Digest as _, Sha256};
 
-fn id(n: u128) -> RecordId {
-    RecordId(uuid::Uuid::from_u128(n))
+fn id<T: Id>(n: u128) -> T {
+    T::new(uuid::Uuid::from_u128(n)).unwrap()
 }
 fn command(n: u128) -> CommandResultV1 {
     CommandResultV1 {
-        command_id: CommandId(id(n).0),
+        command_id: id::<CommandId>(n),
         digest: Digest(Sha256::digest(n.to_be_bytes()).into()),
         state: CommandState::Committed,
         commit: None,
@@ -254,7 +254,7 @@ async fn prefix_visibility() {
         .unwrap()
         .clone();
     if let AuthoritativeRecordV1::Recognition(r) = &mut recognition {
-        r.date_policy = PolicyReferenceV1 {
+        r.date_policy = DatePolicyReferenceV1 {
             id: id(500),
             version: 1,
         };
@@ -265,7 +265,7 @@ async fn prefix_visibility() {
         .unwrap()
         .clone();
     if let AuthoritativeRecordV1::Commitment(c) = &mut commitment {
-        c.settlement = SettlementRuleV1::HolidayCalendar(PolicyReferenceV1 {
+        c.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
             id: id(500),
             version: 1,
         });

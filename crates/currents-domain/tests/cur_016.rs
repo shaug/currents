@@ -28,10 +28,10 @@ const EQUITY: u32 = 50;
 const EXPENSE: u32 = 30;
 
 fn account(n: u32) -> AccountId {
-    AccountId(id(n).0)
+    id::<AccountId>(n)
 }
 fn recognition(n: u32) -> RecognitionId {
-    RecognitionId(id(n).0)
+    id::<RecognitionId>(n)
 }
 
 /// One proposed commit with the exact frozen operations its manifest names
@@ -61,7 +61,7 @@ fn candidate(
             checkpoint: Digest([seq.0 as u8; 32]),
         },
         command_result: CommandResultV1 {
-            command_id: CommandId(id(6000 + seq.0 as u32).0),
+            command_id: id::<CommandId>(6000 + seq.0 as u32),
             digest: Digest([9; 32]),
             state: CommandState::Committed,
             commit: Some(seq),
@@ -198,7 +198,7 @@ fn claim(n: u32, on: u32, start: &str, end: &str) -> ReconciliationClaimV1 {
     claim
 }
 /// Note `n` on `target`.
-fn note(n: u32, target: RecordId) -> AuthoritativeRecordV1 {
+fn note(n: u32, target: LegId) -> AuthoritativeRecordV1 {
     let AuthoritativeRecordV1::Organization(mut note) = fixture_record("Organization") else {
         panic!("organization fixture")
     };
@@ -216,7 +216,7 @@ fn holding(state: &DomainState, claims: Vec<AuthoritativeRecordV1>) -> DomainSta
         let AuthoritativeRecordV1::ReconciliationClaim(claim) = &record else {
             panic!("claims only")
         };
-        state.records.insert(claim.id, record);
+        state.records.insert(claim.id.into(), record);
     }
     state
 }
@@ -248,7 +248,7 @@ fn anchored() -> DomainState {
 fn anchored_with(included: &[(u32, i128, &str)]) -> DomainState {
     let mut state = monetary_state();
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     let mut opening = supported_opening(&mut state);
     let facts = included
@@ -566,7 +566,7 @@ fn cur_016_replacement_rejects_bad_drafts() {
     });
     // Backfill in another unit.
     refuse(&|_, request| {
-        let other = UnitId(id(2).0);
+        let other = id::<UnitId>(2);
         let draft = &mut request.backfill[0];
         let leg = &mut draft.legs[0];
         leg.leg.movement.unit_id = other;
@@ -662,7 +662,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     let index = state.accounting.as_mut().unwrap();
     let mut mapping = index.accounts[&account(10)].clone();
     mapping.account_id = account(60);
-    mapping.path = format!("Currents:A{}", id(60).0.simple());
+    mapping.path = format!("Currents:A{}", id::<RecordId>(60).uuid().simple());
     index.accounts.insert(account(60), mapping);
     let mut request = replacement(&mut state, 3400, "2026-10-30", &[(-100, "2026-10-31")]);
     let source = dated(
@@ -674,7 +674,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     );
     let draft = &mut request.backfill[0];
     let mut leg = draft.legs[0].clone();
-    leg.leg.id = LegId(id(3310).0);
+    leg.leg.id = id::<LegId>(3310);
     leg.leg.account_id = account(60);
     leg.leg.movement = amount(100);
     leg.leg.allocations = vec![EvidenceAllocationV1 {
@@ -777,9 +777,9 @@ fn declare_as(
         account(n),
         NativeAccountMappingV1 {
             account_id: account(n),
-            unit_id: UnitId(id(1).0),
+            unit_id: id::<UnitId>(1),
             account_class: class,
-            path: format!("Currents:A{}", id(n).0.simple()),
+            path: format!("Currents:A{}", id::<RecordId>(n).uuid().simple()),
         },
     );
 }
@@ -814,7 +814,7 @@ fn cross_account(state: &mut DomainState, opening: i128) -> SegmentReplacementV1
     request.transfers = vec![TransferJoinV1 {
         revision: id(3500),
         prior_revision: id(FAMILY),
-        leg: LegId(id(3111).0),
+        leg: id::<LegId>(3111),
         source: transfers::row_fact(id(1501), "send-a"),
     }];
     request.reemissions = vec![transfers::reemission(state, RECEIPT, 3600)];
@@ -856,7 +856,7 @@ fn cur_016_1_cross_account_backfill() {
     let joined = revision(&plan);
     assert_eq!(joined.root, id(FAMILY));
     assert_eq!(joined.prior_revision, Some(id(FAMILY)));
-    assert_eq!(joined.legs, [LegId(id(1601).0), LegId(id(3111).0)]);
+    assert_eq!(joined.legs, [id::<LegId>(1601), id::<LegId>(3111)]);
     assert_eq!(joined.retired_recognitions, [recognition(RECEIPT)]);
     assert_eq!(joined.recognitions, [recognition(3610), recognition(3113)]);
     assert_eq!(joined.residuals, [amount(0)]);
@@ -864,7 +864,7 @@ fn cur_016_1_cross_account_backfill() {
     assert_eq!(edge.source, transfers::row_fact(id(1501), "send-a"));
     assert_eq!(
         (edge.leg, edge.allocated),
-        (LegId(id(3111).0), amount(-1000))
+        (id::<LegId>(3111), amount(-1000))
     );
     let segment = successor(&plan);
     assert_eq!(
@@ -912,7 +912,7 @@ fn cur_016_1_cross_account_backfill() {
             .iter()
             .map(|p| {
                 let mut posting = p.original.clone();
-                posting.id = id(0);
+                posting.id = id(1);
                 (posting, p.native_coefficient.clone(), p.path.clone())
             })
             .collect::<Vec<_>>()
@@ -953,8 +953,8 @@ fn cur_016_1_post_cutoff_activity_untouched() {
     for id in kept {
         assert!(index.recognitions.contains_key(&id) && !index.reversed.contains(&id));
         assert_eq!(
-            replaced.records[&RecordId(id.0)],
-            state.records[&RecordId(id.0)]
+            replaced.records[&RecordId::from(id)],
+            state.records[&RecordId::from(id)]
         );
     }
 
@@ -1197,7 +1197,7 @@ fn cur_016_1_cross_account_replay() {
             let posting = &mut e.postings[0];
             assert_eq!(posting.original.account_id, account(C));
             posting.original.account_id = account(OTHER);
-            posting.path = format!("Currents:A{}", id(OTHER).0.simple());
+            posting.path = format!("Currents:A{}", id::<RecordId>(OTHER).uuid().simple());
         }
     }
     let other = rebound(other);
@@ -1268,7 +1268,7 @@ fn cur_016_claims_outside_change_stay_current() {
 fn unanchored() -> DomainState {
     let mut state = monetary_state();
     for mapping in state.accounting.as_mut().unwrap().accounts.values_mut() {
-        mapping.path = format!("Currents:A{}", mapping.account_id.0.simple());
+        mapping.path = format!("Currents:A{}", mapping.account_id.uuid().simple());
     }
     state
 }
@@ -1302,7 +1302,7 @@ fn cur_016_identity_correction_and_claims() {
     let state = purchase(&unanchored(), 4100, "2026-10-15");
     let bought = recognition(4113);
     let mut named = claim(4004, EXPENSE, "2026-12-01", "2026-12-31");
-    named.accounting_dependencies = vec![RecordId(bought.0)];
+    named.accounting_dependencies = vec![RecordId::from(bought)];
     let state = holding(
         &state,
         vec![
@@ -1353,7 +1353,7 @@ fn cur_016_organization_on_stable_leg_survives() {
         serde_json::to_vec(&state.records[&id(N1)]).unwrap()
     );
     // The leg N1 targets is in the family's new revision.
-    assert!(revision(&plan).legs.contains(&LegId(id(C_LEG).0)));
+    assert!(revision(&plan).legs.contains(&id::<LegId>(C_LEG)));
 }
 
 #[test]
@@ -1366,7 +1366,7 @@ fn cur_016_organization_on_retired_leg_asks_owner() {
         SegmentEngine::replace(&state, &request).unwrap(),
         SegmentPreviewV1::NeedsOrganizationDecision(vec![OrganizationQuestionV1 {
             record: id(N2),
-            leg: LegId(id(OLD_LEG).0),
+            leg: id::<LegId>(OLD_LEG),
         }])
     );
     assert_eq!(snapshot(&state), before);
@@ -1495,7 +1495,7 @@ fn card_source() -> (DomainState, SourceFacetBindingV1) {
 fn bought(
     state: &DomainState,
     source: SourceFacetBindingV1,
-    prior_pending: Option<RecordId>,
+    prior_pending: Option<AdoptionId>,
 ) -> DomainState {
     let mut request = posted(source, CARD_PURCHASE + 10, EXPENSE);
     at(&mut request, "2026-11-03");
@@ -1625,7 +1625,7 @@ fn cur_016_reinterpret_deposit_as_income() {
         assert_eq!(entry.value_date, "2026-11-02");
         assert_eq!(entry.booking_date, "2026-11-02");
     }
-    let ids = |entry: &FrozenEntryV1| -> Vec<RecordId> {
+    let ids = |entry: &FrozenEntryV1| -> Vec<PostingId> {
         entry.postings.iter().map(|p| p.original.id).collect()
     };
     assert_eq!(ids(reversal), ids(frozen));
@@ -1842,7 +1842,7 @@ fn cur_016_reinterpretation_keeps_organization() {
     assert!(!plan.invalidations.contains(&id(8601)));
     let corrected = admit(&state, &planned(&state, &plan)).unwrap();
     assert!(!corrected.invalidated.contains(&id(8601)));
-    for key in [id(8601), leg] {
+    for key in [id(8601), RecordId::from(leg)] {
         assert_eq!(
             serde_json::to_vec(&corrected.records[&key]).unwrap(),
             serde_json::to_vec(&state.records[&key]).unwrap()
@@ -1950,7 +1950,7 @@ fn leg_correction(
     for (&(source, value, counter), i) in legs.iter().zip(0u32..).skip(1) {
         let binding = bound(source, value);
         let mut item = adoption.legs[0].clone();
-        item.leg.id = LegId(id(base + 10 + i).0);
+        item.leg.id = id::<LegId>(base + 10 + i);
         item.leg.movement = binding.amount;
         item.leg.allocations = vec![EvidenceAllocationV1 {
             observation: binding.observation,
@@ -2223,7 +2223,7 @@ fn cur_016_leg_split_asks_organization_remap() {
         replace_legs(&state, &correction).unwrap(),
         CorrectionPreviewV1::NeedsOrganizationDecision(vec![OrganizationQuestionV1 {
             record: id(NOTE),
-            leg: LegId(id(OLD_CARD_LEG).0),
+            leg: id::<LegId>(OLD_CARD_LEG),
         }])
     );
     assert_eq!(snapshot(&state), before);

@@ -36,7 +36,7 @@ fn candidate(
             checkpoint: Digest([u8::try_from(seq.0 % 256).unwrap(); 32]),
         },
         command_result: CommandResultV1 {
-            command_id: CommandId(id(6000 + n).0),
+            command_id: id::<CommandId>(6000 + n),
             digest: Digest([9; 32]),
             state: CommandState::Committed,
             commit: Some(seq),

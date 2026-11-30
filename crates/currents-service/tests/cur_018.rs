@@ -29,7 +29,7 @@ async fn cur_018_4_service_query_uses_one_basis() {
     let mut request = fixture::catalog();
     request.revision_id = support::id(702);
     request.catalog.component_id = component;
-    request.catalog.account_id = AccountId(support::id(703).0);
+    request.catalog.account_id = support::id::<AccountId>(703);
     request.ownership.account_id = request.catalog.account_id;
     request.catalog.display_name = "Synthetic position".into();
     submit(&mut f, 56_001, OperationV1::SetAccountCatalog(request)).await;
@@ -38,7 +38,7 @@ async fn cur_018_4_service_query_uses_one_basis() {
     assert_eq!(state.through, head);
 
     let basis: ReadBasis = serde_json::from_value(serde_json::json!({
-        "dataset_id": support::id(1000),
+        "dataset_id": support::id::<DatasetId>(1000),
         "through_commit": head,
         "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"},
         "evaluation_instant": "2026-11-15T12:00:00Z",
@@ -66,7 +66,7 @@ async fn cur_018_4_service_query_uses_one_basis() {
             kind,
             basis: basis.clone(),
             accounts: vec![],
-            records: vec![component],
+            records: vec![component.into()],
         };
         let response = f.service.query(f.ctx(), query.clone()).await.unwrap();
         assert_eq!(response.basis, basis);
@@ -105,11 +105,11 @@ impl Name {
         }
     }
     fn account(self) -> AccountId {
-        AccountId(support::id(1703 + 10 * self.index()).0)
+        support::id::<AccountId>(1703 + 10 * self.index())
     }
     /// The test host authorizes queries that name record 700 only, so the
     /// component a test reads, its focus, is record 700.
-    fn component(self, focus: Name) -> RecordId {
+    fn component(self, focus: Name) -> ComponentId {
         if self == focus {
             support::id(700)
         } else {
@@ -168,7 +168,7 @@ async fn replay_through(
 /// A position read at `head` for 15 November.
 fn read_basis(head: CommitSeq) -> ReadBasis {
     serde_json::from_value(serde_json::json!({
-        "dataset_id": support::id(1000),
+        "dataset_id": support::id::<DatasetId>(1000),
         "through_commit": head,
         "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"},
         "evaluation_instant": "2026-11-15T12:00:00Z",
@@ -272,7 +272,7 @@ impl World {
             kind: QueryKindV1::QueryPosition,
             basis: basis.clone(),
             accounts: vec![],
-            records: vec![self.focus.component(self.focus)],
+            records: vec![self.focus.component(self.focus).into()],
         };
         let response = self.f.service.query(self.f.ctx(), query).await.unwrap();
         let QueryOutputV1::Position(position) = response.output else {
@@ -480,7 +480,7 @@ async fn cur_018_policy_freshness_edit_affects_only_its_source() {
     request.freshness_thresholds = change(
         head,
         SourceValue::Known(vec![FreshnessThresholdV1 {
-            source: fixture::id(S2),
+            source: FreshnessSourceV1::Connection(fixture::id(S2)),
             seconds: CommitSeq(604_800),
         }]),
     );
@@ -575,7 +575,7 @@ async fn cur_018_policy_unknown_not_defaulted() {
         );
     }
     // No zone and no reporting unit stands in for either unknown.
-    let usd = serde_json::to_string(&fixture::id(1)).unwrap();
+    let usd = serde_json::to_string(&fixture::id::<UnitId>(1)).unwrap();
     let revision = serde_json::to_string(revision).unwrap();
     assert!(!revision.contains("\"zone\"") && !revision.contains(&usd));
     for response in [&after, &everything] {

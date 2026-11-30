@@ -87,7 +87,7 @@ impl RuleEvaluator {
     pub fn grant(state: &DomainState, grant: &RuleGrantV1) -> Result<DecisionPlan, EngineError> {
         let record = AuthoritativeRecordV1::RuleGrant(grant.clone());
         let mut next = state.records.clone();
-        next.insert(grant.id, record.clone());
+        next.insert(grant.id.into(), record.clone());
         granted(&state.records, &next, grant)?;
         Ok(no_effect(vec![record], "Rule grant"))
     }
@@ -95,7 +95,7 @@ impl RuleEvaluator {
     /// Adopt the latest version of `rule`, a rule's ID, under the active
     /// grants. Only the service's internal evaluator calls this; an owner
     /// change can never claim a grant.
-    pub fn adopt(state: &DomainState, rule: RecordId) -> Result<RuleAdoptionV1, EngineError> {
+    pub fn adopt(state: &DomainState, rule: RuleId) -> Result<RuleAdoptionV1, EngineError> {
         adopt(state, rule)
     }
 }
@@ -128,7 +128,7 @@ fn visit(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     resolver: &Resolver,
     rule: &RuleDefinitionV1,
-    family: RecordId,
+    family: RuleId,
 ) -> Result<Vec<Visit>, EngineError> {
     let tier = tier_of(&rule.scope);
     let value = adoptable(rule.field, rule.adopted_value);
@@ -153,10 +153,10 @@ fn visit(
             ResolvedFieldV1::Known { tier, sources, .. }
             | ResolvedFieldV1::Tags { tier, sources, .. }
             | ResolvedFieldV1::Split { tier, sources, .. } => {
-                (*tier, sources.contains(&rule.id), false)
+                (*tier, sources.contains(&rule.id.into()), false)
             }
             ResolvedFieldV1::Conflict { tier, sources } => {
-                (*tier, sources.contains(&rule.id), true)
+                (*tier, sources.contains(&rule.id.into()), true)
             }
             ResolvedFieldV1::Unknown => return Err(invalid()),
         };
@@ -189,7 +189,7 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
     definition(records, rule)?;
     let defined = AuthoritativeRecordV1::RuleDefinition(rule.clone());
     let mut next = records.clone();
-    next.insert(rule.id, defined.clone());
+    next.insert(rule.id.into(), defined.clone());
     let resolver = Resolver::new(&next);
     let source = RuleSourceV1 {
         rule: resolver.rules.family(rule.id).ok_or_else(invalid)?,
@@ -219,7 +219,7 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
     })
 }
 
-fn adopt(state: &DomainState, rule: RecordId) -> Result<RuleAdoptionV1, EngineError> {
+fn adopt(state: &DomainState, rule: RuleId) -> Result<RuleAdoptionV1, EngineError> {
     let records = &state.records;
     let resolver = Resolver::new(records);
     let latest = match resolver.rules.family(rule) {
@@ -294,9 +294,9 @@ fn assignment_id(
     field: OrganizationFieldV1,
     leg: LegId,
     source: &RuleSourceV1,
-) -> Result<RecordId, EngineError> {
+) -> Result<AssignmentId, EngineError> {
     let bytes = serde_json::to_vec(&(field, leg, source)).map_err(|_| invalid())?;
-    Ok(derived_id(b"currents/rule-assignment/v1\0", &bytes))
+    derived_id(b"currents/rule-assignment/v1\0", &bytes)
 }
 
 /// `records` as a plan after the organization rules accept them against
@@ -310,7 +310,7 @@ fn planned(
     let mut next = next.clone();
     for record in &records {
         if let AuthoritativeRecordV1::OrganizationAssignment(a) = record {
-            next.insert(a.id, record.clone());
+            next.insert(a.id.into(), record.clone());
         }
     }
     crate::organization::validate(state, &next, &records)?;
@@ -331,14 +331,14 @@ fn no_effect(records: Vec<AuthoritativeRecordV1>, reason: &str) -> DecisionPlan 
 /// `rule`, in record ID order.
 fn active(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
-    rule: RecordId,
+    rule: RuleId,
     version: u32,
 ) -> Vec<&RuleGrantV1> {
     let grants = records.values().filter_map(|record| match record {
         AuthoritativeRecordV1::RuleGrant(g) => Some(g),
         _ => None,
     });
-    let superseded: BTreeSet<RecordId> = grants.clone().filter_map(|g| g.supersedes).collect();
+    let superseded: BTreeSet<RuleGrantId> = grants.clone().filter_map(|g| g.supersedes).collect();
     grants
         .filter(|g| {
             !superseded.contains(&g.id)
@@ -391,7 +391,7 @@ fn distinct<T: PartialEq>(items: &[T]) -> bool {
 
 /// The rules one rule version must meet against the records before it.
 ///
-/// - Its ID is fresh and not nil.
+/// - Its ID is fresh.
 /// - A first version is version 1. A revision is the next version of its
 ///   family's latest version and changes only the adopted value: it keeps
 ///   the scope, priority, predicate and field. So a revision can change only
@@ -403,13 +403,13 @@ fn definition(
     records: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     rule: &RuleDefinitionV1,
 ) -> Result<(), EngineError> {
-    if rule.id.0.is_nil() || records.contains_key(&rule.id) {
+    if records.contains_key(&rule.id.into()) {
         return Err(invalid());
     }
     match rule.supersedes {
         None if rule.version == 1 => {}
         Some(prior) => {
-            let Some(AuthoritativeRecordV1::RuleDefinition(p)) = records.get(&prior) else {
+            let Some(AuthoritativeRecordV1::RuleDefinition(p)) = records.get(&prior.into()) else {
                 return Err(invalid());
             };
             let forked = records.values().any(|record| {
@@ -436,7 +436,7 @@ fn definition(
 /// The rules one grant version must meet against `next`, the records after
 /// its commit. `prior` holds the records before it.
 ///
-/// - Its ID is fresh and not nil.
+/// - Its ID is fresh.
 /// - A first version is version 1, is not revoked, and its grant ID is its
 ///   own record ID. It names a recorded version of a rule by the rule's ID,
 ///   at least one account and field, each once, and conditions that name
@@ -449,7 +449,7 @@ fn granted(
     next: &BTreeMap<RecordId, AuthoritativeRecordV1>,
     grant: &RuleGrantV1,
 ) -> Result<(), EngineError> {
-    if grant.id.0.is_nil() || prior.contains_key(&grant.id) {
+    if prior.contains_key(&grant.id.into()) {
         return Err(invalid());
     }
     let valid = match grant.supersedes {
@@ -457,7 +457,7 @@ fn granted(
             let rules = RuleIndex::new(next);
             grant.version == 1
                 && !grant.revoked
-                && grant.grant_id.0 == grant.id.0
+                && grant.grant_id == GrantId::from(grant.id)
                 && rules.family(grant.rule_id) == Some(grant.rule_id)
                 && rules
                     .versions
@@ -467,7 +467,7 @@ fn granted(
                 && exact(&grant.conditions)
         }
         Some(supersedes) => {
-            let Some(AuthoritativeRecordV1::RuleGrant(p)) = next.get(&supersedes) else {
+            let Some(AuthoritativeRecordV1::RuleGrant(p)) = next.get(&supersedes.into()) else {
                 return Err(invalid());
             };
             let successors = next
@@ -512,13 +512,13 @@ pub(crate) fn validate(
     let mut ruled = Vec::new();
     let mut ids = Vec::new();
     for record in records {
-        let id = match record {
-            AuthoritativeRecordV1::RuleGrant(g) => g.id,
-            AuthoritativeRecordV1::RuleDefinition(r) => r.id,
+        let id: RecordId = match record {
+            AuthoritativeRecordV1::RuleGrant(g) => g.id.into(),
+            AuthoritativeRecordV1::RuleDefinition(r) => r.id.into(),
             AuthoritativeRecordV1::OrganizationAssignment(a)
                 if matches!(a.source, OrganizationSourceV1::Rule(_)) =>
             {
-                a.id
+                a.id.into()
             }
             _ => continue,
         };
@@ -561,29 +561,33 @@ pub(crate) fn validate(
 /// Indexes of rule versions and rule assignments in one set of records.
 pub(crate) struct RuleIndex<'a> {
     /// Each rule's latest version, by the rule's ID.
-    latest: BTreeMap<RecordId, &'a RuleDefinitionV1>,
+    latest: BTreeMap<RuleId, &'a RuleDefinitionV1>,
     /// Each version's rule ID.
-    families: BTreeMap<RecordId, RecordId>,
+    families: BTreeMap<RuleId, RuleId>,
     /// Each version's record ID, by rule ID and version.
-    versions: BTreeMap<(RecordId, u32), RecordId>,
+    versions: BTreeMap<(RuleId, u32), RuleId>,
     /// Each current rule assignment, by leg, field and rule ID.
-    adoptions: BTreeMap<(LegId, u8, RecordId), &'a OrganizationAssignmentV1>,
+    adoptions: BTreeMap<(LegId, u8, RuleId), &'a OrganizationAssignmentV1>,
 }
 
 impl<'a> RuleIndex<'a> {
     pub(crate) fn new(records: &'a BTreeMap<RecordId, AuthoritativeRecordV1>) -> Self {
-        let definitions: BTreeMap<RecordId, &RuleDefinitionV1> = records
+        let definitions: BTreeMap<RuleId, &RuleDefinitionV1> = records
             .values()
             .filter_map(|record| match record {
                 AuthoritativeRecordV1::RuleDefinition(r) => Some((r.id, r)),
                 _ => None,
             })
             .collect();
-        let mut superseded = BTreeSet::new();
+        let mut superseded = BTreeSet::<RecordId>::new();
         for record in records.values() {
             match record {
-                AuthoritativeRecordV1::RuleDefinition(r) => superseded.extend(r.supersedes),
-                AuthoritativeRecordV1::OrganizationAssignment(a) => superseded.extend(a.supersedes),
+                AuthoritativeRecordV1::RuleDefinition(r) => {
+                    superseded.extend(r.supersedes.map(RecordId::from));
+                }
+                AuthoritativeRecordV1::OrganizationAssignment(a) => {
+                    superseded.extend(a.supersedes.map(RecordId::from));
+                }
                 _ => {}
             }
         }
@@ -608,14 +612,14 @@ impl<'a> RuleIndex<'a> {
             }
             index.families.insert(*id, at.id);
             index.versions.insert((at.id, rule.version), *id);
-            if !superseded.contains(id) {
+            if !superseded.contains(&(*id).into()) {
                 index.latest.insert(at.id, rule);
             }
         }
         for record in records.values() {
             if let AuthoritativeRecordV1::OrganizationAssignment(a) = record
                 && let OrganizationSourceV1::Rule(source) = &a.source
-                && !superseded.contains(&a.id)
+                && !superseded.contains(&a.id.into())
             {
                 for leg in &a.legs {
                     index
@@ -628,19 +632,19 @@ impl<'a> RuleIndex<'a> {
     }
 
     /// The ID of the rule that version `id` belongs to.
-    pub(crate) fn family(&self, id: RecordId) -> Option<RecordId> {
+    pub(crate) fn family(&self, id: RuleId) -> Option<RuleId> {
         self.families.get(&id).copied()
     }
 
     /// The latest version of `rule`, a rule's ID.
-    pub(crate) fn latest(&self, rule: RecordId) -> Option<&'a RuleDefinitionV1> {
+    pub(crate) fn latest(&self, rule: RuleId) -> Option<&'a RuleDefinitionV1> {
         self.latest.get(&rule).copied()
     }
 
     /// `rule`'s current assignment of `field` on `leg`.
     pub(crate) fn adopted(
         &self,
-        rule: RecordId,
+        rule: RuleId,
         leg: LegId,
         field: OrganizationFieldV1,
     ) -> Option<&'a OrganizationAssignmentV1> {
@@ -683,7 +687,7 @@ pub(crate) fn tier(
     field: OrganizationFieldV1,
     tier: OrganizationTierV1,
 ) -> Result<Option<ResolvedFieldV1>, EngineError> {
-    let rules: Vec<(&RecordId, &&RuleDefinitionV1)> = resolver
+    let rules: Vec<(&RuleId, &&RuleDefinitionV1)> = resolver
         .rules
         .latest
         .iter()
@@ -705,10 +709,10 @@ pub(crate) fn tier(
                 .get(&(*rule, source.version))
                 .ok_or_else(invalid)?;
             let value = a.value.clone().ok_or_else(invalid)?;
-            candidates.push((latest.priority, value, vec![a.id, *version]));
+            candidates.push((latest.priority, value, vec![a.id.into(), (*version).into()]));
         } else if matched(record, &observations, latest) {
             let value = adoptable(field, latest.adopted_value);
-            candidates.push((latest.priority, value, vec![latest.id]));
+            candidates.push((latest.priority, value, vec![latest.id.into()]));
         }
     }
     let Some(top) = candidates.iter().map(|c| c.0).max() else {

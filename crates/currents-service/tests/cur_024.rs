@@ -44,7 +44,7 @@ const PRINCIPAL_LEG: u32 = 5303;
 const RECOGNITION: u32 = 5304;
 
 fn account(n: u32) -> AccountId {
-    AccountId(fixture::id(n).0)
+    fixture::id::<AccountId>(n)
 }
 
 /// The operation of the golden command `kind` in the contract fixtures.
@@ -274,7 +274,7 @@ async fn cur_024_wire_commands() {
     );
     // The payment's one native entry posts to C, M, F and U and never to I.
     let entries =
-        &live.accounting.as_ref().unwrap().recognitions[&RecognitionId(fixture::id(RECOGNITION).0)];
+        &live.accounting.as_ref().unwrap().recognitions[&fixture::id::<RecognitionId>(RECOGNITION)];
     let mut posted: Vec<AccountId> = entries
         .iter()
         .flat_map(|e| e.postings.iter().map(|p| p.original.account_id))

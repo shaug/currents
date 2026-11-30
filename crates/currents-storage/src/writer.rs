@@ -30,7 +30,7 @@ pub struct PreparedCommit {
     pub prior_head: CommitSeq,
     pub result: CommandResultV1,
     pub decisions: Vec<DecisionEnvelopeV1>,
-    pub manifest_id: RecordId,
+    pub manifest_id: ManifestId,
     pub control: Arc<CommitControl>,
 }
 pub struct CommitReceipt {
@@ -264,7 +264,7 @@ impl Writer {
     ) -> Result<AccountingPrefixV1, EngineError> {
         let mut tx = self
             .accounting
-            .begin_authority(CommandId(uuid::Uuid::nil()))
+            .begin_audit()
             .await
             .map_err(|error| match error {
                 // A busy file is retryable; anything else that stops the

@@ -22,7 +22,7 @@ fn source_time(
 ) -> Result<Date, EngineError> {
     fact_in(lookup, binding)?;
     let Some(AuthoritativeRecordV1::AddressedParseProduct(p)) =
-        lookup.state.records.get(&binding.parse_product)
+        lookup.state.records.get(&binding.parse_product.into())
     else {
         return Err(incomplete());
     };
@@ -60,12 +60,12 @@ fn opening_basis<'s, 'r>(
         || terms.unresolved_account.is_some()
         || request.legs.len() != 1
         || opening.included_activity.len() > 4096
-        || opening.segment_id.0.is_nil()
     {
         return Err(EngineError::invalid());
     }
     let leg = &request.legs[0];
-    let Some(AuthoritativeRecordV1::AccountComponent(c)) = state.records.get(&opening.component_id)
+    let Some(AuthoritativeRecordV1::AccountComponent(c)) =
+        state.records.get(&opening.component_id.into())
     else {
         return Err(incomplete());
     };
@@ -146,7 +146,7 @@ pub(crate) fn initial(
         // Retained history must still hold one linear chain per component.
         active(state, c.id)?;
         let Some(AuthoritativeRecordV1::AccountingSegment(anchor)) =
-            state.records.get(&opening.segment_id)
+            state.records.get(&opening.segment_id.into())
         else {
             return Err(incomplete());
         };
@@ -156,7 +156,8 @@ pub(crate) fn initial(
         if let Some(prior) = anchor.prior_segment {
             // Replay admitted this successor by deriving its whole plan again.
             // The native index proves that the opening it replaced is reversed.
-            let Some(AuthoritativeRecordV1::AccountingSegment(prior)) = state.records.get(&prior)
+            let Some(AuthoritativeRecordV1::AccountingSegment(prior)) =
+                state.records.get(&prior.into())
             else {
                 return Err(incomplete());
             };
@@ -184,7 +185,7 @@ pub(crate) fn initial(
 /// or self links. The only active segment is the tip that no successor names.
 pub(crate) fn active(
     state: &DomainState,
-    component: RecordId,
+    component: ComponentId,
 ) -> Result<Option<&AccountingSegmentV1>, EngineError> {
     let mut segments = BTreeMap::new();
     let mut named = BTreeSet::new();
@@ -195,7 +196,7 @@ pub(crate) fn active(
         if s.component != component {
             continue;
         }
-        if s.id != *id
+        if RecordId::from(s.id) != *id
             || s.prior_segment == Some(s.id)
             || s.prior_segment.is_some_and(|prior| !named.insert(prior))
         {
@@ -262,7 +263,7 @@ pub(crate) fn movement_boundary<'a>(
         };
         let Some(opening) = &a.opening else { continue };
         let Some(AuthoritativeRecordV1::AccountComponent(c)) =
-            state.records.get(&opening.component_id)
+            state.records.get(&opening.component_id.into())
         else {
             return Err(incomplete());
         };
@@ -282,7 +283,7 @@ pub(crate) fn movement_boundary<'a>(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SegmentReplacementV1 {
     /// The active segment whose opening is retired.
-    pub prior_segment: RecordId,
+    pub prior_segment: SegmentId,
     /// A posted opening draft backed by balance evidence. Its `segment_id`
     /// names the successor segment.
     pub opening: ActivityRequestV1,
@@ -307,9 +308,9 @@ pub struct SegmentReplacementV1 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransferJoinV1 {
     /// The fresh ID of the family's new revision.
-    pub revision: RecordId,
+    pub revision: AssociationId,
     /// The family's current revision, which the new one follows.
-    pub prior_revision: RecordId,
+    pub prior_revision: AssociationId,
     /// The backfilled leg that the new revision adds.
     pub leg: LegId,
     /// The relationship fact that places the leg in this family: a posted
@@ -321,7 +322,7 @@ pub struct TransferJoinV1 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReemissionV1 {
     /// The fresh ID of the history record that links the two.
-    pub id: RecordId,
+    pub id: ReemissionId,
     pub original: RecognitionId,
     pub replacement: RecognitionV1,
 }
@@ -359,9 +360,9 @@ fn clearing(lookup: &Lookup, account: AccountId) -> Result<bool, EngineError> {
 /// posted movement with the leg's date and amount, from the same capture
 /// source and group as every fact the family already holds, and no current
 /// family revision allocates it.
-fn join_evidence(
+fn join_evidence<K>(
     state: &DomainState,
-    heads: &BTreeMap<RecordId, AssociationRevisionV1>,
+    heads: &BTreeMap<K, AssociationRevisionV1>,
     head: &AssociationRevisionV1,
     join: &TransferJoinV1,
     leg: &FinancialLegV1,
@@ -377,7 +378,7 @@ fn join_evidence(
     {
         return Err(invalid());
     }
-    let source = |capture: RecordId| match state.records.get(&capture) {
+    let source = |capture: CaptureId| match state.records.get(&capture.into()) {
         Some(AuthoritativeRecordV1::RelationshipCapture(c)) => Ok(&c.source),
         _ => Err(invalid()),
     };
@@ -486,7 +487,7 @@ impl SegmentEngine {
         // a loan payment yet.
         for again in &request.reemissions {
             if let Some(AuthoritativeRecordV1::Recognition(original)) =
-                state.records.get(&RecordId(again.original.0))
+                state.records.get(&again.original.into())
                 && (crate::investments::quantity::holds_quantity(state, original)?
                     || crate::investments::actions::reinvested(state, original.id)
                     || crate::fx::exchanges(state, original)
@@ -497,7 +498,7 @@ impl SegmentEngine {
             }
         }
         let Some(AuthoritativeRecordV1::AccountingSegment(prior)) =
-            state.records.get(&request.prior_segment)
+            state.records.get(&request.prior_segment.into())
         else {
             return Err(incomplete());
         };
@@ -505,7 +506,8 @@ impl SegmentEngine {
         if active(state, prior.component)? != Some(prior) {
             return Err(invalid());
         }
-        let Some(AuthoritativeRecordV1::AccountComponent(c)) = state.records.get(&prior.component)
+        let Some(AuthoritativeRecordV1::AccountComponent(c)) =
+            state.records.get(&prior.component.into())
         else {
             return Err(incomplete());
         };
@@ -523,7 +525,7 @@ impl SegmentEngine {
         };
         let old_cutoff = civil(&old_basis.cutoff)?;
         let Some(AuthoritativeRecordV1::Recognition(old_opening)) =
-            state.records.get(&RecordId(prior.opening.0))
+            state.records.get(&prior.opening.into())
         else {
             return Err(incomplete());
         };
@@ -570,7 +572,7 @@ impl SegmentEngine {
         };
         if component.id != c.id
             || new_cutoff > old_cutoff
-            || state.records.contains_key(&basis.segment_id)
+            || state.records.contains_key(&basis.segment_id.into())
         {
             return Err(invalid());
         }
@@ -650,7 +652,7 @@ impl SegmentEngine {
         let mut reissues = Vec::new();
         for again in &request.reemissions {
             let Some(AuthoritativeRecordV1::Recognition(original)) =
-                state.records.get(&RecordId(again.original.0))
+                state.records.get(&again.original.into())
             else {
                 return Err(incomplete());
             };
@@ -691,29 +693,32 @@ impl SegmentEngine {
             }
         }
         // Every identity the plan adds beyond the drafts is fresh.
-        let added: Vec<RecordId> = request
+        let added: Vec<uuid::Uuid> = request
             .transfers
             .iter()
-            .map(|j| j.revision)
+            .map(|j| j.revision.uuid())
             .chain(request.reemissions.iter().flat_map(|r| {
-                [r.id, RecordId(r.replacement.id.0)]
+                [r.id.uuid(), r.replacement.id.uuid()]
                     .into_iter()
-                    .chain(r.replacement.postings.iter().map(|p| p.id))
+                    .chain(r.replacement.postings.iter().map(|p| p.id.uuid()))
             }))
             .collect();
-        for id in &added {
-            if id.0.is_nil()
-                || state.records.contains_key(id)
-                || index.recognitions.contains_key(&RecognitionId(id.0))
-                || index
+        let taken: BTreeSet<uuid::Uuid> = state
+            .records
+            .keys()
+            .map(|id| id.uuid())
+            .chain(index.recognitions.keys().map(|id| id.uuid()))
+            .chain(
+                index
                     .recognitions
                     .values()
                     .flatten()
                     .flat_map(|e| &e.postings)
-                    .any(|p| p.original.id == *id)
-            {
-                return Err(invalid());
-            }
+                    .map(|p| p.original.id.uuid()),
+            )
+            .collect();
+        if added.iter().any(|id| taken.contains(id)) {
+            return Err(invalid());
         }
         let drafts = adopt_drafts(
             &lookup,
@@ -802,19 +807,19 @@ impl SegmentEngine {
             state,
             &corrections,
             old.legs.iter().copied(),
-            [prior.id, old.id, old.event_id]
+            [prior.id.into(), old.id.into(), old.event_id.into()]
                 .into_iter()
-                .chain(retired_revisions.clone()),
+                .chain(retired_revisions.clone().map(RecordId::from)),
         )?;
         let Dependents { claims, questions } = dependents::assess(state, &change)?;
         if !questions.is_empty() {
             return Ok(SegmentPreviewV1::NeedsOrganizationDecision(questions));
         }
-        let invalidations = [prior.id, RecordId(prior.opening.0)]
+        let invalidations = [prior.id.into(), prior.opening.into()]
             .into_iter()
-            .chain(old.legs.iter().map(|l| RecordId(l.0)))
-            .chain(retired_revisions)
-            .chain(request.reemissions.iter().map(|r| RecordId(r.original.0)))
+            .chain(old.legs.iter().map(|l| RecordId::from(*l)))
+            .chain(retired_revisions.map(RecordId::from))
+            .chain(request.reemissions.iter().map(|r| r.original.into()))
             .chain(claims)
             .collect();
         let mut records: Vec<_> = records.into_iter().flatten().collect();
@@ -945,7 +950,7 @@ fn replace_quantity(
     };
     if component.id != c.id
         || new_cutoff > old.cutoff
-        || state.records.contains_key(&basis.segment_id)
+        || state.records.contains_key(&basis.segment_id.into())
     {
         return Err(invalid());
     }
@@ -981,7 +986,7 @@ fn replace_quantity(
     let released = crate::investments::quantity::released(state, old.adoption.id);
     let within = |day: Date| day > new_cutoff && day <= old.cutoff;
     let mut trades = Vec::new();
-    let mut added = Vec::new();
+    let mut added: Vec<uuid::Uuid> = Vec::new();
     for trade in &request.trades {
         let SourceValue::Known(quantity) = &trade.quantity else {
             return Err(invalid());
@@ -1002,10 +1007,14 @@ fn replace_quantity(
             return Err(invalid());
         };
         for record in &plan.records {
-            added.push(crate::correction::record_id(record).ok_or_else(invalid)?);
+            added.push(
+                crate::correction::record_id(record)
+                    .ok_or_else(invalid)?
+                    .uuid(),
+            );
         }
-        added.push(recognition.lineage);
-        added.extend(recognition.postings.iter().map(|p| p.id));
+        added.push(recognition.lineage.uuid());
+        added.extend(recognition.postings.iter().map(|p| p.id.uuid()));
         trades.push((plan.records, recognition));
     }
     // Each fact the old opening included moves exactly once: to a trade's
@@ -1043,7 +1052,7 @@ fn replace_quantity(
         touched.extend(r.postings.iter().map(|p| p.account_id));
     }
     for id in &allocations {
-        let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&RecordId(id.0)) else {
+        let Some(AuthoritativeRecordV1::Recognition(r)) = state.records.get(&(*id).into()) else {
             return Err(incomplete());
         };
         touched.extend(r.postings.iter().map(|p| p.account_id));
@@ -1096,15 +1105,19 @@ fn replace_quantity(
     let retired_allocations = reached
         .bases
         .iter()
-        .map(|b| b.id)
-        .chain(reached.transfers.iter().map(|t| t.id));
+        .map(|b| RecordId::from(b.id))
+        .chain(reached.transfers.iter().map(|t| RecordId::from(t.id)));
     let change = Change::new(
         state,
         &corrections,
         old.adoption.legs.iter().copied(),
-        [prior.id, old.adoption.id, old.adoption.event_id]
-            .into_iter()
-            .chain(retired_allocations),
+        [
+            prior.id.into(),
+            old.adoption.id.into(),
+            old.adoption.event_id.into(),
+        ]
+        .into_iter()
+        .chain(retired_allocations),
     )?;
     let Dependents { claims, questions } = dependents::assess(state, &change)?;
     if !questions.is_empty() {
@@ -1112,11 +1125,11 @@ fn replace_quantity(
     }
     // A reversed lot transfer is invalidated, so it no longer moves lots
     // even when it posted nothing.
-    let invalidations = [prior.id, RecordId(prior.opening.0)]
+    let invalidations = [prior.id.into(), prior.opening.into()]
         .into_iter()
-        .chain(old.adoption.legs.iter().map(|l| RecordId(l.0)))
-        .chain(allocations.iter().map(|id| RecordId(id.0)))
-        .chain(reached.transfers.iter().map(|t| t.id))
+        .chain(old.adoption.legs.iter().map(|l| RecordId::from(*l)))
+        .chain(allocations.iter().map(|id| RecordId::from(*id)))
+        .chain(reached.transfers.iter().map(|t| RecordId::from(t.id)))
         .chain(claims)
         .collect();
     let mut records: Vec<_> = records.into_iter().flatten().collect();
@@ -1177,7 +1190,7 @@ pub(crate) fn readmit(
             }
             AuthoritativeRecordV1::SegmentReemission(link) => {
                 let Some(AuthoritativeRecordV1::Recognition(again)) =
-                    next.records.get(&RecordId(link.replacement.0))
+                    next.records.get(&link.replacement.into())
                 else {
                     return Err(invalid());
                 };
