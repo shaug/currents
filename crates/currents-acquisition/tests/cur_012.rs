@@ -489,7 +489,8 @@ async fn persisted_reparse() {
         let decision = DecisionEnvelopeV1 {
             id: id(generation + 900),
             commit: CommitSeq(seq),
-            item_position: plan.records.len() as u32,
+            // The append adds the manifest after the plan's records.
+            item_position: plan.records.len() as u32 + 1,
             decision_type: DecisionKind::Interpretation,
             schema_version: 1,
             actor: id(500),

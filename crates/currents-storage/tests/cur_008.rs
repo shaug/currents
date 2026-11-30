@@ -340,9 +340,11 @@ async fn duplicate_bytes() {
     append(&store, 3, 2, b"changed", true).await;
     let commits = store.history().read_prefix(CommitSeq(3)).await.unwrap();
     assert_eq!(commits.len(), 3);
+    // Two distinct observation blobs, plus the instructions every
+    // empty manifest shares.
     assert_eq!(
         store.history().content_count(CommitSeq(3)).await.unwrap(),
-        2
+        3
     );
     let pool = tamper_pool(&dir.path().join("data.db")).await;
     for sql in [

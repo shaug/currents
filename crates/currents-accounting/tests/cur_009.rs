@@ -507,9 +507,23 @@ async fn cur_009_4() {
         })
         .await
         .unwrap();
+    let Some(AuthoritativeRecordV1::FrozenAccountingManifest(manifest)) = empty.records.last()
+    else {
+        panic!("every commit ends with its manifest")
+    };
+    let mut content = store
+        .history()
+        .stream_content(empty.seq, manifest.instructions.digest)
+        .await
+        .unwrap();
+    let mut instructions = vec![];
+    while let Some(chunk) = content.next().await.unwrap() {
+        instructions.extend(chunk);
+    }
+    drop(content);
     let mut s = state();
     s.accounting = Some(AccountingIndexV1::empty(empty.native_head_after.clone()));
-    AccountingAdapter::advance_index(&mut s, &empty, &[]).unwrap();
+    AccountingAdapter::advance_index(&mut s, &empty, &instructions).unwrap();
     // Preserve the single-operation replay vector through the strict C04 manifest writer.
     let declarations = metadata(&s);
     for (i, op) in declarations.operations.into_iter().enumerate() {
