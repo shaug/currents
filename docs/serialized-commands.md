@@ -107,8 +107,9 @@ the replayed commits with the same tip and native checkpoint
 absence. Status and cancel read durable history in every health state, so a
 committed command returns its digest-checked result before recovery and after a
 failed check, while a missing command stays `ResultUnknown`. Both report the
-service's current health. A preview without a verified prefix returns
-`IncompleteBasis`. close stops admission, revokes host sessions, cancels queued and
+service's current health. A preview before or during recovery, or after an
+unknown commit outcome, returns `IncompleteBasis`; after a failed check it returns
+`IntegrityFailure`. close stops admission, revokes host sessions, cancels queued and
 rollback-capable work, drains submitted COMMIT and awaits all encrypted connection
 shutdown before returning. Subsequent client calls are locked; a new owner needs
 fresh host authentication. Failure to drain does not claim a fully closed owner.
