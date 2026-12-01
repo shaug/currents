@@ -116,11 +116,15 @@ fn cur_016_unsupported_dependents_still_refuse() {
             selected_basis: vec![],
             inclusion_map: vec![],
         });
-    for dependent in [
-        AuthoritativeRecordV1::Review(review),
-        AuthoritativeRecordV1::ForecastRun(run),
+    // Replay refuses a forecast run, so the run goes into the state directly.
+    let mut forecast = state.clone();
+    forecast
+        .records_mut()
+        .insert(run.id.into(), AuthoritativeRecordV1::ForecastRun(run));
+    for state in [
+        recorded(&state, vec![AuthoritativeRecordV1::Review(review)]),
+        forecast,
     ] {
-        let state = recorded(&state, vec![dependent]);
         let before = snapshot(&state);
         assert!(SegmentEngine::replace(&state, &request).is_err());
         assert!(CorrectionEngine::correct_durable(&state, id(4300), &correction).is_err());
