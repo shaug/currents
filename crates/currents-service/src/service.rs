@@ -8,7 +8,7 @@ use currents_protocol::{
 use currents_storage::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit, Writer};
 use currents_types::{
     accounting::AccountingPrefixV1,
-    commands::{CommandResultV1, CommandState, DecisionEnvelopeV1},
+    commands::{CommandResultV1, CommandState, DecisionEnvelopeV1, DomainCommitV1, NativeHead},
     errors::{EngineError, ErrorClass, Health},
     ids::{CommandId, CommitSeq, DatasetId, Digest, InstanceId, SessionId},
     ledger::AuthorityKind,
@@ -35,6 +35,17 @@ struct Meta {
     poisoned: bool,
     recovering: bool,
     replay_health: Health,
+}
+impl Meta {
+    /// The service's health. An unknown commit outcome withholds the prefix
+    /// until a reopened service recovers, as a new service's does.
+    fn health(&self) -> Health {
+        if self.poisoned {
+            Health::RecoveryInProgress
+        } else {
+            self.replay_health
+        }
+    }
 }
 struct Inner {
     dataset: DatasetId,
@@ -168,40 +179,38 @@ impl Service {
         self.inner
             .meta
             .lock()
-            .map(|m| m.replay_health)
+            .map(|m| m.health())
             .map_err(|_| error(ErrorClass::IntegrityFailure))
     }
     /// Verify a complete shadow before activating its exact current prefix.
     /// The host retains the source file; no active-generation or key switch occurs.
     /// Status, command cancel and close stay available while it runs; a
-    /// canceled recovery returns `Canceled` and publishes no prefix.
+    /// canceled recovery returns `Canceled` and publishes no prefix. A refused
+    /// recovery, and one a busy store stops, leave the prefix and health as
+    /// they were. The recovery runs in a task the service owns, so dropping
+    /// this future does not leave it half done.
     pub async fn recover_into(
         &self,
         destination: EncryptedStore,
     ) -> Result<currents_storage::ReplayReport, EngineError> {
+        let service = self.clone();
+        tokio::spawn(async move { service.recover(destination).await })
+            .await
+            .map_err(|_| error(ErrorClass::ResultUnknown))?
+    }
+    async fn recover(
+        &self,
+        destination: EncryptedStore,
+    ) -> Result<currents_storage::ReplayReport, EngineError> {
         let _writer = self.inner.serial.lock().await;
-        let result = async {
-            {
-                // Admission is held only to prove nothing is in flight. Once the
-                // prefix is cleared, submit refuses new work on its own.
-                let admissions = self.inner.admissions.lock().await;
-                if !admissions.is_empty() {
-                    return Err(error(ErrorClass::ResultUnknown));
-                }
-                let mut meta = self
-                    .inner
-                    .meta
-                    .lock()
-                    .map_err(|_| error(ErrorClass::IntegrityFailure))?;
-                if meta.closing || meta.poisoned {
-                    return Err(error(ErrorClass::ResultUnknown));
-                }
-                meta.prefix = None;
-                meta.projection = None;
-                meta.replay_health = Health::RecoveryInProgress;
-                meta.recovering = true;
-                self.inner.recovery.reset();
+        let (empty, prior) = match self.begin_recovery(&destination).await {
+            Ok(begun) => begun,
+            Err(refusal) => {
+                let _ = destination.close().await;
+                return Err(refusal);
             }
+        };
+        let result = async {
             let store = self.inner.store.read().await;
             let source = store.as_ref().ok_or_else(|| error(ErrorClass::Locked))?;
             // The replay reads the source history once. One closing pass then
@@ -210,6 +219,7 @@ impl Service {
             let replayed = crate::ReplayCoordinator::rebuild_inner(
                 &source.history(),
                 &destination,
+                empty,
                 &self.inner.recovery,
             )
             .await?;
@@ -243,6 +253,12 @@ impl Service {
                 meta.replay_health = Health::Healthy;
                 Ok(report)
             }
+            // A busy store checked nothing, and the writer lock kept the
+            // source as it was.
+            Err(busy) if busy == EngineError::unavailable() => {
+                (meta.prefix, meta.projection, meta.replay_health) = prior;
+                Err(busy)
+            }
             Err(error) => {
                 meta.prefix = None;
                 meta.projection = None;
@@ -255,6 +271,45 @@ impl Service {
                 Err(error)
             }
         }
+    }
+    /// Refuses a recovery that cannot run before it changes anything, then
+    /// withholds the prefix. Returns the destination's empty native head and
+    /// the prefix, projection and health it withheld.
+    async fn begin_recovery(
+        &self,
+        destination: &EncryptedStore,
+    ) -> Result<
+        (
+            NativeHead,
+            (Option<AccountingPrefixV1>, Option<DomainState>, Health),
+        ),
+        EngineError,
+    > {
+        let empty = crate::replay::empty_destination(destination).await?;
+        // Admission is held only to prove nothing is in flight. Once the
+        // prefix is cleared, submit refuses new work on its own. A finished
+        // admission has nothing in flight.
+        let admissions = self.inner.admissions.lock().await;
+        if admissions.values().any(|entry| entry.finished.is_none()) {
+            return Err(error(ErrorClass::ResultUnknown));
+        }
+        let mut meta = self
+            .inner
+            .meta
+            .lock()
+            .map_err(|_| error(ErrorClass::IntegrityFailure))?;
+        if meta.closing || meta.poisoned {
+            return Err(error(ErrorClass::ResultUnknown));
+        }
+        let prior = (
+            meta.prefix.take(),
+            meta.projection.take(),
+            meta.replay_health,
+        );
+        meta.replay_health = Health::RecoveryInProgress;
+        meta.recovering = true;
+        self.inner.recovery.reset();
+        Ok((empty, prior))
     }
     /// Asks a running `recover_into` to stop at its next checkpoint, at most
     /// one replayed commit or full-history check away. A recovery this reaches
@@ -290,7 +345,7 @@ impl Service {
         let prefix = meta
             .prefix
             .as_ref()
-            .ok_or_else(|| error(ErrorClass::ResultUnknown))?;
+            .ok_or_else(|| error(ErrorClass::IncompleteBasis))?;
         let projection = meta
             .projection
             .as_ref()
@@ -410,7 +465,12 @@ impl Service {
         }
         let digest = command_digest(&body)?;
         self.catch_up().await?;
-        let prefix = self.prefix()?;
+        // Without a verified prefix, as during recovery, a preview has no
+        // basis; no command exists whose result could be unknown.
+        let prefix = self.prefix().map_err(|e| match e.class {
+            ErrorClass::ResultUnknown => error(ErrorClass::IncompleteBasis),
+            _ => e,
+        })?;
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
@@ -580,13 +640,10 @@ impl Service {
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
-        if admissions.len() >= MAX_ADMISSIONS {
-            return Err(EngineError::invalid());
-        }
         if auth.approval.is_none() {
             return Err(error(ErrorClass::Unauthorized));
         }
-        let preview = {
+        let (preview, dropped) = {
             let mut previews = self
                 .inner
                 .previews
@@ -597,15 +654,7 @@ impl Service {
                 .get(&key)
                 .ok_or_else(|| error(ErrorClass::Unauthorized))?;
             let c = &entry.challenge;
-            if admissions
-                .values()
-                .fold(entry.bytes.saturating_add(request_bytes), |n, entry| {
-                    n.saturating_add(entry.retained_bytes)
-                })
-                > MAX_RETAINED_BYTES
-            {
-                return Err(EngineError::invalid());
-            }
+            let dropped = room(&admissions, entry.bytes.saturating_add(request_bytes))?;
             if c.preview.digest != digest
                 || c.preview.expected_head != body.expected_head
                 || c.client != ctx.authenticated_client
@@ -618,9 +667,10 @@ impl Service {
             fresh(c, now)?;
             self.inner.host.authorize_effects(&ctx, &c.preview)?;
             self.inner.host.verify_approval(&ctx, &auth, c, now)?;
-            previews
+            let preview = previews
                 .remove(&key)
-                .ok_or_else(|| error(ErrorClass::Unauthorized))?
+                .ok_or_else(|| error(ErrorClass::Unauthorized))?;
+            (preview, dropped)
         };
         #[cfg(feature = "synthetic-test-fixtures")]
         let control = self
@@ -632,6 +682,9 @@ impl Service {
             .unwrap_or_else(|| Arc::new(CommitControl::default()));
         #[cfg(not(feature = "synthetic-test-fixtures"))]
         let control = Arc::new(CommitControl::default());
+        for id in dropped {
+            admissions.remove(&id);
+        }
         admissions.insert(
             body.command_id,
             Admission {
@@ -643,6 +696,7 @@ impl Service {
                 phase: Phase::Queued,
                 result: None,
                 retained_bytes: preview.bytes.saturating_add(request_bytes),
+                finished: None,
             },
         );
         let id = body.command_id;
@@ -666,6 +720,7 @@ impl Service {
                 // Durable history now owns identity, scope and retry results.
                 admissions.remove(&id);
             }
+            let finished = next_finished(&admissions);
             if let Some(entry) = admissions.get_mut(&id) {
                 entry.phase = if result
                     .as_ref()
@@ -675,6 +730,7 @@ impl Service {
                 } else {
                     Phase::Settled
                 };
+                entry.finished = (entry.phase == Phase::Settled).then_some(finished);
                 entry.result = result.as_ref().ok().cloned();
                 entry.retained_bytes =
                     canonical_bytes(&entry.preview).map_or(MAX_MESSAGE_BYTES, |b| b.len());
@@ -825,48 +881,23 @@ impl Service {
         self.authenticate(&ctx, None)?;
         let admissions = self.inner.admissions.lock().await;
         self.authenticate(&ctx, None)?;
-        // A recovery boundary must not turn an unaudited missing row into absence.
-        if self.prefix().is_err() {
-            if let Some(entry) = admissions.get(&id) {
-                self.inner.host.authorize_result(&ctx, entry.access())?;
-                if entry.digest != digest {
-                    return Err(EngineError::invalid());
-                }
-                return Ok(entry.status(id));
-            }
-            self.inner
-                .host
-                .authorize_result(&ctx, ResultAccess::Missing)?;
-            return Ok(status(id, digest, CommandState::ResultUnknown));
-        }
-        let store = self.inner.store.read().await;
-        let commit = store
-            .as_ref()
-            .ok_or_else(|| error(ErrorClass::Locked))?
-            .writer()
-            .command_record(id)
-            .await?;
-        self.authenticate(&ctx, None)?;
-        if let Some(commit) = commit {
-            self.inner
-                .host
-                .authorize_result(&ctx, ResultAccess::Committed(&commit))?;
+        // Read once, before the lookup: a recovery that publishes after this
+        // read must not turn a missed row into absence.
+        let audited = self.prefix().is_ok();
+        if let Some(commit) = self.committed(&ctx, id).await? {
             if commit.command_result.digest != digest {
                 return Err(EngineError::invalid());
             }
-            return Ok(commit.command_result);
+            return self.reported(commit.command_result);
         }
         if let Some(entry) = admissions.get(&id) {
             self.inner.host.authorize_result(&ctx, entry.access())?;
             if entry.digest != digest {
                 return Err(EngineError::invalid());
             }
-            return Ok(entry.status(id));
+            return self.reported(entry.status(id));
         }
-        self.inner
-            .host
-            .authorize_result(&ctx, ResultAccess::Missing)?;
-        Ok(status(id, digest, CommandState::DefinitelyNotCommitted))
+        self.missing(&ctx, id, digest, audited)
     }
     pub async fn cancel(
         &self,
@@ -876,24 +907,10 @@ impl Service {
         self.authenticate(&ctx, None)?;
         let mut admissions = self.inner.admissions.lock().await;
         self.authenticate(&ctx, None)?;
-        // Read once: a recovery that publishes after this read must not turn
-        // a lookup this call skipped into absence.
+        // Read once, as `command_result` does.
         let audited = self.prefix().is_ok();
-        if audited {
-            let store = self.inner.store.read().await;
-            let commit = store
-                .as_ref()
-                .ok_or_else(|| error(ErrorClass::Locked))?
-                .writer()
-                .command_record(id)
-                .await?;
-            self.authenticate(&ctx, None)?;
-            if let Some(commit) = commit {
-                self.inner
-                    .host
-                    .authorize_result(&ctx, ResultAccess::Committed(&commit))?;
-                return Ok(commit.command_result);
-            }
+        if let Some(commit) = self.committed(&ctx, id).await? {
+            return self.reported(commit.command_result);
         }
         if let Some(entry) = admissions.get_mut(&id) {
             self.inner.host.authorize_result(&ctx, entry.access())?;
@@ -901,20 +918,61 @@ impl Service {
                 entry.phase = Phase::Settled;
             }
             entry.control.request_cancel();
-            return Ok(entry.status(id));
+            return self.reported(entry.status(id));
         }
+        self.missing(&ctx, id, Digest::default(), audited)
+    }
+    /// The durable commit of `id`, digest-checked by storage, once the
+    /// caller may see it. History answers in every health state.
+    async fn committed(
+        &self,
+        ctx: &RequestContext,
+        id: CommandId,
+    ) -> Result<Option<DomainCommitV1>, EngineError> {
+        let commit = self
+            .inner
+            .store
+            .read()
+            .await
+            .as_ref()
+            .ok_or_else(|| error(ErrorClass::Locked))?
+            .writer()
+            .command_record(id)
+            .await?;
+        self.authenticate(ctx, None)?;
+        if let Some(commit) = &commit {
+            self.inner
+                .host
+                .authorize_result(ctx, ResultAccess::Committed(commit))?;
+        }
+        Ok(commit)
+    }
+    /// The status of a command that neither history nor admission holds.
+    /// Only a prefix audited before the lookup makes it absent.
+    fn missing(
+        &self,
+        ctx: &RequestContext,
+        id: CommandId,
+        digest: Digest,
+        audited: bool,
+    ) -> Result<CommandResultV1, EngineError> {
         self.inner
             .host
-            .authorize_result(&ctx, ResultAccess::Missing)?;
-        Ok(status(
+            .authorize_result(ctx, ResultAccess::Missing)?;
+        self.reported(status(
             id,
-            Digest::default(),
+            digest,
             if audited {
                 CommandState::DefinitelyNotCommitted
             } else {
                 CommandState::ResultUnknown
             },
         ))
+    }
+    /// `result` with the service's health now.
+    fn reported(&self, mut result: CommandResultV1) -> Result<CommandResultV1, EngineError> {
+        result.health = vec![self.replay_health()?];
+        Ok(result)
     }
     pub async fn query(
         &self,
@@ -1074,6 +1132,8 @@ impl Service {
 
 pub(crate) mod calendar;
 
+#[cfg(test)]
+mod admission_tests;
 #[cfg(test)]
 mod advance_tests;
 #[cfg(test)]

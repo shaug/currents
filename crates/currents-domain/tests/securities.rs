@@ -1,7 +1,6 @@
 //! CUR-021 security and position declarations, trades and holdings
 //! snapshots, using synthetic identities and exact public interfaces.
 use currents_accounting::AccountingAdapter;
-use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
     associations::IdentityEngine,
     catalog::CatalogEngine,
@@ -19,7 +18,10 @@ use currents_domain::{
     position::PositionEngine,
     recognition::RecognitionEngine,
     reconciliation::{ClaimApplicabilityV1, InvalidationReasonV1, ReconciliationEngine},
-    segments::{ReemissionV1, SegmentEngine, SegmentReplacementV1},
+    segments::SegmentEngine,
+};
+use currents_types::segments::{
+    MovementBackfillV1, ReemissionV1, SegmentBackfillV1, SegmentReplacementV1,
 };
 use currents_types::{
     accounting::{FrozenNativeOperationV1, FrozenPostingV1},
