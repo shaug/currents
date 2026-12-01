@@ -85,7 +85,6 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
             OperationV1::AdoptActivity(request.clone()),
         )
         .await;
-        refresh_financial(&mut f, None).await;
         requests.push(request);
     }
     let survivor = requests[1].event.legs[0];
@@ -130,7 +129,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         }),
     )
     .await;
-    let deduped = refresh_financial(&mut f, None).await;
+    let deduped = f.state();
     let index = deduped.accounting().unwrap();
     assert_eq!(
         index
@@ -276,12 +275,11 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     let activity = fixture::posted(csv_binding(200), 300, 30);
     let original_id = activity.terms().unwrap().recognition_id;
     submit(&mut f, 30200, OperationV1::AdoptActivity(activity.clone())).await;
-    refresh_financial(&mut f, None).await;
     publish_csv(&mut f, 220, "1", "2026-11-01").await;
     let unrelated = fixture::posted(csv_binding(220), 320, 30);
     let unrelated_id = unrelated.terms().unwrap().recognition_id;
     submit(&mut f, 30220, OperationV1::AdoptActivity(unrelated)).await;
-    let old_basis = refresh_financial(&mut f, None).await;
+    let old_basis = f.state();
     let original_key = RecordId::from(original_id);
     let Some(AuthoritativeRecordV1::Recognition(original)) = old_basis.records().get(&original_key)
     else {
@@ -555,7 +553,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
         .expect("C08 must re-admit the correction against its exact prior prefix");
     assert_eq!(report.through, commit.commit);
     assert_eq!(report.native_head, commit.native_head);
-    let current = refresh_financial(&mut f, None).await;
+    let current = f.state();
     for key in [RecordId::from(activity.adoption_id), original_key] {
         assert_eq!(current.records().get(&key), old_basis.records().get(&key));
     }
@@ -784,7 +782,7 @@ async fn anchored_with(
         currents_protocol::OperationV1::AdoptActivity(opening),
     )
     .await;
-    let old = refresh_financial(&mut f, None).await;
+    let old = f.state();
     (f, old)
 }
 
@@ -997,7 +995,7 @@ async fn cur_016_segment_commit_reopens_and_rebuilds() {
         .await
         .expect("recovery re-admits the segment replacement");
     assert_eq!(report, committed);
-    let reopened = refresh_financial(&mut f, None).await;
+    let reopened = f.state();
     assert_eq!(&reopened.accounting().unwrap().prefix, &after);
     for (id, record) in old.records() {
         assert_eq!(reopened.records().get(id), Some(record));
@@ -1093,9 +1091,9 @@ async fn cur_016_segment_commit_rejects_stale_or_altered_plans() {
     // A plan prepared at an older head. An unrelated import advances the
     // head; the same replacement is still ready there.
     f.service = f.reopen().await;
-    refresh_financial(&mut f, None).await;
+    support::recover_service(&f.service).await;
     publish_csv(&mut f, 220, "1", "2026-11-03").await;
-    let newer = refresh_financial(&mut f, None).await;
+    let newer = f.state();
     assert_eq!(newer.through(), CommitSeq(old.through().0 + 1));
     ready_plan(&newer, &request);
     f.service.close().await.unwrap();
@@ -1367,7 +1365,6 @@ async fn cur_016_3_2024_backfill_after_2026_declaration() {
     declaration.catalog.display_name = "Synthetic account B".into();
     declaration.ownership.account_id = b;
     submit(&mut f, 11_100, OperationV1::SetAccountCatalog(declaration)).await;
-    refresh_financial(&mut f, None).await;
     let opening = opening_draft(
         retained(2900, value("/opening/amount")),
         700,
@@ -1376,7 +1373,7 @@ async fn cur_016_3_2024_backfill_after_2026_declaration() {
         text("/opening/cutoff"),
     );
     submit(&mut f, 53_000, OperationV1::AdoptActivity(opening)).await;
-    let old = refresh_financial(&mut f, None).await;
+    let old = f.state();
     assert!(
         old.records().values().any(|r| matches!(r,
             AuthoritativeRecordV1::Decision(d)
@@ -1519,12 +1516,11 @@ async fn cur_016_1_encrypted_cross_account_commit() {
     declare_template(&mut f, &template).await;
     let opening = opening_draft(retained(2900, 3300), 700, ACCOUNT_A, 707, "2026-11-01");
     submit(&mut f, 54_000, OperationV1::AdoptActivity(opening)).await;
-    refresh_financial(&mut f, None).await;
     let rows = transfers::cross_account_rows();
     publish_relationship_rows(&mut f, 1500, rows.clone()).await;
     let receipt = transfers::clearing_family(fixture::id(1501), &rows, 1600, &[(COUNTER, 1)]);
     submit(&mut f, 54_001, OperationV1::AssociateLegs(receipt)).await;
-    let old = refresh_financial(&mut f, None).await;
+    let old = f.state();
 
     let request = cross_account_request(&old);
     let (plan, frozen) = ready_plan(&old, &request);
@@ -1555,7 +1551,7 @@ async fn cur_016_1_encrypted_cross_account_commit() {
         .await
         .expect("recovery re-admits the cross-account replacement");
     assert_eq!(report, committed);
-    let reopened = refresh_financial(&mut f, None).await;
+    let reopened = f.state();
     assert_eq!(&reopened.accounting().unwrap().prefix, &after);
     for (id, record) in old.records() {
         assert_eq!(reopened.records().get(id), Some(record));
@@ -1801,7 +1797,6 @@ async fn cur_016_reinterpretation_encrypted_commit() {
         created_at: fixture::date("2026-01-01"),
     });
     submit(&mut f, 11_200, OperationV1::SetAccountCatalog(income)).await;
-    refresh_financial(&mut f, None).await;
     let mut deposit = dated_draft(
         retained(3100, deposited),
         3110,
@@ -1815,7 +1810,7 @@ async fn cur_016_reinterpretation_encrypted_commit() {
     let adoption = deposit.adoption_id;
     let governing = deposit.governing_policy.clone();
     submit(&mut f, 53_200, OperationV1::AdoptActivity(deposit)).await;
-    let old = refresh_financial(&mut f, None).await;
+    let old = f.state();
 
     let Some(AuthoritativeRecordV1::Recognition(prior)) =
         old.records().get(&RecordId::from(original))
@@ -1894,7 +1889,7 @@ async fn cur_016_reinterpretation_encrypted_commit() {
         .unwrap();
     assert_eq!(report.through, receipt.commit);
     assert_eq!(report.native_head, receipt.native_head);
-    let current = refresh_financial(&mut f, None).await;
+    let current = f.state();
     let index = current.accounting().unwrap();
     assert_eq!(index.prefix.native_head, receipt.native_head);
     for key in [RecordId::from(adoption), RecordId::from(original)] {

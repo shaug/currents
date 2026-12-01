@@ -20,6 +20,7 @@ use currents_types::{
     ledger::DecisionKind,
     policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1, SetDatasetPolicyV1},
     records::AuthoritativeRecordV1,
+    state::DomainState,
     time::{DateBasis, DateScope, OffsetDateTime, ReadBasis},
 };
 use std::{
@@ -213,22 +214,19 @@ impl CommandPlanner for Planner {
     fn prepare(
         &self,
         body: &CommandBodyV1,
-        prefix: &AccountingPrefixV1,
+        state: &DomainState,
+        _: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
         if let OperationV1::SetReviewDisposition(request) = &body.operation {
-            if prefix.through == CommitSeq(0) {
+            if state.through() == CommitSeq(0) {
                 return Err(EngineError::invalid());
             }
-            let mut state = closure::initial_state(prefix.native_head.clone());
-            state.set_through(prefix.through);
-            state.accounting_mut().unwrap().prefix = prefix.clone();
             let accounting = AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "synthetic review".into(),
             });
             let record = id(body.command_id.uuid().as_u128() + 100_000);
             return Ok(CommandPlan {
-                import: None,
-                frozen_batch: AccountingAdapter::freeze(&accounting, &state)?,
+                frozen_batch: AccountingAdapter::freeze(&accounting, state)?,
                 decision_plan: DecisionPlan {
                     records: vec![AuthoritativeRecordV1::Review(ReviewRecordV1 {
                         id: record,
@@ -260,12 +258,11 @@ impl CommandPlanner for Planner {
             });
         }
         if !matches!(body.operation, OperationV1::SetDatasetPolicy(_))
-            || prefix.through != CommitSeq(0)
+            || state.through() != CommitSeq(0)
         {
             return Err(EngineError::version());
         }
-        let state = closure::initial_state(prefix.native_head.clone());
-        let (frozen_batch, mut records) = closure::metadata(&state);
+        let (frozen_batch, mut records) = closure::metadata(state);
         records.push(AuthoritativeRecordV1::DatasetPolicy(DatasetPolicyV1 {
             id: id(700),
             version: 1,
@@ -305,11 +302,10 @@ impl CommandPlanner for Planner {
                 .collect(),
         });
         assert_eq!(
-            AccountingAdapter::freeze(&accounting, &state).unwrap(),
+            AccountingAdapter::freeze(&accounting, state).unwrap(),
             frozen_batch
         );
         Ok(CommandPlan {
-            import: None,
             decision_plan: DecisionPlan {
                 records,
                 invalidations: vec![id(700)],
@@ -336,16 +332,12 @@ impl CommandPlanner for Planner {
             },
         })
     }
-    fn query(
-        &self,
-        query: &QueryV1,
-        prefix: &AccountingPrefixV1,
-    ) -> Result<QueryResponseV1, EngineError> {
+    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
         if !matches!(query.kind, QueryKindV1::QueryReview) {
             return Err(EngineError::version());
         }
         Ok(QueryResponseV1 {
-            processed_head: prefix.through,
+            processed_head: state.through(),
             basis: query.basis.clone(),
             health: vec![Health::Healthy],
             output: QueryOutputV1::Review(
@@ -366,64 +358,44 @@ impl CommandPlanner for Planner {
         })
     }
 }
-/// The planner of every service a fixture opens. Tests swap planners here
-/// instead of restarting the service to install a new one.
-pub struct PlannerSlot(Mutex<Arc<dyn CommandPlanner>>);
-impl PlannerSlot {
-    fn new() -> Arc<Self> {
-        Arc::new(Self(Mutex::new(Arc::new(Planner))))
-    }
-    pub fn set(&self, planner: Arc<dyn CommandPlanner>) {
-        *self.0.lock().unwrap() = planner;
-    }
-    fn current(&self) -> Arc<dyn CommandPlanner> {
-        self.0.lock().unwrap().clone()
-    }
-}
-impl CommandPlanner for PlannerSlot {
-    fn prepare(
-        &self,
-        body: &CommandBodyV1,
-        prefix: &AccountingPrefixV1,
-    ) -> Result<CommandPlan, EngineError> {
-        self.current().prepare(body, prefix)
-    }
-    fn query(
-        &self,
-        query: &QueryV1,
-        prefix: &AccountingPrefixV1,
-    ) -> Result<QueryResponseV1, EngineError> {
-        self.current().query(query, prefix)
-    }
-}
 pub struct Fixture {
     _dir: tempfile::TempDir,
     path: std::path::PathBuf,
     pub service: Service,
     pub host: Arc<Host>,
     pub clock: Arc<Clock>,
-    pub planner: Arc<PlannerSlot>,
+    /// The planner of every service the fixture opens.
+    pub planner: Arc<dyn CommandPlanner>,
 }
 impl Fixture {
     pub async fn new() -> Self {
+        Self::with_planner(Arc::new(Planner)).await
+    }
+    pub async fn with_planner(planner: Arc<dyn CommandPlanner>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("synthetic.db");
-        Self::at_path_with_dir(path, dir, true).await
+        Self::at_path_with_dir(path, dir, true, planner).await
     }
     pub async fn at_path(path: std::path::PathBuf) -> Self {
-        Self::at_path_with_dir(path, tempfile::tempdir().unwrap(), true).await
+        Self::at_path_with_planner(path, Arc::new(Planner)).await
+    }
+    pub async fn at_path_with_planner(
+        path: std::path::PathBuf,
+        planner: Arc<dyn CommandPlanner>,
+    ) -> Self {
+        Self::at_path_with_dir(path, tempfile::tempdir().unwrap(), true, planner).await
     }
     pub async fn unrecovered(path: std::path::PathBuf) -> Self {
-        Self::at_path_with_dir(path, tempfile::tempdir().unwrap(), false).await
+        Self::at_path_with_dir(path, tempfile::tempdir().unwrap(), false, Arc::new(Planner)).await
     }
     async fn at_path_with_dir(
         path: std::path::PathBuf,
         dir: tempfile::TempDir,
         recover: bool,
+        planner: Arc<dyn CommandPlanner>,
     ) -> Self {
         let host = Arc::new(Host::new());
         let clock = Arc::new(Clock(AtomicI64::new(1_800_000_000)));
-        let planner = PlannerSlot::new();
         let service = Self::open(
             &path,
             host.clone(),
@@ -449,7 +421,7 @@ impl Fixture {
         path: &std::path::Path,
         host: Arc<Host>,
         clock: Arc<Clock>,
-        planner: Arc<PlannerSlot>,
+        planner: Arc<dyn CommandPlanner>,
         profile: ServiceProfile,
     ) -> Result<Service, EngineError> {
         let store = EncryptedStore::open(path, DatasetKey::new([0x10; 32]), CipherProfileV1)
@@ -466,11 +438,10 @@ impl Fixture {
         )
         .await
     }
-    /// Opens a new service on the same file. Like a fresh process, it starts
-    /// with the default planner and needs a full replay before commands.
+    /// Opens a new service on the same file with the fixture's planner. Like
+    /// a fresh process, it needs a full replay before commands.
     pub async fn reopen(&self) -> Service {
         self.host.reconnect();
-        self.planner.set(Arc::new(Planner));
         Self::open(
             &self.path,
             self.host.clone(),
@@ -487,13 +458,17 @@ impl Fixture {
             &d.path().join("production-refused.db"),
             self.host.clone(),
             self.clock.clone(),
-            PlannerSlot::new(),
+            Arc::new(Planner),
             ServiceProfile::Production,
         )
         .await
     }
     pub fn ctx(&self) -> RequestContext {
         self.host.ctx()
+    }
+    /// The service's verified state at its current prefix.
+    pub fn state(&self) -> DomainState {
+        self.service.verified_projection().unwrap()
     }
     pub fn body(&self, n: u128) -> CommandBodyV1 {
         CommandBodyV1 {
@@ -529,6 +504,22 @@ impl Fixture {
     }
     pub async fn approve(&self, b: &CommandBodyV1) -> AuthorizationEnvelope {
         self.service.preview(self.ctx(), b.clone()).await.unwrap();
+        self.approval(b)
+    }
+    /// Previews the import of `evidence` that `b` names and approves it.
+    pub async fn approve_import(
+        &self,
+        b: &CommandBodyV1,
+        evidence: ImportEvidence,
+    ) -> AuthorizationEnvelope {
+        self.service
+            .preview_import(self.ctx(), b.clone(), evidence)
+            .await
+            .unwrap();
+        self.approval(b)
+    }
+    /// The approval of the challenge `b`'s last preview published.
+    pub fn approval(&self, b: &CommandBodyV1) -> AuthorizationEnvelope {
         let c = self
             .host
             .challenges
