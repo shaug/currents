@@ -102,11 +102,11 @@ pub(crate) fn validate_transition(
             }
             AuthoritativeRecordV1::ActivityAdoption(adoption) => {
                 let request = restore(transition.next(), adoption)?;
-                let prior = transition.prior();
-                Some(match trail {
-                    Some(trail) => RecognitionEngine::adopt_traced(prior, &request, trail)?,
-                    None => RecognitionEngine::adopt(prior, &request)?,
-                })
+                Some(RecognitionEngine::adopt_traced(
+                    transition.prior(),
+                    &request,
+                    trail,
+                )?)
             }
             AuthoritativeRecordV1::PendingExpiry(expiry) => {
                 let prior = transition.prior();
@@ -167,7 +167,7 @@ pub(crate) fn validate_transition(
                 Some(crate::fx::readmit_rates(transition, rates)?)
             }
             AuthoritativeRecordV1::Reinvestment(link) => Some(
-                crate::investments::actions::readmit_reinvestment(transition, link)?,
+                crate::investments::actions::readmit_reinvestment(transition, link, trail)?,
             ),
             AuthoritativeRecordV1::CorporateAction(action) => {
                 let request =
