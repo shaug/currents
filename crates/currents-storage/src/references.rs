@@ -1,25 +1,33 @@
 //! Role-specific identity/reference index. Provenance UUIDs are not record FKs.
 use currents_types::{
+    accounting::DateConversionPolicyV1,
     amount::Amount,
     associations::{
-        RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_SOURCE_MEDIA, RelationshipSourceRowV1,
+        AssociationRevisionV1, RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_SOURCE_MEDIA,
+        RelationshipCaptureV1, RelationshipParseRevisionV1, RelationshipSourceRowV1,
     },
     commands::EffectsV1,
     errors::EngineError,
-    evidence::{ContentReferenceV1, EvidenceAllocationV1},
-    fx::FxStatusV1,
-    ids::{AccountId, CommitmentId, Digest, LegId, RecordId},
-    investments::{CorporateActionTermsV1, DisposalV1, LotSelectionV1, LotShareV1},
-    ledger::{InterpretationV1, RecognitionCorrectionRemapV1, ReplacedLegsV1},
-    organization::{AssignedValueV1, OrganizationSourceV1},
+    evidence::{
+        AddressedParseProductV1, ContentReferenceV1, EvidenceAllocationV1, ImportReceiptV1,
+        ObservationVersionV1,
+    },
+    ids::{AccountId, CommitmentId, Digest, LegId, RecordId, UnitId},
+    investments::{CorporateActionTermsV1, CorporateActionV1, LotSelectionV1},
+    ledger::{
+        AccountingSegmentV1, FinancialLegV1, InterpretationV1, RecognitionCorrectionRemapV1,
+        RecognitionV1, ReplacedLegsV1,
+    },
+    organization::{OrganizationSourceV1, RuleGrantV1},
     planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, SettlementRuleV1},
-    policy::PolicyReferenceV1,
+    policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1},
     recognition::{ActivityStatusV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
+    state::{KINDS, RecordKind},
     time::{ReadBasis, SourceValue},
     walk::{Walk, Walker},
 };
-use std::fmt::Display;
+use std::{collections::BTreeMap, fmt::Display, sync::LazyLock};
 
 pub(crate) struct Definition {
     pub kind: String,
@@ -43,64 +51,28 @@ pub(crate) struct Metadata {
     pub references: Vec<Reference>,
     pub contents: Vec<Content>,
     pub prefixes: Vec<u64>,
+    /// The record's own ID, which defines it rather than refers to it.
+    own: Option<RecordId>,
+    /// The position of each walked reference that no stated reference has
+    /// refined yet, by target ID.
+    walked: BTreeMap<String, Vec<usize>>,
 }
-/// The addressable record families a bare record ID may name.
-pub(crate) const RECORDS: &[&str] = &[
-    "DatasetPolicy",
-    "DatasetPolicyRevision",
-    "DateConversionPolicy",
-    "FrozenAccountingManifest",
-    "UnitCatalog",
-    "AccountComponent",
-    "AccountCatalogRevision",
-    "ActivityAdoption",
-    "PendingExpiry",
-    "AccountAlias",
-    "OwnershipPerimeter",
-    "ImportReceipt",
-    "ObservationVersion",
-    "AddressedParseProduct",
-    "FinancialEvent",
-    "FinancialLeg",
-    "AssociationRevision",
-    "RelationshipCapture",
-    "RelationshipParseRevision",
-    "Decision",
-    "Recognition",
-    "RecognitionCorrectionRevision",
-    "AccountingSegment",
-    "SegmentReemission",
-    "ReconciliationClaim",
-    "ReconciliationDisposition",
-    "Organization",
-    "OrganizationAssignment",
-    "OrganizationProposal",
-    "RuleDefinition",
-    "RuleGrant",
-    "Review",
-    "Commitment",
-    "Scenario",
-    "ForecastRun",
-    "Security",
-    "Position",
-    "Trade",
-    "HoldingsSnapshot",
-    "Reinvestment",
-    "CorporateAction",
-    "FxExchange",
-    "FxRates",
-    "ManualObservation",
-    "DisposalBasis",
-    "LoanPayment",
-    "LotTransfer",
-    "SplitCorrection",
-];
+/// The addressable record families a bare record ID may name: every kind but
+/// the dataset.
+pub(crate) static RECORDS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    KINDS
+        .iter()
+        .copied()
+        .filter(|kind| *kind != DatasetDefinitionV1::KIND)
+        .collect()
+});
+/// The kinds of record an interpretation or a claim cites as evidence.
 const EVIDENCE: &[&str] = &[
-    "ObservationVersion",
-    "ImportReceipt",
-    "AddressedParseProduct",
-    "RelationshipCapture",
-    "RelationshipParseRevision",
+    ObservationVersionV1::KIND,
+    ImportReceiptV1::KIND,
+    AddressedParseProductV1::KIND,
+    RelationshipCaptureV1::KIND,
+    RelationshipParseRevisionV1::KIND,
 ];
 
 /// Result effects use family existence, not changed-record or latest-version semantics.
@@ -133,24 +105,35 @@ pub(crate) fn effect_records(effects: &EffectsV1) -> Vec<String> {
         .collect()
 }
 
-/// Every account, amount and read basis in a record refers to its account,
-/// its unit, and its dataset and unit catalog version. Source identities,
-/// actor and grant IDs and opaque text are never references.
+/// Every record, unit, account, amount and read basis in a record refers to
+/// that record, unit or account, to the amount's unit, and to the basis's
+/// dataset and unit catalog version. The record's own ID defines it instead.
+/// Source identities, actor and grant IDs and opaque text are never references.
 impl Walker for Metadata {
     fn account(&mut self, id: AccountId) {
-        self.reference(&["Account"], id, None);
+        self.walked(&["Account"], id);
     }
     fn amount(&mut self, amount: &Amount) {
-        self.reference(&["Unit"], amount.unit_id, None);
+        self.unit(amount.unit_id);
     }
     fn basis(&mut self, basis: &ReadBasis) {
-        self.reference(&["Dataset"], basis.dataset_id, None);
+        self.walked(&[DatasetDefinitionV1::KIND], basis.dataset_id);
         self.reference(
             &["DatasetCatalog"],
             basis.dataset_id,
             Some(basis.unit_catalog_version),
         );
         self.prefixes.push(basis.through_commit.0);
+    }
+    fn record(&mut self, id: RecordId, kind: Option<&'static str>) {
+        match kind {
+            None => self.walked(&RECORDS, id),
+            Some(kind) if self.own == Some(id) && kind == self.kind => {}
+            Some(kind) => self.walked(&[kind], id),
+        }
+    }
+    fn unit(&mut self, id: UnitId) {
+        self.walked(&["Unit"], id);
     }
 }
 
@@ -163,12 +146,44 @@ impl Metadata {
             family,
         });
     }
-    fn reference(&mut self, kinds: &[&str], id: impl Display, version: Option<u32>) {
+    fn walked(&mut self, kinds: &[&str], id: impl Display) {
+        let id = id.to_string();
+        self.walked
+            .entry(id.clone())
+            .or_default()
+            .push(self.references.len());
         self.references.push(Reference {
+            kinds: kinds.iter().map(|s| (*s).into()).collect(),
+            id,
+            version: None,
+        });
+    }
+    /// A reference to `id` as one of `kinds`, at `version` when it states
+    /// one. The walk knows no version and no role's narrower kinds, so this
+    /// refines the narrowest walked reference to `id` that permits each of
+    /// `kinds` instead of adding a second.
+    fn reference(&mut self, kinds: &[&str], id: impl Display, version: Option<u32>) {
+        let reference = Reference {
             kinds: kinds.iter().map(|s| (*s).into()).collect(),
             id: id.to_string(),
             version: version.map(i64::from),
+        };
+        let references = &mut self.references;
+        let refined = self.walked.get_mut(&reference.id).and_then(|walked| {
+            let (refined, _) = walked
+                .iter()
+                .enumerate()
+                .filter(|(_, at)| {
+                    let permitted = &references[**at].kinds;
+                    kinds.iter().all(|kind| permitted.iter().any(|k| k == kind))
+                })
+                .min_by_key(|(_, at)| references[**at].kinds.len())?;
+            Some(walked.swap_remove(refined))
         });
+        match refined {
+            Some(at) => references[at] = reference,
+            None => references.push(reference),
+        }
     }
     fn optional(&mut self, kinds: &[&str], id: Option<impl Display>) {
         if let Some(id) = id {
@@ -188,11 +203,10 @@ impl Metadata {
         Ok(())
     }
     fn policy(&mut self, policy: &PolicyReferenceV1) {
-        self.reference(&["DatasetPolicy"], policy.id, Some(policy.version));
+        self.reference(&[DatasetPolicyV1::KIND], policy.id, Some(policy.version));
     }
     fn allocations(&mut self, allocations: &[EvidenceAllocationV1]) {
         for allocation in allocations {
-            self.reference(&["ObservationVersion"], allocation.observation, None);
             self.reference(
                 &["Facet"],
                 scoped(allocation.observation, allocation.facet),
@@ -201,13 +215,10 @@ impl Metadata {
         }
     }
     fn adopted_source(&mut self, source: &SourceFacetBindingV1) {
-        self.reference(&["ObservationVersion"], source.observation, None);
-        self.reference(&["AddressedParseProduct"], source.parse_product, None);
         self.reference(&["Facet"], scoped(source.observation, source.facet), None);
     }
     /// A leg a record adopts, once, with the source facet it binds.
     fn adopted_leg(&mut self, leg: LegId, source: Option<&SourceFacetBindingV1>) {
-        self.reference(&["FinancialLeg"], leg, None);
         self.define("AdoptedFinancialLeg", leg, 0, false);
         if let Some(source) = source {
             self.adopted_source(source);
@@ -221,18 +232,11 @@ impl Metadata {
             self.interpretation(interpretation);
         }
     }
-    fn lots(&mut self, shares: &[LotShareV1], selection: &LotSelectionV1) {
-        for share in shares {
-            self.reference(&["Recognition"], share.lot, None);
-        }
+    fn selection(&mut self, selection: &LotSelectionV1) {
         if let LotSelectionV1::Explicit {
-            acquisitions,
-            attributed_choice,
+            attributed_choice, ..
         } = selection
         {
-            for chosen in acquisitions {
-                self.reference(&["Recognition"], chosen.lot, None);
-            }
             self.interpretation(attributed_choice);
         }
     }
@@ -250,7 +254,11 @@ impl Metadata {
     fn commitment(&mut self, c: &CommitmentV1) -> Result<(), EngineError> {
         self.content(&c.calendar_data.timezone_data)?;
         if let Some(supersession) = &c.supersession {
-            self.reference(&["Commitment"], c.id, Some(supersession.prior_version));
+            self.reference(
+                &[CommitmentV1::KIND],
+                c.id,
+                Some(supersession.prior_version),
+            );
         }
         self.planned_legs(&c.legs, c.id)?;
         settlement(&c.settlement)?;
@@ -262,9 +270,7 @@ impl Metadata {
     }
     fn occurrence_match(&mut self, m: &OccurrenceMatchV1) {
         let commitment = m.occurrence.commitment_id;
-        self.reference(&["Commitment"], commitment, None);
         self.reference(&["PlannedLeg"], scoped(commitment, m.planned_leg), None);
-        self.reference(&["FinancialLeg"], m.economic_leg, None);
     }
 }
 /// No versioned holiday calendar definition exists in C02 yet.
@@ -331,6 +337,8 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         references: vec![],
         contents: vec![],
         prefixes: vec![],
+        own: record.id(),
+        walked: BTreeMap::new(),
     };
     if let Some(id) = record.id() {
         m.define(kind, id, record.version().unwrap_or(0), false);
@@ -346,7 +354,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             {
                 return Err(EngineError::invalid());
             }
-            m.reference(&["AccountComponent"], r.component_id, None);
             m.define(
                 "CatalogComponentRevision",
                 scoped(r.component_id, r.id),
@@ -373,9 +380,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             {
                 return Err(EngineError::invalid());
             }
-            m.reference(&["ImportReceipt"], p.receipt_id, None);
-            m.reference(&["RelationshipCapture"], p.capture, None);
-            m.optional(&["RelationshipParseRevision"], p.prior_parse);
             m.content(&p.profile)?;
         }
         AuthoritativeRecordV1::RelationshipCapture(capture) => {
@@ -386,7 +390,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             {
                 return Err(EngineError::invalid());
             }
-            m.reference(&["ImportReceipt"], capture.receipt_id, None);
             m.content(&capture.raw)?;
         }
         AuthoritativeRecordV1::AssociationRevision(revision) => {
@@ -422,18 +425,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 0,
                 false,
             );
-            m.many(&["FinancialLeg"], &revision.legs);
-            m.optional(&["FinancialLeg"], revision.survivor);
-            m.many(&["Recognition"], &revision.retired_recognitions);
-            m.many(&["Recognition"], &revision.recognitions);
-            m.many(&["ActivityAdoption"], &revision.superseded_adoptions);
-            for edge in &revision.captured_allocations {
-                m.reference(&["FinancialLeg"], edge.leg, None);
-                m.reference(&["RelationshipCapture"], edge.source.capture, None);
-                m.optional(&["RelationshipParseRevision"], edge.source.parse_revision);
-            }
             for edge in &revision.allocations {
-                m.reference(&["FinancialLeg"], edge.leg, None);
                 m.adopted_source(&edge.source);
             }
             m.policy(&revision.governing_policy);
@@ -464,15 +456,12 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                     m.define("PendingAdoption", a.id, 0, false);
                 }
                 ActivityStatusV1::Posted(posted) => {
-                    m.reference(&["Recognition"], posted.recognition, None);
                     if let Some(prior) = posted.kind.prior_pending() {
                         m.reference(&["PendingAdoption"], prior, None);
                         m.define("PendingConsumption", prior, 0, false);
                     }
                 }
             }
-            m.reference(&["FinancialEvent"], a.event_id, None);
-            m.many(&["FinancialLeg"], &a.legs);
             for leg in &a.legs {
                 m.define("AdoptedFinancialLeg", leg, 0, false);
             }
@@ -485,8 +474,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 if opening.included_activity.len() > 4096 {
                     return Err(EngineError::invalid());
                 }
-                m.reference(&["AccountingSegment"], opening.segment_id, None);
-                m.reference(&["AccountComponent"], opening.component_id, None);
                 m.adopted_source(&opening.evidence);
                 for source in &opening.included_activity {
                     m.adopted_source(source);
@@ -508,17 +495,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.content(&manifest.instructions)?;
             m.prefixes.push(manifest.preconditions.through.0);
         }
-        AuthoritativeRecordV1::Dataset(dataset) => {
-            m.reference(&["UnitCatalog"], dataset.unit_catalog, None);
-            m.reference(&["Unit"], dataset.reporting_currency, None);
-        }
-        AuthoritativeRecordV1::DatasetPolicy(policy) => {
-            m.reference(&["DatasetPolicy"], policy.opening_policy, None);
-            m.reference(&["DatasetPolicy"], policy.withholding_policy, None);
-        }
-        AuthoritativeRecordV1::DatasetPolicyRevision(revision) => {
-            m.reference(&["DatasetPolicy"], revision.policy_id, None);
-        }
         AuthoritativeRecordV1::UnitCatalog(catalog) => {
             for unit in &catalog.units {
                 m.define("Unit", unit.id, 0, true);
@@ -526,18 +502,13 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         }
         AuthoritativeRecordV1::AccountComponent(component) => {
             m.define("Account", component.account_id, 0, true);
-            m.reference(&["Unit"], component.unit_id, None);
-            m.many(&["AccountComponent"], &component.overlapping_components);
         }
-        AuthoritativeRecordV1::AccountAlias(_) | AuthoritativeRecordV1::OwnershipPerimeter(_) => {}
         AuthoritativeRecordV1::ImportReceipt(receipt) => {
             for content in &receipt.contents {
                 m.content(content)?;
             }
         }
         AuthoritativeRecordV1::ObservationVersion(observation) => {
-            m.optional(&["ObservationVersion"], observation.prior_version);
-            m.optional(&["ObservationVersion"], observation.tombstone_of);
             m.contents.push(Content {
                 digest: observation.content_digest,
                 size: None,
@@ -546,32 +517,22 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         AuthoritativeRecordV1::AddressedParseProduct(product) => {
             product.validate()?;
             let source = product.product.source_version_id;
-            m.reference(&["ObservationVersion"], source, None);
             for facet in &product.product.facets {
                 m.define("Facet", scoped(source, facet.lineage_key), 0, true);
             }
         }
         AuthoritativeRecordV1::FinancialEvent(event) => {
-            m.many(&["FinancialLeg"], &event.legs);
             m.stated_interpretation(&event.interpretation);
         }
         AuthoritativeRecordV1::FinancialLeg(leg) => {
-            m.reference(&["FinancialEvent"], leg.event_id, None);
             m.allocations(&leg.allocations);
             m.stated_interpretation(&leg.interpretation);
         }
-        AuthoritativeRecordV1::Decision(decision) => {
-            m.many(RECORDS, &decision.references);
-            m.many(RECORDS, &decision.adopted_result);
-            m.many(&["Decision"], &decision.corrections);
-            m.many(&["Decision"], &decision.supersedes);
-            m.policy(&decision.policy);
-        }
+        AuthoritativeRecordV1::Decision(decision) => m.policy(&decision.policy),
         AuthoritativeRecordV1::Recognition(recognition) => {
-            m.many(&["FinancialLeg"], &recognition.leg_ids);
             m.allocations(&recognition.evidence_allocations);
             m.reference(
-                &["DateConversionPolicy"],
+                &[DateConversionPolicyV1::KIND],
                 recognition.date_policy.id,
                 Some(recognition.date_policy.version),
             );
@@ -588,16 +549,12 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(adoptions))
                     if adoptions.retired != adoptions.replacement =>
                 {
-                    m.reference(&["ActivityAdoption"], adoptions.retired, None);
-                    m.reference(&["ActivityAdoption"], adoptions.replacement, None);
                     m.define("ReplacedAdoption", adoptions.retired, 0, false);
                 }
                 // A loan payment resolution names the two payments.
                 RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(
                     payments,
                 )) if payments.retired != payments.replacement => {
-                    m.reference(&["LoanPayment"], payments.retired, None);
-                    m.reference(&["LoanPayment"], payments.replacement, None);
                     m.define("ReplacedLoanPayment", payments.retired, 0, false);
                 }
                 RecognitionCorrectionRemapV1::ReplacedLegs(_) => {
@@ -606,21 +563,16 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 RecognitionCorrectionRemapV1::ReplacedTrade {
                     retired_trade,
                     replacement_trade,
-                    retired_allocations,
+                    ..
                 } => {
                     if retired_trade == replacement_trade {
                         return Err(EngineError::invalid());
                     }
-                    m.reference(&["Trade"], retired_trade, None);
-                    m.reference(&["Trade"], replacement_trade, None);
-                    m.many(&["Recognition"], retired_allocations);
                 }
             }
             if r.prior_recognition == r.replacement_recognition || r.reason.trim().is_empty() {
                 return Err(EngineError::invalid());
             }
-            m.reference(&["Recognition"], r.prior_recognition, None);
-            m.reference(&["Recognition"], r.replacement_recognition, None);
             m.define(
                 "RecognitionCorrectionSuccessor",
                 r.prior_recognition,
@@ -628,58 +580,34 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 false,
             );
         }
-        AuthoritativeRecordV1::AccountingSegment(segment) => {
-            m.reference(&["AccountComponent"], segment.component, None);
-            m.optional(&["AccountingSegment"], segment.prior_segment);
-            m.reference(&["Recognition"], segment.opening, None);
-            m.many(&["Recognition"], &segment.included_activity);
-            m.many(&["Recognition"], &segment.replacement_closure);
-        }
         AuthoritativeRecordV1::SegmentReemission(r) => {
             if r.original == r.replacement {
                 return Err(EngineError::invalid());
             }
-            m.reference(&["AccountingSegment"], r.segment, None);
-            m.reference(&["Recognition"], r.original, None);
-            m.reference(&["Recognition"], r.replacement, None);
             m.define("SegmentReemissionOriginal", r.original, 0, false);
         }
         AuthoritativeRecordV1::ReconciliationClaim(claim) => {
             m.many(EVIDENCE, &claim.evidence_dependencies);
-            m.many(&["Decision"], &claim.decision_dependencies);
             m.many(
                 &[
-                    "Recognition",
-                    "FinancialLeg",
-                    "AssociationRevision",
-                    "AccountingSegment",
-                    "CorporateAction",
+                    RecognitionV1::KIND,
+                    FinancialLegV1::KIND,
+                    AssociationRevisionV1::KIND,
+                    AccountingSegmentV1::KIND,
+                    CorporateActionV1::KIND,
                 ],
                 &claim.accounting_dependencies,
             );
-            m.reference(&["Unit"], claim.unit, None);
-            m.many(RECORDS, &claim.exclusions);
             m.allocations(&claim.matched_allocations);
         }
-        AuthoritativeRecordV1::Security(security) => {
-            match security.prior_revision {
-                None if security.id == security.root => {}
-                Some(prior) if prior != security.id && security.id != security.root => {
-                    m.reference(&["Security"], security.root, None);
-                    m.reference(&["Security"], prior, None);
-                    m.define("SecuritySuccessor", prior, 0, false);
-                }
-                _ => return Err(EngineError::invalid()),
+        AuthoritativeRecordV1::Security(security) => match security.prior_revision {
+            None if security.id == security.root => {}
+            Some(prior) if prior != security.id && security.id != security.root => {
+                m.define("SecuritySuccessor", prior, 0, false);
             }
-            m.reference(&["Unit"], security.unit_id, None);
-        }
-        AuthoritativeRecordV1::Position(position) => {
-            m.reference(&["Security"], position.security, None);
-        }
+            _ => return Err(EngineError::invalid()),
+        },
         AuthoritativeRecordV1::Trade(trade) => {
-            m.reference(&["Position"], trade.position, None);
-            m.reference(&["FinancialEvent"], trade.event_id, None);
-            m.reference(&["Recognition"], trade.recognition, None);
             for side in [&trade.cash, &trade.quantity] {
                 if let SourceValue::Known(facet) = side {
                     m.adopted_leg(facet.leg_id, Some(&facet.source));
@@ -689,81 +617,22 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.interpretation(&trade.interpretation);
         }
         AuthoritativeRecordV1::FxExchange(exchange) => {
-            m.reference(&["FinancialEvent"], exchange.event_id, None);
-            m.reference(&["Recognition"], exchange.recognition, None);
-            // An unresolved exchange may state no quote.
-            let quote = match exchange.status.as_ref() {
-                FxStatusV1::Validated(validated) => Some(&validated.quote),
-                FxStatusV1::Unresolved(unresolved) => {
-                    unresolved.stated.as_ref().map(|stated| &stated.quote)
-                }
-            };
-            m.optional(&["Unit"], quote.map(|quote| quote.rate.per));
             for side in [&exchange.source, &exchange.destination] {
                 m.adopted_leg(side.leg_id, Some(&side.source));
             }
             m.policy(&exchange.governing_policy);
             m.interpretation(&exchange.interpretation);
         }
-        AuthoritativeRecordV1::DisposalBasis(basis) => {
-            match basis.disposal {
-                DisposalV1::Sale(trade) => m.reference(&["Trade"], trade, None),
-                DisposalV1::CashInLieu(event) => m.reference(&["FinancialEvent"], event, None),
-            }
-            m.reference(&["Recognition"], basis.recognition, None);
-            m.lots(&basis.shares, &basis.selection);
-        }
-        AuthoritativeRecordV1::LotTransfer(moved) => {
-            m.reference(&["AssociationRevision"], moved.family, None);
-            m.reference(&["Position"], moved.source, None);
-            m.reference(&["Position"], moved.destination, None);
-            m.reference(&["Recognition"], moved.departure, None);
-            m.reference(&["Recognition"], moved.arrival, None);
-            m.optional(&["Recognition"], moved.recognition);
-            m.lots(&moved.shares, &moved.selection);
-        }
-        AuthoritativeRecordV1::FxRates(rates) => {
-            m.reference(&["ImportReceipt"], rates.receipt, None);
-            for rate in &rates.rates {
-                m.reference(&["ObservationVersion"], rate.observation, None);
-                m.reference(&["Unit"], rate.rate.per, None);
-            }
-        }
-        AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => {
-            m.reference(&["ImportReceipt"], snapshot.receipt, None);
-            m.reference(&["Unit"], snapshot.currency, None);
-            for holding in &snapshot.holdings {
-                m.reference(&["ObservationVersion"], holding.observation, None);
-                m.optional(&["Security"], holding.security);
-            }
-            for absence in &snapshot.absences {
-                m.reference(&["Position"], absence.position, None);
-                m.reference(&["Security"], absence.security, None);
-                m.optional(&["HoldingsSnapshot"], absence.prior);
-            }
-            for price in &snapshot.prices {
-                m.reference(&["ObservationVersion"], price.observation, None);
-                m.optional(&["Security"], price.security);
-            }
-        }
+        AuthoritativeRecordV1::DisposalBasis(basis) => m.selection(&basis.selection),
+        AuthoritativeRecordV1::LotTransfer(moved) => m.selection(&moved.selection),
         AuthoritativeRecordV1::Reinvestment(link) => {
-            m.reference(&["ActivityAdoption"], link.adoption, None);
-            m.reference(&["Trade"], link.trade, None);
             m.define("ReinvestedAdoption", link.adoption, 0, false);
             m.define("ReinvestedTrade", link.trade, 0, false);
         }
         AuthoritativeRecordV1::CorporateAction(action) => {
-            m.reference(&["Security"], action.security, None);
             // An unsupported action states neither list.
             if let CorporateActionTermsV1::Split(split) = &action.terms {
-                for adjustment in &split.adjustments {
-                    m.reference(&["Position"], adjustment.position, None);
-                    m.reference(&["Recognition"], adjustment.recognition, None);
-                }
                 for paid in &split.cash_in_lieu {
-                    m.reference(&["Position"], paid.position, None);
-                    m.reference(&["FinancialEvent"], paid.event_id, None);
-                    m.reference(&["Recognition"], paid.recognition, None);
                     m.adopted_leg(paid.cash.leg_id, Some(&paid.cash.source));
                 }
             }
@@ -773,21 +642,16 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             if observation.prior_observation == Some(observation.id) {
                 return Err(EngineError::invalid());
             }
-            m.reference(&["AccountComponent"], observation.component, None);
             m.many(
-                &["ImportReceipt", "ObservationVersion"],
+                &[ImportReceiptV1::KIND, ObservationVersionV1::KIND],
                 &observation.evidence,
             );
             // One observation replaces each prior one, so a chain never forks.
             if let Some(prior) = observation.prior_observation {
-                m.reference(&["ManualObservation"], prior, None);
                 m.define("ManualObservationSuccessor", prior, 0, false);
             }
         }
         AuthoritativeRecordV1::LoanPayment(payment) => {
-            m.reference(&["AccountComponent"], payment.loan, None);
-            m.reference(&["FinancialEvent"], payment.event_id, None);
-            m.reference(&["Recognition"], payment.recognition, None);
             // A payment adopts its cash leg and its principal leg once each.
             m.adopted_leg(payment.cash.leg_id, Some(&payment.cash.source));
             if let Some(principal) = &payment.principal_leg {
@@ -802,10 +666,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             {
                 return Err(EngineError::invalid());
             }
-            m.reference(&["CorporateAction"], correction.retired_action, None);
-            m.reference(&["CorporateAction"], correction.replacement_action, None);
-            m.many(&["Recognition"], &correction.retired_recognitions);
-            m.many(&["Recognition"], &correction.retired_allocations);
             // One correction retires each action, so a chain never forks.
             m.define(
                 "SplitCorrectionSuccessor",
@@ -814,84 +674,39 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 false,
             );
         }
-        AuthoritativeRecordV1::ReconciliationDisposition(disposition) => {
-            m.reference(&["ReconciliationClaim"], disposition.claim, None);
-        }
-        AuthoritativeRecordV1::Organization(organization) => {
-            m.many(&["FinancialLeg"], organization.kind.targets());
-            m.optional(&["Organization"], organization.kind.parent());
-            m.optional(&["Organization"], organization.supersedes);
-        }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            match &a.source {
-                OrganizationSourceV1::Owner => {}
-                OrganizationSourceV1::Proposal(proposal) => {
-                    m.reference(&["OrganizationProposal"], proposal, None);
-                }
-                OrganizationSourceV1::Rule(rule) => {
-                    m.reference(&["RuleDefinition"], rule.rule, None);
-                    m.optional(&["RuleGrant"], rule.grant);
-                }
+            // A rule's grant is the first version of a rule grant.
+            if let OrganizationSourceV1::Rule(rule) = &a.source {
+                m.optional(&[RuleGrantV1::KIND], rule.grant);
             }
             match (a.version, a.supersedes) {
                 (1, None) => {}
                 (version, Some(prior)) if version > 1 && prior != a.id => {
-                    m.reference(&["OrganizationAssignment"], prior, None);
                     m.define("OrganizationAssignmentSuccessor", prior, 0, false);
                 }
                 _ => return Err(EngineError::invalid()),
             }
-            m.many(&["FinancialLeg"], &a.legs);
-            let named = a.change.value().map(AssignedValueV1::definitions);
-            for definition in named.into_iter().flatten() {
-                m.reference(&["Organization"], definition, None);
-            }
         }
-        AuthoritativeRecordV1::RuleDefinition(r) => {
-            match (r.version, r.supersedes) {
-                (1, None) => {}
-                (version, Some(prior)) if version > 1 && prior != r.id => {
-                    m.reference(&["RuleDefinition"], prior, None);
-                    m.define("RuleDefinitionSuccessor", prior, 0, false);
-                }
-                _ => return Err(EngineError::invalid()),
+        AuthoritativeRecordV1::RuleDefinition(r) => match (r.version, r.supersedes) {
+            (1, None) => {}
+            (version, Some(prior)) if version > 1 && prior != r.id => {
+                m.define("RuleDefinitionSuccessor", prior, 0, false);
             }
-            m.reference(&["Organization"], r.adopted_value, None);
-        }
-        AuthoritativeRecordV1::RuleGrant(g) => {
-            match (g.version, g.supersedes) {
-                (1, None) => {}
-                (version, Some(prior)) if version > 1 && prior != g.id => {
-                    m.reference(&["RuleGrant"], prior, None);
-                    m.define("RuleGrantSuccessor", prior, 0, false);
-                }
-                _ => return Err(EngineError::invalid()),
+            _ => return Err(EngineError::invalid()),
+        },
+        AuthoritativeRecordV1::RuleGrant(g) => match (g.version, g.supersedes) {
+            (1, None) => {}
+            (version, Some(prior)) if version > 1 && prior != g.id => {
+                m.define("RuleGrantSuccessor", prior, 0, false);
             }
-            m.reference(&["RuleDefinition"], g.rule_id, None);
-        }
-        AuthoritativeRecordV1::OrganizationProposal(p) => {
-            m.many(&["FinancialLeg"], &p.legs);
-            for input in &p.inputs {
-                m.reference(&["FinancialLeg"], input.leg, None);
-                m.reference(&["ObservationVersion"], input.observation, None);
-            }
-            m.many(RECORDS, &p.context);
-            for output in &p.outputs {
-                m.reference(&["FinancialLeg"], output.leg, None);
-                m.reference(&["Organization"], output.value, None);
-            }
-        }
-        AuthoritativeRecordV1::Review(review) => m.many(RECORDS, &review.targets),
+            _ => return Err(EngineError::invalid()),
+        },
         AuthoritativeRecordV1::Commitment(commitment) => m.commitment(commitment)?,
         AuthoritativeRecordV1::OccurrenceMatch(matched) => m.occurrence_match(matched),
-        AuthoritativeRecordV1::Scenario(scenario) => {
-            m.many(&["Commitment"], &scenario.commitments);
-        }
         AuthoritativeRecordV1::ForecastRun(run) => {
             let request = &run.request;
-            m.reference(&["Scenario"], request.scenario, None);
             for version in &request.commitment_versions {
-                m.reference(&["Commitment"], version.id, Some(version.version));
+                m.reference(&[CommitmentV1::KIND], version.id, Some(version.version));
             }
             for version in &request.assumption_versions {
                 m.reference(
@@ -902,13 +717,15 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             let expanded = &run.expanded_inputs;
             for commitment in &expanded.commitments {
-                m.reference(&["Commitment"], commitment.id, Some(commitment.version));
+                m.reference(
+                    &[CommitmentV1::KIND],
+                    commitment.id,
+                    Some(commitment.version),
+                );
                 m.commitment(commitment)?;
             }
             for occurrence in &expanded.occurrences {
-                let commitment = occurrence.key.commitment_id;
-                m.reference(&["Commitment"], commitment, None);
-                m.planned_legs(&occurrence.legs, commitment)?;
+                m.planned_legs(&occurrence.legs, occurrence.key.commitment_id)?;
             }
             for assumption in &expanded.assumptions {
                 m.define(
@@ -917,12 +734,9 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                     assumption.version,
                     false,
                 );
-                m.optional(&["Organization"], assumption.category);
-                m.many(&["FinancialLeg"], &assumption.exclusions);
                 m.interpretation(&assumption.provenance);
             }
             for position in &expanded.starting_positions {
-                m.many(RECORDS, &position.selected_basis);
                 for matched in &position.inclusion_map {
                     m.occurrence_match(matched);
                 }
@@ -931,13 +745,27 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.occurrence_match(matched);
             }
             for output in &run.outputs {
-                m.many(RECORDS, &output.matching_conflicts);
                 for matched in &output.inclusion_maps {
                     m.occurrence_match(matched);
                 }
             }
             m.content(&run.calendar_data.timezone_data)?;
         }
+        // The walk finds every reference these kinds hold.
+        AuthoritativeRecordV1::Dataset(_)
+        | AuthoritativeRecordV1::DatasetPolicy(_)
+        | AuthoritativeRecordV1::DatasetPolicyRevision(_)
+        | AuthoritativeRecordV1::AccountAlias(_)
+        | AuthoritativeRecordV1::OwnershipPerimeter(_)
+        | AuthoritativeRecordV1::AccountingSegment(_)
+        | AuthoritativeRecordV1::Position(_)
+        | AuthoritativeRecordV1::FxRates(_)
+        | AuthoritativeRecordV1::HoldingsSnapshot(_)
+        | AuthoritativeRecordV1::ReconciliationDisposition(_)
+        | AuthoritativeRecordV1::Organization(_)
+        | AuthoritativeRecordV1::OrganizationProposal(_)
+        | AuthoritativeRecordV1::Review(_)
+        | AuthoritativeRecordV1::Scenario(_) => {}
     }
     Ok(m)
 }
@@ -951,14 +779,60 @@ fn scoped(parent: impl Display, id: impl Display) -> String {
 mod tests {
     use super::*;
     use currents_types::{
+        commands::ReviewRecordV1,
         fx::{FxExchangeV1, FxRatesV1},
         ids::EventId,
-        investments::{DisposalBasisV1, HoldingsSnapshotV1},
+        investments::{DisposalBasisV1, DisposalV1, HoldingsSnapshotV1},
         ledger::RecognitionCorrectionRevisionV1,
         loans::LoanPaymentRecordV1,
         manual::ManualObservationV1,
         policy::DatasetPolicyRevisionV1,
+        recognition::PendingExpiryV1,
     };
+
+    #[test]
+    fn each_record_id_is_a_reference_once_but_not_the_own_id() {
+        let id = |n: u32| format!("00000000-0000-0000-0000-{n:012}");
+        let interpretation = serde_json::json!({"kind": "Interpretation", "authority": "Owner", "evidence": [id(9300)], "reason": "synthetic"});
+        let expiry: PendingExpiryV1 = serde_json::from_value(serde_json::json!({
+            "id": id(9500),
+            "schema_version": 1,
+            "pending_adoption": id(9400),
+            "interpretation": interpretation,
+            "governing_policy": {"id": id(700), "version": 2}
+        }))
+        .unwrap();
+        let references = |record| {
+            let mut references: Vec<_> = describe(&record)
+                .unwrap()
+                .references
+                .into_iter()
+                .map(|r| (r.kinds.join("|"), r.id, r.version))
+                .collect();
+            references.sort();
+            references
+        };
+        // The walk finds the pending adoption; the expiry adds its role, the
+        // policy's version and the kinds evidence may name.
+        assert_eq!(
+            references(AuthoritativeRecordV1::PendingExpiry(expiry)),
+            [
+                ("ActivityAdoption".into(), id(9400), None),
+                ("DatasetPolicy".into(), id(700), Some(2)),
+                (EVIDENCE.join("|"), id(9300), None),
+                ("PendingAdoption".into(), id(9400), None),
+            ]
+        );
+        // A bare record ID may name any addressable kind.
+        let review: ReviewRecordV1 = serde_json::from_value(serde_json::json!({
+            "id": id(9600), "targets": [id(9300)], "disposition": "Unreviewed", "reason": "synthetic"
+        }))
+        .unwrap();
+        assert_eq!(
+            references(AuthoritativeRecordV1::Review(review)),
+            [(RECORDS.join("|"), id(9300), None)]
+        );
+    }
 
     #[test]
     fn policy_revision_references_its_dataset_policy_family() {

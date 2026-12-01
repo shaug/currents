@@ -552,7 +552,7 @@ impl Writer {
             for chunk in records.chunks(PROBES_PER_QUERY) {
                 let ids: Vec<&str> = chunk.iter().map(String::as_str).collect();
                 let counts = tx
-                    .definition_kind_counts(&ids, crate::references::RECORDS, number)
+                    .definition_kind_counts(&ids, &crate::references::RECORDS, number)
                     .await?;
                 if !one_kind_each(ids.len(), &counts) {
                     return Err(EngineError::invalid());
@@ -1129,7 +1129,8 @@ async fn record_effects_resolve(
     effects: &EffectsV1,
     through: i64,
 ) -> Result<bool, EngineError> {
-    let kinds = serde_json::to_string(crate::references::RECORDS).map_err(|_| schema::failure())?;
+    let kinds =
+        serde_json::to_string(&*crate::references::RECORDS).map_err(|_| schema::failure())?;
     for chunk in crate::references::effect_records(effects).chunks(PROBES_PER_QUERY) {
         let ids = serde_json::to_string(chunk).map_err(|_| schema::failure())?;
         let counts: Vec<i64> = sqlx::query_scalar(DEFINITION_KIND_COUNTS)
