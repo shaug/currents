@@ -5,12 +5,12 @@
 use super::admission::{admit, invalidating, planned};
 use super::fixture::*;
 use currents_accounting::AccountingAdapter;
-use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
     catalog::CatalogEngine,
     recognition::RecognitionEngine,
-    segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1},
+    segments::{SegmentEngine, SegmentPreviewV1},
 };
+use currents_types::segments::{MovementBackfillV1, SegmentBackfillV1, SegmentReplacementV1};
 use currents_types::{
     accounting::{FrozenEntryV1, NativeAccountMappingV1, RecognitionEntries},
     amount::Amount,

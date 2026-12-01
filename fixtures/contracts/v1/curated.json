@@ -1631,5 +1631,165 @@
         "numerator": "1"
       }
     }
+  },
+  "dtos": {
+    "OrganizationChangeV1": {
+      "records": [
+        {
+          "id": "00000000-0000-0000-0000-000000000002",
+          "version": 1,
+          "kind": {
+            "kind": "Category",
+            "value": {
+              "parent": null
+            }
+          },
+          "text": "synthetic",
+          "supersedes": null
+        }
+      ],
+      "values": [
+        {
+          "field": "Category",
+          "legs": [
+            "00000000-0000-0000-0000-000000000003"
+          ],
+          "change": {
+            "kind": "Set",
+            "value": {
+              "value": {
+                "kind": "Ratios",
+                "value": [
+                  {
+                    "category": "00000000-0000-0000-0000-000000000002",
+                    "share": {
+                      "numerator": "1",
+                      "denominator": "1"
+                    }
+                  }
+                ]
+              },
+              "action": "Replace"
+            }
+          },
+          "adopts": null
+        },
+        {
+          "field": "Tag",
+          "legs": [
+            "00000000-0000-0000-0000-000000000003"
+          ],
+          "change": {
+            "kind": "Clear"
+          },
+          "adopts": "00000000-0000-0000-0000-000000000004"
+        }
+      ]
+    },
+    "SegmentReplacementV1": {
+      "approved_accounts": [
+        "00000000-0000-0000-0000-000000000001"
+      ],
+      "backfill": {
+        "kind": "Movements",
+        "value": {
+          "movements": [
+            {
+              "adoption_id": "00000000-0000-0000-0000-000000000001",
+              "event": {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "interpretation": {
+                  "state": "Missing"
+                },
+                "legs": []
+              },
+              "governing_policy": {
+                "id": "00000000-0000-0000-0000-000000000001",
+                "version": 1
+              },
+              "interpretation": {
+                "authority": "Owner",
+                "evidence": [],
+                "kind": "Interpretation",
+                "reason": "synthetic"
+              },
+              "legs": [],
+              "schema_version": 1,
+              "status": {
+                "kind": "Pending"
+              }
+            }
+          ],
+          "transfers": [
+            {
+              "leg": "00000000-0000-0000-0000-000000000004",
+              "prior_revision": "00000000-0000-0000-0000-000000000003",
+              "revision": "00000000-0000-0000-0000-000000000002",
+              "source": {
+                "capture": "00000000-0000-0000-0000-000000000001",
+                "facet": "synthetic",
+                "parse_revision": null,
+                "source_record": "synthetic",
+                "source_revision": "synthetic"
+              }
+            }
+          ],
+          "reemissions": [
+            {
+              "id": "00000000-0000-0000-0000-000000000005",
+              "original": "00000000-0000-0000-0000-000000000006",
+              "replacement": {
+                "bookkeeping_date": {
+                  "civil": "2026-11-09",
+                  "kind": "Date",
+                  "original_text": "synthetic"
+                },
+                "date_policy": {
+                  "id": "00000000-0000-0000-0000-000000000001",
+                  "version": 1
+                },
+                "evidence_allocations": [],
+                "id": "00000000-0000-0000-0000-000000000001",
+                "kind": "Activity",
+                "leg_ids": [],
+                "lineage": "00000000-0000-0000-0000-000000000001",
+                "postings": [],
+                "scope": {
+                  "basis": "Effective",
+                  "end": "2026-11-09",
+                  "start": "2026-11-09"
+                }
+              }
+            }
+          ]
+        }
+      },
+      "opening": {
+        "adoption_id": "00000000-0000-0000-0000-000000000001",
+        "event": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "interpretation": {
+            "state": "Missing"
+          },
+          "legs": []
+        },
+        "governing_policy": {
+          "id": "00000000-0000-0000-0000-000000000001",
+          "version": 1
+        },
+        "interpretation": {
+          "authority": "Owner",
+          "evidence": [],
+          "kind": "Interpretation",
+          "reason": "synthetic"
+        },
+        "legs": [],
+        "schema_version": 1,
+        "status": {
+          "kind": "Pending"
+        }
+      },
+      "prior_segment": "00000000-0000-0000-0000-000000000001"
+    }
   }
 }

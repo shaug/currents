@@ -3,18 +3,13 @@
 //! `fixtures/positions/loans-manual`, a synthetic loan whose lender reports
 //! posted, statement, payoff and accrued-interest balances, and loan payments
 //! on the synthetic mortgage whose split is known or partly unknown.
-use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
-    catalog::CatalogEngine,
-    correction::CorrectionEngine,
-    investments::InvestmentEngine,
-    loans::LoanEngine,
-    manual::ManualEngine,
-    policy::PolicyEngine,
-    position::PositionEngine,
-    recognition::RecognitionEngine,
-    reconciliation::ReconciliationEngine,
-    segments::{ReemissionV1, SegmentEngine, SegmentReplacementV1},
+    catalog::CatalogEngine, correction::CorrectionEngine, investments::InvestmentEngine,
+    loans::LoanEngine, manual::ManualEngine, policy::PolicyEngine, position::PositionEngine,
+    recognition::RecognitionEngine, reconciliation::ReconciliationEngine, segments::SegmentEngine,
+};
+use currents_types::segments::{
+    MovementBackfillV1, ReemissionV1, SegmentBackfillV1, SegmentReplacementV1,
 };
 use currents_types::{
     accounting::{

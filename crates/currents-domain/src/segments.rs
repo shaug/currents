@@ -11,17 +11,14 @@ use currents_types::{
     accounting::{AccountingIndexV1, MAX_CLOSURE_OPERATIONS, MAX_COMMIT_ITEMS},
     amount::Amount,
     associations::{
-        AssociationRevisionV1, CapturedFacetAllocationV1, CapturedFacetBindingV1,
-        FacetAllocationModeV1, RelationshipFacetRoleV1, RelationshipSourceStatusV1,
+        AssociationRevisionV1, CapturedFacetAllocationV1, FacetAllocationModeV1,
+        RelationshipFacetRoleV1, RelationshipSourceStatusV1,
     },
     commands::{AccountingIntent, DecisionPlan, DomainCommitV1},
     errors::EngineError,
     evidence::{ObservationKind, RelationshipKind},
-    ids::{
-        AccountId, AssociationId, CaptureId, ComponentId, LegId, RecognitionId, RecordId,
-        ReemissionId, SegmentId,
-    },
-    investments::{TradeRequestV1, TradeV1},
+    ids::{AccountId, CaptureId, ComponentId, RecognitionId, RecordId},
+    investments::TradeV1,
     ledger::{
         AccountComponentV1, AccountingSegmentV1, CorrectionV1, FinancialLegV1, RecognitionV1,
         SegmentReemissionV1, UnitKind,
@@ -31,6 +28,9 @@ use currents_types::{
         OpeningBasisV1, PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
     records::AuthoritativeRecordV1,
+    segments::{
+        MovementBackfillV1, ReemissionV1, SegmentBackfillV1, SegmentReplacementV1, TransferJoinV1,
+    },
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };
@@ -303,64 +303,6 @@ pub(crate) fn movement_boundary<'a>(
     Ok(())
 }
 
-/// Replace one component's active segment with an earlier or same-date opening
-/// and the movements between the two cutoffs. This is a C08 preview input, not
-/// a command.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SegmentReplacementV1 {
-    /// The active segment whose opening is retired.
-    pub prior_segment: SegmentId,
-    /// A posted opening draft backed by balance evidence. Its `segment_id`
-    /// names the successor segment.
-    pub opening: ActivityRequestV1,
-    /// Exactly the accounts the plan touches.
-    pub approved_accounts: Vec<AccountId>,
-    /// What happened after the new cutoff and through the old one.
-    pub backfill: SegmentBackfillV1,
-}
-/// A replacement's backfill. A security quantity account's backfill is
-/// trades; every other account's is posted movements.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SegmentBackfillV1 {
-    Movements(MovementBackfillV1),
-    /// Buys and sells of the account's position whose quantity leg falls
-    /// after the new cutoff and through the old one, in plan order.
-    Trades(Vec<TradeRequestV1>),
-}
-/// Posted movements after the new cutoff and through the old one, and the
-/// transfer families they join.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MovementBackfillV1 {
-    /// Posted movement drafts, in plan order.
-    pub movements: Vec<ActivityRequestV1>,
-    /// Transfer families that a backfilled leg joins, one new revision each.
-    pub transfers: Vec<TransferJoinV1>,
-    /// One re-emission for each current recognition of each joined family.
-    /// With the old opening, their originals are the closure the request names.
-    pub reemissions: Vec<ReemissionV1>,
-}
-/// A backfilled leg that joins an existing transfer family.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TransferJoinV1 {
-    /// The fresh ID of the family's new revision.
-    pub revision: AssociationId,
-    /// The family's current revision, which the new one follows.
-    pub prior_revision: AssociationId,
-    /// The backfilled leg that the new revision adds.
-    pub leg: LegId,
-    /// The relationship fact that places the leg in this family: a posted
-    /// movement in the family's own capture source and group.
-    pub source: CapturedFacetBindingV1,
-}
-/// A transfer recognition reversed once and issued again with fresh
-/// recognition and posting IDs and unchanged economics.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReemissionV1 {
-    /// The fresh ID of the history record that links the two.
-    pub id: ReemissionId,
-    pub original: RecognitionId,
-    pub replacement: RecognitionV1,
-}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SegmentPreviewV1 {
     Ready(Box<DecisionPlan>),
