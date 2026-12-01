@@ -119,8 +119,8 @@ physical power-loss qualification. Synthetic passes enable no production gates.
 
 The trusted host passes an opaque `ImportEvidence` to `Service::preview_import`,
 which gives it to the planner with the verified state; `Service::preview` gives
-none. The planner copies it into the trusted CommandPlan, where it supplies
-validated C07 capture content without placing bytes on the wire. Its canonical descriptor
+none. The service keeps the evidence in the trusted CommandPlan, where it
+supplies validated C07 capture content without placing bytes on the wire. Its canonical descriptor
 binds full batch identity, receipt and all retained content hashes/lengths.
 PublishImport must match the descriptor, and its decision plan must match the
 production EvidenceEngine at the verified prefix. Unrelated commands cannot carry

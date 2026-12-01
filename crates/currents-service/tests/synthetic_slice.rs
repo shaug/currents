@@ -195,15 +195,6 @@ async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
     }
     state
 }
-/// The service's verified state. The service keeps it current after its own
-/// commits, so only a reopened service replays.
-async fn refresh(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState {
-    match f.service.verified_projection() {
-        Ok(state) => state,
-        Err(error) if error.class == ErrorClass::ResultUnknown => reopen(f, path, empty).await,
-        Err(error) => panic!("verified projection did not follow the last commit: {error:?}"),
-    }
-}
 /// Reopens the service with the query-scoped host and checks its full replay
 /// against an independent fold of the retained history.
 async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState {
@@ -335,8 +326,7 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     store.close().await.unwrap();
     let mut f = f;
     // The reopened service replays genesis.
-    f.service = f.reopen().await;
-    refresh(&mut f, path, empty.clone()).await;
+    reopen(&mut f, path, empty.clone()).await;
     (f, empty)
 }
 

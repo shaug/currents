@@ -401,8 +401,9 @@ impl Service {
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
-        let plan =
+        let mut plan =
             self.with_verified_projection(|state| self.plan(&body, state, import.as_ref()))??;
+        plan.import = import;
         if plan.frozen_batch.preconditions != prefix
             || plan.decision_plan.invalidations != plan.effects.invalidations
             || plan.decision_plan.records.iter().any(|r| {
@@ -473,8 +474,8 @@ impl Service {
         Ok(preview)
     }
     /// The planner's plan for `body` at the verified `state`. Only a
-    /// `PublishImport` carries evidence, and its plan must be the evidence
-    /// engine's.
+    /// `PublishImport` may come with evidence, and its plan must be the
+    /// evidence engine's.
     fn plan(
         &self,
         body: &CommandBodyV1,
@@ -483,7 +484,7 @@ impl Service {
     ) -> Result<CommandPlan, EngineError> {
         let plan = self.inner.planner.prepare(body, state, import)?;
         plan.validate_scope()?;
-        match (&body.operation, &plan.import) {
+        match (&body.operation, import) {
             (OperationV1::PublishImport(request), Some(evidence)) => {
                 if *request != evidence.request() {
                     return Err(EngineError::invalid());
