@@ -104,7 +104,10 @@ fn strict_bounds() {
     let currents_protocol::QueryOutputV1::Position(response) = &position.output else {
         panic!("a position response")
     };
-    assert_eq!(response.missing_inputs, vec![MissingInputV1::UnknownOpening]);
+    assert_eq!(
+        response.missing_inputs,
+        vec![MissingInputV1::UnknownOpening]
+    );
     assert_eq!(
         response.aggregate,
         AggregateV1::Indeterminate {
