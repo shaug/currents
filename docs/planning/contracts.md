@@ -8,7 +8,7 @@ These names and boundaries are requirements for future implementation, not exist
 
 Files: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, `xtask/src/main.rs`, `xtask/src/checks.rs`, `tools/versions.lock.json`.
 
-Workspace members: `currents-types`, `currents-protocol`, `currents-cipher`, `currents-transfer`, `currents-domain`, `currents-accounting`, `currents-storage`, `currents-service`, `currents-planning`, `currents-acquisition`, `currents-ffi`, `currents-cli`, `currents-mcp`, `currents-verify`, and `xtask`. All are `publish=false`. Types has no storage/platform/runtime dependencies; domain and planning depend on types; accounting depends on types and the patched kernel; storage depends on types/accounting; service composes domain, planning and storage; acquisition yields typed evidence to service, never writes storage; protocol converts types; FFI/CLI/MCP call service or the Mac transport. The verifier composes storage and replay without Apple APIs/network. Only accounting calls native accounting APIs. Private currents-cipher owns the reviewed SQLCipher connection profile/key initialization shared by storage and transfer; it depends only on SQLx/sys and secret wrappers, not service/domain/accounting. currents-transfer is an iOS transfer-only staticlib depending on types/protocol/cipher and serialization, never owner/service/domain/accounting. Platform glue may call system crypto, never implement accounting.
+Workspace members: `currents-types`, `currents-protocol`, `currents-cipher`, `currents-transfer`, `currents-domain`, `currents-accounting`, `currents-storage`, `currents-service`, `currents-planning`, `currents-acquisition`, `currents-ffi`, `currents-cli`, `currents-mcp`, `currents-verify`, and `xtask`. All are `publish=false`. Types has no storage/platform/runtime dependencies; domain and planning depend on types; accounting depends on types, cipher and the patched kernel; storage depends on types/accounting; service composes domain, planning and storage; acquisition yields typed evidence to service, never writes storage; protocol converts types; FFI/CLI/MCP call service or the Mac transport. The verifier composes storage and replay without Apple APIs/network. Only accounting calls native accounting APIs. Private currents-cipher owns the reviewed SQLCipher connection profile/key initialization shared by storage and transfer, and the driver-error sorting that storage and accounting share; it depends only on SQLx/sys and secret wrappers, not service/domain/accounting. currents-transfer is an iOS transfer-only staticlib depending on types/protocol/cipher and serialization, never owner/service/domain/accounting. Platform glue may call system crypto, never implement accounting.
 
 `cargo xtask check <lane>` executes explicit checked-in commands for `quality`, `core`, `msrv`, `native`, `security`, `deep`, `release`, `all`. `cargo xtask ticket CUR-NNN` dispatches the owning issue's exact listed test command(s) and fails on zero matching tests or unavailable prerequisites. `cargo xtask qualify <gate>` produces a versioned pass/fail report plus inputs and evidence, never a fabricated green result. `cargo xtask gates --profile private-activation --prerequisites-for CUR-048` checks only signed-host/key/restore/inventory prerequisites. `cargo xtask gates --profile production --prerequisites-for CUR-054` checks every final-release prerequisite but excludes CUR-054 itself. The CUR-054 suite runs next and persists its own QualificationReportV1; only then does `cargo xtask gates --profile production` audit all results. Profile checks never invoke themselves or count absent reports as passed. Commands are created by their owning tickets, registered centrally, and are not available yet. No implementation-era command is claimed executed by this plan.
 
@@ -48,13 +48,13 @@ authority and production activation remain with their named owners.
 
 ## C04: Private transactional storage, owners CUR-005–008
 
-Files: `crates/currents-storage/src/{cipher,writer,schema,history,staging}.rs`, `crates/currents-storage/migrations/*.sql`, `vendor/doubleentry/`, `patches/doubleentry/{manifest.json,atomic-write.patch,key-init.patch,multi-op.patch}`.
+Files: `crates/currents-cipher/src/lib.rs`, `crates/currents-storage/src/{cipher,writer,schema,history,staging}.rs`, `crates/currents-storage/migrations/*.sql`, `vendor/doubleentry/`, `patches/doubleentry/{manifest.json,*.patch}`.
 
-`DatasetKey` is a non-Debug, zeroizing secret newtype acquired by the host. `CipherProfileV1` fixes SQLCipher 4/page4096/HMAC-SHA512/encrypted-header/raw256 and crypto-provider identity. `async EncryptedStore::open(path:&Path,key:DatasetKey,profile:CipherProfileV1)->Result<EncryptedStore,EngineError>` is private host/storage API; before all pool schema access it sets profile/key and proves cipher identity. `async EncryptedStore::close(self)->Result<(),EngineError>` awaits every connection. `StagedBatchHandle` is a private storage token for bounded encrypted content. `ValidatedEvidenceBatchV1 { digest, observations, receipts, coverage, cursor }` lives in currents-types and contains validated immutable records, not paths or storage handles. Service resolves a StagedBatchHandle to this typed batch before invoking the pure domain function; chunks remain accessed by typed content references. `HistoryReader::read_prefix(through:CommitSeq)->Result<Vec<DomainCommitV1>,EngineError>` has a streaming equivalent for large histories; no full archive-sized materialization.
+`DatasetKey` is a non-Debug, zeroizing secret newtype acquired by the host. `CipherProfileV1` fixes SQLCipher 4/page4096/HMAC-SHA512/encrypted-header/raw256 and crypto-provider identity. `async EncryptedStore::open(path:&Path,key:DatasetKey,profile:CipherProfileV1)->Result<EncryptedStore,EngineError>` is private host/storage API; before all pool schema access it sets profile/key and proves cipher identity. `async EncryptedStore::close(self)->Result<(),EngineError>` awaits every connection. `EncryptedStore::history()->HistoryReader` reads the store's history and `EncryptedStore::writer()->&Writer` is its one writer. `async EncryptedStore::stage(bytes:&[u8])->Result<StagedBatchHandle,EngineError>` stores up to 100 MiB of content in the same encrypted database; `StagedBatchHandle` is an opaque private token whose only accessor is `digest()`. `Writer::commit` stages a commit's content itself from `PreparedCommit.evidence`, so its callers pass content bytes, never handles; C07 defines the validated evidence batch that supplies those bytes. `async HistoryReader::read_prefix(through:CommitSeq)->Result<Vec<DomainCommitV1>,EngineError>` reads at most 64 MiB. Larger histories stream: `async HistoryReader::stream_prefix(through:CommitSeq)->Result<HistoryStream,EngineError>` and `async HistoryReader::stream_after(after:CommitSeq,previous:Digest,through:CommitSeq)->Result<HistoryStream,EngineError>` read one fixed database snapshot, and `async HistoryStream::next()->Result<Option<DomainCommitV1>,EngineError>` verifies each commit's chain link and holds one bounded commit at a time.
 
 CUR-006 implementation details and qualification limits are in [encrypted storage](../encrypted-storage.md). `DatasetKey` and the immutable `CipherProfileV1` live in private currents-cipher; its `CipherPool` is trusted adapter plumbing with consuming awaited close. Storage owns `EncryptedStore` and schema attestation; accounting alone constructs the native store from the initialized pool. These private adapters may import the workspace's exact SQLx dependency for C04, but only cipher imports sys or initializes keys/profiles. No raw native handle, SQL or callback is exported to clients. Aggregate history/batch and production-host activation remain with their named owners.
 
-`async Writer::commit(prior:&DomainState,prepared:PreparedCommit)->Result<CommitReceipt,CommitFailure>` privately composes named Currents-table writes and frozen native ops on one SQLx transaction. It first freezes `decision_plan.accounting` at `prior`, the verified state at `prior_head`, and refuses any other `frozen_batch` with `IntegrityFailure` before writing anything. `PreparedCommit { body, decision_plan, frozen_batch, prior_head, result }`; `CommitReceipt { commit, native_head, result }`; `CommitFailure = DefinitelyRolledBack(EngineError) | OutcomeUnknown(CommandId)`. No external callback or SQL. Each next op must see prior uncommitted state and refreshed native metadata; native validator/persistence remain unchanged. Imports with no native ops map unchanged native head. `NativeHead` checkpoint codec v1 is the narrow C04/C05 prerequisite established by CUR-008 in [ordered history](../ordered-history.md): pinned unsigned canonical native checkpoint text, SHA-256 digest, semantics_version=1; CUR-009 consumes it. Canonical leaves and frozen operation semantics remain selected by C05; outer domain sequencing never assumes one-to-one native commits.
+`async Writer::commit(prior:&DomainState,prepared:PreparedCommit)->Result<CommitReceipt,CommitFailure>` privately composes named Currents-table writes and frozen native ops on one SQLx transaction. It first freezes `decision_plan.accounting` at `prior`, the verified state at `prior_head`, and refuses any other `frozen_batch` with `IntegrityFailure` before writing anything. `PreparedCommit { evidence:Vec<EvidenceContentV1>, decision_plan, frozen_batch, prior_head, result, decisions:Vec<DecisionEnvelopeV1>, manifest_id:ManifestId, control:Arc<CommitControl> }`. `evidence` holds either nothing or the bytes of every content reference in the plan's records, each once, with matching digest and size. `decisions` are the commit's decision envelopes. The plan holds no `FrozenAccountingManifest`; the writer appends the frozen batch's manifest under `manifest_id`. `control` is accounting's `ClosureControl`: a cancel request stops the commit before COMMIT is submitted, and only the writer's result proves a rollback. `CommitReceipt { commit, native_head, domain_digest, result }`, where `domain_digest` is the new commit's digest. `CommitFailure = DefinitelyRolledBack(EngineError) | OutcomeUnknown(CommandId)`. No external callback or SQL. Each next op must see prior uncommitted state and refreshed native metadata; native validator/persistence remain unchanged. Imports with no native ops map unchanged native head. `NativeHead` checkpoint codec v1 is the narrow C04/C05 prerequisite established by CUR-008 in [ordered history](../ordered-history.md): pinned unsigned canonical native checkpoint text, SHA-256 digest, semantics_version=1; CUR-009 consumes it. Canonical leaves and frozen operation semantics remain selected by C05; outer domain sequencing never assumes one-to-one native commits.
 
 <a id="c05"></a>
 
@@ -70,9 +70,15 @@ Files: `crates/currents-accounting/src/{batch,numbers,catalog,dates,templates}.r
 
 ## C06: Replay, owner CUR-011; snapshots CUR-030
 
-Files: `crates/currents-domain/src/replay.rs`, `crates/currents-service/src/replay.rs`, `crates/currents-storage/src/{audit,rebuild,snapshot}.rs`.
+Files: `crates/currents-domain/src/{replay,recognition_replay,audit_trail}.rs`, `crates/currents-service/src/{replay,verified_prefix}.rs`, `crates/currents-storage/src/{audit,rebuild,snapshot}.rs`.
 
-`ReplayEngine::apply(state:&mut DomainState,commit:&DomainCommitV1)->Result<(),EngineError>` uses frozen decisions only; `async ReplayCoordinator::rebuild(source:HistoryReader,destination:EncryptedStore)->Result<ReplayReport,EngineError>` lives in currents-service; verifier composes it headlessly. Domain ReplayEngine only applies typed records with no storage dependency; `ReplayReport { through, domain_hash, posting_hash, native_head, native_leaf_hash, identity_map_hash, problems }`. `SnapshotV1 { dataset_id, through, prefix_digest, schema_version, projector_version, replay_state, state_hash, basis }`; `SnapshotManager::select(prefix:&HistoryReader,candidate:SnapshotV1)->Result<Option<DomainState>,EngineError>` discards incompatible caches but never masks corrupt authority. Native ledger always full replay until a separately proven restoration API exists. Create at 10,000 records/clean close 1,000 tail; monthly unlocked full comparison; restore/upgrades full replay.
+`ReplayEngine::apply(state:&mut DomainState,commit:&DomainCommitV1)->Result<(),EngineError>` uses frozen decisions only; `async ReplayCoordinator::rebuild(source:HistoryReader,destination:EncryptedStore)->Result<ReplayReport,EngineError>` lives in currents-service; verifier composes it headlessly. Domain ReplayEngine only applies typed records with no storage dependency; `ReplayReport { through, domain_hash, posting_hash, native_head, native_leaf_hash, identity_map_hash, problems }`. Storage supplies the frozen side of each commit: `async HistoryReader::frozen(prior:&DomainState,commit:&DomainCommitV1)->Result<FrozenCommit,EngineError>` reads its retained instructions against the prior prefix, and `FrozenCommit::advance(state:&mut DomainState,commit:&DomainCommitV1)->Result<(),EngineError>` moves the accounting index over the commit and checks the batch's correspondence with it. `async HistoryReader::audit_report()->Result<ReplayReport,EngineError>` audits a whole history.
+
+`ReplayEngine::apply_traced(state:&mut DomainState,commit:&DomainCommitV1,trail:&mut AuditTrail)->Result<(),EngineError>` is `apply` with an `AuditTrail`, which records what the last recognition and identity audits established for `state`; an adoption's plan then checks its legs, recognition and facts against the trail instead of auditing every earlier adoption. `AuditTrail::verified(state:&DomainState)->Result<AuditTrail,EngineError>` runs `RecognitionEngine::audit` and `IdentityEngine::audit` in full and records the result. After `apply_traced` and `FrozenCommit::advance`, `AuditTrail::audit(state:&DomainState,commit:&DomainCommitV1)->Result<(),EngineError>` runs the trail's private `extend` step, which checks the commit's new records against the trail; when `extend` cannot clear them, `audit` rebuilds the trail with `AuditTrail::verified`. Every audit and traced plan therefore gives the result of the full audits, error included. `ReplayCoordinator::rebuild` and the service's incremental replay both take these steps for each commit.
+
+Incremental replay keeps the service's verified projection current without a full replay. After each of its own commits, the service reads the new commits with `HistoryReader::stream_after` and moves the projection over them with the same per-commit checks as `ReplayCoordinator::rebuild`: retained relationship content, `apply_traced`, `FrozenCommit::advance` and `AuditTrail::audit`. The result must equal the committed prefix. This step writes no destination and rebuilds no second native ledger. When a check fails, the commit stays in history and replay health becomes `IntegrityFailed`. [Complete frozen replay](../replay.md) describes the trail and the service's step in full.
+
+`SnapshotV1 { dataset_id, through, prefix_digest, schema_version, projector_version, replay_state, state_hash, basis }`; `SnapshotManager::select(prefix:&HistoryReader,candidate:SnapshotV1)->Result<Option<DomainState>,EngineError>` discards incompatible caches but never masks corrupt authority. Native ledger always full replay until a separately proven restoration API exists. Create at 10,000 records/clean close 1,000 tail; monthly unlocked full comparison; restore/upgrades full replay.
 
 A commit that records a reconciliation claim, confirmation or dispute holds
 exactly that one record and its frozen manifest, one `Reconciliation`
@@ -88,7 +94,7 @@ rejects a confirmation whose claim no longer applies at the prior history.
 
 Files: `crates/currents-acquisition/src/{adapter,capture,parse,identity,refresh}.rs`, `crates/currents-domain/src/{evidence,relationship_evidence,relationship_parse,associations,association_admission,association_duplicates,expiry}.rs`.
 
-`AdapterCapabilitiesV1` defines endpoint allowlist, credential scopes, IDs/revision order, deletion/lifecycle, history, units/components/balance semantics, paging and freshness; unknown is explicit. `CaptureBatchV1 { connection_id, source_identity, parser_version, coverage, cursor, observations, sanitized_contract, original_capture_time }`; `ParseProductV1 { source_version_id, parser_id, parser_version, facets:Vec<MovementFacetV1> }`; `MovementFacetV1 { lineage_key, kind, amount, temporal }`. Facet lineage survives parse/provider revisions; payroll has separate net/gross/withholding/contribution facets.
+`AdapterCapabilitiesV1` defines endpoint allowlist, credential scopes, IDs/revision order, deletion/lifecycle, history, units/components/balance semantics, paging and freshness; unknown is explicit. `CaptureBatchV1 { format, unit, connection_id, source_identity, parser_version, coverage, cursor, observations, sanitized_contract, original_capture_time, receipt, products, contents, snapshot, rates }` is one parsed batch: `receipt` is its `ImportReceiptV1`, `products` holds one `AddressedParseProductV1` for each observation, and `contents` holds the retained bytes in order: the source file, its capture metadata, then each observation's sanitized representation. `ValidatedEvidenceBatchV1` in currents-domain wraps one `CaptureBatchV1`. `ValidatedEvidenceBatchV1::new(batch:CaptureBatchV1)->Result<ValidatedEvidenceBatchV1,EngineError>` checks the batch against its receipt, products and contents, and `ValidatedEvidenceBatchV1::contents()->&[EvidenceContentV1]` returns the batch's retained bytes. The service passes C04 the retained bytes named by the plan's records, as `PreparedCommit.evidence`. `ParseProductV1 { source_version_id, parser_id, parser_version, facets:Vec<MovementFacetV1> }`; `MovementFacetV1 { lineage_key, kind, amount, temporal }`. Facet lineage survives parse/provider revisions; payroll has separate net/gross/withholding/contribution facets.
 
 CUR012 adds the authoritative `AddressedParseProductV1 { id:ParseProductId, schema_version:u32, product:ParseProductV1, balance_kinds:Vec<BalanceFacetKindV1> }` under the `AddressedParseProduct` record kind, at schema version 1. IDs are frozen trusted acceptance input and distinct from source/facet IDs. This is a new explicit decision/evidence reference role with same/prior-prefix closure. The bounded in-process profile/context/batch types and rejection policy are documented in [synthetic import profiles](../formats/import-profiles.md). No provider precedence policy is introduced.
 
@@ -97,40 +103,52 @@ CUR012 adds the authoritative `AddressedParseProductV1 { id:ParseProductId, sche
 `BalanceFacetKindV1 { facet:FacetId, kind:BalanceKindV1 }` names one balance facet's kind, where `BalanceKindV1` is `Posted`, `Available`, `Statement`, `Payoff`, `AccruedInterest` or `Unknown`. `Payoff` is a lender's payoff quote and `AccruedInterest` is a lender's accrued-interest figure (CUR-024); neither is a posted balance. A product names exactly one kind for each `Balance` facet, in ascending facet ID order, and none for any other facet. Every other schema version is refused with `UnsupportedVersion`. Domain replay and storage check products through `AddressedParseProductV1::validate`. The synthetic import profiles emit movement, holding and valuation products, which name no kinds. Every addressed product of one observation must report the same kind for a facet. Reconciliation refuses an observation whose products disagree.
 
 CUR-021 adds the `SyntheticHoldings` profile,
-`FileParser::parse_holdings(input,HoldingsProfileV1)`, and
-`CaptureBatchV1.snapshot`, which only that profile sets. Evidence batch
+`FileParser::parse_holdings(input:BoundedEvidence,profile:HoldingsProfileV1)->Result<CaptureBatchV1,EngineError>`,
+and `CaptureBatchV1.snapshot`, set only by that profile. Evidence batch
 admission accepts `Holding` observations, then `Valuation` observations for its
-prices, from that profile only, and `EvidenceEngine::publish` refuses a
-holdings batch; see [CUR-021 holdings snapshots](#cur-021-holdings-snapshots)
+prices, from that profile only. `EvidenceEngine::publish` refuses a holdings
+batch, and
+`EvidenceEngine::publish_holdings(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`
+publishes it; see [CUR-021 holdings snapshots](#cur-021-holdings-snapshots)
 and [CUR-021 prices and valuation](#cur-021-prices-and-valuation).
 
 CUR-023 adds the `SyntheticRates` profile,
-`FileParser::parse_rates(input,RatesProfileV1)`, and `CaptureBatchV1.rates`,
-set only by that profile. Evidence batch admission accepts `Valuation`
-observations from that profile, one per rate, and `EvidenceEngine::publish`
-refuses a rates batch; see [CUR-023 FX rates](#cur-023-fx-rates).
+`FileParser::parse_rates(input:BoundedEvidence,profile:RatesProfileV1)->Result<CaptureBatchV1,EngineError>`,
+and `CaptureBatchV1.rates`, set only by that profile. Evidence batch admission
+accepts `Valuation` observations from that profile, one per rate.
+`EvidenceEngine::publish` refuses a rates batch, and
+`EvidenceEngine::publish_rates(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`
+publishes it; see [CUR-023 FX rates](#cur-023-fx-rates).
 
-`FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `IdentityEngine::associate(state:&DomainState,request:&AssociationRequestV1)->Result<DecisionPlan,EngineError>`; the CUR015 relationship route below defines the request. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:ReceiptId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
+`BoundedEvidence::new(name:&str,bytes:Vec<u8>,context:ImportContextV1)->Result<BoundedEvidence,EngineError>` bounds the input; `FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `EvidenceEngine::similarity_candidates(state:&DomainState,batch:&ValidatedEvidenceBatchV1)->Vec<ImportSimilarityCandidateV1>` lists review-only matches with no merge authority; `IdentityEngine::associate(state:&DomainState,request:&AssociationRequestV1)->Result<DecisionPlan,EngineError>` and `IdentityEngine::audit(state:&DomainState)->Result<(),EngineError>`; the CUR015 relationship route below defines the request. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:ReceiptId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
 ### CUR015 relationship route
 
 Financial `IdentityEngine::associate(state, &AssociationRequestV1)` lives
 in **currents-domain**, not acquisition. Acquisition owns only the explicit
 bounded `RelationshipSourceParser` profile and immutable descriptive capture.
-`RelationshipCaptureV1` binds source/receipt identity, exact retained raw content,
-original capture time, typed facets, and explicit revision/predecessor links.
-C03's opaque `ImportEvidence::new_relationship` uses the same encrypted staged
-content closure as ordinary imports; no wire bytes or provider authority leak
-through this trusted in-process seam. C06 checks original bytes before projection
-activation.
+`RelationshipCaptureV1 { id, schema_version, receipt_id, source, original_capture_time, raw, rows }`
+binds source/receipt identity, exact retained raw content, original capture
+time, and rows that hold typed facets and explicit revision/predecessor links.
+`RelationshipSourceParser::capture(input:BoundedEvidence,id:CaptureId)->Result<RelationshipCaptureBatchV1,EngineError>`
+returns it with its receipt and raw content.
+C03's opaque `ImportEvidence::new_relationship(capture:RelationshipCaptureBatchV1)`
+uses the same encrypted staged content closure as ordinary imports; no wire
+bytes or provider authority leak through this trusted in-process path.
+`RelationshipEvidenceEngine::publish(state:&DomainState,batch:ValidatedRelationshipCaptureV1)->Result<DecisionPlan,EngineError>`
+publishes the capture. C06 checks original bytes before projection activation.
 
-`RelationshipParseRevisionV1` retains an exact original capture,
-explicit optional prior parse, content-addressed correction profile and derived
-row. `RelationshipSourceParser::correct` supports only the bounded synthetic
-`amount-correction/1` profile: exact facet, expected prior amount and explicit new
-amount. It never invents provider revisions or alters source identity, units,
-roles or dates. `ImportEvidence::new_relationship_parse` binds this separate
-input; domain and authenticated replay verify its deterministic derivation.
+`RelationshipParseRevisionV1 { id, schema_version, receipt_id, capture, prior_parse, profile, correction, row }`
+retains an exact original capture, explicit optional prior parse,
+content-addressed correction profile and derived row.
+`RelationshipSourceParser::correct(original:&RelationshipCaptureV1,prior:Option<&RelationshipParseRevisionV1>,profile_bytes:Vec<u8>,context:ImportContextV1,id:RelationshipParseId)->Result<RelationshipParseBatchV1,EngineError>`
+supports only the bounded synthetic `amount-correction/1` profile: exact
+facet, expected prior amount and explicit new amount. It never invents
+provider revisions or alters source identity, units, roles or dates.
+`ImportEvidence::new_relationship_parse(batch:RelationshipParseBatchV1)` binds
+this separate input, and
+`RelationshipParseEngine::publish(state:&DomainState,batch:ValidatedRelationshipParseV1)->Result<DecisionPlan,EngineError>`
+publishes it; domain and authenticated replay verify its deterministic derivation.
 Publication has no financial effect. `CapturedFacetBindingV1.parse_revision` is
 null for a binding to the original interpretation.
 Provider and parser precedence remain separate explicit chains. New financial
@@ -138,10 +156,13 @@ bindings require a unique current parse head across equivalent recaptures;
 historical bindings retain their exact interpretation. See the
 [qualification contract](../qualification/associations.md#explicit-synthetic-parser-corrections).
 
-`AssociationRevisionV1` records immutable root/prior revision, kind, exact
-captured-facet allocations, leg and recognition IDs, retired originals, residuals,
-explicit survivor where applicable, owner interpretation and governing policy.
-`AssociationRequestV1` supplies the explicit new events/legs/recognitions.
+`AssociationRevisionV1 { id, schema_version, root, prior_revision, kind, legs, allocations, captured_allocations, recognitions, residuals, superseded_adoptions, survivor, retired_recognitions, interpretation, governing_policy }`
+records an immutable revision: root and prior revision, kind, leg IDs, bank
+movement `allocations`, exact `captured_allocations`, recognition IDs,
+residuals, the adoptions a duplicate merge supersedes, an explicit survivor
+where applicable, retired originals, owner interpretation and governing policy.
+`AssociationRequestV1 { revision, events, legs, recognitions, remapping }`
+supplies the revision and the explicit new events, legs and recognitions.
 Transfer/payroll admission checks one prior prefix, source capacity, role, dated
 postings, declared account/unit ownership and current allocation exclusivity.
 A transfer revision's `allocations` may name the bank movement lines the owner
@@ -177,10 +198,13 @@ answers.
 
 Explicit Clearing and TaxPrepayment internal roles are declared Asset accounts
 with known creation boundaries, not inferred external openings. Payroll withholding
-requires the owner to choose expense versus prepayment. `PendingExpiryV1` names
-an existing pending adoption and explicit owner interpretation; absence, time and
-tombstones cannot invoke it implicitly or reverse money. Reconnect reuses explicit
-catalog aliases. See [qualification and limits](../qualification/associations.md).
+requires the owner to choose expense versus prepayment.
+`PendingExpiryV1 { id, schema_version, pending_adoption, interpretation, governing_policy }`
+names an existing pending adoption and explicit owner interpretation, and
+`PendingExpiryEngine::expire(state:&DomainState,expiry:&PendingExpiryV1)->Result<DecisionPlan,EngineError>`
+plans it; absence, time and tombstones cannot invoke it implicitly or reverse
+money. Reconnect reuses explicit catalog aliases. See
+[qualification and limits](../qualification/associations.md).
 
 <a id="c08"></a>
 
@@ -278,7 +302,7 @@ CorrectionV1 { active_recognition, replacement, remapping:Vec<OrganizationRemapV
 
 Each question's record needs exactly one answer. A record's answer is its
 successor version: the next version of the same kind, `supersedes` naming
-the asked version, no allocations and only replacement legs as targets. An
+the asked version and only replacement legs as targets. An
 assignment's answer names the asked version and gives the value each listed
 replacement leg takes, at least one leg, in ascending leg order. The plan
 releases the asked assignment with its next version, which clears the value
@@ -286,8 +310,7 @@ on its own legs, and writes a first version of the field on each listed leg,
 with the ID `set` would derive. Each value follows C10's rules for the leg
 it is on, so a split's portions sum exactly to that leg's amount. A remap that
 drops, duplicates or adds an answer, answers an older version, or targets a
-retired leg is refused, and so are records with allocations. The old records
-stay byte-identical.
+retired leg is refused. The old records stay byte-identical.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
 `ReplacedLegs(Adoption(ReplacedAdoptionV1 { retired, replacement }))`
@@ -1507,22 +1530,25 @@ and `Service::query` refuses a basis other than its head.
 
 Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`.
 
-`RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,version,supersedes,grant_id,rule_id,rule_version,accounts,conditions,operation_kinds,revoked }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
+`RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,version,supersedes,grant_id,rule_id,rule_version,accounts,conditions,operation_kinds }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
 
 ### CUR-019 owner organization records
 
 ```text
-OrganizationRecordV1 { id, version, kind, targets, parent, text, allocations, supersedes }
+OrganizationRecordV1 { id, version, kind:OrganizationKindV1, text, supersedes }
+OrganizationKindV1 = Party | Alias { party:OrganizationId } | Category { parent:Option<OrganizationId> } | Tag { parent:Option<OrganizationId> } | Note { targets:Vec<LegId> }
 OrganizationFieldV1 = Party | Category | Tag
 OrganizationSourceV1 = Owner | Rule(RuleSourceV1 { rule, version, grant:Option<GrantId> }) | Proposal(ProposalId)
-OrganizationAssignmentV1 { id, schema_version, version, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<AssignedValueV1>, override_action:OverrideActionV1, source:OrganizationSourceV1 }
+ValueChangeV1<T> = Set { value:T, action:OverrideActionV1 } | Clear
+OverrideActionV1 = Preserve | Replace
+OrganizationAssignmentV1 { id, schema_version, version, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<AssignedValueV1>, source:OrganizationSourceV1 }
 AssignedValueV1 = Definition(OrganizationId) | Tags(Vec<OrganizationId>) | Split(CategorySplitV1)
 CategorySplitV1 { portions:Vec<CategoryPortionV1>, ratios:Vec<CategoryRatioV1>, remainder:Amount, rule:SplitRuleV1 }
 CategoryPortionV1 { category:OrganizationId, amount:Amount }
 CategoryRatioV1 { category:OrganizationId, weight:u32 }
 SplitRuleV1 = ExactAmounts | LargestRemainder
 OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueRequestV1>, authority:AuthorityKind, grant:Option<GrantId> }
-LegValueRequestV1 { field, legs:Vec<LegId>, value:Option<LegValueV1>, action:OverrideActionV1, adopts:Option<ProposalId> }
+LegValueRequestV1 { field, legs:Vec<LegId>, change:ValueChangeV1<LegValueV1>, adopts:Option<ProposalId> }
 LegValueV1 = Definition(OrganizationId) | Tags(Vec<OrganizationId>) | Amounts(Vec<CategoryPortionV1>) | Ratios(Vec<CategoryRatioV1>)
 OrganizationPreviewV1 { plan:DecisionPlan, skipped:Vec<LegId>, party_changes:Vec<LegId> }
 DomainState::owner_assignment(leg,field)->Option<&OrganizationAssignmentV1>
@@ -1538,14 +1564,16 @@ RuleDefinitionV1 { id, version, supersedes:Option<RuleId>, scope:RuleScopeV1, pr
 RulePreviewV1 { plan:DecisionPlan, changed:Vec<LegId>, skipped:Vec<HeldLegV1>, conflicts:Vec<HeldLegV1> }
 HeldLegV1 { leg:LegId, held:ResolvedFieldV1 }
 RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>
-RuleGrantV1 { id, version, supersedes:Option<RuleGrantId>, grant_id:GrantId, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1>, revoked:bool }
+RuleGrantV1 { id, version, supersedes:Option<RuleGrantId>, grant_id:GrantId, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1> }
 RuleEvaluator::grant(state,&RuleGrantV1)->Result<DecisionPlan,EngineError>
 RuleAdoptionV1 { plan:DecisionPlan, adopted:Vec<LegId>, skipped:Vec<HeldLegV1>, proposals:Vec<HeldLegV1> }
 RuleEvaluator::adopt(state,rule:RuleId)->Result<RuleAdoptionV1,EngineError>
 ```
 
 Parties, aliases, categories, tags and notes are `OrganizationRecordV1`
-versions. A party, category or tag value on legs is an
+versions. Each `kind` holds the fields of that kind: an alias's party, a
+category's or tag's parent and a note's target legs. A party, category or
+tag value on legs is an
 `OrganizationAssignmentV1` version, schema version 1. `AuthoritativeRecordV1`
 adds `OrganizationAssignment(OrganizationAssignmentV1)`. An edit appends the
 next version and never changes an earlier one.
@@ -1558,31 +1586,30 @@ first version; its ID derives from the field, the leg and the version it
 supersedes. `Preserve` sets a value only on legs without one and lists the
 others in `skipped`: a leg holds a value when the owner set one, or when a
 rule tier resolves to one, adopted or matched. `Replace` supersedes the current value. `Clear` releases
-it with a version whose `value` is null; a leg with no value has nothing to
-clear and is refused.
+it with a `Clear` version; a leg with no value has nothing to clear and is
+refused.
 
 `set` refuses, with no plan, an empty change, a change whose `authority` is
-not `Owner` or that names a `grant`, a value request with no legs or a leg
-twice, and a request whose `value` is null for any action but `Clear`. Only
-the internal rule evaluator exercises standing-rule authority.
+not `Owner` or that names a `grant`, and a value request with no legs or a
+leg twice. Only the internal rule evaluator exercises standing-rule
+authority.
 It and replay both refuse:
 
 - a record whose ID is already recorded or used twice in the commit;
 - a first version other than version 1, or a revision that is not the next
   version of the version it supersedes, changes its kind or field, or forks a
   version another record already supersedes;
-- a party, alias, category or tag with targets; a party with a parent; a
-  category or tag whose parent is not the first version of another of its
-  kind; an alias whose parent is not a party's first version; and a parent
+- a category or tag whose parent is not the first version of another of its
+  kind; an alias whose party is not a party's first version; and a parent
   chain, read through each definition's latest version, that returns to where
   it started;
-- a note with a parent, with no targets or a target twice, or with a target
-  that is not a `FinancialLeg` record, such as a recognition or posting ID;
-- an assignment on no legs, a leg twice or a missing leg; a `Clear` that names
-  a value or supersedes a version without one; another action whose value
-  does not fit its field, as the next paragraph says; a `Preserve` that
-  supersedes a value, or an owner `Preserve` on a leg where a rule tier held
-  a value at the prior commit; a revision whose legs differ from its predecessor's;
+- a note with no targets or a target twice, or with a target that is not a
+  `FinancialLeg` record, such as a recognition or posting ID;
+- an assignment on no legs, a leg twice or a missing leg; a `Clear` that
+  supersedes a version without a value; a `Set` whose value does not fit its
+  field, as the next paragraph says; a `Preserve` set that supersedes a
+  value, or an owner `Preserve` on a leg where a rule tier held a value at
+  the prior commit; a revision whose legs differ from its predecessor's;
   and an assignment, set directly or by adopting a proposal, on a leg that
   a reversed recognition names and no unreversed recognition holds;
 - two latest owner assignments for one leg and field.
@@ -1604,8 +1631,7 @@ value from the request: it sorts tags, portions and ratios, and finds a
 ratio split's portions and remainder from each leg's own amount, so every
 request order gives the same record.
 
-Replay refuses, with a version error, an organization record with allocations
-or of kind `ReportingAllocation`, and an assignment of another schema
+Replay refuses, with a version error, an assignment of another schema
 version. Storage checks that an assignment's legs are `FinancialLeg` records,
 every definition its value names an `Organization` record, its predecessor an
 `OrganizationAssignment`, its proposal source an `OrganizationProposal` and
@@ -1686,8 +1712,8 @@ equal adopted value holds the field; it is a conflict when a rule of equal
 priority sets another value or the value an earlier version adopted differs;
 otherwise it is `changed`. Each held or conflicting leg lists the field's
 resolved value with the version in place. The plan holds the version, then one
-assignment per changed leg: version 1, `Preserve`, the version's value as a
-`Definition`, or as `Tags` for a tag, and source `Rule { rule, version, grant: null }`. Its ID derives from the field,
+assignment per changed leg: version 1, a `Preserve` set of the version's
+value as a `Definition`, or as `Tags` for a tag, and source `Rule { rule, version, grant: null }`. Its ID derives from the field,
 the leg and that source. The plan has no invalidations and
 `AccountingIntent::NoEffect`, so a rule never changes openings,
 recognitions, review state or owner values. A later version never changes a
@@ -1702,14 +1728,14 @@ A standing grant is a `RuleGrantV1` record, and `AuthoritativeRecordV1` adds
 and `rule_version`, the accounts and fields (`operation_kinds`) it covers,
 and conditions: reported fields that one observation the leg binds must
 report exactly. Its `grant_id` is its first version's record ID. A first
-version is version 1 and not revoked; it names a recorded version, at least
-one account and field, each once, and each condition field once with a
-`Known` value. A revision is the next version of an unrevoked version that no
-other record supersedes; it sets `revoked` and changes nothing else, so a
-revoked grant stays revoked and a rule change needs a new grant.
+version is version 1; it names a recorded version, at least one account and
+field, each once, and each condition field once with a `Known` value. A
+revision revokes the grant: it is version 2, supersedes the first version,
+which no other record supersedes, and changes nothing else, so a revoked
+grant stays revoked and a rule change needs a new grant.
 `RuleEvaluator::grant` plans one version with `AccountingIntent::NoEffect`,
-and replay applies the same rules. A grant is active while its latest
-version is not revoked.
+and replay applies the same rules. A grant is active until a revision
+revokes it.
 
 `RuleEvaluator::adopt` is the internal evaluator's path. It takes a rule's
 ID, evaluates the rule's latest version, and visits each leg that version
@@ -1744,7 +1770,7 @@ an edited note asks once, about its latest version. A rule assignment on a
 retired leg asks nothing and stays on that leg. The service's grant check
 and capability scopes (C03), rule predicates beyond account and exact
 reported values, splits by rule, history reports and the command route
-belong to later work. `OrganizationRecordV1.allocations` stay refused.
+belong to later work.
 
 ### CUR-019 organization proposals
 

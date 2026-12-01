@@ -1,10 +1,9 @@
 //! Read-only native correspondence evidence; no native handle escapes this boundary.
-use crate::{AtomicStore, atomic::unavailable_or};
-use currents_types::{
-    commands::NativeHead,
-    errors::{EngineError, ErrorClass, SafeNextAction},
-    ids::Digest,
+use crate::{
+    AtomicStore,
+    atomic::{failure, unavailable_or},
 };
+use currents_types::{commands::NativeHead, errors::EngineError, ids::Digest};
 use doubleentry::store::Store;
 use doubleentry::{
     Ledger, LedgerId,
@@ -12,14 +11,6 @@ use doubleentry::{
 };
 use sha2::{Digest as _, Sha256};
 
-fn failure() -> EngineError {
-    EngineError {
-        class: ErrorClass::IntegrityFailure,
-        affected_scope: vec![],
-        field: None,
-        next_action: SafeNextAction::Recover,
-    }
-}
 impl AtomicStore {
     /// Reads canonical native leaves independently of derived account/balance
     /// tables, so intact authority can repair a damaged disposable projection.
