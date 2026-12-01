@@ -80,10 +80,10 @@ fn prepared(
 ) -> Result<PreparedCommit, EngineError> {
     let revision = fixture::id(serial);
     let AccountingIntent::Corrections(corrections) = &plan.accounting else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("accounting"));
     };
     let [request] = corrections.as_slice() else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("accounting"));
     };
     let request = request.clone();
     let frozen_batch = AccountingAdapter::freeze(&plan.accounting, state)?;

@@ -220,8 +220,9 @@ impl CorrectionEngine {
             let Some(position) = state.records().find(retired.position) else {
                 return Err(EngineError::refused("position").naming(retired.position));
             };
-            if crate::investments::actions::after_splits(state, position.security, &leg.effective)
-                .is_err()
+            if let Some(latest) =
+                crate::investments::actions::latest_split(state, position.security)?
+                && crate::investments::quantity::day(&leg.effective)? < latest
             {
                 return Err(EngineError::version());
             }

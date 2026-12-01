@@ -118,7 +118,7 @@ fn source_key() -> DatasetKey {
 
 /// The ID `n` names. Every caller passes a nonzero `n`, so it is never nil.
 fn fresh<T: Id>(n: u128) -> T {
-    T::new(uuid::Uuid::from_u128(n)).unwrap_or_else(|_| unreachable!("a nonzero UUID"))
+    T::new(uuid::Uuid::from_u128(n)).unwrap_or_else(|| unreachable!("a nonzero UUID"))
 }
 
 fn dataset() -> DatasetId {

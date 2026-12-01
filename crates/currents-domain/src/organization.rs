@@ -296,7 +296,7 @@ impl OrganizationEngine {
                     for portion in portions.iter().filter(|p| under.contains(&p.category)) {
                         sum = Some(match sum {
                             None => portion.amount,
-                            Some(sum) => portion.amount.checked_add(&sum)?,
+                            Some(sum) => portion.amount.checked_add(&sum, "portions")?,
                         });
                     }
                     sum
@@ -307,7 +307,7 @@ impl OrganizationEngine {
                 legs.push(leg.id);
                 let total = match totals.get(&amount.unit_id) {
                     None => amount,
-                    Some(total) => total.checked_add(&amount)?,
+                    Some(total) => total.checked_add(&amount, "movement")?,
                 };
                 totals.insert(amount.unit_id, total);
             }
@@ -391,7 +391,7 @@ fn by_ratio(
         .coefficient
         .checked_abs()
         .ok_or_else(|| EngineError::refused(field))?;
-    let split = largest_remainder(magnitude, &weights(&ratios, field)?)
+    let split = largest_remainder(magnitude, &weights(&ratios, field)?, field)
         .map_err(|_| EngineError::refused(field))?;
     let signed = |units: i128| -> Result<Amount, EngineError> {
         let coefficient = units
@@ -421,7 +421,7 @@ fn weights(ratios: &[CategoryRatioV1], field: &'static str) -> Result<Vec<i128>,
     let common = Fraction::common_denominator(ratios.iter().map(|r| r.share)).map_err(refused)?;
     let weights = ratios
         .iter()
-        .map(|r| r.share.numerator_over(common))
+        .map(|r| r.share.numerator_over(common, field))
         .collect::<Result<Vec<i128>, EngineError>>()
         .map_err(refused)?;
     let sum = weights.iter().try_fold(0i128, |sum, w| sum.checked_add(*w));
@@ -1117,7 +1117,7 @@ fn exact_split(
         {
             return Ok(false);
         }
-        sum = sum.checked_add(&portion.amount)?;
+        sum = sum.checked_add(&portion.amount, "value.portions")?;
     }
     if sum.normalized()? != amount.normalized()? {
         return Ok(false);

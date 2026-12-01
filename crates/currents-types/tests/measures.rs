@@ -2,6 +2,7 @@
 use currents_types::rounding::{Apportioned, half_even, largest_remainder};
 use currents_types::{
     amount::Amount,
+    errors::{EngineError, ErrorClass},
     ids::UnitId,
     measure::{Money, Price, Quantity, Rate},
 };
@@ -30,12 +31,16 @@ fn money_converts_only_through_a_rate_from_its_currency() {
         per: unit(EUR),
         price: Money::new(110, 2, unit(USD)).unwrap(),
     };
-    let dollars = euros.convert(&rate).unwrap();
+    let dollars = euros.convert(&rate, "amount").unwrap();
     assert_eq!(dollars, Money::new(110, 0, unit(USD)).unwrap());
     // Converting builds a new value; the euros stay euros.
     assert_eq!(euros.unit_id(), unit(EUR));
-    // A rate from another currency converts nothing.
-    assert!(dollars.convert(&rate).is_err());
+    // A rate from another currency converts nothing, and the refusal names
+    // the caller's field.
+    assert_eq!(
+        dollars.convert(&rate, "fee.amount"),
+        Err(EngineError::refused("fee.amount"))
+    );
 }
 
 #[test]
@@ -62,14 +67,14 @@ fn rounding_rules() {
     assert_eq!(half_even(-7, 2).unwrap(), -4);
     assert!(half_even(1, 0).is_err());
     assert_eq!(
-        largest_remainder(1, &[1, 1]).unwrap(),
+        largest_remainder(1, &[1, 1], "ratios").unwrap(),
         Apportioned {
             shares: vec![1, 0],
             remainder: 1
         }
     );
     assert_eq!(
-        largest_remainder(1000, &[1, 1, 1]).unwrap(),
+        largest_remainder(1000, &[1, 1, 1], "ratios").unwrap(),
         Apportioned {
             shares: vec![334, 333, 333],
             remainder: 1
@@ -77,14 +82,22 @@ fn rounding_rules() {
     );
     // 2.5 and 7.5 tie on their fractions, so the earlier weight gets the unit.
     assert_eq!(
-        largest_remainder(10, &[1, 3]).unwrap(),
+        largest_remainder(10, &[1, 3], "ratios").unwrap(),
         Apportioned {
             shares: vec![3, 7],
             remainder: 1
         }
     );
-    assert!(largest_remainder(1, &[0, 0]).is_err());
-    assert!(largest_remainder(-1, &[1]).is_err());
+    // Each error names the caller's field, an overflow as well as a refusal.
+    let zero = largest_remainder(1, &[0, 0], "ratios").unwrap_err();
+    assert_eq!(
+        (zero.class, zero.field.unwrap().as_str()),
+        (ErrorClass::PrecisionOrOverflow, "ratios")
+    );
+    assert_eq!(
+        largest_remainder(-1, &[1], "ratios"),
+        Err(EngineError::refused("ratios"))
+    );
 }
 
 #[test]

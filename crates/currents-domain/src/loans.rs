@@ -177,7 +177,7 @@ impl LoanEngine {
             .chain(charges.iter().map(|charge| charge.2))
             .flatten()
         {
-            total = total.checked_add(&amount)?;
+            total = total.checked_add(&amount, "portions")?;
         }
         // The rest of the payment posts to the named unresolved account
         // (ruling G7 on #33), never to the loan.
@@ -250,7 +250,7 @@ impl LoanEngine {
                 cash_dates.0,
                 cash_dates.1,
             ));
-            slot.0 = slot.0.checked_add(&amount)?;
+            slot.0 = slot.0.checked_add(&amount, "portions")?;
         }
         if let Some(rest) = &unresolved {
             required.insert(rest.account, (rest.amount, cash_dates.0, cash_dates.1));

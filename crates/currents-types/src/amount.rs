@@ -81,20 +81,25 @@ impl Amount {
             self.unit_id,
         )
     }
-    pub fn checked_add(&self, other: &Self) -> Result<Self, EngineError> {
+    /// The sum of two amounts in the same unit. Either error names `field`,
+    /// the caller's path to the amounts it adds.
+    pub fn checked_add(&self, other: &Self, field: &'static str) -> Result<Self, EngineError> {
         if self.unit_id != other.unit_id {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused(field));
         }
         let scale = self.scale.max(other.scale);
-        let a = self.checked_rescale(scale)?;
-        let b = other.checked_rescale(scale)?;
-        Self::new(
-            a.coefficient
-                .checked_add(b.coefficient)
-                .ok_or_else(EngineError::precision)?,
-            scale,
-            self.unit_id,
-        )
+        let sum = || {
+            let a = self.checked_rescale(scale)?;
+            let b = other.checked_rescale(scale)?;
+            Self::new(
+                a.coefficient
+                    .checked_add(b.coefficient)
+                    .ok_or_else(EngineError::precision)?,
+                scale,
+                self.unit_id,
+            )
+        };
+        sum().map_err(|e| e.at(field))
     }
     /// Multiply by an exact bounded rational; a nonintegral result is rejected.
     /// At most three i128-sized factors and 10^18 are materialized, never arbitrary input integers.

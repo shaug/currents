@@ -213,7 +213,7 @@ pub fn charged(
     // Each control posting offsets its leg's movement and fee.
     let offset = |leg: &AdoptedLegV1, fee: Option<Amount>| {
         let movement = leg.leg.movement;
-        fee.map_or(movement, |f| movement.checked_add(&f).unwrap())
+        fee.map_or(movement, |f| movement.checked_add(&f, "amount").unwrap())
             .checked_neg()
             .unwrap()
     };
