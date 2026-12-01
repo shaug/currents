@@ -120,19 +120,19 @@ counterexample. Source-cache, frozen/offline build, advisory/license inventory,
 secret scan and unsigned reproducibility evidence are retained separately.
 Independent review and exact final-head acceptance remain publication gates.
 
-### Historical vulnerability and reviewed-source candidate
+### Reviewed SQLCipher source
 
-Initial snapshot 2ca9bec used SQLCipher with SQLite 3.50.4, affected by
-RUSTSEC-2026-0459 (CVE-2026-119375). An attacker-controlled database and sibling
-WAL with different page sizes could disclose uninitialized page-cache bytes.
-An encrypted-path exploit was not reproduced; the source-level missing tail
-clearing still blocked that snapshot. The advisory also identifies affected
-SQLite 3.53.4 inside libsqlite3-sys 0.39.0/0.39.1, so changing only the Rust
-package version would not establish remediation.
+RUSTSEC-2026-0459 (CVE-2026-119375) affects SQLite 3.50.4, which
+libsqlite3-sys 0.37.0 bundles with SQLCipher, and SQLite 3.53.4 inside
+libsqlite3-sys 0.39.0/0.39.1. An attacker-controlled database and sibling WAL
+with different page sizes could disclose uninitialized page-cache bytes. No
+encrypted-path exploit was reproduced, but the missing tail clearing in that
+source rules both versions out, so changing only the Rust package version does
+not remediate it.
 
 Evidence: [RustSec advisory at immutable database revision](https://github.com/RustSec/advisory-db/blob/d9cb059f3217db87aeccd190b81eaffe8cc29cb9/crates/libsqlite3-sys/RUSTSEC-2026-0459.md).
 
-The current candidate uses official SQLCipher 4.20.0/SQLite 3.54.1, source commit
+Currents uses official SQLCipher 4.20.0/SQLite 3.54.1, source commit
 355d4db92d3404e71faa8088d071a71d767807f4, with the upstream WAL tail-clearing fix.
 The private sys 0.37 build consumes exact registry sqlcipher-src 420.0.0 without
 modifying its native implementation or changing the SQLx Rust API. See
