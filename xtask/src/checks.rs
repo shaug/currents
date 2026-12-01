@@ -487,7 +487,7 @@ fn ticket(name: &str) -> Result<Value> {
         .collect::<Result<Vec<_>>>()?;
     let label = name.replace('-', "");
     let mut suites = Vec::new();
-    for suite in inventory::of(name) {
+    for suite in inventory::suites(name)? {
         let run = run_suite(&label, suite, libtest)?;
         suites.push(json!({"package":suite.package,"target":suite.target,"assertions":suite.tests,"output_sha256":sha(run.as_bytes())}));
     }
