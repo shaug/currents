@@ -21,7 +21,7 @@ use currents_types::{
         AccountId, CommandId, CommitSeq, CommitmentId, Count, DatasetId, Digest, InstanceId,
         Ordinal, RecordId, UnitId,
     },
-    ledger::{AuthorityKind, DecisionKind, InterpretationV1},
+    ledger::{AccountComponentV1, AuthorityKind, DecisionKind, InterpretationV1},
     planning::{
         CivilDateV1, CommitmentSupersessionV1, CommitmentV1, ForecastCalendarDataV1,
         OccurrenceKeyV1, OccurrenceRemapV1, PlannedLegV1, PlanningAmountsV1, PlanningEmptyV1,
@@ -908,9 +908,10 @@ async fn cur_025_service_restores_calendars_from_retained_bytes() {
 }
 
 // The production planner plans a commitment with `CommitmentEngine` and the
-// calendar the service restores from the bytes its history retains. History
-// stores amounts normalized, so a commitment written with trailing zeros must
-// still replay.
+// calendar the service restores from the bytes its history retains. A
+// revision names the accounts of the revision it replaces. History stores
+// amounts normalized, so a commitment written with trailing zeros must still
+// replay.
 #[tokio::test]
 async fn cur_025_set_commitment_route() {
     let dir = tempfile::tempdir().unwrap();
@@ -935,10 +936,19 @@ async fn cur_025_set_commitment_route() {
     let mut first = commitment(&calendar.calendar_data(), unit, account);
     first.amounts.nominal = amount(110);
     first.legs[0].amounts = first.amounts.clone();
+    // The revision moves the leg to the catalog's other account.
+    let other = f
+        .state()
+        .records()
+        .of::<AccountComponentV1>()
+        .map(|a| a.account_id)
+        .find(|a| *a != account)
+        .unwrap();
     let mut second = first.clone();
     second.version = 2;
     second.amounts.nominal = amount(250);
     second.legs[0].amounts = second.amounts.clone();
+    second.legs[0].account_id = other;
 
     // The history retains no bytes for this snapshot's zone.
     let (zone, tzif) = jiff_tzdb::get("Europe/London").unwrap();
@@ -957,7 +967,12 @@ async fn cur_025_set_commitment_route() {
     );
 
     let id = RecordId::from(first.id);
-    for (head, revision, invalidations) in [(2, first, vec![]), (3, second, vec![id])] {
+    let mut both = vec![account, other];
+    both.sort();
+    for (head, revision, accounts, invalidations) in [
+        (2, first, vec![account], vec![]),
+        (3, second, both, vec![id]),
+    ] {
         let mut body = f.body(61_000 + u128::from(head));
         body.expected_head = CommitSeq(head);
         body.operation = OperationV1::SetCommitment(revision);
@@ -966,7 +981,7 @@ async fn cur_025_set_commitment_route() {
             preview.effects,
             EffectsV1 {
                 records: vec![id],
-                accounts: vec![account],
+                accounts: accounts.clone(),
                 amounts: vec![],
                 invalidations,
             }
@@ -974,7 +989,7 @@ async fn cur_025_set_commitment_route() {
         assert_eq!(
             preview.approval_scope,
             ApprovalScopeV1 {
-                accounts: vec![account],
+                accounts,
                 operation: DecisionKind::Planning,
                 fields: vec!["commitment".into()],
             }

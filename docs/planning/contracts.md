@@ -3011,8 +3011,8 @@ authorization, preview, approval, retry and stale-head rules. At preview the
 service restores the calendar named by the commitment's `calendar_data` from
 the bytes its history retains. `DomainPlanner` then plans the command with
 `CommitmentEngine::set` at the verified prefix. A commitment posts nothing, so
-its approval scope names every account in its legs and exception legs, as a
-`Planning` decision. A snapshot whose bytes the history lacks fails with
+its approval scope names every account in its legs and exception legs, and in
+those of the revision it replaces, as a `Planning` decision. A snapshot whose bytes the history lacks fails with
 `InvalidReference` on `timezone_data`. An engine refusal also returns no
 preview.
 

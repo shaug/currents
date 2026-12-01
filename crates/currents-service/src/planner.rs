@@ -137,13 +137,19 @@ impl CommandPlanner for DomainPlanner {
                         accounts.push(p.carrying_account);
                     }
                 }
-                AuthoritativeRecordV1::Commitment(commitment) => accounts.extend(
-                    commitment
-                        .legs
-                        .iter()
-                        .chain(commitment.exceptions.iter().flat_map(|e| &e.legs))
-                        .map(|leg| leg.account_id),
-                ),
+                // A revision also retires the expectations of the revision
+                // it replaces, so it names that revision's accounts too.
+                AuthoritativeRecordV1::Commitment(commitment) => {
+                    let prior = state.records().find(commitment.id);
+                    for c in std::iter::once(commitment).chain(prior) {
+                        accounts.extend(
+                            c.legs
+                                .iter()
+                                .chain(c.exceptions.iter().flat_map(|e| &e.legs))
+                                .map(|leg| leg.account_id),
+                        );
+                    }
+                }
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(pending) = state.records().find(expiry.pending_adoption) else {
                         return Err(EngineError::invalid());
