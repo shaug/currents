@@ -1,6 +1,7 @@
 use super::service_api::*;
 use currents_accounting::{AccountingAdapter, ClosureControl, test_fixtures};
 use currents_cipher::{CipherProfileV1, DatasetKey};
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     ApprovalScopeV1, AuthorizationEnvelope, CommandBodyV1, OperationV1, PreviewV1, ProtocolVersion,
     QueryOutputV1, QueryResponseV1, QueryV1, RequestContext, ReviewQueryV1, TrustedClock,
@@ -239,6 +240,7 @@ impl CommandPlanner for Planner {
         state: &DomainState,
         _: &currents_domain::audit_trail::AuditTrail,
         _: Option<&ImportEvidence>,
+        _: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
         if let OperationV1::SetReviewDisposition(request) = &body.operation {
             if state.through() == CommitSeq(0) {

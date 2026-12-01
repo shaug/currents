@@ -4,6 +4,7 @@
 mod support;
 use currents_accounting::test_fixtures::{self, ClosureFault};
 use currents_domain::audit_trail::AuditTrail;
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     CommandBodyV1, MAX_COLLECTION_ITEMS, MAX_MESSAGE_BYTES, OperationV1, QueryOutputV1,
     QueryResponseV1, QueryV1, canonical_bytes, command_digest,
@@ -565,8 +566,9 @@ impl CommandPlanner for Altered {
         state: &DomainState,
         trail: &AuditTrail,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
-        let mut plan = Planner.prepare(body, state, trail, import)?;
+        let mut plan = Planner.prepare(body, state, trail, import, calendar)?;
         if body.command_id == id(81) {
             (self.0)(&mut plan, state);
         }
@@ -595,8 +597,9 @@ impl CommandPlanner for Padded {
         state: &DomainState,
         trail: &AuditTrail,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
-        Planner.prepare(body, state, trail, import)
+        Planner.prepare(body, state, trail, import, calendar)
     }
     fn query(
         &self,
