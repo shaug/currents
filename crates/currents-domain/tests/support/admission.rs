@@ -256,7 +256,7 @@ fn admit_in_full(state: &DomainState, c: &Candidate) -> Result<DomainState, Engi
 
 /// The replay step of recovery: the commit applied in place with the
 /// trail, the native index moved in place, then the trail's audits.
-fn admit_traced(
+pub fn admit_traced(
     state: &DomainState,
     trail: &mut AuditTrail,
     c: &Candidate,
