@@ -8,8 +8,8 @@ use crate::{
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{
         AccountId, AssumptionId, CalendarId, ClientId, CommandId, CommitSeq, ConnectionId, Count,
-        DeviceId, Digest, FacetId, Fraction, GrantId, InstanceId, LineageId, OccurrenceId, Ordinal,
-        PairingId, PlannedLegId, PostingId, RecordId, Seconds, SessionId, UnitId,
+        DeviceId, Digest, FacetId, Fraction, GrantId, InstanceId, LineageId, Ordinal, PairingId,
+        PlannedLegId, PostingId, RecordId, Seconds, SessionId, UnitId,
     },
     investments::{DisposalV1, LotSelectionV1, UnknownValueV1},
     ledger::{RecognitionCorrectionRemapV1, UnitDefinition},
@@ -104,7 +104,6 @@ macro_rules! inert { ($($ty:ty),* $(,)?) => { $(
 inert!(
     InstanceId,
     CommandId,
-    OccurrenceId,
     GrantId,
     SessionId,
     PairingId,

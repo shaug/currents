@@ -6,10 +6,10 @@ use currents_types::{
     ledger::{AuthorityKind, DecisionKind},
     planning::{
         CivilDateV1, CommitmentV1, ForecastCalendarDataV1, OccurrenceKeyV1, OccurrenceV1,
-        PlanningAmountsV1, PlanningExceptionActionV1, RecurrenceCadenceV1, RecurrenceDayV1,
+        PlanningAmountsV1, PlanningExceptionActionV1, RecurrenceDayV1, RecurrenceV1,
         SettlementRangeV1, SettlementRuleV1,
     },
-    time::{Date, OffsetDateTime, SourceValue},
+    time::{Date, OffsetDateTime},
 };
 use jiff::{Span, civil, civil::Weekday, tz::TimeZone};
 use sha2::{Digest as _, Sha256};
@@ -216,20 +216,27 @@ pub(crate) fn nominal(c: &CommitmentV1, ordinal: u64) -> Result<Option<Date>, En
     if ordinal > MAX_ORDINAL {
         return Ok(None);
     }
-    if c.recurrence.cadence == RecurrenceCadenceV1::Once && ordinal != 0 {
-        return Ok(None);
-    }
-    let count = ordinal
-        .checked_mul(u64::from(c.recurrence.interval))
-        .and_then(|n| i64::try_from(n).ok())
-        .ok_or_else(EngineError::precision)?;
+    let count = |interval: u32| {
+        ordinal
+            .checked_mul(u64::from(interval))
+            .and_then(|n| i64::try_from(n).ok())
+            .ok_or_else(EngineError::precision)
+    };
     let anchor = to_civil(c.due_date.0)?;
-    let span = match c.recurrence.cadence {
-        RecurrenceCadenceV1::Once => Ok(Span::new()),
-        RecurrenceCadenceV1::Daily => Span::new().try_days(count),
-        RecurrenceCadenceV1::Weekly => Span::new().try_weeks(count),
-        RecurrenceCadenceV1::Monthly => Span::new().try_months(count),
-        RecurrenceCadenceV1::Annual => Span::new().try_years(count),
+    // Monthly and annual cadences also place the date by month and day.
+    let (span, placement) = match &c.recurrence {
+        RecurrenceV1::Once(_) if ordinal == 0 => (Ok(Span::new()), None),
+        RecurrenceV1::Once(_) => return Ok(None),
+        RecurrenceV1::Daily(r) => (Span::new().try_days(count(r.interval)?), None),
+        RecurrenceV1::Weekly(r) => (Span::new().try_weeks(count(r.interval)?), None),
+        RecurrenceV1::Monthly(r) => (
+            Span::new().try_months(count(r.interval)?),
+            Some((None, &r.day)),
+        ),
+        RecurrenceV1::Annual(r) => (
+            Span::new().try_years(count(r.interval)?),
+            Some((r.month, &r.day)),
+        ),
     };
     let Ok(span) = span else {
         return Ok(None);
@@ -237,11 +244,8 @@ pub(crate) fn nominal(c: &CommitmentV1, ordinal: u64) -> Result<Option<Date>, En
     let Ok(mut date) = anchor.checked_add(span) else {
         return Ok(None);
     };
-    if matches!(
-        c.recurrence.cadence,
-        RecurrenceCadenceV1::Monthly | RecurrenceCadenceV1::Annual
-    ) {
-        if let Some(month) = c.recurrence.month {
+    if let Some((month, day)) = placement {
+        if let Some(month) = month {
             date = date
                 .with()
                 .day(1)
@@ -249,7 +253,7 @@ pub(crate) fn nominal(c: &CommitmentV1, ordinal: u64) -> Result<Option<Date>, En
                 .build()
                 .map_err(|_| EngineError::invalid())?;
         }
-        let day = match &c.recurrence.day {
+        let day = match day {
             Some(RecurrenceDayV1::LastDay(_)) => date.days_in_month(),
             Some(RecurrenceDayV1::Day(d)) => i8::try_from(*d)
                 .map_err(|_| EngineError::invalid())?
@@ -324,9 +328,17 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
     if c.recurrence_version != 1 || c.calendar_data.calendar_version != 1 {
         return Err(EngineError::version());
     }
+    let (interval, month, day) = match &c.recurrence {
+        RecurrenceV1::Once(_) => (None, None, None),
+        RecurrenceV1::Daily(r) | RecurrenceV1::Weekly(r) => (Some(r.interval), None, None),
+        RecurrenceV1::Monthly(r) => (Some(r.interval), None, r.day.as_ref()),
+        RecurrenceV1::Annual(r) => (Some(r.interval), r.month, r.day.as_ref()),
+    };
     if c.version == 0
         || c.series_generation == 0
-        || c.recurrence.interval == 0
+        || interval == Some(0)
+        || month.is_some_and(|m| !(1..=12).contains(&m))
+        || matches!(day, Some(RecurrenceDayV1::Day(d)) if !(1..=31).contains(d))
         || c.legs.is_empty()
         || c.legs.len() > 1000
         || c.exceptions.len() > 4000
@@ -339,22 +351,6 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
         || c.provenance.kind != DecisionKind::Planning
         || c.calendar_data.timezone_data.media_type != "application/tzif"
         || !c.calendar_data.holidays.is_empty()
-    {
-        return Err(EngineError::invalid());
-    }
-    match c.recurrence.cadence {
-        RecurrenceCadenceV1::Once | RecurrenceCadenceV1::Daily | RecurrenceCadenceV1::Weekly
-            if c.recurrence.day.is_some() || c.recurrence.month.is_some() =>
-        {
-            return Err(EngineError::invalid());
-        }
-        RecurrenceCadenceV1::Monthly if c.recurrence.month.is_some() => {
-            return Err(EngineError::invalid());
-        }
-        _ => {}
-    }
-    if c.recurrence.month.is_some_and(|m| !(1..=12).contains(&m))
-        || matches!(c.recurrence.day, Some(RecurrenceDayV1::Day(d)) if !(1..=31).contains(&d))
     {
         return Err(EngineError::invalid());
     }
@@ -390,39 +386,21 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
 }
 
 fn validate_amounts(a: &PlanningAmountsV1) -> Result<(), EngineError> {
-    let nominal = match &a.nominal {
-        SourceValue::Known(a) => Some(a),
-        _ => None,
-    };
-    let range = match (&a.low, &a.base, &a.high) {
-        (SourceValue::Known(l), SourceValue::Known(b), SourceValue::Known(h)) => Some((l, b, h)),
-        _ => None,
-    };
-    if range.is_none()
-        && [&a.low, &a.base, &a.high]
-            .iter()
-            .any(|value| matches!(value, SourceValue::Known(_)))
-    {
-        return Err(EngineError::invalid());
-    }
-    if nominal.is_none() && range.is_none() {
-        return Err(EngineError::invalid());
-    }
-    if let Some(a) = nominal {
-        a.checked_rescale(a.scale)?;
-    }
-    if let Some((l, b, h)) = range {
-        if l.unit_id != b.unit_id
-            || b.unit_id != h.unit_id
-            || nominal.is_some_and(|n| n.unit_id != b.unit_id)
-        {
-            return Err(EngineError::invalid());
+    match a {
+        PlanningAmountsV1::Nominal(a) => {
+            a.checked_rescale(a.scale)?;
         }
-        let scale = l.scale.max(b.scale).max(h.scale);
-        if l.checked_rescale(scale)?.coefficient > b.checked_rescale(scale)?.coefficient
-            || b.checked_rescale(scale)?.coefficient > h.checked_rescale(scale)?.coefficient
-        {
-            return Err(EngineError::invalid());
+        PlanningAmountsV1::Range(r) => {
+            let (l, b, h) = (&r.low, &r.base, &r.high);
+            if l.unit_id != b.unit_id || b.unit_id != h.unit_id {
+                return Err(EngineError::invalid());
+            }
+            let scale = l.scale.max(b.scale).max(h.scale);
+            if l.checked_rescale(scale)?.coefficient > b.checked_rescale(scale)?.coefficient
+                || b.checked_rescale(scale)?.coefficient > h.checked_rescale(scale)?.coefficient
+            {
+                return Err(EngineError::invalid());
+            }
         }
     }
     Ok(())

@@ -17,6 +17,7 @@ fn cur_002_1() {
 fn cur_002_2() {
     assert!(fixture("bounds.json").contains("scale19"));
     specified_commands();
+    record_ids();
     review_states();
     strict_bounds();
     investment_results();
@@ -495,6 +496,9 @@ fn specified_commands() {
             invalid_date["operation"]["value"]["request"]["start"] = json!("2026-02-30");
             assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&invalid_date).unwrap()).is_err());
         }
+        if kind == "SetCommitment" {
+            planning_shapes(&case);
+        }
         // Every specified field is explicit, even an optional/unknown change.
         for field in case["operation"]["value"].as_object().unwrap().keys() {
             let mut missing = case.clone();
@@ -511,6 +515,82 @@ fn specified_commands() {
         injected["operation"]["value"]["capability"] = json!("CANARY");
         assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&injected).unwrap()).is_err());
     }
+}
+
+/// Each recurrence cadence decodes with only the fields it uses, and planning
+/// amounts are one nominal amount or a whole low, base and high range.
+fn planning_shapes(case: &Value) {
+    let decodes = |field: &str, value: &Value| {
+        let mut changed = case.clone();
+        changed["operation"]["value"][field] = value.clone();
+        decode::<CommandBodyV1>(&serde_json::to_vec(&changed).unwrap()).is_ok()
+    };
+    let day = json!({"kind": "Day", "value": 31});
+    for (recurrence, accepted) in [
+        (json!({"kind": "Once", "value": {}}), true),
+        (json!({"kind": "Once", "value": {"interval": 1}}), false),
+        (json!({"kind": "Daily", "value": {"interval": 2}}), true),
+        (
+            json!({"kind": "Daily", "value": {"interval": 1, "day": day}}),
+            false,
+        ),
+        (json!({"kind": "Weekly", "value": {"interval": 1}}), true),
+        (
+            json!({"kind": "Weekly", "value": {"interval": 1, "month": 2}}),
+            false,
+        ),
+        (
+            json!({"kind": "Monthly", "value": {"interval": 1, "day": day}}),
+            true,
+        ),
+        (
+            json!({"kind": "Monthly", "value": {"interval": 1, "month": 2, "day": day}}),
+            false,
+        ),
+        (
+            json!({"kind": "Annual", "value": {"interval": 1, "month": 2, "day": day}}),
+            true,
+        ),
+    ] {
+        assert_eq!(decodes("recurrence", &recurrence), accepted, "{recurrence}");
+    }
+    let amount = case["operation"]["value"]["amounts"]["value"].clone();
+    for (amounts, accepted) in [
+        (json!({"kind": "Nominal", "value": amount}), true),
+        (
+            json!({"kind": "Range", "value": {"low": amount, "base": amount, "high": amount}}),
+            true,
+        ),
+        (
+            json!({"kind": "Range", "value": {"low": amount, "high": amount}}),
+            false,
+        ),
+        (
+            json!({"kind": "Nominal", "value": {"low": amount, "base": amount, "high": amount}}),
+            false,
+        ),
+    ] {
+        assert_eq!(decodes("amounts", &amounts), accepted, "{amounts}");
+    }
+}
+
+/// Every record kind has an ID of its own, and `id()` returns it.
+fn record_ids() {
+    use currents_types::{ids::RecordId, state::KINDS};
+    let records: Vec<Value> = serde_json::from_str(&fixture("records.json")).unwrap();
+    let mut kinds = vec![];
+    for (n, mut record) in records.into_iter().enumerate() {
+        let kind = record["kind"].as_str().unwrap().to_owned();
+        let id = RecordId::new(uuid::Uuid::from_u128(1000 + n as u128)).unwrap();
+        let held = &mut record["value"]["id"];
+        assert!(!held.is_null(), "{kind} holds no ID");
+        *held = json!(id);
+        let decoded: AuthoritativeRecordV1 = decode(&serde_json::to_vec(&record).unwrap())
+            .unwrap_or_else(|e| panic!("{kind} must decode: {e}"));
+        assert_eq!(decoded.id(), id, "{kind}");
+        kinds.push(kind);
+    }
+    assert_eq!(kinds, KINDS);
 }
 
 /// A review is `Unreviewed`, `Reviewed`, `Flagged` or `Resolved`, the

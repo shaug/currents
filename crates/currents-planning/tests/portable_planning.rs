@@ -10,9 +10,10 @@ use currents_types::{
     ids::{Digest, Id, Ordinal, RecordId},
     ledger::{AuthorityKind, DecisionKind},
     planning::{
-        CivilDateV1, CommitmentSupersessionV1, CommitmentV1, OccurrenceKeyV1, OccurrenceRemapV1,
-        OccurrenceV1, PlannedLegV1, PlanningEmptyV1, PlanningExceptionActionV1,
-        PlanningExceptionV1, RecurrenceCadenceV1, RecurrenceDayV1, RecurrenceV1, SettlementRuleV1,
+        AnnualRecurrenceV1, CivilDateV1, CommitmentSupersessionV1, CommitmentV1,
+        MonthlyRecurrenceV1, OccurrenceKeyV1, OccurrenceRemapV1, OccurrenceV1, PlannedLegV1,
+        PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1, PlanningExceptionV1,
+        RecurrenceDayV1, RecurrenceIntervalV1, RecurrenceV1, SettlementRuleV1,
     },
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -29,6 +30,26 @@ fn id<T: Id>(n: u32) -> T {
 fn fixtures() -> Vec<AuthoritativeRecordV1> {
     serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json")).unwrap()
 }
+/// `coefficient` hundredths of unit 1.
+fn nominal(coefficient: i128) -> PlanningAmountsV1 {
+    PlanningAmountsV1::Nominal(Amount {
+        coefficient,
+        scale: 2,
+        unit_id: id(1),
+    })
+}
+fn monthly(day: RecurrenceDayV1) -> RecurrenceV1 {
+    RecurrenceV1::Monthly(MonthlyRecurrenceV1 {
+        interval: 1,
+        day: Some(day),
+    })
+}
+fn daily(interval: u32) -> RecurrenceV1 {
+    RecurrenceV1::Daily(RecurrenceIntervalV1 { interval })
+}
+fn weekly(interval: u32) -> RecurrenceV1 {
+    RecurrenceV1::Weekly(RecurrenceIntervalV1 { interval })
+}
 fn calendar() -> CalendarEngine {
     let (zone, bytes) = jiff_tzdb::get("America/New_York").unwrap();
     CalendarEngine::new(zone, jiff_tzdb::VERSION, bytes).unwrap()
@@ -44,11 +65,7 @@ fn commitment() -> CommitmentV1 {
     c.id = id(25);
     *c.calendar_data = calendar().calendar_data();
     c.provenance.kind = DecisionKind::Planning;
-    c.amounts.nominal = SourceValue::Known(Amount {
-        coefficient: 10001,
-        scale: 2,
-        unit_id: id(1),
-    });
+    c.amounts = nominal(10001);
     c.legs = vec![PlannedLegV1 {
         id: id(26),
         account_id: id(1),
@@ -57,12 +74,7 @@ fn commitment() -> CommitmentV1 {
     }];
     c.start = CivilDateV1(date("2024-01-31"));
     c.due_date = c.start;
-    c.recurrence = RecurrenceV1 {
-        cadence: RecurrenceCadenceV1::Monthly,
-        interval: 1,
-        month: None,
-        day: Some(RecurrenceDayV1::Day(31)),
-    };
+    c.recurrence = monthly(RecurrenceDayV1::Day(31));
     c
 }
 fn state(c: &CommitmentV1) -> DomainState {
@@ -100,7 +112,7 @@ fn pattern(prior: &CommitmentV1, from: u64, day: u8, not_before: &str) -> Commit
     let mut c = prior.clone();
     c.version += 1;
     c.series_generation += 1;
-    c.recurrence.day = Some(RecurrenceDayV1::Day(day));
+    c.recurrence = monthly(RecurrenceDayV1::Day(day));
     c.supersession = Some(CommitmentSupersessionV1 {
         prior_version: prior.version,
         prior_generation: prior.series_generation,
@@ -151,9 +163,11 @@ fn cur_025_1() {
     );
     c.start = CivilDateV1(date("2024-02-29"));
     c.due_date = c.start;
-    c.recurrence.cadence = RecurrenceCadenceV1::Annual;
-    c.recurrence.day = Some(RecurrenceDayV1::Day(29));
-    c.recurrence.month = Some(2);
+    c.recurrence = RecurrenceV1::Annual(AnnualRecurrenceV1 {
+        interval: 1,
+        month: Some(2),
+        day: Some(RecurrenceDayV1::Day(29)),
+    });
     assert_eq!(
         engine.expand(&c, c.start.0, 12).unwrap()[1].due_date.0,
         date("2025-02-28")
@@ -161,12 +175,12 @@ fn cur_025_1() {
     c = commitment();
     c.start = CivilDateV1(date("2024-01-30"));
     c.due_date = c.start;
-    c.recurrence.day = Some(RecurrenceDayV1::Day(30));
+    c.recurrence = monthly(RecurrenceDayV1::Day(30));
     assert_eq!(
         engine.expand(&c, c.start.0, 3).unwrap()[2].due_date.0,
         date("2024-03-30")
     );
-    c.recurrence.day = Some(RecurrenceDayV1::LastDay(PlanningEmptyV1 {}));
+    c.recurrence = monthly(RecurrenceDayV1::LastDay(PlanningEmptyV1 {}));
     assert_eq!(
         engine.expand(&c, c.start.0, 3).unwrap()[2].due_date.0,
         date("2024-03-31")
@@ -174,18 +188,12 @@ fn cur_025_1() {
     c = commitment();
     c.start = CivilDateV1(date("2024-06-01"));
     c.due_date = c.start;
-    c.recurrence = RecurrenceV1 {
-        cadence: RecurrenceCadenceV1::Daily,
-        interval: 2,
-        month: None,
-        day: None,
-    };
+    c.recurrence = daily(2);
     let daily = engine.expand(&c, c.start.0, 1).unwrap();
     assert_eq!(daily.len(), 16);
     assert_eq!(daily[0].settlement_range.earliest, c.start);
     assert_eq!(daily.last().unwrap().due_date.0, date("2024-07-01"));
-    c.recurrence.cadence = RecurrenceCadenceV1::Weekly;
-    c.recurrence.interval = 1;
+    c.recurrence = weekly(1);
     assert_eq!(engine.expand(&c, c.start.0, 1).unwrap().len(), 5);
     c.settlement = SettlementRuleV1::NextWeekday(PlanningEmptyV1 {});
     assert_eq!(
@@ -216,7 +224,7 @@ fn cur_025_1() {
     for months in [0, 2, 13] {
         assert!(engine.expand(&c, c.start.0, months).is_err());
     }
-    c.recurrence.interval = 0;
+    c.recurrence = weekly(0);
     assert!(engine.expand(&c, c.start.0, 1).is_err());
     c = commitment();
     c.recurrence_version = 2;
@@ -293,11 +301,7 @@ fn cur_025_3() {
     let mut history = vec![c.clone()];
     let old = calendar().expand(&c, c.start.0, 1).unwrap();
     c.version += 1;
-    c.amounts.nominal = SourceValue::Known(Amount {
-        coefficient: 20001,
-        scale: 2,
-        unit_id: id(1),
-    });
+    c.amounts = nominal(20001);
     c.legs[0].amounts = c.amounts.clone();
     c.due_date = CivilDateV1(date("2024-02-01"));
     save(&mut s, &c);
@@ -326,11 +330,7 @@ fn cur_025_3() {
     assert_eq!(resolve_occurrence(&history, &key(&c, 1)).unwrap(), None);
     // A later amount/date edit retains the generation's original transition.
     next.version += 1;
-    next.legs[0].amounts.nominal = SourceValue::Known(Amount {
-        coefficient: 30001,
-        scale: 2,
-        unit_id: id(1),
-    });
+    next.legs[0].amounts = nominal(30001);
     save(&mut s, &next);
     history.push(next.clone());
     let mut third = pattern(&next, 0, 20, "2024-03-15");
@@ -587,12 +587,7 @@ fn supersession_boundary_regressions() {
         let mut first = commitment();
         first.start = CivilDateV1(date("2024-01-01"));
         first.due_date = first.start;
-        first.recurrence = RecurrenceV1 {
-            cadence: RecurrenceCadenceV1::Daily,
-            interval: 1,
-            month: None,
-            day: None,
-        };
+        first.recurrence = daily(1);
         if shifted {
             first.exceptions.push(PlanningExceptionV1 {
                 ordinal: Ordinal(0),
@@ -605,7 +600,7 @@ fn supersession_boundary_regressions() {
         let mut second = first.clone();
         second.version = 2;
         second.series_generation = 2;
-        second.recurrence.cadence = RecurrenceCadenceV1::Weekly;
+        second.recurrence = weekly(1);
         second.start = CivilDateV1(date("2024-01-20"));
         second.due_date = second.start;
         second.exceptions.clear();
@@ -647,11 +642,7 @@ fn supersession_boundary_regressions() {
         safe.version += 1;
         safe.start = CivilDateV1(date(lower));
         safe.due_date = safe.start;
-        safe.legs[0].amounts.nominal = SourceValue::Known(Amount {
-            coefficient: 42001,
-            scale: 2,
-            unit_id: id(1),
-        });
+        safe.legs[0].amounts = nominal(42001);
         let mut rewritten_boundary = safe.clone();
         rewritten_boundary.supersession.as_mut().unwrap().not_before = first.start;
         assert!(planner.set(&accepted, &rewritten_boundary).is_err());
@@ -701,8 +692,7 @@ fn supersession_boundary_regressions() {
         let mut third = safe.clone();
         third.version += 1;
         third.series_generation += 1;
-        third.recurrence.cadence = RecurrenceCadenceV1::Daily;
-        third.recurrence.interval = 2;
+        third.recurrence = daily(2);
         third.due_date = third.start;
         third.supersession = Some(CommitmentSupersessionV1 {
             prior_version: safe.version,
@@ -746,12 +736,7 @@ fn supersession_boundary_edge_controls() {
     let mut first = commitment();
     first.start = CivilDateV1(date("9999-10-01"));
     first.due_date = first.start;
-    first.recurrence = RecurrenceV1 {
-        cadence: RecurrenceCadenceV1::Daily,
-        interval: 1,
-        month: None,
-        day: None,
-    };
+    first.recurrence = daily(1);
     first.exceptions = vec![PlanningExceptionV1 {
         ordinal: Ordinal(0),
         action: PlanningExceptionActionV1::Replace,
@@ -762,7 +747,7 @@ fn supersession_boundary_edge_controls() {
     let mut next = first.clone();
     next.version = 2;
     next.series_generation = 2;
-    next.recurrence.cadence = RecurrenceCadenceV1::Weekly;
+    next.recurrence = weekly(1);
     next.start = CivilDateV1(date("9999-10-11"));
     next.due_date = next.start;
     next.exceptions.clear();

@@ -6,7 +6,8 @@ use currents_types::{
     ids::RecordId,
     ledger::AccountComponentV1,
     planning::{
-        CommitmentV1, OccurrenceKeyV1, OccurrenceRemapV1, OccurrenceV1, PlanningExceptionActionV1,
+        CommitmentV1, OccurrenceKeyV1, OccurrenceRemapV1, OccurrenceV1, PlanningAmountsV1,
+        PlanningExceptionActionV1,
     },
     policy::DatasetDefinitionV1,
     records::AuthoritativeRecordV1,
@@ -45,16 +46,12 @@ impl CommitmentEngine {
                 .of::<AccountComponentV1>()
                 .find(|a| a.account_id == leg.account_id)
                 .ok_or_else(EngineError::invalid)?;
-            for amount in [
-                &leg.amounts.nominal,
-                &leg.amounts.low,
-                &leg.amounts.base,
-                &leg.amounts.high,
-            ] {
-                if matches!(amount, SourceValue::Known(amount) if amount.unit_id != account.unit_id)
-                {
-                    return Err(EngineError::invalid());
-                }
+            let amounts = match &leg.amounts {
+                PlanningAmountsV1::Nominal(nominal) => vec![nominal],
+                PlanningAmountsV1::Range(r) => vec![&r.low, &r.base, &r.high],
+            };
+            if amounts.iter().any(|a| a.unit_id != account.unit_id) {
+                return Err(EngineError::invalid());
             }
         }
         let id = RecordId::from(commitment.id);

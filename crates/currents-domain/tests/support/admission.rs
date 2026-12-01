@@ -269,7 +269,7 @@ pub fn clears(state: &DomainState, c: &Candidate) -> bool {
         .commit
         .records
         .iter()
-        .filter_map(R::id)
+        .map(R::id)
         .all(|id| !records.contains_key(&id) && ids.insert(id));
     fresh
         && records
