@@ -981,8 +981,27 @@ fn failed_index_advance_leaves_the_index_unchanged() {
     assert!(AccountingAdapter::advance_index(&mut s, &commit, &bytes).is_err());
     assert_eq!(snapshot(&s), before);
 
-    // A check that fails after every step leaves the entry, the declared
-    // date policy and the prefix out of the index.
+    // An entry that reuses a posting ID of the entry before it fails after
+    // that entry is in the index.
+    let mut s = declared();
+    let mut batch = AccountingAdapter::freeze(
+        &AccountingIntent::Recognitions(vec![recognition(10, 1, 2), recognition(11, 1, 2)]),
+        &s,
+    )
+    .unwrap();
+    let Some(FrozenNativeOperationV1::Entry(last)) = batch.operations.last_mut() else {
+        panic!("a recognition batch holds entries")
+    };
+    last.postings[0].original.id = id(2010);
+    let batch = rebound(batch);
+    let commit = frozen_commit(&s, &batch, native.clone(), vec![]);
+    let before = snapshot(&s);
+    let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
+    assert!(AccountingAdapter::advance_index(&mut s, &commit, &bytes).is_err());
+    assert_eq!(snapshot(&s), before);
+
+    // A check that fails after every step leaves the entry, its posting IDs
+    // and lineage, the declared date policy and the prefix out of the index.
     let mut s = declared();
     let batch = AccountingAdapter::freeze(
         &AccountingIntent::Recognitions(vec![recognition(10, 1, 2)]),
@@ -997,7 +1016,10 @@ fn failed_index_advance_leaves_the_index_unchanged() {
         &s,
         &batch,
         native,
-        vec![AuthoritativeRecordV1::DateConversionPolicy(next_policy)],
+        vec![
+            AuthoritativeRecordV1::Recognition(recognition(10, 1, 2)),
+            AuthoritativeRecordV1::DateConversionPolicy(next_policy),
+        ],
     );
     let before = snapshot(&s);
     let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
@@ -1013,6 +1035,8 @@ fn failed_index_advance_leaves_the_index_unchanged() {
             |moved| {
                 assert_eq!(moved.prefix.through, commit.seq);
                 assert!(moved.recognitions.contains_key(&id(10)));
+                assert!(moved.recognitions.holds_posting(id(2010)));
+                assert!(moved.lineages.contains(&id(1010)));
                 assert!(moved.date_policies.contains_key(&(id(900), 2)));
                 checked = true;
                 Err(EngineError::invalid())
