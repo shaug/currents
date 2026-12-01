@@ -35,8 +35,8 @@ use currents_types::{
         ReplacedLoanPaymentV1, UnitCatalogV1, UnitDefinition, UnitKind,
     },
     loans::{
-        LoanPaymentRecordV1, LoanPaymentV1, LoanPortionClassV1, LoanPortionV1,
-        LoanUnresolvedPortionV1,
+        LoanAmountV1, LoanFeeV1, LoanInterestV1, LoanPaymentRecordV1, LoanPaymentV1,
+        LoanPortionsV1, LoanUnresolvedPortionV1,
     },
     manual::{ManualObservationV1, ManualPositionV1},
     organization::{AssignmentRemapV1, OrganizationRemapV1},
@@ -1776,6 +1776,51 @@ fn money(value: &Value) -> Amount {
     usd(value.as_str().unwrap())
 }
 
+/// The fixture portions `spec`, each amount in USD or `Unknown`.
+fn fixture_portions(spec: &Value) -> LoanPortionsV1 {
+    let amount = |value: &Value| match value.as_str().unwrap() {
+        "Unknown" => LoanAmountV1::Unknown,
+        _ => LoanAmountV1::Known(money(value)),
+    };
+    LoanPortionsV1 {
+        principal: amount(&spec["principal"]),
+        interest: LoanInterestV1 {
+            account: account(ledger(&spec["interest"]["account"])),
+            amount: amount(&spec["interest"]["amount"]),
+        },
+        fees: spec["fees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|fee| LoanFeeV1 {
+                account: account(ledger(&fee["account"])),
+                amount: money(&fee["amount"]),
+            })
+            .collect(),
+    }
+}
+
+/// Portions with a principal, interest on I and one fee on F for each of
+/// `fees`, each amount in USD, or `Unknown` for `None`.
+fn portions(principal: Option<&str>, interest: Option<&str>, fees: &[&str]) -> LoanPortionsV1 {
+    let amount =
+        |text: Option<&str>| text.map_or(LoanAmountV1::Unknown, |t| LoanAmountV1::Known(usd(t)));
+    LoanPortionsV1 {
+        principal: amount(principal),
+        interest: LoanInterestV1 {
+            account: account(I),
+            amount: amount(interest),
+        },
+        fees: fees
+            .iter()
+            .map(|text| LoanFeeV1 {
+                account: account(F),
+                amount: usd(text),
+            })
+            .collect(),
+    }
+}
+
 /// `text` in USD, normalized as balances and positions report it.
 fn normal(text: &str) -> Amount {
     usd(text).normalized().unwrap()
@@ -2064,22 +2109,18 @@ fn loan_payment(
             },
             sources,
         };
-    let portions: Vec<LoanPortionV1> = spec["portions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| LoanPortionV1 {
-            class: serde_json::from_value(p["class"].clone()).unwrap(),
-            account: account(ledger(&p["account"])),
-            amount: SourceValue::Known(money(&p["amount"])),
-        })
-        .collect();
-    let mut postings = vec![(from, cash.amount)];
-    for portion in &portions {
-        let SourceValue::Known(amount) = portion.amount else {
-            panic!("a known portion")
-        };
-        postings.push((ledger_of(portion.account), amount));
+    let portions = fixture_portions(&spec["portions"]);
+    let known = |value: LoanAmountV1| value.known().expect("a known portion");
+    let mut postings = vec![
+        (from, cash.amount),
+        (MORTGAGE, known(portions.principal)),
+        (
+            ledger_of(portions.interest.account),
+            known(portions.interest.amount),
+        ),
+    ];
+    for fee in &portions.fees {
+        postings.push((ledger_of(fee.account), fee.amount));
     }
     let cash_leg = leg(2, from, cash.amount, vec![cash.clone()]);
     let principal_leg = leg(3, MORTGAGE, postings[1].1, lender.into_iter().collect());
@@ -2274,26 +2315,9 @@ fn cur_024_1_known_payment_decomposed() {
     let principal = record.principal_leg.as_ref().unwrap();
     assert_eq!(principal.leg_id, id::<LegId>(PAYMENT + 3));
     assert_eq!(principal.source, None);
-    let classes: Vec<_> = record
-        .portions
-        .iter()
-        .map(|p| (p.class, ledger_of(p.account), p.amount.clone()))
-        .collect();
     assert_eq!(
-        classes,
-        vec![
-            (
-                LoanPortionClassV1::Principal,
-                MORTGAGE,
-                SourceValue::Known(usd("700.00"))
-            ),
-            (
-                LoanPortionClassV1::Interest,
-                I,
-                SourceValue::Known(usd("250.00"))
-            ),
-            (LoanPortionClassV1::Fee, F, SourceValue::Known(usd("50.00"))),
-        ]
+        record.portions,
+        portions(Some("700.00"), Some("250.00"), &["50.00"])
     );
 
     // After replay, M owes 9,300.00 and C holds 11,000.00. I and F hold the
@@ -2339,15 +2363,14 @@ fn cur_024_loan_payment_refusals() {
     // Names account `n` as the loan, with the principal on it.
     let as_loan = |r: &mut LoanPaymentV1, n: u32| {
         r.loan = component(n);
-        r.portions[0].account = account(n);
         r.principal_leg.as_mut().unwrap().leg.account_id = account(n);
         r.terms.postings[1].account_id = account(n);
     };
     // Pays nothing on the principal: interest takes its 700.00, and neither
     // a principal leg nor a loan posting remains.
     let unpaid = |r: &mut LoanPaymentV1| {
-        r.portions[0].amount = SourceValue::Known(usd("0.00"));
-        r.portions[1].amount = SourceValue::Known(usd("950.00"));
+        r.portions.principal = LoanAmountV1::Known(usd("0.00"));
+        r.portions.interest.amount = LoanAmountV1::Known(usd("950.00"));
         r.terms.postings[2].amount = usd("950.00");
         r.terms.postings.remove(1);
         r.principal_leg = None;
@@ -2355,26 +2378,31 @@ fn cur_024_loan_payment_refusals() {
     };
     // A payment with no principal is accepted.
     LoanEngine::recognize(&state, &mutated(&|r| unpaid(r))).unwrap();
-    // Sets portion `k` and its posting `k + 1` to `amount`.
-    let portion = |r: &mut LoanPaymentV1, k: usize, amount: &str| {
-        r.portions[k].amount = SourceValue::Known(usd(amount));
-        r.terms.postings[k + 1].amount = usd(amount);
+    // Set the interest or the fee, and its posting, to `amount`.
+    let interest = |r: &mut LoanPaymentV1, amount: &str| {
+        r.portions.interest.amount = LoanAmountV1::Known(usd(amount));
+        r.terms.postings[2].amount = usd(amount);
+    };
+    let fee = |r: &mut LoanPaymentV1, amount: &str| {
+        r.portions.fees[0].amount = usd(amount);
+        r.terms.postings[3].amount = usd(amount);
     };
     for bad in [
         // Portions of 700.00, 250.00 and 40.00 leave 10.00 of the payment
         // unexplained. A negative fee offsets a larger principal.
-        mutated(&|r| portion(r, 2, "40.00")),
+        mutated(&|r| fee(r, "40.00")),
         mutated(&|r| {
-            portion(r, 0, "800.00");
-            portion(r, 2, "-50.00");
+            r.portions.principal = LoanAmountV1::Known(usd("800.00"));
+            r.terms.postings[1].amount = usd("800.00");
+            fee(r, "-50.00");
             r.principal_leg.as_mut().unwrap().leg.movement = usd("800.00");
         }),
         // Interest sent to income account G, and to checking C.
         mutated(&|r| {
-            r.portions[1].account = account(G);
+            r.portions.interest.account = account(G);
             r.terms.postings[2].account_id = account(G);
         }),
-        mutated(&|r| r.portions[1].account = account(C)),
+        mutated(&|r| r.portions.interest.account = account(C)),
         // A fee posted to an expense account the portions do not name.
         mutated(&|r| r.terms.postings[3].account_id = account(OTHER_EXPENSE)),
         // A posting the portions do not ask for.
@@ -2392,11 +2420,6 @@ fn cur_024_loan_payment_refusals() {
         // moves the named account.
         mutated(&|r| as_loan(r, SAVINGS)),
         mutated(&|r| as_loan(r, I)),
-        // The portions out of order, a fee in the interest's place, and a
-        // principal on another account.
-        mutated(&|r| r.portions.swap(1, 2)),
-        mutated(&|r| r.portions[1].class = LoanPortionClassV1::Fee),
-        mutated(&|r| r.portions[0].account = account(C)),
         // A principal dated 2026-10-31, at M's opening cutoff.
         mutated(&|r| {
             let leg = &mut r.principal_leg.as_mut().unwrap().leg;
@@ -2406,19 +2429,21 @@ fn cur_024_loan_payment_refusals() {
             r.terms.postings[1].posting = date("2026-10-31");
         }),
         // An unknown interest with no unresolved account to take it.
-        mutated(&|r| r.portions[1].amount = SourceValue::Unknown),
+        mutated(&|r| r.portions.interest.amount = LoanAmountV1::Unknown),
         // Interest and a fee beyond USD's exponent that still sum to the
         // payment.
         mutated(&|r| {
-            portion(r, 1, "250.001");
-            portion(r, 2, "49.999");
+            interest(r, "250.001");
+            fee(r, "49.999");
         }),
         // The same interest and fee on one expense account, posted as one
         // 300.00 that fits the exponent.
         mutated(&|r| {
-            portion(r, 1, "250.001");
-            r.portions[2].amount = SourceValue::Known(usd("49.999"));
-            r.portions[2].account = account(I);
+            interest(r, "250.001");
+            r.portions.fees[0] = LoanFeeV1 {
+                account: account(I),
+                amount: usd("49.999"),
+            };
             r.terms.postings[2].amount = usd("300.00");
             r.terms.postings.pop();
         }),
@@ -2436,7 +2461,6 @@ fn cur_024_loan_payment_refusals() {
         mutated(&|r| {
             unpaid(r);
             r.loan = component(CLOSED_LOAN);
-            r.portions[0].account = account(CLOSED_LOAN);
         }),
         // A reused ID, and a schema version other than 1.
         mutated(&|r| r.id = LoanPaymentId::new(component(MORTGAGE).uuid()).unwrap()),
@@ -2542,7 +2566,8 @@ fn cur_024_loan_payment_replay() {
     );
     let batch = admission::planned(&state, &plan).batch;
 
-    // A record that changes a portion's class or amount is refused.
+    // A record that moves an amount or an account between portions is
+    // refused.
     let changed = |edit: &dyn Fn(&mut LoanPaymentRecordV1)| {
         let records = plan
             .records
@@ -2561,24 +2586,27 @@ fn cur_024_loan_payment_replay() {
     // Each edit, and the field replay names when it refuses it.
     type Edit<'a> = (&'a dyn Fn(&mut LoanPaymentRecordV1), &'static str);
     let edits: [Edit<'_>; 3] = [
-        // Interest and fee trade classes.
+        // Interest and fee trade accounts.
         (
             &|p| {
-                p.portions[1].class = LoanPortionClassV1::Fee;
-                p.portions[2].class = LoanPortionClassV1::Interest;
+                p.portions.interest.account = account(F);
+                p.portions.fees[0].account = account(I);
             },
-            "portions",
+            "terms.postings",
         ),
-        // The principal reads as a fee.
+        // The principal reads as interest.
         (
-            &|p| p.portions[0].class = LoanPortionClassV1::Fee,
-            "portions",
+            &|p| {
+                p.portions.principal = LoanAmountV1::Known(usd("0.00"));
+                p.portions.interest.amount = LoanAmountV1::Known(usd("950.00"));
+            },
+            "principal_leg",
         ),
         // 10.00 of interest moves to the fee.
         (
             &|p| {
-                p.portions[1].amount = SourceValue::Known(usd("260.00"));
-                p.portions[2].amount = SourceValue::Known(usd("40.00"));
+                p.portions.interest.amount = LoanAmountV1::Known(usd("260.00"));
+                p.portions.fees[0].amount = usd("40.00");
             },
             "terms.postings",
         ),
@@ -2705,19 +2733,7 @@ fn unresolved_payment(state: &DomainState, principal: Option<&str>) -> LoanPayme
 fn unknown_split(mut request: LoanPaymentV1, principal: Option<&str>) -> LoanPaymentV1 {
     let fixture = payments();
     let spec = &fixture["unknown_payment"];
-    request.portions = spec["portions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|p| LoanPortionV1 {
-            class: serde_json::from_value(p["class"].clone()).unwrap(),
-            account: account(ledger(&p["account"])),
-            amount: match p["amount"].as_str().unwrap() {
-                "Unknown" => SourceValue::Unknown,
-                known => SourceValue::Known(usd(known)),
-            },
-        })
-        .collect();
+    request.portions = fixture_portions(&spec["portions"]);
     let unresolved = account(ledger(&spec["unresolved_account"]));
     request.unresolved_account = Some(unresolved);
     let mut rest = request.cash.leg.movement.checked_neg().unwrap();
@@ -2725,7 +2741,7 @@ fn unknown_split(mut request: LoanPaymentV1, principal: Option<&str>) -> LoanPay
     match principal {
         Some(text) => {
             let amount = usd(text);
-            request.portions[0].amount = SourceValue::Known(amount);
+            request.portions.principal = LoanAmountV1::Known(amount);
             request.principal_leg.as_mut().unwrap().leg.movement = amount;
             let mut posting = request.terms.postings[1].clone();
             posting.amount = amount;
@@ -2772,21 +2788,7 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
             amount: usd("1000.00"),
         })
     );
-    assert_eq!(
-        record
-            .portions
-            .iter()
-            .map(|p| (p.class, ledger_of(p.account), p.amount.clone()))
-            .collect::<Vec<_>>(),
-        vec![
-            (
-                LoanPortionClassV1::Principal,
-                MORTGAGE,
-                SourceValue::Unknown
-            ),
-            (LoanPortionClassV1::Interest, I, SourceValue::Unknown),
-        ]
-    );
+    assert_eq!(record.portions, portions(None, None, &[]));
 
     // After replay M still owes 10,000.00 and C holds 11,000.00.
     let state = admission::admitted(&state, &plan);
@@ -2919,8 +2921,8 @@ fn cur_024_1_known_principal_unknown_interest() {
         })
     );
     assert_eq!(
-        record.portions[1].amount,
-        SourceValue::Unknown,
+        record.portions.interest.amount,
+        LoanAmountV1::Unknown,
         "the interest stays unknown"
     );
 
@@ -3031,20 +3033,10 @@ fn cur_024_unresolved_account_refusals() {
             r.terms.postings[1].amount = usd("750.00");
             r.terms.postings[2].amount = usd("250.00");
         }),
-        // An unknown fee, and an interest that is missing rather than
-        // unknown.
-        mutated(&valid, &|r| {
-            r.portions.push(LoanPortionV1 {
-                class: LoanPortionClassV1::Fee,
-                account: account(F),
-                amount: SourceValue::Unknown,
-            })
-        }),
-        mutated(&valid, &|r| r.portions[1].amount = SourceValue::Missing),
         // An unknown principal that keeps its principal leg, with the whole
         // payment on U.
         mutated(&valid, &|r| {
-            r.portions[0].amount = SourceValue::Unknown;
+            r.portions.principal = LoanAmountV1::Unknown;
             r.terms.postings.remove(1);
             r.terms.postings[1].amount = usd("1000.00");
         }),
@@ -3119,24 +3111,39 @@ fn cur_024_unresolved_account_refusals() {
 const RESOLVED: u32 = 1400;
 const RESOLUTION: u32 = 1450;
 
-/// A known payment `request` whose portions are `portions` in order, each
-/// posting after the cash. The principal leg moves M by the first.
+/// A known payment `request` of `principal`, which the principal leg moves M
+/// by, `interest` on its account and each fee on its account, each posting
+/// after the cash in that order.
 fn split(
     mut request: LoanPaymentV1,
-    portions: &[(LoanPortionClassV1, u32, &str)],
+    principal: &str,
+    interest: (u32, &str),
+    fees: &[(u32, &str)],
 ) -> LoanPaymentV1 {
-    request.terms.postings.truncate(1 + portions.len());
-    request.portions.clear();
-    for (&(class, on, text), posting) in portions.iter().zip(&mut request.terms.postings[1..]) {
+    let charges: Vec<_> = std::iter::once(interest)
+        .chain(fees.iter().copied())
+        .collect();
+    request.terms.postings.truncate(2 + charges.len());
+    request.terms.postings[1].amount = usd(principal);
+    for (&(on, text), posting) in charges.iter().zip(&mut request.terms.postings[2..]) {
         posting.account_id = account(on);
         posting.amount = usd(text);
-        request.portions.push(LoanPortionV1 {
-            class,
-            account: account(on),
-            amount: SourceValue::Known(usd(text)),
-        });
     }
-    request.principal_leg.as_mut().unwrap().leg.movement = usd(portions[0].2);
+    request.portions = LoanPortionsV1 {
+        principal: LoanAmountV1::Known(usd(principal)),
+        interest: LoanInterestV1 {
+            account: account(interest.0),
+            amount: LoanAmountV1::Known(usd(interest.1)),
+        },
+        fees: fees
+            .iter()
+            .map(|&(on, text)| LoanFeeV1 {
+                account: account(on),
+                amount: usd(text),
+            })
+            .collect(),
+    };
+    request.principal_leg.as_mut().unwrap().leg.movement = usd(principal);
     request
 }
 
@@ -3178,17 +3185,6 @@ fn resolve(
     (request, payment): &(CorrectionV1, LoanPaymentV1),
 ) -> Result<DecisionPlan, EngineError> {
     CorrectionEngine::resolve_loan_payment(state, id(n), request, payment)
-}
-
-/// Each portion of `record` as its class, account number and amount.
-fn portions_of(
-    record: &LoanPaymentRecordV1,
-) -> Vec<(LoanPortionClassV1, u32, SourceValue<Amount>)> {
-    record
-        .portions
-        .iter()
-        .map(|p| (p.class, ledger_of(p.account), p.amount.clone()))
-        .collect()
 }
 
 #[test]
@@ -3240,20 +3236,8 @@ fn cur_024_1_unresolved_portion_resolved() {
     let record = payment_record(&plan);
     assert_eq!(record.unresolved, None);
     assert_eq!(
-        portions_of(&record),
-        vec![
-            (
-                LoanPortionClassV1::Principal,
-                MORTGAGE,
-                SourceValue::Known(usd("700.00"))
-            ),
-            (
-                LoanPortionClassV1::Interest,
-                I,
-                SourceValue::Known(usd("250.00"))
-            ),
-            (LoanPortionClassV1::Fee, F, SourceValue::Known(usd("50.00"))),
-        ]
+        record.portions,
+        portions(Some("700.00"), Some("250.00"), &["50.00"])
     );
 
     // After replay M owes 9,300.00, U holds the second payment alone, and I
@@ -3308,7 +3292,6 @@ fn cur_024_1_unresolved_portion_resolved() {
 
 #[test]
 fn cur_024_loan_payment_resolution_refusals() {
-    use LoanPortionClassV1::{Fee, Interest, Principal};
     // The owner stated a principal of 700.00, so 300.00 of interest is
     // unresolved.
     let state = opened();
@@ -3339,14 +3322,7 @@ fn cur_024_loan_payment_resolution_refusals() {
         );
     };
     // New amounts that sum to 290.00 rather than the unresolved 300.00.
-    let short = split(
-        fresh(),
-        &[
-            (Principal, MORTGAGE, "700.00"),
-            (Interest, I, "240.00"),
-            (Fee, F, "50.00"),
-        ],
-    );
+    let short = split(fresh(), "700.00", (I, "240.00"), &[(F, "50.00")]);
     refused(&(valid.0.clone(), short));
     let later = {
         let mut later = fresh();
@@ -3364,22 +3340,9 @@ fn cur_024_loan_payment_resolution_refusals() {
     };
     for bad in [
         // The stated principal changes.
-        split(
-            fresh(),
-            &[
-                (Principal, MORTGAGE, "650.00"),
-                (Interest, I, "300.00"),
-                (Fee, F, "50.00"),
-            ],
-        ),
+        split(fresh(), "650.00", (I, "300.00"), &[(F, "50.00")]),
         // The interest moves to another expense account.
-        split(
-            fresh(),
-            &[
-                (Principal, MORTGAGE, "700.00"),
-                (Interest, OTHER_EXPENSE, "300.00"),
-            ],
-        ),
+        split(fresh(), "700.00", (OTHER_EXPENSE, "300.00"), &[]),
         // The interest stays unknown.
         unknown_split(fresh(), Some("700.00")),
         // The cash leg moves to another day.
@@ -3451,7 +3414,7 @@ fn cur_024_loan_payment_resolution_replay() {
         (
             &|r| {
                 if let AuthoritativeRecordV1::LoanPayment(p) = r {
-                    p.portions[1].amount = SourceValue::Known(usd("240.00"));
+                    p.portions.interest.amount = LoanAmountV1::Known(usd("240.00"));
                 }
             },
             "unresolved_account",
