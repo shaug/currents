@@ -7,6 +7,7 @@ use currents_domain::catalog::CatalogEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine};
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
+use currents_planning::{calendar::CalendarEngine, commitments::CommitmentEngine};
 use currents_protocol::{
     ApprovalScopeV1, CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, QueryResponseV1,
     QueryV1,
@@ -36,6 +37,7 @@ impl CommandPlanner for DomainPlanner {
         state: &DomainState,
         trail: &AuditTrail,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
         let mut accounts = Vec::new();
         let decision_plan = match &body.operation {
@@ -88,6 +90,10 @@ impl CommandPlanner for DomainPlanner {
             OperationV1::TransferLots(request) => BasisEngine::transfer(state, request)?,
             OperationV1::RecordCorporateAction(request) => InvestmentEngine::act(state, request)?,
             OperationV1::CorrectSplit(request) => InvestmentEngine::correct_split(state, request)?,
+            OperationV1::SetCommitment(commitment) => {
+                CommitmentEngine::new(calendar.ok_or_else(EngineError::invalid)?)
+                    .set(state, commitment)?
+            }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
             // the request's changes adopt (ruling G8 on #27).
@@ -138,6 +144,19 @@ impl CommandPlanner for DomainPlanner {
                         accounts.push(p.carrying_account);
                     }
                 }
+                // A revision also retires the expectations of the revision
+                // it replaces, so it names that revision's accounts too.
+                AuthoritativeRecordV1::Commitment(commitment) => {
+                    let prior = state.records().find(commitment.id);
+                    for c in std::iter::once(commitment).chain(prior) {
+                        accounts.extend(
+                            c.legs
+                                .iter()
+                                .chain(c.exceptions.iter().flat_map(|e| &e.legs))
+                                .map(|leg| leg.account_id),
+                        );
+                    }
+                }
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(pending) = state.records().find(expiry.pending_adoption) else {
                         return Err(EngineError::invalid());
@@ -185,10 +204,12 @@ impl CommandPlanner for DomainPlanner {
                     | OperationV1::RecordCorporateAction(_) => DecisionKind::Recognition,
                     OperationV1::CorrectSplit(_) => DecisionKind::Correction,
                     OperationV1::SetDatasetPolicy(_) => DecisionKind::Policy,
+                    OperationV1::SetCommitment(_) => DecisionKind::Planning,
                     _ => DecisionKind::Interpretation,
                 },
                 fields: vec![match &body.operation {
                     OperationV1::SetDatasetPolicy(_) => "dataset-policy".into(),
+                    OperationV1::SetCommitment(_) => "commitment".into(),
                     _ => "relationship-source".into(),
                 }],
             },

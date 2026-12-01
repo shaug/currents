@@ -21,8 +21,9 @@ impl CommandPlanner for Refusing {
         state: &DomainState,
         trail: &AuditTrail,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
-        let mut plan = Planner.prepare(body, state, trail, import)?;
+        let mut plan = Planner.prepare(body, state, trail, import, calendar)?;
         if body.command_id == id(92) {
             let catalog = id(7006);
             plan.decision_plan
