@@ -695,15 +695,16 @@ pub(crate) fn initial(
     records.push(AuthoritativeRecordV1::AssociationRevision(revision.clone()));
     if !organization.is_empty() {
         records.extend(organization);
-        let mut next = state.records().clone();
+        let mut written = BTreeMap::new();
         for record in &records {
-            next.insert(
+            written.insert(
                 crate::correction::record_id(record)
                     .ok_or_else(|| EngineError::refused("remapping"))?,
-                record.clone(),
+                Some(record.clone()),
             );
         }
-        crate::organization::validate(state, &next, &records)?;
+        let next = crate::replay::Overlay::new(state.records(), &written);
+        crate::organization::validate(state, next, &records)?;
     }
     Ok(DecisionPlan {
         records,
