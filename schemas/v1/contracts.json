@@ -51648,30 +51648,20 @@
                                 "split": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "denominator": {
+                                      "maximum": 9223372036854775807,
+                                      "minimum": -9223372036854775808,
+                                      "type": "integer"
+                                    },
+                                    "numerator": {
+                                      "maximum": 9223372036854775807,
+                                      "minimum": -9223372036854775808,
+                                      "type": "integer"
+                                    },
                                     "prior_basis": {
                                       "maximum": 4294967295,
                                       "minimum": 0,
                                       "type": "integer"
-                                    },
-                                    "ratio": {
-                                      "additionalProperties": false,
-                                      "properties": {
-                                        "denominator": {
-                                          "maxLength": 19,
-                                          "pattern": "^[1-9][0-9]{0,18}$",
-                                          "type": "string"
-                                        },
-                                        "numerator": {
-                                          "maxLength": 20,
-                                          "pattern": "^(0|-?[1-9][0-9]{0,18})$",
-                                          "type": "string"
-                                        }
-                                      },
-                                      "required": [
-                                        "numerator",
-                                        "denominator"
-                                      ],
-                                      "type": "object"
                                     },
                                     "resulting_basis": {
                                       "maximum": 4294967295,
@@ -51680,7 +51670,8 @@
                                     }
                                   },
                                   "required": [
-                                    "ratio",
+                                    "numerator",
+                                    "denominator",
                                     "prior_basis",
                                     "resulting_basis"
                                   ],
@@ -53585,30 +53576,20 @@
                                     "split": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "denominator": {
+                                          "maximum": 9223372036854775807,
+                                          "minimum": -9223372036854775808,
+                                          "type": "integer"
+                                        },
+                                        "numerator": {
+                                          "maximum": 9223372036854775807,
+                                          "minimum": -9223372036854775808,
+                                          "type": "integer"
+                                        },
                                         "prior_basis": {
                                           "maximum": 4294967295,
                                           "minimum": 0,
                                           "type": "integer"
-                                        },
-                                        "ratio": {
-                                          "additionalProperties": false,
-                                          "properties": {
-                                            "denominator": {
-                                              "maxLength": 19,
-                                              "pattern": "^[1-9][0-9]{0,18}$",
-                                              "type": "string"
-                                            },
-                                            "numerator": {
-                                              "maxLength": 20,
-                                              "pattern": "^(0|-?[1-9][0-9]{0,18})$",
-                                              "type": "string"
-                                            }
-                                          },
-                                          "required": [
-                                            "numerator",
-                                            "denominator"
-                                          ],
-                                          "type": "object"
                                         },
                                         "resulting_basis": {
                                           "maximum": 4294967295,
@@ -53617,7 +53598,8 @@
                                         }
                                       },
                                       "required": [
-                                        "ratio",
+                                        "numerator",
+                                        "denominator",
                                         "prior_basis",
                                         "resulting_basis"
                                       ],
@@ -135993,30 +135975,20 @@
                                         "split": {
                                           "additionalProperties": false,
                                           "properties": {
+                                            "denominator": {
+                                              "maximum": 9223372036854775807,
+                                              "minimum": -9223372036854775808,
+                                              "type": "integer"
+                                            },
+                                            "numerator": {
+                                              "maximum": 9223372036854775807,
+                                              "minimum": -9223372036854775808,
+                                              "type": "integer"
+                                            },
                                             "prior_basis": {
                                               "maximum": 4294967295,
                                               "minimum": 0,
                                               "type": "integer"
-                                            },
-                                            "ratio": {
-                                              "additionalProperties": false,
-                                              "properties": {
-                                                "denominator": {
-                                                  "maxLength": 19,
-                                                  "pattern": "^[1-9][0-9]{0,18}$",
-                                                  "type": "string"
-                                                },
-                                                "numerator": {
-                                                  "maxLength": 20,
-                                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
-                                                  "type": "string"
-                                                }
-                                              },
-                                              "required": [
-                                                "numerator",
-                                                "denominator"
-                                              ],
-                                              "type": "object"
                                             },
                                             "resulting_basis": {
                                               "maximum": 4294967295,
@@ -136025,7 +135997,8 @@
                                             }
                                           },
                                           "required": [
-                                            "ratio",
+                                            "numerator",
+                                            "denominator",
                                             "prior_basis",
                                             "resulting_basis"
                                           ],
@@ -137930,30 +137903,20 @@
                                             "split": {
                                               "additionalProperties": false,
                                               "properties": {
+                                                "denominator": {
+                                                  "maximum": 9223372036854775807,
+                                                  "minimum": -9223372036854775808,
+                                                  "type": "integer"
+                                                },
+                                                "numerator": {
+                                                  "maximum": 9223372036854775807,
+                                                  "minimum": -9223372036854775808,
+                                                  "type": "integer"
+                                                },
                                                 "prior_basis": {
                                                   "maximum": 4294967295,
                                                   "minimum": 0,
                                                   "type": "integer"
-                                                },
-                                                "ratio": {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "denominator": {
-                                                      "maxLength": 19,
-                                                      "pattern": "^[1-9][0-9]{0,18}$",
-                                                      "type": "string"
-                                                    },
-                                                    "numerator": {
-                                                      "maxLength": 20,
-                                                      "pattern": "^(0|-?[1-9][0-9]{0,18})$",
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "numerator",
-                                                    "denominator"
-                                                  ],
-                                                  "type": "object"
                                                 },
                                                 "resulting_basis": {
                                                   "maximum": 4294967295,
@@ -137962,7 +137925,8 @@
                                                 }
                                               },
                                               "required": [
-                                                "ratio",
+                                                "numerator",
+                                                "denominator",
                                                 "prior_basis",
                                                 "resulting_basis"
                                               ],
@@ -161814,30 +161778,20 @@
                                             "split": {
                                               "additionalProperties": false,
                                               "properties": {
+                                                "denominator": {
+                                                  "maximum": 9223372036854775807,
+                                                  "minimum": -9223372036854775808,
+                                                  "type": "integer"
+                                                },
+                                                "numerator": {
+                                                  "maximum": 9223372036854775807,
+                                                  "minimum": -9223372036854775808,
+                                                  "type": "integer"
+                                                },
                                                 "prior_basis": {
                                                   "maximum": 4294967295,
                                                   "minimum": 0,
                                                   "type": "integer"
-                                                },
-                                                "ratio": {
-                                                  "additionalProperties": false,
-                                                  "properties": {
-                                                    "denominator": {
-                                                      "maxLength": 19,
-                                                      "pattern": "^[1-9][0-9]{0,18}$",
-                                                      "type": "string"
-                                                    },
-                                                    "numerator": {
-                                                      "maxLength": 20,
-                                                      "pattern": "^(0|-?[1-9][0-9]{0,18})$",
-                                                      "type": "string"
-                                                    }
-                                                  },
-                                                  "required": [
-                                                    "numerator",
-                                                    "denominator"
-                                                  ],
-                                                  "type": "object"
                                                 },
                                                 "resulting_basis": {
                                                   "maximum": 4294967295,
@@ -161846,7 +161800,8 @@
                                                 }
                                               },
                                               "required": [
-                                                "ratio",
+                                                "numerator",
+                                                "denominator",
                                                 "prior_basis",
                                                 "resulting_basis"
                                               ],
@@ -163751,30 +163706,20 @@
                                                 "split": {
                                                   "additionalProperties": false,
                                                   "properties": {
+                                                    "denominator": {
+                                                      "maximum": 9223372036854775807,
+                                                      "minimum": -9223372036854775808,
+                                                      "type": "integer"
+                                                    },
+                                                    "numerator": {
+                                                      "maximum": 9223372036854775807,
+                                                      "minimum": -9223372036854775808,
+                                                      "type": "integer"
+                                                    },
                                                     "prior_basis": {
                                                       "maximum": 4294967295,
                                                       "minimum": 0,
                                                       "type": "integer"
-                                                    },
-                                                    "ratio": {
-                                                      "additionalProperties": false,
-                                                      "properties": {
-                                                        "denominator": {
-                                                          "maxLength": 19,
-                                                          "pattern": "^[1-9][0-9]{0,18}$",
-                                                          "type": "string"
-                                                        },
-                                                        "numerator": {
-                                                          "maxLength": 20,
-                                                          "pattern": "^(0|-?[1-9][0-9]{0,18})$",
-                                                          "type": "string"
-                                                        }
-                                                      },
-                                                      "required": [
-                                                        "numerator",
-                                                        "denominator"
-                                                      ],
-                                                      "type": "object"
                                                     },
                                                     "resulting_basis": {
                                                       "maximum": 4294967295,
@@ -163783,7 +163728,8 @@
                                                     }
                                                   },
                                                   "required": [
-                                                    "ratio",
+                                                    "numerator",
+                                                    "denominator",
                                                     "prior_basis",
                                                     "resulting_basis"
                                                   ],
