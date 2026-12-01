@@ -47,14 +47,13 @@ async fn cur_010_1() {
     f.service.drain().await.unwrap();
     f.service.close().await.unwrap();
     let reopened = f.reopen().await;
-    assert_eq!(
-        reopened
-            .command_result(f.ctx(), body.command_id, digest)
-            .await
-            .unwrap()
-            .state,
-        CommandState::ResultUnknown
-    );
+    // History holds the commit, so status finds it before recovery.
+    let found = reopened
+        .command_result(f.ctx(), body.command_id, digest)
+        .await
+        .unwrap();
+    assert_eq!(found.state, CommandState::Committed);
+    assert_eq!(found.health, vec![Health::RecoveryInProgress]);
     recover_service(&reopened).await;
     f.host.reconnect(); // Same original scope, new session and fresh capability.
     let retry = reopened
@@ -717,8 +716,22 @@ async fn a_failed_correspondence_check_stops_writes() {
     assert_eq!(result.commit, Some(CommitSeq(2)));
     assert_eq!(result.health, vec![Health::IntegrityFailed]);
     assert_eq!(f.service.replay_health().unwrap(), Health::IntegrityFailed);
+    // Status and cancel still find the commit, with the health it left.
+    let digest = command_digest(&body).unwrap();
+    for found in [
+        f.service
+            .command_result(f.ctx(), body.command_id, digest)
+            .await
+            .unwrap(),
+        f.service.cancel(f.ctx(), body.command_id).await.unwrap(),
+    ] {
+        assert_eq!(found.state, CommandState::Committed);
+        assert_eq!(found.commit, Some(CommitSeq(2)));
+        assert_eq!(found.health, vec![Health::IntegrityFailed]);
+    }
     // The next command is refused before any write.
     let next = review(&f, 82, 2);
+    let (next_id, next_digest) = (next.command_id, command_digest(&next).unwrap());
     for error in [
         f.service.preview(f.ctx(), next.clone()).await.unwrap_err(),
         f.service
@@ -728,6 +741,13 @@ async fn a_failed_correspondence_check_stops_writes() {
     ] {
         assert_eq!(error.class, ErrorClass::IntegrityFailure);
     }
+    let missing = f
+        .service
+        .command_result(f.ctx(), next_id, next_digest)
+        .await
+        .unwrap();
+    assert_eq!(missing.state, CommandState::ResultUnknown);
+    assert_eq!(missing.health, vec![Health::IntegrityFailed]);
     assert_eq!(f.prefix().await.through, CommitSeq(2));
     f.service.close().await.unwrap();
 }
