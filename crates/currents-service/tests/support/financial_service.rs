@@ -3,7 +3,7 @@
 use super::{fixture, support};
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
-use currents_service::{DomainPlanner, ImportEvidence};
+use currents_service::{CommandPlanner, DomainPlanner, ImportEvidence};
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::AccountingIndexV1,
@@ -12,7 +12,6 @@ use currents_types::{
         AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
         NativeHead,
     },
-    errors::ErrorClass,
     evidence::{
         AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatchV1,
         ContentReferenceV1, ImportContextV1, ImportFormatV1, ImportReceiptV1, ImportResult,
@@ -25,7 +24,7 @@ use currents_types::{
     state::DomainState,
     time::SourceValue,
 };
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 use support::Fixture;
 
 pub(super) async fn open(path: &Path) -> EncryptedStore {
@@ -33,33 +32,27 @@ pub(super) async fn open(path: &Path) -> EncryptedStore {
         .await
         .unwrap()
 }
-/// Installs a planner for the current verified state. The service keeps that
-/// state current after its own commits, so this replays only after a reopen.
-pub(super) async fn refresh_financial(
-    f: &mut Fixture,
-    evidence: Option<ImportEvidence>,
-) -> DomainState {
-    let state = match f.service.verified_projection() {
-        Ok(state) => state,
-        // A newly opened service has no verified prefix until a full replay.
-        Err(error) if error.class == ErrorClass::ResultUnknown => {
-            support::recover_service(&f.service).await;
-            f.service.verified_projection().unwrap()
-        }
-        Err(error) => panic!("verified projection did not follow the last commit: {error:?}"),
-    };
-    // Keep the session rotation that the old per-refresh restart performed.
-    f.host.reconnect();
-    f.planner.set(std::sync::Arc::new(DomainPlanner::new(
-        state.clone(),
-        evidence,
-    )));
-    state
-}
 pub(super) async fn submit(
     f: &mut Fixture,
     n: u128,
     operation: currents_protocol::OperationV1,
+) -> CommandResultV1 {
+    submit_with(f, n, operation, None).await
+}
+/// Publishes `evidence` as command `n`.
+pub(super) async fn submit_import(
+    f: &mut Fixture,
+    n: u128,
+    evidence: ImportEvidence,
+) -> CommandResultV1 {
+    let operation = currents_protocol::OperationV1::PublishImport(evidence.request());
+    submit_with(f, n, operation, Some(evidence)).await
+}
+async fn submit_with(
+    f: &mut Fixture,
+    n: u128,
+    operation: currents_protocol::OperationV1,
+    import: Option<ImportEvidence>,
 ) -> CommandResultV1 {
     let mut body = f.body(n);
     // The service's verified head follows every commit it makes and is
@@ -70,11 +63,15 @@ pub(super) async fn submit(
         Err(_) => f.prefix().await.through,
     };
     body.operation = operation;
-    let preview = f
-        .service
-        .preview(f.ctx(), body.clone())
-        .await
-        .unwrap_or_else(|e| panic!("synthetic preview command {n}: {e:?}"));
+    let preview = match import {
+        Some(evidence) => {
+            f.service
+                .preview_import(f.ctx(), body.clone(), evidence)
+                .await
+        }
+        None => f.service.preview(f.ctx(), body.clone()).await,
+    }
+    .unwrap_or_else(|e| panic!("synthetic preview command {n}: {e:?}"));
     if matches!(
         body.operation,
         currents_protocol::OperationV1::ExpirePending(_)
@@ -95,7 +92,7 @@ pub(super) async fn submit(
         );
     }
     f.service
-        .submit(f.ctx(), body.clone(), f.approve(&body).await)
+        .submit(f.ctx(), body.clone(), f.approval(&body))
         .await
         .unwrap_or_else(|e| panic!("synthetic submit command {n}: {e:?}"))
 }
@@ -129,14 +126,16 @@ pub(super) async fn bootstrap_with_evidence(
     path: &Path,
     evidence: &[RetainedEvidence<'_>],
 ) -> (Fixture, NativeHead) {
-    bootstrap_genesis(path, evidence, |_, _, _| {}).await
+    bootstrap_genesis(path, evidence, |_, _, _| {}, Arc::new(DomainPlanner)).await
 }
 /// The genesis commit, with `shape` applied to each observation and its parse
-/// product before its receipt takes the observation's source.
+/// product before its receipt takes the observation's source, under a service
+/// that plans with `planner`.
 pub(super) async fn bootstrap_genesis(
     path: &Path,
     evidence: &[RetainedEvidence<'_>],
     shape: impl Fn(u32, &mut ObservationVersionV1, &mut AddressedParseProductV1),
+    planner: Arc<dyn CommandPlanner>,
 ) -> (Fixture, NativeHead) {
     // Genesis goes in before any service opens the file, so the service
     // replays once, from genesis, instead of first recovering an empty file.
@@ -273,10 +272,8 @@ pub(super) async fn bootstrap_genesis(
         .await
         .unwrap();
     store.close().await.unwrap();
-    // The fixture's service replays genesis; refresh installs the production
-    // domain planner.
-    let mut f = Fixture::at_path(path.to_path_buf()).await;
-    refresh_financial(&mut f, None).await;
+    // The fixture's service replays genesis.
+    let f = Fixture::at_path_with_planner(path.to_path_buf(), planner).await;
     (f, empty)
 }
 
@@ -313,7 +310,6 @@ pub(super) fn template_catalog_commands(
 pub(super) async fn declare_template(f: &mut Fixture, template: &DomainState) {
     for (serial, operation) in template_catalog_commands(template) {
         submit(f, serial, operation).await;
-        refresh_financial(f, None).await;
     }
 }
 
@@ -354,15 +350,8 @@ fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatchV1 {
 }
 pub(super) async fn publish_csv(f: &mut Fixture, n: u32, version: &str, effective: &str) {
     let evidence = ImportEvidence::new(csv_capture(n, version, effective)).unwrap();
-    let import = evidence.request();
-    refresh_financial(f, Some(evidence)).await;
-    submit(
-        f,
-        20000 + u128::from(n) + if version == "1" { 0 } else { 50000 },
-        currents_protocol::OperationV1::PublishImport(import),
-    )
-    .await;
-    refresh_financial(f, None).await;
+    let serial = 20000 + u128::from(n) + if version == "1" { 0 } else { 50000 };
+    submit_import(f, serial, evidence).await;
 }
 pub(super) fn csv_binding(n: u32) -> SourceFacetBindingV1 {
     SourceFacetBindingV1 {
@@ -401,13 +390,5 @@ pub(super) async fn publish_relationship_rows(
     )
     .unwrap();
     let evidence = ImportEvidence::new_relationship(capture).unwrap();
-    let import = evidence.request();
-    refresh_financial(f, Some(evidence)).await;
-    submit(
-        f,
-        12000 + u128::from(n),
-        currents_protocol::OperationV1::PublishImport(import),
-    )
-    .await;
-    refresh_financial(f, None).await;
+    submit_import(f, 12000 + u128::from(n), evidence).await;
 }

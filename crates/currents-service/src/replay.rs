@@ -331,7 +331,6 @@ mod independence {
     use currents_cipher::{CipherProfileV1, DatasetKey};
     use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1, TrustedClock};
     use currents_types::{
-        accounting::AccountingPrefixV1,
         errors::Health,
         ids::{DatasetId, InstanceId},
         time::OffsetDateTime,
@@ -347,15 +346,12 @@ mod independence {
         fn prepare(
             &self,
             _: &CommandBodyV1,
-            _: &AccountingPrefixV1,
+            _: &DomainState,
+            _: Option<&crate::ImportEvidence>,
         ) -> Result<CommandPlan, EngineError> {
             panic!("replay must not apply current command rules")
         }
-        fn query(
-            &self,
-            _: &QueryV1,
-            _: &AccountingPrefixV1,
-        ) -> Result<QueryResponseV1, EngineError> {
+        fn query(&self, _: &QueryV1, _: &DomainState) -> Result<QueryResponseV1, EngineError> {
             panic!("replay must not ask current query policy")
         }
     }

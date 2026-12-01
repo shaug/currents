@@ -1,4 +1,7 @@
-use crate::commands::{ApprovalChallenge, CommandPlan, ResultAccess};
+use crate::{
+    ImportEvidence,
+    commands::{ApprovalChallenge, CommandPlan, ResultAccess},
+};
 use currents_storage::CommitControl;
 use currents_types::{
     commands::{CommandResultV1, CommandState, EffectsV1},
@@ -62,6 +65,8 @@ impl Admission {
 pub(crate) struct PreviewEntry {
     pub challenge: ApprovalChallenge,
     pub plan: CommandPlan,
+    /// The evidence a previewed `PublishImport` publishes.
+    pub import: Option<ImportEvidence>,
     pub bytes: usize,
 }
 pub(crate) fn status(id: CommandId, digest: Digest, state: CommandState) -> CommandResultV1 {

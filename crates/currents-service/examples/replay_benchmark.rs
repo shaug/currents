@@ -38,12 +38,12 @@ use currents_domain::{
 };
 use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock};
 use currents_service::{
-    ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ResultAccess, Service,
-    ServiceProfile,
+    ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ImportEvidence, ResultAccess,
+    Service, ServiceProfile,
 };
 use currents_storage::{CommitControl, EncryptedStore, EvidenceHashes, PreparedCommit};
 use currents_types::{
-    accounting::{AccountingIndexV1, AccountingPrefixV1, FrozenNativeOperationV1},
+    accounting::{AccountingIndexV1, FrozenNativeOperationV1},
     amount::Amount,
     commands::{
         AccountingIntent, CommandResultV1, CommandState, DecisionEnvelopeV1, DecisionPlan,
@@ -1740,11 +1740,12 @@ impl CommandPlanner for Unused {
     fn prepare(
         &self,
         _: &CommandBodyV1,
-        _: &AccountingPrefixV1,
+        _: &DomainState,
+        _: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
         Err(unused())
     }
-    fn query(&self, _: &QueryV1, _: &AccountingPrefixV1) -> Result<QueryResponseV1, EngineError> {
+    fn query(&self, _: &QueryV1, _: &DomainState) -> Result<QueryResponseV1, EngineError> {
         Err(unused())
     }
 }
