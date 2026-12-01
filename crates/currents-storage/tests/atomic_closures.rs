@@ -143,9 +143,8 @@ async fn cur_007_1() {
     let before = leaves(reader.pool()).await;
     let control = test_fixtures::fault_control(test_fixtures::ClosureFault::PauseAfter600);
     let observe = async {
-        while control.completed_operations() < 600 {
-            tokio::task::yield_now().await;
-        }
+        test_fixtures::wait_paused(&control).await;
+        assert_eq!(control.completed_operations(), 600);
         assert_eq!(
             leaves(reader.pool()).await,
             before,
@@ -276,9 +275,8 @@ async fn kill_child(path: &std::path::Path) {
     let store = open(path).await;
     let control = test_fixtures::fault_control(test_fixtures::ClosureFault::PauseAfter1200);
     let marker = async {
-        while control.completed_operations() < 1200 {
-            tokio::task::yield_now().await;
-        }
+        test_fixtures::wait_paused(&control).await;
+        assert_eq!(control.completed_operations(), 1200);
         use std::io::Write;
         println!("CUR007_FINAL_CHUNK_UNCOMMITTED");
         std::io::stdout().flush().unwrap();
@@ -487,9 +485,8 @@ async fn cur_007_4() {
     let (batch, records) = fixtures::correction(&state);
     let control = test_fixtures::fault_control(test_fixtures::ClosureFault::PauseAfter600);
     let cancel = async {
-        while control.completed_operations() < 600 {
-            tokio::task::yield_now().await;
-        }
+        test_fixtures::wait_paused(&control).await;
+        assert_eq!(control.completed_operations(), 600);
         assert!(control.request_cancel());
     };
     let (outcome, ()) = tokio::time::timeout(std::time::Duration::from_secs(120), async {
@@ -518,9 +515,8 @@ async fn cur_007_4() {
     let control =
         test_fixtures::fault_control(test_fixtures::ClosureFault::LostCommitAcknowledgment);
     let race = async {
-        while !control.commit_submitted() {
-            tokio::task::yield_now().await;
-        }
+        test_fixtures::wait_paused(&control).await;
+        assert!(control.commit_submitted());
         assert!(!control.request_cancel());
         test_fixtures::release_control(&control);
     };
