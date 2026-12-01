@@ -6,8 +6,9 @@ use currents_domain::{
     catalog::CatalogEngine,
     dependents::OrganizationQuestionV1,
     recognition::RecognitionEngine,
-    segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1, TransferJoinV1},
+    segments::{SegmentEngine, SegmentPreviewV1},
 };
+use currents_types::segments::{SegmentReplacementV1, TransferJoinV1};
 use currents_types::{
     accounting::{
         AccountingBatchV1, AccountingExpectationsV1, FrozenEntryV1, FrozenNativeOperationV1,

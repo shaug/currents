@@ -2,7 +2,6 @@
 //! bases, using synthetic identities, exact public interfaces and the
 //! hand-computed oracle in `tests/oracles/investments/basis.json`.
 use currents_accounting::AccountingAdapter;
-use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
     associations::IdentityEngine,
     catalog::CatalogEngine,
@@ -18,8 +17,9 @@ use currents_domain::{
     },
     position::PositionEngine,
     recognition::RecognitionEngine,
-    segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1},
+    segments::{SegmentEngine, SegmentPreviewV1},
 };
+use currents_types::segments::{MovementBackfillV1, SegmentBackfillV1, SegmentReplacementV1};
 use currents_types::{
     accounting::FrozenNativeOperationV1,
     amount::Amount,

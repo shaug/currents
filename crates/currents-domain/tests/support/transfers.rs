@@ -165,7 +165,7 @@ pub(crate) fn reemission(
     state: &DomainState,
     original: u32,
     base: u32,
-) -> currents_domain::segments::ReemissionV1 {
+) -> currents_types::segments::ReemissionV1 {
     use fixture::id;
     let Some(AuthoritativeRecordV1::Recognition(r)) = state.records().get(&id(original)) else {
         panic!("recognition {original} missing")
@@ -175,7 +175,7 @@ pub(crate) fn reemission(
     for (posting, n) in replacement.postings.iter_mut().zip(base + 11..) {
         posting.id = id(n);
     }
-    currents_domain::segments::ReemissionV1 {
+    currents_types::segments::ReemissionV1 {
         id: id(base),
         original: r.id,
         replacement,

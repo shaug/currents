@@ -13,18 +13,15 @@ use currents_types::rounding::largest_remainder;
 use currents_types::{
     amount::Amount,
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
-    errors::EngineError,
+    errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::ObservationVersionV1,
-    ids::{
-        AssignmentId, GrantId, Id, LegId, ObservationId, OrganizationId, ProposalId, RecordId,
-        UnitId,
-    },
+    ids::{AssignmentId, GrantId, Id, LegId, ObservationId, OrganizationId, RecordId, UnitId},
     ledger::{AuthorityKind, FinancialLegV1},
     organization::{
-        AssignedValueV1, CategoryPortionV1, CategoryRatioV1, CategorySplitV1,
-        OrganizationAssignmentV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
-        OrganizationSourceV1, OrganizationValueV1, OverrideActionV1, OwnerValueV1, SplitRuleV1,
-        ValueChangeV1,
+        AssignedValueV1, CategoryPortionV1, CategoryRatioV1, CategorySplitV1, LegValueV1,
+        OrganizationAssignmentV1, OrganizationChangeV1, OrganizationFieldV1, OrganizationKindV1,
+        OrganizationRecordV1, OrganizationSourceV1, OrganizationValueV1, OverrideActionV1,
+        OwnerValueV1, SplitRuleV1, ValueChangeV1,
     },
     records::AuthoritativeRecordV1,
     state::{DomainState, Records},
@@ -33,44 +30,6 @@ use currents_types::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct OrganizationEngine;
-
-/// One owner change: definitions and notes to create or revise, then values
-/// to set, replace or clear on legs. `authority` and `grant` are the
-/// provenance the caller claims. Only the owner, with no grant, can make a
-/// change; standing-rule authority belongs to the internal rule evaluator.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OrganizationChangeV1 {
-    pub records: Vec<OrganizationRecordV1>,
-    pub values: Vec<LegValueRequestV1>,
-    pub authority: AuthorityKind,
-    pub grant: Option<GrantId>,
-}
-
-/// The owner's value for one field on listed legs: a value to set, or a
-/// clear. `adopts` names the proposal the owner adopts, which suggested the
-/// set value on every listed leg; the assignments' source then names it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LegValueRequestV1 {
-    pub field: OrganizationFieldV1,
-    pub legs: Vec<LegId>,
-    pub change: ValueChangeV1<LegValueV1>,
-    pub adopts: Option<ProposalId>,
-}
-
-/// A value the owner asks each listed leg to hold. The engine finds a split's
-/// portions from each leg's own amount.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum LegValueV1 {
-    /// A party's or category's first version.
-    Definition(OrganizationId),
-    /// Tag first versions, in any order.
-    Tags(Vec<OrganizationId>),
-    /// Each category's exact portion of the leg's signed amount.
-    Amounts(Vec<CategoryPortionV1>),
-    /// Each category's weight. Portions round to the unit's scale by the
-    /// largest remainder.
-    Ratios(Vec<CategoryRatioV1>),
-}
 
 /// The legs a category or tag selects, in leg ID order, and the exact total
 /// per unit, in unit ID order, of their amounts or matching portions.
@@ -148,18 +107,26 @@ impl OrganizationEngine {
     /// request order, and changes no accounting. Each value on a leg is its
     /// own assignment: the next version of the leg's current one for that
     /// field, or a first version.
+    ///
+    /// `authority` and `grant` are the authenticated grant's, which the
+    /// service supplies; the change itself names neither. Only the owner, with
+    /// no grant, can make a change. Standing-rule authority belongs to the
+    /// internal rule evaluator.
     pub fn set(
         state: &DomainState,
         change: &OrganizationChangeV1,
+        authority: AuthorityKind,
+        grant: Option<GrantId>,
     ) -> Result<OrganizationPreviewV1, EngineError> {
+        if authority != AuthorityKind::Owner || grant.is_some() {
+            return Err(EngineError {
+                class: ErrorClass::Unauthorized,
+                next_action: SafeNextAction::Authenticate,
+                ..EngineError::invalid()
+            });
+        }
         if change.records.is_empty() && change.values.is_empty() {
             return Err(EngineError::refused("values"));
-        }
-        if change.authority != AuthorityKind::Owner {
-            return Err(EngineError::refused("authority"));
-        }
-        if change.grant.is_some() {
-            return Err(EngineError::refused("grant"));
         }
         let resolver = Resolver::new(state.records().into());
         let mut records: Vec<AuthoritativeRecordV1> = change
