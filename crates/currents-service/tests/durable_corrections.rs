@@ -25,7 +25,7 @@ use currents_types::{
         AccountClass, AccountingSegmentV1, CorrectionV1, NormalSign, RecognitionCorrectionRemapV1,
         StableLegsReinterpretationV1,
     },
-    organization::{OrganizationKind, OrganizationRecordV1, OrganizationRemapV1},
+    organization::{OrganizationKindV1, OrganizationRecordV1, OrganizationRemapV1},
     recognition::{
         AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
         SourceFacetBindingV1,
@@ -239,11 +239,8 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
             .push(OrganizationRemapV1::Record(OrganizationRecordV1 {
                 id: fixture::id(9600),
                 version: 2,
-                kind: OrganizationKind::Note,
-                targets: vec![],
-                parent: None,
+                kind: OrganizationKindV1::Note { targets: vec![] },
                 text: "Requires a leg correction".into(),
-                allocations: vec![],
                 supersedes: Some(fixture::id(9603)),
             }))
     });

@@ -13,7 +13,7 @@
 //! the rule would change goes back to the owner as a proposal. Replay
 //! recomputes the adoption against the prior commit and accepts exactly it.
 use crate::organization::{
-    OrganizationTierV1, ResolvedFieldV1, Resolver, adoptable, first_version, kind_of, resolved,
+    OrganizationTierV1, ResolvedFieldV1, Resolver, adoptable, first_version, resolved,
 };
 use crate::reconciliation::derived_id;
 use currents_types::{
@@ -24,7 +24,7 @@ use currents_types::{
     ledger::FinancialLegV1,
     organization::{
         AssignedValueV1, OrganizationAssignmentV1, OrganizationFieldV1, OrganizationSourceV1,
-        OverrideActionV1, RuleDefinitionV1, RuleGrantV1, RuleScopeV1, RuleSourceV1,
+        OverrideActionV1, RuleDefinitionV1, RuleGrantV1, RuleScopeV1, RuleSourceV1, ValueChangeV1,
     },
     records::AuthoritativeRecordV1,
     state::{DomainState, Records},
@@ -171,7 +171,7 @@ fn visit(
         let standing = if holder < tier {
             Standing::Holds
         } else if let Some(prior) = adopted {
-            if prior.value == Some(value.clone()) {
+            if prior.change.value() == Some(&value) {
                 Standing::Holds
             } else {
                 Standing::Conflicts
@@ -293,8 +293,10 @@ fn assignment(
             supersedes: None,
             field: rule.field,
             legs: vec![leg],
-            value: Some(adoptable(rule.field, rule.adopted_value)),
-            override_action: OverrideActionV1::Preserve,
+            change: ValueChangeV1::Set {
+                value: adoptable(rule.field, rule.adopted_value),
+                action: OverrideActionV1::Preserve,
+            },
             source: OrganizationSourceV1::Rule(source.clone()),
         },
     ))
@@ -339,15 +341,15 @@ fn no_effect(records: Vec<AuthoritativeRecordV1>, reason: &str) -> DecisionPlan 
     }
 }
 
-/// The grants whose latest version is not revoked and names `version` of
-/// `rule`, in record ID order.
+/// The grants that no revision revokes and that name `version` of `rule`,
+/// in record ID order.
 fn active(records: &Records, rule: RuleId, version: u32) -> Vec<&RuleGrantV1> {
     let grants = records.of::<RuleGrantV1>();
     let superseded: BTreeSet<RuleGrantId> = grants.clone().filter_map(|g| g.supersedes).collect();
     grants
         .filter(|g| {
-            !superseded.contains(&g.id)
-                && !g.revoked
+            g.supersedes.is_none()
+                && !superseded.contains(&g.id)
                 && g.rule_id == rule
                 && g.rule_version == version
         })
@@ -441,7 +443,7 @@ fn definition(records: &Records, rule: &RuleDefinitionV1) -> Result<(), EngineEr
     if !exact(&rule.predicate) {
         return Err(EngineError::refused("predicate").naming(rule.id));
     }
-    if !first_version(records, rule.adopted_value, kind_of(rule.field)) {
+    if !first_version(records, rule.adopted_value, rule.field) {
         return Err(EngineError::refused("adopted_value").naming(rule.adopted_value));
     }
     Ok(())
@@ -451,13 +453,12 @@ fn definition(records: &Records, rule: &RuleDefinitionV1) -> Result<(), EngineEr
 /// its commit. `prior` holds the records before it.
 ///
 /// - Its ID is fresh.
-/// - A first version is version 1, is not revoked, and its grant ID is its
-///   own record ID. It names a recorded version of a rule by the rule's ID,
-///   at least one account and field, each once, and conditions that name
-///   each field once with a known value.
-/// - A revision is the next version of a grant version that no other record
-///   supersedes and that is not revoked. It revokes the grant and keeps every
-///   other field.
+/// - A first version is version 1, and its grant ID is its own record ID. It
+///   names a recorded version of a rule by the rule's ID, at least one
+///   account and field, each once, and conditions that name each field once
+///   with a known value.
+/// - A revision revokes the grant: it is the next version of the first
+///   version, which no other record supersedes, and keeps every other field.
 fn granted(prior: &Records, next: &Records, grant: &RuleGrantV1) -> Result<(), EngineError> {
     if prior.contains_key(&grant.id.into()) {
         return Err(EngineError::refused("id").naming(grant.id));
@@ -467,9 +468,6 @@ fn granted(prior: &Records, next: &Records, grant: &RuleGrantV1) -> Result<(), E
             let rules = RuleIndex::new(next);
             if grant.version != 1 {
                 return Err(EngineError::refused("version").naming(grant.id));
-            }
-            if grant.revoked {
-                return Err(EngineError::refused("revoked").naming(grant.id));
             }
             if grant.grant_id != GrantId::from(grant.id) {
                 return Err(EngineError::refused("grant_id").naming(grant.id));
@@ -508,14 +506,10 @@ fn granted(prior: &Records, next: &Records, grant: &RuleGrantV1) -> Result<(), E
                     .checked_add(1)
                     .ok_or_else(|| EngineError::refused("version").naming(grant.id))?,
                 supersedes: Some(p.id),
-                revoked: true,
                 ..p.clone()
             };
-            if successors != 1 || p.revoked {
+            if successors != 1 || p.supersedes.is_some() || *grant != revocation {
                 return Err(EngineError::refused("supersedes").naming(supersedes));
-            }
-            if *grant != revocation {
-                return Err(EngineError::refused("revoked").naming(grant.id));
             }
         }
     }
@@ -740,9 +734,10 @@ pub(crate) fn tier(
                 .get(&(*rule, source.version))
                 .ok_or_else(|| EngineError::refused("source").naming(a.id))?;
             let value = a
-                .value
-                .clone()
-                .ok_or_else(|| EngineError::refused("value").naming(a.id))?;
+                .change
+                .value()
+                .cloned()
+                .ok_or_else(|| EngineError::refused("change").naming(a.id))?;
             candidates.push((latest.priority, value, vec![a.id.into(), (*version).into()]));
         } else if matched(record, &observations, latest) {
             let value = adoptable(field, latest.adopted_value);
