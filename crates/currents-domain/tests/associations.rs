@@ -4,7 +4,7 @@ use currents_types::{
     accounting::{FrozenEntryV1, FrozenPostingV1},
     associations::{
         AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FacetAllocationModeV1,
-        QuantifiedFacetAllocationV1, RelationshipFacetRoleV1, RelationshipSourceRowV1,
+        FactKeyV1, QuantifiedFacetAllocationV1, RelationshipFacetRoleV1, RelationshipSourceRowV1,
         RelationshipSourceStatusV1,
     },
     commands::AccountingIntent,
@@ -221,6 +221,18 @@ fn captured_facets_have_exact_typed_identity_and_explicit_revision_order() {
         facet: "gross".into(),
     };
     let first = IdentityEngine::captured_facet(&state, &binding, id::<UnitId>(1)).unwrap();
+    assert_eq!(
+        first.fact_key,
+        FactKeyV1 {
+            source: SourceIdentityV1 {
+                source: "synthetic".into(),
+                connection_id: id(900),
+                device_id: None,
+            },
+            source_record: "paystub-1".into(),
+            facet: "gross".into(),
+        }
+    );
     assert_eq!(first.amount, amount(5000));
     assert_eq!(first.role, RelationshipFacetRoleV1::GrossPay);
     let mut missing = binding.clone();
@@ -249,6 +261,40 @@ fn captured_facets_have_exact_typed_identity_and_explicit_revision_order() {
         historic, first,
         "later evidence cannot rewrite the previously captured basis"
     );
+}
+
+/// A captured facet reads only captures whose receipt states the parser
+/// version that relationship admission records.
+#[test]
+fn captured_facets_need_the_admitted_parser_version() {
+    use currents_domain::associations::IdentityEngine;
+    use fixture::*;
+    let rows: Vec<RelationshipSourceRowV1> = serde_json::from_slice(include_bytes!(
+        "../../../fixtures/journeys/s3/relationship-source.json"
+    ))
+    .unwrap();
+    let mut state = state();
+    retained_relationships(&mut state, 1000, rows.clone());
+    let mut revised = rows;
+    revised[0].source_revision = "revised".into();
+    revised[0].prior_revision = Some("original".into());
+    let binding = CapturedFacetBindingV1 {
+        parse_revision: None,
+        capture: retained_relationships(&mut state, 1010, revised),
+        source_record: "paystub-1".into(),
+        source_revision: "revised".into(),
+        facet: "gross".into(),
+    };
+    assert!(IdentityEngine::captured_facet(&state, &binding, id::<UnitId>(1)).is_ok());
+    let Some(AuthoritativeRecordV1::ImportReceipt(receipt)) =
+        state.records_mut().get_mut(&id(1000))
+    else {
+        panic!("the original capture's receipt")
+    };
+    receipt.parser_version = "2".into();
+    let refused = IdentityEngine::captured_facet(&state, &binding, id::<UnitId>(1)).unwrap_err();
+    assert_eq!(refused.class, ErrorClass::AllocationConflict);
+    assert!(refused.affected_scope.contains(&id(1000)));
 }
 
 /// A transfer recognition with an unknown date policy or bookkeeping date is

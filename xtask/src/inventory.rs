@@ -520,6 +520,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry",
             "association_revision_prefixes_are_immutable_and_forks_are_rejected",
             "captured_facets_have_exact_typed_identity_and_explicit_revision_order",
+            "captured_facets_need_the_admitted_parser_version",
             "cur_015_1_complete_transfer_preserves_dates_and_separate_fee",
             "transfer_source_arrival_permutations_have_identical_financial_plan",
             "cur_015_2_payroll_requires_distinct_facets_and_explicit_withholding_choice",
@@ -1119,6 +1120,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_025_service_durable_revisions_and_no_recognition",
             "cur_025_replay_derives_each_commitment_again",
             "cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs",
+            "cur_025_service_restores_calendars_from_retained_bytes",
         ],
     ),
     Suite::exact(

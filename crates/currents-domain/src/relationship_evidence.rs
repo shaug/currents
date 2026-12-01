@@ -1,8 +1,8 @@
 //! Retained synthetic source descriptions, with no financial or revision authority.
 use currents_types::{
     associations::{
-        RELATIONSHIP_SOURCE_MEDIA, RelationshipCaptureBatchV1, RelationshipCaptureV1,
-        RelationshipSourceRowV1,
+        RELATIONSHIP_SOURCE_MEDIA, RELATIONSHIP_SOURCE_PARSER, RelationshipCaptureBatchV1,
+        RelationshipCaptureV1, RelationshipSourceRowV1,
     },
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
@@ -81,7 +81,7 @@ pub(crate) fn validate_metadata(
         || c.source.source != "synthetic"
         || c.source.device_id.is_some()
         || r.adapter_version != "synthetic-relationships/1"
-        || r.parser_version != "1"
+        || r.parser_version != RELATIONSHIP_SOURCE_PARSER
         || r.requested_coverage != r.reported_coverage
         || r.requested_coverage.len() > 16
         || r.result != ImportResult::Complete
