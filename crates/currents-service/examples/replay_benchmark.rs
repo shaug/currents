@@ -7,20 +7,24 @@
 //!
 //! ```text
 //! cargo run --release --locked -p currents-service --example replay_benchmark -- \
-//!     generate --out DIR --sizes 5000,20000,50000
+//!     generate --out DIR --sizes 5000,20000,50000 [--statements KIB]
 //! cargo run --release --locked -p currents-service --example replay_benchmark -- \
 //!     measure --source DIR/source-5000.db --runs 2 [--modes replay,phases]
 //! ```
 //!
 //! `generate` writes one history and copies the store each time its record
 //! count passes a size, so every smaller store is a prefix of the larger
-//! ones. `measure` runs `replay` and `phases` in child processes under
-//! `/usr/bin/time` to read their peak resident memory and CPU time. `replay`
-//! opens the source and runs `Service::recover_into` into a fresh
-//! destination. `phases` repeats the same work with a timer around each
-//! phase. `open` only opens the store, for sizes too large to replay. `read`
-//! opens the store and then reads and verifies the whole history five times,
-//! which isolates the cost of one whole-history pass.
+//! ones. Each account imports a daily feed by default. With `--statements`,
+//! each account instead imports one statement a month: a file of the month's
+//! rows and a statement document of `KIB` kibibytes. `measure` runs `replay`
+//! and `phases` in child processes under `/usr/bin/time` to read their peak
+//! resident memory and CPU time. `replay` opens the source and runs
+//! `Service::recover_into` into a fresh destination. `phases` repeats the
+//! same work with a timer around each phase and reports the process's user
+//! CPU time by tenth of the history. `open` only opens the store, for sizes
+//! too large to replay. `read` opens the store and then reads and verifies
+//! the whole history five times, which isolates the cost of one
+//! whole-history pass.
 //!
 //! All data is synthetic and every store uses the public fixture key.
 use currents_accounting::AccountingAdapter;
@@ -28,7 +32,8 @@ use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::{
     ReplayEngine, audit_trail::AuditTrail, catalog::CatalogEngine, evidence::EvidenceEngine,
-    evidence::ValidatedEvidenceBatchV1, fx::FxEngine, investments::InvestmentEngine,
+    evidence::ValidatedEvidenceBatchV1, expiry::PendingExpiryEngine, fx::FxEngine,
+    investments::InvestmentEngine, loans::LoanEngine, manual::ManualEngine, policy::PolicyEngine,
     recognition::RecognitionEngine,
 };
 use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock};
@@ -46,13 +51,13 @@ use currents_types::{
     },
     errors::{EngineError, Health},
     evidence::{
-        EvidenceAllocationV1, EvidenceContentV1, ImportContextV1, ImportFormatV1, ImportRowIdsV1,
-        ParserProfileV1, SourceIdentityV1,
+        CaptureBatchV1, EvidenceAllocationV1, EvidenceContentV1, ImportContextV1, ImportFormatV1,
+        ImportRowIdsV1, ParserProfileV1, SourceIdentityV1,
     },
     fx::{FxBasisV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
-        AccountId, CommandId, CommitSeq, ConnectionId, DatasetId, Digest, EventId, Id, InstanceId,
-        PositionId,
+        AccountId, AdoptionId, CommandId, CommitSeq, ComponentId, ConnectionId, DatasetId, Digest,
+        EventId, Id, InstanceId, PositionId,
     },
     investments::{
         PositionV1, SecurityDeclarationV1, SecuritySourceIdV1, SecurityV1, TradeRequestV1,
@@ -63,16 +68,21 @@ use currents_types::{
         InterpretationV1, Lifecycle, NormalSign, PostingV1, UnitCatalogV1, UnitDefinition,
         UnitKind,
     },
+    loans::{LoanPaymentV1, LoanPortionClassV1, LoanPortionV1},
+    manual::ManualPositionV1,
     measure::{Money, Rate},
-    policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
+    policy::{
+        DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipShareV1,
+        OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
+    },
     recognition::{
         AccountOriginV1, ActivityKindV1, ActivityRequestV1, ActivityStatusV1, AdoptedLegV1,
-        CatalogRequestV1, ControlRoleV1, InternalAccountV1, MovementActivityV1, PostedActivityV1,
-        RecognitionTermsV1, SourceFacetBindingV1,
+        CatalogRequestV1, ControlRoleV1, InternalAccountV1, MovementActivityV1, PendingExpiryV1,
+        PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
     records::AuthoritativeRecordV1,
     state::DomainState,
-    time::{Date, OffsetDateTime, RecordedInstant, SourceValue},
+    time::{Date, DateBasis, DateScope, OffsetDateTime, ReadBasis, RecordedInstant, SourceValue},
 };
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
@@ -113,6 +123,19 @@ fn usd() -> UnitDefinition {
         exponent: 2,
         native_code: "USD".into(),
         kind: UnitKind::Currency,
+    }
+}
+
+/// `cents` in dollars.
+fn dollars(cents: i64) -> Fallible<Amount> {
+    Amount::new(cents.into(), 2, usd().id).map_err(fail("amount"))
+}
+
+/// The dataset policy every command is governed by.
+fn governing() -> PolicyReferenceV1 {
+    PolicyReferenceV1 {
+        id: fixture::id(104),
+        version: 1,
     }
 }
 
@@ -164,23 +187,57 @@ fn decimal(cents: i64) -> String {
     format!("{sign}{}.{:02}", cents / 100, cents % 100)
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-enum Kind {
-    Spending,
-    Income,
-    Trade,
+/// What one synthetic household activity commits once its rows are imported.
+#[derive(Clone, Copy)]
+enum Act {
+    /// A posted movement against a spending or income category.
+    Post(AccountId),
+    /// A card purchase that first arrives as pending hold `n`.
+    Hold(usize),
+    /// The posted purchase that settles hold `n`, against a category.
+    Settle(usize, AccountId),
+    /// The owner expires hold `n`, which never posted.
+    Expire(usize),
+    /// A buy of position `n`.
+    Trade(usize),
     Exchange,
+    /// A payment on loan `n`, with its principal and interest in cents.
+    Loan(usize, i64, i64),
+    /// The owner renames an account.
+    Rename(AccountId),
+    /// The owner's dated estimate of an asset's value, in cents.
+    Estimate(AccountId, i64),
+    /// The owner sets the house's and the car's freshness thresholds, in
+    /// days.
+    Policy(u64, u64),
 }
 
-/// One synthetic household activity before it is imported.
+impl Act {
+    fn kind(self) -> &'static str {
+        match self {
+            Self::Post(_) => "post",
+            Self::Hold(_) => "hold",
+            Self::Settle(..) => "settle",
+            Self::Expire(_) => "expire",
+            Self::Trade(_) => "trade",
+            Self::Exchange => "exchange",
+            Self::Loan(..) => "loan",
+            Self::Rename(_) => "rename",
+            Self::Estimate(..) => "estimate",
+            Self::Policy(..) => "policy",
+        }
+    }
+}
+
+/// An activity's rows as reporting account, unit code and decimal amount.
+type Rows = Vec<(AccountId, String, String)>;
+
+/// One synthetic household activity before it is imported: what it
+/// commits, the day it happens, and its rows.
 struct Activity {
-    kind: Kind,
-    /// The account that reports the movement, and its rows in each unit.
-    rows: Vec<(AccountId, String, String)>,
-    /// The counter account for spending and income.
-    counter: Option<AccountId>,
-    /// The position for a trade.
-    position: Option<usize>,
+    act: Act,
+    day: Day,
+    rows: Rows,
 }
 
 struct Security {
@@ -189,6 +246,20 @@ struct Security {
     carrying: AccountId,
     control: AccountId,
     position: PositionId,
+}
+
+/// A loan the household pays each month from checking, at a fixed payment
+/// whose split between principal and interest follows the balance.
+struct Loan {
+    account: AccountId,
+    interest: AccountId,
+    payer: AccountId,
+    /// The day of the month, the payment and the opening balance in cents,
+    /// and the monthly rate in basis points.
+    day: u8,
+    payment: i64,
+    balance: i64,
+    rate: i64,
 }
 
 struct Household {
@@ -204,6 +275,9 @@ struct Household {
     exchange_usd: AccountId,
     exchange_eur: AccountId,
     securities: Vec<Security>,
+    house: AccountId,
+    car: AccountId,
+    loans: Vec<Loan>,
     accounts: usize,
 }
 
@@ -215,9 +289,17 @@ struct Generator {
     records: usize,
     commits: usize,
     kinds: BTreeMap<String, usize>,
-    activities: BTreeMap<Kind, usize>,
+    activities: BTreeMap<&'static str, usize>,
     /// The source connection each account's imports come from.
     connections: BTreeMap<AccountId, ConnectionId>,
+    /// The day each command is recorded.
+    today: Day,
+    /// Each account's latest catalog request.
+    catalog: BTreeMap<AccountId, CatalogRequestV1>,
+    /// The pending adoption of each hold not yet settled or expired.
+    holds: BTreeMap<usize, AdoptionId>,
+    /// The latest dataset policy revision.
+    policy: Option<u32>,
 }
 
 fn eur() -> UnitDefinition {
@@ -264,6 +346,10 @@ impl Generator {
             kinds: BTreeMap::new(),
             activities: BTreeMap::new(),
             connections: BTreeMap::new(),
+            today: Day::first()?,
+            catalog: BTreeMap::new(),
+            holds: BTreeMap::new(),
+            policy: None,
         };
         let mut template = fixture::monetary_state();
         let mut records = Vec::new();
@@ -371,14 +457,14 @@ impl Generator {
         Ok(())
     }
 
-    /// One owner command through `Writer::commit`, shaped as the service
-    /// shapes it: frozen batch, effects and one decision envelope.
+    /// One owner command through `Writer::commit` on the current day, shaped
+    /// as the service shapes it: frozen batch, effects and one decision
+    /// envelope.
     async fn commit(
         &mut self,
         plan: DecisionPlan,
         evidence: Vec<EvidenceContentV1>,
         decision_type: DecisionKind,
-        day: Day,
     ) -> Fallible<()> {
         let frozen = AccountingAdapter::freeze(&plan.accounting, &self.state)
             .map_err(fail("freeze plan"))?;
@@ -431,12 +517,9 @@ impl Generator {
             command_id: command,
             command_digest: digest,
             references: vec![],
-            recorded_time: day.instant("20:00:00")?,
+            recorded_time: self.today.instant("20:00:00")?,
             adopted_result: result.effects.records.clone(),
-            policy: PolicyReferenceV1 {
-                id: fixture::id(104),
-                version: 1,
-            },
+            policy: governing(),
             corrections: vec![],
             supersedes: vec![],
         };
@@ -496,9 +579,15 @@ impl Generator {
             overlaps: vec![],
         };
         let plan = CatalogEngine::set(&self.state, &request).map_err(fail("catalog"))?;
-        self.commit(plan, vec![], DecisionKind::Catalog, Day::first()?)
-            .await?;
+        self.commit(plan, vec![], DecisionKind::Catalog).await?;
+        self.catalog.insert(account, request);
         Ok(account)
+    }
+
+    /// The component `account`'s catalog declares.
+    fn component(&self, account: AccountId) -> Fallible<ComponentId> {
+        let request = self.catalog.get(&account).ok_or("catalog")?;
+        Ok(request.catalog.component_id)
     }
 
     async fn internal(
@@ -523,7 +612,8 @@ impl Generator {
     }
 
     /// About fifty accounts: cash, cards, a brokerage with three positions,
-    /// a euro account, spending and income categories and their controls.
+    /// a euro account, a house and a car, a mortgage and a car loan,
+    /// spending and income categories and their controls.
     async fn household(&mut self) -> Fallible<Household> {
         let usd = usd();
         let eur = eur();
@@ -605,6 +695,39 @@ impl Generator {
             .await?;
         self.internal(&usd, ControlRoleV1::RealizedGain, "realized gain")
             .await?;
+        let house = self
+            .account(&usd, AccountClass::Asset, external.clone(), "house")
+            .await?;
+        let car = self
+            .account(&usd, AccountClass::Asset, external.clone(), "car")
+            .await?;
+        let mut loans = Vec::new();
+        // A 6% mortgage paid on the 1st and a 7.2% car loan paid on the
+        // 10th, which ends after about five years.
+        for (name, payer, day, payment, balance, rate) in [
+            ("mortgage", checking[0], 1, 210_000, 35_000_000, 50),
+            ("car loan", checking[1], 10, 45_000, 2_200_000, 60),
+        ] {
+            let account = self
+                .account(&usd, AccountClass::Liability, external.clone(), name)
+                .await?;
+            let interest = self
+                .internal(
+                    &usd,
+                    ControlRoleV1::ExpenseFlow,
+                    &format!("{name} interest"),
+                )
+                .await?;
+            loans.push(Loan {
+                account,
+                interest,
+                payer,
+                day,
+                payment,
+                balance,
+                rate,
+            });
+        }
         let mut securities = Vec::new();
         for (n, code) in ["SCA", "SCB", "SCC"].into_iter().enumerate() {
             let id = self.id();
@@ -633,8 +756,7 @@ impl Generator {
             };
             let plan = InvestmentEngine::declare_security(&self.state, &declaration)
                 .map_err(fail("security"))?;
-            self.commit(plan, vec![], DecisionKind::Catalog, Day::first()?)
-                .await?;
+            self.commit(plan, vec![], DecisionKind::Catalog).await?;
             let quantity = self
                 .account(&unit, AccountClass::Asset, external.clone(), code)
                 .await?;
@@ -656,8 +778,7 @@ impl Generator {
                 },
             )
             .map_err(fail("position"))?;
-            self.commit(plan, vec![], DecisionKind::Catalog, Day::first()?)
-                .await?;
+            self.commit(plan, vec![], DecisionKind::Catalog).await?;
             securities.push(Security {
                 unit,
                 quantity,
@@ -685,73 +806,100 @@ impl Generator {
             exchange_usd,
             exchange_eur,
             securities,
+            house,
+            car,
+            loans,
             accounts,
         })
     }
 
-    /// One day's imports, one per reporting account and unit, and the
+    /// One file from `account`'s source connection, parsed by `format`, with
+    /// fresh IDs for `rows` rows.
+    fn parse(
+        &mut self,
+        account: AccountId,
+        name: &str,
+        bytes: Vec<u8>,
+        format: ImportFormatV1,
+        unit: UnitDefinition,
+        rows: usize,
+    ) -> Fallible<CaptureBatchV1> {
+        let connection_id = match self.connections.get(&account) {
+            Some(connection) => *connection,
+            None => {
+                let connection = self.id();
+                self.connections.insert(account, connection);
+                connection
+            }
+        };
+        let receipt_id = self.id();
+        let row_ids = (0..rows)
+            .map(|_| ImportRowIdsV1 {
+                observation: self.id(),
+                product: self.id(),
+                facet: self.id(),
+            })
+            .collect();
+        let context = ImportContextV1 {
+            receipt_id,
+            source: SourceIdentityV1 {
+                source: "synthetic".into(),
+                connection_id,
+                device_id: None,
+            },
+            captured_at: self.today.instant("22:00:00")?,
+            received_at: self.today.instant("23:00:00")?,
+            coverage: vec![],
+            row_ids,
+        };
+        FileParser::parse(
+            BoundedEvidence::new(name, bytes, context).map_err(fail("bounded evidence"))?,
+            ParserProfileV1 {
+                schema_version: 1,
+                format,
+                parser_version: "1".into(),
+                unit,
+            },
+        )
+        .map_err(fail("parse"))
+    }
+
+    /// Each reporting account's imports of `rows`: one file per account and
+    /// unit. When `document` is not zero, each file is a whole statement and
+    /// a statement document of `document` bytes follows it. Returns the
     /// bindings of each row by its original ID.
     async fn import(
         &mut self,
-        day: Day,
-        rows: Vec<(AccountId, UnitDefinition, String, String)>,
+        rows: Vec<Row>,
+        document: usize,
     ) -> Fallible<BTreeMap<String, SourceFacetBindingV1>> {
-        let mut by_account: BTreeMap<(AccountId, String), ImportRows> = BTreeMap::new();
-        for (account, unit, original, amount) in rows {
+        let mut by_account: BTreeMap<(AccountId, String), Vec<Row>> = BTreeMap::new();
+        for row in rows {
             by_account
-                .entry((account, unit.native_code.clone()))
-                .or_insert_with(|| (unit, Vec::new()))
-                .1
-                .push((original, amount));
+                .entry((row.account, row.unit.native_code.clone()))
+                .or_default()
+                .push(row);
         }
         let mut bindings = BTreeMap::new();
-        for ((account, code), (unit, rows)) in by_account {
+        for ((account, code), rows) in by_account {
+            let unit = rows.first().ok_or("no rows")?.unit.clone();
             let mut csv = String::from("original_id,amount,unit,effective,description\n");
-            for (original, amount) in &rows {
+            for row in &rows {
                 csv.push_str(&format!(
-                    "{original},{amount},{code},{},synthetic household row\n",
-                    day.text()
+                    "{},{},{code},{},synthetic household row\n",
+                    row.original,
+                    row.amount,
+                    row.day.text()
                 ));
             }
-            let connection_id = match self.connections.get(&account) {
-                Some(connection) => *connection,
-                None => {
-                    let connection = self.id();
-                    self.connections.insert(account, connection);
-                    connection
-                }
-            };
-            let receipt_id = self.id();
-            let row_ids = (0..rows.len())
-                .map(|_| ImportRowIdsV1 {
-                    observation: self.id(),
-                    product: self.id(),
-                    facet: self.id(),
-                })
-                .collect();
-            let context = ImportContextV1 {
-                receipt_id,
-                source: SourceIdentityV1 {
-                    source: "synthetic".into(),
-                    connection_id,
-                    device_id: None,
-                },
-                captured_at: day.instant("22:00:00")?,
-                received_at: day.instant("23:00:00")?,
-                coverage: vec![],
-                row_ids,
-            };
-            let batch = FileParser::parse(
-                BoundedEvidence::new("synthetic.csv", csv.into_bytes(), context)
-                    .map_err(fail("bounded evidence"))?,
-                ParserProfileV1 {
-                    schema_version: 1,
-                    format: ImportFormatV1::SyntheticCsv,
-                    parser_version: "1".into(),
-                    unit,
-                },
-            )
-            .map_err(fail("parse"))?;
+            let batch = self.parse(
+                account,
+                "synthetic.csv",
+                csv.into_bytes(),
+                ImportFormatV1::SyntheticCsv,
+                unit.clone(),
+                rows.len(),
+            )?;
             for (observation, product) in batch.observations.iter().zip(&batch.products) {
                 let facet = product.product.facets.first().ok_or("no facet")?;
                 let SourceValue::Known(amount) = facet.amount else {
@@ -768,36 +916,52 @@ impl Generator {
                     },
                 );
             }
-            let contents = batch.contents.clone();
-            let plan = EvidenceEngine::publish(
-                &self.state,
-                ValidatedEvidenceBatchV1::new(batch).map_err(fail("validate batch"))?,
-            )
-            .map_err(fail("publish import"))?;
-            // Stage only the content this publication references, as the
-            // service's import evidence does.
-            let required: std::collections::BTreeSet<Digest> = plan
-                .records
-                .iter()
-                .flat_map(|record| match record {
-                    AuthoritativeRecordV1::ImportReceipt(r) => {
-                        r.contents.iter().map(|c| c.digest).collect::<Vec<_>>()
-                    }
-                    AuthoritativeRecordV1::ObservationVersion(o) => vec![o.content_digest],
-                    _ => vec![],
-                })
-                .collect();
-            let evidence = contents
-                .into_iter()
-                .filter(|c| required.contains(&c.digest))
-                .map(|c| (c.digest, c))
-                .collect::<BTreeMap<_, _>>()
-                .into_values()
-                .collect();
-            self.commit(plan, evidence, DecisionKind::Interpretation, day)
-                .await?;
+            self.publish(batch).await?;
+            if document > 0 {
+                let batch = self.parse(
+                    account,
+                    "statement.txt",
+                    statement(&rows, document),
+                    ImportFormatV1::InertText,
+                    unit,
+                    0,
+                )?;
+                self.publish(batch).await?;
+            }
         }
         Ok(bindings)
+    }
+
+    /// Publish one parsed file.
+    async fn publish(&mut self, batch: CaptureBatchV1) -> Fallible<()> {
+        let contents = batch.contents.clone();
+        let plan = EvidenceEngine::publish(
+            &self.state,
+            ValidatedEvidenceBatchV1::new(batch).map_err(fail("validate batch"))?,
+        )
+        .map_err(fail("publish import"))?;
+        // Stage only the content this publication references, as the
+        // service's import evidence does.
+        let required: std::collections::BTreeSet<Digest> = plan
+            .records
+            .iter()
+            .flat_map(|record| match record {
+                AuthoritativeRecordV1::ImportReceipt(r) => {
+                    r.contents.iter().map(|c| c.digest).collect::<Vec<_>>()
+                }
+                AuthoritativeRecordV1::ObservationVersion(o) => vec![o.content_digest],
+                _ => vec![],
+            })
+            .collect();
+        let evidence = contents
+            .into_iter()
+            .filter(|c| required.contains(&c.digest))
+            .map(|c| (c.digest, c))
+            .collect::<BTreeMap<_, _>>()
+            .into_values()
+            .collect();
+        self.commit(plan, evidence, DecisionKind::Interpretation)
+            .await
     }
 
     fn leg(
@@ -857,13 +1021,61 @@ impl Generator {
         adopted
     }
 
-    /// Adopt one imported movement and post it against its category.
-    async fn adopt(
+    /// Adopt one imported card purchase as a pending hold, which posts
+    /// nothing until a posted adoption settles it.
+    async fn hold(
         &mut self,
         binding: &SourceFacetBindingV1,
         account: AccountId,
-        counter: AccountId,
         day: Day,
+    ) -> Fallible<AdoptionId> {
+        let adopted = Self::interpretation(&[binding]);
+        let event = self.id();
+        let leg = self.leg(event, account, binding, day, &adopted);
+        let adoption_id = self.id();
+        let request = ActivityRequestV1 {
+            schema_version: 1,
+            adoption_id,
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![leg.leg.id],
+                interpretation: SourceValue::Known(adopted.clone()),
+            },
+            legs: vec![leg],
+            status: ActivityStatusV1::Pending,
+            interpretation: adopted,
+            governing_policy: governing(),
+        };
+        let plan = RecognitionEngine::adopt(&self.state, &request).map_err(fail("hold"))?;
+        self.commit(plan, vec![], DecisionKind::Recognition).await?;
+        Ok(adoption_id)
+    }
+
+    /// The owner's expiry of a hold that never posted.
+    async fn expire(&mut self, pending: AdoptionId) -> Fallible<()> {
+        let mut interpretation = fixture::interpretation();
+        interpretation.evidence = vec![];
+        interpretation.reason = "Synthetic hold that never posted".into();
+        let expiry = PendingExpiryV1 {
+            id: self.id(),
+            schema_version: 1,
+            pending_adoption: pending,
+            interpretation,
+            governing_policy: governing(),
+        };
+        let plan = PendingExpiryEngine::expire(&self.state, &expiry).map_err(fail("expire"))?;
+        self.commit(plan, vec![], DecisionKind::Interpretation)
+            .await
+    }
+
+    /// Adopt one imported movement and post it against its category,
+    /// settling `prior_pending` when it names a hold.
+    async fn adopt(
+        &mut self,
+        binding: &SourceFacetBindingV1,
+        (account, counter): (AccountId, AccountId),
+        day: Day,
+        prior_pending: Option<AdoptionId>,
     ) -> Fallible<()> {
         let adopted = Self::interpretation(&[binding]);
         let event = self.id();
@@ -886,19 +1098,15 @@ impl Generator {
             status: ActivityStatusV1::Posted(PostedActivityV1 {
                 terms,
                 kind: ActivityKindV1::Movement(MovementActivityV1 {
-                    prior_pending: None,
+                    prior_pending,
                     unresolved_account: None,
                 }),
             }),
             interpretation: adopted,
-            governing_policy: PolicyReferenceV1 {
-                id: fixture::id(104),
-                version: 1,
-            },
+            governing_policy: governing(),
         };
         let plan = RecognitionEngine::adopt(&self.state, &request).map_err(fail("adopt"))?;
-        self.commit(plan, vec![], DecisionKind::Recognition, day)
-            .await
+        self.commit(plan, vec![], DecisionKind::Recognition).await
     }
 
     /// A buy of one position: cash leaves brokerage cash for the carrying
@@ -953,14 +1161,10 @@ impl Generator {
             fee: Money::from(fixture::amount(0)),
             terms,
             interpretation: adopted,
-            governing_policy: PolicyReferenceV1 {
-                id: fixture::id(104),
-                version: 1,
-            },
+            governing_policy: governing(),
         };
         let plan = InvestmentEngine::recognize(&self.state, &request).map_err(fail("trade"))?;
-        self.commit(plan, vec![], DecisionKind::Recognition, day)
-            .await
+        self.commit(plan, vec![], DecisionKind::Recognition).await
     }
 
     /// A validated exchange of dollars from checking for euros at 0.9.
@@ -1026,14 +1230,197 @@ impl Generator {
             source_control: household.exchange_usd,
             destination_control: household.exchange_eur,
             interpretation: adopted,
-            governing_policy: PolicyReferenceV1 {
-                id: fixture::id(104),
-                version: 1,
-            },
+            governing_policy: governing(),
         };
         let plan = FxEngine::recognize(&self.state, &request).map_err(fail("exchange"))?;
-        self.commit(plan, vec![], DecisionKind::Recognition, day)
+        self.commit(plan, vec![], DecisionKind::Recognition).await
+    }
+
+    /// A payment on `loan` from its payer's imported `cash` row: the
+    /// principal reduces the loan and the interest goes to expense. The
+    /// lender reports no row, so the principal leg binds none.
+    async fn pay(
+        &mut self,
+        loan: &Loan,
+        cash: &SourceFacetBindingV1,
+        (principal, interest): (i64, i64),
+        day: Day,
+    ) -> Fallible<()> {
+        let adopted = Self::interpretation(&[cash]);
+        let event = self.id();
+        let cash_leg = self.leg(event, loan.payer, cash, day, &adopted);
+        let (principal, interest) = (dollars(principal)?, dollars(interest)?);
+        let principal_leg = AdoptedLegV1 {
+            leg: FinancialLegV1 {
+                id: self.id(),
+                event_id: event,
+                account_id: loan.account,
+                movement: principal,
+                allocations: vec![],
+                effective: fixture::date(&day.text()),
+                posting: fixture::date(&day.text()),
+                unresolved_residual: SourceValue::Absent,
+                interpretation: SourceValue::Known(adopted.clone()),
+            },
+            sources: vec![],
+        };
+        let postings = vec![
+            self.posting(loan.payer, cash.amount, day),
+            self.posting(loan.account, principal, day),
+            self.posting(loan.interest, interest, day),
+        ];
+        let terms = self.terms(postings, day);
+        let portion = |class, account, amount| LoanPortionV1 {
+            class,
+            account,
+            amount: SourceValue::Known(amount),
+        };
+        let request = LoanPaymentV1 {
+            schema_version: 1,
+            id: self.id(),
+            loan: self.component(loan.account)?,
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![cash_leg.leg.id, principal_leg.leg.id],
+                interpretation: SourceValue::Known(adopted.clone()),
+            },
+            cash: cash_leg,
+            principal_leg: Some(principal_leg),
+            portions: vec![
+                portion(LoanPortionClassV1::Principal, loan.account, principal),
+                portion(LoanPortionClassV1::Interest, loan.interest, interest),
+            ],
+            unresolved_account: None,
+            terms,
+            interpretation: adopted,
+            governing_policy: governing(),
+        };
+        let plan = LoanEngine::recognize(&self.state, &request).map_err(fail("loan payment"))?;
+        self.commit(plan, vec![], DecisionKind::Recognition).await
+    }
+
+    /// The owner renames `account`, a catalog revision that changes no
+    /// accounting.
+    async fn rename(&mut self, account: AccountId) -> Fallible<()> {
+        let mut request = self.catalog.get(&account).cloned().ok_or("catalog")?;
+        request.prior_revision = Some(request.revision_id);
+        request.revision_id = self.id();
+        request.catalog.display_name = format!("Synthetic account renamed {}", self.today.text());
+        let plan = CatalogEngine::set(&self.state, &request).map_err(fail("rename"))?;
+        self.commit(plan, vec![], DecisionKind::Catalog).await?;
+        self.catalog.insert(account, request);
+        Ok(())
+    }
+
+    /// The owner's dated estimate of `account`'s value, a manual
+    /// observation that posts nothing.
+    async fn estimate(&mut self, account: AccountId, cents: i64, day: Day) -> Fallible<()> {
+        let request = ManualPositionV1 {
+            schema_version: 1,
+            id: self.id(),
+            prior_observation: None,
+            component: self.component(account)?,
+            amount: dollars(cents)?,
+            as_of: fixture::date(&day.text()),
+            method: "synthetic estimate".into(),
+            evidence: vec![],
+            ownership_share: SourceValue::Known(OwnershipShareV1 {
+                numerator: CommitSeq(1),
+                denominator: CommitSeq(1),
+            }),
+        };
+        let plan = ManualEngine::observe(&self.state, &request).map_err(fail("estimate"))?;
+        self.commit(plan, vec![], DecisionKind::Interpretation)
             .await
+    }
+
+    /// The owner's next policy revision from `day`: freshness thresholds of
+    /// `days` for the house's and the car's estimates.
+    async fn policy(&mut self, household: &Household, days: [u64; 2], day: Day) -> Fallible<()> {
+        let mut thresholds = Vec::new();
+        for (account, days) in [household.house, household.car].into_iter().zip(days) {
+            thresholds.push(FreshnessThresholdV1 {
+                source: FreshnessSourceV1::Component(self.component(account)?),
+                seconds: CommitSeq(days * 86_400),
+            });
+        }
+        let request = SetDatasetPolicyV1 {
+            policy_id: governing().id,
+            prior_version: self.policy,
+            effective_scope: DateScope {
+                start: Some(day.date),
+                end: None,
+                basis: DateBasis::Effective,
+            },
+            ownership_perimeter: None,
+            source_priority: None,
+            freshness_thresholds: Some(PolicyChangeV1 {
+                value: SourceValue::Known(thresholds),
+                basis: ReadBasis {
+                    dataset_id: dataset(),
+                    through_commit: self.state.through(),
+                    effective_scope: DateScope {
+                        start: None,
+                        end: Some(day.date),
+                        basis: DateBasis::Effective,
+                    },
+                    evaluation_instant: day.instant("12:00:00")?.0,
+                    query_semantics_version: 1,
+                    selection_policy_version: 1,
+                    unit_catalog_version: 1,
+                },
+            }),
+            timezone: None,
+            reporting_currency: None,
+        };
+        let plan = PolicyEngine::set(&self.state, &request).map_err(fail("policy"))?;
+        self.commit(plan, vec![], DecisionKind::Policy).await?;
+        self.policy = Some(self.policy.map_or(1, |v| v + 1));
+        Ok(())
+    }
+
+    /// Commit one activity whose rows `bound` binds.
+    async fn act(
+        &mut self,
+        household: &Household,
+        activity: &Activity,
+        bound: &[&SourceFacetBindingV1],
+    ) -> Fallible<()> {
+        let day = activity.day;
+        let reporter = activity.rows.first().map(|row| row.0);
+        match (activity.act, bound, reporter) {
+            (Act::Post(counter), [binding], Some(account)) => {
+                self.adopt(binding, (account, counter), day, None).await
+            }
+            (Act::Hold(hold), [binding], Some(account)) => {
+                let pending = self.hold(binding, account, day).await?;
+                self.holds.insert(hold, pending);
+                Ok(())
+            }
+            (Act::Settle(hold, counter), [binding], Some(account)) => {
+                let pending = self.holds.remove(&hold).ok_or("hold")?;
+                self.adopt(binding, (account, counter), day, Some(pending))
+                    .await
+            }
+            (Act::Expire(hold), [], None) => {
+                let pending = self.holds.remove(&hold).ok_or("hold")?;
+                self.expire(pending).await
+            }
+            (Act::Trade(position), [cash, quantity], _) => {
+                self.trade(household, position, cash, quantity, day).await
+            }
+            (Act::Exchange, [paid, received], _) => {
+                self.exchange(household, paid, received, day).await
+            }
+            (Act::Loan(n, principal, interest), [cash], _) => {
+                let loan = household.loans.get(n).ok_or("loan")?;
+                self.pay(loan, cash, (principal, interest), day).await
+            }
+            (Act::Rename(account), [], None) => self.rename(account).await,
+            (Act::Estimate(account, cents), [], None) => self.estimate(account, cents, day).await,
+            (Act::Policy(house, car), [], None) => self.policy(household, [house, car], day).await,
+            _ => Err("activity shape".into()),
+        }
     }
 
     /// Close, copy and reopen the store, so the copy is a complete prefix.
@@ -1047,8 +1434,36 @@ impl Generator {
     }
 }
 
-/// One import's unit and its rows as original ID and decimal amount.
-type ImportRows = (UnitDefinition, Vec<(String, String)>);
+/// One imported row: its reporting account and unit, original ID, decimal
+/// amount and date.
+struct Row {
+    account: AccountId,
+    unit: UnitDefinition,
+    original: String,
+    amount: String,
+    day: Day,
+}
+
+/// A statement document that lists `rows`, filled out to `bytes` bytes,
+/// standing in for the statement an institution issues. It is plain text
+/// that the inert text profile accepts.
+fn statement(rows: &[Row], bytes: usize) -> Vec<u8> {
+    let mut text = String::from("Synthetic statement\n");
+    for row in rows {
+        text.push_str(&format!(
+            "{} {} {}\n",
+            row.day.text(),
+            row.original,
+            row.amount
+        ));
+    }
+    let listed = text.len();
+    while text.len() < bytes {
+        text.push_str("Synthetic statement text that fills the document to its size.\n");
+    }
+    text.truncate(bytes.max(listed));
+    text.into_bytes()
+}
 
 fn remove_store(path: &Path) {
     for suffix in ["", "-wal", "-shm", "-journal"] {
@@ -1058,14 +1473,41 @@ fn remove_store(path: &Path) {
     }
 }
 
+/// Activities generated for later days, and what they depend on.
+struct Schedule {
+    /// Each later day's activities by day index, without their day.
+    later: BTreeMap<u32, Vec<(Act, Rows)>>,
+    /// The number of card holds so far.
+    holds: usize,
+    /// Each loan's balance in cents.
+    balances: Vec<i64>,
+    /// Whether accounts import monthly statements, which list no holds.
+    statements: bool,
+}
+
 /// The household's activities on `day`, in a fixed pseudo-random pattern:
 /// about four card or checking purchases a day, two paychecks every two
-/// weeks, monthly rent, utilities and interest, a monthly buy of each
-/// position, two exchanges a month and occasional euro spending.
-fn activities(day: Day, household: &Household, rng: &mut Rng) -> Vec<Activity> {
+/// weeks, monthly mortgage and car loan payments, utilities and interest, a
+/// monthly buy of each position, two exchanges a month and occasional euro
+/// spending. With daily feeds, about half of the card purchases first
+/// arrive as a pending hold that posts one to three days later, a quarter
+/// of those at a higher amount, as a tip does; about one hold in 25 never
+/// posts and the owner expires it a week later. Each month the owner renames
+/// a category and estimates the house's value, and each quarter the car's
+/// value and the freshness thresholds for both estimates.
+fn activities(
+    day: Day,
+    household: &Household,
+    rng: &mut Rng,
+    schedule: &mut Schedule,
+) -> Vec<Activity> {
     let usd_row = |account: AccountId, cents: i64| (account, "USD".to_owned(), decimal(cents));
     let mut list = Vec::new();
+    let mut push = |act, rows| list.push(Activity { act, day, rows });
     let pick = |rng: &mut Rng, items: &[AccountId]| items[rng.below(items.len() as u64) as usize];
+    for (act, rows) in schedule.later.remove(&day.index).unwrap_or_default() {
+        push(act, rows);
+    }
     for _ in 0..rng.below(9) {
         let payer: Vec<AccountId> = household
             .cards
@@ -1076,97 +1518,116 @@ fn activities(day: Day, household: &Household, rng: &mut Rng) -> Vec<Activity> {
         let account = pick(rng, &payer);
         let cents =
             300 + rng.below(12_000) as i64 * rng.below(3) as i64 / 2 + rng.below(4_000) as i64;
-        list.push(Activity {
-            kind: Kind::Spending,
-            rows: vec![usd_row(account, -cents)],
-            counter: Some(pick(rng, &household.expenses)),
-            position: None,
-        });
+        let counter = pick(rng, &household.expenses);
+        if schedule.statements || !household.cards.contains(&account) || rng.below(2) == 0 {
+            push(Act::Post(counter), vec![usd_row(account, -cents)]);
+            continue;
+        }
+        let hold = schedule.holds;
+        schedule.holds += 1;
+        push(Act::Hold(hold), vec![usd_row(account, -cents)]);
+        let (later, act, rows) = if rng.below(25) == 0 {
+            (7, Act::Expire(hold), vec![])
+        } else {
+            let tip = if rng.below(4) == 0 {
+                cents * (15 + rng.below(6) as i64) / 100
+            } else {
+                0
+            };
+            let posted = usd_row(account, -(cents + tip));
+            (
+                1 + rng.below(3) as u32,
+                Act::Settle(hold, counter),
+                vec![posted],
+            )
+        };
+        schedule
+            .later
+            .entry(day.index + later)
+            .or_default()
+            .push((act, rows));
     }
     if day.index % 14 == 4 {
         for account in household.checking.iter().take(2) {
-            list.push(Activity {
-                kind: Kind::Income,
-                rows: vec![usd_row(*account, 250_000 + rng.below(50_000) as i64)],
-                counter: Some(household.salary),
-                position: None,
-            });
+            let cents = 250_000 + rng.below(50_000) as i64;
+            push(Act::Post(household.salary), vec![usd_row(*account, cents)]);
+        }
+    }
+    for (n, (loan, balance)) in household
+        .loans
+        .iter()
+        .zip(&mut schedule.balances)
+        .enumerate()
+    {
+        if day.date.day() == loan.day && *balance > 0 {
+            let interest = *balance * loan.rate / 10_000;
+            let principal = (loan.payment - interest).min(*balance);
+            *balance -= principal;
+            let rows = vec![usd_row(loan.payer, -(principal + interest))];
+            push(Act::Loan(n, principal, interest), rows);
         }
     }
     if day.date.day() == 1 {
-        list.push(Activity {
-            kind: Kind::Spending,
-            rows: vec![usd_row(household.checking[0], -210_000)],
-            counter: Some(household.expenses[0]),
-            position: None,
-        });
         for n in 1..4 {
-            list.push(Activity {
-                kind: Kind::Spending,
-                rows: vec![usd_row(
-                    household.checking[1],
-                    -(5_000 + rng.below(20_000) as i64),
-                )],
-                counter: Some(household.expenses[n]),
-                position: None,
-            });
+            let cents = 5_000 + rng.below(20_000) as i64;
+            let rows = vec![usd_row(household.checking[1], -cents)];
+            push(Act::Post(household.expenses[n]), rows);
         }
         for account in &household.savings {
-            list.push(Activity {
-                kind: Kind::Income,
-                rows: vec![usd_row(*account, 100 + rng.below(5_000) as i64)],
-                counter: Some(household.interest),
-                position: None,
-            });
+            let cents = 100 + rng.below(5_000) as i64;
+            push(
+                Act::Post(household.interest),
+                vec![usd_row(*account, cents)],
+            );
+        }
+        push(Act::Rename(pick(rng, &household.expenses)), vec![]);
+        let house = 45_000_000 + i64::from(day.index) * 3_000 + rng.below(500_000) as i64;
+        push(Act::Estimate(household.house, house), vec![]);
+        if day.date.month() as u8 % 3 == 1 {
+            let car = (3_000_000 - i64::from(day.index) * 800).max(200_000);
+            push(Act::Estimate(household.car, car), vec![]);
+            push(Act::Policy(30 + rng.below(60), 90 + rng.below(90)), vec![]);
         }
     }
     if day.date.day() == 15 {
         for (n, security) in household.securities.iter().enumerate() {
             let shares = 1 + rng.below(5) as i64;
             let price = 10_000 + i64::from(day.index) * 3 + 1_000 * n as i64;
-            list.push(Activity {
-                kind: Kind::Trade,
-                rows: vec![
-                    usd_row(household.brokerage, -shares * price),
-                    (
-                        security.quantity,
-                        security.unit.native_code.clone(),
-                        shares.to_string(),
-                    ),
-                ],
-                counter: None,
-                position: Some(n),
-            });
+            let rows = vec![
+                usd_row(household.brokerage, -shares * price),
+                (
+                    security.quantity,
+                    security.unit.native_code.clone(),
+                    shares.to_string(),
+                ),
+            ];
+            push(Act::Trade(n), rows);
         }
     }
     if day.date.day() == 5 || day.date.day() == 20 {
         let dollars = 100 * (1 + rng.below(5) as i64);
-        list.push(Activity {
-            kind: Kind::Exchange,
-            rows: vec![
-                usd_row(household.checking[0], -dollars * 100),
-                (household.euro_cash, "EUR".to_owned(), decimal(dollars * 90)),
-            ],
-            counter: None,
-            position: None,
-        });
+        let rows = vec![
+            usd_row(household.checking[0], -dollars * 100),
+            (household.euro_cash, "EUR".to_owned(), decimal(dollars * 90)),
+        ];
+        push(Act::Exchange, rows);
     }
     if rng.below(8) == 0 {
-        list.push(Activity {
-            kind: Kind::Spending,
-            rows: vec![(
-                household.euro_cash,
-                "EUR".to_owned(),
-                decimal(-(500 + rng.below(6_000) as i64)),
-            )],
-            counter: Some(household.euro_expense),
-            position: None,
-        });
+        let rows = vec![(
+            household.euro_cash,
+            "EUR".to_owned(),
+            decimal(-(500 + rng.below(6_000) as i64)),
+        )];
+        push(Act::Post(household.euro_expense), rows);
     }
     list
 }
 
-async fn generate(out: &Path, sizes: &[usize]) -> Fallible<()> {
+/// Generate the history and copy the store as it passes each of `sizes`
+/// records. With `statement`, each account imports one statement a month
+/// with a statement document of that many bytes, and the month's
+/// activities commit on its last day.
+async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fallible<()> {
     std::fs::create_dir_all(out).map_err(fail("output directory"))?;
     let working = out.join("working.db");
     remove_store(&working);
@@ -1184,50 +1645,52 @@ async fn generate(out: &Path, sizes: &[usize]) -> Fallible<()> {
         units.insert(security.unit.native_code.clone(), security.unit.clone());
     }
     let mut rng = Rng(263);
+    let mut schedule = Schedule {
+        later: BTreeMap::new(),
+        holds: 0,
+        balances: household.loans.iter().map(|loan| loan.balance).collect(),
+        statements: statement.is_some(),
+    };
     let mut day = Day::first()?;
     let mut original = 0u64;
     let mut pending: Vec<usize> = sizes.to_vec();
     pending.sort_unstable();
     let mut lap = Instant::now();
     let mut lap_commits = generator.commits;
+    let mut list = Vec::new();
     while !pending.is_empty() {
-        let list = activities(day, &household, &mut rng);
-        let mut rows = Vec::new();
-        let mut names = Vec::new();
-        for activity in &list {
-            let mut mine = Vec::new();
-            for (account, code, amount) in &activity.rows {
-                original += 1;
-                let name = format!("syn-{original}");
-                rows.push((*account, units[code].clone(), name.clone(), amount.clone()));
-                mine.push(name);
+        list.extend(activities(day, &household, &mut rng, &mut schedule));
+        // A feed imports each day's rows, and a statement a month's on the
+        // month's last day.
+        if statement.is_none() || day.next()?.date.day() == 1 {
+            generator.today = day;
+            let mut rows = Vec::new();
+            let mut names = Vec::new();
+            for activity in &list {
+                let mut mine = Vec::new();
+                for (account, code, amount) in &activity.rows {
+                    original += 1;
+                    let name = format!("syn-{original}");
+                    rows.push(Row {
+                        account: *account,
+                        unit: units[code].clone(),
+                        original: name.clone(),
+                        amount: amount.clone(),
+                        day: activity.day,
+                    });
+                    mine.push(name);
+                }
+                names.push(mine);
             }
-            names.push(mine);
-        }
-        let bindings = generator.import(day, rows).await?;
-        for (activity, names) in list.iter().zip(names) {
-            let bound: Vec<&SourceFacetBindingV1> = names
-                .iter()
-                .map(|n| bindings.get(n).ok_or("binding"))
-                .collect::<Result<_, _>>()?;
-            match (activity.kind, bound.as_slice()) {
-                (Kind::Spending | Kind::Income, [binding]) => {
-                    let account = activity.rows[0].0;
-                    let counter = activity.counter.ok_or("counter")?;
-                    generator.adopt(binding, account, counter, day).await?;
-                }
-                (Kind::Trade, [cash, quantity]) => {
-                    let position = activity.position.ok_or("position")?;
-                    generator
-                        .trade(&household, position, cash, quantity, day)
-                        .await?;
-                }
-                (Kind::Exchange, [paid, received]) => {
-                    generator.exchange(&household, paid, received, day).await?;
-                }
-                _ => return Err("activity shape".into()),
+            let bindings = generator.import(rows, statement.unwrap_or(0)).await?;
+            for (activity, names) in std::mem::take(&mut list).iter().zip(names) {
+                let bound: Vec<&SourceFacetBindingV1> = names
+                    .iter()
+                    .map(|n| bindings.get(n).ok_or("binding"))
+                    .collect::<Result<_, _>>()?;
+                generator.act(&household, activity, &bound).await?;
+                *generator.activities.entry(activity.act.kind()).or_default() += 1;
             }
-            *generator.activities.entry(activity.kind).or_default() += 1;
         }
         if day.date.ordinal() == 1 {
             let elapsed = lap.elapsed();
@@ -1447,11 +1910,38 @@ async fn replay(source: &Path) -> Fallible<()> {
 /// output shows which phase's cost per commit grows with history size.
 const LOOP_PHASES: [&str; 4] = ["read", "apply", "rebuild", "audit"];
 
+/// This process's user CPU time so far, from `ps` on macOS and
+/// `/proc/self/stat` on Linux, because the workspace forbids the unsafe call
+/// `getrusage` needs.
+fn user_cpu() -> Fallible<Duration> {
+    if cfg!(target_os = "linux") {
+        let stat = std::fs::read_to_string("/proc/self/stat").map_err(fail("stat"))?;
+        // Field 14 counts ticks of 1/100 s; the 12th after the command name.
+        let ticks: u64 = stat
+            .rsplit_once(')')
+            .and_then(|(_, fields)| fields.split_whitespace().nth(11))
+            .and_then(|ticks| ticks.parse().ok())
+            .ok_or("no user time in /proc/self/stat")?;
+        return Ok(Duration::from_millis(ticks * 10));
+    }
+    let output = std::process::Command::new("ps")
+        .args(["-o", "utime=", "-p", &std::process::id().to_string()])
+        .output()
+        .map_err(fail("ps"))?;
+    // `[[hours:]minutes:]seconds.hundredths`
+    let mut seconds = 0.0;
+    for part in String::from_utf8_lossy(&output.stdout).trim().split(':') {
+        seconds = seconds * 60.0 + part.parse::<f64>().map_err(fail("ps output"))?;
+    }
+    Ok(Duration::from_secs_f64(seconds))
+}
+
 /// The work of `recover_into`, one phase at a time: per commit the history
 /// read, domain replay, the accounting index and native rebuild into the
 /// destination, and the recognition and identity audits, then the
-/// destination audit and the closing source check. Retained relationship content is not
-/// re-verified here; the generated history holds none.
+/// destination audit and the closing source check. The process's user CPU
+/// time is measured by tenth of the per-commit loop. Retained relationship
+/// content is not re-verified here; the generated history holds none.
 async fn phases(source: &Path) -> Fallible<()> {
     let started = Instant::now();
     let store = EncryptedStore::open(source, source_key(), CipherProfileV1)
@@ -1476,6 +1966,9 @@ async fn phases(source: &Path) -> Fallible<()> {
     let mut hashes = EvidenceHashes::new();
     let mut trail = AuditTrail::verified(&state).map_err(fail("audit"))?;
     let mut spent = [[Duration::ZERO; 10]; LOOP_PHASES.len()];
+    // User CPU by tenth, and the tenth under way with its starting CPU.
+    let mut user = [Duration::ZERO; 10];
+    let mut current = (0, user_cpu()?);
     let mut stream = history
         .stream_prefix(through)
         .await
@@ -1483,6 +1976,11 @@ async fn phases(source: &Path) -> Fallible<()> {
     let mut n = 0usize;
     loop {
         let tenth = (n * 10 / total.max(1)).min(9);
+        if tenth != current.0 {
+            let now = user_cpu()?;
+            user[current.0] += now.saturating_sub(current.1);
+            current = (tenth, now);
+        }
         let mut lap = Instant::now();
         let mut mark = |phase: usize| {
             spent[phase][tenth] += lap.elapsed();
@@ -1511,6 +2009,7 @@ async fn phases(source: &Path) -> Fallible<()> {
         mark(2);
         n += 1;
     }
+    user[current.0] += user_cpu()?.saturating_sub(current.1);
     drop(stream);
     let started = Instant::now();
     let after = destination
@@ -1546,7 +2045,12 @@ async fn phases(source: &Path) -> Fallible<()> {
         seconds(open),
         seconds(elapsed)
     );
-    for (name, tenths) in LOOP_PHASES.iter().zip(&spent) {
+    let rows: Vec<(&str, [Duration; 10])> = LOOP_PHASES
+        .into_iter()
+        .zip(spent)
+        .chain([("user_cpu", user)])
+        .collect();
+    for (name, tenths) in &rows {
         line.push_str(&format!(" {name}_s={}", seconds(tenths.iter().sum())));
     }
     line.push_str(&format!(
@@ -1556,7 +2060,7 @@ async fn phases(source: &Path) -> Fallible<()> {
     ));
     println!("{line}");
     // Mean milliseconds per commit in each tenth of the history.
-    for (name, tenths) in LOOP_PHASES.iter().zip(&spent) {
+    for (name, tenths) in &rows {
         let per_commit: Vec<String> = tenths
             .iter()
             .enumerate()
@@ -1660,7 +2164,11 @@ fn main() -> Fallible<()> {
                 .split(',')
                 .map(|s| s.parse::<usize>().map_err(fail("size")))
                 .collect::<Fallible<Vec<_>>>()?;
-            runtime.block_on(generate(&out, &sizes))
+            let statement = flag(&args, "--statements")
+                .map(|kib| kib.parse::<usize>().map(|kib| kib * 1024))
+                .transpose()
+                .map_err(fail("statements"))?;
+            runtime.block_on(generate(&out, &sizes, statement))
         }
         Some("open") => runtime.block_on(open(&source()?)),
         Some("replay") => runtime.block_on(replay(&source()?)),

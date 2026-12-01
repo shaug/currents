@@ -40,7 +40,8 @@ Name each integration test file after the behavior it covers, such as
 CUR-0xx`) requires, by package, file and test name. The core gate compares that
 list with the tests the workspace binaries list, and fails when a listed test is
 missing, or when an exact list lacks a test in its file. Update the list when you
-add, move or rename a ticket's test.
+add, move or rename a ticket's test. The same file names the fixtures and sources
+that each gate hashes into its report, and a missing file fails the core gate.
 
 Core and MSRV run the same tests as `cargo test --workspace`, except the
 vendored doubleentry suite in `crates/currents-storage/tests/doubleentry_suite.rs`. Each
@@ -72,6 +73,15 @@ other functions or methods in the same file, unless
 it rejects entries whose function no longer starts cargo. CI job timeouts sit
 at about twice the slowest job in recent runs, so a job that doubles in time
 fails instead of running for an hour.
+
+The quality gate's dependency check (`cargo xtask qualify dependencies`) runs
+cargo-deny and rejects a dependency with no use. A normal or build dependency
+needs a use in its crate's `src/` or `build.rs`, a dev-dependency needs a use
+anywhere in its crate, and a `[workspace.dependencies]` entry needs a crate that
+declares it. A dependency that stays only for its effect on the build, such as
+one that turns on SQLCipher, needs an entry with its reason in `SOURCELESS` in
+`xtask/src/quality.rs`. The check rejects an entry whose crate uses the
+dependency or no longer declares it.
 
 The vendored suite's result changes only with `vendor/`, `patches/`,
 `rust-toolchain.toml`, `.cargo/` or its test file. The CI `doubleentry` job

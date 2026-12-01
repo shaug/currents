@@ -1,5 +1,5 @@
 //! Route-only assessment: no account, entitlement or authorization operations.
-use serde_json::{Value, json};
+use serde_json::Value;
 
 const PREREQUISITES: [&str; 5] = [
     "organization_eligibility_unverified",
@@ -54,17 +54,6 @@ pub fn qualify(args: &[String]) -> Result<Value, String> {
         reasons.push("automatic_capture_disabled");
     }
     Err(format!("BLOCKED: {}", reasons.join("; ")))
-}
-pub fn ticket() -> Result<Value, String> {
-    let (suite, _) =
-        crate::checks::run_named("CUR-044", "currents-acquisition", "financekit_route", &[])?;
-    let assertions = suite.tests;
-    Ok(json!({
-        "ticket": "CUR-044", "assertions": assertions,
-        "scope": "synthetic route-only fail-closed contract",
-        "operational_financekit": "Blocked", "automatic_capture": false,
-        "actual_coverage": "CUR-057 unverified"
-    }))
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 //! Local command receipts, not signed attestations. Never execute imported receipts.
-use crate::checks::sha;
+use crate::checks::{read_json, sha};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -655,10 +655,6 @@ fn snapshot(root: &Path, linux: bool) -> Result<Value> {
     }
     Ok(value)
 }
-fn read_json(path: &Path) -> Result<Value> {
-    let bytes = fs::read(path).map_err(|e| format!("BLOCKED: {}: {e}", path.display()))?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("BLOCKED: {}: {e}", path.display()))
-}
 fn write_artifact(path: &Path, entry: &Value) -> Result<()> {
     fs::write(
         path,
@@ -668,7 +664,8 @@ fn write_artifact(path: &Path, entry: &Value) -> Result<()> {
 }
 pub(super) fn emit(root: &Path, role: &str) -> Result<PathBuf> {
     require(ROLES.contains(&role), "unknown emit role")?;
-    let lock = read_json(&root.join("tools/versions.lock.json"))?;
+    let lock =
+        read_json(&root.join("tools/versions.lock.json")).map_err(|e| format!("BLOCKED: {e}"))?;
     if role == "ios" && simulator_runtime(&lock)?.is_none() {
         destination(&lock, &Value::Null)?;
     }
@@ -802,7 +799,7 @@ pub(super) fn command(root: &Path, args: &[String]) -> Result<Value> {
             let candidate = receipt(&before["head"], "git", &["rev-parse", "HEAD"])?.trim();
             let tree = receipt(&before["tree"], "git", &["rev-parse", "HEAD^{tree}"])?.trim();
             snapshot_valid(&before, candidate, tree, false)?;
-            let lock = read_json(&root.join("tools/versions.lock.json"))?;
+            let lock = read_json(&root.join("tools/versions.lock.json")).map_err(|e| format!("BLOCKED: {e}"))?;
             let mut evidence = Vec::new();
             let mut inputs = Vec::new();
             for path in paths {
