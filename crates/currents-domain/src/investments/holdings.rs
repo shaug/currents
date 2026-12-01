@@ -6,7 +6,7 @@
 //! omits.
 use super::InvestmentEngine;
 use crate::catalog::unit;
-use crate::evidence::{decimal, normalized};
+use crate::evidence::{ValuationRow, decimal, normalized, valuation_row};
 use crate::replay::Transition;
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -20,7 +20,7 @@ use currents_types::{
         HoldingAbsenceV1, HoldingsSnapshotV1, PositionV1, SecuritySourceIdV1, SnapshotHoldingV1,
         SnapshotPriceV1,
     },
-    ledger::{AccountComponentV1, UnitDefinition, UnitKind},
+    ledger::{AccountComponentV1, UnitKind},
     measure::{Money, Quantity},
     recognition::SourceFacetBindingV1,
     records::AuthoritativeRecordV1,
@@ -178,20 +178,20 @@ pub(crate) fn derive(
             source: row.source.clone(),
             identifier: row.identifier.clone(),
         };
-        let quoted = UnitDefinition {
-            exponent: row.precision,
-            ..currency.clone()
+        let dated = ValuationRow {
+            value: &row.price,
+            observed: &row.observed,
+            venue: &row.venue,
+            precision: row.precision,
+            fields: row.reported_fields(),
         };
-        // The row's day, as the parser states it.
-        let observed = observation.temporal.clone();
-        let dated = matches!(&observed, TemporalValue::Date { civil, original_text }
-            if *original_text == row.observed && civil.to_string() == row.observed);
+        let (value, _) = valuation_row((observation, facet), &dated, &currency, "prices")?;
         let expected = SnapshotPriceV1 {
             observation: observation.id,
             security: InvestmentEngine::resolve(state, &identifier)?.map(|s| s.root),
             venue: row.venue.clone(),
-            price: decimal("price", &row.price, &quoted)?.normalized()?.into(),
-            observed: observed.clone(),
+            price: value.into(),
+            observed: observation.temporal.clone(),
             precision: row.precision,
             basis: row.basis,
         };
@@ -199,18 +199,7 @@ pub(crate) fn derive(
             price: price.price.normalized()?,
             ..price.clone()
         };
-        if !dated
-            || observation.semantic_kind != ObservationKind::Valuation
-            || observation.reported_fields != row.reported_fields()
-            || facet.kind != ObservationKind::Valuation
-            || facet.temporal != observed
-            || normalized(&facet.amount)? != SourceValue::Known(expected.price.amount())
-            || stated != expected
-            || row.venue.trim().is_empty()
-            || row.currency != currency.native_code
-            || row.precision > 18
-            || row.basis == 0
-        {
+        if stated != expected || row.currency != currency.native_code || row.basis == 0 {
             return Err(EngineError::refused("prices").naming(observation.id));
         }
     }

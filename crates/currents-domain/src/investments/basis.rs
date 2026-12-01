@@ -11,12 +11,11 @@
 //! amount. Basis is analytical cost attribution, never a tax-lot election or
 //! an investment return.
 use super::InvestmentEngine;
-use super::quantity::{
-    PositionHoldingsV1, account, day, fresh_id, owner_interpretation, slotted_entry,
-};
+use super::quantity::{PositionHoldingsV1, account, day, fresh_id, slotted_entry};
 use super::valuation::ValuationEngine;
 use crate::associations::current_heads;
 use crate::catalog::{incomplete, unit, version};
+use crate::recognition::owner_interpretation;
 use currents_types::rounding::half_even;
 use currents_types::{
     accounting::AccountingIndexV1,
@@ -458,8 +457,7 @@ fn scale(lots: &mut [Held], split: &Ratio) -> Result<bool, EngineError> {
     let (n, d) = (i128::from(split.numerator), i128::from(split.denominator));
     for held in lots.iter_mut().filter(|h| h.available < split.day) {
         let remaining = held.lot.remaining.amount();
-        let Some(exact) = (0..=18).find_map(|places| remaining.checked_ratio(n, d, places).ok())
-        else {
+        let Some(exact) = remaining.exact_ratio(n, d, 0) else {
             return Ok(false);
         };
         held.lot.remaining = Quantity::from(exact).normalized()?;
@@ -848,7 +846,7 @@ fn preview(
             acquisitions,
             attributed_choice,
         } => {
-            owner_interpretation(state, attributed_choice)?;
+            owner_interpretation(state, attributed_choice, "selection.attributed_choice")?;
             Some(acquisitions.as_slice())
         }
     };
@@ -1068,16 +1066,10 @@ pub(crate) fn transfer_request(
 
 /// The terms of the recognition `next` holds as `id`.
 fn terms(next: &DomainState, id: RecognitionId) -> Result<RecognitionTermsV1, EngineError> {
-    let Some(recognition) = next.records().find(id) else {
-        return Err(incomplete());
-    };
-    Ok(RecognitionTermsV1 {
-        recognition_id: id,
-        lineage: recognition.lineage,
-        postings: recognition.postings.clone(),
-        bookkeeping_date: recognition.bookkeeping_date.clone(),
-        date_policy: recognition.date_policy.clone(),
-    })
+    next.records()
+        .find(id)
+        .map(RecognitionTermsV1::from)
+        .ok_or_else(incomplete)
 }
 
 /// One leg of a security transfer family: its recognition, the position
@@ -1401,7 +1393,7 @@ impl BasisEngine {
                 acquisitions,
                 attributed_choice,
             } => {
-                owner_interpretation(state, attributed_choice)?;
+                owner_interpretation(state, attributed_choice, "selection.attributed_choice")?;
                 Some((request.id.into(), acquisitions.as_slice()))
             }
         };

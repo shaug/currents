@@ -5,17 +5,17 @@
 //! side's currency, to an expense account. An exchange's quote converts
 //! nothing else. Dated FX rates are evidence apart from any exchange.
 use crate::catalog::{incomplete, known_time, unit, version};
-use crate::evidence::{decimal, normalized};
+use crate::evidence::{ValuationRow, valuation_row};
 use crate::investments::holdings::{Rows, readmitted};
-use crate::investments::quantity::{
-    account, fresh_id, known_leg, owner_interpretation, slotted_entry,
-};
+use crate::investments::quantity::{account, fresh_id, known_leg, slotted_entry};
+use crate::policy::governing_policy;
+use crate::recognition::owner_interpretation;
 use crate::replay::Transition;
 use currents_types::rounding::half_even;
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
-    evidence::{ObservationKind, SyntheticRateRowV1},
+    evidence::SyntheticRateRowV1,
     fx::{
         FxBasisV1, FxExchangeV1, FxFeeV1, FxQuoteV1, FxRateTermsV1, FxRateV1, FxRatesV1,
         FxRequestV1, FxStatedQuoteV1, FxStatusV1, FxUnresolvedTermsV1, FxUnresolvedV1,
@@ -213,13 +213,7 @@ pub(crate) fn request(
         destination,
         fees: exchange.fees.clone(),
         basis,
-        terms: RecognitionTermsV1 {
-            recognition_id: exchange.recognition,
-            lineage: recognition.lineage,
-            postings: recognition.postings.clone(),
-            bookkeeping_date: recognition.bookkeeping_date.clone(),
-            date_policy: recognition.date_policy.clone(),
-        },
+        terms: RecognitionTermsV1::from(recognition),
         interpretation: exchange.interpretation.clone(),
         governing_policy: exchange.governing_policy.clone(),
     })
@@ -244,20 +238,9 @@ impl FxEngine {
         request: &FxRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
-        let policy = state
-            .dataset_policies()
-            .get(&(
-                request.governing_policy.id,
-                request.governing_policy.version,
-            ))
-            .ok_or_else(incomplete)?;
-        if policy.id != request.governing_policy.id
-            || policy.version != request.governing_policy.version
-        {
-            return Err(incomplete());
-        }
+        governing_policy(state, &request.governing_policy).ok_or_else(incomplete)?;
         let interpretation = &request.interpretation;
-        owner_interpretation(state, interpretation)?;
+        owner_interpretation(state, interpretation, "interpretation")?;
         let (source, destination) = (&request.source, &request.destination);
         let event = &request.event;
         if event.interpretation != SourceValue::Known(interpretation.clone()) {
@@ -493,51 +476,28 @@ pub(crate) fn rates(
         if base.id == quote.id {
             return Err(EngineError::refused("rates.rate.per").naming(rate.observation));
         }
-        if row.precision > 18 {
-            return Err(EngineError::refused("rates.precision").naming(rate.observation));
-        }
-        if row.venue.trim().is_empty() {
-            return Err(EngineError::refused("rates.venue").naming(rate.observation));
-        }
-        let quoted = UnitDefinition {
-            exponent: row.precision,
-            ..quote
+        let dated = ValuationRow {
+            value: &row.rate,
+            observed: &row.observed,
+            venue: &row.venue,
+            precision: row.precision,
+            fields: row.reported_fields(),
         };
-        // The row's day, as the parser states it.
-        let observed = observation.temporal.clone();
-        let TemporalValue::Date {
-            civil,
-            original_text,
-        } = &observed
-        else {
-            return Err(EngineError::refused("rates.observed").naming(rate.observation));
-        };
-        let price = decimal("rate", &row.rate, &quoted)?.normalized()?;
+        let (price, civil) =
+            valuation_row((observation, facet), &dated, &quote, "rates.observation")?;
+        if price.coefficient <= 0 {
+            return Err(EngineError::refused("rates.rate.price").naming(rate.observation));
+        }
         let expected = FxRateV1 {
             observation: observation.id,
             rate: Rate {
                 per: base.id,
                 price: price.into(),
             },
-            observed: observed.clone(),
+            observed: observation.temporal.clone(),
             venue: row.venue.clone(),
             precision: row.precision,
         };
-        if *original_text != row.observed || civil.to_string() != row.observed {
-            return Err(EngineError::refused("rates.observed").naming(rate.observation));
-        }
-        if price.coefficient <= 0 {
-            return Err(EngineError::refused("rates.rate.price").naming(rate.observation));
-        }
-        if observation.semantic_kind != ObservationKind::Valuation
-            || observation.reported_fields != row.reported_fields()
-            || facet.kind != ObservationKind::Valuation
-        {
-            return Err(EngineError::refused("rates.observation").naming(rate.observation));
-        }
-        if facet.temporal != observed {
-            return Err(EngineError::refused("rates.observed").naming(rate.observation));
-        }
         let stated = FxRateV1 {
             rate: Rate {
                 per: rate.rate.per,
@@ -545,10 +505,10 @@ pub(crate) fn rates(
             },
             ..rate.clone()
         };
-        if normalized(&facet.amount)? != SourceValue::Known(price) || stated != expected {
+        if stated != expected {
             return Err(EngineError::refused("rates.rate").naming(rate.observation));
         }
-        if !pairs.insert((base.id, quoted.id, *civil)) {
+        if !pairs.insert((base.id, quote.id, civil)) {
             return Err(EngineError::refused("rates.rate.per").naming(rate.observation));
         }
     }

@@ -12,8 +12,8 @@ use currents_types::{
         SegmentId, UnitId,
     },
     ledger::{
-        AccountComponentV1, AccountingSegmentV1, AuthorityKind, DecisionKind, Lifecycle, PostingV1,
-        RecognitionKind, RecognitionV1, UnitKind,
+        AccountComponentV1, AccountingSegmentV1, AuthorityKind, DecisionKind, InterpretationV1,
+        Lifecycle, PostingV1, RecognitionKind, RecognitionV1, UnitKind,
     },
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityKindV1, ActivityRequestV1, ActivityStatusV1,
@@ -193,43 +193,27 @@ pub(crate) fn source_root(
     }
 }
 
-/// Check `request` and return its facet bindings. A `split` adoption, which
-/// replaces the legs of a retired one, may bind portions of one facet
-/// version to several legs, and those portions must total its amount.
-fn validate(
+/// An owner's interpretation decision whose reason holds text, at most
+/// 4,096 bytes of it.
+pub(crate) fn owner_decision(interpretation: &InterpretationV1) -> bool {
+    interpretation.authority == AuthorityKind::Owner
+        && interpretation.kind == DecisionKind::Interpretation
+        && !interpretation.reason.trim().is_empty()
+        && interpretation.reason.len() <= 4096
+}
+/// Check the owner's interpretation at `field`: an owner decision (see
+/// [`owner_decision`]) that cites at most 16,384 records, each retained
+/// source evidence: an observation version, an import receipt or a parse
+/// product. A refusal names `field`, and the cited record it refuses.
+pub(crate) fn owner_interpretation(
     state: &DomainState,
-    request: &ActivityRequestV1,
-    admission: bool,
-    split: bool,
-) -> Result<Vec<AdoptedFacetV1>, EngineError> {
-    version(request.schema_version)?;
-    let policy = state
-        .dataset_policies()
-        .get(&(
-            request.governing_policy.id,
-            request.governing_policy.version,
-        ))
-        .ok_or_else(incomplete)?;
-    if policy.id != request.governing_policy.id
-        || policy.version != request.governing_policy.version
-        || policy.version == 0
-    {
-        return Err(incomplete());
+    interpretation: &InterpretationV1,
+    field: &'static str,
+) -> Result<(), EngineError> {
+    if !owner_decision(interpretation) || interpretation.evidence.len() > 16384 {
+        return Err(EngineError::refused(field));
     }
-    if request.legs.is_empty() || request.legs.len() > 1024 {
-        return Err(EngineError::refused("legs"));
-    }
-    if request.interpretation.authority != AuthorityKind::Owner
-        || request.interpretation.kind != DecisionKind::Interpretation
-        || request.interpretation.reason.is_empty()
-        || request.interpretation.reason.len() > 4096
-    {
-        return Err(EngineError::refused("interpretation"));
-    }
-    if request.event.interpretation != SourceValue::Known(request.interpretation.clone()) {
-        return Err(EngineError::refused("event.interpretation"));
-    }
-    for id in &request.interpretation.evidence {
+    for id in &interpretation.evidence {
         if !matches!(
             state.records().get(id),
             Some(
@@ -238,8 +222,28 @@ fn validate(
                     | AuthoritativeRecordV1::AddressedParseProduct(_)
             )
         ) {
-            return Err(incomplete());
+            return Err(EngineError::refused(field).naming(*id));
         }
+    }
+    Ok(())
+}
+/// Check `request` and return its facet bindings. A `split` adoption, which
+/// replaces the legs of a retired one, may bind portions of one facet
+/// version to several legs, and those portions must total its amount.
+fn validate(
+    state: &DomainState,
+    request: &ActivityRequestV1,
+    mode: Admission,
+    split: bool,
+) -> Result<Vec<AdoptedFacetV1>, EngineError> {
+    version(request.schema_version)?;
+    crate::policy::governing_policy(state, &request.governing_policy).ok_or_else(incomplete)?;
+    if request.legs.is_empty() || request.legs.len() > 1024 {
+        return Err(EngineError::refused("legs"));
+    }
+    owner_interpretation(state, &request.interpretation, "interpretation")?;
+    if request.event.interpretation != SourceValue::Known(request.interpretation.clone()) {
+        return Err(EngineError::refused("event.interpretation"));
     }
     let mut ids = BTreeSet::new();
     for id in [request.adoption_id.into(), request.event.id.into()] {
@@ -274,7 +278,7 @@ fn validate(
             return Err(EngineError::refused("legs.leg.movement").naming(leg.id));
         }
         let current = crate::catalog::CatalogEngine::current(state, component.id)?;
-        if (admission && current.catalog.lifecycle != Lifecycle::Open)
+        if (mode != Admission::Audit && current.catalog.lifecycle != Lifecycle::Open)
             || current.origin != AccountOriginV1::External
         {
             return Err(EngineError::refused("legs.leg.account_id").naming(component.id));
@@ -360,9 +364,12 @@ fn component(state: &DomainState, account: AccountId) -> Result<&AccountComponen
         _ => Err(EngineError::refused("account_id")),
     }
 }
-/// Which opening and boundary rules apply to one adoption's money.
+/// Which rules a decision meets: those of a new decision, of a segment
+/// replacement's draft, or of retained history. A new decision or a draft
+/// posts only to open accounts; retained history keeps an account it posted
+/// to before the account closed.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Admission {
+pub(crate) enum Admission {
     /// A new adoption: initial-opening and activity-boundary rules apply.
     Ordinary,
     /// A segment replacement draft. The replacement checks its own window.
@@ -375,12 +382,13 @@ enum Admission {
 /// exact date policy exists and the bookkeeping date is known. It has 2
 /// to [`MAX_POSTINGS`] postings, each with its own ID, known dates and a
 /// nonzero amount in its account's unit and exponent. Each account is mapped
-/// and, when `admission` holds, open. Each unit balances. A refusal names
-/// `paths`: the caller's path to the postings, then to their accounts.
+/// and, unless `mode` audits retained history, open. Each unit balances. A
+/// refusal names `paths`: the caller's path to the postings, then to their
+/// accounts.
 pub(crate) fn entry(
     state: &DomainState,
     terms: &RecognitionTermsV1,
-    admission: bool,
+    mode: Admission,
     paths: (&'static str, &'static str),
 ) -> Result<(), EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
@@ -417,7 +425,7 @@ pub(crate) fn entry(
             .get(&posting.account_id)
             .ok_or_else(incomplete)?;
         let unit = crate::catalog::unit(state, posting.amount.unit_id)?;
-        if (admission
+        if (mode != Admission::Audit
             && crate::catalog::CatalogEngine::current(state, c.id)?
                 .catalog
                 .lifecycle
@@ -455,18 +463,18 @@ fn monetary(
     let unresolved_account = posted.kind.unresolved_account();
     match mode {
         Admission::Ordinary => {
-            crate::segments::initial(state, request, true)?;
+            crate::segments::initial(state, request, mode)?;
             crate::segments::activity_boundary(state, request)?;
         }
         Admission::Audit => {
-            crate::segments::initial(state, request, false)?;
+            crate::segments::initial(state, request, mode)?;
         }
         Admission::Replacement => {}
     }
     entry(
         state,
         terms,
-        mode != Admission::Audit,
+        mode,
         ("status.terms.postings", "status.terms.postings.account_id"),
     )?;
     let mut identities = BTreeSet::from([request.adoption_id.uuid(), request.event.id.uuid()]);
@@ -607,25 +615,20 @@ fn monetary(
         date_policy: terms.date_policy.clone(),
     }))
 }
-/// The recognition that `request` adopts again, by the rules of a new
-/// adoption when `admission` holds, otherwise by the rules for retained
-/// history. A correction uses it to check a new interpretation of legs that
-/// are already adopted, so their evidence ownership is not checked again.
+/// The recognition that `request` adopts again, by the rules `mode` names:
+/// those of a new adoption or those for retained history. A correction uses
+/// it to check a new interpretation of legs that are already adopted, so
+/// their evidence ownership is not checked again.
 pub(crate) fn readopt(
     state: &DomainState,
     request: &ActivityRequestV1,
-    admission: bool,
+    mode: Admission,
 ) -> Result<Option<RecognitionV1>, EngineError> {
     // A leg correction's adoption keeps its split legs.
     let split = crate::correction::replaced_adoptions(state)
         .replacements
         .contains(&request.adoption_id);
-    validate(state, request, admission, split)?;
-    let mode = if admission {
-        Admission::Ordinary
-    } else {
-        Admission::Audit
-    };
+    validate(state, request, mode, split)?;
     monetary(state, request, mode)
 }
 /// The external postings are the legs exactly: one posting per leg, with its
@@ -717,13 +720,7 @@ pub(crate) fn restore(
                 return Err(EngineError::refused("status.recognition").naming(id));
             }
             ActivityStatusV1::Posted(PostedActivityV1 {
-                terms: RecognitionTermsV1 {
-                    recognition_id: id,
-                    lineage: r.lineage,
-                    postings: r.postings.clone(),
-                    bookkeeping_date: r.bookkeeping_date.clone(),
-                    date_policy: r.date_policy.clone(),
-                },
+                terms: RecognitionTermsV1::from(r),
                 kind: posted.kind.clone(),
             })
         }
@@ -888,10 +885,10 @@ impl RecognitionEngine {
         retiring: Option<&ActivityAdoptionV1>,
         trail: Option<&crate::audit_trail::AuditTrail>,
     ) -> Result<Draft, EngineError> {
-        let facets = validate(state, request, true, retiring.is_some())?;
+        let facets = validate(state, request, mode, retiring.is_some())?;
         let recognition = monetary(state, request, mode)?;
         let segment = match mode {
-            Admission::Ordinary => crate::segments::initial(state, request, true)?,
+            Admission::Ordinary => crate::segments::initial(state, request, mode)?,
             _ => None,
         };
         let ids = [request.adoption_id.into(), request.event.id.into()]
@@ -1077,10 +1074,10 @@ pub(crate) fn audit_adoption(
         return Err(EngineError::refused("id").naming(a.id));
     }
     let request = restore(state, a)?;
-    if validate(state, &request, false, split)? != a.facets {
+    if validate(state, &request, Admission::Audit, split)? != a.facets {
         return Err(EngineError::refused("facets").naming(a.id));
     }
-    if let Some(segment) = crate::segments::initial(state, &request, false)?
+    if let Some(segment) = crate::segments::initial(state, &request, Admission::Audit)?
         && state.records().get(&segment.id.into())
             != Some(&AuthoritativeRecordV1::AccountingSegment(segment))
     {

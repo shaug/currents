@@ -142,10 +142,10 @@ fn ratio(ownership: &OwnershipV1) -> (i128, i128) {
     )
 }
 
-/// `amount` times `numerator / denominator` at the smallest scale that holds
-/// it exactly, or `None` when no scale up to the limit does.
+/// `amount` times `numerator / denominator` at the smallest scale from its
+/// own that holds it exactly, or `None` when no scale up to the limit does.
 fn owned(amount: Amount, (numerator, denominator): (i128, i128)) -> Option<Amount> {
-    (amount.scale..=18).find_map(|scale| amount.checked_ratio(numerator, denominator, scale).ok())
+    amount.exact_ratio(numerator, denominator, amount.scale)
 }
 
 /// What converts an amount in another currency on the requested date: the

@@ -50,10 +50,7 @@ pub(crate) fn plan(
     if state.records().contains_key(&r.id.into()) {
         return Err(EngineError::refused("revision.id").naming(r.id));
     }
-    if !state
-        .dataset_policies()
-        .contains_key(&(r.governing_policy.id, r.governing_policy.version))
-    {
+    if crate::policy::governing_policy(state, &r.governing_policy).is_none() {
         return Err(EngineError::refused("revision.governing_policy"));
     }
     let survivor = r
