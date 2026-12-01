@@ -653,9 +653,180 @@ pub fn privacy(source: &Path) -> Result<Value> {
     Ok(json!({"scanner":"gitleaks 8.30.1","redaction":"100%","raw_artifacts":false}))
 }
 fn dependencies() -> Result<Value> {
+    let metadata = cargo(&[
+        "metadata",
+        "--locked",
+        "--offline",
+        "--no-deps",
+        "--format-version",
+        "1",
+    ])?;
+    let metadata: Value = serde_json::from_str(&metadata).map_err(|e| e.to_string())?;
+    let problems = unused_dependencies(&metadata, &read(&root().join("Cargo.toml"))?, SOURCELESS)?;
+    if !problems.is_empty() {
+        return Err(format!(
+            "unused dependencies:\n  {}\n{UNUSED_DEPENDENCY}",
+            problems.join("\n  ")
+        ));
+    }
     let bin = tool("cargo-deny", "0.20.2", "--version")?;
     checked(&bin, &["--locked", "check"], &root(), None)?;
-    Ok(json!({"cargo_deny":"0.20.2","policy":"deny.toml"}))
+    Ok(json!({"cargo_deny":"0.20.2","policy":"deny.toml","unused_dependencies":0}))
+}
+
+/// Dependencies that no Rust file in their crate names, as (crate, dependency,
+/// reason). Each one stays for its effect on the build.
+const SOURCELESS: &[(&str, &str, &str)] = &[
+    (
+        "currents-cipher",
+        "libsqlite3-sys",
+        "Turns on the bundled SQLCipher build of the SQLite library that SQLx links.",
+    ),
+    (
+        "currents-domain",
+        "currents-cipher",
+        "The currents-accounting dev-dependency pulls in libsqlite3-sys through SQLx, and \
+         that build fails without the SQLCipher feature that currents-cipher turns on.",
+    ),
+];
+
+/// What the gate says when a dependency has no use.
+const UNUSED_DEPENDENCY: &str = "Remove each unused dependency, and move one that only \
+tests, examples or benchmarks use to [dev-dependencies]. The ticket that needs a \
+dependency adds it. A dependency that stays only for its effect on the build needs an \
+entry with its reason in SOURCELESS in xtask/src/quality.rs.";
+
+/// Finds dependencies with no use. A normal or build dependency needs a use in
+/// its crate's `src/` or `build.rs`, a dev-dependency needs a use anywhere in
+/// its crate, and a `[workspace.dependencies]` entry needs a crate that
+/// declares it. `metadata` is `cargo metadata --no-deps` output and `manifest`
+/// is the root manifest's text. Stale `sourceless` entries are reported too.
+fn unused_dependencies(
+    metadata: &Value,
+    manifest: &str,
+    sourceless: &[(&str, &str, &str)],
+) -> Result<Vec<String>> {
+    let mut problems = vec![];
+    let mut declared = BTreeSet::new();
+    let mut excused = BTreeSet::new();
+    for package in metadata["packages"]
+        .as_array()
+        .ok_or("missing Cargo packages")?
+    {
+        let name = package["name"].as_str().ok_or("missing package name")?;
+        let dir = Path::new(
+            package["manifest_path"]
+                .as_str()
+                .ok_or("missing manifest path")?,
+        )
+        .parent()
+        .ok_or("manifest has no parent")?;
+        let (mut shipped, mut anywhere) = (BTreeSet::new(), BTreeSet::new());
+        let mut files = vec![];
+        walk(dir, &mut files)?;
+        for file in files
+            .iter()
+            .filter(|p| p.extension().is_some_and(|s| s == "rs"))
+        {
+            let roots = path_roots(&read(file)?)
+                .map_err(|e| format!("unused dependencies: {}: {e}", file.display()))?;
+            if file.starts_with(dir.join("src")) || *file == dir.join("build.rs") {
+                shipped.extend(roots.iter().cloned());
+            }
+            anywhere.extend(roots);
+        }
+        // Code names a dependency by its manifest key, with `-` written as `_`.
+        let mut kinds: BTreeMap<String, (&str, BTreeSet<&str>)> = BTreeMap::new();
+        for dep in package["dependencies"]
+            .as_array()
+            .ok_or("missing dependencies")?
+        {
+            let dependency = dep["name"].as_str().ok_or("missing dependency name")?;
+            declared.insert(dependency);
+            let key = dep["rename"]
+                .as_str()
+                .unwrap_or(dependency)
+                .replace('-', "_");
+            let entry = kinds.entry(key).or_insert((dependency, BTreeSet::new()));
+            entry.1.insert(dep["kind"].as_str().unwrap_or("normal"));
+        }
+        for (key, (dependency, kinds)) in kinds {
+            let unused = if kinds.iter().any(|kind| *kind != "dev") {
+                (!shipped.contains(&key)).then_some("no use in src/ or build.rs")
+            } else {
+                (!anywhere.contains(&key)).then_some("dev-dependency with no use in the crate")
+            };
+            let Some(why) = unused else { continue };
+            if sourceless
+                .iter()
+                .any(|(c, d, _)| *c == name && *d == dependency)
+            {
+                excused.insert((name, dependency));
+            } else {
+                problems.push(format!("{name} -> {dependency}: {why}"));
+            }
+        }
+    }
+    for (name, dependency, _) in sourceless {
+        if !excused.contains(&(*name, *dependency)) {
+            problems.push(format!(
+                "{name} -> {dependency}: SOURCELESS lists it, but the crate uses it or does not declare it"
+            ));
+        }
+    }
+    let entries = manifest
+        .lines()
+        .skip_while(|line| line.trim() != "[workspace.dependencies]")
+        .skip(1)
+        .take_while(|line| !line.trim_start().starts_with('['))
+        .filter_map(|line| line.split_once('=').map(|(key, _)| key.trim()))
+        .filter(|key| !key.is_empty() && !key.starts_with('#'));
+    for entry in entries {
+        if !declared.contains(entry) {
+            problems.push(format!(
+                "[workspace.dependencies] {entry}: no crate declares it"
+            ));
+        }
+    }
+    Ok(problems)
+}
+
+/// Names that a Rust file uses as the first segment of a path (`name::`), or
+/// right after `use` or `extern crate`. Comments and string literals do not
+/// count; macro arguments do.
+fn path_roots(text: &str) -> syn::Result<BTreeSet<String>> {
+    use syn::{buffer::Cursor, parse::Parser};
+    fn tokens<'a>(mut cursor: Cursor<'a>, roots: &mut BTreeSet<String>) -> Cursor<'a> {
+        let colon = |c: Cursor<'a>| c.punct().filter(|(p, _)| p.as_char() == ':');
+        let mut previous = String::new();
+        while !cursor.eof() {
+            if let Some((inside, _, _, next)) = cursor.any_group() {
+                tokens(inside, roots);
+                previous.clear();
+                cursor = next;
+            } else if let Some((ident, next)) = cursor.ident() {
+                let name = ident.to_string();
+                if colon(next).and_then(|(_, after)| colon(after)).is_some()
+                    || matches!(previous.as_str(), "use" | "crate")
+                {
+                    roots.insert(name.clone());
+                }
+                previous = name;
+                cursor = next;
+            } else if let Some((_, next)) = cursor.token_tree() {
+                previous.clear();
+                cursor = next;
+            } else {
+                break;
+            }
+        }
+        cursor
+    }
+    let mut roots = BTreeSet::new();
+    let parse =
+        |input: syn::parse::ParseStream| input.step(|cursor| Ok(((), tokens(*cursor, &mut roots))));
+    parse.parse_str(text)?;
+    Ok(roots)
 }
 /// Every quality gate; `with_docs` false leaves the docs gate to its own job.
 pub fn all(with_docs: bool) -> Result<Value> {
@@ -692,7 +863,78 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::starts_cargo;
+    use super::{starts_cargo, unused_dependencies};
+    use serde_json::json;
+    use std::fs;
+
+    #[test]
+    fn finds_dependencies_with_no_use() {
+        let dir = std::env::temp_dir().join(format!("currents-unused-{}", std::process::id()));
+        for (path, text) in [
+            (
+                "src/lib.rs",
+                "use serde::Serialize;\n\
+                 // tokio::spawn appears only in this comment.\n\
+                 /// time::Date appears only in this doc comment.\n\
+                 pub fn f() -> &'static str { assert!(sha2::ok()); \"thiserror::Error\" }\n",
+            ),
+            (
+                "tests/flow.rs",
+                "#[test] fn t() { uuid::new(); serde_json::json!({\"a\": tempfile::dir()}); tzdb::get(); }\n",
+            ),
+            ("examples/demo.rs", "extern crate csv;\nfn main() {}\n"),
+            ("build.rs", "fn main() { cc::Build::new(); }\n"),
+        ] {
+            let path = dir.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let dependency = |name: &str, kind: Option<&str>| json!({"name": name, "kind": kind});
+        let metadata = json!({"packages": [{
+            "name": "currents-demo",
+            "manifest_path": dir.join("Cargo.toml"),
+            "dependencies": [
+                dependency("serde", None),
+                dependency("sha2", None),
+                dependency("serde_json", None),
+                dependency("tokio", None),
+                dependency("time", None),
+                dependency("thiserror", None),
+                dependency("uuid", None),
+                dependency("uuid", Some("dev")),
+                dependency("libsqlite3-sys", None),
+                dependency("cc", Some("build")),
+                dependency("tempfile", Some("dev")),
+                dependency("csv", Some("dev")),
+                dependency("proptest", Some("dev")),
+                {"name": "jiff-tzdb", "kind": "dev", "rename": "tzdb"},
+            ],
+        }]});
+        let manifest = "[workspace]\nmembers = [\"demo\"]\n\n[workspace.dependencies]\n\
+                        serde = \"1\"\n# clap = \"4\"\nclap = { version = \"4\" }\n\
+                        jiff-tzdb = \"1\"\n\n[patch.crates-io]\nunused = { path = \"x\" }\n";
+        let sourceless = [
+            ("currents-demo", "libsqlite3-sys", "Build effect only."),
+            ("currents-demo", "serde", "Stale: the crate uses it."),
+            ("currents-gone", "zeroize", "Stale: no such crate."),
+        ];
+        let problems = unused_dependencies(&metadata, manifest, &sourceless).unwrap();
+        fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(
+            problems,
+            [
+                "currents-demo -> proptest: dev-dependency with no use in the crate",
+                "currents-demo -> serde_json: no use in src/ or build.rs",
+                "currents-demo -> thiserror: no use in src/ or build.rs",
+                "currents-demo -> time: no use in src/ or build.rs",
+                "currents-demo -> tokio: no use in src/ or build.rs",
+                "currents-demo -> uuid: no use in src/ or build.rs",
+                "currents-demo -> serde: SOURCELESS lists it, but the crate uses it or does not declare it",
+                "currents-gone -> zeroize: SOURCELESS lists it, but the crate uses it or does not declare it",
+                "[workspace.dependencies] clap: no crate declares it",
+            ]
+        );
+    }
 
     #[test]
     fn finds_functions_that_start_cargo() {

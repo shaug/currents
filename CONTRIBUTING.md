@@ -74,6 +74,15 @@ it rejects entries whose function no longer starts cargo. CI job timeouts sit
 at about twice the slowest job in recent runs, so a job that doubles in time
 fails instead of running for an hour.
 
+The quality gate's dependency check (`cargo xtask qualify dependencies`) runs
+cargo-deny and rejects a dependency with no use. A normal or build dependency
+needs a use in its crate's `src/` or `build.rs`, a dev-dependency needs a use
+anywhere in its crate, and a `[workspace.dependencies]` entry needs a crate that
+declares it. A dependency that stays only for its effect on the build, such as
+one that turns on SQLCipher, needs an entry with its reason in `SOURCELESS` in
+`xtask/src/quality.rs`. The check rejects an entry whose crate uses the
+dependency or no longer declares it.
+
 The vendored suite's result changes only with `vendor/`, `patches/`,
 `rust-toolchain.toml`, `.cargo/` or its test file. The CI `doubleentry` job
 hashes those files with git, adds the OS and compiler, and looks for a recorded
