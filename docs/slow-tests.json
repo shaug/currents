@@ -72,11 +72,6 @@
       "reason": "Took 59.9 s at most (Linux) in the 20 main CI runs from 46496365194 to 46635117487."
     },
     {
-      "test": "currents-storage/encrypted_files cur_006_3",
-      "limit_seconds": 120,
-      "reason": "Took 56.8 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
-    },
-    {
       "test": "currents-service/synthetic_slice cur_014_2_slice_fault",
       "limit_seconds": 100,
       "reason": "Took 49.6 s at most (MSRV) in the 20 main CI runs from 46496365194 to 46635117487."
