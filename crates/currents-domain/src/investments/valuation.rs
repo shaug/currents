@@ -147,7 +147,7 @@ pub struct AllocationV1 {
 /// `exact` rounded half to even to `exponent`, and `exact` minus that value.
 fn rounded(exact: Money, exponent: u8) -> Result<(Money, Money), EngineError> {
     let value = exact.round_half_even(exponent)?;
-    Ok((value, exact.checked_sub(&value)?.normalized()?))
+    Ok((value, exact.checked_sub(&value, "remainder")?.normalized()?))
 }
 
 /// `quantity` times `price` in the price's currency, rounded half to even to
@@ -221,7 +221,7 @@ fn converted(
     let TemporalValue::Date { civil, .. } = rate.observed else {
         return Err(EngineError::refused("currency"));
     };
-    let (value, remainder) = rounded(amount.convert(&rate.rate)?, currency.exponent)?;
+    let (value, remainder) = rounded(amount.convert(&rate.rate, "currency")?, currency.exponent)?;
     Ok(Some(ConvertedValueV1 {
         value,
         remainder,
@@ -355,12 +355,12 @@ impl ValuationEngine {
             }
             let balance = Money::from(posted(state, id, component.unit_id, on)?);
             let converted = if balance.unit_id() == currency.id {
-                known = known.checked_add(&balance)?;
+                known = known.checked_add(&balance, "accounts")?;
                 None
             } else {
                 let converted = converted(state, balance, &currency, on)?;
                 match &converted {
-                    Some(c) => known = known.checked_add(&c.value)?,
+                    Some(c) => known = known.checked_add(&c.value, "accounts")?,
                     None => unconverted.push(id),
                 }
                 converted
@@ -381,7 +381,7 @@ impl ValuationEngine {
                     let days = (on, *observed);
                     let value = computed(state, holdings.quantity, price, &currency, days)?;
                     if let HoldingValueV1::Computed(computed) = &value {
-                        known = known.checked_add(&computed.valued())?;
+                        known = known.checked_add(&computed.valued(), "positions")?;
                     }
                     value
                 }
@@ -442,7 +442,7 @@ impl ValuationEngine {
                 HoldingValueV1::Computed(computed) => {
                     let zero = Money::zero(valuation.currency);
                     let total = values.entry(position.security).or_insert(zero);
-                    *total = total.checked_add(&computed.valued())?;
+                    *total = total.checked_add(&computed.valued(), "positions")?;
                 }
                 HoldingValueV1::Unknown(_) => {
                     unknown.insert(position.security);

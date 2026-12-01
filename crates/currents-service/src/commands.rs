@@ -53,7 +53,8 @@ impl CommandPlan {
                     | FrozenNativeOperationV1::Unit(_) => false,
                 })
         {
-            return Err(EngineError::invalid());
+            // The planner's plan must disclose every account it touches.
+            return Err(crate::admission::error(ErrorClass::IntegrityFailure));
         }
         Ok(())
     }

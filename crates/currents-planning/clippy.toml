@@ -1,0 +1,8 @@
+# Clippy reads only the nearest clippy.toml, so this repeats the root settings.
+# Tests may use assertion panics; production is linted separately without cfg(test).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+disallowed-methods = [
+    { path = "currents_types::errors::EngineError::invalid", reason = "a planning refusal names the field it rejected: use EngineError::refused" },
+]

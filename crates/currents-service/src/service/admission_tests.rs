@@ -34,13 +34,14 @@ async fn finished_admissions_do_not_count_against_the_limit() {
     }
     let body = f.body(90);
     let auth = f.approve(&body).await;
-    // Unfinished work fills the ledger.
+    // Unfinished work fills the ledger, and a retry can work once it
+    // finishes.
     assert_eq!(
         f.service
             .submit(f.ctx(), body.clone(), f.auth(auth.approval.clone()))
             .await
             .unwrap_err(),
-        EngineError::invalid()
+        EngineError::unavailable()
     );
 
     for (n, entry) in f
@@ -71,7 +72,7 @@ async fn finished_admissions_do_not_count_against_the_limit() {
             .command_result(f.ctx(), id(5001), other)
             .await
             .unwrap_err(),
-        EngineError::invalid()
+        EngineError::refused("digest")
     );
     f.service.close().await.unwrap();
 }
@@ -105,7 +106,7 @@ async fn a_canceled_command_waiting_for_the_writer_keeps_its_entry() {
     let refused = tokio::time::timeout(std::time::Duration::from_secs(20), submit)
         .await
         .expect("the submit was admitted and waited for the writer");
-    assert_eq!(refused.unwrap_err(), EngineError::invalid());
+    assert_eq!(refused.unwrap_err(), EngineError::unavailable());
     drop(serial);
     let settled = task.await.unwrap().unwrap();
     assert_eq!(settled.state, CommandState::DefinitelyNotCommitted);

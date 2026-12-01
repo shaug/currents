@@ -41,7 +41,13 @@ pub(crate) async fn restore(
     through: CommitSeq,
     data: &ForecastCalendarDataV1,
 ) -> Result<CalendarEngine, EngineError> {
-    let bytes =
-        crate::replay::retained(source, through, &data.timezone_data, MAX_TIMEZONE_BYTES).await?;
+    let bytes = crate::replay::retained(
+        source,
+        through,
+        &data.timezone_data,
+        MAX_TIMEZONE_BYTES,
+        "timezone_data",
+    )
+    .await?;
     CalendarEngine::from_saved(data, &bytes)
 }

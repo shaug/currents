@@ -49,6 +49,14 @@ pub(crate) fn actions(state: &DomainState) -> impl Iterator<Item = &CorporateAct
         .filter(move |action| !retired.contains(&action.id))
 }
 
+/// The effective day of the latest committed split of `security`.
+pub(crate) fn latest_split(
+    state: &DomainState,
+    security: SecurityId,
+) -> Result<Option<Date>, EngineError> {
+    Ok(split_days(state, security)?.into_iter().max())
+}
+
 /// The effective day of each committed split of `security`.
 fn split_days(state: &DomainState, security: SecurityId) -> Result<Vec<Date>, EngineError> {
     let mut days = Vec::new();
@@ -102,7 +110,7 @@ pub(crate) fn after_splits(
     security: SecurityId,
     effective: &TemporalValue,
 ) -> Result<(), EngineError> {
-    let Some(latest) = split_days(state, security)?.into_iter().max() else {
+    let Some(latest) = latest_split(state, security)? else {
         return Ok(());
     };
     if day(effective)? < latest {
@@ -138,7 +146,7 @@ fn held_before(
         if on >= effective {
             return Err(EngineError::refused("effective").naming(id));
         }
-        held = held.checked_add(&posting.amount)?;
+        held = held.checked_add(&posting.amount, "quantity")?;
     }
     held.normalized()
 }
@@ -436,8 +444,12 @@ impl InvestmentEngine {
                 return Err(EngineError::refused("effective").naming(position.id));
             }
             let (exact, kept) = ratio(held, split, exponent)?;
-            let change = kept.checked_add(&held.checked_neg()?)?.normalized()?;
-            let fraction = exact.checked_add(&kept.checked_neg()?)?.normalized()?;
+            let change = kept
+                .checked_add(&held.checked_neg()?, "terms")?
+                .normalized()?;
+            let fraction = exact
+                .checked_add(&kept.checked_neg()?, "terms")?
+                .normalized()?;
             if change.coefficient != 0 {
                 let adjustment = adjustments
                     .get(&position.id)

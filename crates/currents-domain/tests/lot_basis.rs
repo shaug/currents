@@ -214,7 +214,7 @@ fn cur_022_1_fractional_fifo_basis() {
         let SourceValue::Known(cost) = lot.remaining_cost else {
             panic!("a known cost")
         };
-        total = total.checked_add(&cost).unwrap();
+        total = total.checked_add(&cost, "amount").unwrap();
     }
     assert_eq!(
         total.normalized().unwrap(),
@@ -264,7 +264,11 @@ fn cur_022_1_fractional_fifo_basis() {
     let between = lots_on(&state, "2026-07-02");
     assert_eq!(between[0].remaining_cost, known(usd(&o["remaining_cost"])));
     assert_eq!(
-        first.checked_add(&second).unwrap().normalized().unwrap(),
+        first
+            .checked_add(&second, "amount")
+            .unwrap()
+            .normalized()
+            .unwrap(),
         Money::from(usd(&o["original_cost"]))
     );
     assert_eq!(
@@ -778,7 +782,7 @@ fn cur_022_3_gross_and_net_gain_once() {
         let zero = usd(&"0".into());
         let a = balance_of(after, n).unwrap_or(zero);
         let b = balance_of(before, n).unwrap_or(zero);
-        a.checked_add(&b.checked_neg().unwrap())
+        a.checked_add(&b.checked_neg().unwrap(), "amount")
             .unwrap()
             .normalized()
             .unwrap()
@@ -926,7 +930,11 @@ fn cur_022_4_partial_cents_sum_to_cost() {
                 remainder(&o["remainders"][k])
             )]
         );
-        credits = credits.checked_add(&cost).unwrap().normalized().unwrap();
+        credits = credits
+            .checked_add(&cost, "amount")
+            .unwrap()
+            .normalized()
+            .unwrap();
     }
     assert_eq!(credits, usd(&o["original_cost"]));
     assert_eq!(balance_of(&state, K), Some(usd(&"0".into())));
@@ -1254,7 +1262,11 @@ fn cur_022_split_keeps_aggregate_cost() {
         let SourceValue::Known(remaining) = lot.remaining_cost else {
             panic!("a known cost")
         };
-        cost = cost.checked_add(&remaining).unwrap().normalized().unwrap();
+        cost = cost
+            .checked_add(&remaining, "amount")
+            .unwrap()
+            .normalized()
+            .unwrap();
     }
     assert_eq!(Some(cost.amount()), balance_of(&state, K));
     assert_eq!(balance_of(&state, Q), Some(balance(4, SECA_UNIT)));
@@ -2340,6 +2352,11 @@ fn cur_022_trade_correction_refusals() {
     // quantity it held.
     let later = retrade(&split, 8400, Buy, buy, Some("2026-04-02"));
     refused(&split, recognition(8200), &later);
+    // Only that case is unsupported; any other error is returned as it is.
+    assert_eq!(
+        replace_trade(&split, recognition(8200), &later).unwrap_err(),
+        EngineError::version()
+    );
 }
 
 #[test]
@@ -3552,7 +3569,7 @@ fn cur_022_backfill_reverses_dependent_basis() {
     );
     let readopted = adopted(&next, &fresh);
     let left = usd(&o["carrying"])
-        .checked_add(&cost.checked_neg().unwrap())
+        .checked_add(&cost.checked_neg().unwrap(), "amount")
         .unwrap();
     assert_eq!(balance_of(&readopted, K), Some(left.normalized().unwrap()));
 }

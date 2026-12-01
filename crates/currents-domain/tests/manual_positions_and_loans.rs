@@ -871,7 +871,7 @@ fn journal(state: &DomainState) -> BTreeMap<AccountId, Amount> {
             let zero = Amount::new(0, 0, posting.amount.unit_id).unwrap();
             let total = totals.entry(posting.account_id).or_insert(zero);
             *total = total
-                .checked_add(&posting.amount)
+                .checked_add(&posting.amount, "amount")
                 .unwrap()
                 .normalized()
                 .unwrap();
@@ -1461,7 +1461,9 @@ fn owned_world() -> DomainState {
         // the cutoff spends its opening on that day.
         let anchor = usd(spec["anchor"].as_str().unwrap());
         if anchor != opening {
-            let spent = anchor.checked_add(&opening.checked_neg().unwrap()).unwrap();
+            let spent = anchor
+                .checked_add(&opening.checked_neg().unwrap(), "amount")
+                .unwrap();
             recognize(&mut state, n + 80, n, spent, cutoff);
         }
     }
@@ -2613,7 +2615,11 @@ fn cur_024_loan_payment_replay() {
         .iter_mut()
         .find(|p| p.original.account_id == account(I))
         .unwrap();
-    interest.original.amount = interest.original.amount.checked_add(&fee).unwrap();
+    interest.original.amount = interest
+        .original
+        .amount
+        .checked_add(&fee, "amount")
+        .unwrap();
     let total = interest.native_coefficient.parse::<i128>().unwrap() + fee_native;
     interest.native_coefficient = total.to_string();
     let c = admission::candidate(&state, plan.records.clone(), investments::rebound(feeless));
@@ -2730,7 +2736,9 @@ fn unknown_split(mut request: LoanPaymentV1, principal: Option<&str>) -> LoanPay
             let mut posting = request.terms.postings[1].clone();
             posting.amount = amount;
             postings.push(posting);
-            rest = rest.checked_add(&amount.checked_neg().unwrap()).unwrap();
+            rest = rest
+                .checked_add(&amount.checked_neg().unwrap(), "amount")
+                .unwrap();
         }
         None => {
             request.principal_leg = None;

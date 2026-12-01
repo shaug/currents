@@ -187,7 +187,7 @@ impl LoanEngine {
         for portion in &request.portions {
             let amount = amount(state, loan.unit_id, portion)?;
             if let Some(amount) = amount {
-                total = total.checked_add(&amount)?;
+                total = total.checked_add(&amount, "portions")?;
             }
             amounts.push(amount);
         }
@@ -261,7 +261,7 @@ impl LoanEngine {
                 cash_dates.0,
                 cash_dates.1,
             ));
-            slot.0 = slot.0.checked_add(&amount)?;
+            slot.0 = slot.0.checked_add(&amount, "portions")?;
         }
         if let Some(rest) = &unresolved {
             required.insert(rest.account, (rest.amount, cash_dates.0, cash_dates.1));

@@ -110,7 +110,7 @@ fn source_key() -> DatasetKey {
 
 /// The ID `n` names. Every caller passes a nonzero `n`, so it is never nil.
 fn fresh<T: Id>(n: u128) -> T {
-    T::new(uuid::Uuid::from_u128(n)).unwrap_or_else(|_| unreachable!("a nonzero UUID"))
+    T::new(uuid::Uuid::from_u128(n)).unwrap_or_else(|| unreachable!("a nonzero UUID"))
 }
 
 fn dataset() -> DatasetId {
@@ -1727,10 +1727,11 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
     Ok(())
 }
 
-/// The service never plans, authorizes or reads the clock during replay.
+/// The service never plans, authorizes or reads the clock during replay, so
+/// this benchmark's service supports none of them.
 struct Unused;
 fn unused() -> EngineError {
-    EngineError::invalid()
+    EngineError::version()
 }
 impl CommandPlanner for Unused {
     fn prepare(

@@ -72,7 +72,9 @@ pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
             let total = totals
                 .entry(posting.original.account_id)
                 .or_insert(amount(0));
-            *total = total.checked_add(&posting.original.amount).unwrap();
+            *total = total
+                .checked_add(&posting.original.amount, "amount")
+                .unwrap();
         }
     }
     totals

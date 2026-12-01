@@ -102,7 +102,7 @@ pub(crate) fn room(
         dropped.push(id);
     }
     if entries >= MAX_ADMISSIONS || retained > MAX_RETAINED_BYTES {
-        return Err(EngineError::invalid());
+        return Err(EngineError::unavailable());
     }
     Ok(dropped)
 }

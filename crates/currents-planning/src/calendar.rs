@@ -44,19 +44,23 @@ impl CalendarEngine {
     pub fn from_saved(data: &ForecastCalendarDataV1, bytes: &[u8]) -> Result<Self, EngineError> {
         let engine = Self::parse(&data.timezone, &data.timezone_data_version, bytes)?;
         if engine.data != *data {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("timezone_data"));
         }
         Ok(engine)
     }
+    /// Each refusal names the field of `ForecastCalendarDataV1` it checks.
     fn parse(zone: &str, version: &str, bytes: &[u8]) -> Result<Self, EngineError> {
-        if bytes.is_empty()
-            || bytes.len() > MAX_TIMEZONE_BYTES
-            || version.is_empty()
-            || zone.is_empty()
-        {
-            return Err(EngineError::invalid());
+        if bytes.is_empty() || bytes.len() > MAX_TIMEZONE_BYTES {
+            return Err(EngineError::refused("timezone_data"));
         }
-        let zone_value = TimeZone::tzif(zone, bytes).map_err(|_| EngineError::invalid())?;
+        if version.is_empty() {
+            return Err(EngineError::refused("timezone_data_version"));
+        }
+        if zone.is_empty() {
+            return Err(EngineError::refused("timezone"));
+        }
+        let zone_value =
+            TimeZone::tzif(zone, bytes).map_err(|_| EngineError::refused("timezone_data"))?;
         Ok(Self {
             zone: zone_value,
             data: ForecastCalendarDataV1 {
@@ -89,7 +93,7 @@ impl CalendarEngine {
             ConversionPolicy::Earlier => ambiguous.earlier(),
             ConversionPolicy::Later => ambiguous.later(),
         }
-        .map_err(|_| EngineError::invalid())?;
+        .map_err(|_| EngineError::refused("local"))?;
         OffsetDateTime::from_unix_timestamp_nanos(timestamp.as_nanosecond())
             .map_err(|_| EngineError::precision())
     }
@@ -104,7 +108,7 @@ impl CalendarEngine {
             return Err(EngineError::version());
         }
         if !matches!(months, 1 | 3 | 12) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("months"));
         }
         let end = from_civil(
             to_civil(start)?
@@ -146,7 +150,7 @@ impl CalendarEngine {
             }
             ordinals.insert(n);
             if ordinals.len() > 4000 {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("recurrence"));
             }
             n = n.checked_add(1).ok_or_else(EngineError::precision)?;
         }
@@ -157,7 +161,7 @@ impl CalendarEngine {
         let mut result = vec![];
         for n in ordinals {
             let Some(mut due) = nominal(c, n)? else {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("exceptions.ordinal"));
             };
             let mut legs = c.legs.clone();
             if let Some(e) = c.exceptions.iter().find(|e| e.ordinal.0 == n) {
@@ -176,10 +180,14 @@ impl CalendarEngine {
             if due < lower || due > upper {
                 continue;
             }
-            let range = settlement(due, &c.settlement, c.due_date.0)?;
+            let range = settlement(due, &c.settlement, c.due_date.0, "settlement")?;
             for leg in &mut legs {
-                leg.settlement =
-                    SettlementRuleV1::Range(settlement(due, &leg.settlement, c.due_date.0)?);
+                leg.settlement = SettlementRuleV1::Range(settlement(
+                    due,
+                    &leg.settlement,
+                    c.due_date.0,
+                    "legs.settlement",
+                )?);
             }
             result.push(OccurrenceV1 {
                 key: OccurrenceKeyV1 {
@@ -245,14 +253,14 @@ pub(crate) fn nominal(c: &CommitmentV1, ordinal: u64) -> Result<Option<Date>, En
             date = date
                 .with()
                 .day(1)
-                .month(i8::try_from(month).map_err(|_| EngineError::invalid())?)
+                .month(i8::try_from(month).map_err(|_| EngineError::refused("recurrence.month"))?)
                 .build()
-                .map_err(|_| EngineError::invalid())?;
+                .map_err(|_| EngineError::refused("recurrence.month"))?;
         }
         let day = match &c.recurrence.day {
             Some(RecurrenceDayV1::LastDay(_)) => date.days_in_month(),
             Some(RecurrenceDayV1::Day(d)) => i8::try_from(*d)
-                .map_err(|_| EngineError::invalid())?
+                .map_err(|_| EngineError::refused("recurrence.day"))?
                 .min(date.days_in_month()),
             None => anchor.day().min(date.days_in_month()),
         };
@@ -260,14 +268,17 @@ pub(crate) fn nominal(c: &CommitmentV1, ordinal: u64) -> Result<Option<Date>, En
             .with()
             .day(day)
             .build()
-            .map_err(|_| EngineError::invalid())?;
+            .map_err(|_| EngineError::refused("recurrence.day"))?;
     }
     from_civil(date).map(Some)
 }
+/// The settlement range of `rule` for a due date. A refusal names `field`,
+/// the caller's path to the rule.
 fn settlement(
     due: Date,
     rule: &SettlementRuleV1,
     anchor: Date,
+    field: &'static str,
 ) -> Result<SettlementRangeV1, EngineError> {
     let mut d = to_civil(due)?;
     match rule {
@@ -290,7 +301,7 @@ fn settlement(
         }
         SettlementRuleV1::Range(r) => {
             if r.earliest.0 > r.latest.0 {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused(field));
             }
             let shifted = |date: Date| {
                 let days = date
@@ -324,48 +335,71 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
     if c.recurrence_version != 1 || c.calendar_data.calendar_version != 1 {
         return Err(EngineError::version());
     }
-    if c.version == 0
-        || c.series_generation == 0
-        || c.recurrence.interval == 0
-        || c.legs.is_empty()
-        || c.legs.len() > 1000
-        || c.exceptions.len() > 4000
-        || c.end.is_some_and(|end| end.0 < c.start.0)
-        || c.calendar_data.timezone.is_empty()
-        || c.calendar_data.timezone_data_version.is_empty()
-        || c.calendar_data.timezone_data.byte_count.0 == 0
-        || c.calendar_data.timezone_data.byte_count.0 > MAX_TIMEZONE_BYTES as u64
-        || c.provenance.authority != AuthorityKind::Owner
-        || c.provenance.kind != DecisionKind::Planning
-        || c.calendar_data.timezone_data.media_type != "application/tzif"
-        || !c.calendar_data.holidays.is_empty()
-    {
-        return Err(EngineError::invalid());
+    let data = &c.calendar_data;
+    let checks = [
+        (c.version == 0, "version"),
+        (c.series_generation == 0, "series_generation"),
+        (c.recurrence.interval == 0, "recurrence.interval"),
+        (c.legs.is_empty() || c.legs.len() > 1000, "legs"),
+        (c.exceptions.len() > 4000, "exceptions"),
+        (c.end.is_some_and(|end| end.0 < c.start.0), "end"),
+        (data.timezone.is_empty(), "calendar_data.timezone"),
+        (
+            data.timezone_data_version.is_empty(),
+            "calendar_data.timezone_data_version",
+        ),
+        (
+            data.timezone_data.byte_count.0 == 0
+                || data.timezone_data.byte_count.0 > MAX_TIMEZONE_BYTES as u64,
+            "calendar_data.timezone_data.byte_count",
+        ),
+        (
+            data.timezone_data.media_type != "application/tzif",
+            "calendar_data.timezone_data.media_type",
+        ),
+        (!data.holidays.is_empty(), "calendar_data.holidays"),
+        (
+            c.provenance.authority != AuthorityKind::Owner,
+            "provenance.authority",
+        ),
+        (
+            c.provenance.kind != DecisionKind::Planning,
+            "provenance.kind",
+        ),
+    ];
+    if let Some((_, field)) = checks.iter().find(|(refused, _)| *refused) {
+        return Err(EngineError::refused(field));
     }
-    match c.recurrence.cadence {
-        RecurrenceCadenceV1::Once | RecurrenceCadenceV1::Daily | RecurrenceCadenceV1::Weekly
-            if c.recurrence.day.is_some() || c.recurrence.month.is_some() =>
-        {
-            return Err(EngineError::invalid());
+    let (day, month) = match c.recurrence.cadence {
+        RecurrenceCadenceV1::Once | RecurrenceCadenceV1::Daily | RecurrenceCadenceV1::Weekly => {
+            (false, false)
         }
-        RecurrenceCadenceV1::Monthly if c.recurrence.month.is_some() => {
-            return Err(EngineError::invalid());
-        }
-        _ => {}
-    }
-    if c.recurrence.month.is_some_and(|m| !(1..=12).contains(&m))
+        RecurrenceCadenceV1::Monthly => (true, false),
+        RecurrenceCadenceV1::Annual => (true, true),
+    };
+    if c.recurrence.day.is_some() && !day
         || matches!(c.recurrence.day, Some(RecurrenceDayV1::Day(d)) if !(1..=31).contains(&d))
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("recurrence.day"));
     }
-    validate_amounts(&c.amounts)?;
-    settlement(c.due_date.0, &c.settlement, c.due_date.0)?;
+    if c.recurrence.month.is_some() && !month
+        || c.recurrence.month.is_some_and(|m| !(1..=12).contains(&m))
+    {
+        return Err(EngineError::refused("recurrence.month"));
+    }
+    validate_amounts(&c.amounts, "amounts")?;
+    settlement(c.due_date.0, &c.settlement, c.due_date.0, "settlement")?;
     let mut ids = BTreeSet::new();
     for leg in &c.legs {
-        validate_amounts(&leg.amounts)?;
-        settlement(c.due_date.0, &leg.settlement, c.due_date.0)?;
+        validate_amounts(&leg.amounts, "legs.amounts")?;
+        settlement(
+            c.due_date.0,
+            &leg.settlement,
+            c.due_date.0,
+            "legs.settlement",
+        )?;
         if !ids.insert(leg.id) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("legs.id"));
         }
     }
     let mut ordinals = BTreeSet::new();
@@ -373,23 +407,26 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
         let mut replacement_ids = BTreeSet::new();
         for leg in &e.legs {
             if !replacement_ids.insert(leg.id) {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("exceptions.legs.id"));
             }
-            validate_amounts(&leg.amounts)?;
+            validate_amounts(&leg.amounts, "exceptions.legs.amounts")?;
             settlement(
                 e.due_date.unwrap_or(c.due_date).0,
                 &leg.settlement,
                 c.due_date.0,
+                "exceptions.legs.settlement",
             )?;
         }
         if !ordinals.insert(e.ordinal) || nominal(c, e.ordinal.0)?.is_none() {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("exceptions.ordinal"));
         }
     }
     Ok(())
 }
 
-fn validate_amounts(a: &PlanningAmountsV1) -> Result<(), EngineError> {
+/// Check one set of planned amounts. A refusal names `field`, the caller's
+/// path to them.
+fn validate_amounts(a: &PlanningAmountsV1, field: &'static str) -> Result<(), EngineError> {
     let nominal = match &a.nominal {
         SourceValue::Known(a) => Some(a),
         _ => None,
@@ -403,10 +440,10 @@ fn validate_amounts(a: &PlanningAmountsV1) -> Result<(), EngineError> {
             .iter()
             .any(|value| matches!(value, SourceValue::Known(_)))
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused(field));
     }
     if nominal.is_none() && range.is_none() {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused(field));
     }
     if let Some(a) = nominal {
         a.checked_rescale(a.scale)?;
@@ -416,13 +453,13 @@ fn validate_amounts(a: &PlanningAmountsV1) -> Result<(), EngineError> {
             || b.unit_id != h.unit_id
             || nominal.is_some_and(|n| n.unit_id != b.unit_id)
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused(field));
         }
         let scale = l.scale.max(b.scale).max(h.scale);
         if l.checked_rescale(scale)?.coefficient > b.checked_rescale(scale)?.coefficient
             || b.checked_rescale(scale)?.coefficient > h.checked_rescale(scale)?.coefficient
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused(field));
         }
     }
     Ok(())

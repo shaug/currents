@@ -134,7 +134,7 @@ pub(crate) fn portions<'a>(
         if (first.observation, first.parse_product) != (source.observation, source.parse_product) {
             return Err(EngineError::refused("parse_product").naming(source.parse_product));
         }
-        *total = total.checked_add(&source.amount)?;
+        *total = total.checked_add(&source.amount, "amount")?;
     }
     Ok(portions)
 }
@@ -432,7 +432,7 @@ pub(crate) fn entry(
         }
         posting.amount.checked_rescale(unit.exponent)?;
         let sum = sums.entry(unit.id).or_insert(Amount::new(0, 0, unit.id)?);
-        *sum = sum.checked_add(&posting.amount)?;
+        *sum = sum.checked_add(&posting.amount, paths.0)?;
     }
     if sums.values().any(|a| a.coefficient != 0) {
         return Err(EngineError {
@@ -510,7 +510,7 @@ fn monetary(
                 let sum = external
                     .entry(c.account_id)
                     .or_insert(Amount::new(0, 0, c.unit_id)?);
-                *sum = sum.checked_add(&posting.amount)?;
+                *sum = sum.checked_add(&posting.amount, "status.terms.postings.amount")?;
             }
             AccountOriginV1::Internal(control) => match control.role {
                 ControlRoleV1::UnresolvedEquity => {
@@ -559,7 +559,7 @@ fn monetary(
             0,
             item.leg.movement.unit_id,
         )?);
-        *sum = sum.checked_add(&item.leg.movement)?;
+        *sum = sum.checked_add(&item.leg.movement, "legs.leg.movement")?;
     }
     if legs.len() != external.len() {
         return Err(EngineError::refused("legs"));

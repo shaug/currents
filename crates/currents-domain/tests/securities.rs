@@ -415,7 +415,7 @@ fn changes(before: &DomainState, after: &DomainState) -> BTreeMap<AccountId, Amo
         let old = before.get(account).copied().unwrap_or(zero);
         let new = after.get(account).copied().unwrap_or(zero);
         let delta = new
-            .checked_add(&old.checked_neg().unwrap())
+            .checked_add(&old.checked_neg().unwrap(), "amount")
             .unwrap()
             .normalized()
             .unwrap();
@@ -506,7 +506,7 @@ fn cur_021_1_buy_commits_cash_and_quantity() {
             .iter()
             .filter(|p| p.unit.id == unit)
             .try_fold(Amount::new(0, 0, unit).unwrap(), |sum, p| {
-                sum.checked_add(&p.original.amount)
+                sum.checked_add(&p.original.amount, "amount")
             })
             .unwrap();
         assert_eq!(total.coefficient, 0);
@@ -2423,7 +2423,7 @@ fn balance_through(state: &DomainState, account: u32, day: &str, unit: u32) -> A
                 panic!("a civil date")
             };
             if posting.account_id == account_id(account) && on <= civil(day) {
-                total = total.checked_add(&posting.amount).unwrap();
+                total = total.checked_add(&posting.amount, "amount").unwrap();
             }
         }
     }

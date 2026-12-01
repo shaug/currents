@@ -346,7 +346,7 @@ async fn a_nonempty_destination_is_refused_without_changing_the_service() {
         .recover_into(destination(&dir).await)
         .await
         .unwrap_err();
-    assert_eq!(refused, EngineError::invalid());
+    assert_eq!(refused, EngineError::refused("destination"));
     assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
     let next = after_first(&f, 91);
     f.service.preview(f.ctx(), next).await.unwrap();

@@ -455,7 +455,7 @@ fn journal(
         if leg_day > day || anchored.as_ref().is_some_and(|(a, _)| leg_day <= a.cutoff) {
             continue;
         }
-        net = net.checked_add(&leg.movement)?;
+        net = net.checked_add(&leg.movement, "movement")?;
         counted.insert(leg.id);
     }
     let net = if unmapped {
@@ -477,7 +477,7 @@ fn journal(
     let amount = match net {
         SourceValue::Known(net) => SourceValue::Known(
             journal_sign(catalog.normal_sign, anchor.opening.amount)?
-                .checked_add(&net)?
+                .checked_add(&net, "movement")?
                 .normalized()?,
         ),
         _ => SourceValue::Unknown,
