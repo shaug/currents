@@ -1825,12 +1825,8 @@ fn cur_023_oracle_fixtures_match_engine() {
         let (cases, whole) = journal_balances(&changed).unwrap();
         assert_ne!(cases, expected);
         assert_ne!(whole, after_journal);
-    }
-}
 
-#[test]
-fn cur_023_oracle_journals_need_no_price() {
-    for text in [LEDGER_JOURNAL, BEANCOUNT_JOURNAL] {
+        // The journals need no price.
         assert!(!text.contains('@'));
         let transactions = journal(text).unwrap();
         assert_eq!(transactions.len(), 5);

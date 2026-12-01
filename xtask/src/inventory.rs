@@ -995,7 +995,6 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_023_transfer_in_other_currency_stays_unknown",
             "cur_023_explanation_names_the_rate",
             "cur_023_oracle_fixtures_match_engine",
-            "cur_023_oracle_journals_need_no_price",
             "cur_023_valuation_converts_other_currency_cash",
             "cur_023_valuation_missing_rate_leaves_cash_unknown",
             "cur_023_valuation_converts_price_in_other_currency",
