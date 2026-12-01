@@ -11,7 +11,7 @@ use currents_types::{
 };
 use currents_types::{
     accounting::{AccountingPrefixV1, FrozenAccountingManifestV1, MAX_COMMIT_ITEMS},
-    commands::{CommandResultV1, CommandState, DecisionEnvelopeV1, DomainCommitV1},
+    commands::{CommandResultV1, CommandState, DecisionEnvelopeV1, DomainCommitV1, EffectsV1},
     errors::{EngineError, ErrorClass},
     ids::{CommandId, CommitSeq, Digest, UnitCatalogId},
     records::AuthoritativeRecordV1,
@@ -548,6 +548,16 @@ impl Writer {
                     return Err(EngineError::invalid());
                 }
             }
+            let records = crate::references::effect_records(&commit.command_result.effects);
+            for chunk in records.chunks(PROBES_PER_QUERY) {
+                let ids: Vec<&str> = chunk.iter().map(String::as_str).collect();
+                let counts = tx
+                    .definition_kind_counts(&ids, crate::references::RECORDS, number)
+                    .await?;
+                if !one_kind_each(ids.len(), &counts) {
+                    return Err(EngineError::invalid());
+                }
+            }
             for staged in &input.staged {
                 tx.promote_content(
                     staged.token.as_bytes(),
@@ -918,6 +928,9 @@ impl HistoryStream {
                 return Err(schema::failure());
             }
         }
+        if !record_effects_resolve(&mut self.tx, &c.command_result.effects, self.next).await? {
+            return Err(schema::failure());
+        }
         self.previous = stored;
         self.next = self.next.checked_add(1).ok_or_else(schema::failure)?;
         Ok(Some(c))
@@ -1109,6 +1122,29 @@ async fn definition_versions(
     }
     Ok(answers)
 }
+/// Whether exactly one permitted record kind defines each record and
+/// invalidation effect at the commit's own prefix, one statement per chunk.
+async fn record_effects_resolve(
+    tx: &mut Transaction<'static, Sqlite>,
+    effects: &EffectsV1,
+    through: i64,
+) -> Result<bool, EngineError> {
+    let kinds = serde_json::to_string(crate::references::RECORDS).map_err(|_| schema::failure())?;
+    for chunk in crate::references::effect_records(effects).chunks(PROBES_PER_QUERY) {
+        let ids = serde_json::to_string(chunk).map_err(|_| schema::failure())?;
+        let counts: Vec<i64> = sqlx::query_scalar(DEFINITION_KIND_COUNTS)
+            .bind(ids)
+            .bind(&kinds)
+            .bind(through)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(schema::sql_failure)?;
+        if !one_kind_each(chunk.len(), &counts) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
 async fn verify_blob(
     tx: &mut Transaction<'static, Sqlite>,
     digest: Digest,
@@ -1221,7 +1257,8 @@ fn catalog_reference(
 }
 
 mod definitions;
-use definitions::{DEFINITION_VERSIONS, Probed, Probes};
+pub(crate) use definitions::DEFINITION_KIND_COUNTS;
+use definitions::{DEFINITION_VERSIONS, PROBES_PER_QUERY, Probed, Probes, one_kind_each};
 
 #[cfg(test)]
 mod audit_parity_tests;

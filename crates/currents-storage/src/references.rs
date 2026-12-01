@@ -44,7 +44,8 @@ pub(crate) struct Metadata {
     pub contents: Vec<Content>,
     pub prefixes: Vec<u64>,
 }
-const RECORDS: &[&str] = &[
+/// The addressable record families a bare record ID may name.
+pub(crate) const RECORDS: &[&str] = &[
     "DatasetPolicy",
     "DatasetPolicyRevision",
     "DateConversionPolicy",
@@ -104,26 +105,32 @@ const EVIDENCE: &[&str] = &[
 
 /// Result effects use family existence, not changed-record or latest-version semantics.
 /// The canonical commit carries them directly; they are not synthetic item rows.
+/// Each account and amount effect has one permitted kind.
 pub(crate) fn command_effects(effects: &EffectsV1) -> impl Iterator<Item = Reference> + '_ {
     effects
-        .records
+        .accounts
         .iter()
-        .chain(&effects.invalidations)
         .map(|id| Reference {
-            kinds: RECORDS.iter().map(|kind| (*kind).into()).collect(),
-            id: id.to_string(),
-            version: None,
-        })
-        .chain(effects.accounts.iter().map(|id| Reference {
             kinds: vec!["Account".into()],
             id: id.to_string(),
             version: None,
-        }))
+        })
         .chain(effects.amounts.iter().map(|amount| Reference {
             kinds: vec!["Unit".into()],
             id: amount.unit_id.to_string(),
             version: None,
         }))
+}
+
+/// Record and invalidation effects name a record by ID alone. Exactly one of
+/// `RECORDS` must define each.
+pub(crate) fn effect_records(effects: &EffectsV1) -> Vec<String> {
+    effects
+        .records
+        .iter()
+        .chain(&effects.invalidations)
+        .map(ToString::to_string)
+        .collect()
 }
 
 /// Every account, amount and read basis in a record refers to its account,
