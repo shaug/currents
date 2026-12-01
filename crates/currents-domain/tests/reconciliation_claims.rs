@@ -872,19 +872,27 @@ fn cur_017_record_and_replay_claim() {
     refused_commit(
         &world.state,
         &forged(&|c| c.status = ReconciliationStatus::ConfirmedForScope),
+        "records",
     );
     refused_commit(
         &world.state,
         &forged(&|c| c.status = ReconciliationStatus::PartiallySupported),
+        "records",
     );
-    refused_commit(&world.state, &forged(&|c| c.differences.push(amount(1))));
+    refused_commit(
+        &world.state,
+        &forged(&|c| c.differences.push(amount(1))),
+        "records",
+    );
     refused_commit(
         &world.state,
         &forged(&|c| c.exclusions.push(world.line("deposit").observation.into())),
+        "records",
     );
     refused_commit(
         &world.state,
         &forged(&|c| c.dependency_digest = Digest([1; 32])),
+        "records",
     );
 
     // So does a claim commit with another decision kind, a second decision,
@@ -892,18 +900,20 @@ fn cur_017_record_and_replay_claim() {
     refused_commit(
         &world.state,
         &decided(&world.state, &plan, DecisionKind::Correction),
+        "decisions",
     );
     let mut twice = good.clone();
     let mut second = twice.commit.decisions[0].clone();
     second.id = id(8999);
     twice.commit.decisions.push(second);
     seal(&mut twice.commit);
-    refused_commit(&world.state, &twice);
+    refused_commit(&world.state, &twice, "decisions");
     let mut invalidating = plan.clone();
     invalidating.invalidations = vec![k.id.into()];
     refused_commit(
         &world.state,
         &decided(&world.state, &invalidating, DecisionKind::Reconciliation),
+        "command_result.effects.invalidations",
     );
     // A claim whose basis is not the prior commit cannot be derived again.
     let mut later = world.state.clone();
@@ -913,6 +923,7 @@ fn cur_017_record_and_replay_claim() {
     refused_commit(
         &later,
         &decided(&later, &plan, DecisionKind::Reconciliation),
+        ErrorClass::StaleBasis,
     );
 }
 
@@ -1093,12 +1104,14 @@ fn cur_017_replay_rejects_forged_confirmation() {
     refused_commit(
         &world.state,
         &with(&|c| c.dependency_digest = Digest([5; 32])),
+        ErrorClass::StaleBasis,
     );
     refused_commit(
         &world.state,
         &with(&|c| c.disposition = ClaimDispositionV1::Disputed),
+        "records",
     );
-    refused_commit(&world.state, &with(&|c| c.claim = id(9999)));
+    refused_commit(&world.state, &with(&|c| c.claim = id(9999)), "claim");
     admit(
         &world.state,
         &decided(&world.state, &plan, DecisionKind::Reconciliation),
@@ -1112,6 +1125,7 @@ fn cur_017_replay_rejects_forged_confirmation() {
     refused_commit(
         &world.state,
         &decided(&world.state, &plan, DecisionKind::Reconciliation),
+        ErrorClass::StaleBasis,
     );
 }
 
@@ -1357,6 +1371,7 @@ fn cur_017_replay_rejects_claim_invalidation_elsewhere() {
     refused_commit(
         &world.state,
         &decided(&world.state, &plan, DecisionKind::Interpretation),
+        "command_result.effects.invalidations",
     );
     // The same adoption without the invalidation is admitted.
     plan.invalidations.clear();

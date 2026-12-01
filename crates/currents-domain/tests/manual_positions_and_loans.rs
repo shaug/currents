@@ -465,14 +465,27 @@ fn cur_024_manual_observation_recorded() {
         edit(&mut changed);
         vec![AuthoritativeRecordV1::ManualObservation(changed)]
     };
-    refused(&state, mutated(&|o| o.amount = decimal("400000.00", EUR)));
-    refused(&state, mutated(&|o| o.amount = usd("400000.001")));
+    refused(
+        &state,
+        mutated(&|o| o.amount = decimal("400000.00", EUR)),
+        "amount.unit_id",
+    );
+    refused(
+        &state,
+        mutated(&|o| o.amount = usd("400000.001")),
+        "amount.scale",
+    );
     refused(
         &state,
         mutated(&|o| o.as_of = instant("2026-06-30T00:00:00Z")),
+        "as_of",
     );
-    refused(&state, mutated(&|o| o.method = " ".into()));
-    refused(&state, mutated(&|o| o.ownership_share = share(1, 1)));
+    refused(&state, mutated(&|o| o.method = " ".into()), "method");
+    refused(
+        &state,
+        mutated(&|o| o.ownership_share = share(1, 1)),
+        "ownership_share",
+    );
     state = admission::admitted(&state, &plan);
     assert_eq!(
         state.records().get(&id(900)),
@@ -587,8 +600,8 @@ fn cur_024_manual_observation_refusals() {
             .flat_map(|r| ManualEngine::observe(&state, r).unwrap().records)
             .collect()
     };
-    refused(&observed, plans(&[&later]));
-    refused(&state, plans(&[&valid, &later]));
+    refused(&observed, plans(&[&later]), "id");
+    refused(&state, plans(&[&valid, &later]), "id");
 }
 
 #[test]
@@ -615,6 +628,7 @@ fn cur_024_manual_revision_replaces_prior() {
         ManualEngine::observe(&before_second, &third)
             .unwrap()
             .records,
+        "id",
     );
     // One that names an observation of L, and one that names no observation.
     third.prior_observation = Some(owed.id);
@@ -632,7 +646,7 @@ fn cur_024_manual_revision_replaces_prior() {
         .iter()
         .flat_map(|r| ManualEngine::observe(&before_second, r).unwrap().records)
         .collect();
-    refused(&before_second, both);
+    refused(&before_second, both, "id");
 }
 
 /// A threshold revision of family P from 2026-01-01 that sets one freshness
@@ -2528,22 +2542,33 @@ fn cur_024_loan_payment_replay() {
             .collect();
         admission::candidate(&state, records, batch.clone())
     };
-    let edits: [&dyn Fn(&mut LoanPaymentRecordV1); 3] = [
+    // Each edit, and the field replay names when it refuses it.
+    type Edit<'a> = (&'a dyn Fn(&mut LoanPaymentRecordV1), &'static str);
+    let edits: [Edit<'_>; 3] = [
         // Interest and fee trade classes.
-        &|p| {
-            p.portions[1].class = LoanPortionClassV1::Fee;
-            p.portions[2].class = LoanPortionClassV1::Interest;
-        },
+        (
+            &|p| {
+                p.portions[1].class = LoanPortionClassV1::Fee;
+                p.portions[2].class = LoanPortionClassV1::Interest;
+            },
+            "portions",
+        ),
         // The principal reads as a fee.
-        &|p| p.portions[0].class = LoanPortionClassV1::Fee,
+        (
+            &|p| p.portions[0].class = LoanPortionClassV1::Fee,
+            "portions",
+        ),
         // 10.00 of interest moves to the fee.
-        &|p| {
-            p.portions[1].amount = SourceValue::Known(usd("260.00"));
-            p.portions[2].amount = SourceValue::Known(usd("40.00"));
-        },
+        (
+            &|p| {
+                p.portions[1].amount = SourceValue::Known(usd("260.00"));
+                p.portions[2].amount = SourceValue::Known(usd("40.00"));
+            },
+            "terms.postings",
+        ),
     ];
-    for edit in edits {
-        admission::rejected(&state, &changed(edit));
+    for (edit, field) in edits {
+        admission::rejected(&state, &changed(edit), field);
     }
 
     // A frozen batch without the fee posting is refused, even when the
@@ -2576,7 +2601,7 @@ fn cur_024_loan_payment_replay() {
     let total = interest.native_coefficient.parse::<i128>().unwrap() + fee_native;
     interest.native_coefficient = total.to_string();
     let c = admission::candidate(&state, plan.records.clone(), investments::rebound(feeless));
-    admission::rejected(&state, &c);
+    admission::rejected(&state, &c, ErrorClass::InvalidReference);
 
     // The commit as planned replays.
     let paid =
@@ -2874,10 +2899,16 @@ fn cur_024_1_known_principal_unknown_interest() {
     // Replay refuses a record that drops the unresolved entry or names
     // another amount.
     let batch = admission::planned(&state, &plan).batch;
-    let edits: [&dyn Fn(&mut LoanPaymentRecordV1); 2] = [&|p| p.unresolved = None, &|p| {
-        p.unresolved.as_mut().unwrap().amount = usd("250.00")
-    }];
-    for edit in edits {
+    // Each edit, and the field replay names when it refuses it.
+    type Edit<'a> = (&'a dyn Fn(&mut LoanPaymentRecordV1), &'static str);
+    let edits: [Edit<'_>; 2] = [
+        (&|p| p.unresolved = None, "unresolved_account"),
+        (
+            &|p| p.unresolved.as_mut().unwrap().amount = usd("250.00"),
+            "records",
+        ),
+    ];
+    for (edit, field) in edits {
         let records = plan
             .records
             .iter()
@@ -2893,6 +2924,7 @@ fn cur_024_1_known_principal_unknown_interest() {
         admission::rejected(
             &state,
             &admission::candidate(&state, records, batch.clone()),
+            field,
         );
     }
 
@@ -3376,33 +3408,44 @@ fn cur_024_loan_payment_resolution_replay() {
         }
         admission::invalidating(&state, records, &plan.invalidations, batch.clone())
     };
-    let edits: [&dyn Fn(&mut AuthoritativeRecordV1); 3] = [
-        &|r| {
-            if let AuthoritativeRecordV1::LoanPayment(p) = r {
-                p.portions[1].amount = SourceValue::Known(usd("240.00"));
-            }
-        },
-        &|r| {
-            if let AuthoritativeRecordV1::LoanPayment(p) = r {
-                p.unresolved = Some(LoanUnresolvedPortionV1 {
-                    account: account(U),
-                    amount: usd("250.00"),
-                });
-            }
-        },
-        &|r| {
-            if let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = r {
-                revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedLegs(
-                    ReplacedLegsV1::LoanPayment(ReplacedLoanPaymentV1 {
-                        retired: id(1010),
-                        replacement: id(RESOLVED),
-                    }),
-                );
-            }
-        },
+    // Each edit, and the field replay names when it refuses it.
+    type Edit<'a> = (&'a dyn Fn(&mut AuthoritativeRecordV1), &'static str);
+    let edits: [Edit<'_>; 3] = [
+        (
+            &|r| {
+                if let AuthoritativeRecordV1::LoanPayment(p) = r {
+                    p.portions[1].amount = SourceValue::Known(usd("240.00"));
+                }
+            },
+            "unresolved_account",
+        ),
+        (
+            &|r| {
+                if let AuthoritativeRecordV1::LoanPayment(p) = r {
+                    p.unresolved = Some(LoanUnresolvedPortionV1 {
+                        account: account(U),
+                        amount: usd("250.00"),
+                    });
+                }
+            },
+            "unresolved_account",
+        ),
+        (
+            &|r| {
+                if let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = r {
+                    revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedLegs(
+                        ReplacedLegsV1::LoanPayment(ReplacedLoanPaymentV1 {
+                            retired: id(1010),
+                            replacement: id(RESOLVED),
+                        }),
+                    );
+                }
+            },
+            "records",
+        ),
     ];
-    for edit in edits {
-        admission::rejected(&state, &changed(edit));
+    for (edit, field) in edits {
+        admission::rejected(&state, &changed(edit), field);
     }
 
     // The commit as planned replays, and the audit of every correction
