@@ -1,16 +1,10 @@
 //! C16 qualification artifacts. Evidence belongs to one invocation, not the shared log.
+use crate::checks::{option, sha};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{cell::RefCell, env, fs, path::Path, process::Output};
 
 thread_local! {
     static COMMANDS: RefCell<Vec<Value>> = const { RefCell::new(Vec::new()) };
-}
-fn digest(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
 }
 pub fn record(program: &Path, args: &[&str], cwd: &Path, rustc: Option<&Path>, out: &Output) {
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -24,7 +18,7 @@ pub fn record(program: &Path, args: &[&str], cwd: &Path, rustc: Option<&Path>, o
         .collect();
     COMMANDS.with(|commands| commands.borrow_mut().push(json!({
         "program":program,"args":args,"cwd":cwd,"rustc":rustc,"exit":out.status.code(),
-        "stdout_sha256":digest(&out.stdout),"stderr_sha256":digest(&out.stderr),
+        "stdout_sha256":sha(&out.stdout),"stderr_sha256":sha(&out.stderr),
         "tests":tests,
         "version_output":if args.contains(&"--version") || args.contains(&"-vV") {Some(stdout.to_string())} else {None}
     })));
@@ -77,19 +71,18 @@ pub fn build(
         root.join("schemas/v1/contracts.json"),
     ];
     for flag in ["--manifest-path", "--inventory", "--workflow", "--schema"] {
-        if let Some(i) = args.iter().position(|a| a == flag)
-            && let Some(path) = args.get(i + 1)
-        {
-            paths.push(path.into());
+        if let Ok(Some(path)) = option(args, flag) {
+            let lock = path.with_file_name("Cargo.lock");
+            paths.push(path);
             if flag == "--manifest-path" {
-                paths.push(Path::new(path).with_file_name("Cargo.lock"));
+                paths.push(lock);
             }
         }
     }
     let inputs: Vec<_> = paths
         .into_iter()
         .map(|path| match fs::read(&path) {
-            Ok(bytes) => json!({"path":path,"sha256":digest(&bytes)}),
+            Ok(bytes) => json!({"path":path,"sha256":sha(&bytes)}),
             Err(error) => json!({"path":path,"unavailable":error.to_string()}),
         })
         .collect();
@@ -184,7 +177,7 @@ mod tests {
         assert_eq!(report["tests"][1]["test"]["outcome"], "FAILED");
         assert_eq!(
             report["evidence"]["commands"][0]["stderr_sha256"],
-            digest(b"diagnostic")
+            sha(b"diagnostic")
         );
         assert!(
             build(Path::new("."), &[], "sha", false, &Ok(json!({})))["tests"]

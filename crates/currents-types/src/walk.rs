@@ -8,7 +8,7 @@ use crate::{
     ids::{AccountId, CommitSeq, Digest},
     investments::{DisposalV1, LotSelectionV1},
     ledger::{RecognitionCorrectionRemapV1, UnitDefinition},
-    organization::{OrganizationSourceV1, RuleScopeV1},
+    organization::{OrganizationKindV1, OrganizationSourceV1, RuleScopeV1, ValueChangeV1},
     planning::{CivilDateV1, ForecastMonthsV1},
     policy::{FreshnessSourceV1, PolicyChangeV1, PolicySettingV1},
     queries::AggregateV1,
@@ -98,6 +98,7 @@ inert!(
     SafeNextAction,
     EngineError,
     Health,
+    OrganizationKindV1,
 );
 
 impl Walk for QuantityMismatchV1 {
@@ -135,6 +136,13 @@ impl Walk for OrganizationSourceV1 {
         match self {
             Self::Rule(rule) => rule.walk(walker),
             Self::Owner | Self::Proposal(_) => {}
+        }
+    }
+}
+impl<T: Walk> Walk for ValueChangeV1<T> {
+    fn walk(&self, walker: &mut dyn Walker) {
+        if let Self::Set { value, .. } = self {
+            value.walk(walker);
         }
     }
 }

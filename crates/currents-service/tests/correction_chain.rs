@@ -22,7 +22,7 @@ use currents_types::{
         CorrectionV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1,
         ReplacedAdoptionV1, ReplacedLegsV1, UnitDefinition, UnitKind,
     },
-    organization::{OrganizationKind, OrganizationRecordV1, OrganizationRemapV1},
+    organization::{OrganizationKindV1, OrganizationRecordV1, OrganizationRemapV1},
     recognition::{ActivityRequestV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -279,11 +279,10 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let note = OrganizationRecordV1 {
         id: fixture::id(56_005),
         version: 1,
-        kind: OrganizationKind::Note,
-        targets: vec![old_leg],
-        parent: None,
+        kind: OrganizationKindV1::Note {
+            targets: vec![old_leg],
+        },
         text: "Office supplies".into(),
-        allocations: vec![],
         supersedes: None,
     };
     let plan = DecisionPlan {
@@ -350,7 +349,9 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let successor = OrganizationRecordV1 {
         id: fixture::id(56_008),
         version: 2,
-        targets: vec![replacing.legs[0].leg.id],
+        kind: OrganizationKindV1::Note {
+            targets: vec![replacing.legs[0].leg.id],
+        },
         supersedes: Some(note.id),
         ..note.clone()
     };

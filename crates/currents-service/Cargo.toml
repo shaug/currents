@@ -10,7 +10,6 @@ workspace = true
 [dependencies]
 currents-protocol.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 currents-types.workspace = true
@@ -24,10 +23,9 @@ currents-planning.workspace = true
 currents-acquisition.workspace = true
 jiff-tzdb.workspace = true
 currents-service = { path = ".", features = ["synthetic-test-fixtures"] }
-currents-protocol.workspace = true
 currents-cipher.workspace = true
 currents-accounting = { workspace = true, features = ["synthetic-test-fixtures"] }
-uuid.workspace = true
+serde_json.workspace = true
 tempfile.workspace = true
 
 [features]

@@ -20,7 +20,7 @@ use currents_types::{
     evidence::{BalanceFacetKindV1, BalanceKindV1, ObservationKind},
     ids::{AccountId, AdoptionId, CommitSeq, Digest, LegId, RecognitionId, RecordId, UnitId},
     ledger::{AccountClass, AccountingSegmentV1, NormalSign, RecognitionCorrectionRevisionV1},
-    organization::OrganizationKind,
+    organization::OrganizationKindV1,
     policy::PolicyReferenceV1,
     recognition::{
         AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
@@ -118,8 +118,9 @@ pub fn note(n: u32, target: LegId) -> AuthoritativeRecordV1 {
         panic!("organization fixture")
     };
     note.id = id(n);
-    note.kind = OrganizationKind::Note;
-    note.targets = vec![target];
+    note.kind = OrganizationKindV1::Note {
+        targets: vec![target],
+    };
     AuthoritativeRecordV1::Organization(note)
 }
 /// The state holding the fixed `claims`. Replay derives a committed claim
