@@ -1026,7 +1026,7 @@ impl RecognitionEngine {
     /// adoption, which passed for this prefix, and checks the draft's
     /// ownership against what that audit established. Without a trail, and
     /// for a draft the trail cannot clear, this is `adopt`.
-    pub(crate) fn adopt_traced(
+    pub fn adopt_traced(
         state: &DomainState,
         request: &ActivityRequestV1,
         trail: Option<&crate::audit_trail::AuditTrail>,
@@ -1048,6 +1048,19 @@ impl RecognitionEngine {
             .into_iter()
             .filter(|a| owned.pending.contains_key(&a.id))
             .collect())
+    }
+    /// `pending` for a prefix that `trail`, when given, describes. The
+    /// trail's unconsumed pending adoptions stand in for the audit of every
+    /// adoption, which passed for this prefix.
+    pub fn pending_traced(
+        state: &DomainState,
+        trail: Option<&crate::audit_trail::AuditTrail>,
+    ) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
+        let Some(ids) = trail.and_then(|trail| trail.pending(state)) else {
+            return Self::pending(state);
+        };
+        ids.map(|id| state.records().find(id).cloned().ok_or_else(incomplete))
+            .collect()
     }
 }
 /// Audit one retained adoption stored under `key` against `state`,

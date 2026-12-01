@@ -6,22 +6,27 @@
 //! evidence or an already consumed pending adoption. Each admitted case after
 //! an adoption that `admission::clears` names is one the trail clears, and
 //! `admit` then also shows that the trail audits no earlier adoption again.
+//! Planning and queries read pending adoptions from a trail the same way.
 use currents_domain::{
-    catalog::CatalogEngine, expiry::PendingExpiryEngine, investments::InvestmentEngine,
-    manual::ManualEngine, policy::PolicyEngine, recognition::RecognitionEngine,
+    audit_trail::AuditTrail, catalog::CatalogEngine, expiry::PendingExpiryEngine,
+    investments::InvestmentEngine, manual::ManualEngine, policy::PolicyEngine,
+    position::PositionEngine, recognition::RecognitionEngine,
 };
 use currents_types::{
     accounting::NativeAccountMappingV1,
     commands::{AccountingIntent, DecisionPlan},
     errors::ErrorClass,
-    ids::{AccountId, RecordId},
+    ids::{AccountId, DatasetId, RecordId},
     ledger::{AccountClass, Lifecycle},
     manual::ManualPositionV1,
     policy::{PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1},
-    recognition::{AccountOriginV1, ActivityRequestV1, ControlRoleV1, PendingExpiryV1},
+    queries::AccountScope,
+    recognition::{
+        AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, ControlRoleV1, PendingExpiryV1,
+    },
     records::AuthoritativeRecordV1,
     state::DomainState,
-    time::SourceValue,
+    time::{ReadBasis, SourceValue},
 };
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
@@ -152,11 +157,9 @@ fn a_recognition_in_an_adopted_lineage_is_refused_both_ways() {
         invalidations: vec![],
         accounting: AccountingIntent::Recognitions(vec![recognition]),
     };
-    // Freezing refuses a known lineage, so freeze where it is unknown.
+    // Freezing refuses a lineage the index holds, so freeze where it is unknown.
     let mut forged = state.clone();
-    forged
-        .records_mut()
-        .retain(|_, record| !matches!(record, AuthoritativeRecordV1::Recognition(_)));
+    forged.accounting_mut().unwrap().lineages.clear();
     let error = admit(&state, &planned(&forged, &plan)).unwrap_err();
     assert_eq!(error.class, ErrorClass::DuplicateRecognition);
 }
@@ -429,4 +432,61 @@ fn a_new_security_its_revision_and_a_position_are_cleared_by_the_trail() {
     }
     let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
     cleared(&state, &planned(&state, &plan));
+}
+
+/// `state` with every adoption's reason cleared, so each adoption fails its
+/// audit while the trail of `state` still describes it.
+fn unauditable(state: &DomainState) -> DomainState {
+    let mut forged = state.clone();
+    for record in forged.records_mut().values_mut() {
+        if let AuthoritativeRecordV1::ActivityAdoption(adoption) = record {
+            adoption.interpretation.reason.clear();
+        }
+    }
+    forged
+}
+
+#[test]
+fn a_position_query_and_an_expiry_read_pending_adoptions_from_the_trail() {
+    let state = authorized();
+    let trail = AuditTrail::verified(&state).unwrap();
+    let forged = unauditable(&state);
+    assert!(RecognitionEngine::pending(&forged).is_err());
+    let ids =
+        |adoptions: Vec<ActivityAdoptionV1>| adoptions.iter().map(|a| a.id).collect::<Vec<_>>();
+    assert_eq!(
+        ids(RecognitionEngine::pending_traced(&forged, Some(&trail)).unwrap()),
+        ids(RecognitionEngine::pending(&state).unwrap())
+    );
+    let basis: ReadBasis = serde_json::from_value(serde_json::json!({
+        "dataset_id": id::<DatasetId>(100),
+        "through_commit": state.through(),
+        "effective_scope": {"start": null, "end": "2026-11-15", "basis": "Effective"},
+        "evaluation_instant": "2026-11-15T12:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "unit_catalog_version": 1
+    }))
+    .unwrap();
+    // The pending adoption's leg is on the component's account.
+    let scope = AccountScope {
+        accounts: vec![],
+        components: vec![id(11)],
+    };
+    let expected = PositionEngine::query(&state, &basis, &scope).unwrap();
+    assert_eq!(expected.pending.len(), 1);
+    assert!(PositionEngine::query(&forged, &basis, &scope).is_err());
+    assert_eq!(
+        PositionEngine::query_traced(&forged, &basis, &scope, Some(&trail)).unwrap(),
+        expected
+    );
+    assert_eq!(
+        PositionEngine::explain_traced(&forged, &basis, id(11), Some(&trail)).unwrap(),
+        PositionEngine::explain(&state, &basis, id(11)).unwrap()
+    );
+    assert!(PendingExpiryEngine::expire(&forged, &expiry()).is_err());
+    assert_eq!(
+        PendingExpiryEngine::expire_traced(&forged, &expiry(), &trail).unwrap(),
+        PendingExpiryEngine::expire(&state, &expiry()).unwrap()
+    );
 }

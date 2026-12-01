@@ -78,7 +78,7 @@ impl PendingExpiryEngine {
     }
     /// `expire` against a prefix that `trail` describes. The trail's
     /// unconsumed pending adoptions stand in for the audit of every adoption.
-    pub(crate) fn expire_traced(
+    pub fn expire_traced(
         state: &DomainState,
         expiry: &PendingExpiryV1,
         trail: &crate::audit_trail::AuditTrail,
