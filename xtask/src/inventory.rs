@@ -1025,6 +1025,20 @@ pub(crate) const SUITES: &[Suite] = &[
         &["cur_023_rates_parse_rows"],
     ),
     Suite::exact(
+        "CUR-023",
+        "currents-service",
+        "route_commands",
+        "cur_023",
+        &["cur_023_wire_exchange", "cur_023_rates_and_holdings_import"],
+    ),
+    Suite::exact(
+        "CUR-023",
+        "currents-protocol",
+        "route_commands",
+        "cur_023",
+        &["cur_023_wire_vectors_round_trip"],
+    ),
+    Suite::exact(
         "CUR-024",
         "currents-domain",
         "manual_positions_and_loans",
@@ -1058,15 +1072,15 @@ pub(crate) const SUITES: &[Suite] = &[
     Suite::exact(
         "CUR-024",
         "currents-service",
-        "manual_positions_and_loans",
-        "",
+        "route_commands",
+        "cur_024",
         &["cur_024_wire_commands", "cur_024_wire_commands_refused"],
     ),
     Suite::exact(
         "CUR-024",
         "currents-protocol",
-        "manual_and_loan_commands",
-        "",
+        "route_commands",
+        "cur_024",
         &["cur_024_wire_vectors_round_trip"],
     ),
     Suite::exact(

@@ -6,7 +6,7 @@
 //! omits.
 use super::InvestmentEngine;
 use crate::catalog::unit;
-use crate::evidence::decimal;
+use crate::evidence::{decimal, normalized};
 use crate::replay::Transition;
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -128,18 +128,21 @@ pub(crate) fn derive(
         let (security, quantity) = match InvestmentEngine::resolve(state, &identifier)? {
             Some(security) => (
                 Some(security.root),
-                Some(Quantity::from(decimal(
-                    "quantity",
-                    &row.quantity,
-                    &unit(state, security.unit_id)?,
-                )?)),
+                Some(Quantity::from(
+                    decimal("quantity", &row.quantity, &unit(state, security.unit_id)?)?
+                        .normalized()?,
+                )),
             ),
             None => (None, None),
         };
         let market_value = row
             .market_value
             .as_deref()
-            .map(|text| decimal("market_value", text, &currency).map(Money::from))
+            .map(|text| {
+                decimal("market_value", text, &currency)
+                    .and_then(|amount| amount.normalized())
+                    .map(Money::from)
+            })
             .transpose()?;
         let expected = SnapshotHoldingV1 {
             observation: observation.id,
@@ -147,14 +150,19 @@ pub(crate) fn derive(
             quantity,
             market_value,
         };
+        let stated = SnapshotHoldingV1 {
+            quantity: holding.quantity.map(Quantity::normalized).transpose()?,
+            market_value: holding.market_value.map(Money::normalized).transpose()?,
+            ..holding.clone()
+        };
         if observation.semantic_kind != ObservationKind::Holding
             || observation.temporal != draft.as_of
             || observation.reported_fields != fields(&row)
             || facet.kind != ObservationKind::Holding
             || facet.temporal != draft.as_of
-            || facet.amount
+            || normalized(&facet.amount)?
                 != quantity.map_or(SourceValue::Unknown, |q| SourceValue::Known(q.amount()))
-            || *holding != expected
+            || stated != expected
             || security.is_some_and(|s| !listed.insert(s))
         {
             return Err(EngineError::refused("holdings").naming(observation.id));
@@ -182,18 +190,22 @@ pub(crate) fn derive(
             observation: observation.id,
             security: InvestmentEngine::resolve(state, &identifier)?.map(|s| s.root),
             venue: row.venue.clone(),
-            price: decimal("price", &row.price, &quoted)?.into(),
+            price: decimal("price", &row.price, &quoted)?.normalized()?.into(),
             observed: observed.clone(),
             precision: row.precision,
             basis: row.basis,
+        };
+        let stated = SnapshotPriceV1 {
+            price: price.price.normalized()?,
+            ..price.clone()
         };
         if !dated
             || observation.semantic_kind != ObservationKind::Valuation
             || observation.reported_fields != row.reported_fields()
             || facet.kind != ObservationKind::Valuation
             || facet.temporal != observed
-            || facet.amount != SourceValue::Known(expected.price.amount())
-            || *price != expected
+            || normalized(&facet.amount)? != SourceValue::Known(expected.price.amount())
+            || stated != expected
             || row.venue.trim().is_empty()
             || row.currency != currency.native_code
             || row.precision > 18
