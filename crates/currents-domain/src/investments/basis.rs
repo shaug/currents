@@ -14,27 +14,26 @@ use super::InvestmentEngine;
 use super::quantity::{
     PositionHoldingsV1, account, day, fresh_id, owner_interpretation, slotted_entry,
 };
-use super::valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine};
+use super::valuation::ValuationEngine;
 use crate::associations::current_heads;
 use crate::catalog::{incomplete, unit, version};
-pub use currents_types::investments::{LotSelectionV1, SelectedLotV1};
 use currents_types::rounding::half_even;
 use currents_types::{
     accounting::AccountingIndexV1,
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::RelationshipKind,
-    ids::{
-        AccountId, AssociationId, CorporateActionId, Fraction, LegId, PositionId, RecognitionId,
-        RecordId, UnitId,
-    },
+    ids::{AccountId, AssociationId, Fraction, LegId, PositionId, RecognitionId, RecordId, UnitId},
     investments::{
-        CashInLieuV1, CorporateActionTermsV1, CorporateActionV1, DisposalBasisRequestV1,
-        DisposalBasisV1, DisposalResultV1, DisposalV1, KnownDisposalV1, LotShareV1,
-        LotTransferRequestV1, LotTransferV1, PartialDisposalV1, PositionV1, TradeSideV1, TradeV1,
+        BasisResultV1, CashInLieuV1, CorporateActionTermsV1, CorporateActionV1,
+        DisposalBasisRequestV1, DisposalBasisV1, DisposalResultV1, DisposalV1, HoldingValueV1,
+        KnownDisposalV1, KnownPartV1, LotSelectionV1, LotShareV1, LotTransferRequestV1,
+        LotTransferV1, LotV1, PartialDisposalV1, PositionV1, SelectedLotV1, TradeSideV1, TradeV1,
+        UnknownBasisV1, UnrealizedGapV1, UnrealizedV1,
     },
     ledger::{FinancialLegV1, RecognitionV1, UnitDefinition},
     measure::{Money, Quantity},
+    planning::CivilDateV1,
     recognition::{AccountOriginV1, AdoptedFacetV1, ControlRoleV1, RecognitionTermsV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -44,104 +43,6 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct BasisEngine;
-
-/// One acquisition lot on a day. `recognition` is the buy's or the
-/// opening's recognition. `quantity` and `cost` are what it acquired;
-/// `remaining` is in the security's quantity basis on the read's day. A
-/// known buy's cost is the cash it paid, fee included. A buy whose cash side
-/// is missing has an unknown cost, and the opening cohort an unknown cost
-/// and acquisition date. A lot a transfer moved in keeps its recognition and
-/// acquisition date, and its `quantity` and `cost` are what moved. A read
-/// result, not a record.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct LotV1 {
-    pub recognition: RecognitionId,
-    pub acquired: SourceValue<Date>,
-    pub quantity: Quantity,
-    pub remaining: Quantity,
-    pub cost: SourceValue<Money>,
-    pub remaining_cost: SourceValue<Money>,
-}
-
-/// The part of a sale that known lots cover: its quantity, their cost and
-/// the remainder of that cost's rounding.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KnownPartV1 {
-    pub quantity: Quantity,
-    pub carrying_cost: Money,
-    pub remainder: Fraction,
-}
-
-/// Why a sale has no known basis.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum UnknownBasisV1 {
-    /// FIFO takes only lots of unknown cost.
-    UnknownCost,
-    /// The lots acquired by the sale's date do not cover its quantity, or
-    /// an earlier sale's lots did not cover that sale.
-    NoLot,
-    /// The sale's cash side is missing.
-    MissingCash,
-    /// A trade of the position by the sale's date has a missing quantity
-    /// side.
-    MissingQuantity,
-    /// A split by the disposal's date leaves a lot's remaining quantity
-    /// with no decimal form within 18 places.
-    Split,
-    /// An unsupported corporate action on the security, such as a merger,
-    /// is effective on or before the sale's date.
-    UnresolvedAction(CorporateActionId),
-    /// A recognition other than the position's trades, opening and live lot
-    /// transfers, such as a transfer whose lots are not yet adopted, posts to
-    /// the quantity account by the sale's date.
-    Transfer,
-}
-
-/// The basis of one sale. `gross_gain` is gross proceeds minus
-/// `carrying_cost`, `fees` the trade's fee, and `net_result` the gross gain
-/// minus fees. A partly known sale reports no gain.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum BasisResultV1 {
-    Known {
-        carrying_cost: Money,
-        gross_gain: Money,
-        fees: Money,
-        net_result: Money,
-        remainder: Fraction,
-    },
-    Partial {
-        known: KnownPartV1,
-        unknown_quantity: Quantity,
-    },
-    Unknown {
-        reason: UnknownBasisV1,
-    },
-}
-
-/// Why a position has no unrealized difference.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum UnrealizedGapV1 {
-    /// The position has no computed value.
-    NoValue(UnknownValueV1),
-    /// The lots do not account for the quantity the position holds.
-    UntracedQuantity,
-    /// A remaining lot has an unknown cost.
-    UnknownCost,
-}
-
-/// A position's computed value, the remaining known cost of its lots and
-/// their difference. A read result, not a record.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum UnrealizedV1 {
-    Known {
-        value: Money,
-        remaining_cost: Money,
-        difference: Money,
-    },
-    Unavailable {
-        reason: UnrealizedGapV1,
-    },
-}
 
 /// A lot, the first day a disposal may take it, and its FIFO order.
 #[derive(Clone)]
@@ -332,8 +233,8 @@ fn transit(state: &DomainState, moved: &LotTransferV1) -> Result<(Date, Date), E
 }
 
 /// The acquisition date of the lot named `lot`: its buy's quantity day, or
-/// `Unknown` for an opening cohort.
-fn acquired(state: &DomainState, lot: RecognitionId) -> Result<SourceValue<Date>, EngineError> {
+/// none for an opening cohort.
+fn acquired(state: &DomainState, lot: RecognitionId) -> Result<Option<Date>, EngineError> {
     let bought = state
         .records()
         .of::<TradeV1>()
@@ -342,9 +243,9 @@ fn acquired(state: &DomainState, lot: RecognitionId) -> Result<SourceValue<Date>
         Some(trade) => {
             let quantity = leg(state, &trade.quantity)?
                 .ok_or_else(|| EngineError::refused("quantity").naming(trade.id))?;
-            Ok(SourceValue::Known(day(&quantity.effective)?))
+            Ok(Some(day(&quantity.effective)?))
         }
-        None => Ok(SourceValue::Unknown),
+        None => Ok(None),
     }
 }
 
@@ -648,7 +549,7 @@ fn inventory(
                 lots.push(Held {
                     lot: LotV1 {
                         recognition: trade.recognition,
-                        acquired: SourceValue::Known(on),
+                        acquired: SourceValue::Known(CivilDateV1(on)),
                         quantity: movement,
                         remaining: movement,
                         cost: cost.clone(),
@@ -694,15 +595,13 @@ fn inventory(
         }
         if moved.destination == position && arrival <= through {
             for share in &moved.shares {
-                let acquired = acquired(state, share.lot)?;
-                let first = match acquired {
-                    SourceValue::Known(on) => Some(on),
-                    _ => None,
-                };
+                let first = acquired(state, share.lot)?;
                 lots.push(Held {
                     lot: LotV1 {
                         recognition: share.lot,
-                        acquired,
+                        acquired: first.map_or(SourceValue::Unknown, |on| {
+                            SourceValue::Known(CivilDateV1(on))
+                        }),
                         quantity: share.quantity,
                         remaining: share.quantity,
                         cost: share.cost.clone(),

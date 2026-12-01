@@ -11,7 +11,7 @@ use crate::{
         DeviceId, Digest, FacetId, Fraction, GrantId, InstanceId, LineageId, OccurrenceId, Ordinal,
         PairingId, PlannedLegId, PostingId, RecordId, Seconds, SessionId, UnitId,
     },
-    investments::{DisposalV1, LotSelectionV1},
+    investments::{DisposalV1, LotSelectionV1, UnknownValueV1},
     ledger::{RecognitionCorrectionRemapV1, UnitDefinition},
     organization::{OrganizationKindV1, OrganizationSourceV1, RuleScopeV1, ValueChangeV1},
     planning::{CivilDateV1, ForecastMonthsV1},
@@ -292,6 +292,14 @@ impl Walk for LotSelectionV1 {
                 attributed_choice.walk(walker);
             }
             Self::Fifo => {}
+        }
+    }
+}
+impl Walk for UnknownValueV1 {
+    fn walk(&self, walker: &mut dyn Walker) {
+        match self {
+            Self::NoPrice => {}
+            Self::BasisMismatch { price, .. } | Self::MissingRate { price } => price.walk(walker),
         }
     }
 }

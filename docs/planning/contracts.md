@@ -18,7 +18,7 @@ Workspace members: `currents-types`, `currents-protocol`, `currents-cipher`, `cu
 
 Files: `crates/currents-types/src/{ids,amount,time,records,errors}.rs`, `crates/currents-protocol/src/{v1,canonical}.rs`, `schemas/v1/*.json`, `fixtures/contracts/v1/*.json`.
 
-ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `AccountId`, `UnitId`, `LegId`, `RecognitionId`, `CommitmentId`, `OccurrenceId`, `GrantId`, `SessionId`, `PairingId`, and one type for each other record kind, such as `TradeId` and `ComponentId`. `RecordId` names a record of any kind; each record kind's ID converts into it, and `crates/currents-types/src/ids.rs` holds every conversion between kinds. `FacetId`, `PostingId`, `LineageId`, `PlannedLegId`, `AssumptionId`, `ConnectionId`, `DeviceId`, `ClientId` and `CalendarId` name parts of records or things outside the dataset, so they do not convert into `RecordId`. No ID is nil: construction and deserialization refuse the nil UUID. Each serializes as its UUID string. `CommitSeq(u64)` names a commit's place in history; `Count(u64)` counts bytes, operations or entries; `Seconds(u64)` is a length of time in whole seconds; and `Ordinal(u64)` is an occurrence's place in its commitment's recurrence. Each serializes as a decimal string. `Fraction` is an exact `numerator / denominator` with an `i64` numerator and a positive `i64` denominator, serialized as `{numerator, denominator}` decimal strings; ownership shares, split ratios, basis remainders and category ratio shares use it. `Digest([u8;32])` serializes as lowercase hex. `Amount { coefficient:i128, scale:u8, unit_id:UnitId }`; `UnitDefinition { id, exponent:u8, native_code:String, kind:Currency|Security|Analytical }`. `Money`, `Quantity` and `Price` each wrap an `Amount` and serialize as one: money in a currency, a quantity of a security in its unit, and the price of one unit of a security as money. `Rate { per:UnitId, price:Money }` is the price of one unit of currency `per` in another currency. `Quantity::times(&Price)->Result<Money,EngineError>` and `Money::convert(&Rate)->Result<Money,EngineError>` are exact and build a new value; `convert` refuses money in any currency but `per`. `Amount` stays the unit-generic ledger amount, since an account can hold a currency or a security. `currents_types::rounding` holds the only rounding rules: `half_even` and `largest_remainder`, which gives ties to the earlier weight. `Amount::checked_rescale(scale:u8)->Result<Amount,EngineError>` and `canonical_bytes<T:Serialize>(&T)->Result<Vec<u8>,EngineError>` enforce design sections 5/11/16. Arithmetic multiplies/divides through bounded `BigInt` intermediates, then checked i128 conversion; do not deserialize arbitrary huge integers before size limits.
+ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `AccountId`, `UnitId`, `LegId`, `RecognitionId`, `CommitmentId`, `OccurrenceId`, `GrantId`, `SessionId`, `PairingId`, and one type for each other record kind, such as `TradeId` and `ComponentId`. `RecordId` names a record of any kind; each record kind's ID converts into it, and `crates/currents-types/src/ids.rs` holds every conversion between kinds. `FacetId`, `PostingId`, `LineageId`, `PlannedLegId`, `AssumptionId`, `ConnectionId`, `DeviceId`, `ClientId` and `CalendarId` name parts of records or things outside the dataset, so they do not convert into `RecordId`. No ID is nil: construction and deserialization refuse the nil UUID. Each serializes as its UUID string. `CommitSeq(u64)` names a commit's place in history; `Count(u64)` counts bytes, operations or entries; `Seconds(u64)` is a length of time in whole seconds; and `Ordinal(u64)` is an occurrence's place in its commitment's recurrence. Each serializes as a decimal string. `Fraction` is an exact `numerator / denominator` with an `i64` numerator and a positive `i64` denominator, serialized as `{numerator, denominator}` decimal strings; ownership shares, split ratios, basis remainders, allocation shares and category ratio shares use it. `Digest([u8;32])` serializes as lowercase hex. `Amount { coefficient:i128, scale:u8, unit_id:UnitId }`; `UnitDefinition { id, exponent:u8, native_code:String, kind:Currency|Security|Analytical }`. `Money`, `Quantity` and `Price` each wrap an `Amount` and serialize as one: money in a currency, a quantity of a security in its unit, and the price of one unit of a security as money. `Rate { per:UnitId, price:Money }` is the price of one unit of currency `per` in another currency. `Quantity::times(&Price)->Result<Money,EngineError>` and `Money::convert(&Rate)->Result<Money,EngineError>` are exact and build a new value; `convert` refuses money in any currency but `per`. `Amount` stays the unit-generic ledger amount, since an account can hold a currency or a security. `currents_types::rounding` holds the only rounding rules: `half_even` and `largest_remainder`, which gives ties to the earlier weight. `Amount::checked_rescale(scale:u8)->Result<Amount,EngineError>` and `canonical_bytes<T:Serialize>(&T)->Result<Vec<u8>,EngineError>` enforce design sections 5/11/16. Arithmetic multiplies/divides through bounded `BigInt` intermediates, then checked i128 conversion; do not deserialize arbitrary huge integers before size limits.
 
 `TemporalValue = Date { civil, original_text } | Instant { utc, original_offset, original_zone, precision, original_text } | Unknown { original_text }`; `DateScope { start:Option<Date>, end:Option<Date>, basis:Effective|Posting }`; `ReadBasis { dataset_id, through_commit, effective_scope, evaluation_instant, query_semantics_version, selection_policy_version, unit_catalog_version }`. Dates use `time::Date`; instants use `time::OffsetDateTime`; source unknown/null/absent values are distinct enums. IANA timezone data and calendar definitions are explicit versioned input, not an ambient conversion.
 
@@ -2102,17 +2102,25 @@ sale's (see the CUR-022 lots and FIFO basis checkpoint below).
 
 ```text
 SnapshotPriceV1 { observation, security:Option<SecurityId>, venue, price:Price, observed:TemporalValue, precision:u8, basis:u32 }
-ReportedValueV1 { snapshot, as_of, value }
-ConvertedValueV1 { value, remainder, rate:ObservationId, observed:Date }
-ComputedValueV1 { value, remainder, price, observed, converted:Option<ConvertedValueV1> }
+ReportedValueV1 { snapshot, as_of:CivilDateV1, value }
+ConvertedValueV1 { value, remainder, rate:ObservationId, observed:CivilDateV1 }
+ComputedValueV1 { value, remainder, price, observed:CivilDateV1, converted:Option<ConvertedValueV1> }
 UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis } | MissingRate { price }
 HoldingValueV1 = Computed(Box<ComputedValueV1>) | Unknown(UnknownValueV1)
 PositionValueV1 { position, security, quantity, basis, value:HoldingValueV1, reported:Option<ReportedValueV1> }
 CashValueV1 { account, balance, converted:Option<ConvertedValueV1> }
-AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<PositionId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> }
-ShareV1 { security, value, share }
+AccountValuationV1 { on:CivilDateV1, currency, cash, positions, known, unknown:Vec<PositionId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> }
+ShareV1 { security, value, share:Fraction }
 AllocationV1 { shares, unknown:Vec<SecurityId> }
 ```
+
+These read results and the CUR-022 basis results below live in
+`currents-types/src/investments.rs`. `schemas/v1/contracts.json` lists each
+read's result: `AccountValuationV1`, `AllocationV1`, `ReportedValueV1`,
+`LotV1`, `BasisResultV1` and `UnrealizedV1`. Each enum encodes as
+`{"kind":...,"value":...}`, and a variant with no value as its `kind` alone.
+`fixtures/contracts/v1/investment-results.json` holds one value of each
+result and each variant. A day encodes as a `YYYY-MM-DD` string.
 
 A holdings file may list prices after its positions. Each price becomes one
 `Valuation` observation and one `SnapshotPriceV1` in the snapshot record: the
@@ -2155,9 +2163,9 @@ and a position is `Unknown(MissingRate)`, naming the price. Neither counts in
 Source totals and reported market values never convert.
 
 `ValuationEngine::allocation(&AccountValuationV1)` gives each security's
-computed value in `currency` and its share of `known`, in hundredths of a
-percent rounded half to even, and lists apart each security with a position of
-unknown value.
+computed value in `currency` and its share of `known` as a `Fraction` over
+10,000, which counts hundredths of a percent rounded half to even. It lists
+apart each security with a position of unknown value.
 A known subtotal that is not positive is refused.
 `ValuationEngine::account_history(state,accounts)` lists the totals of the
 snapshots whose scope is exactly `accounts`, and
@@ -2284,7 +2292,7 @@ recognitions post one: a later split may already have restated it.
 ```text
 SelectedLotV1 { lot:RecognitionId, quantity:Quantity }
 LotSelectionV1 = Fifo | Explicit { acquisitions:Vec<SelectedLotV1>, attributed_choice:InterpretationV1 }
-LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Quantity, remaining:Quantity, cost:SourceValue<Money>, remaining_cost:SourceValue<Money> }
+LotV1 { recognition:RecognitionId, acquired:SourceValue<CivilDateV1>, quantity:Quantity, remaining:Quantity, cost:SourceValue<Money>, remaining_cost:SourceValue<Money> }
 KnownPartV1 { quantity:Quantity, carrying_cost:Money, remainder:Fraction }
 UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | UnresolvedAction(CorporateActionId) | Transfer
 BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:Fraction } | Partial { known:KnownPartV1, unknown_quantity:Quantity } | Unknown { reason:UnknownBasisV1 }
@@ -2293,11 +2301,12 @@ UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reaso
 ```
 
 `BasisEngine::lots`, `allocate` and `unrealized` in `investments/basis.rs`
-read; they write no record, recognition or posting. `LotSelectionV1`
-and `SelectedLotV1` are C02 types, since the disposal basis record holds
-them; the other types are domain read results, not records, so
-`schemas/v1/contracts.json` does not list them. `LotSelectionV1` encodes as
-`{"kind":"Fifo"}` or `{"kind":"Explicit","value":{...}}`.
+read; they write no record, recognition or posting. The disposal basis
+record holds `LotSelectionV1` and `SelectedLotV1`. The other types are read
+results, and the contract schema lists them beside the CUR-021 valuation
+results.
+`LotSelectionV1` encodes as `{"kind":"Fifo"}` or
+`{"kind":"Explicit","value":{...}}`.
 
 `BasisEngine::lots(state,position,on)->Result<Vec<LotV1>,EngineError>` lists
 the lots a position holds on `on`. A live buy whose quantity side is known and

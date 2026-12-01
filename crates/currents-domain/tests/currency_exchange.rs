@@ -8,13 +8,7 @@ use currents_domain::{
     correction::CorrectionEngine,
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
     fx::FxEngine,
-    investments::{
-        InvestmentEngine, ValuationEngine,
-        valuation::{
-            AccountValuationV1, CashValueV1, ComputedValueV1, ConvertedValueV1, HoldingValueV1,
-            ShareV1, UnknownValueV1,
-        },
-    },
+    investments::{InvestmentEngine, ValuationEngine},
     policy::PolicyEngine,
     position::PositionEngine,
     recognition::RecognitionEngine,
@@ -40,13 +34,16 @@ use currents_types::{
         RecordId, Seconds,
     },
     investments::{
-        CorporateActionRequestTermsV1, HoldingsSnapshotV1, SecurityDeclarationV1, TradeSideV1,
+        AccountValuationV1, CashValueV1, ComputedValueV1, ConvertedValueV1,
+        CorporateActionRequestTermsV1, HoldingValueV1, HoldingsSnapshotV1, SecurityDeclarationV1,
+        ShareV1, TradeSideV1, UnknownValueV1,
     },
     ledger::{
         AccountClass, CorrectionV1, FinancialLegV1, NormalSign, PostingV1, UnitCatalogV1,
         UnitDefinition, UnitKind,
     },
     measure::{Money, Quantity, Rate},
+    planning::CivilDateV1,
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, PolicyReferenceV1,
         SetDatasetPolicyV1,
@@ -1411,7 +1408,7 @@ fn converted(value: Amount, remainder: Amount, rate: u32) -> Option<ConvertedVal
         value: Money::from(value),
         remainder: Money::from(remainder),
         rate: id(rate),
-        observed: civil("2026-11-29"),
+        observed: CivilDateV1(civil("2026-11-29")),
     })
 }
 
@@ -1544,7 +1541,7 @@ fn from_eur_price() -> HoldingValueV1 {
         value: Money::from(norm(eur_cents(20_000))),
         remainder: Money::from(norm(eur_cents(0))),
         price: id(EUR_PRICE),
-        observed: civil("2026-11-28"),
+        observed: CivilDateV1(civil("2026-11-28")),
         converted: converted(norm(usd_cents(22_000)), norm(usd_cents(0)), RATE),
     }))
 }
@@ -1595,7 +1592,7 @@ fn cur_023_valuation_price_choice() {
         value: Money::from(norm(usd_cents(21_000))),
         remainder: Money::from(norm(usd_cents(0))),
         price: id(9701),
-        observed: civil("2026-11-28"),
+        observed: CivilDateV1(civil("2026-11-28")),
         converted: None,
     }));
     let valuation = valued(&both, &[Q]);
@@ -1615,7 +1612,7 @@ fn cur_023_allocation_uses_converted_values() {
     let share = ShareV1 {
         security: id(SECA),
         value: Money::from(usd_cents(22_000)),
-        share: 1654,
+        share: Fraction::new(1654, 10_000).unwrap(),
     };
     assert_eq!(allocation.shares, vec![share]);
     assert!(allocation.unknown.is_empty());
