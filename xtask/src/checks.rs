@@ -147,10 +147,10 @@ fn allowed_internal(name: &str) -> &'static [&'static str] {
     match name {
         "currents-types" => &[],
         "currents-protocol" => &["currents-types"],
-        "currents-domain"
-        | "currents-planning"
-        | "currents-accounting"
-        | "currents-acquisition" => &["currents-types"],
+        "currents-domain" | "currents-planning" | "currents-acquisition" => &["currents-types"],
+        // Accounting sorts its writer transaction's driver errors with cipher's
+        // `CipherError::of`, as storage sorts every read.
+        "currents-accounting" => &["currents-types", "currents-cipher"],
         "currents-cipher" => &[],
         "currents-transfer" => &["currents-types", "currents-protocol", "currents-cipher"],
         "currents-storage" => &["currents-types", "currents-accounting", "currents-cipher"],
