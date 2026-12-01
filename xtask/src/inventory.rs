@@ -956,6 +956,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_022_split_correction_refusals",
             "cur_022_split_correction_keeps_basis_number",
             "cur_022_split_correction_reaches_transfer",
+            "cur_022_corrections_list_unpriced_transfer",
             "cur_022_backfill_rebuilds_cohorts",
             "cur_022_backfill_residual",
             "cur_022_backfill_reverses_dependent_basis",

@@ -182,9 +182,9 @@ impl CorrectionEngine {
     /// earlier of the two trades' first dates, and every live lot transfer
     /// out of the position that departs on or after it, with the
     /// destination's own dependent allocations from the arrival on. It lists
-    /// each reversed recognition as retired, bases in disposal order and
-    /// then lot transfers by departure, and invalidates each lot transfer;
-    /// each may be adopted again (ruling G4 on #31). The planner refuses organization
+    /// each reversed basis, in disposal order, and each reversed lot
+    /// transfer, by departure, and invalidates each lot transfer; each may be
+    /// adopted again (ruling G4 on #31). The planner refuses organization
     /// records or owner values on a retired leg, a reinvested dividend's
     /// buy, a trade whose quantity is dated before the security's latest
     /// split and any recognition no trade owns. Dispatch remains disabled.
@@ -260,8 +260,8 @@ impl CorrectionEngine {
             retired.position,
             from.ok_or_else(|| EngineError::refused("replacement"))?,
         )?;
-        // Each reversed basis, then each reversed lot transfer that moved a
-        // known cost.
+        // The recognition of each reversed basis, then of each reversed lot
+        // transfer that moved a known cost.
         let allocations: Vec<RecognitionId> = reached
             .bases
             .iter()
@@ -290,7 +290,8 @@ impl CorrectionEngine {
         let disposition = RecognitionCorrectionRemapV1::ReplacedTrade {
             retired_trade: retired.id,
             replacement_trade: replacing.id,
-            retired_allocations: allocations.clone(),
+            retired_disposal_bases: reached.bases.iter().map(|b| b.id).collect(),
+            retired_lot_transfers: reached.transfers.iter().map(|t| t.id).collect(),
         };
         // A reversed lot transfer is invalidated, so it no longer moves lots
         // even when it posted nothing.
@@ -1397,10 +1398,11 @@ fn payment_chain(
 
 /// Follow the trade corrections from `root`, a trade's recognition. Each
 /// edge retires the trade that owns its prior recognition for a trade of the
-/// same position and side that owns its replacement, and the native index
-/// shows the prior and every allocation it lists reversed. Each replacement
-/// starts its own chain, so a later trade correction starts from the live
-/// tip.
+/// same position and side that owns its replacement. The native index shows
+/// the prior and each listed basis's recognition reversed, and each listed
+/// lot transfer is invalidated, with its recognition, if any, reversed. Each
+/// replacement starts its own chain, so a later trade correction starts from
+/// the live tip.
 fn trade_chain(
     state: &DomainState,
     index: &AccountingIndexV1,
@@ -1418,7 +1420,8 @@ fn trade_chain(
         let RecognitionCorrectionRemapV1::ReplacedTrade {
             retired_trade,
             replacement_trade,
-            retired_allocations,
+            retired_disposal_bases,
+            retired_lot_transfers,
         } = &revision.remap_disposition
         else {
             return Err(EngineError::refused("remap_disposition").naming(revision.id));
@@ -1434,10 +1437,21 @@ fn trade_chain(
         {
             return Err(EngineError::refused("remap_disposition").naming(revision.id));
         }
-        for allocation in retired_allocations {
-            let recognition = retained_recognition(state, index, *allocation, "remap_disposition")?;
-            if !index.reversed.contains(allocation) || !basis::allocates(state, recognition) {
-                return Err(EngineError::refused("remap_disposition").naming(*allocation));
+        let refused = |id: RecordId| EngineError::refused("remap_disposition").naming(id);
+        for &id in retired_disposal_bases {
+            let basis = state.records().find(id).ok_or_else(|| refused(id.into()))?;
+            if !index.reversed.contains(&basis.recognition) {
+                return Err(refused(id.into()));
+            }
+        }
+        for &id in retired_lot_transfers {
+            let transfer = state.records().find(id).ok_or_else(|| refused(id.into()))?;
+            if !state.invalidated().contains(&id.into())
+                || transfer
+                    .recognition
+                    .is_some_and(|r| !index.reversed.contains(&r))
+            {
+                return Err(refused(id.into()));
             }
         }
         prior_id = next_id;

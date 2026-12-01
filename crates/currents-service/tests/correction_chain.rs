@@ -596,7 +596,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
         AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: fixture::id(53_060),
             targets: vec![RecordId::from(root)],
-            disposition: ReviewDisposition::NeedsEvidence,
+            disposition: ReviewDisposition::Flagged,
             reason: "archived dependency cannot be silently remapped".into(),
         }),
     );

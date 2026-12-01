@@ -302,7 +302,10 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
     // itself refuses each one, and so does the whole replay.
     let native = |batch: AccountingBatchV1| {
         let batch = rebound(batch);
-        assert!(AccountingAdapter::verify_correspondence(&good.commit, &batch, index).is_err());
+        assert!(
+            AccountingAdapter::verify_correspondence(&good.commit, &batch, index, state.records())
+                .is_err()
+        );
         rejected(
             &state,
             &invalidating(&state, plan.records.clone(), &plan.invalidations, batch),
@@ -798,7 +801,10 @@ fn cur_016_1_cross_account_replay() {
     }
     let other = rebound(other);
     let index = replaced.accounting().unwrap();
-    assert!(AccountingAdapter::verify_correspondence(&good.commit, &other, index).is_err());
+    assert!(
+        AccountingAdapter::verify_correspondence(&good.commit, &other, index, state.records())
+            .is_err()
+    );
     rejected(
         &state,
         &invalidating(&state, plan.records.clone(), &plan.invalidations, other),
