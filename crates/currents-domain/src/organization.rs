@@ -121,8 +121,9 @@ impl OrganizationEngine {
         if authority != AuthorityKind::Owner || grant.is_some() {
             return Err(EngineError {
                 class: ErrorClass::Unauthorized,
+                affected_scope: vec![],
+                field: None,
                 next_action: SafeNextAction::Authenticate,
-                ..EngineError::invalid()
             });
         }
         if change.records.is_empty() && change.values.is_empty() {
