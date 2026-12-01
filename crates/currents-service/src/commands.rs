@@ -4,7 +4,7 @@ use currents_protocol::{
     RequestContext,
 };
 use currents_types::{
-    accounting::{AccountingBatchV1, AccountingPrefixV1, FrozenNativeOperationV1},
+    accounting::{AccountingBatchV1, FrozenNativeOperationV1},
     commands::{DecisionPlan, DomainCommitV1, EffectsV1},
     errors::{EngineError, ErrorClass},
     ids::{
@@ -12,13 +12,12 @@ use currents_types::{
         SessionId,
     },
     policy::PolicyReferenceV1,
+    state::DomainState,
     time::OffsetDateTime,
 };
 
 #[derive(Clone, serde::Serialize)]
 pub struct CommandPlan {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub import: Option<crate::ImportEvidence>,
     pub decision_plan: DecisionPlan,
     pub frozen_batch: AccountingBatchV1,
     pub effects: EffectsV1,
@@ -59,20 +58,19 @@ impl CommandPlan {
         Ok(())
     }
 }
-/// Pure typed planning at the supplied exact prefix. Subsystem owners implement
-/// financial semantics; unsupported operations must return UnsupportedVersion.
+/// Pure typed planning against the service's verified state, which is exact at
+/// the service's current prefix. Subsystem owners implement financial
+/// semantics; unsupported operations must return UnsupportedVersion.
 pub trait CommandPlanner: Send + Sync {
+    /// `import` is the trusted capture a `PublishImport` command publishes.
     fn prepare(
         &self,
         body: &CommandBodyV1,
-        prefix: &AccountingPrefixV1,
+        state: &DomainState,
+        import: Option<&crate::ImportEvidence>,
     ) -> Result<CommandPlan, EngineError>;
     /// Apply the authorized query's scope before constructing any result/count.
-    fn query(
-        &self,
-        query: &QueryV1,
-        prefix: &AccountingPrefixV1,
-    ) -> Result<QueryResponseV1, EngineError>;
+    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError>;
 }
 #[derive(Clone)]
 pub struct ApprovalChallenge {
