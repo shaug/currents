@@ -6,7 +6,6 @@ use currents_types::{
     investments::{TradeRequestV1, TradeV1},
     recognition::{AdoptedFacetV1, AdoptedLegV1, RecognitionTermsV1},
     state::DomainState,
-    time::SourceValue,
 };
 
 /// The request whose plan holds `trade` and the records `next` holds for it:
@@ -18,18 +17,17 @@ pub(crate) fn trade_request(
     let Some(event) = next.records().find(trade.event_id) else {
         return Err(incomplete());
     };
-    let side = |field: &'static str, facet: &SourceValue<AdoptedFacetV1>| match facet {
-        SourceValue::Known(facet) => {
-            let Some(leg) = next.records().find(facet.leg_id) else {
-                return Err(incomplete());
-            };
-            Ok(SourceValue::Known(AdoptedLegV1 {
-                leg: leg.clone(),
-                sources: vec![facet.source.clone()],
-            }))
-        }
-        SourceValue::Missing => Ok(SourceValue::Missing),
-        _ => Err(EngineError::refused(field).naming(trade.id)),
+    let side = |facet: &Option<AdoptedFacetV1>| {
+        let Some(facet) = facet else {
+            return Ok(None);
+        };
+        let Some(leg) = next.records().find(facet.leg_id) else {
+            return Err(incomplete());
+        };
+        Ok(Some(AdoptedLegV1 {
+            leg: leg.clone(),
+            sources: vec![facet.source.clone()],
+        }))
     };
     let Some(recognition) = next.records().find(trade.recognition) else {
         return Err(incomplete());
@@ -40,8 +38,8 @@ pub(crate) fn trade_request(
         position: trade.position,
         side: trade.side,
         event: event.clone(),
-        cash: side("cash", &trade.cash)?,
-        quantity: side("quantity", &trade.quantity)?,
+        cash: side(&trade.cash)?,
+        quantity: side(&trade.quantity)?,
         fee: trade.fee,
         terms: RecognitionTermsV1 {
             recognition_id: trade.recognition,

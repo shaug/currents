@@ -13,10 +13,15 @@ use crate::fx::FxEngine;
 use currents_types::rounding::half_even;
 use currents_types::{
     errors::EngineError,
-    ids::{AccountId, CommitSeq, ObservationId, PositionId, SecurityId, SnapshotId, UnitId},
-    investments::{HoldingsSnapshotV1, PositionV1, SnapshotPriceV1},
+    ids::{AccountId, CommitSeq, Fraction, PositionId, SecurityId, UnitId},
+    investments::{
+        AccountValuationV1, AllocationV1, CashValueV1, ComputedValueV1, ConvertedValueV1,
+        HoldingValueV1, HoldingsSnapshotV1, PositionV1, PositionValueV1, ReportedValueV1, ShareV1,
+        SnapshotPriceV1, UnknownValueV1,
+    },
     ledger::{UnitDefinition, UnitKind},
     measure::{Money, Quantity},
+    planning::CivilDateV1,
     recognition::AccountOriginV1,
     state::DomainState,
     time::{Date, TemporalValue},
@@ -24,125 +29,6 @@ use currents_types::{
 use std::collections::{BTreeMap, BTreeSet};
 
 pub struct ValuationEngine;
-
-/// A value a source reports as of one day. It is an assertion: valuation
-/// never computes it and never adds it to a computed value.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ReportedValueV1 {
-    pub snapshot: SnapshotId,
-    pub as_of: Date,
-    pub value: Money,
-}
-
-/// An amount in another currency times a dated rate, rounded half to even
-/// to the valuation currency's exponent, and the exact product minus that
-/// value. `rate` is the rate's observation and `observed` its day.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ConvertedValueV1 {
-    pub value: Money,
-    pub remainder: Money,
-    pub rate: ObservationId,
-    pub observed: Date,
-}
-
-/// Quantity times price, rounded half to even to the price currency's
-/// exponent, and the exact product minus that value. `price` is the
-/// price's observation. A price in another currency than the valuation's
-/// also has `converted`, that rounded value in the valuation currency.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ComputedValueV1 {
-    pub value: Money,
-    pub remainder: Money,
-    pub price: ObservationId,
-    pub observed: Date,
-    pub converted: Option<ConvertedValueV1>,
-}
-
-impl ComputedValueV1 {
-    /// The value in the valuation currency.
-    pub fn valued(&self) -> Money {
-        self.converted.as_ref().map_or(self.value, |c| c.value)
-    }
-}
-
-/// Why a position has no computed value.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum UnknownValueV1 {
-    /// No price for the security on or before the day.
-    NoPrice,
-    /// Prices exist by then, but none on the position's quantity basis.
-    /// `price` is the latest of them, on basis `price_basis`.
-    BasisMismatch {
-        price: ObservationId,
-        price_basis: u32,
-        position_basis: u32,
-    },
-    /// The chosen price is in another currency, with no rate from it to the
-    /// valuation currency on or before the day.
-    MissingRate { price: ObservationId },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum HoldingValueV1 {
-    Computed(Box<ComputedValueV1>),
-    Unknown(UnknownValueV1),
-}
-
-/// One position on a day: its quantity and quantity basis, its computed or
-/// unknown value, and the value the latest snapshot that lists it reports.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PositionValueV1 {
-    pub position: PositionId,
-    pub security: SecurityId,
-    pub quantity: Quantity,
-    pub basis: u32,
-    pub value: HoldingValueV1,
-    pub reported: Option<ReportedValueV1>,
-}
-
-/// One cash account's balance in its own currency. A balance in another
-/// currency than the valuation's also has `converted`, or none when no rate
-/// converts it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CashValueV1 {
-    pub account: AccountId,
-    pub balance: Money,
-    pub converted: Option<ConvertedValueV1>,
-}
-
-/// An account scope on a day: each cash balance and position, the known
-/// subtotal of the cash and computed values in the valuation currency, the
-/// positions with no computed value, the cash accounts with no rate, and the
-/// latest source total for exactly this scope as a separate assertion. A
-/// read result, not a record.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AccountValuationV1 {
-    pub on: Date,
-    pub currency: UnitId,
-    pub cash: Vec<CashValueV1>,
-    pub positions: Vec<PositionValueV1>,
-    pub known: Money,
-    pub unknown: Vec<PositionId>,
-    pub unconverted: Vec<AccountId>,
-    pub source_total: Option<ReportedValueV1>,
-}
-
-/// One security's computed value in the valuation currency and its share
-/// of the known subtotal, in hundredths of a percent rounded half to even.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ShareV1 {
-    pub security: SecurityId,
-    pub value: Money,
-    pub share: i128,
-}
-
-/// Allocation by known value, with the securities that have no computed
-/// value listed apart.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AllocationV1 {
-    pub shares: Vec<ShareV1>,
-    pub unknown: Vec<SecurityId>,
-}
 
 /// `exact` rounded half to even to `exponent`, and `exact` minus that value.
 fn rounded(exact: Money, exponent: u8) -> Result<(Money, Money), EngineError> {
@@ -226,7 +112,7 @@ fn converted(
         value,
         remainder,
         rate: rate.observation,
-        observed: civil,
+        observed: CivilDateV1(civil),
     }))
 }
 
@@ -255,7 +141,7 @@ fn computed(
         value,
         remainder,
         price: price.observation,
-        observed,
+        observed: CivilDateV1(observed),
         converted,
     })))
 }
@@ -290,7 +176,7 @@ fn totals(
         {
             found.push(ReportedValueV1 {
                 snapshot: snapshot.id,
-                as_of,
+                as_of: CivilDateV1(as_of),
                 value,
             });
         }
@@ -401,7 +287,7 @@ impl ValuationEngine {
                 let value = s.market_value.filter(|m| m.unit_id() == currency.id)?;
                 Some(ReportedValueV1 {
                     snapshot: s.snapshot,
-                    as_of: s.as_of,
+                    as_of: CivilDateV1(s.as_of),
                     value,
                 })
             });
@@ -418,7 +304,7 @@ impl ValuationEngine {
             .into_iter()
             .rfind(|total| total.value.unit_id() == currency.id);
         Ok(AccountValuationV1 {
-            on,
+            on: CivilDateV1(on),
             currency: currency.id,
             cash,
             positions: valued,
@@ -461,10 +347,12 @@ impl ValuationEngine {
             let hundredths = part
                 .checked_mul(10_000)
                 .ok_or_else(EngineError::precision)?;
+            let share = i64::try_from(half_even(hundredths, whole)?)
+                .map_err(|_| EngineError::precision())?;
             shares.push(ShareV1 {
                 security,
                 value,
-                share: half_even(hundredths, whole)?,
+                share: Fraction::new(share, 10_000)?,
             });
         }
         Ok(AllocationV1 {
@@ -504,7 +392,7 @@ impl ValuationEngine {
             if let Some(value) = listed.and_then(|h| h.market_value) {
                 found.push(ReportedValueV1 {
                     snapshot: snapshot.id,
-                    as_of,
+                    as_of: CivilDateV1(as_of),
                     value,
                 });
             }

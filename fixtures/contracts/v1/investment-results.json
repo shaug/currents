@@ -1,0 +1,240 @@
+{
+  "AccountValuationV1": [
+    {
+      "cash": [],
+      "currency": "00000000-0000-0000-0000-000000000001",
+      "known": {
+        "coefficient": "1",
+        "scale": 1,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "on": "2026-11-09",
+      "positions": [],
+      "source_total": null,
+      "unconverted": [],
+      "unknown": []
+    }
+  ],
+  "AllocationV1": [
+    {
+      "shares": [],
+      "unknown": []
+    }
+  ],
+  "ReportedValueV1": [
+    {
+      "as_of": "2026-11-09",
+      "snapshot": "00000000-0000-0000-0000-000000000001",
+      "value": {
+        "coefficient": "1",
+        "scale": 1,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      }
+    }
+  ],
+  "LotV1": [
+    {
+      "acquired": {
+        "state": "Missing"
+      },
+      "cost": {
+        "state": "Missing"
+      },
+      "quantity": {
+        "coefficient": "1",
+        "scale": 1,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "recognition": "00000000-0000-0000-0000-000000000001",
+      "remaining": {
+        "coefficient": "1",
+        "scale": 1,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "remaining_cost": {
+        "state": "Missing"
+      }
+    }
+  ],
+  "BasisResultV1": [
+    {
+      "kind": "Known",
+      "value": {
+        "carrying_cost": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "fees": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "gross_gain": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "net_result": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "remainder": {
+          "denominator": "1",
+          "numerator": "1"
+        }
+      }
+    },
+    {
+      "kind": "Partial",
+      "value": {
+        "known": {
+          "carrying_cost": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "quantity": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "remainder": {
+            "denominator": "1",
+            "numerator": "1"
+          }
+        },
+        "unknown_quantity": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        }
+      }
+    },
+    {
+      "kind": "Unknown",
+      "value": {
+        "reason": {
+          "kind": "UnknownCost"
+        }
+      }
+    }
+  ],
+  "UnrealizedV1": [
+    {
+      "kind": "Known",
+      "value": {
+        "difference": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "remaining_cost": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "value": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        }
+      }
+    },
+    {
+      "kind": "Unavailable",
+      "value": {
+        "reason": {
+          "kind": "NoValue",
+          "value": {
+            "kind": "NoPrice"
+          }
+        }
+      }
+    }
+  ],
+  "HoldingValueV1": [
+    {
+      "kind": "Computed",
+      "value": {
+        "converted": null,
+        "observed": "2026-11-09",
+        "price": "00000000-0000-0000-0000-000000000001",
+        "remainder": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        },
+        "value": {
+          "coefficient": "1",
+          "scale": 1,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
+        }
+      }
+    },
+    {
+      "kind": "Unknown",
+      "value": {
+        "kind": "NoPrice"
+      }
+    }
+  ],
+  "UnknownValueV1": [
+    {
+      "kind": "NoPrice"
+    },
+    {
+      "kind": "BasisMismatch",
+      "value": {
+        "position_basis": 1,
+        "price": "00000000-0000-0000-0000-000000000001",
+        "price_basis": 1
+      }
+    },
+    {
+      "kind": "MissingRate",
+      "value": {
+        "price": "00000000-0000-0000-0000-000000000001"
+      }
+    }
+  ],
+  "UnknownBasisV1": [
+    {
+      "kind": "UnknownCost"
+    },
+    {
+      "kind": "NoLot"
+    },
+    {
+      "kind": "MissingCash"
+    },
+    {
+      "kind": "MissingQuantity"
+    },
+    {
+      "kind": "Split"
+    },
+    {
+      "kind": "UnresolvedAction",
+      "value": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+      "kind": "Transfer"
+    }
+  ],
+  "UnrealizedGapV1": [
+    {
+      "kind": "NoValue",
+      "value": {
+        "kind": "NoPrice"
+      }
+    },
+    {
+      "kind": "UntracedQuantity"
+    },
+    {
+      "kind": "UnknownCost"
+    }
+  ]
+}
