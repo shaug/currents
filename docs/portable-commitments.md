@@ -3,12 +3,13 @@
 C12 owns civil recurrence and durable planning revisions. The planning crate has
 no accounting, storage, native, clock or filesystem capability. CommitmentEngine
 returns the existing typed DecisionPlan with NoEffect accounting and explicit
-commitment invalidation. C03's trusted owner persists this plan using the accepted
-serialized service; passing time never calls recognition. Service replay runs
-`set` again on each stored commitment against the prior projection, with the
-calendar bytes the history retains, so replay fails on any commitment that
-`set` refuses. Matching allocations and forecasts remain with their respective
-owners.
+commitment invalidation. The service's `DomainPlanner` plans each
+`SetCommitment` command with `set` and the calendar that the service restores
+from retained bytes (C12, CUR-025 command route); passing time never calls
+recognition. Service replay runs `set` again on each stored commitment against
+the prior projection, with the calendar bytes the history retains, so replay
+fails on any commitment that `set` refuses. Matching allocations and forecasts
+remain with their respective owners.
 
 ## Explicit calendar evidence
 
@@ -104,8 +105,8 @@ algorithms. Saved snapshots and results retain their original interpretation.
 
 cargo test --locked -p currents-planning --test portable_planning covers the four named
 portable assertions. cargo test --locked -p currents-service --test durable_planning
-covers actual synthetic C03 persistence, retained TZif content and reopen without
-financial postings. The occurrence-identity assertion and the existing single
+covers synthetic C03 persistence through `DomainPlanner`, retained TZif content
+and reopen without financial postings. The occurrence-identity assertion and the existing single
 service assertion also cover unsafe backdate rejection, safe backwards edits,
 surviving shifted exceptions, inherited boundaries over successive transitions,
 immutable saved expansions and upper civil-date bounds. The non-null

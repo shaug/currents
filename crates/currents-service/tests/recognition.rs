@@ -11,6 +11,7 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::{
     audit_trail::AuditTrail, catalog::CatalogEngine, recognition::RecognitionEngine,
 };
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::OperationV1;
 use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
@@ -498,10 +499,11 @@ impl CommandPlanner for Audited {
         state: &DomainState,
         trail: &AuditTrail,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
         assert_eq!(Some(trail), AuditTrail::verified(state).ok().as_ref());
         self.prepared.fetch_add(1, Ordering::SeqCst);
-        DomainPlanner.prepare(body, state, trail, import)
+        DomainPlanner.prepare(body, state, trail, import, calendar)
     }
     fn query(
         &self,

@@ -9,6 +9,7 @@ mod support;
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::recognition::RecognitionEngine;
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AuthorizationEnvelope, CommandBodyV1, OperationV1, PreviewV1, QueryKindV1, QueryOutputV1,
     QueryResponseV1, QueryV1, RequestContext, canonical_bytes, command_digest,
@@ -102,8 +103,9 @@ impl CommandPlanner for Planner {
         state: &DomainState,
         trail: &currents_domain::audit_trail::AuditTrail,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
-        DomainPlanner.prepare(body, state, trail, import)
+        DomainPlanner.prepare(body, state, trail, import, calendar)
     }
     fn query(
         &self,
