@@ -3,7 +3,7 @@
 //! This is a developer tool, not a test. It builds a synthetic ten-year
 //! household history through the storage writer's commit path, then times
 //! opening the store and `Service::recover_into`. See `docs/performance.md`
-//! for the results and the decision they support.
+//! for the results.
 //!
 //! ```text
 //! cargo run --release --locked -p currents-service --example replay_benchmark -- \

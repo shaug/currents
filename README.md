@@ -50,8 +50,6 @@ Install the toolchain that `rust-toolchain.toml` names, then follow [CONTRIBUTIN
 - [Technical design](docs/technical-design.md): the authoritative architecture and the financial, storage, security and client contracts.
 - [Engineering guide](docs/engineering-guide.md): how work moves from ticket to merge.
 - [Source package](docs/planning/README.md): reviewed requirement definitions and acceptance content.
-- [Review record](docs/review-record.md): review findings and final artifact hashes.
-- [Historical preliminary design](docs/preliminary-technical-design.md): superseded proposal.
 - [Constitution provenance](docs/constitution-provenance.md): source identity and preservation check.
 
 The design pairs a client-independent Rust engine with a native SwiftUI/AppKit Mac client.
