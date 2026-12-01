@@ -166,24 +166,20 @@ impl AccountingAdapter {
         }
         let index = state.accounting().ok_or_else(EngineError::invalid)?;
         let mut ids = BTreeSet::new();
-        let mut postings: BTreeSet<_> = index
-            .recognitions
-            .values()
-            .flatten()
-            .flat_map(|entry| entry.postings.iter().map(|p| p.original.id))
-            .collect();
+        // The batch's own posting IDs and lineages; the index holds the
+        // prefix's.
+        let mut postings = BTreeSet::new();
         let mut legs = BTreeSet::new();
         let policies = date_policies(state);
-        let mut lineages: BTreeSet<_> = state
-            .records()
-            .of::<RecognitionV1>()
-            .map(|r| r.lineage)
-            .collect();
+        let mut lineages = BTreeSet::new();
         for r in recognitions {
             if !ids.insert(r.id)
                 || state.records().contains_key(&r.id.into())
+                || index.lineages.contains(&r.lineage)
                 || !lineages.insert(r.lineage)
-                || r.postings.iter().any(|p| !postings.insert(p.id))
+                || r.postings
+                    .iter()
+                    .any(|p| index.recognitions.holds_posting(p.id) || !postings.insert(p.id))
                 || r.leg_ids.iter().any(|id| !legs.insert(*id))
             {
                 return Err(EngineError::invalid());
@@ -207,12 +203,8 @@ impl AccountingAdapter {
         let index = state.accounting().ok_or_else(EngineError::invalid)?;
         let mut originals = BTreeSet::new();
         let mut replacements = BTreeSet::new();
-        let mut posting_ids: BTreeSet<_> = index
-            .recognitions
-            .values()
-            .flatten()
-            .flat_map(|entry| entry.postings.iter().map(|p| p.original.id))
-            .collect();
+        // The batch's own posting IDs; the index holds the prefix's.
+        let mut posting_ids = BTreeSet::new();
         let mut leg_ids = BTreeSet::new();
         for correction in corrections {
             if !originals.insert(correction.active_recognition)
@@ -227,10 +219,9 @@ impl AccountingAdapter {
                 if !replacements.insert(replacement.id)
                     || index.recognitions.contains_key(&replacement.id)
                     || state.records().contains_key(&replacement.id.into())
-                    || replacement
-                        .postings
-                        .iter()
-                        .any(|p| !posting_ids.insert(p.id))
+                    || replacement.postings.iter().any(|p| {
+                        index.recognitions.holds_posting(p.id) || !posting_ids.insert(p.id)
+                    })
                     || replacement.leg_ids.iter().any(|id| !leg_ids.insert(*id))
                 {
                     return Err(EngineError::invalid());
