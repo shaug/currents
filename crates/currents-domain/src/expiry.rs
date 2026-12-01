@@ -70,20 +70,41 @@ impl PendingExpiryEngine {
         state: &DomainState,
         expiry: &PendingExpiryV1,
     ) -> Result<DecisionPlan, EngineError> {
-        validate(state, expiry)?;
-        if state.records().contains_key(&expiry.id.into())
-            || !RecognitionEngine::pending(state)?
+        plan(state, expiry, || {
+            Ok(RecognitionEngine::pending(state)?
                 .iter()
-                .any(|p| p.id == expiry.pending_adoption)
-        {
-            return Err(EngineError::refused("id").naming(expiry.id));
-        }
-        Ok(DecisionPlan {
-            records: vec![AuthoritativeRecordV1::PendingExpiry(expiry.clone())],
-            invalidations: vec![expiry.pending_adoption.into()],
-            accounting: AccountingIntent::NoEffect(NoEffectV1 {
-                reason: "Explicit pending evidence expiry; no financial reversal".into(),
-            }),
+                .any(|p| p.id == expiry.pending_adoption))
         })
     }
+    /// `expire` against a prefix that `trail` describes. The trail's
+    /// unconsumed pending adoptions stand in for the audit of every adoption.
+    pub(crate) fn expire_traced(
+        state: &DomainState,
+        expiry: &PendingExpiryV1,
+        trail: &crate::audit_trail::AuditTrail,
+    ) -> Result<DecisionPlan, EngineError> {
+        match trail.unconsumed(state, expiry.pending_adoption) {
+            Some(unconsumed) => plan(state, expiry, || Ok(unconsumed)),
+            None => Self::expire(state, expiry),
+        }
+    }
+}
+/// The plan that expires a valid `expiry` of a pending adoption that
+/// `unconsumed` says nothing consumed.
+fn plan(
+    state: &DomainState,
+    expiry: &PendingExpiryV1,
+    unconsumed: impl FnOnce() -> Result<bool, EngineError>,
+) -> Result<DecisionPlan, EngineError> {
+    validate(state, expiry)?;
+    if state.records().contains_key(&expiry.id.into()) || !unconsumed()? {
+        return Err(EngineError::refused("id").naming(expiry.id));
+    }
+    Ok(DecisionPlan {
+        records: vec![AuthoritativeRecordV1::PendingExpiry(expiry.clone())],
+        invalidations: vec![expiry.pending_adoption.into()],
+        accounting: AccountingIntent::NoEffect(NoEffectV1 {
+            reason: "Explicit pending evidence expiry; no financial reversal".into(),
+        }),
+    })
 }
