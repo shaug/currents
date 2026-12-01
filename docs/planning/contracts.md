@@ -1933,13 +1933,13 @@ security revision has no command route.
 
 ```text
 TradeSideV1 = Buy | Sell
-TradeRequestV1 { schema_version, id, position, side, event:FinancialEventV1, cash:SourceValue<AdoptedLegV1>, quantity:SourceValue<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation, governing_policy }
-TradeV1 { id, schema_version, position, side, event_id, cash:SourceValue<AdoptedFacetV1>, quantity:SourceValue<AdoptedFacetV1>, fee, recognition, interpretation, governing_policy }
+TradeRequestV1 { schema_version, id, position, side, event:FinancialEventV1, cash:Option<AdoptedLegV1>, quantity:Option<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation, governing_policy }
+TradeV1 { id, schema_version, position, side, event_id, cash:Option<AdoptedFacetV1>, quantity:Option<AdoptedFacetV1>, fee, recognition, interpretation, governing_policy }
 ```
 
 `InvestmentEngine::recognize(state,&TradeRequestV1)` plans one buy or sale of
-a position's security. Each side is `Known`, one leg bound to one movement
-fact, or `Missing`. The cash leg moves an open external account in the
+a position's security. Each side is one leg bound to one movement fact, or
+`null` when missing. The cash leg moves an open external account in the
 carrying account's currency; the quantity leg moves the position's quantity
 account in the security's unit. Each observation keeps C07's one facet, so the
 two sides bind separate rows. `terms` holds the recognition's identities,
@@ -2664,11 +2664,11 @@ their command digests recorded in the route contract test.
 
 ```text
 FxQuoteV1 { rate:Rate, quoted_at:TemporalValue, source }
-FxFeeV1 { side:FxSideV1, amount:Money, account:AccountId }
-FxSideV1 = Source | Destination
+FxFeeV1 { amount:Money, account:AccountId }
+FxFeesV1 { source:Option<FxFeeV1>, destination:Option<FxFeeV1> }
 FxBasisV1 = Validated(FxRateTermsV1 { quote:FxQuoteV1, increment:Money }) | Unresolved(FxUnresolvedTermsV1 { quote:Option<FxQuoteV1>, explanation })
-FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, fees:Vec<FxFeeV1>, basis:FxBasisV1, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
-FxExchangeV1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, fees:Vec<FxFeeV1>, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
+FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, fees:FxFeesV1, basis:FxBasisV1, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
+FxExchangeV1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, fees:FxFeesV1, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
 FxStatusV1 = Validated(FxValidatedV1 { quote, increment, exact, remainder }) | Unresolved(FxUnresolvedV1 { stated:Option<FxStatedQuoteV1 { quote, implied, difference }>, explanation })
 ```
 
@@ -2684,7 +2684,7 @@ exchange-control account (C08) is in its side's currency. `increment` is the
 destination's declared cash increment: a positive multiple of the
 destination unit's smallest step (ruling G6 on #32).
 
-`fees` holds at most one fee per side, the source fee first. Each fee is a
+`fees` holds an optional fee for each side. Each fee is a
 positive amount in its side's currency, smaller than its leg's movement, and
 names an open `ExpenseFlow` account in that currency. A source fee is part of
 the source movement, so the converted source amount is the movement less the
