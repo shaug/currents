@@ -1048,11 +1048,10 @@ impl RecognitionEngine {
     }
     /// Clock-free projection; an accepted posted link or explicit expiry consumes pending.
     pub fn pending(state: &DomainState) -> Result<Vec<ActivityAdoptionV1>, EngineError> {
-        let all = Self::audit(state)?;
-        let consumed = consumed(state, &all)?;
+        let (all, owned) = Self::audit_detail(state)?;
         Ok(all
             .into_iter()
-            .filter(|a| a.status.is_pending() && !consumed.contains(&a.id))
+            .filter(|a| owned.pending.contains_key(&a.id))
             .collect())
     }
 }
