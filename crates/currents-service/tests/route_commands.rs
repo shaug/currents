@@ -6,7 +6,7 @@
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
 use currents_domain::investments::InvestmentEngine;
 use currents_protocol::{
-    CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, QueryV1, RequestContext,
+    CommandBodyV1, OperationV1, PositionQueryV1, QueryOutputV1, QueryV1, RequestContext,
 };
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner, ImportEvidence};
@@ -24,7 +24,7 @@ use currents_types::{
     ledger::{AccountClass, DecisionKind, NormalSign, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
     policy::OwnershipV1,
-    queries::{AggregateObstructionV1, AggregateV1, PositionResponseV1},
+    queries::{AccountScope, AggregateObstructionV1, AggregateV1, PositionResponseV1},
     recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
     records::AuthoritativeRecordV1,
     state::{DomainState, Records},
@@ -588,8 +588,7 @@ async fn cur_023_wire_exchange() {
 
 /// The position of E's component through the service, on 2026-11-15.
 async fn e_position(f: &support::Fixture) -> PositionResponseV1 {
-    let query = QueryV1 {
-        kind: QueryKindV1::QueryPosition,
+    let query = QueryV1::QueryPosition(PositionQueryV1 {
         basis: serde_json::from_value(serde_json::json!({
             "dataset_id": support::id::<DatasetId>(1000),
             "through_commit": f.state().through(),
@@ -600,9 +599,11 @@ async fn e_position(f: &support::Fixture) -> PositionResponseV1 {
             "unit_catalog_version": 1
         }))
         .unwrap(),
-        accounts: vec![],
-        records: vec![support::id(E_COMPONENT)],
-    };
+        scope: AccountScope {
+            accounts: vec![],
+            components: vec![support::id(E_COMPONENT)],
+        },
+    });
     let QueryOutputV1::Position(position) = f.service.query(f.ctx(), query).await.unwrap().output
     else {
         panic!("a position")

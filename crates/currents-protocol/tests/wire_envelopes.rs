@@ -1,0 +1,146 @@
+//! C03 and C13 wire vectors: one payload per query kind, the response
+//! envelope, staged evidence chunks and host maintenance requests.
+use currents_protocol::{
+    EvidenceBytesV1, MAX_EVIDENCE_CHUNK_BYTES, MAX_MESSAGE_BYTES, MaintenanceRequestV1, QueryV1,
+    RequestV1, ResponseV1, canonical_bytes, decode,
+};
+use currents_types::schema::Schema;
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+
+fn fixture(name: &str) -> Value {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/contracts/v1");
+    serde_json::from_slice(&std::fs::read(path.join(name)).unwrap()).unwrap()
+}
+
+fn schema(name: &str) -> Value {
+    let schema: Value =
+        serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
+    schema["$defs"][name].clone()
+}
+
+/// Each vector in `file` decodes as `T` and re-encodes to its own canonical
+/// bytes. Returns the vectors' kinds in order.
+fn round_trip<T: DeserializeOwned + Serialize>(file: &str) -> Vec<String> {
+    let vectors = fixture(file);
+    let vectors = vectors.as_array().unwrap();
+    for vector in vectors {
+        let value: T = decode(&serde_json::to_vec(vector).unwrap()).unwrap();
+        assert_eq!(
+            canonical_bytes(&value).unwrap(),
+            canonical_bytes(vector).unwrap(),
+            "{file} {} re-encodes to its canonical bytes",
+            vector["kind"]
+        );
+    }
+    vectors
+        .iter()
+        .map(|v| v["kind"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+fn decodes<T: DeserializeOwned>(value: &Value) -> bool {
+    decode::<T>(&serde_json::to_vec(value).unwrap()).is_ok()
+}
+
+#[test]
+fn each_query_kind_carries_its_own_payload() {
+    assert_eq!(schema("QueryV1"), QueryV1::schema());
+    assert_eq!(
+        round_trip::<QueryV1>("queries.json"),
+        [
+            "QueryPosition",
+            "QueryHistory",
+            "Explain",
+            "QueryReview",
+            "RunForecast"
+        ]
+    );
+    let queries = fixture("queries.json");
+    let [position, history, _, review, forecast] = queries.as_array().unwrap().as_slice() else {
+        panic!("one vector per query kind")
+    };
+    // A history query reads a history filter, a review query a review
+    // filter and a forecast a forecast request; another kind's payload is
+    // refused.
+    for (kind, payload) in [
+        ("QueryHistory", &position["value"]),
+        ("QueryReview", &history["value"]),
+        ("RunForecast", &review["value"]),
+        ("QueryPosition", &forecast["value"]),
+    ] {
+        assert!(!decodes::<QueryV1>(
+            &json!({"kind": kind, "value": payload})
+        ));
+    }
+    let request = json!({"kind": "Query", "value": history});
+    assert!(decodes::<RequestV1>(&request));
+}
+
+#[test]
+fn every_response_vector_round_trips() {
+    assert_eq!(schema("ResponseV1"), ResponseV1::schema());
+    assert_eq!(
+        round_trip::<ResponseV1>("responses.json"),
+        ["Preview", "Result", "Query", "Staged", "Error"]
+    );
+}
+
+#[test]
+fn an_evidence_chunk_fits_one_message() {
+    let requests = fixture("requests.json");
+    let stage = requests
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["kind"] == "StageEvidence")
+        .unwrap();
+    let with = |bytes: Value| {
+        let mut request = stage.clone();
+        request["value"]["bytes"] = bytes;
+        request
+    };
+    let largest = EvidenceBytesV1::new(vec![0xab; MAX_EVIDENCE_CHUNK_BYTES]).unwrap();
+    let largest = with(serde_json::to_value(&largest).unwrap());
+    let bytes = serde_json::to_vec(&largest).unwrap();
+    assert!(bytes.len() < MAX_MESSAGE_BYTES);
+    assert!(decode::<RequestV1>(&bytes).is_ok());
+    for refused in [
+        "ab".repeat(MAX_EVIDENCE_CHUNK_BYTES + 1),
+        String::new(),
+        "abc".into(),
+        "AB".into(),
+        "zz".into(),
+    ] {
+        assert!(!decodes::<RequestV1>(&with(json!(refused))), "{refused:.8}");
+    }
+    assert!(EvidenceBytesV1::new(vec![]).is_none());
+    assert!(EvidenceBytesV1::new(vec![0; MAX_EVIDENCE_CHUNK_BYTES + 1]).is_none());
+    // Debug names the length, never the bytes.
+    let chunk = EvidenceBytesV1::new(b"synthetic evidence".to_vec()).unwrap();
+    assert_eq!(format!("{chunk:?}"), "EvidenceBytesV1(18 bytes)");
+}
+
+#[test]
+fn maintenance_requests_name_absolute_paths() {
+    assert_eq!(
+        schema("MaintenanceRequestV1"),
+        MaintenanceRequestV1::schema()
+    );
+    assert_eq!(
+        round_trip::<MaintenanceRequestV1>("maintenance.json"),
+        ["Export", "Backup", "Verify", "Rebuild", "Migrate"]
+    );
+    let verify = |path: &str| json!({"kind": "Verify", "value": {"archive": path}});
+    assert!(decodes::<MaintenanceRequestV1>(&verify(
+        "/synthetic/archive"
+    )));
+    for refused in [
+        "synthetic/archive".to_owned(),
+        String::new(),
+        "/synthetic\0archive".into(),
+        format!("/{}", "a".repeat(4096)),
+    ] {
+        assert!(!decodes::<MaintenanceRequestV1>(&verify(&refused)));
+    }
+}

@@ -1,5 +1,7 @@
 //! Reproducible schema inventory: cargo run --locked -p currents-protocol --example contracts
-use currents_protocol::{CommandBodyV1, PreviewV1, QueryResponseV1, QueryV1, RequestV1};
+use currents_protocol::{
+    CommandBodyV1, MaintenanceRequestV1, PreviewV1, QueryResponseV1, QueryV1, RequestV1, ResponseV1,
+};
 use currents_types::{
     accounting::{AccountingBatchV1, DateConversionPolicyV1, FrozenAccountingManifestV1},
     amount::Amount,
@@ -29,7 +31,7 @@ fn main() {
      "$defs":{
       "CatalogRequestV1":CatalogRequestV1::schema(), "ActivityRequestV1":ActivityRequestV1::schema(), "AccountCatalogRevisionV1":AccountCatalogRevisionV1::schema(), "ActivityAdoptionV1":ActivityAdoptionV1::schema(), "PendingExpiryV1":PendingExpiryV1::schema(), "AssociationRequestV1":AssociationRequestV1::schema(), "ManualPositionV1":ManualPositionV1::schema(), "LoanPaymentV1":LoanPaymentV1::schema(), "SegmentReplacementV1":SegmentReplacementV1::schema(), "OrganizationChangeV1":OrganizationChangeV1::schema(), "AssociationRevisionV1":AssociationRevisionV1::schema(), "RelationshipCaptureV1":RelationshipCaptureV1::schema(), "RelationshipParseRevisionV1":RelationshipParseRevisionV1::schema(), "RelationshipCorrectionProfileV1":RelationshipCorrectionProfileV1::schema(),
       "AccountingBatchV1":AccountingBatchV1::schema(), "FrozenAccountingManifestV1":FrozenAccountingManifestV1::schema(), "DateConversionPolicyV1":DateConversionPolicyV1::schema(),
-      "AggregateV1":AggregateV1::schema(), "HistoryResponseV1":HistoryResponseV1::schema(), "ExplanationV1":ExplanationV1::schema(), "RequestV1":RequestV1::schema(), "Amount":Amount::schema(), "TemporalValue":TemporalValue::schema(),
+      "AggregateV1":AggregateV1::schema(), "HistoryResponseV1":HistoryResponseV1::schema(), "ExplanationV1":ExplanationV1::schema(), "RequestV1":RequestV1::schema(), "ResponseV1":ResponseV1::schema(), "MaintenanceRequestV1":MaintenanceRequestV1::schema(), "Amount":Amount::schema(), "TemporalValue":TemporalValue::schema(),
       "SourceValue":SourceValue::<String>::schema(), "ReadBasis":ReadBasis::schema(),
       "AuthoritativeRecordV1":AuthoritativeRecordV1::schema(), "DomainCommitV1":DomainCommitV1::schema(),
       "CommandBodyV1":CommandBodyV1::schema(), "CommandResultV1":CommandResultV1::schema(),

@@ -15,7 +15,7 @@ use crate::{
     policy::PolicyReferenceV1,
     records::AuthoritativeRecordV1,
     tagged,
-    time::{ReadBasis, RecordedInstant, SourceValue},
+    time::{RecordedInstant, SourceValue},
 };
 choices!(ReviewDisposition {
     Unreviewed,
@@ -47,4 +47,3 @@ dto!(SetAccountCatalogV1 { account_id:AccountId, component_id:ComponentId, accou
 dto!(PublishImportV1 { staged_batch_digest:Digest, receipt:ReceiptId, checkpoint:SourceValue<String> });
 dto!(AdoptInterpretationV1 { targets:Vec<RecordId>, interpretation:InterpretationV1 });
 dto!(ReviewDispositionV1 { targets:Vec<RecordId>, disposition:ReviewDisposition, reason:String });
-dto!(MaintenanceV1 { basis:ReadBasis, destination_handle:Option<RecordId>, target_version:Option<u32> });

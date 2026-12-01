@@ -7,18 +7,16 @@ use currents_domain::investments::{BasisEngine, InvestmentEngine};
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_protocol::{
-    ApprovalScopeV1, CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, QueryResponseV1,
-    QueryV1,
+    ApprovalScopeV1, CommandBodyV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1,
 };
 use currents_storage::Writer;
 use currents_types::{
     accounting::FrozenNativeOperationV1,
     commands::EffectsV1,
     errors::{EngineError, Health},
-    ids::{CommandId, ComponentId, Id, RecordId},
+    ids::{CommandId, Id},
     ledger::DecisionKind,
     policy::{PolicyReferenceV1, SetDatasetPolicyV1},
-    queries::AccountScope,
     records::AuthoritativeRecordV1,
     state::DomainState,
     time::ReadBasis,
@@ -197,47 +195,25 @@ impl CommandPlanner for DomainPlanner {
     /// Position queries and explanations answer from `state`. The position
     /// engine refuses a basis other than its commit.
     fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
-        let output = match query.kind {
-            QueryKindV1::QueryPosition => QueryOutputV1::Position(PositionEngine::query(
+        let output = match query {
+            QueryV1::QueryPosition(position) => QueryOutputV1::Position(PositionEngine::query(
                 state,
-                &query.basis,
-                &AccountScope {
-                    accounts: query.accounts.clone(),
-                    components: query
-                        .records
-                        .iter()
-                        .map(|id| component(state, *id))
-                        .collect::<Result<_, _>>()?,
-                },
+                &position.basis,
+                &position.scope,
             )?),
-            QueryKindV1::Explain => {
-                let ([component], []) = (query.records.as_slice(), query.accounts.as_slice())
-                else {
-                    return Err(EngineError::invalid());
-                };
-                QueryOutputV1::Explanation(PositionEngine::explain(
-                    state,
-                    &query.basis,
-                    self::component(state, *component)?,
-                )?)
-            }
+            QueryV1::Explain(explain) => QueryOutputV1::Explanation(PositionEngine::explain(
+                state,
+                &explain.basis,
+                explain.component,
+            )?),
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {
             processed_head: state.through(),
-            basis: query.basis.clone(),
+            basis: query.basis().clone(),
             health: vec![Health::Healthy],
             output,
         })
-    }
-}
-
-/// The account component `id` names. A query's records may name any kind,
-/// so a position query checks that each names a component.
-fn component(state: &DomainState, id: RecordId) -> Result<ComponentId, EngineError> {
-    match state.records().get(&id) {
-        Some(AuthoritativeRecordV1::AccountComponent(c)) => Ok(c.id),
-        _ => Err(EngineError::invalid()),
     }
 }
 
