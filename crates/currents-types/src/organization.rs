@@ -179,6 +179,28 @@ impl OrganizationSourceV1 {
         matches!(self, Self::Owner | Self::Proposal(_))
     }
 }
+// One owner change: definitions and notes to create or revise, then values
+// to set, replace or clear on legs. It names no authority or grant: the
+// command route passes both to `OrganizationEngine::set`.
+dto!(OrganizationChangeV1 {
+    records: Vec<OrganizationRecordV1>,
+    values: Vec<LegValueRequestV1>
+});
+// The owner's value for one field on listed legs: a value to set, or a
+// clear. `adopts` names the proposal the owner adopts, which suggested the
+// set value on every listed leg; the assignments' source then names it.
+dto!(LegValueRequestV1 { field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<LegValueV1>, adopts:Option<ProposalId> });
+// A value the owner asks each listed leg to hold: a party's or category's
+// first version, tag first versions in any order, each category's exact
+// portion of the leg's signed amount, or each category's share. The engine
+// finds a split's portions from each leg's own amount, and portions by
+// share round to the unit's scale by the largest remainder.
+tagged!(LegValueV1 {
+    Definition(OrganizationId),
+    Tags(Vec<OrganizationId>),
+    Amounts(Vec<CategoryPortionV1>),
+    Ratios(Vec<CategoryRatioV1>)
+});
 // One source field a proposal producer was given: the leg, the observation
 // version that reports the field, the field's name and its exact text.
 dto!(ProposalInputFieldV1 {
