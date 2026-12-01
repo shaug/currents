@@ -7,10 +7,9 @@ use crate::replay::Transition;
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
-    ids::CommitSeq,
+    ids::Fraction,
     ledger::{AccountComponentV1, Lifecycle, UnitKind},
     manual::{ManualObservationV1, ManualPositionV1},
-    policy::OwnershipShareV1,
     recognition::AccountOriginV1,
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -47,19 +46,14 @@ fn governs(
     state: &DomainState,
     root: &AccountComponentV1,
     day: Date,
-    share: &OwnershipShareV1,
+    share: Fraction,
 ) -> Result<bool, EngineError> {
     Ok(match governing_share(state, root, day)? {
-        // Each side of a governing share comes from a `u64`, so the
-        // cross products fit in a `u128`.
+        // Each side of a governing share comes from an `i64`, so the
+        // cross products fit in an `i128`.
         Governed::Share((numerator, denominator)) => {
-            let cross = |a: CommitSeq, b: i128| {
-                u128::try_from(b)
-                    .ok()
-                    .and_then(|b| u128::from(a.0).checked_mul(b))
-            };
-            let left = cross(share.numerator, denominator);
-            left.is_some() && left == cross(share.denominator, numerator)
+            i128::from(share.numerator()).checked_mul(denominator)
+                == i128::from(share.denominator()).checked_mul(numerator)
         }
         Governed::Unknown => true,
         Governed::Outside => false,
@@ -116,9 +110,7 @@ impl ManualEngine {
             return Err(EngineError::refused("evidence"));
         }
         if let SourceValue::Known(share) = &request.ownership_share
-            && (share.denominator.0 == 0
-                || share.numerator > share.denominator
-                || !governs(state, root, *civil, share)?)
+            && (!share.is_share() || !governs(state, root, *civil, *share)?)
         {
             return Err(EngineError::refused("ownership_share"));
         }

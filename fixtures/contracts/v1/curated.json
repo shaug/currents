@@ -128,6 +128,268 @@
     }
   },
   "operations": {
+    "AdoptDisposalBasis": {
+      "schema_version": 1,
+      "id": "00000000-0000-0000-0000-000000009000",
+      "disposal": "00000000-0000-0000-0000-000000008511",
+      "selection": {
+        "kind": "Fifo"
+      },
+      "gain_account": "00000000-0000-0000-0000-000000006160",
+      "terms": {
+        "recognition_id": "00000000-0000-0000-0000-000000009001",
+        "lineage": "00000000-0000-0000-0000-000000009002",
+        "postings": [
+          {
+            "id": "00000000-0000-0000-0000-000000009003",
+            "account_id": "00000000-0000-0000-0000-000000006130",
+            "amount": {
+              "coefficient": "6",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-04-01",
+              "original_text": "2026-04-01"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-04-01",
+              "original_text": "2026-04-01"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000009004",
+            "account_id": "00000000-0000-0000-0000-000000006190",
+            "amount": {
+              "coefficient": "-5",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-04-01",
+              "original_text": "2026-04-01"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-04-01",
+              "original_text": "2026-04-01"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000009005",
+            "account_id": "00000000-0000-0000-0000-000000006160",
+            "amount": {
+              "coefficient": "-1",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-04-01",
+              "original_text": "2026-04-01"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-04-01",
+              "original_text": "2026-04-01"
+            }
+          }
+        ],
+        "bookkeeping_date": {
+          "kind": "Date",
+          "civil": "2026-04-01",
+          "original_text": "2026-04-01"
+        },
+        "date_policy": {
+          "id": "00000000-0000-0000-0000-000000000103",
+          "version": 1
+        }
+      }
+    },
+    "CorrectSplit": {
+      "schema_version": 1,
+      "id": "00000000-0000-0000-0000-000000008600",
+      "action": "00000000-0000-0000-0000-000000008500",
+      "corrected": {
+        "schema_version": 1,
+        "id": "00000000-0000-0000-0000-000000008700",
+        "security": "00000000-0000-0000-0000-000000006000",
+        "effective": {
+          "kind": "Date",
+          "civil": "2026-04-01",
+          "original_text": "2026-04-01"
+        },
+        "terms": {
+          "kind": "Split",
+          "value": {
+            "split": {
+              "ratio": {
+                "numerator": "2",
+                "denominator": "1"
+              },
+              "prior_basis": 1,
+              "resulting_basis": 2
+            },
+            "adjustments": [
+              {
+                "position": "00000000-0000-0000-0000-000000006200",
+                "terms": {
+                  "recognition_id": "00000000-0000-0000-0000-000000008701",
+                  "lineage": "00000000-0000-0000-0000-000000008702",
+                  "postings": [
+                    {
+                      "id": "00000000-0000-0000-0000-000000008703",
+                      "account_id": "00000000-0000-0000-0000-000000006100",
+                      "amount": {
+                        "coefficient": "2",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000006001"
+                      },
+                      "effective": {
+                        "kind": "Date",
+                        "civil": "2026-04-01",
+                        "original_text": "2026-04-01"
+                      },
+                      "posting": {
+                        "kind": "Date",
+                        "civil": "2026-04-01",
+                        "original_text": "2026-04-01"
+                      }
+                    },
+                    {
+                      "id": "00000000-0000-0000-0000-000000008704",
+                      "account_id": "00000000-0000-0000-0000-000000006120",
+                      "amount": {
+                        "coefficient": "-2",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000006001"
+                      },
+                      "effective": {
+                        "kind": "Date",
+                        "civil": "2026-04-01",
+                        "original_text": "2026-04-01"
+                      },
+                      "posting": {
+                        "kind": "Date",
+                        "civil": "2026-04-01",
+                        "original_text": "2026-04-01"
+                      }
+                    }
+                  ],
+                  "bookkeeping_date": {
+                    "kind": "Date",
+                    "civil": "2026-04-01",
+                    "original_text": "2026-04-01"
+                  },
+                  "date_policy": {
+                    "id": "00000000-0000-0000-0000-000000000103",
+                    "version": 1
+                  }
+                }
+              },
+              {
+                "position": "00000000-0000-0000-0000-000000006210",
+                "terms": {
+                  "recognition_id": "00000000-0000-0000-0000-000000008711",
+                  "lineage": "00000000-0000-0000-0000-000000008712",
+                  "postings": [
+                    {
+                      "id": "00000000-0000-0000-0000-000000008713",
+                      "account_id": "00000000-0000-0000-0000-000000006180",
+                      "amount": {
+                        "coefficient": "1",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000006001"
+                      },
+                      "effective": {
+                        "kind": "Date",
+                        "civil": "2026-04-01",
+                        "original_text": "2026-04-01"
+                      },
+                      "posting": {
+                        "kind": "Date",
+                        "civil": "2026-04-01",
+                        "original_text": "2026-04-01"
+                      }
+                    },
+                    {
+                      "id": "00000000-0000-0000-0000-000000008714",
+                      "account_id": "00000000-0000-0000-0000-000000006120",
+                      "amount": {
+                        "coefficient": "-1",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000006001"
+                      },
+                      "effective": {
+                        "kind": "Date",
+                        "civil": "2026-04-01",
+                        "original_text": "2026-04-01"
+                      },
+                      "posting": {
+                        "kind": "Date",
+                        "civil": "2026-04-01",
+                        "original_text": "2026-04-01"
+                      }
+                    }
+                  ],
+                  "bookkeeping_date": {
+                    "kind": "Date",
+                    "civil": "2026-04-01",
+                    "original_text": "2026-04-01"
+                  },
+                  "date_policy": {
+                    "id": "00000000-0000-0000-0000-000000000103",
+                    "version": 1
+                  }
+                }
+              }
+            ],
+            "cash_in_lieu": []
+          }
+        },
+        "interpretation": {
+          "kind": "Interpretation",
+          "authority": "Owner",
+          "evidence": [],
+          "reason": "Owner confirmed the corporate action terms"
+        }
+      },
+      "reason": "Synthetic owner correction of the split ratio"
+    },
+    "DeclarePosition": {
+      "id": "00000000-0000-0000-0000-000000006200",
+      "schema_version": 1,
+      "security": "00000000-0000-0000-0000-000000006000",
+      "quantity_account": "00000000-0000-0000-0000-000000006100",
+      "carrying_account": "00000000-0000-0000-0000-000000006110"
+    },
+    "DeclareSecurity": {
+      "security": {
+        "id": "00000000-0000-0000-0000-000000006000",
+        "schema_version": 1,
+        "root": "00000000-0000-0000-0000-000000006000",
+        "prior_revision": null,
+        "unit_id": "00000000-0000-0000-0000-000000006001",
+        "source_identifiers": [
+          {
+            "source": "synthetic-broker",
+            "identifier": "SYN-0001"
+          }
+        ],
+        "display_symbol": "SYNA",
+        "local_mappings": []
+      },
+      "unit": {
+        "id": "00000000-0000-0000-0000-000000006001",
+        "exponent": 0,
+        "native_code": "SCA",
+        "kind": "Security"
+      },
+      "unit_catalog": "00000000-0000-0000-0000-000000006002"
+    },
     "EvaluateReconciliation": {
       "basis": {
         "dataset_id": "00000000-0000-0000-0000-000000000001",
@@ -153,6 +415,513 @@
       "scope": {
         "accounts": [],
         "components": []
+      }
+    },
+    "RecordCorporateAction": {
+      "schema_version": 1,
+      "id": "00000000-0000-0000-0000-000000008500",
+      "security": "00000000-0000-0000-0000-000000006000",
+      "effective": {
+        "kind": "Date",
+        "civil": "2026-04-01",
+        "original_text": "2026-04-01"
+      },
+      "terms": {
+        "kind": "Split",
+        "value": {
+          "split": {
+            "ratio": {
+              "numerator": "3",
+              "denominator": "2"
+            },
+            "prior_basis": 1,
+            "resulting_basis": 2
+          },
+          "adjustments": [
+            {
+              "position": "00000000-0000-0000-0000-000000006200",
+              "terms": {
+                "recognition_id": "00000000-0000-0000-0000-000000008501",
+                "lineage": "00000000-0000-0000-0000-000000008502",
+                "postings": [
+                  {
+                    "id": "00000000-0000-0000-0000-000000008503",
+                    "account_id": "00000000-0000-0000-0000-000000006100",
+                    "amount": {
+                      "coefficient": "1",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000006001"
+                    },
+                    "effective": {
+                      "kind": "Date",
+                      "civil": "2026-04-01",
+                      "original_text": "2026-04-01"
+                    },
+                    "posting": {
+                      "kind": "Date",
+                      "civil": "2026-04-01",
+                      "original_text": "2026-04-01"
+                    }
+                  },
+                  {
+                    "id": "00000000-0000-0000-0000-000000008504",
+                    "account_id": "00000000-0000-0000-0000-000000006120",
+                    "amount": {
+                      "coefficient": "-1",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000006001"
+                    },
+                    "effective": {
+                      "kind": "Date",
+                      "civil": "2026-04-01",
+                      "original_text": "2026-04-01"
+                    },
+                    "posting": {
+                      "kind": "Date",
+                      "civil": "2026-04-01",
+                      "original_text": "2026-04-01"
+                    }
+                  }
+                ],
+                "bookkeeping_date": {
+                  "kind": "Date",
+                  "civil": "2026-04-01",
+                  "original_text": "2026-04-01"
+                },
+                "date_policy": {
+                  "id": "00000000-0000-0000-0000-000000000103",
+                  "version": 1
+                }
+              }
+            }
+          ],
+          "cash_in_lieu": [
+            {
+              "position": "00000000-0000-0000-0000-000000006210",
+              "event": {
+                "id": "00000000-0000-0000-0000-000000008510",
+                "legs": [
+                  "00000000-0000-0000-0000-000000008511"
+                ],
+                "interpretation": {
+                  "state": "Known",
+                  "value": {
+                    "kind": "Interpretation",
+                    "authority": "Owner",
+                    "evidence": [
+                      "00000000-0000-0000-0000-000000008004"
+                    ],
+                    "reason": "Owner confirmed the corporate action terms"
+                  }
+                }
+              },
+              "cash": {
+                "leg": {
+                  "id": "00000000-0000-0000-0000-000000008511",
+                  "event_id": "00000000-0000-0000-0000-000000008510",
+                  "account_id": "00000000-0000-0000-0000-000000000010",
+                  "movement": {
+                    "coefficient": "6",
+                    "scale": 0,
+                    "unit_id": "00000000-0000-0000-0000-000000000001"
+                  },
+                  "allocations": [
+                    {
+                      "observation": "00000000-0000-0000-0000-000000008004",
+                      "facet": "00000000-0000-0000-0000-000000008006",
+                      "amount": {
+                        "coefficient": "6",
+                        "scale": 0,
+                        "unit_id": "00000000-0000-0000-0000-000000000001"
+                      }
+                    }
+                  ],
+                  "effective": {
+                    "kind": "Date",
+                    "civil": "2026-04-01",
+                    "original_text": "2026-04-01"
+                  },
+                  "posting": {
+                    "kind": "Date",
+                    "civil": "2026-04-01",
+                    "original_text": "2026-04-01"
+                  },
+                  "unresolved_residual": {
+                    "state": "Absent"
+                  },
+                  "interpretation": {
+                    "state": "Known",
+                    "value": {
+                      "kind": "Interpretation",
+                      "authority": "Owner",
+                      "evidence": [
+                        "00000000-0000-0000-0000-000000008004"
+                      ],
+                      "reason": "Owner confirmed the corporate action terms"
+                    }
+                  }
+                },
+                "sources": [
+                  {
+                    "observation": "00000000-0000-0000-0000-000000008004",
+                    "parse_product": "00000000-0000-0000-0000-000000008005",
+                    "facet": "00000000-0000-0000-0000-000000008006",
+                    "amount": {
+                      "coefficient": "6",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    }
+                  }
+                ]
+              },
+              "fraction": {
+                "coefficient": "5",
+                "scale": 1,
+                "unit_id": "00000000-0000-0000-0000-000000006001"
+              },
+              "terms": {
+                "recognition_id": "00000000-0000-0000-0000-000000008512",
+                "lineage": "00000000-0000-0000-0000-000000008513",
+                "postings": [
+                  {
+                    "id": "00000000-0000-0000-0000-000000008514",
+                    "account_id": "00000000-0000-0000-0000-000000000010",
+                    "amount": {
+                      "coefficient": "6",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    },
+                    "effective": {
+                      "kind": "Date",
+                      "civil": "2026-04-01",
+                      "original_text": "2026-04-01"
+                    },
+                    "posting": {
+                      "kind": "Date",
+                      "civil": "2026-04-01",
+                      "original_text": "2026-04-01"
+                    }
+                  },
+                  {
+                    "id": "00000000-0000-0000-0000-000000008515",
+                    "account_id": "00000000-0000-0000-0000-000000006130",
+                    "amount": {
+                      "coefficient": "-6",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
+                    },
+                    "effective": {
+                      "kind": "Date",
+                      "civil": "2026-04-01",
+                      "original_text": "2026-04-01"
+                    },
+                    "posting": {
+                      "kind": "Date",
+                      "civil": "2026-04-01",
+                      "original_text": "2026-04-01"
+                    }
+                  }
+                ],
+                "bookkeeping_date": {
+                  "kind": "Date",
+                  "civil": "2026-04-01",
+                  "original_text": "2026-04-01"
+                },
+                "date_policy": {
+                  "id": "00000000-0000-0000-0000-000000000103",
+                  "version": 1
+                }
+              }
+            }
+          ]
+        }
+      },
+      "interpretation": {
+        "kind": "Interpretation",
+        "authority": "Owner",
+        "evidence": [
+          "00000000-0000-0000-0000-000000008004"
+        ],
+        "reason": "Owner confirmed the corporate action terms"
+      }
+    },
+    "RecordFxExchange": {
+      "schema_version": 1,
+      "id": "00000000-0000-0000-0000-000000007300",
+      "event": {
+        "id": "00000000-0000-0000-0000-000000007301",
+        "legs": [
+          "00000000-0000-0000-0000-000000007302",
+          "00000000-0000-0000-0000-000000007303"
+        ],
+        "interpretation": {
+          "state": "Known",
+          "value": {
+            "kind": "Interpretation",
+            "authority": "Owner",
+            "evidence": [
+              "00000000-0000-0000-0000-000000007101",
+              "00000000-0000-0000-0000-000000007201"
+            ],
+            "reason": "synthetic owner exchange of USD for EUR"
+          }
+        }
+      },
+      "source": {
+        "leg": {
+          "id": "00000000-0000-0000-0000-000000007302",
+          "event_id": "00000000-0000-0000-0000-000000007301",
+          "account_id": "00000000-0000-0000-0000-000000000010",
+          "movement": {
+            "coefficient": "-100",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          },
+          "allocations": [
+            {
+              "observation": "00000000-0000-0000-0000-000000007101",
+              "facet": "00000000-0000-0000-0000-000000007103",
+              "amount": {
+                "coefficient": "-100",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            }
+          ],
+          "effective": {
+            "kind": "Date",
+            "civil": "2026-11-10",
+            "original_text": "2026-11-10"
+          },
+          "posting": {
+            "kind": "Date",
+            "civil": "2026-11-10",
+            "original_text": "2026-11-10"
+          },
+          "unresolved_residual": {
+            "state": "Absent"
+          },
+          "interpretation": {
+            "state": "Known",
+            "value": {
+              "kind": "Interpretation",
+              "authority": "Owner",
+              "evidence": [
+                "00000000-0000-0000-0000-000000007101",
+                "00000000-0000-0000-0000-000000007201"
+              ],
+              "reason": "synthetic owner exchange of USD for EUR"
+            }
+          }
+        },
+        "sources": [
+          {
+            "observation": "00000000-0000-0000-0000-000000007101",
+            "parse_product": "00000000-0000-0000-0000-000000007102",
+            "facet": "00000000-0000-0000-0000-000000007103",
+            "amount": {
+              "coefficient": "-100",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        ]
+      },
+      "destination": {
+        "leg": {
+          "id": "00000000-0000-0000-0000-000000007303",
+          "event_id": "00000000-0000-0000-0000-000000007301",
+          "account_id": "00000000-0000-0000-0000-000000007010",
+          "movement": {
+            "coefficient": "90",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000007000"
+          },
+          "allocations": [
+            {
+              "observation": "00000000-0000-0000-0000-000000007201",
+              "facet": "00000000-0000-0000-0000-000000007203",
+              "amount": {
+                "coefficient": "90",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000007000"
+              }
+            }
+          ],
+          "effective": {
+            "kind": "Date",
+            "civil": "2026-11-10",
+            "original_text": "2026-11-10"
+          },
+          "posting": {
+            "kind": "Date",
+            "civil": "2026-11-10",
+            "original_text": "2026-11-10"
+          },
+          "unresolved_residual": {
+            "state": "Absent"
+          },
+          "interpretation": {
+            "state": "Known",
+            "value": {
+              "kind": "Interpretation",
+              "authority": "Owner",
+              "evidence": [
+                "00000000-0000-0000-0000-000000007101",
+                "00000000-0000-0000-0000-000000007201"
+              ],
+              "reason": "synthetic owner exchange of USD for EUR"
+            }
+          }
+        },
+        "sources": [
+          {
+            "observation": "00000000-0000-0000-0000-000000007201",
+            "parse_product": "00000000-0000-0000-0000-000000007202",
+            "facet": "00000000-0000-0000-0000-000000007203",
+            "amount": {
+              "coefficient": "90",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            }
+          }
+        ]
+      },
+      "fees": [],
+      "basis": {
+        "kind": "Validated",
+        "value": {
+          "quote": {
+            "rate": {
+              "per": "00000000-0000-0000-0000-000000000001",
+              "price": {
+                "coefficient": "9",
+                "scale": 1,
+                "unit_id": "00000000-0000-0000-0000-000000007000"
+              }
+            },
+            "quoted_at": {
+              "kind": "Instant",
+              "utc": "2026-11-10T14:00:00Z",
+              "original_offset": null,
+              "original_zone": null,
+              "precision": "Second",
+              "original_text": "2026-11-10T14:00Z"
+            },
+            "source": "synthetic-bank"
+          },
+          "increment": {
+            "coefficient": "1",
+            "scale": 2,
+            "unit_id": "00000000-0000-0000-0000-000000007000"
+          }
+        }
+      },
+      "source_control": "00000000-0000-0000-0000-000000007020",
+      "destination_control": "00000000-0000-0000-0000-000000007030",
+      "terms": {
+        "recognition_id": "00000000-0000-0000-0000-000000007304",
+        "lineage": "00000000-0000-0000-0000-000000007305",
+        "postings": [
+          {
+            "id": "00000000-0000-0000-0000-000000007306",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amount": {
+              "coefficient": "-100",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000007307",
+            "account_id": "00000000-0000-0000-0000-000000007020",
+            "amount": {
+              "coefficient": "100",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000007308",
+            "account_id": "00000000-0000-0000-0000-000000007010",
+            "amount": {
+              "coefficient": "90",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000007309",
+            "account_id": "00000000-0000-0000-0000-000000007030",
+            "amount": {
+              "coefficient": "-90",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            }
+          }
+        ],
+        "bookkeeping_date": {
+          "kind": "Date",
+          "civil": "2026-11-10",
+          "original_text": "2026-11-10"
+        },
+        "date_policy": {
+          "id": "00000000-0000-0000-0000-000000000103",
+          "version": 1
+        }
+      },
+      "interpretation": {
+        "kind": "Interpretation",
+        "authority": "Owner",
+        "evidence": [
+          "00000000-0000-0000-0000-000000007101",
+          "00000000-0000-0000-0000-000000007201"
+        ],
+        "reason": "synthetic owner exchange of USD for EUR"
+      },
+      "governing_policy": {
+        "id": "00000000-0000-0000-0000-000000000104",
+        "version": 1
       }
     },
     "RecordLoanPayment": {
@@ -437,6 +1206,266 @@
         }
       }
     },
+    "RecordTrade": {
+      "schema_version": 1,
+      "id": "00000000-0000-0000-0000-000000008200",
+      "position": "00000000-0000-0000-0000-000000006200",
+      "side": "Buy",
+      "event": {
+        "id": "00000000-0000-0000-0000-000000008201",
+        "legs": [
+          "00000000-0000-0000-0000-000000008202",
+          "00000000-0000-0000-0000-000000008203"
+        ],
+        "interpretation": {
+          "state": "Known",
+          "value": {
+            "kind": "Interpretation",
+            "authority": "Owner",
+            "evidence": [
+              "00000000-0000-0000-0000-000000008001",
+              "00000000-0000-0000-0000-000000008101"
+            ],
+            "reason": "Explicit synthetic adoption"
+          }
+        }
+      },
+      "cash": {
+        "state": "Known",
+        "value": {
+          "leg": {
+            "id": "00000000-0000-0000-0000-000000008202",
+            "event_id": "00000000-0000-0000-0000-000000008201",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "movement": {
+              "coefficient": "-45",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "allocations": [
+              {
+                "observation": "00000000-0000-0000-0000-000000008001",
+                "facet": "00000000-0000-0000-0000-000000008003",
+                "amount": {
+                  "coefficient": "-45",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            ],
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "unresolved_residual": {
+              "state": "Absent"
+            },
+            "interpretation": {
+              "state": "Known",
+              "value": {
+                "kind": "Interpretation",
+                "authority": "Owner",
+                "evidence": [
+                  "00000000-0000-0000-0000-000000008001",
+                  "00000000-0000-0000-0000-000000008101"
+                ],
+                "reason": "Explicit synthetic adoption"
+              }
+            }
+          },
+          "sources": [
+            {
+              "observation": "00000000-0000-0000-0000-000000008001",
+              "parse_product": "00000000-0000-0000-0000-000000008002",
+              "facet": "00000000-0000-0000-0000-000000008003",
+              "amount": {
+                "coefficient": "-45",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            }
+          ]
+        }
+      },
+      "quantity": {
+        "state": "Known",
+        "value": {
+          "leg": {
+            "id": "00000000-0000-0000-0000-000000008203",
+            "event_id": "00000000-0000-0000-0000-000000008201",
+            "account_id": "00000000-0000-0000-0000-000000006100",
+            "movement": {
+              "coefficient": "3",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000006001"
+            },
+            "allocations": [
+              {
+                "observation": "00000000-0000-0000-0000-000000008101",
+                "facet": "00000000-0000-0000-0000-000000008103",
+                "amount": {
+                  "coefficient": "3",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000006001"
+                }
+              }
+            ],
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "unresolved_residual": {
+              "state": "Absent"
+            },
+            "interpretation": {
+              "state": "Known",
+              "value": {
+                "kind": "Interpretation",
+                "authority": "Owner",
+                "evidence": [
+                  "00000000-0000-0000-0000-000000008001",
+                  "00000000-0000-0000-0000-000000008101"
+                ],
+                "reason": "Explicit synthetic adoption"
+              }
+            }
+          },
+          "sources": [
+            {
+              "observation": "00000000-0000-0000-0000-000000008101",
+              "parse_product": "00000000-0000-0000-0000-000000008102",
+              "facet": "00000000-0000-0000-0000-000000008103",
+              "amount": {
+                "coefficient": "3",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000006001"
+              }
+            }
+          ]
+        }
+      },
+      "fee": {
+        "coefficient": "0",
+        "scale": 0,
+        "unit_id": "00000000-0000-0000-0000-000000000001"
+      },
+      "terms": {
+        "recognition_id": "00000000-0000-0000-0000-000000008204",
+        "lineage": "00000000-0000-0000-0000-000000008205",
+        "postings": [
+          {
+            "id": "00000000-0000-0000-0000-000000008206",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "amount": {
+              "coefficient": "-45",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000008207",
+            "account_id": "00000000-0000-0000-0000-000000006110",
+            "amount": {
+              "coefficient": "45",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000008208",
+            "account_id": "00000000-0000-0000-0000-000000006100",
+            "amount": {
+              "coefficient": "3",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000006001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000008209",
+            "account_id": "00000000-0000-0000-0000-000000006120",
+            "amount": {
+              "coefficient": "-3",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000006001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            }
+          }
+        ],
+        "bookkeeping_date": {
+          "kind": "Date",
+          "civil": "2026-02-02",
+          "original_text": "2026-02-02"
+        },
+        "date_policy": {
+          "id": "00000000-0000-0000-0000-000000000103",
+          "version": 1
+        }
+      },
+      "interpretation": {
+        "kind": "Interpretation",
+        "authority": "Owner",
+        "evidence": [
+          "00000000-0000-0000-0000-000000008001",
+          "00000000-0000-0000-0000-000000008101"
+        ],
+        "reason": "Explicit synthetic adoption"
+      },
+      "governing_policy": {
+        "id": "00000000-0000-0000-0000-000000000104",
+        "version": 1
+      }
+    },
     "SetCommitment": {
       "amounts": {
         "base": {
@@ -488,6 +1517,68 @@
           "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
           "byte_count": "6",
           "media_type": "application/tzif"
+        }
+      }
+    },
+    "TransferLots": {
+      "schema_version": 1,
+      "id": "00000000-0000-0000-0000-000000009100",
+      "family": "00000000-0000-0000-0000-000000007850",
+      "selection": {
+        "kind": "Fifo"
+      },
+      "destination": "00000000-0000-0000-0000-000000006210",
+      "terms": {
+        "recognition_id": "00000000-0000-0000-0000-000000009101",
+        "lineage": "00000000-0000-0000-0000-000000009102",
+        "postings": [
+          {
+            "id": "00000000-0000-0000-0000-000000009103",
+            "account_id": "00000000-0000-0000-0000-000000006190",
+            "amount": {
+              "coefficient": "15",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-03-02",
+              "original_text": "2026-03-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-03-02",
+              "original_text": "2026-03-02"
+            }
+          },
+          {
+            "id": "00000000-0000-0000-0000-000000009104",
+            "account_id": "00000000-0000-0000-0000-000000006110",
+            "amount": {
+              "coefficient": "-15",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-03-02",
+              "original_text": "2026-03-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-03-02",
+              "original_text": "2026-03-02"
+            }
+          }
+        ],
+        "bookkeeping_date": {
+          "kind": "Date",
+          "civil": "2026-03-02",
+          "original_text": "2026-03-02"
+        },
+        "date_policy": {
+          "id": "00000000-0000-0000-0000-000000000103",
+          "version": 1
         }
       }
     }

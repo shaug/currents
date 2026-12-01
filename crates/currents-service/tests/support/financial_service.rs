@@ -17,8 +17,8 @@ use currents_types::{
         ContentReferenceV1, ImportContextV1, ImportFormatV1, ImportReceiptV1, ImportResult,
         ImportRowIdsV1, ObservationKind, ObservationVersionV1, ParserProfileV1, SourceIdentityV1,
     },
-    ids::{AccountId, CommandId, CommitSeq, DatasetId, Digest, UnitId},
-    ledger::{UnitDefinition, UnitKind},
+    ids::{AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, UnitId},
+    ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
     recognition::{CatalogRequestV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -126,16 +126,18 @@ pub(super) async fn bootstrap_with_evidence(
     path: &Path,
     evidence: &[RetainedEvidence<'_>],
 ) -> (Fixture, NativeHead) {
-    bootstrap_genesis(path, evidence, |_, _, _| {}, Arc::new(DomainPlanner)).await
+    bootstrap_genesis(path, evidence, |_, _, _| {}, Arc::new(DomainPlanner), &[]).await
 }
 /// The genesis commit, with `shape` applied to each observation and its parse
-/// product before its receipt takes the observation's source, under a service
-/// that plans with `planner`.
+/// product before its receipt takes the observation's source, and `units`
+/// declared beside the fixture's USD, under a service that plans with
+/// `planner`.
 pub(super) async fn bootstrap_genesis(
     path: &Path,
     evidence: &[RetainedEvidence<'_>],
     shape: impl Fn(u32, &mut ObservationVersionV1, &mut AddressedParseProductV1),
     planner: Arc<dyn CommandPlanner>,
+    units: &[UnitDefinition],
 ) -> (Fixture, NativeHead) {
     // Genesis goes in before any service opens the file, so the service
     // replays once, from genesis, instead of first recovering an empty file.
@@ -159,6 +161,13 @@ pub(super) async fn bootstrap_genesis(
             | AuthoritativeRecordV1::DateConversionPolicy(_) => records.push(r),
             _ => {}
         }
+    }
+    if !units.is_empty() {
+        records.push(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+            id: fixture::id(991),
+            version: 1,
+            units: units.to_vec(),
+        }));
     }
     let mut staged = Vec::new();
     let mut digests = std::collections::BTreeMap::new();
@@ -208,7 +217,7 @@ pub(super) async fn bootstrap_genesis(
             cursor: SourceValue::Absent,
             contents: vec![ContentReferenceV1 {
                 digest,
-                byte_count: CommitSeq(bytes.len() as u64),
+                byte_count: Count(bytes.len() as u64),
                 media_type: "text/plain".into(),
             }],
         });

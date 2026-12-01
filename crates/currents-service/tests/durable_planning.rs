@@ -19,11 +19,11 @@ use currents_types::{
     commands::{
         AccountingIntent, CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead,
     },
-    errors::{EngineError, ErrorClass},
+    errors::{EngineError, ErrorClass, Health},
     evidence::ImportResult,
     ids::{
-        AccountId, CommandId, CommitSeq, CommitmentId, DatasetId, DecisionId, Digest, InstanceId,
-        RecordId, UnitId,
+        AccountId, CommandId, CommitSeq, CommitmentId, Count, DatasetId, DecisionId, Digest,
+        InstanceId, Ordinal, RecordId, UnitId,
     },
     ledger::{AuthorityKind, DecisionKind, InterpretationV1},
     planning::{
@@ -68,7 +68,7 @@ fn key(c: &CommitmentV1, generation: u32, ordinal: u64) -> OccurrenceKeyV1 {
     OccurrenceKeyV1 {
         commitment_id: c.id,
         series_generation: generation,
-        ordinal: CommitSeq(ordinal),
+        ordinal: Ordinal(ordinal),
     }
 }
 
@@ -97,7 +97,7 @@ impl CommandPlanner for PlanningFixture {
         assert!(frozen_batch.operations.is_empty());
         assert_eq!(
             frozen_batch.result_expectations.financial_entry_count,
-            CommitSeq(0)
+            Count(0)
         );
         Ok(CommandPlan {
             effects: EffectsV1 {
@@ -141,10 +141,7 @@ async fn state_at_tip(
             if let AuthoritativeRecordV1::FrozenAccountingManifest(m) = record {
                 instructions = content(store, commit.seq, m.instructions.digest).await;
                 let batch = AccountingAdapter::from_manifest(m, &instructions).unwrap();
-                assert_eq!(
-                    batch.result_expectations.financial_entry_count,
-                    CommitSeq(0)
-                );
+                assert_eq!(batch.result_expectations.financial_entry_count, Count(0));
                 assert!(
                     !batch
                         .operations
@@ -389,7 +386,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     c.supersession = Some(CommitmentSupersessionV1 {
         prior_version: 2,
         prior_generation: 1,
-        from_ordinal: CommitSeq(1),
+        from_ordinal: Ordinal(1),
         not_before: date("2024-01-03"),
         remaps: vec![
             OccurrenceRemapV1 {
@@ -410,7 +407,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     c.supersession = Some(CommitmentSupersessionV1 {
         prior_version: 3,
         prior_generation: 2,
-        from_ordinal: CommitSeq(0),
+        from_ordinal: Ordinal(0),
         not_before: date("2024-01-03"),
         remaps: vec![
             OccurrenceRemapV1 {
@@ -428,7 +425,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     // commands. Every revision is checked again after closing and reopening.
     c.version = 5;
     c.exceptions.push(PlanningExceptionV1 {
-        ordinal: CommitSeq(0),
+        ordinal: Ordinal(0),
         action: PlanningExceptionActionV1::Cancel,
         due_date: None,
         legs: vec![],
@@ -529,7 +526,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     assert!(
         active
             .iter()
-            .all(|o| o.key.series_generation != 1 || o.key.ordinal == CommitSeq(0))
+            .all(|o| o.key.series_generation != 1 || o.key.ordinal == Ordinal(0))
     );
     let snapshot = active.clone();
     let tip = store.writer().audited_prefix().await.unwrap();
@@ -626,7 +623,7 @@ async fn durable_boundary_regressions(
         first.recurrence.cadence = RecurrenceCadenceV1::Daily;
         first.recurrence.interval = 1;
         first.exceptions = vec![PlanningExceptionV1 {
-            ordinal: CommitSeq(0),
+            ordinal: Ordinal(0),
             action: PlanningExceptionActionV1::Replace,
             due_date: Some(date(shifted)),
             legs: vec![],
@@ -642,7 +639,7 @@ async fn durable_boundary_regressions(
         second.supersession = Some(CommitmentSupersessionV1 {
             prior_version: 1,
             prior_generation: 1,
-            from_ordinal: CommitSeq(10),
+            from_ordinal: Ordinal(10),
             not_before: date(lower),
             remaps: vec![],
         });
@@ -662,7 +659,7 @@ async fn durable_boundary_regressions(
         third.supersession = Some(CommitmentSupersessionV1 {
             prior_version: earlier_anchor.version,
             prior_generation: earlier_anchor.series_generation,
-            from_ordinal: CommitSeq(0),
+            from_ordinal: Ordinal(0),
             not_before: date(lower),
             remaps: vec![],
         });
@@ -922,4 +919,56 @@ fn cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs() {
         refused += 1;
     }
     assert_eq!(refused, 3);
+}
+
+// The service restores a calendar from the timezone bytes its history
+// retains, so a planning route or forecast never reads an installed timezone
+// database.
+#[tokio::test]
+async fn cur_025_service_restores_calendars_from_retained_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("calendars.db");
+    let Seeded {
+        f,
+        calendar,
+        unit,
+        account,
+        ..
+    } = seeded(&path).await;
+    let service = f.reopen().await;
+    let retained = calendar.calendar_data();
+    // Before recovery the service has no verified prefix to read at.
+    let unrecovered = service.retained_calendar(&retained).await.err().unwrap();
+    assert_eq!(unrecovered.class, ErrorClass::ResultUnknown);
+    support::recover_service(&service).await;
+
+    let restored = service.retained_calendar(&retained).await.unwrap();
+    assert_eq!(restored.calendar_data(), retained);
+    let c = commitment(&retained, unit, account);
+    assert_eq!(
+        restored.expand(&c, c.start.0, 3).unwrap(),
+        calendar.expand(&c, c.start.0, 3).unwrap()
+    );
+
+    // The history retains no bytes for this zone.
+    let (zone, tzif) = jiff_tzdb::get("Europe/London").unwrap();
+    let absent = CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif)
+        .unwrap()
+        .calendar_data();
+    let refusal = service.retained_calendar(&absent).await.err().unwrap();
+    assert_eq!(refusal.class, ErrorClass::InvalidReference);
+    assert_eq!(
+        refusal.field.as_ref().map(|f| f.as_str()),
+        Some("timezone_data")
+    );
+    // The retained bytes, under a calendar version the engine does not support.
+    let mut unsupported = retained.clone();
+    unsupported.calendar_version = 2;
+    let refusal = service.retained_calendar(&unsupported).await.err().unwrap();
+    assert_eq!(refusal.class, ErrorClass::InvalidReference);
+
+    // Refusals leave the service healthy and the retained calendar readable.
+    assert_eq!(service.replay_health().unwrap(), Health::Healthy);
+    assert!(service.retained_calendar(&retained).await.is_ok());
+    service.close().await.unwrap();
 }

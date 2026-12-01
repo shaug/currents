@@ -28,7 +28,7 @@ use currents_types::{
         CaptureBatchV1, EvidenceAllocationV1, HoldingsProfileV1, HoldingsSecurityV1,
         ImportContextV1, ImportFormatV1, ImportRowIdsV1, ParserProfileV1, SourceIdentityV1,
     },
-    ids::{AccountId, CommitSeq, LegId, RecognitionId, RecordId, UnitId},
+    ids::{AccountId, Count, Fraction, LegId, RecognitionId, RecordId, UnitId},
     investments::{
         CorporateActionRequestTermsV1, CorporateActionRequestV1, CorporateActionTermsV1,
         CorporateActionV1, HoldingsSnapshotV1, PositionV1, SecurityDeclarationV1,
@@ -519,7 +519,7 @@ pub fn publish_snapshot(
 ) -> (HoldingsSnapshotV1, DomainState) {
     let batch = holdings_batch(path, n, n, &[(SECA, "SYN-0001", seca().unit)]);
     let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
-    let plan = EvidenceEngine::publish_holdings(state, batch).unwrap();
+    let plan = EvidenceEngine::publish(state, batch).unwrap();
     let next = admit(state, &planned(state, &plan)).unwrap();
     (snapshot_of(&plan).clone(), next)
 }
@@ -713,7 +713,7 @@ pub fn trade(
 /// `batch` with changed operations, its counts and digests bound again so
 /// only the operations differ.
 pub fn rebound(mut batch: AccountingBatchV1) -> AccountingBatchV1 {
-    let count = CommitSeq(batch.operations.len() as u64);
+    let count = Count(batch.operations.len() as u64);
     batch.result_expectations = AccountingExpectationsV1 {
         native_operation_count: count,
         financial_entry_count: count,
@@ -832,8 +832,7 @@ pub fn action_on(
 /// A ratio of `numerator` for `denominator` from basis 1 to basis 2.
 pub fn ratio(numerator: i64, denominator: i64) -> SplitV1 {
     SplitV1 {
-        numerator,
-        denominator,
+        ratio: Fraction::new(numerator, denominator).unwrap(),
         prior_basis: 1,
         resulting_basis: 2,
     }

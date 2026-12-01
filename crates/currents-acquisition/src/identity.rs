@@ -3,14 +3,15 @@
 use currents_types::{
     associations::{
         RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_CORRECTION_PARSER, RELATIONSHIP_SOURCE_MEDIA,
-        RelationshipCaptureBatchV1, RelationshipCaptureV1, RelationshipCorrectionProfileV1,
-        RelationshipParseBatchV1, RelationshipParseRevisionV1, RelationshipSourceRowV1,
+        RELATIONSHIP_SOURCE_PARSER, RelationshipCaptureBatchV1, RelationshipCaptureV1,
+        RelationshipCorrectionProfileV1, RelationshipParseBatchV1, RelationshipParseRevisionV1,
+        RelationshipSourceRowV1,
     },
     errors::EngineError,
     evidence::{
         ContentReferenceV1, EvidenceContentV1, ImportContextV1, ImportReceiptV1, ImportResult,
     },
-    ids::{CaptureId, CommitSeq, Digest, RecordId, RelationshipParseId},
+    ids::{CaptureId, Count, Digest, RecordId, RelationshipParseId},
     time::SourceValue,
 };
 pub struct RelationshipSourceParser;
@@ -69,14 +70,14 @@ impl RelationshipSourceParser {
         }
         let raw = ContentReferenceV1 {
             digest: Digest(Sha256::digest(&input.bytes).into()),
-            byte_count: CommitSeq(input.bytes.len() as u64),
+            byte_count: Count(input.bytes.len() as u64),
             media_type: RELATIONSHIP_SOURCE_MEDIA.into(),
         };
         let receipt = ImportReceiptV1 {
             id: ctx.receipt_id,
             source: ctx.source.clone(),
             adapter_version: "synthetic-relationships/1".into(),
-            parser_version: "1".into(),
+            parser_version: RELATIONSHIP_SOURCE_PARSER.into(),
             requested_coverage: ctx.coverage.clone(),
             reported_coverage: ctx.coverage,
             received_time: ctx.received_at,
@@ -147,7 +148,7 @@ impl RelationshipSourceParser {
         let row = correction.apply("corrections", previous)?;
         let profile = ContentReferenceV1 {
             digest: Digest(Sha256::digest(&profile_bytes).into()),
-            byte_count: CommitSeq(profile_bytes.len() as u64),
+            byte_count: Count(profile_bytes.len() as u64),
             media_type: RELATIONSHIP_CORRECTION_MEDIA.into(),
         };
         let receipt = ImportReceiptV1 {

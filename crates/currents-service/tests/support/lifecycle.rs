@@ -15,7 +15,7 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{
         AccountId, ClientId, CommandId, CommitSeq, DatasetId, DecisionId, Digest, GrantId, Id,
-        InstanceId, ReviewId, SessionId,
+        InstanceId, ReviewId, Seconds, SessionId,
     },
     ledger::DecisionKind,
     policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1, SetDatasetPolicyV1},
@@ -279,7 +279,7 @@ impl CommandPlanner for Planner {
                 timezone_data: "synthetic".into(),
             },
             source_precedence: vec![],
-            freshness_seconds: CommitSeq(300),
+            freshness_seconds: Seconds(300),
             opening_policy: id(700),
             withholding_policy: id(700),
         }));

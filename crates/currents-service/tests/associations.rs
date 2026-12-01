@@ -13,8 +13,7 @@ use currents_types::{
     errors::ErrorClass,
     evidence::{ImportContextV1, ImportResult, RelationshipKind, SourceAliasV1, SourceIdentityV1},
     ids::{
-        AccountId, CaptureId, CommitSeq, DatasetId, Digest, Id, InstanceId, ReceiptId,
-        RecognitionId,
+        AccountId, CaptureId, Count, DatasetId, Digest, Id, InstanceId, ReceiptId, RecognitionId,
     },
     recognition::{OpeningBasisV1, PendingExpiryV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
@@ -876,7 +875,7 @@ fn assert_boundary_capture(state: &DomainState, receipt: u32, rows: &[Relationsh
     );
     assert_eq!(receipt.result, ImportResult::Complete);
     assert!(capture.source == receipt.source && receipt.contents == [capture.raw.clone()]);
-    assert!(capture.raw.byte_count == CommitSeq(raw.len() as u64));
+    assert!(capture.raw.byte_count == Count(raw.len() as u64));
     assert!(capture.raw.digest == Digest(Sha256::digest(&raw).into()));
     assert!(capture.rows == rows);
 }

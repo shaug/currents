@@ -4,9 +4,9 @@ use currents_types::{
     accounting::{DateConversionV1, FixedOffsetV1, InstantConversionV1},
     amount::Amount,
     commands::AccountingIntent,
-    errors::ErrorClass,
+    errors::{ErrorClass, FieldPath},
     evidence::{EvidenceAllocationV1, SourceAliasV1, SourceIdentityV1},
-    ids::{AccountId, CommitSeq, ComponentId, RecordId, SegmentId, UnitId},
+    ids::{AccountId, CommitSeq, ComponentId, Fraction, RecordId, Seconds, SegmentId, UnitId},
     ledger::{AccountClass, Lifecycle, NormalSign, PostingV1, RecognitionKind},
     policy::DatePolicyReferenceV1,
     recognition::{
@@ -214,6 +214,30 @@ fn cur_013_1() {
     assert!(RecognitionEngine::adopt(&state, &another).is_err());
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
 }
+
+/// A posted adoption consumes only a pending adoption that exists.
+#[test]
+fn a_posted_adoption_of_a_missing_or_posted_adoption_is_refused() {
+    use currents_domain::recognition::RecognitionEngine;
+    let mut state = monetary_state();
+    let binding = evidence(&mut state, 200, -80, None);
+    let purchase = RecognitionEngine::adopt(&state, &posted(binding, 300, 30)).unwrap();
+    apply(&mut state, &purchase);
+    let source = evidence(&mut state, 210, -96, None);
+    let mut request = posted(source, 400, 30);
+    // No adoption 350 exists.
+    request.movement_mut().prior_pending = Some(id(350));
+    let error = RecognitionEngine::adopt(&state, &request).unwrap_err();
+    assert_eq!(error.class, ErrorClass::IncompleteBasis, "{error:?}");
+    // Adoption 300 is posted, not pending.
+    request.movement_mut().prior_pending = Some(id(300));
+    let error = RecognitionEngine::adopt(&state, &request).unwrap_err();
+    assert_eq!(
+        error.field.as_ref().map(FieldPath::as_str),
+        Some("status.kind.prior_pending"),
+        "{error:?}"
+    );
+}
 /// An adoption's recognition holds at most the 1,024 postings one native
 /// entry allows.
 #[test]
@@ -415,10 +439,9 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
     let mut wire = serde_json::to_value(&request).unwrap();
     wire.as_object_mut().unwrap().remove("ownership");
     assert!(serde_json::from_value::<CatalogRequestV1>(wire).is_err());
-    request.ownership.denominator = CommitSeq(0);
+    request.ownership.share = Fraction::new(-1, 1).unwrap();
     assert!(CatalogEngine::set(&state, &request).is_err());
-    request.ownership.denominator = CommitSeq(1);
-    request.ownership.numerator = CommitSeq(2);
+    request.ownership.share = Fraction::new(2, 1).unwrap();
     assert!(CatalogEngine::set(&state, &request).is_err());
     request = catalog();
     request.ownership.account_id = id::<AccountId>(99);
@@ -429,7 +452,7 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
         panic!()
     };
     let mut conflict = request.ownership.clone();
-    conflict.denominator = CommitSeq(2);
+    conflict.share = Fraction::new(1, 2).unwrap();
     dataset.ownership_perimeter.push(conflict);
     assert!(CatalogEngine::set(&state, &request).is_err());
 }
@@ -562,9 +585,9 @@ fn policy_history_projection_is_exact_and_atomic_without_latest_fallback() {
     let before = state.dataset_policies().clone();
     let mut second = first.clone();
     second.version = 2;
-    second.freshness_seconds = CommitSeq(2);
+    second.freshness_seconds = Seconds(2);
     let mut conflict = first.clone();
-    conflict.freshness_seconds = CommitSeq(99);
+    conflict.freshness_seconds = Seconds(99);
     assert!(
         PolicyHistory::project(
             &state,

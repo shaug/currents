@@ -10,7 +10,7 @@ use currents_types::{
         ImportCaptureMetadataV1, ImportContextV1, ImportFormatV1, ImportResult, ImportRowIdsV1,
         ParserProfileV1, SourceIdentityV1,
     },
-    ids::{CommitSeq, Digest, Id, ParseProductId},
+    ids::{CommitSeq, Count, Digest, Id, ParseProductId, Seconds},
     ledger::{AuthorityKind, DecisionKind, UnitCatalogV1, UnitDefinition, UnitKind},
     policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1},
     records::AuthoritativeRecordV1,
@@ -77,7 +77,7 @@ fn cur_012_1() {
     let attachment = FileParser::parse(bounded, profile(ImportFormatV1::InertText)).unwrap();
     assert_eq!(
         attachment.receipt.contents[0].byte_count,
-        CommitSeq(104_857_600)
+        Count(104_857_600)
     );
     assert_eq!(attachment.receipt.result, ImportResult::Complete);
     drop(attachment);
@@ -329,7 +329,7 @@ fn cur_012_4() {
     unknown.contents[1].bytes = serde_json::to_vec(&metadata).unwrap();
     unknown.contents[1].digest = Digest(sha2::Sha256::digest(&unknown.contents[1].bytes).into());
     unknown.receipt.contents[1].digest = unknown.contents[1].digest;
-    unknown.receipt.contents[1].byte_count = CommitSeq(unknown.contents[1].bytes.len() as u64);
+    unknown.receipt.contents[1].byte_count = Count(unknown.contents[1].bytes.len() as u64);
     assert_eq!(
         ValidatedEvidenceBatchV1::new(unknown).err().unwrap().class,
         ErrorClass::UnsupportedVersion
@@ -347,7 +347,7 @@ fn cur_012_4() {
         Digest(sha2::Sha256::digest(&swapped_time.contents[1].bytes).into());
     swapped_time.receipt.contents[1].digest = swapped_time.contents[1].digest;
     swapped_time.receipt.contents[1].byte_count =
-        CommitSeq(swapped_time.contents[1].bytes.len() as u64);
+        Count(swapped_time.contents[1].bytes.len() as u64);
     assert!(ValidatedEvidenceBatchV1::new(swapped_time).is_err());
     let mut missing = parse(CSV.as_bytes().to_vec(), 1).unwrap();
     missing.contents.remove(1);
@@ -442,7 +442,7 @@ async fn persisted_reparse() {
             timezone_data: "synthetic".into(),
         },
         source_precedence: vec![],
-        freshness_seconds: CommitSeq(1),
+        freshness_seconds: Seconds(1),
         opening_policy: id(700),
         withholding_policy: id(700),
     };

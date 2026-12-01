@@ -10,7 +10,7 @@ use currents_types::{
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, ObservationKind, SourceAliasV1, SourceIdentityV1,
     },
-    ids::{AccountId, CommitSeq, ComponentId, DatasetId, UnitId},
+    ids::{AccountId, CommitSeq, ComponentId, DatasetId, Fraction, Seconds, UnitId},
     ledger::DecisionKind,
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
@@ -293,6 +293,7 @@ impl World {
                 }];
             },
             planner,
+            &[],
         )
         .await;
         for name in NAMES {
@@ -441,11 +442,10 @@ fn change<T>(head: CommitSeq, value: SourceValue<T>) -> Option<PolicyChangeV1<T>
 
 /// A first revision whose perimeter gives A `numerator`/2 and keeps B and C
 /// at their catalog shares of 1/1.
-fn perimeter(head: CommitSeq, numerator: u64) -> SetDatasetPolicyV1 {
+fn perimeter(head: CommitSeq, numerator: i64) -> SetDatasetPolicyV1 {
     let share = |name: Name, numerator, denominator| OwnershipV1 {
         account_id: name.account(),
-        numerator: CommitSeq(numerator),
-        denominator: CommitSeq(denominator),
+        share: Fraction::new(numerator, denominator).unwrap(),
     };
     let mut request = policy(None);
     request.ownership_perimeter = change(
@@ -549,7 +549,7 @@ async fn cur_018_policy_freshness_edit_affects_only_its_source() {
         head,
         SourceValue::Known(vec![FreshnessThresholdV1 {
             source: FreshnessSourceV1::Connection(fixture::id(S2)),
-            seconds: CommitSeq(604_800),
+            seconds: Seconds(604_800),
         }]),
     );
     let (before, after, _) = world.change(57_010, request, &[Name::C]).await;
@@ -558,7 +558,7 @@ async fn cur_018_policy_freshness_edit_affects_only_its_source() {
             source: fixture::id(3030),
             status,
             as_of: fixture::date(AS_OF),
-            threshold_seconds: CommitSeq(threshold),
+            threshold_seconds: Seconds(threshold),
         }]
     };
     // Even the latest instant 5 November can mean is more than seven days

@@ -1,9 +1,7 @@
 //! Full frozen reconstruction into an explicit trusted-host destination.
+use crate::service::calendar::restore;
 use currents_domain::audit_trail::AuditTrail;
-use currents_planning::{
-    calendar::{CalendarEngine, MAX_TIMEZONE_BYTES},
-    commitments::CommitmentEngine,
-};
+use currents_planning::commitments::CommitmentEngine;
 use currents_storage::{
     EncryptedStore, EvidenceHashes, FrozenCommit, HistoryReader, ReplayEvidence, ReplayReport,
 };
@@ -221,7 +219,7 @@ pub(crate) async fn replay_step(
 
 /// The bytes of `content`, retained through `seq`, when they are at most
 /// `limit` bytes long.
-async fn retained(
+pub(crate) async fn retained(
     source: &HistoryReader,
     seq: CommitSeq,
     content: &ContentReferenceV1,
@@ -242,8 +240,8 @@ async fn retained(
 }
 
 /// Derive a commitment again from the prior projection `prior`: restore its
-/// calendar from the bytes the history retains and run `CommitmentEngine`'s
-/// checks. A commitment owns its whole commit.
+/// calendar with the service's retained-calendar source and run
+/// `CommitmentEngine`'s checks. A commitment owns its whole commit.
 async fn verify_commitment(
     source: &HistoryReader,
     prior: &DomainState,
@@ -255,15 +253,8 @@ async fn verify_commitment(
     }) else {
         return Ok(());
     };
-    let calendar = &commitment.calendar_data;
-    let bytes = retained(
-        source,
-        commit.seq,
-        &calendar.timezone_data,
-        MAX_TIMEZONE_BYTES,
-    )
-    .await?;
-    let engine = CommitmentEngine::new(CalendarEngine::from_saved(calendar, &bytes)?);
+    let calendar = restore(source, commit.seq, &commitment.calendar_data).await?;
+    let engine = CommitmentEngine::new(calendar);
     currents_domain::ReplayEngine::check_plan(commit, &engine.set(prior, commitment)?)
 }
 
@@ -336,7 +327,7 @@ mod independence {
     use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1, TrustedClock};
     use currents_types::{
         errors::Health,
-        ids::{DatasetId, InstanceId},
+        ids::{DatasetId, InstanceId, Seconds},
         time::OffsetDateTime,
     };
     use std::sync::Arc;
@@ -414,7 +405,7 @@ mod independence {
         else {
             panic!("advanced projection must contain accepted policy content");
         };
-        assert_eq!(policy.freshness_seconds, CommitSeq(300));
+        assert_eq!(policy.freshness_seconds, Seconds(300));
         assert_eq!(policy.policies.timezone_data, "synthetic");
         let mut query = fixture.query();
         query.basis.through_commit = CommitSeq(1);

@@ -6,7 +6,7 @@ use crate::{
     errors::EngineError,
     fx::FxRatesV1,
     ids::{
-        AccountId, CommitSeq, ConnectionId, DeviceId, Digest, FacetId, FxRatesId, ObservationId,
+        AccountId, ConnectionId, Count, DeviceId, Digest, FacetId, FxRatesId, ObservationId,
         ParseProductId, ReceiptId, RecordId, SecurityId, SnapshotId,
     },
     investments::{HoldingsSnapshotV1, SecuritySourceIdV1},
@@ -264,13 +264,27 @@ dto!(CoverageV1 {
     status: CoverageStatus
 });
 dto!(SourceIdentityV1 { source:String, connection_id:ConnectionId, device_id:Option<DeviceId> });
+impl Ord for SourceIdentityV1 {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (&self.source, self.connection_id, self.device_id).cmp(&(
+            &other.source,
+            other.connection_id,
+            other.device_id,
+        ))
+    }
+}
+impl PartialOrd for SourceIdentityV1 {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 dto!(SourceAliasV1 {
     source: SourceIdentityV1,
     original_id: String
 });
 dto!(ContentReferenceV1 {
     digest: Digest,
-    byte_count: CommitSeq,
+    byte_count: Count,
     media_type: String
 });
 dto!(ImportReceiptV1 { id:ReceiptId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, contents:Vec<ContentReferenceV1> });

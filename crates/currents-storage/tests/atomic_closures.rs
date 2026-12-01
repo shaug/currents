@@ -21,8 +21,8 @@ use currents_types::{
         ContentReferenceV1, ImportReceiptV1, ImportResult, RelationshipKind, SourceIdentityV1,
     },
     ids::{
-        AccountId, CaptureId, CommandId, CommitSeq, ConnectionId, Digest, Id, LegId, ManifestId,
-        ReceiptId, RecordId, RelationshipParseId, UnitId,
+        AccountId, CaptureId, CommandId, CommitSeq, ConnectionId, Count, Digest, Id, LegId,
+        ManifestId, ReceiptId, RecordId, RelationshipParseId, Seconds, UnitId,
     },
     ledger::{AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1, InterpretationV1},
     policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1},
@@ -721,7 +721,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
             timezone_data: "synthetic".into(),
         },
         source_precedence: vec![],
-        freshness_seconds: CommitSeq(1),
+        freshness_seconds: Seconds(1),
         opening_policy: id(7000),
         withholding_policy: id(7000),
     };
@@ -872,7 +872,7 @@ async fn cur_015_replay_checks_retained_capture_bytes_before_activation() {
         }
         let content = ContentReferenceV1 {
             digest: Digest(Sha256::digest(&raw).into()),
-            byte_count: CommitSeq(raw.len() as u64),
+            byte_count: Count(raw.len() as u64),
             media_type: RELATIONSHIP_SOURCE_MEDIA.into(),
         };
         let source = SourceIdentityV1 {
@@ -951,7 +951,7 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
         let rows: Vec<RelationshipSourceRowV1> = serde_json::from_slice(&raw).unwrap();
         let content = ContentReferenceV1 {
             digest: Digest(Sha256::digest(&raw).into()),
-            byte_count: CommitSeq(raw.len() as u64),
+            byte_count: Count(raw.len() as u64),
             media_type: RELATIONSHIP_SOURCE_MEDIA.into(),
         };
         let source = SourceIdentityV1 {
@@ -1022,7 +1022,7 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
         let bytes = serde_json::to_vec(&profile).unwrap();
         let content = ContentReferenceV1 {
             digest: Digest(Sha256::digest(&bytes).into()),
-            byte_count: CommitSeq(bytes.len() as u64),
+            byte_count: Count(bytes.len() as u64),
             media_type: RELATIONSHIP_CORRECTION_MEDIA.into(),
         };
         let mut typed = profile;

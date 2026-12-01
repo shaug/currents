@@ -3,9 +3,9 @@ use crate::{
     choices, dto,
     evidence::CoverageStatus,
     ids::{
-        AccountId, AdoptionId, AssociationId, CorporateActionId, DisposalBasisId, EventId, LegId,
-        LotTransferId, ObservationId, PositionId, ReceiptId, RecognitionId, ReinvestmentId,
-        SecurityId, SnapshotId, SplitCorrectionId, TradeId, UnitCatalogId, UnitId,
+        AccountId, AdoptionId, AssociationId, CorporateActionId, DisposalBasisId, EventId,
+        Fraction, LegId, LotTransferId, ObservationId, PositionId, ReceiptId, RecognitionId,
+        ReinvestmentId, SecurityId, SnapshotId, SplitCorrectionId, TradeId, UnitCatalogId, UnitId,
     },
     ledger::{FinancialEventV1, InterpretationV1, UnitDefinition},
     measure::{Money, Price, Quantity},
@@ -90,8 +90,7 @@ dto!(ReinvestmentV1 {
 // The ratio a split applies to every quantity of its security, and the
 // quantity basis it ends and the one it starts. A security's first basis is 1.
 dto!(SplitV1 {
-    numerator: i64,
-    denominator: i64,
+    ratio: Fraction,
     prior_basis: u32,
     resulting_basis: u32
 });
@@ -205,26 +204,15 @@ impl crate::schema::Schema for LotSelectionV1 {
         json!({ "oneOf": [fifo, explicit] })
     }
 }
-// An exact fraction of a currency's minor unit, `numerator / denominator`,
-// in lowest terms with a positive denominator.
-dto!(RemainderV1 {
-    numerator: i64,
-    denominator: i64
-});
-impl RemainderV1 {
-    pub const ZERO: Self = Self {
-        numerator: 0,
-        denominator: 1,
-    };
-}
 // The part of one lot a disposal takes: the lot's recognition, the quantity
 // taken, the cost taken in the carrying currency or `Unknown` for a lot of
-// unknown cost, and the rounding remainder of a partly consumed lot.
+// unknown cost, and the rounding remainder of a partly consumed lot, an
+// exact fraction of the carrying currency's minor unit in lowest terms.
 dto!(LotShareV1 {
     lot: RecognitionId,
     quantity: Quantity,
     cost: SourceValue<Money>,
-    remainder: RemainderV1
+    remainder: Fraction
 });
 // A disposal whose lots all have a known cost: the cost, the gross gain
 // (gross proceeds minus cost), the trade's fees and the net result (gross

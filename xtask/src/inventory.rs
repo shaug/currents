@@ -520,6 +520,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry",
             "association_revision_prefixes_are_immutable_and_forks_are_rejected",
             "captured_facets_have_exact_typed_identity_and_explicit_revision_order",
+            "captured_facets_need_the_admitted_parser_version",
             "cur_015_1_complete_transfer_preserves_dates_and_separate_fee",
             "transfer_source_arrival_permutations_have_identical_financial_plan",
             "cur_015_2_payroll_requires_distinct_facets_and_explicit_withholding_choice",
@@ -916,6 +917,13 @@ pub(crate) const SUITES: &[Suite] = &[
         ],
     ),
     Suite::exact(
+        "CUR-021",
+        "currents-protocol",
+        "route_commands",
+        "cur_021",
+        &["cur_021_wire_vectors_round_trip"],
+    ),
+    Suite::exact(
         "CUR-022",
         "currents-domain",
         "lot_basis",
@@ -965,6 +973,20 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_022_backfill_refusals",
             "cur_022_backfill_replay",
         ],
+    ),
+    Suite::exact(
+        "CUR-022",
+        "currents-service",
+        "route_commands",
+        "cur_022",
+        &["cur_022_wire_investment_commands"],
+    ),
+    Suite::exact(
+        "CUR-022",
+        "currents-protocol",
+        "route_commands",
+        "cur_022",
+        &["cur_022_wire_vectors_round_trip"],
     ),
     Suite::exact(
         "CUR-023",
@@ -1024,6 +1046,20 @@ pub(crate) const SUITES: &[Suite] = &[
         &["cur_023_rates_parse_rows"],
     ),
     Suite::exact(
+        "CUR-023",
+        "currents-service",
+        "route_commands",
+        "cur_023",
+        &["cur_023_wire_exchange", "cur_023_rates_and_holdings_import"],
+    ),
+    Suite::exact(
+        "CUR-023",
+        "currents-protocol",
+        "route_commands",
+        "cur_023",
+        &["cur_023_wire_vectors_round_trip"],
+    ),
+    Suite::exact(
         "CUR-024",
         "currents-domain",
         "manual_positions_and_loans",
@@ -1057,15 +1093,15 @@ pub(crate) const SUITES: &[Suite] = &[
     Suite::exact(
         "CUR-024",
         "currents-service",
-        "manual_positions_and_loans",
-        "",
+        "route_commands",
+        "cur_024",
         &["cur_024_wire_commands", "cur_024_wire_commands_refused"],
     ),
     Suite::exact(
         "CUR-024",
         "currents-protocol",
-        "manual_and_loan_commands",
-        "",
+        "route_commands",
+        "cur_024",
         &["cur_024_wire_vectors_round_trip"],
     ),
     Suite::exact(
@@ -1084,6 +1120,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_025_service_durable_revisions_and_no_recognition",
             "cur_025_replay_derives_each_commitment_again",
             "cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs",
+            "cur_025_service_restores_calendars_from_retained_bytes",
         ],
     ),
     Suite::exact(

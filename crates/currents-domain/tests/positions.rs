@@ -18,7 +18,10 @@ use currents_types::{
         EvidenceAllocationV1, MovementFacetV1, ObservationKind, ObservationVersionV1,
         ParseProductV1, RelationshipKind, SourceAliasV1, SourceIdentityV1,
     },
-    ids::{AccountId, CommitSeq, ComponentId, DatasetId, Digest, LegId, RecordId, UnitId},
+    ids::{
+        AccountId, CommitSeq, ComponentId, DatasetId, Digest, Fraction, LegId, RecordId, Seconds,
+        UnitId,
+    },
     ledger::{
         AccountClass, FinancialLegV1, Lifecycle, NormalSign, UnitCatalogV1, UnitDefinition,
         UnitKind,
@@ -128,18 +131,17 @@ fn priority(
     r
 }
 
-fn share(n: u32, numerator: u64, denominator: u64) -> OwnershipV1 {
+fn share(n: u32, numerator: i64, denominator: i64) -> OwnershipV1 {
     OwnershipV1 {
         account_id: account(n),
-        numerator: CommitSeq(numerator),
-        denominator: CommitSeq(denominator),
+        share: Fraction::new(numerator, denominator).unwrap(),
     }
 }
 
 fn threshold(source: u32, seconds: u64) -> FreshnessThresholdV1 {
     FreshnessThresholdV1 {
         source: FreshnessSourceV1::Connection(id(source)),
-        seconds: CommitSeq(seconds),
+        seconds: Seconds(seconds),
     }
 }
 
@@ -403,12 +405,12 @@ fn cur_018_policy_rejects_bad_requests() {
             r.source_priority.as_mut().unwrap().basis.through_commit =
                 CommitSeq(known(&s).through_commit.0 + 1)
         }),
-        // Ownership of an undeclared account, a zero denominator, a share
+        // Ownership of an undeclared account, a share below zero, a share
         // above one, and an account listed twice.
         mutated(&|r| {
             r.ownership_perimeter = change(&s, SourceValue::Known(vec![share(999, 1, 1)]))
         }),
-        mutated(&|r| r.ownership_perimeter = change(&s, SourceValue::Known(vec![share(A, 0, 0)]))),
+        mutated(&|r| r.ownership_perimeter = change(&s, SourceValue::Known(vec![share(A, -1, 2)]))),
         mutated(&|r| r.ownership_perimeter = change(&s, SourceValue::Known(vec![share(B, 3, 2)]))),
         mutated(&|r| {
             r.ownership_perimeter =
@@ -720,8 +722,7 @@ fn positions() -> DomainState {
     savings.catalog.component_id = id(SAVINGS + 1);
     savings.catalog.account_id = account(SAVINGS);
     savings.ownership.account_id = account(SAVINGS);
-    savings.ownership.numerator = CommitSeq(1);
-    savings.ownership.denominator = CommitSeq(2);
+    savings.ownership.share = Fraction::new(1, 2).unwrap();
     savings.catalog.display_name = "Synthetic savings".into();
     savings.catalog.aliases = vec![alias(S1, "B-1")];
     let plan = CatalogEngine::set(&state, &savings).unwrap();
@@ -1794,8 +1795,7 @@ fn cur_018_overlap_declaration_rules() {
         state = admitted(&state, &plan);
     }
     let mut half = checking(P, S1, "P");
-    half.ownership.numerator = CommitSeq(1);
-    half.ownership.denominator = CommitSeq(2);
+    half.ownership.share = Fraction::new(1, 2).unwrap();
     let plan = CatalogEngine::set(&state, &half).unwrap();
     state = admitted(&state, &plan);
     let mut closed = checking(R, S1, "R");
@@ -2183,14 +2183,13 @@ fn declare_savings_b(state: &mut DomainState) {
 }
 
 /// Declare B, owned `numerator / denominator`.
-fn declare_savings_b_owned(state: &mut DomainState, numerator: u64, denominator: u64) {
+fn declare_savings_b_owned(state: &mut DomainState, numerator: i64, denominator: i64) {
     let mut request = catalog();
     request.revision_id = id(SAVINGS_B + 2);
     request.catalog.component_id = id(SAVINGS_B + 1);
     request.catalog.account_id = account(SAVINGS_B);
     request.ownership.account_id = account(SAVINGS_B);
-    request.ownership.numerator = CommitSeq(numerator);
-    request.ownership.denominator = CommitSeq(denominator);
+    request.ownership.share = Fraction::new(numerator, denominator).unwrap();
     request.catalog.display_name = "B".into();
     request.catalog.aliases = vec![alias(S2, "B-2")];
     let plan = CatalogEngine::set(state, &request).unwrap();

@@ -1,16 +1,15 @@
 //! Explicit source-to-economic association admission and replay audit.
 use currents_types::{
     associations::{
-        AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, RelationshipCaptureV1,
-        RelationshipSourceRowV1, ResolvedCapturedFacetV1,
+        AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FactKeyV1,
+        RelationshipCaptureV1, RelationshipSourceRowV1, ResolvedCapturedFacetV1,
     },
     commands::DecisionPlan,
     errors::{EngineError, ErrorClass},
-    evidence::{ImportResult, RelationshipKind},
+    evidence::RelationshipKind,
     ids::{AssociationId, RecordId, UnitId},
     ledger::{AuthorityKind, DecisionKind, SegmentReemissionV1},
     state::DomainState,
-    time::TemporalValue,
 };
 use std::collections::{BTreeMap, BTreeSet};
 pub struct IdentityEngine;
@@ -152,15 +151,8 @@ impl IdentityEngine {
             let Some(receipt) = state.records().find(candidate.receipt_id) else {
                 return Err(unresolved(binding).naming(candidate.receipt_id));
             };
-            if candidate.schema_version != 1
-                || receipt.source != candidate.source
-                || receipt.adapter_version != "synthetic-relationships/1"
-                || !matches!(receipt.parser_version.as_str(), "1" | "2")
-                || receipt.contents != vec![candidate.raw.clone()]
-                || receipt.result != ImportResult::Complete
-            {
-                return Err(unresolved(binding).naming(candidate.receipt_id));
-            }
+            crate::relationship_evidence::validate_metadata(candidate, receipt)
+                .map_err(|_| unresolved(binding).naming(candidate.receipt_id))?;
             for row in &candidate.rows {
                 if row.source_record != binding.source_record {
                     continue;
@@ -231,19 +223,18 @@ impl IdentityEngine {
             .find(|facet| facet.lineage == binding.facet)
             .ok_or_else(|| unresolved(binding))?;
         let definition = crate::catalog::unit(state, unit)?;
-        let date: TemporalValue = serde_json::from_value(
-            serde_json::json!({"kind":"Date","civil":row.effective,"original_text":row.effective}),
-        )
-        .map_err(|_| unresolved(binding))?;
         Ok(ResolvedCapturedFacetV1 {
-            fact_key: serde_json::to_string(&(&capture.source, &row.source_record, &facet.lineage))
-                .map_err(|_| unresolved(binding))?,
+            fact_key: FactKeyV1 {
+                source: capture.source.clone(),
+                source_record: row.source_record.clone(),
+                facet: facet.lineage.clone(),
+            },
             amount: facet
                 .exact_amount(&definition)
                 .map_err(|e| e.naming(capture.id))?,
             role: facet.role,
             group: facet.group.clone(),
-            effective: date,
+            effective: row.effective_date().ok_or_else(|| unresolved(binding))?,
             status: row.status,
         })
     }
@@ -270,7 +261,7 @@ pub(crate) fn current_heads(
 pub(crate) fn held_facts<'a>(
     state: &DomainState,
     heads: impl IntoIterator<Item = &'a AssociationRevisionV1>,
-) -> Result<BTreeSet<String>, EngineError> {
+) -> Result<BTreeSet<FactKeyV1>, EngineError> {
     let mut held = BTreeSet::new();
     for edge in heads.into_iter().flat_map(|h| &h.captured_allocations) {
         let fact = IdentityEngine::retained_facet(state, &edge.source, edge.allocated.unit_id)?;
