@@ -3056,9 +3056,16 @@ its nonauthoritative latest-ID index. Full comparison hashes ordered authority,
 not that lossy index. `Service::recover_into(destination)` requires a fresh
 host-supplied encrypted shadow, holds serial exclusion, verifies complete
 correspondence and unchanged source, and only then publishes the verified prefix.
-It holds admission exclusion only while it confirms no admitted work and clears
-the prefix, so command status and command cancel answer during replay with
-`ResultUnknown` and health `RecoveryInProgress`. `Service::cancel_recovery()`
+It runs in a task the service owns, so a dropped caller leaves no recovery
+behind. Before it clears the prefix it refuses a destination that is not empty
+and any admitted command that has not finished; a refused recovery leaves the
+prefix and health unchanged. A busy store stops it with `StorageFailure` and
+restores the prior prefix and health. It holds admission exclusion only while
+it checks admitted work and clears the prefix. Command status and command
+cancel answer during replay: history returns a committed command, the admission
+ledger returns a finished one, and any other command reads `ResultUnknown`. Each
+answer carries health `RecoveryInProgress`. A preview during replay returns
+`IncompleteBasis`. `Service::cancel_recovery()`
 stops a running recovery at its next checkpoint, at most one replayed commit or
 one full-history check away. A recovery it reaches returns `Canceled` even if
 replay had finished, publishes no prefix, leaves health `RecoveryInProgress`
