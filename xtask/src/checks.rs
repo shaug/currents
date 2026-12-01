@@ -1,5 +1,5 @@
 //! Explicit verification registry. An unregistered check can never become green.
-use crate::inventory::{self, Suite};
+use crate::inventory::{self, Run, Suite};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -95,7 +95,7 @@ pub(crate) fn recorded(
 pub(crate) fn cargo(args: &[&str]) -> Result<String> {
     checked(Path::new("cargo"), args, &root(), None)
 }
-fn read_json(path: &Path) -> Result<Value> {
+pub(crate) fn read_json(path: &Path) -> Result<Value> {
     serde_json::from_slice(&fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?)
         .map_err(|e| format!("{}: {e}", path.display()))
 }
@@ -466,316 +466,32 @@ pub(crate) fn run_named(
     let run = run_suite(&ticket.replace('-', ""), suite, libtest)?;
     Ok((suite, run))
 }
-/// Lists and runs each of a ticket's suites, and fails unless every one qualifies.
-fn ticket_suites(ticket: &str) -> Result<Vec<Value>> {
-    let label = ticket.replace('-', "");
-    let mut evidence = Vec::new();
-    for suite in inventory::of(ticket) {
-        let run = run_suite(&label, suite, &[])?;
-        evidence.push(json!({"package":suite.package,"target":suite.target,"assertions":suite.tests,"output_sha256":sha(run.as_bytes())}));
-    }
-    Ok(evidence)
-}
-fn ticket_cur_016() -> Result<Value> {
-    Ok(json!({
-        "ticket":"CUR-016",
-        "suites":ticket_suites("CUR-016")?,
-        "fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/s4/date-floor.json")).map_err(|e| e.to_string())?),
-        "reinterpretation_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/s5/reinterpretation.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic correction and segment replacement through encrypted C04/C05/C06 and the feature-gated trusted-host path; no command route or production activation"
-    }))
-}
-fn ticket_cur_017() -> Result<Value> {
-    Ok(json!({
-        "ticket":"CUR-017",
-        "suites":ticket_suites("CUR-017")?,
-        "offsetting_omissions_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/s9/offsetting-omissions.json")).map_err(|e| e.to_string())?),
-        "circular_anchor_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/s9/circular-anchor.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic reconciliation claim records through the encrypted writer and replay, and in-process Activity, Balance, Holdings and Relationship claim evaluation, confirmation and applicability, with holdings claims partial until journal quantities exist; no command route"
-    }))
-}
-fn ticket_cur_018() -> Result<Value> {
-    Ok(json!({
-        "ticket":"CUR-018",
-        "suites":ticket_suites("CUR-018")?,
-        "source_precedence_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/position/source-precedence.json")).map_err(|e| e.to_string())?),
-        "transfer_overlap_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/position/transfer-overlap.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic effective-dated dataset policy revisions with replay re-admission and the governing-policy lookup, and in-process per-component position selection by source as-of boundary with the anchored balance or known movements, freshness labels, pending activity, the selected sources' reported coverage and unrecorded balance discrepancies, and the household aggregate at exact governing ownership shares in the reporting currency with named omissions, catalog overlap declarations so the aggregate counts a brokerage total or its parts, never both, transfer membership from allocated source lines and complete coverage so in-flight funds count once as an exact amount, a range or an indeterminate total, and per-component explanations of the selection inputs at the same read basis, answered with position queries through the encrypted service's DomainPlanner, and owner dataset policy commands whose preview lists the components whose position changes, submitted through the same planner; synthetic datasets only, no production activation"
-    }))
-}
-fn ticket_cur_019() -> Result<Value> {
-    Ok(json!({
-        "ticket":"CUR-019",
-        "suites":ticket_suites("CUR-019")?,
-        "processor_change_fixture_sha256":sha(&fs::read(root().join("fixtures/journeys/s6/processor-change.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner parties, aliases, categories, tags and notes as versioned organization records, and owner party, category and tag values on legs as versioned assignments, with preserve, replace and clear, replay validation and the current owner value query, and precedence resolution of each leg field from the owner value, then the provider proposal through exact-text aliases and reported categories on the latest source revision, then unknown, with explicit alias conflicts and the exact legs an alias change moves, and local organization proposals kept with their input fields, model, rule context and outputs, which hold no grant and set a value only when the owner adopts one, and versioned account and dataset rules on account and exact reported fields, ranked by priority within their tier, whose bulk preview lists the exact changed, held and conflicting legs and whose plan writes one rule-sourced assignment per changed leg, which replay recomputes; a later rule version never changes an adopted value; no grants, remote AI, splits by rule or command route"
-    }))
-}
-fn ticket_cur_021() -> Result<Value> {
-    Ok(json!({
-        "ticket":"CUR-021",
-        "suites":ticket_suites("CUR-021")?,
-        "scope":"synthetic security, security unit, control role and position declarations with replay, the ordinary adoption and association refusal of security units, buy and sale trades with cash and quantity in one entry, explicit missing sides, a position holdings read, the correction and segment refusal of quantity postings, synthetic holdings snapshots with versioned absence assertions that change no quantity, reinvested dividends as a linked income and buy pair that corrections and segment replacements refuse to change, splits that change quantity and basis but no carrying amount, distinct cash in lieu, unsupported corporate actions kept unresolved, synthetic prices with a quantity basis, and a valuation read that values a position only on a compatible price basis and keeps source totals as separate assertions, with allocation by known value and source value history, and quantity openings from snapshot holdings with unknown cost under the cash opening boundary, with quantity segment replacement by activity drafts refused, and security transfers between household accounts through a clearing account in the security's unit, which keep the carrying amount at the source and list each transfer with unknown cost; no FX, basis, carrying-amount transfer, quantity backfill or command route"
-    }))
-}
-fn ticket_cur_022() -> Result<Value> {
-    let fixture = |path: &str| -> Result<String> {
-        Ok(sha(&fs::read(root().join(path)).map_err(|e| e.to_string())?))
-    };
-    Ok(json!({
-        "ticket":"CUR-022",
-        "suites":ticket_suites("CUR-022")?,
-        "cash_fixture_sha256":fixture("fixtures/investments/basis/cash-b.csv")?,
-        "quantity_fixture_sha256":fixture("fixtures/investments/basis/quantity-q.csv")?,
-        "opening_fixture_sha256":fixture("fixtures/investments/basis/holdings-q-2026-01-31.json")?,
-        "backfill_opening_fixture_sha256":fixture("fixtures/investments/basis/holdings-q-2025-12-31.json")?,
-        "price_fixture_sha256":fixture("fixtures/investments/basis/prices-2026-03-02.json")?,
-        "split_price_fixture_sha256":fixture("fixtures/investments/basis/prices-2026-04-30.json")?,
-        "split_cash_fixture_sha256":fixture("fixtures/investments/basis/split-cash-b.csv")?,
-        "split_quantity_fixture_sha256":fixture("fixtures/investments/basis/split-quantity-q.csv")?,
-        "oracle_sha256":fixture("tests/oracles/investments/basis.json")?,
-        "scope":"synthetic in-process reads of a position's acquisition lots from known buys, buys with a missing cash side and the unknown-cost opening cohort, with each split's exact ratio applied to remaining lot quantities at the same cost, FIFO basis previews of one sale or cash in lieu as known, partial or unknown with exact cent rounding and remainder, unknown after an unresolved corporate action or a split quantity with no decimal form, with earlier unadopted sales and cash in lieu counted as FIFO consumption, and the unrealized difference between a computed value and the remaining known cost; adoption of a known or partial sale or cash in lieu basis as a disposal basis record and one recognition that moves the cost from the carrying amount to disposal clearing and posts gross realized gain to a realized-gain account, with each lot share and its remainder recorded, adopted costs read back into the lots, adoption order and refusals, replay of the exact allocation, and the correction and segment refusal of allocations; explicit selection of a sale's lots with an owner's attributed choice, previewed and adopted, refused for a lot of another position, after the sale, of unknown acquisition date or beyond what it has left, or quantities that do not sum to the sale's, with later FIFO sales taking what remains; corrections of a trade's cost, quantity or date that replace the trade and, in the same commit, reverse every live allocation of a sale or cash in lieu on or after the earlier trade date and invalidate the claims the change reaches, with replay of the whole commit and refusals of other facts, positions, retired trades, reinvested dividends, split adjustments and trades before a split; adoption of the lots a security transfer family moves as a lot transfer record, FIFO or explicit, whose one recognition moves their known cost between the two carrying accounts on the departure date, with the destination holding the lots from the arrival with their acquisition dates and costs, nothing posted for lots of unknown cost, trade corrections that reverse the lot transfer and the destination's dependent allocations, and the refusal of a remap of the family while its lot transfer is live; corrections of a security's latest split that retire it for a corrected split of the same basis numbers and, in the same commit, reverse its adjustments and cash in lieu and every live allocation of the security's positions on or after the earlier split day and invalidate the claims the change reaches, with replay of the whole commit and refusals of earlier splits, unsupported actions, retired splits and a corrected day across a quantity posting; replacement of a quantity account's segment by an earlier holdings-based opening and backfilled trades, reporting the residual or rebuilding the lots with the backfilled buys as known-cost lots after a smaller unknown-cost cohort, and in the same commit reversing every disposal basis and lot transfer that read the old lots, with replay of the whole commit and refusals of trades outside the window, of another position or with no quantity side, activity drafts, transfer joins and re-emissions on a quantity account, trades on a cash account and a new cutoff before a split; no tax-lot election, automatic allocation or command route"
-    }))
-}
-/// The CUR-023 valuation fixtures by file name, each with its SHA-256.
-fn valuation_fixtures() -> Result<Value> {
-    let mut hashes = serde_json::Map::new();
-    for name in [
-        "valuation-cash.csv",
-        "valuation-rate.json",
-        "prices-usd-2026-11-20.json",
-        "prices-usd-2026-11-28.json",
-        "prices-eur-2026-11-28.json",
-        "holdings-q-2026-10-31.json",
-        "holdings-q-2026-11-29.json",
-    ] {
-        let bytes = fs::read(root().join("fixtures/fx").join(name)).map_err(|e| e.to_string())?;
-        hashes.insert(name.into(), sha(&bytes).into());
-    }
-    Ok(Value::Object(hashes))
-}
-fn ticket_cur_023() -> Result<Value> {
-    let fixture = |path: &str| -> Result<String> {
-        Ok(sha(&fs::read(root().join(path)).map_err(|e| e.to_string())?))
-    };
-    Ok(json!({
-        "ticket":"CUR-023",
-        "suites":ticket_suites("CUR-023")?,
-        "exchange_fixture_sha256":fixture("fixtures/fx/exchange-usd-eur.csv")?,
-        "fee_fixture_sha256":fixture("fixtures/fx/exchange-fees.csv")?,
-        "rates_fixture_sha256":fixture("fixtures/fx/rates-2026-11.json")?,
-        "oracle_readme_sha256":fixture("tests/oracles/fx/README.md")?,
-        "oracle_ledger_sha256":fixture("tests/oracles/fx/exchange.ledger")?,
-        "oracle_beancount_sha256":fixture("tests/oracles/fx/exchange.beancount")?,
-        "oracle_expected_sha256":fixture("tests/oracles/fx/expected.json")?,
-        "valuation_fixture_sha256":valuation_fixtures()?,
-        "scope":"synthetic currency exchanges through currency-specific exchange-control accounts, each currency balanced on its own in one entry, each source or destination fee posted once in its own currency to an expense account, the converted destination checked against the converted source times the quote rounded half to even to the declared cash increment with the exact product and remainder recorded, owner-requested unresolved exchanges that keep any stated quote, its implied destination and the difference without a validated rate, replay of the exact exchange and its status, ordinary adoption refusal of exchange-control postings, and the correction and segment refusal of exchange recognitions; synthetic dated FX rates published as Valuation evidence with a rates record that replay derives again, the latest rate for an exact currency pair on a day with no inversion, the household aggregate converting another currency's amount at a fresh or unassessed dated rate exactly before its ownership share, with missing, stale and inexact conversions omitted and every rate read listed and explained; hand-written Ledger and Beancount oracle journals without prices whose posting lines and the engine's balances match the expected balances; account valuations that convert other-currency cash and the latest compatible price in any currency with the latest rate on or before the day, rounded half to even to the valuation currency with the remainder recorded, a valuation-currency price winning on one day, and cash or a position left unknown without a rate; the household aggregate valuing a position's quantity account from its selected balance or its recognized quantity after a live opening, at the latest compatible price converted like any other amount, with unknown quantities, missing prices and prices on another basis omitted, each holding's value listed beside the snapshot's reported market value, which never counts, and a valued holdings part representing its brokerage total; no rate age on valuations, gain or loss, transfer adjustment in a security unit, external oracle tool run or command route"
-    }))
-}
-fn ticket_cur_024() -> Result<Value> {
-    Ok(json!({
-        "ticket":"CUR-024",
-        "suites":ticket_suites("CUR-024")?,
-        "manual_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/manual.json")).map_err(|e| e.to_string())?),
-        "loan_payments_fixture_sha256":sha(&fs::read(root().join("fixtures/positions/loans-manual/loan-payments.json")).map_err(|e| e.to_string())?),
-        "scope":"synthetic owner observations of external assets and liabilities with their method, evidence and governing ownership share, revision chains that never fork, and replay re-admission; position selection of the latest current observation when no source balance is a candidate, before the anchored balance, with manual conflicts, freshness labels from owner thresholds that name the component, the aggregate counting a liability observation as an amount owed, and explanations that name the selected observation; lender payoff and accrued-interest balances listed with their kind beside posted and statement balances but never selected or compared with the journal; known loan payments that post cash, principal, interest and fees in one recognition with each portion classified, replay re-admission and the correction and segment refusal of payments; and owned-share counting, where a selected observation whose owner does not know the share leaves its component out as unknown_ownership and each transfer between counted components at different shares is listed with the amount that left or joined the household; and unknown principal or interest portions whose rest posts to a named unresolved-equity account and never reduces the loan, with the anchored loan position flagged as unresolved_loan_payment and left out of the aggregate while a selected lender balance still counts; and wire commands for manual observations and loan payments, previewed identically for two clients, committed once after approval, retried identically and replayed from encrypted history; and the owner's later resolution of an unresolved portion into known principal, interest and fee amounts through a leg correction that retires the payment for a new one, after which the position counts the loan again, with replay refusing a resolution whose amounts do not sum to the portion; no command route for the resolution"
-    }))
-}
+/// Runs the ticket's gate as `inventory::GATES` lists it. A suites gate hashes
+/// its files, then lists and runs each suite and fails unless every one
+/// qualifies.
 fn ticket(name: &str) -> Result<Value> {
-    if name == "CUR-016" {
-        return ticket_cur_016();
+    let gate = inventory::gate(name)
+        .ok_or_else(|| format!("BLOCKED: no registered test suite for {name}"))?;
+    let libtest = match gate.run {
+        Run::Suites(libtest) => libtest,
+        Run::Native => return crate::native::qualify(&root()),
+        Run::Cipher => return crate::cipher::qualify(),
+    };
+    let files = gate
+        .files
+        .iter()
+        .map(|path| {
+            let bytes = fs::read(root().join(path)).map_err(|e| format!("{path}: {e}"))?;
+            Ok(json!({"path":path,"sha256":sha(&bytes)}))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let label = name.replace('-', "");
+    let mut suites = Vec::new();
+    for suite in inventory::of(name) {
+        let run = run_suite(&label, suite, libtest)?;
+        suites.push(json!({"package":suite.package,"target":suite.target,"assertions":suite.tests,"output_sha256":sha(run.as_bytes())}));
     }
-    if name == "CUR-017" {
-        return ticket_cur_017();
-    }
-    if name == "CUR-018" {
-        return ticket_cur_018();
-    }
-    if name == "CUR-019" {
-        return ticket_cur_019();
-    }
-    if name == "CUR-021" {
-        return ticket_cur_021();
-    }
-    if name == "CUR-022" {
-        return ticket_cur_022();
-    }
-    if name == "CUR-023" {
-        return ticket_cur_023();
-    }
-    if name == "CUR-024" {
-        return ticket_cur_024();
-    }
-    if name == "CUR-044" {
-        return crate::financekit_gate::ticket();
-    }
-    if name == "CUR-004" {
-        return crate::native::qualify(&root());
-    }
-    if name == "CUR-006" {
-        return crate::cipher::qualify();
-    }
-    if name == "CUR-003" {
-        return crate::quality::ticket();
-    }
-    if name == "CUR-047" {
-        return crate::readiness::qualify();
-    }
-    if name == "CUR-007" {
-        let (suite, text) = run_named("CUR-007", "currents-storage", "atomic_closures", &[])?;
-        let assertions = suite.tests;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes()),"scope":"synthetic encrypted multi-operation authority; not service admission or physical power-loss qualification"}),
-        );
-    }
-    if name == "CUR-011" {
-        let (suite, text) = run_named("CUR-011", "currents-storage", "replay", &[])?;
-        let assertions = suite.tests;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes()),"scope":"synthetic complete frozen replay through encrypted C04/C05/C06; no production host or generation activation","checkpoint_limit":"A coherent rewrite requires an independent saved checkpoint to detect."}),
-        );
-    }
-    if name == "CUR-015" {
-        let evidence = ticket_suites(name)?;
-        return Ok(
-            json!({"ticket":name,"suites":evidence,"scope":"synthetic explicit transfer/payroll/duplicate and immutable source revision associations through encrypted Service/native replay; no production activation or arbitrary segment correction"}),
-        );
-    }
-    if name == "CUR-014" {
-        let (suite, text) = run_named("CUR-014", "currents-service", "synthetic_slice", &[])?;
-        let assertions = suite.tests;
-        let paths = [
-            "crates/currents-service/tests/synthetic_slice.rs",
-            "crates/currents-service/src/import.rs",
-            "crates/currents-service/src/commands.rs",
-            "crates/currents-service/src/service.rs",
-            "crates/currents-storage/src/writer.rs",
-            "crates/currents-storage/src/staging.rs",
-            "fixtures/journeys/s1/authorization.csv",
-            "fixtures/journeys/s1/posted.csv",
-            "fixtures/journeys/s1/enrichment.csv",
-            "docs/qualification/synthetic-slice.md",
-        ];
-        let sources: Vec<_> = paths
-            .iter()
-            .map(|path| {
-                fs::read(root().join(path)).map(|bytes| json!({"path":path,"sha256":sha(&bytes)}))
-            })
-            .collect::<std::io::Result<_>>()
-            .map_err(|error| error.to_string())?;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"sources":sources,"output_sha256":sha(text.as_bytes()),"scope":"synthetic-only encrypted import/recognition/current history/replay/crash and retry; not household MVP or production activation"}),
-        );
-    }
-    if name == "CUR-013" {
-        let evidence = ticket_suites(name)?;
-        let paths = [
-            "crates/currents-domain/src/catalog.rs",
-            "crates/currents-domain/src/recognition.rs",
-            "crates/currents-domain/src/segments.rs",
-            "crates/currents-domain/src/policy_history.rs",
-            "crates/currents-domain/src/recognition_replay.rs",
-            "crates/currents-domain/src/replay.rs",
-            "crates/currents-service/src/replay.rs",
-            "fixtures/journeys/s1/authorization.json",
-            "fixtures/journeys/s1/posted.json",
-            "fixtures/journeys/s1/enrichment.json",
-            "crates/currents-domain/tests/recognition.rs",
-            "crates/currents-domain/tests/support/recognition.rs",
-            "crates/currents-service/tests/recognition.rs",
-            "crates/currents-types/src/recognition.rs",
-            "crates/currents-storage/src/references.rs",
-            "fixtures/contracts/v1/recognition/catalog.json",
-            "fixtures/contracts/v1/recognition/pending.json",
-            "fixtures/contracts/v1/recognition/digests.json",
-        ];
-        let sources: Vec<_> = paths
-            .iter()
-            .map(|path| {
-                fs::read(root().join(path)).map(|bytes| json!({"path":path,"sha256":sha(&bytes)}))
-            })
-            .collect::<std::io::Result<_>>()
-            .map_err(|error| error.to_string())?;
-        return Ok(
-            json!({"ticket":name,"suites":evidence,"sources":sources,"scope":"explicit synthetic evidence adoption, immutable catalog, encrypted Service/native recognition and initial supported opening; no production host, inferred associations or replacement correction"}),
-        );
-    }
-    if name == "CUR-012" {
-        let (suite, text) = run_named("CUR-012", "currents-acquisition", "file_import", &[])?;
-        let assertions = suite.tests;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes()),"scope":"bounded synthetic C07 evidence and inert text; no live formats, credential access, recognition or provider precedence","limits":{"file_bytes":104857600,"chunk_message_bytes":1048576,"normalized_observations":10000,"profile_rows":9998,"total_commit_items":20000}}),
-        );
-    }
-    if name == "CUR-025" {
-        let (suite, text) = run_named(name, "currents-planning", "portable_planning", &[])?;
-        let assertions = suite.tests;
-        let (_, durable) = run_named(name, "currents-service", "durable_planning", &[])?;
-        let source_paths = [
-            "crates/currents-planning/src/calendar.rs",
-            "crates/currents-planning/src/commitments.rs",
-            "crates/currents-planning/tests/portable_planning.rs",
-            "crates/currents-service/tests/durable_planning.rs",
-            "fixtures/planning/calendar/edges.json",
-            "fixtures/contracts/v1/records.json",
-        ];
-        let source_hashes: Vec<_> = source_paths
-            .iter()
-            .map(|path| {
-                fs::read(root().join(path)).map(|bytes| json!({"path":path,"sha256":sha(&bytes)}))
-            })
-            .collect::<std::io::Result<_>>()
-            .map_err(|error| error.to_string())?;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes()),"durable_output_sha256":sha(durable.as_bytes()),"source_hashes":source_hashes,"scope":"portable planning and durable synthetic C03 history, no production activation or financial recognition"}),
-        );
-    }
-    if name == "CUR-010" {
-        let (suite, text) = run_named("CUR-010", "currents-service", "command_lifecycle", &[])?;
-        let assertions = suite.tests;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes()),"scope":"synthetic serialized C03 lifecycle through encrypted C04/C05; not signed-host production or sibling domain semantics","checkpoint_limit":"A coherent rewrite requires an independent saved checkpoint to detect."}),
-        );
-    }
-    if name == "CUR-009" {
-        let (suite, text) = run_named("CUR-009", "currents-accounting", "adapter", &[])?;
-        let assertions = suite.tests;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes()),"scope":"synthetic exact C05 freezing; not production activation or adoption","checkpoint_limit":"A coherent rewrite requires an independent saved checkpoint to detect."}),
-        );
-    }
-    if name == "CUR-008" {
-        let (suite, text) = run_named(name, "currents-storage", "authority", &[])?;
-        let assertions = suite.tests;
-        let (_, native) = run_named(name, "currents-accounting", "currents_accounting", &[])?;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes()),"native_output_sha256":sha(native.as_bytes()),"scope":"synthetic encrypted authority; not C05 financial freeze or C10 lifecycle","checkpoint_limit":"A coherent rewrite requires an independent saved checkpoint to detect."}),
-        );
-    }
-    if name == "CUR-005" {
-        let (suite, text) = run_named("CUR-005", "currents-storage", "doubleentry_suite", &[])?;
-        let assertions = suite.tests;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes())}),
-        );
-    }
-    if name == "CUR-002" {
-        let (suite, text) = run_named("CUR-002", "currents-types", "contracts", &[])?;
-        let assertions = suite.tests;
-        return Ok(
-            json!({"ticket":name,"assertions":assertions,"output_sha256":sha(text.as_bytes())}),
-        );
-    }
-    if name != "CUR-001" {
-        return Err(format!("BLOCKED: no registered test suite for {name}"));
-    }
-    let (suite, text) = run_named(
-        name,
-        "currents-types",
-        "workspace_gates",
-        &["--test-threads=1"],
-    )?;
-    Ok(json!({"ticket":name,"assertions":suite.tests,"output_sha256":sha(text.as_bytes())}))
+    Ok(json!({"ticket":name,"suites":suites,"files":files}))
 }
 pub(crate) fn native_source() -> Result<Value> {
     let text = cargo(&["metadata", "--locked", "--format-version", "1"])?;
@@ -855,7 +571,8 @@ fn quality_ci() -> Result<Value> {
         json!({"tests":tests,"scope":"PR policy checks only; core, docs and CUR-001 run in their own jobs"}),
     )
 }
-fn option(args: &[String], name: &str) -> Result<Option<PathBuf>> {
+/// The value after `name` in `args`, if `name` is there.
+pub(crate) fn option(args: &[String], name: &str) -> Result<Option<PathBuf>> {
     let Some(i) = args.iter().position(|a| a == name) else {
         return Ok(None);
     };
@@ -887,7 +604,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         ("qualify","workspace")=>workspace(),
         ("qualify","native-platform")=>crate::native::command(&root(), &args[2..]),
         ("qualify","financekit")=>crate::financekit_gate::qualify(&args[2..]),
-        ("qualify","household-inputs")=>crate::readiness::qualify(),
+        ("qualify","household-inputs")=>ticket("CUR-047"),
         ("qualify","native-source")=>native_source(),
         ("qualify","cipher")=>crate::cipher::qualify(),
         ("qualify","dependency-direction")=>direction(&option(&args,"--manifest-path")?.unwrap_or(root().join("Cargo.toml"))),

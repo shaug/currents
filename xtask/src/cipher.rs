@@ -1,17 +1,10 @@
 //! CUR-006 real target, feature and linked-symbol qualification.
-use crate::checks::{cargo, check_native_environment, checked, native_source, root};
+use crate::checks::{cargo, check_native_environment, checked, native_source, root, sha};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use std::{
     env, fs,
     path::{Path, PathBuf},
 };
-fn sha(bytes: &[u8]) -> String {
-    Sha256::digest(bytes)
-        .iter()
-        .map(|v| format!("{v:02x}"))
-        .collect()
-}
 fn symbols(path: &Path) -> Result<Value, String> {
     let name = path.to_str().ok_or("invalid artifact path")?;
     // -gU is Mach-O's defined externals. GNU nm spells it --defined-only.
