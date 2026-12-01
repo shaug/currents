@@ -15,11 +15,11 @@ uuid.workspace = true
 currents-types.workspace = true
 currents-domain.workspace = true
 currents-storage.workspace = true
+currents-planning.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
 currents-storage = { workspace = true, features = ["synthetic-test-fixtures"] }
-currents-planning.workspace = true
 currents-acquisition.workspace = true
 jiff-tzdb.workspace = true
 currents-service = { path = ".", features = ["synthetic-test-fixtures"] }

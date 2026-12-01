@@ -242,7 +242,7 @@ async fn assert_definition_lookup_plan(store: &EncryptedStore, effects: &Effects
             .filter(|detail| {
                 detail.starts_with("SEARCH ")
                     && detail.contains("sqlite_autoindex_currents_definitions_1")
-                    && detail.contains("(kind=? AND id=?)")
+                    && detail.contains("(id=? AND kind=?)")
             })
             .count(),
         1,
@@ -518,17 +518,12 @@ async fn command_effect_amount_validation_is_preserved() {
     store.close().await.unwrap();
 }
 
-// More probes than one lookup statement holds. Item references share probes with
-// the effects, and a bad effect in the last chunk still rejects on both paths.
+// More item probes and more effect IDs than one lookup statement holds. A bad
+// effect in the last chunk still rejects on both paths.
 #[tokio::test]
 async fn lookups_beyond_one_chunk_keep_every_check() {
     let reviews: Vec<u128> = (5_000..5_130).collect();
-    let wide = crate::references::command_effects(&all_effects(1000))
-        .next()
-        .unwrap()
-        .kinds
-        .len();
-    let probes = reviews.len() * wide;
+    let probes = reviews.len() * crate::references::RECORDS.len();
     assert!(probes > super::definitions::PROBES_PER_QUERY, "{probes}");
     let commit_input = |last: RecordId| {
         let mut records = definitions(1000);
@@ -546,6 +541,10 @@ async fn lookups_beyond_one_chunk_keep_every_check() {
             .effects
             .records
             .extend(reviews.iter().map(|n| id::<RecordId>(*n)));
+        input.result.effects.records.extend(std::iter::repeat_n(
+            id::<RecordId>(reviews[0]),
+            super::definitions::PROBES_PER_QUERY,
+        ));
         *input.result.effects.records.last_mut().unwrap() = last;
         input
     };

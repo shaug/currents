@@ -1,6 +1,6 @@
 //! Deterministic typed domain projection. No clocks, entropy, network or storage.
 use currents_types::{
-    commands::{CommandState, DomainCommitV1},
+    commands::{CommandState, DecisionPlan, DomainCommitV1},
     errors::EngineError,
     ids::{DatasetPolicyId, RecordId},
     policy::DatasetPolicyV1,
@@ -26,6 +26,25 @@ impl ReplayEngine {
     ) -> Result<(), EngineError> {
         let fresh = apply_with(state, commit, Some(trail))?;
         trail.applied(commit, fresh);
+        Ok(())
+    }
+    /// Check a commit that one record owns whole against `plan`, the plan
+    /// derived again from the prior prefix: the commit holds the plan's
+    /// records and then the manifest, and records the plan's invalidations.
+    pub fn check_plan(commit: &DomainCommitV1, plan: &DecisionPlan) -> Result<(), EngineError> {
+        let [
+            records @ ..,
+            AuthoritativeRecordV1::FrozenAccountingManifest(_),
+        ] = commit.records.as_slice()
+        else {
+            return Err(EngineError::refused("records"));
+        };
+        if records != plan.records.as_slice() {
+            return Err(EngineError::refused("records"));
+        }
+        if commit.command_result.effects.invalidations != plan.invalidations {
+            return Err(EngineError::refused("command_result.effects.invalidations"));
+        }
         Ok(())
     }
 }
@@ -117,9 +136,15 @@ fn apply_with(
             AuthoritativeRecordV1::LoanPayment(v) => version_one(v.schema_version)?,
             AuthoritativeRecordV1::SplitCorrection(v) => version_one(v.schema_version)?,
             AuthoritativeRecordV1::SegmentReemission(v) => version_one(v.schema_version)?,
-            // This owner has not delivered semantic validation yet. Full
+            // These owners have not delivered semantic validation yet. Full
             // structural closure alone must never certify financial trust.
-            AuthoritativeRecordV1::OccurrenceMatch(_) => return Err(EngineError::version()),
+            AuthoritativeRecordV1::OccurrenceMatch(_)
+            | AuthoritativeRecordV1::Scenario(_)
+            | AuthoritativeRecordV1::ForecastRun(_) => return Err(EngineError::version()),
+            // Service replay derives a commitment again with
+            // `CommitmentEngine` and the calendar bytes history retains,
+            // which the domain cannot read.
+            AuthoritativeRecordV1::Commitment(_) => {}
             AuthoritativeRecordV1::AddressedParseProduct(v) => v.validate()?,
             // `validate` checks organization records, assignments,
             // proposals, rules and grants below.
@@ -150,10 +175,7 @@ fn apply_with(
             | AuthoritativeRecordV1::AccountingSegment(_)
             | AuthoritativeRecordV1::ReconciliationClaim(_)
             | AuthoritativeRecordV1::ReconciliationDisposition(_)
-            | AuthoritativeRecordV1::Review(_)
-            | AuthoritativeRecordV1::Commitment(_)
-            | AuthoritativeRecordV1::Scenario(_)
-            | AuthoritativeRecordV1::ForecastRun(_) => {}
+            | AuthoritativeRecordV1::Review(_) => {}
         }
         if let Some(id) = record.id() {
             written.push((id, record));
@@ -189,7 +211,7 @@ fn validate(
     if organized {
         crate::organization::replayed(transition, &commit.records)?;
         let (prior, next) = transition.both();
-        crate::proposals::validate(prior, next.records(), &commit.records)?;
+        crate::proposals::validate(prior, next.records().into(), &commit.records)?;
         crate::rules::validate(transition, &commit.records)?;
     }
     projected?;
@@ -296,7 +318,8 @@ impl<'a> Transition<'a> {
 /// One set of records read through another. An ID `over` holds reads as its
 /// value there, which is absent when it is `None`, and every other ID as
 /// `base` holds it. `Transition::both` reads the prior records this way: the
-/// next records under the values the commit replaced.
+/// next records under the values the commit replaced. A planner reads the
+/// records after its plan this way: the state's records under `written`.
 #[derive(Clone, Copy)]
 pub(crate) struct Overlay<'a> {
     base: &'a Records,
@@ -323,6 +346,45 @@ impl<'a> Overlay<'a> {
     pub(crate) fn find<I: KindId>(&self, id: I) -> Option<&'a I::Record> {
         self.get(&id.into()).and_then(I::Record::of)
     }
+    /// Every record of kind `K` with the ID it reads under, in ID order.
+    pub(crate) fn entries<K: RecordKind>(self) -> impl Iterator<Item = (RecordId, &'a K)> + Clone {
+        let over = self.over;
+        let mut base = self
+            .base
+            .entries::<K>()
+            .filter(move |(id, _)| !over.contains_key(id))
+            .peekable();
+        let mut written = over
+            .iter()
+            .filter_map(|(id, record)| Some((*id, K::of(record.as_ref()?)?)))
+            .peekable();
+        std::iter::from_fn(move || {
+            let from_written = match (base.peek(), written.peek()) {
+                (Some((b, _)), Some((w, _))) => w < b,
+                (Some(_), None) => false,
+                (None, _) => true,
+            };
+            if from_written {
+                written.next()
+            } else {
+                base.next()
+            }
+        })
+    }
+    /// Every record of kind `K`, in ID order.
+    pub(crate) fn of<K: RecordKind>(self) -> impl Iterator<Item = &'a K> + Clone {
+        self.entries::<K>().map(|(_, record)| record)
+    }
+}
+/// The records a plan writes, by ID, to read over the state's records with
+/// an `Overlay`. A later record with an ID replaces an earlier one.
+pub(crate) fn written(
+    records: &[AuthoritativeRecordV1],
+) -> BTreeMap<RecordId, Option<AuthoritativeRecordV1>> {
+    records
+        .iter()
+        .filter_map(|record| Some((record.id()?, Some(record.clone()))))
+        .collect()
 }
 /// `records` with nothing over them.
 impl<'a> From<&'a Records> for Overlay<'a> {

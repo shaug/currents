@@ -16,11 +16,14 @@ use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::{AccountingIndexV1, FrozenNativeOperationV1},
     amount::Amount,
-    commands::{AccountingIntent, CommandResultV1, CommandState, EffectsV1, NativeHead},
+    commands::{
+        AccountingIntent, CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead,
+    },
     errors::{EngineError, ErrorClass},
     evidence::ImportResult,
     ids::{
-        CommandId, CommitSeq, CommitmentId, DatasetId, DecisionId, Digest, InstanceId, RecordId,
+        AccountId, CommandId, CommitSeq, CommitmentId, DatasetId, DecisionId, Digest, InstanceId,
+        RecordId, UnitId,
     },
     ledger::{AuthorityKind, DecisionKind, InterpretationV1},
     planning::{
@@ -167,11 +170,19 @@ async fn state_at_tip(
     (state, revisions)
 }
 
-#[tokio::test]
-async fn cur_025_service_durable_revisions_and_no_recognition() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("commitments.db");
-    let mut f = Fixture::at_path(path.clone()).await;
+/// The history at `path`: the support catalog's commit, then a commit that
+/// declares the dataset in America/New_York and retains that zone's TZif
+/// bytes, which `calendar` holds.
+struct Seeded {
+    f: Fixture,
+    empty_native: NativeHead,
+    metadata_native: NativeHead,
+    calendar: CalendarEngine,
+    unit: UnitId,
+    account: AccountId,
+}
+async fn seeded(path: &Path) -> Seeded {
+    let f = Fixture::at_path(path.to_path_buf()).await;
     let empty_native = f.prefix().await.native_head;
     let catalog = f.body(10);
     let r = f
@@ -189,7 +200,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     let version = jiff_tzdb::VERSION;
     let calendar = CalendarEngine::new(zone, version, tzif).unwrap();
     let calendar_data = calendar.calendar_data();
-    let store = open(&path).await;
+    let store = open(path).await;
     let staged = store.stage(tzif).await.unwrap();
     assert_eq!(staged.digest(), calendar_data.timezone_data.digest);
     let mut dataset = fixtures()
@@ -269,7 +280,23 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
         tzif
     );
     store.close().await.unwrap();
+    Seeded {
+        f,
+        empty_native,
+        metadata_native,
+        calendar,
+        unit,
+        account,
+    }
+}
 
+/// The first revision of a daily commitment from 2024-01-01 in the zone of
+/// `calendar_data`, with one leg that plans 1.01 `unit` for `account`.
+fn commitment(
+    calendar_data: &ForecastCalendarDataV1,
+    unit: UnitId,
+    account: AccountId,
+) -> CommitmentV1 {
     let mut c = fixtures()
         .into_iter()
         .find_map(|r| match r {
@@ -316,6 +343,25 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
         evidence: vec![],
         reason: "Synthetic owner confirmed obligation".into(),
     };
+    c
+}
+
+#[tokio::test]
+async fn cur_025_service_durable_revisions_and_no_recognition() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("commitments.db");
+    let Seeded {
+        mut f,
+        empty_native,
+        metadata_native,
+        calendar,
+        unit,
+        account,
+    } = seeded(&path).await;
+    let calendar_data = calendar.calendar_data();
+    let zone = calendar_data.timezone.as_str();
+    let version = calendar_data.timezone_data_version.as_str();
+    let mut c = commitment(&calendar_data, unit, account);
     let first = c.clone();
     let before = calendar.expand(&first, first.start.0, 1).unwrap();
     // Amount/date-only revision retains key identity and generation.
@@ -726,4 +772,155 @@ async fn durable_boundary_regressions(
             f.service.close().await.unwrap();
         }
     }
+}
+
+/// Append `records` to the history in `store` as one commit that posts
+/// nothing and records `invalidations`.
+async fn append(
+    store: &EncryptedStore,
+    records: Vec<AuthoritativeRecordV1>,
+    invalidations: Vec<RecordId>,
+) {
+    let tip = store.writer().audited_prefix().await.unwrap();
+    store
+        .writer()
+        .synthetic_append_records(HistoryAppend {
+            prior_head: tip.through,
+            records,
+            decisions: vec![],
+            staged: vec![],
+            result: CommandResultV1 {
+                command_id: id::<CommandId>(70_000 + u128::from(tip.through.0)),
+                digest: Digest([26; 32]),
+                state: CommandState::Committed,
+                commit: None,
+                effects: EffectsV1 {
+                    records: vec![],
+                    accounts: vec![],
+                    amounts: vec![],
+                    invalidations,
+                },
+                health: vec![],
+            },
+        })
+        .await
+        .unwrap();
+}
+
+/// Replay the history at `path` into a new store at `copy`.
+async fn rebuild(path: &Path, copy: &Path) -> Result<(), EngineError> {
+    let source = open(path).await;
+    let rebuilt = ReplayCoordinator::rebuild(source.history(), open(copy).await).await;
+    source.close().await.unwrap();
+    rebuilt.map(|_| ())
+}
+
+// A planner bug writes history around `CommitmentEngine`. Replay derives
+// each stored commitment again from the calendar bytes history retains, so
+// such a history rebuilds only while every commitment is the plan the engine
+// would make.
+#[tokio::test]
+async fn cur_025_replay_derives_each_commitment_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("base.db");
+    let Seeded {
+        calendar,
+        unit,
+        account,
+        ..
+    } = seeded(&base).await;
+    let first = commitment(&calendar.calendar_data(), unit, account);
+    let store = open(&base).await;
+    append(
+        &store,
+        vec![AuthoritativeRecordV1::Commitment(first.clone())],
+        vec![],
+    )
+    .await;
+    store.close().await.unwrap();
+
+    let mut revision = first.clone();
+    revision.version = 2;
+    let mut skipped = first.clone();
+    skipped.version = 3;
+    let mut another = first.clone();
+    another.id = id(52_000);
+    let revised = vec![RecordId::from(first.id)];
+    for (case, forged, invalidations, field) in [
+        // The engine refuses a revision that skips a version.
+        ("version", vec![skipped], revised.clone(), None),
+        // A revision invalidates the revision it replaces.
+        (
+            "invalidations",
+            vec![revision.clone()],
+            vec![],
+            Some("command_result.effects.invalidations"),
+        ),
+        // A commitment's commit holds only the engine's plan.
+        ("records", vec![revision, another], revised, Some("records")),
+    ] {
+        // Each case forges a commit on a rebuilt copy of the base, so the
+        // base itself replays.
+        let copy = dir.path().join(format!("{case}.db"));
+        rebuild(&base, &copy).await.unwrap();
+        let store = open(&copy).await;
+        let records = forged
+            .into_iter()
+            .map(AuthoritativeRecordV1::Commitment)
+            .collect();
+        append(&store, records, invalidations).await;
+        store.close().await.unwrap();
+        let refusal = rebuild(&copy, &dir.path().join(format!("{case}-rebuilt.db")))
+            .await
+            .unwrap_err();
+        assert_eq!(refusal.class, ErrorClass::InvalidReference, "{case}");
+        assert_eq!(refusal.field.as_ref().map(|f| f.as_str()), field, "{case}");
+    }
+}
+
+// Replay refuses records that no engine checks yet.
+#[test]
+fn cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs() {
+    let state = DomainState::new(AccountingIndexV1::empty(NativeHead {
+        semantics_version: 1,
+        checkpoint: Digest([0; 32]),
+    }));
+    let commit = |records| DomainCommitV1 {
+        seq: CommitSeq(1),
+        previous_digest: state.domain_digest(),
+        records,
+        decisions: vec![],
+        native_head_after: state.accounting().unwrap().prefix.native_head.clone(),
+        command_result: CommandResultV1 {
+            command_id: id::<CommandId>(80_000),
+            digest: Digest([27; 32]),
+            state: CommandState::Committed,
+            commit: Some(CommitSeq(1)),
+            effects: EffectsV1 {
+                records: vec![],
+                accounts: vec![],
+                amounts: vec![],
+                invalidations: vec![],
+            },
+            health: vec![],
+        },
+        digest: Digest([28; 32]),
+    };
+    currents_domain::ReplayEngine::apply(&mut state.clone(), &commit(vec![])).unwrap();
+    let unchecked = fixtures().into_iter().filter(|record| {
+        matches!(
+            record,
+            AuthoritativeRecordV1::OccurrenceMatch(_)
+                | AuthoritativeRecordV1::Scenario(_)
+                | AuthoritativeRecordV1::ForecastRun(_)
+        )
+    });
+    let mut refused = 0;
+    for record in unchecked {
+        let refusal =
+            currents_domain::ReplayEngine::apply(&mut state.clone(), &commit(vec![record]));
+        assert_eq!(refusal.unwrap_err().class, ErrorClass::UnsupportedVersion);
+        refused += 1;
+    }
+    assert_eq!(refused, 3);
 }

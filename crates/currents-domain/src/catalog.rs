@@ -1,4 +1,5 @@
 //! Validated immutable account catalog revisions; native identity never changes.
+use crate::replay::Overlay;
 use currents_types::{
     amount::Amount,
     commands::{
@@ -13,7 +14,7 @@ use currents_types::{
     policy::{DatasetDefinitionV1, OwnershipPerimeterV1, OwnershipV1},
     recognition::{AccountCatalogRevisionV1, AccountOriginV1, CatalogRequestV1, ControlRoleV1},
     records::AuthoritativeRecordV1,
-    state::{DomainState, RecordKind, Records},
+    state::{DomainState, RecordKind},
     time::{SourceValue, TemporalValue},
 };
 use std::collections::BTreeSet;
@@ -51,7 +52,7 @@ pub(crate) fn known_time(time: &TemporalValue) -> bool {
     )
 }
 pub(crate) fn unit(state: &DomainState, id: UnitId) -> Result<UnitDefinition, EngineError> {
-    unit_in(state.records(), id)
+    unit_in(state.records().into(), id)
 }
 /// The account's components, in ID order.
 pub(crate) fn components(state: &DomainState, account: AccountId) -> Vec<&AccountComponentV1> {
@@ -62,7 +63,7 @@ pub(crate) fn components(state: &DomainState, account: AccountId) -> Vec<&Accoun
         .collect()
 }
 /// The unit catalogs' one definition of `id` among `records`.
-pub(crate) fn unit_in(records: &Records, id: UnitId) -> Result<UnitDefinition, EngineError> {
+pub(crate) fn unit_in(records: Overlay<'_>, id: UnitId) -> Result<UnitDefinition, EngineError> {
     let mut found = None;
     for catalog in records.of::<UnitCatalogV1>() {
         for unit in &catalog.units {

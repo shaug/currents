@@ -3,12 +3,14 @@
 //! Every reference and command effect still needs exactly one of its permitted
 //! kinds to resolve. Only the number of SQL statements changes: each distinct
 //! `(kind, id, version)` probe is answered once, and a chunk of probes shares
-//! one statement instead of one statement per kind.
+//! one statement instead of one statement per kind. A record or invalidation
+//! effect names a record by ID alone, so it is one search of the ID-led
+//! primary key that counts the permitted kinds defining it.
 use crate::references::Reference;
 use std::collections::BTreeMap;
 
-/// Probes per statement. The commit limit bounds the total, so this only keeps
-/// each bound JSON value small.
+/// Probes or effect IDs per statement. The commit limit bounds the total, so
+/// this only keeps each bound JSON value small.
 pub(super) const PROBES_PER_QUERY: usize = 4_096;
 
 /// The lowest version of each probe's definition visible at the commit's own
@@ -22,6 +24,18 @@ SELECT (
     ORDER BY d.version LIMIT 1
 ) FROM json_each(?1) AS p ORDER BY p.key
 "#;
+
+/// How many of the permitted kinds `?2` define each ID in `?1` at the commit's
+/// own prefix `?3`, in ID order. Each ID is one search of the primary key; the
+/// kind list only filters that ID's rows. The writer's authority transaction
+/// runs this same statement.
+pub(crate) const DEFINITION_KIND_COUNTS: &str = "SELECT (SELECT count(DISTINCT d.kind) FILTER (WHERE d.kind IN (SELECT value FROM json_each(?2))) FROM currents_definitions AS d WHERE d.id=p.value AND d.seq<=?3) FROM json_each(?1) AS p ORDER BY p.key";
+
+/// Whether a statement's answers give each of its `ids` effect IDs exactly one
+/// permitted kind.
+pub(super) fn one_kind_each(ids: usize, answers: &[i64]) -> bool {
+    answers.len() == ids && answers.iter().all(|kinds| *kinds == 1)
+}
 
 type Probe = (String, String, Option<i64>);
 

@@ -81,15 +81,17 @@ values replay kept. Some of the plans that replay derives again copy the state
 or its records for their own checks.
 The recognition and identity audits after each commit give the same result as
 full audits of the whole projection, but they keep a trail of what the last
-audit established. When a commit writes only new IDs and only adds evidence,
-posted adoptions, trades, exchanges and their recognitions, the audits check
-the new records against that trail, and an adoption's plan checks its legs,
-recognition and facts against it instead of auditing every earlier adoption.
-Any other commit, and any new record the trail cannot clear, gets the full
-audit. Once the projection holds a correction revision, every later commit
-gets the full recognition audit, and once it holds an association revision or
-a segment re-emission, every later commit gets the full identity audit; those
-histories still replay in time that grows faster than the history. The domain
+audit established, including each pending adoption that nothing consumed,
+with its facts and accounts. When a commit writes only new IDs and only adds
+evidence, adoptions, pending expiries, trades, exchanges, their recognitions
+and new openings' first segments, the audits check the new records against
+that trail. An adoption's or expiry's plan checks its legs, recognition, facts
+and any pending adoption it consumes against the trail instead of auditing
+every earlier adoption. Any other commit, and any new record the trail cannot
+clear, gets the full audit. Once the projection holds a correction revision,
+every later commit gets the full recognition audit, and once it holds an
+association revision or a segment re-emission, every later commit gets the
+full identity audit; those histories still replay in time that grows faster than the history. The domain
 equivalence tests replay every admitted commit both ways and require the same
 state, the same error and the same trail.
 
@@ -110,8 +112,12 @@ needs a complete replay first. The trusted planner cannot bypass that check
 by returning only a matching head label. No new query/economic policy is
 introduced here.
 
-Occurrence-match records currently return `UnsupportedVersion`: C06 does not
-deliver their owning algorithm. `ReadOnlyStore::into_forensic` preserves a failed full-replay result on the same
+Replay derives each commitment again before the domain checks its commit. It
+restores the commitment's calendar from the TZif bytes the history retains and
+runs `CommitmentEngine::set` against the prior projection. The commit must hold
+only that plan's records and its manifest, and must record the plan's
+invalidations. Occurrence-match, scenario and forecast-run records return
+`UnsupportedVersion`, because no engine checks them. `ReadOnlyStore::into_forensic` preserves a failed full-replay result on the same
 read-only source; structural audit success alone does not certify these semantics.
 
 Addressed parse products retain their immutable product IDs and supported schema

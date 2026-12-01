@@ -1,6 +1,7 @@
 //! Proposals for corrections to an accepted recognition.
 use crate::dependents::{self, Change, Dependents, OrganizationQuestionV1};
 use crate::investments::{InvestmentEngine, basis, quantity::day};
+use crate::replay::Overlay;
 use currents_types::{
     accounting::AccountingIndexV1,
     associations::AssociationRevisionV1,
@@ -157,15 +158,16 @@ impl CorrectionEngine {
             .into_iter()
             .chain(recognition.postings.iter().map(|p| p.id.uuid()))
             .collect();
-        let mut next = state.records().clone();
+        let mut written = BTreeMap::new();
         for record in &plan.records {
             let id = record_id(record).ok_or_else(|| EngineError::refused("remapping"))?;
             if !taken.insert(id.uuid()) {
                 return Err(EngineError::refused("replacement").naming(id));
             }
-            next.insert(id, record.clone());
+            written.insert(id, Some(record.clone()));
         }
-        crate::organization::validate(state, &next, &plan.records)?;
+        let next = Overlay::new(state.records(), &written);
+        crate::organization::validate(state, next, &plan.records)?;
         plan.invalidations.extend(claims);
         Ok(CorrectionPreviewV1::Ready(Box::new(plan)))
     }

@@ -1,5 +1,9 @@
 //! Full frozen reconstruction into an explicit trusted-host destination.
 use currents_domain::audit_trail::AuditTrail;
+use currents_planning::{
+    calendar::{CalendarEngine, MAX_TIMEZONE_BYTES},
+    commitments::CommitmentEngine,
+};
 use currents_storage::{
     EncryptedStore, EvidenceHashes, FrozenCommit, HistoryReader, ReplayEvidence, ReplayReport,
 };
@@ -8,7 +12,7 @@ use currents_types::{
     associations::{RelationshipCaptureBatchV1, RelationshipParseBatchV1},
     commands::DomainCommitV1,
     errors::{EngineError, ErrorClass, SafeNextAction},
-    evidence::EvidenceContentV1,
+    evidence::{ContentReferenceV1, EvidenceContentV1},
     ids::{CommitSeq, Digest},
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -188,11 +192,12 @@ impl Replayed {
 }
 
 /// Move a verified projection over one commit in place, with replay's
-/// per-commit checks: retained relationship content, domain records, the
-/// accounting index and its correspondence with the frozen batch, and the
-/// recognition and identity audits, which `trail` keeps from revalidating
-/// every earlier adoption. Returns the commit's frozen instructions for a
-/// destination write. A caller discards the state and trail after an error.
+/// per-commit checks: retained relationship content, commitments, domain
+/// records, the accounting index and its correspondence with the frozen
+/// batch, and the recognition and identity audits, which `trail` keeps from
+/// revalidating every earlier adoption. Returns the commit's frozen
+/// instructions for a destination write. A caller discards the state and
+/// trail after an error.
 pub(crate) async fn replay_step(
     source: &HistoryReader,
     state: &mut DomainState,
@@ -200,6 +205,7 @@ pub(crate) async fn replay_step(
     commit: &DomainCommitV1,
 ) -> Result<FrozenCommit, EngineError> {
     verify_retained_relationships(source, commit).await?;
+    verify_commitment(source, state, commit).await?;
     // Domain errors come first, as when the index was checked after them.
     let frozen = source.frozen(state, commit).await;
     currents_domain::ReplayEngine::apply_traced(state, commit, trail)?;
@@ -208,6 +214,57 @@ pub(crate) async fn replay_step(
     trail.audit(state, commit)?;
     Ok(frozen)
 }
+
+/// The bytes of `content`, retained through `seq`, when they are at most
+/// `limit` bytes long.
+async fn retained(
+    source: &HistoryReader,
+    seq: CommitSeq,
+    content: &ContentReferenceV1,
+    limit: usize,
+) -> Result<Vec<u8>, EngineError> {
+    if !usize::try_from(content.byte_count.0).is_ok_and(|n| n <= limit) {
+        return Err(EngineError::invalid());
+    }
+    let mut stream = source.stream_content(seq, content.digest).await?;
+    let mut bytes = Vec::new();
+    while let Some(chunk) = stream.next().await? {
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err(EngineError::invalid());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
+/// Derive a commitment again from the prior projection `prior`: restore its
+/// calendar from the bytes the history retains and run `CommitmentEngine`'s
+/// checks. A commitment owns its whole commit.
+async fn verify_commitment(
+    source: &HistoryReader,
+    prior: &DomainState,
+    commit: &DomainCommitV1,
+) -> Result<(), EngineError> {
+    let Some(commitment) = commit.records.iter().find_map(|record| match record {
+        AuthoritativeRecordV1::Commitment(c) => Some(c),
+        _ => None,
+    }) else {
+        return Ok(());
+    };
+    let calendar = &commitment.calendar_data;
+    let bytes = retained(
+        source,
+        commit.seq,
+        &calendar.timezone_data,
+        MAX_TIMEZONE_BYTES,
+    )
+    .await?;
+    let engine = CommitmentEngine::new(CalendarEngine::from_saved(calendar, &bytes)?);
+    currents_domain::ReplayEngine::check_plan(commit, &engine.set(prior, commitment)?)
+}
+
+/// The largest retained relationship source replay reads.
+const RELATIONSHIP_BYTES: usize = 1_048_576;
 
 pub(crate) async fn verify_retained_relationships(
     source: &HistoryReader,
@@ -225,17 +282,7 @@ pub(crate) async fn verify_retained_relationships(
                     _ => None,
                 })
                 .ok_or_else(EngineError::invalid)?;
-            if p.profile.byte_count.0 > 1_048_576 {
-                return Err(EngineError::invalid());
-            }
-            let mut content = source.stream_content(commit.seq, p.profile.digest).await?;
-            let mut bytes = Vec::new();
-            while let Some(chunk) = content.next().await? {
-                if bytes.len().saturating_add(chunk.len()) > 1_048_576 {
-                    return Err(EngineError::invalid());
-                }
-                bytes.extend_from_slice(&chunk);
-            }
+            let bytes = retained(source, commit.seq, &p.profile, RELATIONSHIP_BYTES).await?;
             currents_domain::relationship_parse::ValidatedRelationshipParseV1::new(
                 RelationshipParseBatchV1 {
                     receipt: receipt.clone(),
@@ -258,19 +305,7 @@ pub(crate) async fn verify_retained_relationships(
                     _ => None,
                 })
                 .ok_or_else(EngineError::invalid)?;
-            if capture.raw.byte_count.0 > 1_048_576 {
-                return Err(EngineError::invalid());
-            }
-            let mut content = source
-                .stream_content(commit.seq, capture.raw.digest)
-                .await?;
-            let mut bytes = Vec::new();
-            while let Some(chunk) = content.next().await? {
-                if bytes.len().saturating_add(chunk.len()) > 1_048_576 {
-                    return Err(EngineError::invalid());
-                }
-                bytes.extend_from_slice(&chunk);
-            }
+            let bytes = retained(source, commit.seq, &capture.raw, RELATIONSHIP_BYTES).await?;
             currents_domain::relationship_evidence::ValidatedRelationshipCaptureV1::new(
                 RelationshipCaptureBatchV1 {
                     receipt: receipt.clone(),

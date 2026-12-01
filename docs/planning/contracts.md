@@ -1540,7 +1540,7 @@ and `Service::query` refuses a basis other than its head.
 
 Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`.
 
-`RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,version,supersedes,grant_id,rule_id,rule_version,accounts,conditions,operation_kinds }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
+`RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,version,supersedes,grant_id,rule_id,rule_version,accounts,conditions,operation_kinds }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule,legs)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
 
 ### CUR-019 owner organization records
 
@@ -1561,12 +1561,13 @@ OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueReq
 LegValueRequestV1 { field, legs:Vec<LegId>, change:ValueChangeV1<LegValueV1>, adopts:Option<ProposalId> }
 LegValueV1 = Definition(OrganizationId) | Tags(Vec<OrganizationId>) | Amounts(Vec<CategoryPortionV1>) | Ratios(Vec<CategoryRatioV1>)
 OrganizationPreviewV1 { plan:DecisionPlan, skipped:Vec<LegId>, party_changes:Vec<LegId> }
-DomainState::owner_assignment(leg,field)->Option<&OrganizationAssignmentV1>
-DomainState::owner_value(leg,field)->Option<OwnerValueV1 { record, version, value:AssignedValueV1 }>
+OrganizationEngine::resolver(state)->Resolver
+OrganizationEngine::owner_assignment(&Resolver,leg,field)->Option<&OrganizationAssignmentV1>
+OrganizationEngine::owner_value(&Resolver,leg,field)->Option<OwnerValueV1 { record, version, value:AssignedValueV1 }>
 OrganizationTierV1 = Owner | AccountRule | DatasetRule | Provider
 ResolvedFieldV1 = Known { tier, value:OrganizationValueV1, sources:Vec<RecordId> } | Conflict { tier, sources:Vec<RecordId> } | Tags { tier, tags:Vec<OrganizationId>, sources } | Split { tier, portions:Vec<CategoryPortionV1>, sources } | Unknown
-OrganizationEngine::resolve(state,leg,field)->Result<ResolvedFieldV1,EngineError>
-OrganizationEngine::provider(state,leg,field)->Result<ResolvedFieldV1,EngineError>
+OrganizationEngine::resolve(&Resolver,leg,field)->Result<ResolvedFieldV1,EngineError>
+OrganizationEngine::provider(&Resolver,leg,field)->Result<ResolvedFieldV1,EngineError>
 SelectionV1 { legs:Vec<LegId>, totals:Vec<Amount> }
 OrganizationEngine::select(state,definition)->Result<SelectionV1,EngineError>
 RuleScopeV1 = Account(AccountId) | Dataset
@@ -1577,7 +1578,7 @@ RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineErro
 RuleGrantV1 { id, version, supersedes:Option<RuleGrantId>, grant_id:GrantId, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1> }
 RuleEvaluator::grant(state,&RuleGrantV1)->Result<DecisionPlan,EngineError>
 RuleAdoptionV1 { plan:DecisionPlan, adopted:Vec<LegId>, skipped:Vec<HeldLegV1>, proposals:Vec<HeldLegV1> }
-RuleEvaluator::adopt(state,rule:RuleId)->Result<RuleAdoptionV1,EngineError>
+RuleEvaluator::adopt(state,rule:RuleId,legs:&[LegId])->Result<RuleAdoptionV1,EngineError>
 ```
 
 Parties, aliases, categories, tags and notes are `OrganizationRecordV1`
@@ -1647,6 +1648,12 @@ every definition its value names an `Organization` record, its predecessor an
 `OrganizationAssignment`, its proposal source an `OrganizationProposal` and
 its rule source a `RuleDefinition` and any grant it names a `RuleGrant`.
 It also refuses a second successor of one assignment version.
+
+`resolver` indexes a state's organization records, rules, owner assignments
+by leg and field, and observation revisions once. `owner_assignment`,
+`owner_value`, `resolve` and `provider` read one leg through it, so a caller
+that reads many legs builds one. `set` reads each leg's current assignment
+from its own resolver.
 
 `owner_assignment` gives the latest owner assignment that holds the leg for
 the field, including one that adopts a proposal or clears the value; the
@@ -1748,10 +1755,12 @@ and replay applies the same rules. A grant is active until a revision
 revokes it.
 
 `RuleEvaluator::adopt` is the internal evaluator's path. It takes a rule's
-ID, evaluates the rule's latest version, and visits each leg that version
-matches where the rule has adopted no value, never a leg a correction
-retired. A leg is `skipped` when the owner, the account tier over a dataset
-rule or a higher-priority rule holds the field. It is adopted when the
+ID and the legs to visit, which the evaluator takes from the commit that
+wrote them, and evaluates the rule's latest version. It visits each of those
+legs, in leg ID order, that the version matches where the rule has adopted
+no value, never a leg a correction retired. A leg is `skipped` when the
+owner, the account tier over a dataset rule or a higher-priority rule holds
+the field. It is adopted when the
 version would set the field and an active grant for that exact version covers
 it: the leg is on one of the grant's accounts, the field is one of its
 `operation_kinds` and one observation the leg binds reports every condition.
@@ -1764,10 +1773,11 @@ record ID, which marks standing-rule authority. It holds no records when
 nothing is adopted, has no invalidations and is `AccountingIntent::NoEffect`.
 A grant never replaces an owner value or a value the rule adopted earlier.
 Replay treats rule assignments without a rule version as an adoption: the
-commit must be exactly the plan `adopt` gives for their rule against the
-prior commit. So it refuses an assignment that names no grant, a revoked
-grant, a grant for another version, a grant recorded in the same commit, or a
-grant that does not cover the leg's account, field or conditions.
+commit must be exactly the plan `adopt` gives for their rule and their legs
+against the prior commit. So it refuses an assignment that names no grant, a
+revoked grant, a grant for another version, a grant recorded in the same
+commit, or a grant that does not cover the leg's account, field or
+conditions.
 
 A leg correction asks about each current owner assignment that holds a value
 on a leg it retires, and the owner moves the value to the replacement legs
