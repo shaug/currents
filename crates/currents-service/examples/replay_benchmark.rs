@@ -293,7 +293,7 @@ struct Generator {
     store: EncryptedStore,
     path: PathBuf,
     state: DomainState,
-    next_id: u128,
+    ids: Ids,
     records: usize,
     commits: usize,
     kinds: BTreeMap<String, usize>,
@@ -328,8 +328,7 @@ fn record_kind(record: &AuthoritativeRecordV1) -> String {
 
 impl Generator {
     fn id<T: Id>(&mut self) -> T {
-        self.next_id += 1;
-        fresh(0xbe00 << 64 | self.next_id)
+        self.ids.next()
     }
 
     /// The genesis commit: dataset, policies, units and their native
@@ -348,7 +347,7 @@ impl Generator {
             store,
             path: path.to_path_buf(),
             state: DomainState::new(AccountingIndexV1::empty(empty.clone())),
-            next_id: 0,
+            ids: Ids(0xbe00 << 64),
             records: 0,
             commits: 0,
             kinds: BTreeMap::new(),
@@ -840,36 +839,8 @@ impl Generator {
                 connection
             }
         };
-        let receipt_id = self.id();
-        let row_ids = (0..rows)
-            .map(|_| ImportRowIdsV1 {
-                observation: self.id(),
-                product: self.id(),
-                facet: self.id(),
-            })
-            .collect();
-        let context = ImportContextV1 {
-            receipt_id,
-            source: SourceIdentityV1 {
-                source: "synthetic".into(),
-                connection_id,
-                device_id: None,
-            },
-            captured_at: self.today.instant("22:00:00")?,
-            received_at: self.today.instant("23:00:00")?,
-            coverage: vec![],
-            row_ids,
-        };
-        FileParser::parse(
-            BoundedEvidence::new(name, bytes, context).map_err(fail("bounded evidence"))?,
-            ParserProfileV1 {
-                schema_version: 1,
-                format,
-                parser_version: "1".into(),
-                unit,
-            },
-        )
-        .map_err(fail("parse"))
+        let context = self.ids.context(connection_id, self.today, rows)?;
+        parse(name, bytes, context, format, unit)
     }
 
     /// Each reporting account's imports of `rows`: one file per account and
@@ -908,21 +879,8 @@ impl Generator {
                 unit.clone(),
                 rows.len(),
             )?;
-            for (observation, product) in batch.observations.iter().zip(&batch.products) {
-                let facet = product.product.facets.first().ok_or("no facet")?;
-                let SourceValue::Known(amount) = facet.amount else {
-                    return Err("unknown amount".into());
-                };
-                let original = observation.original_ids.last().ok_or("no original id")?;
-                bindings.insert(
-                    original.clone(),
-                    SourceFacetBindingV1 {
-                        observation: observation.id,
-                        parse_product: product.id,
-                        facet: facet.lineage_key,
-                        amount,
-                    },
-                );
+            for (original, binding) in row_bindings(&batch)? {
+                bindings.insert(original.clone(), binding);
             }
             self.publish(batch).await?;
             if document > 0 {
@@ -972,57 +930,6 @@ impl Generator {
             .await
     }
 
-    fn leg(
-        &mut self,
-        event: EventId,
-        account: AccountId,
-        binding: &SourceFacetBindingV1,
-        day: Day,
-        interpretation: &InterpretationV1,
-    ) -> AdoptedLegV1 {
-        AdoptedLegV1 {
-            leg: FinancialLegV1 {
-                id: self.id(),
-                event_id: event,
-                account_id: account,
-                movement: binding.amount,
-                allocations: vec![EvidenceAllocationV1 {
-                    observation: binding.observation,
-                    facet: binding.facet,
-                    amount: binding.amount,
-                }],
-                effective: fixture::date(&day.text()),
-                posting: fixture::date(&day.text()),
-                unresolved_residual: SourceValue::Absent,
-                interpretation: SourceValue::Known(interpretation.clone()),
-            },
-            sources: vec![binding.clone()],
-        }
-    }
-
-    fn posting(&mut self, account: AccountId, amount: Amount, day: Day) -> PostingV1 {
-        PostingV1 {
-            id: self.id(),
-            account_id: account,
-            amount,
-            effective: fixture::date(&day.text()),
-            posting: fixture::date(&day.text()),
-        }
-    }
-
-    fn terms(&mut self, postings: Vec<PostingV1>, day: Day) -> RecognitionTermsV1 {
-        RecognitionTermsV1 {
-            recognition_id: self.id(),
-            lineage: self.id(),
-            postings,
-            bookkeeping_date: fixture::date(&day.text()),
-            date_policy: DatePolicyReferenceV1 {
-                id: fixture::id(103),
-                version: 1,
-            },
-        }
-    }
-
     fn interpretation(bindings: &[&SourceFacetBindingV1]) -> InterpretationV1 {
         let mut adopted = fixture::interpretation();
         adopted.evidence = bindings.iter().map(|b| b.observation.into()).collect();
@@ -1037,26 +944,10 @@ impl Generator {
         account: AccountId,
         day: Day,
     ) -> Fallible<AdoptionId> {
-        let adopted = Self::interpretation(&[binding]);
-        let event = self.id();
-        let leg = self.leg(event, account, binding, day, &adopted);
-        let adoption_id = self.id();
-        let request = ActivityRequestV1 {
-            schema_version: 1,
-            adoption_id,
-            event: FinancialEventV1 {
-                id: event,
-                legs: vec![leg.leg.id],
-                interpretation: SourceValue::Known(adopted.clone()),
-            },
-            legs: vec![leg],
-            status: ActivityStatusV1::Pending,
-            interpretation: adopted,
-            governing_policy: governing(),
-        };
+        let request = self.ids.hold(binding, account, day);
         let plan = RecognitionEngine::adopt(&self.state, &request).map_err(fail("hold"))?;
         self.commit(plan, vec![], DecisionKind::Recognition).await?;
-        Ok(adoption_id)
+        Ok(request.adoption_id)
     }
 
     /// The owner's expiry of a hold that never posted.
@@ -1085,34 +976,9 @@ impl Generator {
         day: Day,
         prior_pending: Option<AdoptionId>,
     ) -> Fallible<()> {
-        let adopted = Self::interpretation(&[binding]);
-        let event = self.id();
-        let leg = self.leg(event, account, binding, day, &adopted);
-        let negated = binding.amount.checked_neg().map_err(fail("negate"))?;
-        let postings = vec![
-            self.posting(account, binding.amount, day),
-            self.posting(counter, negated, day),
-        ];
-        let terms = self.terms(postings, day);
-        let request = ActivityRequestV1 {
-            schema_version: 1,
-            adoption_id: self.id(),
-            event: FinancialEventV1 {
-                id: event,
-                legs: vec![leg.leg.id],
-                interpretation: SourceValue::Known(adopted.clone()),
-            },
-            legs: vec![leg],
-            status: ActivityStatusV1::Posted(PostedActivityV1 {
-                terms,
-                kind: ActivityKindV1::Movement(MovementActivityV1 {
-                    prior_pending,
-                    unresolved_account: None,
-                }),
-            }),
-            interpretation: adopted,
-            governing_policy: governing(),
-        };
+        let request = self
+            .ids
+            .purchase(binding, (account, counter), day, prior_pending)?;
         let plan = RecognitionEngine::adopt(&self.state, &request).map_err(fail("adopt"))?;
         self.commit(plan, vec![], DecisionKind::Recognition).await
     }
@@ -1137,23 +1003,23 @@ impl Generator {
         );
         let adopted = Self::interpretation(&[cash, quantity]);
         let event = self.id();
-        let cash_leg = self.leg(event, brokerage, cash, day, &adopted);
-        let quantity_leg = self.leg(event, holding, quantity, day, &adopted);
+        let cash_leg = self.ids.leg(event, brokerage, cash, day, &adopted);
+        let quantity_leg = self.ids.leg(event, holding, quantity, day, &adopted);
         let postings = vec![
-            self.posting(brokerage, cash.amount, day),
-            self.posting(
+            self.ids.posting(brokerage, cash.amount, day),
+            self.ids.posting(
                 carrying,
                 cash.amount.checked_neg().map_err(fail("negate"))?,
                 day,
             ),
-            self.posting(holding, quantity.amount, day),
-            self.posting(
+            self.ids.posting(holding, quantity.amount, day),
+            self.ids.posting(
                 control,
                 quantity.amount.checked_neg().map_err(fail("negate"))?,
                 day,
             ),
         ];
-        let terms = self.terms(postings, day);
+        let terms = self.ids.terms(postings, day);
         let request = TradeRequestV1 {
             schema_version: 1,
             id: self.id(),
@@ -1186,23 +1052,25 @@ impl Generator {
         let checking = *household.checking.first().ok_or("checking")?;
         let adopted = Self::interpretation(&[paid, received]);
         let event = self.id();
-        let source = self.leg(event, checking, paid, day, &adopted);
-        let destination = self.leg(event, household.euro_cash, received, day, &adopted);
+        let source = self.ids.leg(event, checking, paid, day, &adopted);
+        let destination = self
+            .ids
+            .leg(event, household.euro_cash, received, day, &adopted);
         let postings = vec![
-            self.posting(checking, paid.amount, day),
-            self.posting(
+            self.ids.posting(checking, paid.amount, day),
+            self.ids.posting(
                 household.exchange_usd,
                 paid.amount.checked_neg().map_err(fail("negate"))?,
                 day,
             ),
-            self.posting(household.euro_cash, received.amount, day),
-            self.posting(
+            self.ids.posting(household.euro_cash, received.amount, day),
+            self.ids.posting(
                 household.exchange_eur,
                 received.amount.checked_neg().map_err(fail("negate"))?,
                 day,
             ),
         ];
-        let terms = self.terms(postings, day);
+        let terms = self.ids.terms(postings, day);
         let quoted_at = serde_json::from_value(serde_json::json!({
             "kind": "Instant",
             "utc": format!("{}T14:00:00Z", day.text()),
@@ -1256,7 +1124,7 @@ impl Generator {
     ) -> Fallible<()> {
         let adopted = Self::interpretation(&[cash]);
         let event = self.id();
-        let cash_leg = self.leg(event, loan.payer, cash, day, &adopted);
+        let cash_leg = self.ids.leg(event, loan.payer, cash, day, &adopted);
         let (principal, interest) = (dollars(principal)?, dollars(interest)?);
         let principal_leg = AdoptedLegV1 {
             leg: FinancialLegV1 {
@@ -1273,11 +1141,11 @@ impl Generator {
             sources: vec![],
         };
         let postings = vec![
-            self.posting(loan.payer, cash.amount, day),
-            self.posting(loan.account, principal, day),
-            self.posting(loan.interest, interest, day),
+            self.ids.posting(loan.payer, cash.amount, day),
+            self.ids.posting(loan.account, principal, day),
+            self.ids.posting(loan.interest, interest, day),
         ];
-        let terms = self.terms(postings, day);
+        let terms = self.ids.terms(postings, day);
         let portion = |class, account, amount| LoanPortionV1 {
             class,
             account,
@@ -1971,13 +1839,200 @@ async fn command(
     Ok([previewed, submitted])
 }
 
-/// IDs counted up from a base.
+/// IDs counted up from a base, and the synthetic requests built with them.
 struct Ids(u128);
 impl Ids {
     fn next<T: Id>(&mut self) -> T {
         self.0 += 1;
         fresh(self.0)
     }
+
+    /// The capture context of a file of `rows` rows from `connection`,
+    /// received on `day`.
+    fn context(
+        &mut self,
+        connection_id: ConnectionId,
+        day: Day,
+        rows: usize,
+    ) -> Fallible<ImportContextV1> {
+        let receipt_id = self.next();
+        let row_ids = (0..rows)
+            .map(|_| ImportRowIdsV1 {
+                observation: self.next(),
+                product: self.next(),
+                facet: self.next(),
+            })
+            .collect();
+        Ok(ImportContextV1 {
+            receipt_id,
+            source: SourceIdentityV1 {
+                source: "synthetic".into(),
+                connection_id,
+                device_id: None,
+            },
+            captured_at: day.instant("22:00:00")?,
+            received_at: day.instant("23:00:00")?,
+            coverage: vec![],
+            row_ids,
+        })
+    }
+
+    fn leg(
+        &mut self,
+        event: EventId,
+        account: AccountId,
+        binding: &SourceFacetBindingV1,
+        day: Day,
+        interpretation: &InterpretationV1,
+    ) -> AdoptedLegV1 {
+        AdoptedLegV1 {
+            leg: FinancialLegV1 {
+                id: self.next(),
+                event_id: event,
+                account_id: account,
+                movement: binding.amount,
+                allocations: vec![EvidenceAllocationV1 {
+                    observation: binding.observation,
+                    facet: binding.facet,
+                    amount: binding.amount,
+                }],
+                effective: fixture::date(&day.text()),
+                posting: fixture::date(&day.text()),
+                unresolved_residual: SourceValue::Absent,
+                interpretation: SourceValue::Known(interpretation.clone()),
+            },
+            sources: vec![binding.clone()],
+        }
+    }
+
+    fn posting(&mut self, account: AccountId, amount: Amount, day: Day) -> PostingV1 {
+        PostingV1 {
+            id: self.next(),
+            account_id: account,
+            amount,
+            effective: fixture::date(&day.text()),
+            posting: fixture::date(&day.text()),
+        }
+    }
+
+    fn terms(&mut self, postings: Vec<PostingV1>, day: Day) -> RecognitionTermsV1 {
+        RecognitionTermsV1 {
+            recognition_id: self.next(),
+            lineage: self.next(),
+            postings,
+            bookkeeping_date: fixture::date(&day.text()),
+            date_policy: DatePolicyReferenceV1 {
+                id: fixture::id(103),
+                version: 1,
+            },
+        }
+    }
+
+    /// The pending hold of one imported card purchase on `account`.
+    fn hold(
+        &mut self,
+        binding: &SourceFacetBindingV1,
+        account: AccountId,
+        day: Day,
+    ) -> ActivityRequestV1 {
+        let adopted = Generator::interpretation(&[binding]);
+        let event = self.next();
+        let leg = self.leg(event, account, binding, day, &adopted);
+        ActivityRequestV1 {
+            schema_version: 1,
+            adoption_id: self.next(),
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![leg.leg.id],
+                interpretation: SourceValue::Known(adopted.clone()),
+            },
+            legs: vec![leg],
+            status: ActivityStatusV1::Pending,
+            interpretation: adopted,
+            governing_policy: governing(),
+        }
+    }
+
+    /// The posted adoption of one imported movement on `account` against
+    /// `counter`, settling `prior_pending` when it names a hold.
+    fn purchase(
+        &mut self,
+        binding: &SourceFacetBindingV1,
+        (account, counter): (AccountId, AccountId),
+        day: Day,
+        prior_pending: Option<AdoptionId>,
+    ) -> Fallible<ActivityRequestV1> {
+        let adopted = Generator::interpretation(&[binding]);
+        let event = self.next();
+        let leg = self.leg(event, account, binding, day, &adopted);
+        let negated = binding.amount.checked_neg().map_err(fail("negate"))?;
+        let postings = vec![
+            self.posting(account, binding.amount, day),
+            self.posting(counter, negated, day),
+        ];
+        let terms = self.terms(postings, day);
+        Ok(ActivityRequestV1 {
+            schema_version: 1,
+            adoption_id: self.next(),
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![leg.leg.id],
+                interpretation: SourceValue::Known(adopted.clone()),
+            },
+            legs: vec![leg],
+            status: ActivityStatusV1::Posted(PostedActivityV1 {
+                terms,
+                kind: ActivityKindV1::Movement(MovementActivityV1 {
+                    prior_pending,
+                    unresolved_account: None,
+                }),
+            }),
+            interpretation: adopted,
+            governing_policy: governing(),
+        })
+    }
+}
+
+/// Parse one file of `bytes` with the synthetic profile of `format`.
+fn parse(
+    name: &str,
+    bytes: Vec<u8>,
+    context: ImportContextV1,
+    format: ImportFormatV1,
+    unit: UnitDefinition,
+) -> Fallible<CaptureBatchV1> {
+    FileParser::parse(
+        BoundedEvidence::new(name, bytes, context).map_err(fail("bounded evidence"))?,
+        ParserProfileV1 {
+            schema_version: 1,
+            format,
+            parser_version: "1".into(),
+            unit,
+        },
+    )
+    .map_err(fail("parse"))
+}
+
+/// Each row's binding in `batch`, by the row's original ID.
+fn row_bindings(batch: &CaptureBatchV1) -> Fallible<Vec<(&String, SourceFacetBindingV1)>> {
+    let mut rows = Vec::new();
+    for (observation, product) in batch.observations.iter().zip(&batch.products) {
+        let facet = product.product.facets.first().ok_or("no facet")?;
+        let SourceValue::Known(amount) = facet.amount else {
+            return Err("unknown amount".into());
+        };
+        let original = observation.original_ids.last().ok_or("no original id")?;
+        rows.push((
+            original,
+            SourceFacetBindingV1 {
+                observation: observation.id,
+                parse_product: product.id,
+                facet: facet.lineage_key,
+                amount,
+            },
+        ));
+    }
+    Ok(rows)
 }
 
 /// The median of `times` in milliseconds.
@@ -2038,49 +2093,15 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             "original_id,amount,unit,effective,description\nbench-{round},-12.34,USD,{},synthetic benchmark row\n",
             day.text()
         );
-        let row = ImportRowIdsV1 {
-            observation: ids.next(),
-            product: ids.next(),
-            facet: ids.next(),
-        };
-        let context = ImportContextV1 {
-            receipt_id: ids.next(),
-            source: SourceIdentityV1 {
-                source: "synthetic".into(),
-                connection_id: connection,
-                device_id: None,
-            },
-            captured_at: day.instant("22:00:00")?,
-            received_at: day.instant("23:00:00")?,
-            coverage: vec![],
-            row_ids: vec![row],
-        };
-        let batch = FileParser::parse(
-            BoundedEvidence::new("bench.csv", csv.into_bytes(), context)
-                .map_err(fail("bounded evidence"))?,
-            ParserProfileV1 {
-                schema_version: 1,
-                format: ImportFormatV1::SyntheticCsv,
-                parser_version: "1".into(),
-                unit: usd(),
-            },
-        )
-        .map_err(fail("parse"))?;
-        let (Some(observation), Some(product)) =
-            (batch.observations.first(), batch.products.first())
-        else {
-            return Err("no row".into());
-        };
-        let facet = product.product.facets.first().ok_or("no facet")?;
-        let SourceValue::Known(amount) = facet.amount else {
-            return Err("unknown amount".into());
-        };
-        let binding = SourceFacetBindingV1 {
-            observation: observation.id,
-            parse_product: product.id,
-            facet: facet.lineage_key,
-            amount,
-        };
+        let context = ids.context(connection, day, 1)?;
+        let batch = parse(
+            "bench.csv",
+            csv.into_bytes(),
+            context,
+            ImportFormatV1::SyntheticCsv,
+            usd(),
+        )?;
+        let (_, binding) = row_bindings(&batch)?.into_iter().next().ok_or("no row")?;
         let evidence = ImportEvidence::new(batch).map_err(fail("evidence"))?;
         let [previewed, submitted] = command(
             &service,
@@ -2091,75 +2112,13 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
         .await?;
         times[0].push(previewed);
         times[1].push(submitted);
-        let mut adopted = fixture::interpretation();
-        adopted.evidence = vec![binding.observation.into()];
-        let event = ids.next();
-        let leg = AdoptedLegV1 {
-            leg: FinancialLegV1 {
-                id: ids.next(),
-                event_id: event,
-                account_id: checking,
-                movement: amount,
-                allocations: vec![EvidenceAllocationV1 {
-                    observation: binding.observation,
-                    facet: binding.facet,
-                    amount,
-                }],
-                effective: fixture::date(&day.text()),
-                posting: fixture::date(&day.text()),
-                unresolved_residual: SourceValue::Absent,
-                interpretation: SourceValue::Known(adopted.clone()),
-            },
-            sources: vec![binding],
-        };
-        let adoption_id: AdoptionId = ids.next();
-        let status = match hold.take() {
+        let request = match hold.take() {
             None => {
-                hold = Some(adoption_id);
-                ActivityStatusV1::Pending
+                let request = ids.hold(&binding, checking, day);
+                hold = Some(request.adoption_id);
+                request
             }
-            Some(prior_pending) => {
-                let mut posting = |account, amount| PostingV1 {
-                    id: ids.next(),
-                    account_id: account,
-                    amount,
-                    effective: fixture::date(&day.text()),
-                    posting: fixture::date(&day.text()),
-                };
-                let postings = vec![
-                    posting(checking, amount),
-                    posting(spending, amount.checked_neg().map_err(fail("negate"))?),
-                ];
-                ActivityStatusV1::Posted(PostedActivityV1 {
-                    terms: RecognitionTermsV1 {
-                        recognition_id: ids.next(),
-                        lineage: ids.next(),
-                        postings,
-                        bookkeeping_date: fixture::date(&day.text()),
-                        date_policy: DatePolicyReferenceV1 {
-                            id: fixture::id(103),
-                            version: 1,
-                        },
-                    },
-                    kind: ActivityKindV1::Movement(MovementActivityV1 {
-                        prior_pending: Some(prior_pending),
-                        unresolved_account: None,
-                    }),
-                })
-            }
-        };
-        let request = ActivityRequestV1 {
-            schema_version: 1,
-            adoption_id,
-            event: FinancialEventV1 {
-                id: event,
-                legs: vec![leg.leg.id],
-                interpretation: SourceValue::Known(adopted.clone()),
-            },
-            legs: vec![leg],
-            status,
-            interpretation: adopted,
-            governing_policy: governing(),
+            Some(prior) => ids.purchase(&binding, (checking, spending), day, Some(prior))?,
         };
         let [previewed, submitted] = command(
             &service,
