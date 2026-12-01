@@ -92,8 +92,9 @@ impl Walk for ReadBasis {
 }
 
 /// Types that hold no account, record or unit identifier, amount or read basis.
-/// The identifiers here name parts of records or things outside the dataset.
-/// A unit catalog defines its units, so a unit definition names none.
+/// The identifiers here name no record of their own kind: parts of records,
+/// grants, and things outside the dataset. A unit catalog defines its units, so
+/// a unit definition names none.
 macro_rules! inert { ($($ty:ty),* $(,)?) => { $(
     impl Walk for $ty {
         fn walk(&self, _: &mut dyn Walker) {}

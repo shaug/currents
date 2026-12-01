@@ -678,7 +678,8 @@ fn validate_row(
         .get(1)
         .ok_or_else(|| EngineError::refused("observations").naming(observation.id))?
         .value;
-    // A stated amount parses to the facet's; any other state is the facet's own.
+    // The facet holds the row's amount: parsed when the row states one, and in
+    // the same state otherwise.
     let parsed = match amount {
         SourceValue::Known(text) => SourceValue::Known(decimal("amount", text, unit)?),
         SourceValue::Missing => SourceValue::Missing,

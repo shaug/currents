@@ -678,7 +678,8 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             );
         }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            // A rule's grant is the first version of a rule grant.
+            // A rule source names its grant by the grant's first version, an
+            // ID the walk does not treat as a record.
             if let OrganizationSourceV1::Rule(rule) = &a.source {
                 m.optional(&[RuleGrantV1::KIND], rule.grant);
             }
