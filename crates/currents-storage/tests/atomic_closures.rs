@@ -16,7 +16,7 @@ use currents_types::{
     commands::{
         AccountingIntent, CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NoEffectV1,
     },
-    errors::{EngineError, ErrorClass},
+    errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{
         ContentReferenceV1, ImportReceiptV1, ImportResult, RelationshipKind, SourceIdentityV1,
     },
@@ -331,7 +331,21 @@ async fn cur_007_2() {
     let reader = pool(&path).await;
     let before = leaves(reader.pool()).await;
     let control = test_fixtures::fault_control(test_fixtures::ClosureFault::DiskFullAfter600);
-    assert!(append(&store, 3, &batch, &records, &control).await.is_err());
+    // A full disk is a storage failure the owner can retry once space is free.
+    let full = append(&store, 3, &batch, &records, &control).await;
+    assert!(
+        matches!(
+            full,
+            Err(currents_storage::CommitFailure::DefinitelyRolledBack(
+                EngineError {
+                    class: ErrorClass::StorageFailure,
+                    next_action: SafeNextAction::RetrySameCommand,
+                    ..
+                }
+            ))
+        ),
+        "{full:?}"
+    );
     assert!(test_fixtures::observed_sqlite_full(&control));
     assert_eq!(control.completed_operations(), 600);
     reader.close().await;
