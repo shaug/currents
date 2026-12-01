@@ -6,7 +6,7 @@ use currents_types::{
     commands::{DecisionPlan, PublishImportV1},
     errors::EngineError,
     evidence::{CaptureBatchV1, EvidenceContentV1},
-    ids::{CommitSeq, Digest},
+    ids::{Count, Digest},
     records::AuthoritativeRecordV1,
     state::DomainState,
     time::SourceValue,
@@ -22,7 +22,7 @@ enum RetainedInput {
 #[derive(Clone, serde::Serialize)]
 pub struct ImportEvidence {
     identity: Digest,
-    descriptors: Vec<(Digest, CommitSeq)>,
+    descriptors: Vec<(Digest, Count)>,
     #[serde(skip)]
     capture: RetainedInput,
     #[serde(skip)]
@@ -43,7 +43,7 @@ impl ImportEvidence {
         let descriptors: Vec<_> = capture
             .contents
             .iter()
-            .map(|c| (c.digest, CommitSeq(c.bytes.len() as u64)))
+            .map(|c| (c.digest, Count(c.bytes.len() as u64)))
             .collect();
         // Metadata references bind profile, source, capture time and raw digest;
         // the entire addressed parse result/receipt identity is bound separately.
@@ -76,7 +76,7 @@ impl ImportEvidence {
         let descriptors: Vec<_> = capture
             .contents
             .iter()
-            .map(|c| (c.digest, CommitSeq(c.bytes.len() as u64)))
+            .map(|c| (c.digest, Count(c.bytes.len() as u64)))
             .collect();
         let bytes = canonical_bytes_with_limits(
             &(
@@ -111,7 +111,7 @@ impl ImportEvidence {
         let descriptors: Vec<_> = batch
             .contents
             .iter()
-            .map(|c| (c.digest, CommitSeq(c.bytes.len() as u64)))
+            .map(|c| (c.digest, Count(c.bytes.len() as u64)))
             .collect();
         let bytes = canonical_bytes_with_limits(
             &(

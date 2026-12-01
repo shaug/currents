@@ -413,8 +413,10 @@
         "overlaps": [],
         "ownership": {
           "account_id": "00000000-0000-0000-0000-000000000001",
-          "denominator": "1",
-          "numerator": "1"
+          "share": {
+            "denominator": "1",
+            "numerator": "1"
+          }
         },
         "prior_revision": null,
         "revision_id": "00000000-0000-0000-0000-000000000001",

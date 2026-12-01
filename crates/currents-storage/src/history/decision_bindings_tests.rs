@@ -4,7 +4,7 @@ use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use currents_types::{
     commands::EffectsV1, commands::ReviewDisposition, commands::ReviewRecordV1,
-    errors::SafeNextAction, ids::Id, ledger::AuthorityKind, ledger::DecisionKind,
+    errors::SafeNextAction, ids::Id, ids::Seconds, ledger::AuthorityKind, ledger::DecisionKind,
     policy::DatasetPolicyV1, policy::PolicyReferenceV1, policy::PolicyVersionsV1,
 };
 use std::path::Path;
@@ -73,7 +73,7 @@ fn decisions_input() -> HistoryAppend {
                 timezone_data: "synthetic".into(),
             },
             source_precedence: vec![],
-            freshness_seconds: CommitSeq(1),
+            freshness_seconds: Seconds(1),
             opening_policy: id(500),
             withholding_policy: id(500),
         }),

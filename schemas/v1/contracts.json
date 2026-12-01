@@ -5501,15 +5501,30 @@
                                                 },
                                                 "type": "string"
                                               },
-                                              "weight": {
-                                                "maximum": 4294967295,
-                                                "minimum": 0,
-                                                "type": "integer"
+                                              "share": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "denominator": {
+                                                    "maxLength": 19,
+                                                    "pattern": "^[1-9][0-9]{0,18}$",
+                                                    "type": "string"
+                                                  },
+                                                  "numerator": {
+                                                    "maxLength": 20,
+                                                    "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "numerator",
+                                                  "denominator"
+                                                ],
+                                                "type": "object"
                                               }
                                             },
                                             "required": [
                                               "category",
-                                              "weight"
+                                              "share"
                                             ],
                                             "type": "object"
                                           },
@@ -6930,21 +6945,30 @@
                         },
                         "type": "string"
                       },
-                      "denominator": {
-                        "maxLength": 20,
-                        "pattern": "^(0|[1-9][0-9]{0,19})$",
-                        "type": "string"
-                      },
-                      "numerator": {
-                        "maxLength": 20,
-                        "pattern": "^(0|[1-9][0-9]{0,19})$",
-                        "type": "string"
+                      "share": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "denominator": {
+                            "maxLength": 19,
+                            "pattern": "^[1-9][0-9]{0,18}$",
+                            "type": "string"
+                          },
+                          "numerator": {
+                            "maxLength": 20,
+                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "numerator",
+                          "denominator"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "account_id",
-                      "numerator",
-                      "denominator"
+                      "share"
                     ],
                     "type": "object"
                   },
@@ -7560,21 +7584,30 @@
                       },
                       "type": "string"
                     },
-                    "denominator": {
-                      "maxLength": 20,
-                      "pattern": "^(0|[1-9][0-9]{0,19})$",
-                      "type": "string"
-                    },
-                    "numerator": {
-                      "maxLength": 20,
-                      "pattern": "^(0|[1-9][0-9]{0,19})$",
-                      "type": "string"
+                    "share": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "denominator": {
+                          "maxLength": 19,
+                          "pattern": "^[1-9][0-9]{0,18}$",
+                          "type": "string"
+                        },
+                        "numerator": {
+                          "maxLength": 20,
+                          "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "numerator",
+                        "denominator"
+                      ],
+                      "type": "object"
                     }
                   },
                   "required": [
                     "account_id",
-                    "numerator",
-                    "denominator"
+                    "share"
                   ],
                   "type": "object"
                 },
@@ -7724,21 +7757,30 @@
                         },
                         "type": "string"
                       },
-                      "denominator": {
-                        "maxLength": 20,
-                        "pattern": "^(0|[1-9][0-9]{0,19})$",
-                        "type": "string"
-                      },
-                      "numerator": {
-                        "maxLength": 20,
-                        "pattern": "^(0|[1-9][0-9]{0,19})$",
-                        "type": "string"
+                      "share": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "denominator": {
+                            "maxLength": 19,
+                            "pattern": "^[1-9][0-9]{0,18}$",
+                            "type": "string"
+                          },
+                          "numerator": {
+                            "maxLength": 20,
+                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "numerator",
+                          "denominator"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "account_id",
-                      "numerator",
-                      "denominator"
+                      "share"
                     ],
                     "type": "object"
                   },
@@ -21720,21 +21762,30 @@
                                         },
                                         "type": "string"
                                       },
-                                      "denominator": {
-                                        "maxLength": 20,
-                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                        "type": "string"
-                                      },
-                                      "numerator": {
-                                        "maxLength": 20,
-                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                        "type": "string"
+                                      "share": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "denominator": {
+                                            "maxLength": 19,
+                                            "pattern": "^[1-9][0-9]{0,18}$",
+                                            "type": "string"
+                                          },
+                                          "numerator": {
+                                            "maxLength": 20,
+                                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "numerator",
+                                          "denominator"
+                                        ],
+                                        "type": "object"
                                       }
                                     },
                                     "required": [
                                       "account_id",
-                                      "numerator",
-                                      "denominator"
+                                      "share"
                                     ],
                                     "type": "object"
                                   },
@@ -23129,15 +23180,30 @@
                                                 },
                                                 "type": "string"
                                               },
-                                              "weight": {
-                                                "maximum": 4294967295,
-                                                "minimum": 0,
-                                                "type": "integer"
+                                              "share": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "denominator": {
+                                                    "maxLength": 19,
+                                                    "pattern": "^[1-9][0-9]{0,18}$",
+                                                    "type": "string"
+                                                  },
+                                                  "numerator": {
+                                                    "maxLength": 20,
+                                                    "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                    "type": "string"
+                                                  }
+                                                },
+                                                "required": [
+                                                  "numerator",
+                                                  "denominator"
+                                                ],
+                                                "type": "object"
                                               }
                                             },
                                             "required": [
                                               "category",
-                                              "weight"
+                                              "share"
                                             ],
                                             "type": "object"
                                           },
@@ -23792,20 +23858,30 @@
                             "split": {
                               "additionalProperties": false,
                               "properties": {
-                                "denominator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
-                                },
-                                "numerator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
-                                },
                                 "prior_basis": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
                                   "type": "integer"
+                                },
+                                "ratio": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "denominator": {
+                                      "maxLength": 19,
+                                      "pattern": "^[1-9][0-9]{0,18}$",
+                                      "type": "string"
+                                    },
+                                    "numerator": {
+                                      "maxLength": 20,
+                                      "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "numerator",
+                                    "denominator"
+                                  ],
+                                  "type": "object"
                                 },
                                 "resulting_basis": {
                                   "maximum": 4294967295,
@@ -23814,8 +23890,7 @@
                                 }
                               },
                               "required": [
-                                "numerator",
-                                "denominator",
+                                "ratio",
                                 "prior_basis",
                                 "resulting_basis"
                               ],
@@ -24475,13 +24550,13 @@
                           "additionalProperties": false,
                           "properties": {
                             "denominator": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                              "maxLength": 19,
+                              "pattern": "^[1-9][0-9]{0,18}$",
                               "type": "string"
                             },
                             "numerator": {
                               "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                              "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                               "type": "string"
                             }
                           },
@@ -26467,14 +26542,14 @@
                         "additionalProperties": false,
                         "properties": {
                           "denominator": {
-                            "maximum": 9223372036854775807,
-                            "minimum": -9223372036854775808,
-                            "type": "integer"
+                            "maxLength": 19,
+                            "pattern": "^[1-9][0-9]{0,18}$",
+                            "type": "string"
                           },
                           "numerator": {
-                            "maximum": 9223372036854775807,
-                            "minimum": -9223372036854775808,
-                            "type": "integer"
+                            "maxLength": 20,
+                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -27356,14 +27431,14 @@
                         "additionalProperties": false,
                         "properties": {
                           "denominator": {
-                            "maximum": 9223372036854775807,
-                            "minimum": -9223372036854775808,
-                            "type": "integer"
+                            "maxLength": 19,
+                            "pattern": "^[1-9][0-9]{0,18}$",
+                            "type": "string"
                           },
                           "numerator": {
-                            "maximum": 9223372036854775807,
-                            "minimum": -9223372036854775808,
-                            "type": "integer"
+                            "maxLength": 20,
+                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                            "type": "string"
                           }
                         },
                         "required": [
@@ -27803,21 +27878,30 @@
               },
               "type": "string"
             },
-            "denominator": {
-              "maxLength": 20,
-              "pattern": "^(0|[1-9][0-9]{0,19})$",
-              "type": "string"
-            },
-            "numerator": {
-              "maxLength": 20,
-              "pattern": "^(0|[1-9][0-9]{0,19})$",
-              "type": "string"
+            "share": {
+              "additionalProperties": false,
+              "properties": {
+                "denominator": {
+                  "maxLength": 19,
+                  "pattern": "^[1-9][0-9]{0,18}$",
+                  "type": "string"
+                },
+                "numerator": {
+                  "maxLength": 20,
+                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "numerator",
+                "denominator"
+              ],
+              "type": "object"
             }
           },
           "required": [
             "account_id",
-            "numerator",
-            "denominator"
+            "share"
           ],
           "type": "object"
         },
@@ -28321,21 +28405,30 @@
                                             },
                                             "type": "string"
                                           },
-                                          "denominator": {
-                                            "maxLength": 20,
-                                            "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                            "type": "string"
-                                          },
-                                          "numerator": {
-                                            "maxLength": 20,
-                                            "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                            "type": "string"
+                                          "share": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "denominator": {
+                                                "maxLength": 19,
+                                                "pattern": "^[1-9][0-9]{0,18}$",
+                                                "type": "string"
+                                              },
+                                              "numerator": {
+                                                "maxLength": 20,
+                                                "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": [
+                                              "numerator",
+                                              "denominator"
+                                            ],
+                                            "type": "object"
                                           }
                                         },
                                         "required": [
                                           "account_id",
-                                          "numerator",
-                                          "denominator"
+                                          "share"
                                         ],
                                         "type": "object"
                                       },
@@ -37370,21 +37463,30 @@
                           },
                           "type": "string"
                         },
-                        "denominator": {
-                          "maxLength": 20,
-                          "pattern": "^(0|[1-9][0-9]{0,19})$",
-                          "type": "string"
-                        },
-                        "numerator": {
-                          "maxLength": 20,
-                          "pattern": "^(0|[1-9][0-9]{0,19})$",
-                          "type": "string"
+                        "share": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "denominator": {
+                              "maxLength": 19,
+                              "pattern": "^[1-9][0-9]{0,18}$",
+                              "type": "string"
+                            },
+                            "numerator": {
+                              "maxLength": 20,
+                              "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "numerator",
+                            "denominator"
+                          ],
+                          "type": "object"
                         }
                       },
                       "required": [
                         "account_id",
-                        "numerator",
-                        "denominator"
+                        "share"
                       ],
                       "type": "object"
                     },
@@ -40815,15 +40917,30 @@
                                                             },
                                                             "type": "string"
                                                           },
-                                                          "weight": {
-                                                            "maximum": 4294967295,
-                                                            "minimum": 0,
-                                                            "type": "integer"
+                                                          "share": {
+                                                            "additionalProperties": false,
+                                                            "properties": {
+                                                              "denominator": {
+                                                                "maxLength": 19,
+                                                                "pattern": "^[1-9][0-9]{0,18}$",
+                                                                "type": "string"
+                                                              },
+                                                              "numerator": {
+                                                                "maxLength": 20,
+                                                                "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                                "type": "string"
+                                                              }
+                                                            },
+                                                            "required": [
+                                                              "numerator",
+                                                              "denominator"
+                                                            ],
+                                                            "type": "object"
                                                           }
                                                         },
                                                         "required": [
                                                           "category",
-                                                          "weight"
+                                                          "share"
                                                         ],
                                                         "type": "object"
                                                       },
@@ -41614,13 +41731,13 @@
                               "additionalProperties": false,
                               "properties": {
                                 "denominator": {
-                                  "maxLength": 20,
-                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "maxLength": 19,
+                                  "pattern": "^[1-9][0-9]{0,18}$",
                                   "type": "string"
                                 },
                                 "numerator": {
                                   "maxLength": 20,
-                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                                   "type": "string"
                                 }
                               },
@@ -46802,21 +46919,30 @@
                                 },
                                 "type": "string"
                               },
-                              "denominator": {
-                                "maxLength": 20,
-                                "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                "type": "string"
-                              },
-                              "numerator": {
-                                "maxLength": 20,
-                                "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                "type": "string"
+                              "share": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "denominator": {
+                                    "maxLength": 19,
+                                    "pattern": "^[1-9][0-9]{0,18}$",
+                                    "type": "string"
+                                  },
+                                  "numerator": {
+                                    "maxLength": 20,
+                                    "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "numerator",
+                                  "denominator"
+                                ],
+                                "type": "object"
                               }
                             },
                             "required": [
                               "account_id",
-                              "numerator",
-                              "denominator"
+                              "share"
                             ],
                             "type": "object"
                           },
@@ -47803,15 +47929,30 @@
                                                               },
                                                               "type": "string"
                                                             },
-                                                            "weight": {
-                                                              "maximum": 4294967295,
-                                                              "minimum": 0,
-                                                              "type": "integer"
+                                                            "share": {
+                                                              "additionalProperties": false,
+                                                              "properties": {
+                                                                "denominator": {
+                                                                  "maxLength": 19,
+                                                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                                                  "type": "string"
+                                                                },
+                                                                "numerator": {
+                                                                  "maxLength": 20,
+                                                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                                  "type": "string"
+                                                                }
+                                                              },
+                                                              "required": [
+                                                                "numerator",
+                                                                "denominator"
+                                                              ],
+                                                              "type": "object"
                                                             }
                                                           },
                                                           "required": [
                                                             "category",
-                                                            "weight"
+                                                            "share"
                                                           ],
                                                           "type": "object"
                                                         },
@@ -48898,21 +49039,30 @@
                               },
                               "type": "string"
                             },
-                            "denominator": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
-                            },
-                            "numerator": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
+                            "share": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "denominator": {
+                                  "maxLength": 19,
+                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                  "type": "string"
+                                },
+                                "numerator": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "numerator",
+                                "denominator"
+                              ],
+                              "type": "object"
                             }
                           },
                           "required": [
                             "account_id",
-                            "numerator",
-                            "denominator"
+                            "share"
                           ],
                           "type": "object"
                         },
@@ -49528,21 +49678,30 @@
                             },
                             "type": "string"
                           },
-                          "denominator": {
-                            "maxLength": 20,
-                            "pattern": "^(0|[1-9][0-9]{0,19})$",
-                            "type": "string"
-                          },
-                          "numerator": {
-                            "maxLength": 20,
-                            "pattern": "^(0|[1-9][0-9]{0,19})$",
-                            "type": "string"
+                          "share": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "denominator": {
+                                "maxLength": 19,
+                                "pattern": "^[1-9][0-9]{0,18}$",
+                                "type": "string"
+                              },
+                              "numerator": {
+                                "maxLength": 20,
+                                "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "numerator",
+                              "denominator"
+                            ],
+                            "type": "object"
                           }
                         },
                         "required": [
                           "account_id",
-                          "numerator",
-                          "denominator"
+                          "share"
                         ],
                         "type": "object"
                       },
@@ -49692,21 +49851,30 @@
                               },
                               "type": "string"
                             },
-                            "denominator": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
-                            },
-                            "numerator": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
+                            "share": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "denominator": {
+                                  "maxLength": 19,
+                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                  "type": "string"
+                                },
+                                "numerator": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "numerator",
+                                "denominator"
+                              ],
+                              "type": "object"
                             }
                           },
                           "required": [
                             "account_id",
-                            "numerator",
-                            "denominator"
+                            "share"
                           ],
                           "type": "object"
                         },
@@ -63688,21 +63856,30 @@
                                               },
                                               "type": "string"
                                             },
-                                            "denominator": {
-                                              "maxLength": 20,
-                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                              "type": "string"
-                                            },
-                                            "numerator": {
-                                              "maxLength": 20,
-                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                              "type": "string"
+                                            "share": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "denominator": {
+                                                  "maxLength": 19,
+                                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                                  "type": "string"
+                                                },
+                                                "numerator": {
+                                                  "maxLength": 20,
+                                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "numerator",
+                                                "denominator"
+                                              ],
+                                              "type": "object"
                                             }
                                           },
                                           "required": [
                                             "account_id",
-                                            "numerator",
-                                            "denominator"
+                                            "share"
                                           ],
                                           "type": "object"
                                         },
@@ -65097,15 +65274,30 @@
                                                       },
                                                       "type": "string"
                                                     },
-                                                    "weight": {
-                                                      "maximum": 4294967295,
-                                                      "minimum": 0,
-                                                      "type": "integer"
+                                                    "share": {
+                                                      "additionalProperties": false,
+                                                      "properties": {
+                                                        "denominator": {
+                                                          "maxLength": 19,
+                                                          "pattern": "^[1-9][0-9]{0,18}$",
+                                                          "type": "string"
+                                                        },
+                                                        "numerator": {
+                                                          "maxLength": 20,
+                                                          "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                          "type": "string"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "numerator",
+                                                        "denominator"
+                                                      ],
+                                                      "type": "object"
                                                     }
                                                   },
                                                   "required": [
                                                     "category",
-                                                    "weight"
+                                                    "share"
                                                   ],
                                                   "type": "object"
                                                 },
@@ -65760,20 +65952,30 @@
                                   "split": {
                                     "additionalProperties": false,
                                     "properties": {
-                                      "denominator": {
-                                        "maximum": 9223372036854775807,
-                                        "minimum": -9223372036854775808,
-                                        "type": "integer"
-                                      },
-                                      "numerator": {
-                                        "maximum": 9223372036854775807,
-                                        "minimum": -9223372036854775808,
-                                        "type": "integer"
-                                      },
                                       "prior_basis": {
                                         "maximum": 4294967295,
                                         "minimum": 0,
                                         "type": "integer"
+                                      },
+                                      "ratio": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "denominator": {
+                                            "maxLength": 19,
+                                            "pattern": "^[1-9][0-9]{0,18}$",
+                                            "type": "string"
+                                          },
+                                          "numerator": {
+                                            "maxLength": 20,
+                                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "numerator",
+                                          "denominator"
+                                        ],
+                                        "type": "object"
                                       },
                                       "resulting_basis": {
                                         "maximum": 4294967295,
@@ -65782,8 +65984,7 @@
                                       }
                                     },
                                     "required": [
-                                      "numerator",
-                                      "denominator",
+                                      "ratio",
                                       "prior_basis",
                                       "resulting_basis"
                                     ],
@@ -66443,13 +66644,13 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "denominator": {
-                                    "maxLength": 20,
-                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                    "maxLength": 19,
+                                    "pattern": "^[1-9][0-9]{0,18}$",
                                     "type": "string"
                                   },
                                   "numerator": {
                                     "maxLength": 20,
-                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                    "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                                     "type": "string"
                                   }
                                 },
@@ -68435,14 +68636,14 @@
                               "additionalProperties": false,
                               "properties": {
                                 "denominator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
+                                  "maxLength": 19,
+                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                  "type": "string"
                                 },
                                 "numerator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
+                                  "maxLength": 20,
+                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -69324,14 +69525,14 @@
                               "additionalProperties": false,
                               "properties": {
                                 "denominator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
+                                  "maxLength": 19,
+                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                  "type": "string"
                                 },
                                 "numerator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
+                                  "maxLength": 20,
+                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -70253,21 +70454,30 @@
                               },
                               "type": "string"
                             },
-                            "denominator": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
-                            },
-                            "numerator": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
+                            "share": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "denominator": {
+                                  "maxLength": 19,
+                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                  "type": "string"
+                                },
+                                "numerator": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "numerator",
+                                "denominator"
+                              ],
+                              "type": "object"
                             }
                           },
                           "required": [
                             "account_id",
-                            "numerator",
-                            "denominator"
+                            "share"
                           ],
                           "type": "object"
                         },
@@ -70883,21 +71093,30 @@
                             },
                             "type": "string"
                           },
-                          "denominator": {
-                            "maxLength": 20,
-                            "pattern": "^(0|[1-9][0-9]{0,19})$",
-                            "type": "string"
-                          },
-                          "numerator": {
-                            "maxLength": 20,
-                            "pattern": "^(0|[1-9][0-9]{0,19})$",
-                            "type": "string"
+                          "share": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "denominator": {
+                                "maxLength": 19,
+                                "pattern": "^[1-9][0-9]{0,18}$",
+                                "type": "string"
+                              },
+                              "numerator": {
+                                "maxLength": 20,
+                                "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "numerator",
+                              "denominator"
+                            ],
+                            "type": "object"
                           }
                         },
                         "required": [
                           "account_id",
-                          "numerator",
-                          "denominator"
+                          "share"
                         ],
                         "type": "object"
                       },
@@ -71047,21 +71266,30 @@
                               },
                               "type": "string"
                             },
-                            "denominator": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
-                            },
-                            "numerator": {
-                              "maxLength": 20,
-                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                              "type": "string"
+                            "share": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "denominator": {
+                                  "maxLength": 19,
+                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                  "type": "string"
+                                },
+                                "numerator": {
+                                  "maxLength": 20,
+                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "numerator",
+                                "denominator"
+                              ],
+                              "type": "object"
                             }
                           },
                           "required": [
                             "account_id",
-                            "numerator",
-                            "denominator"
+                            "share"
                           ],
                           "type": "object"
                         },
@@ -85043,21 +85271,30 @@
                                               },
                                               "type": "string"
                                             },
-                                            "denominator": {
-                                              "maxLength": 20,
-                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                              "type": "string"
-                                            },
-                                            "numerator": {
-                                              "maxLength": 20,
-                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                              "type": "string"
+                                            "share": {
+                                              "additionalProperties": false,
+                                              "properties": {
+                                                "denominator": {
+                                                  "maxLength": 19,
+                                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                                  "type": "string"
+                                                },
+                                                "numerator": {
+                                                  "maxLength": 20,
+                                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": [
+                                                "numerator",
+                                                "denominator"
+                                              ],
+                                              "type": "object"
                                             }
                                           },
                                           "required": [
                                             "account_id",
-                                            "numerator",
-                                            "denominator"
+                                            "share"
                                           ],
                                           "type": "object"
                                         },
@@ -86452,15 +86689,30 @@
                                                       },
                                                       "type": "string"
                                                     },
-                                                    "weight": {
-                                                      "maximum": 4294967295,
-                                                      "minimum": 0,
-                                                      "type": "integer"
+                                                    "share": {
+                                                      "additionalProperties": false,
+                                                      "properties": {
+                                                        "denominator": {
+                                                          "maxLength": 19,
+                                                          "pattern": "^[1-9][0-9]{0,18}$",
+                                                          "type": "string"
+                                                        },
+                                                        "numerator": {
+                                                          "maxLength": 20,
+                                                          "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                          "type": "string"
+                                                        }
+                                                      },
+                                                      "required": [
+                                                        "numerator",
+                                                        "denominator"
+                                                      ],
+                                                      "type": "object"
                                                     }
                                                   },
                                                   "required": [
                                                     "category",
-                                                    "weight"
+                                                    "share"
                                                   ],
                                                   "type": "object"
                                                 },
@@ -87115,20 +87367,30 @@
                                   "split": {
                                     "additionalProperties": false,
                                     "properties": {
-                                      "denominator": {
-                                        "maximum": 9223372036854775807,
-                                        "minimum": -9223372036854775808,
-                                        "type": "integer"
-                                      },
-                                      "numerator": {
-                                        "maximum": 9223372036854775807,
-                                        "minimum": -9223372036854775808,
-                                        "type": "integer"
-                                      },
                                       "prior_basis": {
                                         "maximum": 4294967295,
                                         "minimum": 0,
                                         "type": "integer"
+                                      },
+                                      "ratio": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "denominator": {
+                                            "maxLength": 19,
+                                            "pattern": "^[1-9][0-9]{0,18}$",
+                                            "type": "string"
+                                          },
+                                          "numerator": {
+                                            "maxLength": 20,
+                                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "numerator",
+                                          "denominator"
+                                        ],
+                                        "type": "object"
                                       },
                                       "resulting_basis": {
                                         "maximum": 4294967295,
@@ -87137,8 +87399,7 @@
                                       }
                                     },
                                     "required": [
-                                      "numerator",
-                                      "denominator",
+                                      "ratio",
                                       "prior_basis",
                                       "resulting_basis"
                                     ],
@@ -87798,13 +88059,13 @@
                                 "additionalProperties": false,
                                 "properties": {
                                   "denominator": {
-                                    "maxLength": 20,
-                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                    "maxLength": 19,
+                                    "pattern": "^[1-9][0-9]{0,18}$",
                                     "type": "string"
                                   },
                                   "numerator": {
                                     "maxLength": 20,
-                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                    "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                                     "type": "string"
                                   }
                                 },
@@ -89790,14 +90051,14 @@
                               "additionalProperties": false,
                               "properties": {
                                 "denominator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
+                                  "maxLength": 19,
+                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                  "type": "string"
                                 },
                                 "numerator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
+                                  "maxLength": 20,
+                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -90679,14 +90940,14 @@
                               "additionalProperties": false,
                               "properties": {
                                 "denominator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
+                                  "maxLength": 19,
+                                  "pattern": "^[1-9][0-9]{0,18}$",
+                                  "type": "string"
                                 },
                                 "numerator": {
-                                  "maximum": 9223372036854775807,
-                                  "minimum": -9223372036854775808,
-                                  "type": "integer"
+                                  "maxLength": 20,
+                                  "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                  "type": "string"
                                 }
                               },
                               "required": [
@@ -94394,13 +94655,13 @@
                   "additionalProperties": false,
                   "properties": {
                     "denominator": {
-                      "maxLength": 20,
-                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "maxLength": 19,
+                      "pattern": "^[1-9][0-9]{0,18}$",
                       "type": "string"
                     },
                     "numerator": {
                       "maxLength": 20,
-                      "pattern": "^(0|[1-9][0-9]{0,19})$",
+                      "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                       "type": "string"
                     }
                   },
@@ -97198,13 +97459,13 @@
                                     "additionalProperties": false,
                                     "properties": {
                                       "denominator": {
-                                        "maxLength": 20,
-                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                        "maxLength": 19,
+                                        "pattern": "^[1-9][0-9]{0,18}$",
                                         "type": "string"
                                       },
                                       "numerator": {
                                         "maxLength": 20,
-                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                        "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                                         "type": "string"
                                       }
                                     },
@@ -97552,13 +97813,13 @@
                             "additionalProperties": false,
                             "properties": {
                               "denominator": {
-                                "maxLength": 20,
-                                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                "maxLength": 19,
+                                "pattern": "^[1-9][0-9]{0,18}$",
                                 "type": "string"
                               },
                               "numerator": {
                                 "maxLength": 20,
-                                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                                 "type": "string"
                               }
                             },
@@ -97579,13 +97840,13 @@
                             "additionalProperties": false,
                             "properties": {
                               "denominator": {
-                                "maxLength": 20,
-                                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                "maxLength": 19,
+                                "pattern": "^[1-9][0-9]{0,18}$",
                                 "type": "string"
                               },
                               "numerator": {
                                 "maxLength": 20,
-                                "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                                 "type": "string"
                               }
                             },
@@ -105052,21 +105313,30 @@
                                                     },
                                                     "type": "string"
                                                   },
-                                                  "denominator": {
-                                                    "maxLength": 20,
-                                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                                    "type": "string"
-                                                  },
-                                                  "numerator": {
-                                                    "maxLength": 20,
-                                                    "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                                    "type": "string"
+                                                  "share": {
+                                                    "additionalProperties": false,
+                                                    "properties": {
+                                                      "denominator": {
+                                                        "maxLength": 19,
+                                                        "pattern": "^[1-9][0-9]{0,18}$",
+                                                        "type": "string"
+                                                      },
+                                                      "numerator": {
+                                                        "maxLength": 20,
+                                                        "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                        "type": "string"
+                                                      }
+                                                    },
+                                                    "required": [
+                                                      "numerator",
+                                                      "denominator"
+                                                    ],
+                                                    "type": "object"
                                                   }
                                                 },
                                                 "required": [
                                                   "account_id",
-                                                  "numerator",
-                                                  "denominator"
+                                                  "share"
                                                 ],
                                                 "type": "object"
                                               },
@@ -114101,21 +114371,30 @@
                                   },
                                   "type": "string"
                                 },
-                                "denominator": {
-                                  "maxLength": 20,
-                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                  "type": "string"
-                                },
-                                "numerator": {
-                                  "maxLength": 20,
-                                  "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                  "type": "string"
+                                "share": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "denominator": {
+                                      "maxLength": 19,
+                                      "pattern": "^[1-9][0-9]{0,18}$",
+                                      "type": "string"
+                                    },
+                                    "numerator": {
+                                      "maxLength": 20,
+                                      "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "numerator",
+                                    "denominator"
+                                  ],
+                                  "type": "object"
                                 }
                               },
                               "required": [
                                 "account_id",
-                                "numerator",
-                                "denominator"
+                                "share"
                               ],
                               "type": "object"
                             },
@@ -117546,15 +117825,30 @@
                                                                     },
                                                                     "type": "string"
                                                                   },
-                                                                  "weight": {
-                                                                    "maximum": 4294967295,
-                                                                    "minimum": 0,
-                                                                    "type": "integer"
+                                                                  "share": {
+                                                                    "additionalProperties": false,
+                                                                    "properties": {
+                                                                      "denominator": {
+                                                                        "maxLength": 19,
+                                                                        "pattern": "^[1-9][0-9]{0,18}$",
+                                                                        "type": "string"
+                                                                      },
+                                                                      "numerator": {
+                                                                        "maxLength": 20,
+                                                                        "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                                        "type": "string"
+                                                                      }
+                                                                    },
+                                                                    "required": [
+                                                                      "numerator",
+                                                                      "denominator"
+                                                                    ],
+                                                                    "type": "object"
                                                                   }
                                                                 },
                                                                 "required": [
                                                                   "category",
-                                                                  "weight"
+                                                                  "share"
                                                                 ],
                                                                 "type": "object"
                                                               },
@@ -118345,13 +118639,13 @@
                                       "additionalProperties": false,
                                       "properties": {
                                         "denominator": {
-                                          "maxLength": 20,
-                                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                          "maxLength": 19,
+                                          "pattern": "^[1-9][0-9]{0,18}$",
                                           "type": "string"
                                         },
                                         "numerator": {
                                           "maxLength": 20,
-                                          "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                          "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                                           "type": "string"
                                         }
                                       },
@@ -123403,21 +123697,30 @@
                                                         },
                                                         "type": "string"
                                                       },
-                                                      "denominator": {
-                                                        "maxLength": 20,
-                                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                                        "type": "string"
-                                                      },
-                                                      "numerator": {
-                                                        "maxLength": 20,
-                                                        "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                                        "type": "string"
+                                                      "share": {
+                                                        "additionalProperties": false,
+                                                        "properties": {
+                                                          "denominator": {
+                                                            "maxLength": 19,
+                                                            "pattern": "^[1-9][0-9]{0,18}$",
+                                                            "type": "string"
+                                                          },
+                                                          "numerator": {
+                                                            "maxLength": 20,
+                                                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                            "type": "string"
+                                                          }
+                                                        },
+                                                        "required": [
+                                                          "numerator",
+                                                          "denominator"
+                                                        ],
+                                                        "type": "object"
                                                       }
                                                     },
                                                     "required": [
                                                       "account_id",
-                                                      "numerator",
-                                                      "denominator"
+                                                      "share"
                                                     ],
                                                     "type": "object"
                                                   },
@@ -132452,21 +132755,30 @@
                                       },
                                       "type": "string"
                                     },
-                                    "denominator": {
-                                      "maxLength": 20,
-                                      "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                      "type": "string"
-                                    },
-                                    "numerator": {
-                                      "maxLength": 20,
-                                      "pattern": "^(0|[1-9][0-9]{0,19})$",
-                                      "type": "string"
+                                    "share": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "denominator": {
+                                          "maxLength": 19,
+                                          "pattern": "^[1-9][0-9]{0,18}$",
+                                          "type": "string"
+                                        },
+                                        "numerator": {
+                                          "maxLength": 20,
+                                          "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "numerator",
+                                        "denominator"
+                                      ],
+                                      "type": "object"
                                     }
                                   },
                                   "required": [
                                     "account_id",
-                                    "numerator",
-                                    "denominator"
+                                    "share"
                                   ],
                                   "type": "object"
                                 },
@@ -135897,15 +136209,30 @@
                                                                         },
                                                                         "type": "string"
                                                                       },
-                                                                      "weight": {
-                                                                        "maximum": 4294967295,
-                                                                        "minimum": 0,
-                                                                        "type": "integer"
+                                                                      "share": {
+                                                                        "additionalProperties": false,
+                                                                        "properties": {
+                                                                          "denominator": {
+                                                                            "maxLength": 19,
+                                                                            "pattern": "^[1-9][0-9]{0,18}$",
+                                                                            "type": "string"
+                                                                          },
+                                                                          "numerator": {
+                                                                            "maxLength": 20,
+                                                                            "pattern": "^(0|-?[1-9][0-9]{0,18})$",
+                                                                            "type": "string"
+                                                                          }
+                                                                        },
+                                                                        "required": [
+                                                                          "numerator",
+                                                                          "denominator"
+                                                                        ],
+                                                                        "type": "object"
                                                                       }
                                                                     },
                                                                     "required": [
                                                                       "category",
-                                                                      "weight"
+                                                                      "share"
                                                                     ],
                                                                     "type": "object"
                                                                   },
@@ -136696,13 +137023,13 @@
                                           "additionalProperties": false,
                                           "properties": {
                                             "denominator": {
-                                              "maxLength": 20,
-                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                              "maxLength": 19,
+                                              "pattern": "^[1-9][0-9]{0,18}$",
                                               "type": "string"
                                             },
                                             "numerator": {
                                               "maxLength": 20,
-                                              "pattern": "^(0|[1-9][0-9]{0,19})$",
+                                              "pattern": "^(0|-?[1-9][0-9]{0,18})$",
                                               "type": "string"
                                             }
                                           },

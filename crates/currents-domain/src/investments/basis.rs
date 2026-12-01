@@ -17,7 +17,7 @@ use super::quantity::{
 use super::valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine};
 use crate::associations::current_heads;
 use crate::catalog::{incomplete, unit, version};
-pub use currents_types::investments::{LotSelectionV1, RemainderV1, SelectedLotV1};
+pub use currents_types::investments::{LotSelectionV1, SelectedLotV1};
 use currents_types::rounding::half_even;
 use currents_types::{
     accounting::AccountingIndexV1,
@@ -25,8 +25,8 @@ use currents_types::{
     errors::EngineError,
     evidence::RelationshipKind,
     ids::{
-        AccountId, AssociationId, CorporateActionId, LegId, PositionId, RecognitionId, RecordId,
-        UnitId,
+        AccountId, AssociationId, CorporateActionId, Fraction, LegId, PositionId, RecognitionId,
+        RecordId, UnitId,
     },
     investments::{
         CashInLieuV1, CorporateActionTermsV1, CorporateActionV1, DisposalBasisRequestV1,
@@ -69,7 +69,7 @@ pub struct LotV1 {
 pub struct KnownPartV1 {
     pub quantity: Quantity,
     pub carrying_cost: Money,
-    pub remainder: RemainderV1,
+    pub remainder: Fraction,
 }
 
 /// Why a sale has no known basis.
@@ -107,7 +107,7 @@ pub enum BasisResultV1 {
         gross_gain: Money,
         fees: Money,
         net_result: Money,
-        remainder: RemainderV1,
+        remainder: Fraction,
     },
     Partial {
         known: KnownPartV1,
@@ -209,7 +209,7 @@ struct Inventory<'a> {
 struct Taken {
     known: Quantity,
     cost: Money,
-    remainder: RemainderV1,
+    remainder: Fraction,
     unknown: Quantity,
     shares: Vec<LotShareV1>,
     short: bool,
@@ -379,15 +379,6 @@ pub(crate) fn moves_basis(
     Ok(false)
 }
 
-fn gcd(mut a: i128, mut b: i128) -> Result<i128, EngineError> {
-    while b != 0 {
-        let rest = a.checked_rem(b).ok_or_else(EngineError::precision)?;
-        a = b;
-        b = rest;
-    }
-    a.checked_abs().ok_or_else(EngineError::precision)
-}
-
 /// `cost × part ÷ whole` rounded half to even to `exponent`, and the exact
 /// difference as a fraction of the minor unit. `whole` is positive.
 fn share(
@@ -395,7 +386,7 @@ fn share(
     part: &Quantity,
     whole: &Quantity,
     exponent: u8,
-) -> Result<(Money, RemainderV1), EngineError> {
+) -> Result<(Money, Fraction), EngineError> {
     let precision = EngineError::precision;
     let (part, whole) = (part.amount(), whole.amount());
     let scale = part.scale.max(whole.scale);
@@ -408,45 +399,10 @@ fn share(
         .checked_mul(whole)
         .and_then(|r| product.checked_sub(r))
         .ok_or_else(precision)?;
-    let common = gcd(rest, whole)?;
-    let lowest = |value: i128| {
-        value
-            .checked_div(common)
-            .and_then(|v| i64::try_from(v).ok())
-            .ok_or_else(precision)
-    };
-    let remainder = RemainderV1 {
-        numerator: lowest(rest)?,
-        denominator: lowest(whole)?,
-    };
     Ok((
         Money::new(rounded, exponent, cost.unit_id())?.normalized()?,
-        remainder,
+        Fraction::lowest(rest, whole)?,
     ))
-}
-
-/// `a + b`, in lowest terms.
-fn plus(a: &RemainderV1, b: &RemainderV1) -> Result<RemainderV1, EngineError> {
-    let precision = EngineError::precision;
-    let (an, ad) = (i128::from(a.numerator), i128::from(a.denominator));
-    let (bn, bd) = (i128::from(b.numerator), i128::from(b.denominator));
-    let numerator = an
-        .checked_mul(bd)
-        .zip(bn.checked_mul(ad))
-        .and_then(|(x, y)| x.checked_add(y))
-        .ok_or_else(precision)?;
-    let denominator = ad.checked_mul(bd).ok_or_else(precision)?;
-    let common = gcd(numerator, denominator)?;
-    let lowest = |value: i128| {
-        value
-            .checked_div(common)
-            .and_then(|v| i64::try_from(v).ok())
-            .ok_or_else(precision)
-    };
-    Ok(RemainderV1 {
-        numerator: lowest(numerator)?,
-        denominator: lowest(denominator)?,
-    })
 }
 
 /// Nothing taken yet, in `sold`'s unit and the carrying currency.
@@ -455,7 +411,7 @@ fn nothing(sold: &Quantity, currency: &UnitDefinition) -> Taken {
     Taken {
         known: none,
         cost: Money::zero(currency.id),
-        remainder: RemainderV1::ZERO,
+        remainder: Fraction::ZERO,
         unknown: none,
         shares: Vec::new(),
         short: false,
@@ -472,13 +428,13 @@ fn take_part(
     currency: &UnitDefinition,
 ) -> Result<(), EngineError> {
     let empties = part.checked_cmp(&lot.remaining)? == Ordering::Equal;
-    let mut remainder = RemainderV1::ZERO;
+    let mut remainder = Fraction::ZERO;
     let cost = if let SourceValue::Known(remaining_cost) = lot.remaining_cost {
         let cost = if empties {
             remaining_cost
         } else {
             let (cost, rest) = share(&remaining_cost, &part, &lot.remaining, currency.exponent)?;
-            taken.remainder = plus(&taken.remainder, &rest)?;
+            taken.remainder = taken.remainder.checked_add(rest)?;
             remainder = rest;
             cost
         };
@@ -655,8 +611,8 @@ fn inventory(
         }
         splits.push(Ratio {
             day: on,
-            numerator: split.split.numerator,
-            denominator: split.split.denominator,
+            numerator: split.split.ratio.numerator(),
+            denominator: split.split.ratio.denominator(),
         });
         let own = split.adjustments.iter().filter(|a| a.position == position);
         adjustments.extend(own.map(|a| a.recognition));
@@ -848,10 +804,10 @@ fn consume<'a>(
 /// The read result an adopted basis records. Its remainder is the sum of
 /// its known shares' remainders.
 fn adopted_result(basis: &DisposalBasisV1) -> Result<BasisResultV1, EngineError> {
-    let mut remainder = RemainderV1::ZERO;
+    let mut remainder = Fraction::ZERO;
     for share in &basis.shares {
         if let SourceValue::Known(_) = share.cost {
-            remainder = plus(&remainder, &share.remainder)?;
+            remainder = remainder.checked_add(share.remainder)?;
         }
     }
     Ok(match &basis.result {

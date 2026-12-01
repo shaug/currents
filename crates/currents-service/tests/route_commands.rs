@@ -18,10 +18,10 @@ use currents_types::{
         ObservationKind, ParserProfileV1, RatesProfileV1, SourceIdentityV1,
     },
     fx::FxStatusV1,
-    ids::{AccountId, CommitSeq, DatasetId, Digest, RecognitionId, RecordId, UnitId},
+    ids::{AccountId, CommitSeq, DatasetId, Digest, Fraction, RecognitionId, RecordId, UnitId},
     ledger::{AccountClass, DecisionKind, NormalSign, UnitDefinition, UnitKind},
     manual::ManualPositionV1,
-    policy::{OwnershipShareV1, OwnershipV1},
+    policy::OwnershipV1,
     queries::{AggregateObstructionV1, AggregateV1, PositionResponseV1},
     recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
     records::AuthoritativeRecordV1,
@@ -94,7 +94,7 @@ fn declaration(
     n: u32,
     class: AccountClass,
     origin: AccountOriginV1,
-    share: u64,
+    share: i64,
     name: &str,
 ) -> CatalogRequestV1 {
     let mut request = fixture::catalog();
@@ -109,8 +109,7 @@ fn declaration(
     request.catalog.display_name = name.into();
     request.ownership = OwnershipV1 {
         account_id: account(n),
-        numerator: CommitSeq(1),
-        denominator: CommitSeq(share),
+        share: Fraction::new(1, share).unwrap(),
     };
     request.origin = origin;
     request
@@ -372,10 +371,7 @@ async fn cur_024_wire_commands_refused() {
     let OperationV1::RecordManualPosition(mut whole) = manual.operation.clone() else {
         panic!("a manual observation")
     };
-    whole.ownership_share = SourceValue::Known(OwnershipShareV1 {
-        numerator: CommitSeq(1),
-        denominator: CommitSeq(1),
-    });
+    whole.ownership_share = SourceValue::Known(Fraction::ONE);
     let refused = f
         .service
         .preview(
@@ -622,10 +618,7 @@ async fn cur_023_rates_and_holdings_import() {
         as_of: fixture::date("2026-11-10"),
         method: "synthetic statement".into(),
         evidence: vec![],
-        ownership_share: SourceValue::Known(OwnershipShareV1 {
-            numerator: CommitSeq(1),
-            denominator: CommitSeq(1),
-        }),
+        ownership_share: SourceValue::Known(Fraction::ONE),
     });
     submit(&mut f, 23_300, observed).await;
     // Without a rate, the aggregate omits E's 100.00 EUR.

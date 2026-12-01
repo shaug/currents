@@ -149,8 +149,10 @@
             "value": [
               {
                 "account_id": "00000000-0000-0000-0000-000000000001",
-                "numerator": "1",
-                "denominator": "2"
+                "share": {
+                  "numerator": "1",
+                  "denominator": "2"
+                }
               }
             ]
           },
