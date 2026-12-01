@@ -95,9 +95,15 @@ pub(crate) fn validate_transition(
                     None => RecognitionEngine::adopt(prior, &request)?,
                 })
             }
-            AuthoritativeRecordV1::PendingExpiry(expiry) => Some(
-                crate::expiry::PendingExpiryEngine::expire(transition.prior(), expiry)?,
-            ),
+            AuthoritativeRecordV1::PendingExpiry(expiry) => {
+                let prior = transition.prior();
+                Some(match trail {
+                    Some(trail) => {
+                        crate::expiry::PendingExpiryEngine::expire_traced(prior, expiry, trail)?
+                    }
+                    None => crate::expiry::PendingExpiryEngine::expire(prior, expiry)?,
+                })
+            }
             // A new security's commit also declares its unit; a revision
             // declares nothing.
             AuthoritativeRecordV1::Security(security) if security.prior_revision.is_none() => {
