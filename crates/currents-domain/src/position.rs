@@ -37,8 +37,9 @@ use currents_types::{
     },
     queries::{
         AccountMovementV1, AccountScope, AnchoredBalanceV1, ExplanationEdgeV1,
-        ExplanationNodeKindV1, ExplanationNodeV1, ExplanationV1, FreshnessStatus, FreshnessV1,
-        ManualAssertionV1, MovementSummaryV1, PositionAssertionV1, PositionResponseV1,
+        ExplanationNodeKindV1, ExplanationNodeV1, ExplanationRelationshipV1, ExplanationV1,
+        FreshnessStatus, FreshnessV1, ManualAssertionV1, MissingInputV1, MovementSummaryV1,
+        OmissionReasonV1, PositionAssertionV1, PositionResponseV1,
     },
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1},
@@ -334,7 +335,7 @@ fn balances(
     state: &DomainState,
     components: &BTreeMap<ComponentId, SetAccountCatalogV1>,
     requested: Boundary,
-    codes: &mut BTreeSet<&'static str>,
+    codes: &mut BTreeSet<MissingInputV1>,
 ) -> Result<BTreeMap<ComponentId, Reading>, EngineError> {
     let aliases = aliases(state);
     let mut readings: BTreeMap<ComponentId, Reading> = BTreeMap::new();
@@ -363,7 +364,7 @@ fn balances(
                 continue;
             }
             let SourceValue::Known(amount) = facet.amount else {
-                codes.insert("unknown_amount");
+                codes.insert(MissingInputV1::UnknownAmount);
                 continue;
             };
             for (component, catalog) in components.iter().filter(|(c, _)| bound.contains(c)) {
@@ -373,21 +374,23 @@ fn balances(
                     fits = false;
                 };
                 if bound.len() > 1 {
-                    miss("ambiguous_alias");
+                    miss(MissingInputV1::AmbiguousAlias);
                 }
                 match kind {
                     BalanceKindV1::Posted => {}
-                    BalanceKindV1::Unknown => miss("unknown_balance_kind"),
+                    BalanceKindV1::Unknown => miss(MissingInputV1::UnknownBalanceKind),
                     BalanceKindV1::Available
                     | BalanceKindV1::Statement
                     | BalanceKindV1::Payoff
-                    | BalanceKindV1::AccruedInterest => miss("incompatible_balance_kind"),
+                    | BalanceKindV1::AccruedInterest => {
+                        miss(MissingInputV1::IncompatibleBalanceKind)
+                    }
                 }
                 if amount.unit_id != catalog.unit_id {
-                    miss("incompatible_unit");
+                    miss(MissingInputV1::IncompatibleUnit);
                 }
                 if boundary.is_none() {
-                    miss("unknown_as_of");
+                    miss(MissingInputV1::UnknownAsOf);
                 }
                 let reading = readings.entry(*component).or_default();
                 reading.assertions.push(PositionAssertionV1 {
@@ -437,7 +440,7 @@ fn journal(
     component: ComponentId,
     catalog: &SetAccountCatalogV1,
     day: Date,
-    codes: &mut BTreeSet<&'static str>,
+    codes: &mut BTreeSet<MissingInputV1>,
 ) -> Result<(MovementSummaryV1, Option<Anchored>), EngineError> {
     let account = catalog.account_id;
     let anchored = anchor(state, account, day)?;
@@ -456,7 +459,7 @@ fn journal(
         counted.insert(leg.id);
     }
     let net = if unmapped {
-        codes.insert("missing_date_mapping");
+        codes.insert(MissingInputV1::MissingDateMapping);
         SourceValue::Unknown
     } else {
         SourceValue::Known(net.normalized()?)
@@ -468,7 +471,7 @@ fn journal(
         net_movement: net.clone(),
     };
     let Some((anchor, segment)) = anchored else {
-        codes.insert("unknown_opening");
+        codes.insert(MissingInputV1::UnknownOpening);
         return Ok((summary, None));
     };
     let amount = match net {
@@ -687,12 +690,12 @@ impl PositionEngine {
             let reading = readings.remove(component).unwrap_or_default();
             let chosen = select(&reading.candidates, &priority).ok();
             if chosen.is_none() {
-                codes.insert("conflict");
+                codes.insert(MissingInputV1::Conflict);
             }
             let listed = observations.remove(component).unwrap_or_default();
             let manual_chosen = manual_tier(chosen.as_deref(), &listed);
             if manual_chosen.is_err() {
-                codes.insert("manual_conflict");
+                codes.insert(MissingInputV1::ManualConflict);
             }
             // Labels, coverage and discrepancies describe the selection and
             // never change it.
@@ -729,7 +732,7 @@ impl PositionEngine {
             // else the anchored balance, each in the source's convention: a
             // liability's is the amount owed.
             let amount = match (chosen, manual_chosen, &anchored) {
-                (None, ..) => Found::Missing("conflict"),
+                (None, ..) => Found::Missing(OmissionReasonV1::Conflict),
                 (Some(chosen), ..) if !chosen.is_empty() => {
                     let ids: BTreeSet<RecordId> =
                         chosen.iter().map(|c| c.observation.into()).collect();
@@ -745,7 +748,7 @@ impl PositionEngine {
                         ),
                     )
                 }
-                (_, Err(_), _) => Found::Missing("manual_conflict"),
+                (_, Err(_), _) => Found::Missing(OmissionReasonV1::ManualConflict),
                 (_, Ok(manual), _) if !manual.is_empty() => {
                     let ids: BTreeSet<RecordId> =
                         manual.iter().map(|m| m.observation.id.into()).collect();
@@ -759,7 +762,7 @@ impl PositionEngine {
                         Basis::Manual { unknown_share },
                     )
                 }
-                (_, _, None) => Found::Missing("unknown_opening"),
+                (_, _, None) => Found::Missing(OmissionReasonV1::UnknownOpening),
                 (_, _, Some((anchored, counted))) => match anchored.amount {
                     SourceValue::Known(amount) => {
                         let (opening, _) = anchor(state, catalog.account_id, day)?
@@ -768,8 +771,8 @@ impl PositionEngine {
                         // the anchored balance never subtracts (ruling G7 on
                         // #33), so the balance is not counted.
                         if unresolved_payment(state, *component, opening.cutoff, day) {
-                            codes.insert("unresolved_loan_payment");
-                            Found::Missing("unresolved_loan_payment")
+                            codes.insert(MissingInputV1::UnresolvedLoanPayment);
+                            Found::Missing(OmissionReasonV1::UnresolvedLoanPayment)
                         } else {
                             Found::Known(
                                 journal_sign(catalog.normal_sign, amount)?,
@@ -778,7 +781,7 @@ impl PositionEngine {
                             )
                         }
                     }
-                    _ => Found::Missing("missing_date_mapping"),
+                    _ => Found::Missing(OmissionReasonV1::MissingDateMapping),
                 },
             };
             found.push((*component, amount));
@@ -799,7 +802,7 @@ impl PositionEngine {
             freshness: labels,
             coverage: coverage(state, &sources),
             discrepancies,
-            missing_inputs: codes.into_iter().map(String::from).collect(),
+            missing_inputs: codes.into_iter().collect(),
             aggregate: household.aggregate,
             conversions: household.conversions,
             ownership_effects: household.ownership_effects,
@@ -873,12 +876,16 @@ impl PositionEngine {
             .chain(manual_selected.iter().map(|m| m.observation.id.into()))
             .collect();
         for id in &picked {
-            graph.edge(component, *id, "selected");
+            graph.edge(component, *id, ExplanationRelationshipV1::Selected);
         }
         for a in &conflicting {
             for b in &conflicting {
                 if a.observation < b.observation && a.amount != b.amount {
-                    graph.edge(a.observation, b.observation, "conflicts_with");
+                    graph.edge(
+                        a.observation,
+                        b.observation,
+                        ExplanationRelationshipV1::ConflictsWith,
+                    );
                 }
             }
         }
@@ -895,8 +902,12 @@ impl PositionEngine {
                 ExplanationNodeKindV1::Decision,
                 format!("opening recognition at cutoff {cutoff}"),
             );
-            graph.edge(anchor.segment, component, "anchors");
-            graph.edge(opening, anchor.segment, "anchors");
+            graph.edge(
+                anchor.segment,
+                component,
+                ExplanationRelationshipV1::Anchors,
+            );
+            graph.edge(opening, anchor.segment, ExplanationRelationshipV1::Anchors);
         }
         // The rate the aggregate reads for the component, which converts its
         // amount only when it is fresh or not assessed and the product is
@@ -909,7 +920,11 @@ impl PositionEngine {
                 summary,
             );
             if conversion.converted.is_some() {
-                graph.edge(conversion.observation, component, "converts");
+                graph.edge(
+                    conversion.observation,
+                    component,
+                    ExplanationRelationshipV1::Converts,
+                );
             }
         }
         // Source priority decides the selection, and the ownership perimeter
@@ -924,14 +939,14 @@ impl PositionEngine {
         .flatten()
         {
             let revision = graph.revision(state, version)?;
-            graph.edge(revision, component, "governs");
+            graph.edge(revision, component, ExplanationRelationshipV1::Governs);
         }
         if let Some(version) = version(&policy.freshness_thresholds)
             && !picked.is_empty()
         {
             let revision = graph.revision(state, version)?;
             for id in &picked {
-                graph.edge(revision, *id, "labels");
+                graph.edge(revision, *id, ExplanationRelationshipV1::Labels);
             }
         }
         Ok(ExplanationV1 {
@@ -944,7 +959,7 @@ impl PositionEngine {
                 .map(|(from, to, relationship)| ExplanationEdgeV1 {
                     from,
                     to,
-                    relationship: relationship.into(),
+                    relationship,
                 })
                 .collect(),
         })
@@ -956,7 +971,7 @@ impl PositionEngine {
 #[derive(Default)]
 struct Graph {
     nodes: BTreeMap<RecordId, ExplanationNodeV1>,
-    edges: BTreeSet<(RecordId, RecordId, &'static str)>,
+    edges: BTreeSet<(RecordId, RecordId, ExplanationRelationshipV1)>,
 }
 
 impl Graph {
@@ -971,7 +986,7 @@ impl Graph {
         &mut self,
         from: impl Into<RecordId>,
         to: impl Into<RecordId>,
-        relationship: &'static str,
+        relationship: ExplanationRelationshipV1,
     ) {
         self.edges.insert((from.into(), to.into(), relationship));
     }

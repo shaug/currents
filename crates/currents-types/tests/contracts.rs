@@ -42,6 +42,7 @@ use currents_types::{
     amount::Amount,
     commands::DecisionEnvelopeV1,
     ids::{CommitSeq, UnitId},
+    queries::{AggregateObstructionV1, AggregateV1, MissingInputV1},
     records::AuthoritativeRecordV1,
     time::{SourceValue, TemporalValue},
 };
@@ -99,6 +100,18 @@ fn strict_bounds() {
     let position: currents_protocol::QueryResponseV1 =
         decode(&serde_json::to_vec(&specified).unwrap())
             .expect("C09 incomplete position contract must decode");
+    // The C09 codes decode to their typed values.
+    let currents_protocol::QueryOutputV1::Position(response) = &position.output else {
+        panic!("a position response")
+    };
+    assert_eq!(response.missing_inputs, vec![MissingInputV1::UnknownOpening]);
+    assert_eq!(
+        response.aggregate,
+        AggregateV1::Indeterminate {
+            components: vec![],
+            obstructions: vec![AggregateObstructionV1::UnknownOpening],
+        }
+    );
     assert_eq!(serde_json::to_value(position).unwrap(), specified);
     let outputs: Value = serde_json::from_str(&fixture("query-outputs.json")).unwrap();
     for aggregate in outputs["aggregate"].as_array().unwrap() {

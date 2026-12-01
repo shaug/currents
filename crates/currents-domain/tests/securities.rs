@@ -49,7 +49,7 @@ use currents_types::{
     },
     measure::{Money, Quantity},
     policy::PolicyReferenceV1,
-    queries::AccountScope,
+    queries::{AccountScope, MissingInputV1},
     recognition::{
         AccountOriginV1, ActivityRequestV1, AdoptedLegV1, ControlRoleV1, SourceFacetBindingV1,
     },
@@ -2283,7 +2283,7 @@ fn cur_021_quantity_opening_refusals() {
     assert!(
         position
             .missing_inputs
-            .contains(&"unknown_opening".to_string())
+            .contains(&MissingInputV1::UnknownOpening)
     );
 }
 

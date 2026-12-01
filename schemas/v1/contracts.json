@@ -3424,7 +3424,25 @@
                 },
                 "obstructions": {
                   "items": {
-                    "maxLength": 1048576,
+                    "enum": [
+                      "unknown_ownership",
+                      "unknown_reporting_currency",
+                      "unsupported_class",
+                      "conflict",
+                      "manual_conflict",
+                      "unknown_opening",
+                      "missing_date_mapping",
+                      "unresolved_loan_payment",
+                      "unknown_quantity",
+                      "missing_value",
+                      "price_basis_mismatch",
+                      "missing_rate",
+                      "stale_rate",
+                      "inexact_conversion",
+                      "inexact_share",
+                      "overlap_unresolved",
+                      "transfer_membership"
+                    ],
                     "type": "string"
                   },
                   "maxItems": 16384,
@@ -3558,7 +3576,24 @@
                         "type": "array"
                       },
                       "reason": {
-                        "maxLength": 1048576,
+                        "enum": [
+                          "unknown_ownership",
+                          "unknown_reporting_currency",
+                          "unsupported_class",
+                          "conflict",
+                          "manual_conflict",
+                          "unknown_opening",
+                          "missing_date_mapping",
+                          "unresolved_loan_payment",
+                          "unknown_quantity",
+                          "missing_value",
+                          "price_basis_mismatch",
+                          "missing_rate",
+                          "stale_rate",
+                          "inexact_conversion",
+                          "inexact_share",
+                          "overlap_unresolved"
+                        ],
                         "type": "string"
                       }
                     },
@@ -3816,7 +3851,25 @@
                 },
                 "obstructions": {
                   "items": {
-                    "maxLength": 1048576,
+                    "enum": [
+                      "unknown_ownership",
+                      "unknown_reporting_currency",
+                      "unsupported_class",
+                      "conflict",
+                      "manual_conflict",
+                      "unknown_opening",
+                      "missing_date_mapping",
+                      "unresolved_loan_payment",
+                      "unknown_quantity",
+                      "missing_value",
+                      "price_basis_mismatch",
+                      "missing_rate",
+                      "stale_rate",
+                      "inexact_conversion",
+                      "inexact_share",
+                      "overlap_unresolved",
+                      "transfer_membership"
+                    ],
                     "type": "string"
                   },
                   "maxItems": 16384,
@@ -88496,7 +88549,14 @@
                 "type": "string"
               },
               "relationship": {
-                "maxLength": 1048576,
+                "enum": [
+                  "selected",
+                  "conflicts_with",
+                  "anchors",
+                  "governs",
+                  "labels",
+                  "converts"
+                ],
                 "type": "string"
               },
               "to": {
@@ -88788,7 +88848,19 @@
               },
               "missing_inputs": {
                 "items": {
-                  "maxLength": 1048576,
+                  "enum": [
+                    "ambiguous_alias",
+                    "incompatible_balance_kind",
+                    "unknown_balance_kind",
+                    "incompatible_unit",
+                    "unknown_as_of",
+                    "unknown_amount",
+                    "conflict",
+                    "manual_conflict",
+                    "unknown_opening",
+                    "missing_date_mapping",
+                    "unresolved_loan_payment"
+                  ],
                   "type": "string"
                 },
                 "maxItems": 16384,
@@ -92384,7 +92456,25 @@
                                 },
                                 "obstructions": {
                                   "items": {
-                                    "maxLength": 1048576,
+                                    "enum": [
+                                      "unknown_ownership",
+                                      "unknown_reporting_currency",
+                                      "unsupported_class",
+                                      "conflict",
+                                      "manual_conflict",
+                                      "unknown_opening",
+                                      "missing_date_mapping",
+                                      "unresolved_loan_payment",
+                                      "unknown_quantity",
+                                      "missing_value",
+                                      "price_basis_mismatch",
+                                      "missing_rate",
+                                      "stale_rate",
+                                      "inexact_conversion",
+                                      "inexact_share",
+                                      "overlap_unresolved",
+                                      "transfer_membership"
+                                    ],
                                     "type": "string"
                                   },
                                   "maxItems": 16384,
@@ -92518,7 +92608,24 @@
                                         "type": "array"
                                       },
                                       "reason": {
-                                        "maxLength": 1048576,
+                                        "enum": [
+                                          "unknown_ownership",
+                                          "unknown_reporting_currency",
+                                          "unsupported_class",
+                                          "conflict",
+                                          "manual_conflict",
+                                          "unknown_opening",
+                                          "missing_date_mapping",
+                                          "unresolved_loan_payment",
+                                          "unknown_quantity",
+                                          "missing_value",
+                                          "price_basis_mismatch",
+                                          "missing_rate",
+                                          "stale_rate",
+                                          "inexact_conversion",
+                                          "inexact_share",
+                                          "overlap_unresolved"
+                                        ],
                                         "type": "string"
                                       }
                                     },
@@ -92776,7 +92883,25 @@
                                 },
                                 "obstructions": {
                                   "items": {
-                                    "maxLength": 1048576,
+                                    "enum": [
+                                      "unknown_ownership",
+                                      "unknown_reporting_currency",
+                                      "unsupported_class",
+                                      "conflict",
+                                      "manual_conflict",
+                                      "unknown_opening",
+                                      "missing_date_mapping",
+                                      "unresolved_loan_payment",
+                                      "unknown_quantity",
+                                      "missing_value",
+                                      "price_basis_mismatch",
+                                      "missing_rate",
+                                      "stale_rate",
+                                      "inexact_conversion",
+                                      "inexact_share",
+                                      "overlap_unresolved",
+                                      "transfer_membership"
+                                    ],
                                     "type": "string"
                                   },
                                   "maxItems": 16384,
@@ -94652,7 +94777,19 @@
                     },
                     "missing_inputs": {
                       "items": {
-                        "maxLength": 1048576,
+                        "enum": [
+                          "ambiguous_alias",
+                          "incompatible_balance_kind",
+                          "unknown_balance_kind",
+                          "incompatible_unit",
+                          "unknown_as_of",
+                          "unknown_amount",
+                          "conflict",
+                          "manual_conflict",
+                          "unknown_opening",
+                          "missing_date_mapping",
+                          "unresolved_loan_payment"
+                        ],
                         "type": "string"
                       },
                       "maxItems": 16384,
@@ -95639,7 +95776,19 @@
                           },
                           "missing_inputs": {
                             "items": {
-                              "maxLength": 1048576,
+                              "enum": [
+                                "ambiguous_alias",
+                                "incompatible_balance_kind",
+                                "unknown_balance_kind",
+                                "incompatible_unit",
+                                "unknown_as_of",
+                                "unknown_amount",
+                                "conflict",
+                                "manual_conflict",
+                                "unknown_opening",
+                                "missing_date_mapping",
+                                "unresolved_loan_payment"
+                              ],
                               "type": "string"
                             },
                             "maxItems": 16384,
@@ -96523,7 +96672,14 @@
                             "type": "string"
                           },
                           "relationship": {
-                            "maxLength": 1048576,
+                            "enum": [
+                              "selected",
+                              "conflicts_with",
+                              "anchors",
+                              "governs",
+                              "labels",
+                              "converts"
+                            ],
                             "type": "string"
                           },
                           "to": {
