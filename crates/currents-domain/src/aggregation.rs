@@ -24,7 +24,7 @@ use currents_types::{
     associations::{AssociationRevisionV1, RelationshipFacetRoleV1},
     errors::EngineError,
     evidence::{CoverageStatus, ImportReceiptV1, RelationshipKind, SourceIdentityV1},
-    ids::{AccountId, CommitSeq, ComponentId, FacetId, ObservationId, RecordId, UnitId},
+    ids::{AccountId, CommitSeq, ComponentId, FacetId, LegId, ObservationId, RecordId, UnitId},
     investments::PositionV1,
     ledger::{AccountClass, AccountComponentV1, FinancialLegV1, UnitKind},
     measure::{Money, Quantity},
@@ -57,9 +57,8 @@ pub(crate) enum Basis {
     /// line, so it never decides a transfer leg. `unknown_share` holds when
     /// one of them states a share that is not known.
     Manual { unknown_share: bool },
-    /// The anchored balance, which adds the legs its evidence lists to its
-    /// anchor's opening.
-    Anchored(Box<Anchor>),
+    /// The anchored balance, which adds these legs to its anchor's opening.
+    Anchored(Box<Anchor>, BTreeSet<LegId>),
     /// The quantity a position's recognitions post after its quantity
     /// account's live opening. No transfer leg on it is decided.
     Recognized,
@@ -570,13 +569,12 @@ fn member(
     day: Date,
     head: &AssociationRevisionV1,
     leg: &FinancialLegV1,
-    evidence: &[RecordId],
     basis: Option<&Basis>,
 ) -> Result<Member, EngineError> {
     let reported = match basis {
         None | Some(Basis::Manual { .. } | Basis::Recognized) => return Ok(Member::Unknown),
         Some(Basis::Reported(reported)) => reported,
-        Some(Basis::Anchored(anchor)) => return opened(state, day, head, leg, evidence, anchor),
+        Some(Basis::Anchored(anchor, legs)) => return opened(state, day, head, leg, anchor, legs),
     };
     let lines = lines(state, head, leg)?;
     let mut joined: Option<Member> = None;
@@ -598,8 +596,8 @@ fn member(
 }
 
 /// Whether the anchored balance includes `leg` (#190). It includes the legs
-/// it adds after the cutoff, its `evidence`, and adds none after `day`, so
-/// it excludes a leg dated after `day`. A leg at or before the cutoff is
+/// it adds after the cutoff, `legs`, and adds none after `day`, so it
+/// excludes a leg dated after `day`. A leg at or before the cutoff is
 /// inside the opening when the opening's `included_activity` names one of
 /// its lines. It is outside when the inclusion set is complete and omits
 /// it: a receipt from the opening evidence's source reports complete
@@ -610,10 +608,10 @@ fn opened(
     day: Date,
     head: &AssociationRevisionV1,
     leg: &FinancialLegV1,
-    evidence: &[RecordId],
     anchor: &Anchor,
+    legs: &BTreeSet<LegId>,
 ) -> Result<Member, EngineError> {
-    if evidence.contains(&leg.id.into()) {
+    if legs.contains(&leg.id) {
         return Ok(Member::Included);
     }
     let cutoff = Boundary::Date(anchor.cutoff);
@@ -658,7 +656,6 @@ fn opened(
 struct Counted<'a> {
     component: ComponentId,
     share: (i128, i128),
-    evidence: &'a [RecordId],
     basis: Option<&'a Basis>,
     by: ComponentId,
 }
@@ -748,7 +745,7 @@ fn transfers(
                 continue;
             };
             unknown_sender |= leg.movement.coefficient < 0 && leg.movement.unit_id != currency;
-            let m = member(state, day, head, leg, c.evidence, c.basis)?;
+            let m = member(state, day, head, leg, c.basis)?;
             match leg.movement.coefficient.signum() {
                 -1 => {
                     sending = Some(sending.map_or(m, |s| s.and(m)));
@@ -865,8 +862,7 @@ fn ownership_effects(
                     _ => continue,
                 };
                 let excluded = |leg: &FinancialLegV1, c: &Counted<'_>| {
-                    member(state, day, head, leg, c.evidence, c.basis)
-                        .map(|m| m == Member::Excluded)
+                    member(state, day, head, leg, c.basis).map(|m| m == Member::Excluded)
                 };
                 if excluded(sent, from)? && excluded(received, to)? {
                     continue;
@@ -994,7 +990,6 @@ pub(crate) fn aggregate(
                         Counted {
                             component: c.component,
                             share: *share,
-                            evidence: &c.evidence,
                             basis: Some(basis),
                             by: c.component,
                         },
@@ -1014,7 +1009,6 @@ pub(crate) fn aggregate(
                         Counted {
                             component: c.component,
                             share: *share,
-                            evidence: &c.evidence,
                             basis: None,
                             by: total.map_or(c.component, |t| t.id),
                         },

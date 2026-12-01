@@ -13,7 +13,8 @@
     "integrity_failure",
     "storage_failure",
     "canceled",
-    "result_unknown"
+    "result_unknown",
+    "response_too_large"
   ],
   "next_actions": [
     "authenticate",
@@ -137,6 +138,12 @@
       ],
       "field": null,
       "next_action": "retry_same_command"
+    },
+    {
+      "class": "response_too_large",
+      "affected_scope": [],
+      "field": null,
+      "next_action": "correct_input"
     }
   ]
 }

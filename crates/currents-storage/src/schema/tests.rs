@@ -127,3 +127,39 @@ async fn history_commit_queries_search_by_commit() {
     pool.close().await;
     assert!(failures.is_empty(), "history commit reads: {failures:#?}");
 }
+
+#[tokio::test]
+async fn history_effect_records_search_by_id() {
+    let (_directory, pool) = initialized_pool().await;
+    // A record or invalidation effect names a record by ID alone. Each ID is
+    // one search of the definitions' primary key, which leads with the ID; the
+    // permitted kinds only filter that ID's rows, so they add no searches.
+    let explain = format!("EXPLAIN QUERY PLAN {}", history::DEFINITION_KIND_COUNTS);
+    let plan = sqlx::query(sqlx::AssertSqlSafe(explain.as_str()))
+        .bind(r#"["00000000-0000-0000-0000-000000000001"]"#)
+        .bind(serde_json::to_string(crate::references::RECORDS).unwrap())
+        .bind(1_i64)
+        .fetch_all(pool.pool())
+        .await
+        .unwrap();
+    let details: Vec<String> = plan.iter().map(|row| row.get("detail")).collect();
+    pool.close().await;
+    assert_eq!(
+        details,
+        [
+            "SCAN p VIRTUAL TABLE INDEX 1:",
+            "CORRELATED SCALAR SUBQUERY 2",
+            "SEARCH d USING INDEX sqlite_autoindex_currents_definitions_1 (id=?)",
+            "LIST SUBQUERY 1",
+            "SCAN json_each VIRTUAL TABLE INDEX 1:",
+            "CREATE BLOOM FILTER",
+            "USE TEMP B-TREE FOR ORDER BY",
+        ],
+        "effect record lookup"
+    );
+    // The writer runs the same statement inside its authority transaction.
+    assert!(
+        include_str!("../../../../vendor/doubleentry/src/store/sql/write/authority.rs")
+            .contains(history::DEFINITION_KIND_COUNTS)
+    );
+}
