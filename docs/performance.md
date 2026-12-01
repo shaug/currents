@@ -9,10 +9,10 @@ about 18 minutes, and holds 140 MiB at its peak instead of 512 MiB. See
 [After #303](#after-303).
 
 Pending holds, loan payments, renames, estimates and policy revisions also
-bring back the full audits. A 50,000-record household that writes every
-record kind replays in time that grows with the square of its history: a
-commit in the last tenth costs four times as much user CPU as one in the
-second. See [Every record kind](#every-record-kind).
+bring back the full audits. A 50,000-record household that writes them
+replays in time that grows with the square of its history: a commit in the
+last tenth costs four times as much user CPU as one in the second. See
+[Holds, loans, estimates and policy](#holds-loans-estimates-and-policy).
 
 Before #303, full startup replay was too slow for a household history, and
 its cost grew faster than the history. A synthetic household needed 1 to 3
@@ -30,8 +30,8 @@ smaller store is a prefix of the larger ones. Each command goes through
 `Writer::commit` with a frozen plan from the same domain engines the service
 planner calls. Replay therefore verifies real content. The history holds
 only record kinds that current commands write, with no superseded kinds or
-old versions. [Every record kind](#every-record-kind) describes the
-benchmark's history.
+old versions. [Holds, loans, estimates and
+policy](#holds-loans-estimates-and-policy) describes the benchmark's history.
 
 The runs up to [After #303](#after-303) used a history of imports, posted
 adoptions, trades and exchanges alone. Its household has 49 accounts: 3
@@ -242,11 +242,13 @@ segment re-emission, every later commit gets the full identity audit, so such
 a history still replays in time that grows faster than the history. Keeping
 the trail across those records is not done yet.
 
-## Every record kind
+## Holds, loans, estimates and policy
 
 The benchmark history holds every kind of record the service's commands
-write. The household has 55 accounts: the 49 above, a house and a car, a
-mortgage and a car loan, and an interest account for each loan. From
+write except association and correction revisions, whose cost the end of
+[After #303](#after-303) describes. The household has 55 accounts: the 49
+above, a house and a car, a mortgage and a car loan, and an interest account
+for each loan. From
 2016-01-01 each account imports its rows once a day, as a feed does, and the
 owner adopts each row in its own command: about four purchases a day, two
 paychecks every two weeks, monthly utilities and interest, a buy of each
