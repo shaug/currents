@@ -8,6 +8,12 @@ see the end of [After #303](#after-303). `recover_into` replays a
 about 18 minutes, and holds 140 MiB at its peak instead of 512 MiB. See
 [After #303](#after-303).
 
+Pending holds, loan payments, renames, estimates and policy revisions also
+bring back the full audits. A 50,000-record household that writes every
+record kind replays in time that grows with the square of its history: a
+commit in the last tenth costs four times as much user CPU as one in the
+second. See [Every record kind](#every-record-kind).
+
 Before #303, full startup replay was too slow for a household history, and
 its cost grew faster than the history. A synthetic household needed 1 to 3
 minutes to replay 5,000 records, 9 to 13 minutes for 20,000 and about 40
@@ -22,27 +28,30 @@ record those measurements.
 household history and copies the store each time it passes a size, so every
 smaller store is a prefix of the larger ones. Each command goes through
 `Writer::commit` with a frozen plan from the same domain engines the service
-planner calls: catalog, import publication, activity adoption, investment
-trades and currency exchange. Replay therefore verifies real content. The
-history holds only record kinds that current commands write, with no
-superseded kinds or old versions.
+planner calls. Replay therefore verifies real content. The history holds
+only record kinds that current commands write, with no superseded kinds or
+old versions. [Every record kind](#every-record-kind) describes the
+benchmark's history.
 
-The household has 49 accounts: 3 checking, 4 savings, 4 cards, brokerage cash,
-a euro account, 3 security positions with their controls, 19 spending and 2
-income categories, and the exchange, opening, unresolved, disposal and gain
-controls. From 2016-01-01 it imports each account's rows once a day and
-adopts each row in its own command: about four purchases a day, two
-paychecks every two weeks, monthly rent, utilities, interest and a buy of each
-position, two dollar-to-euro exchanges a month, and occasional euro spending.
-That is about 18,000 records and 3,000 commits a year, so 200,000 records is
-about ten years. A record is one authoritative row: an observation, a parse
-product, a leg, an adoption, a recognition, a manifest, a decision and so on.
+The runs up to [After #303](#after-303) used a history of imports, posted
+adoptions, trades and exchanges alone. Its household has 49 accounts: 3
+checking, 4 savings, 4 cards, brokerage cash, a euro account, 3 security
+positions with their controls, 19 spending and 2 income categories, and the
+exchange, opening, unresolved, disposal and gain controls. From 2016-01-01 it
+imports each account's rows once a day and adopts each row in its own
+command: about four purchases a day, two paychecks every two weeks, monthly
+rent, utilities, interest and a buy of each position, two dollar-to-euro
+exchanges a month, and occasional euro spending. That is about 18,000
+records and 3,000 commits a year, so 200,000 records is about ten years. A
+record is one authoritative row: an observation, a parse product, a leg, an
+adoption, a recognition, a manifest, a decision and so on.
 
 `replay` opens the store with `EncryptedStore::open` and runs
 `Service::recover_into` into a fresh destination, as a host does at startup.
-`phases` repeats the same work with a timer around each phase. `measure` runs
-each mode in its own process under `/usr/bin/time` for peak memory and CPU
-time. The benchmark is a release-mode example, not a test, so CI never runs it:
+`phases` repeats the same work with a timer around each phase, and reads the
+process's user CPU time at each tenth of the history. `measure` runs each
+mode in its own process under `/usr/bin/time` for peak memory and CPU time.
+The benchmark is a release-mode example, not a test, so CI never runs it:
 
 ```text
 cargo run --release --locked -p currents-service --example replay_benchmark -- \
@@ -232,3 +241,99 @@ recognition audit again, and once it holds an association revision or a
 segment re-emission, every later commit gets the full identity audit, so such
 a history still replays in time that grows faster than the history. Keeping
 the trail across those records is not done yet.
+
+## Every record kind
+
+The benchmark history holds every kind of record the service's commands
+write. The household has 55 accounts: the 49 above, a house and a car, a
+mortgage and a car loan, and an interest account for each loan. From
+2016-01-01 each account imports its rows once a day, as a feed does, and the
+owner adopts each row in its own command: about four purchases a day, two
+paychecks every two weeks, monthly utilities and interest, a buy of each
+position each month, two dollar-to-euro exchanges a month and occasional
+euro spending. The other kinds come at these rates:
+
+- About half of the card purchases first arrive as a pending hold. A hold
+  posts one to three days later, a quarter of them at a higher amount, as a
+  tip does. About one hold in 25 never posts, and the owner expires it a week
+  later.
+- Each month the household pays the mortgage and the car loan from checking.
+  Each payment splits into principal and interest by the loan's balance, and
+  the car loan ends after about five years.
+- Each month the owner renames a spending category and records an estimate of
+  the house's value.
+- Each quarter the owner records an estimate of the car's value and revises
+  the freshness thresholds for both estimates.
+
+That is about 21,000 records and 3,600 commits a year. The 50,059-record
+history runs from 2016-01-01 to 2018-05-15. It holds 1,115 holds, 1,074
+posted purchases that consume a hold, 39 expiries, 58 loan payments, 29
+renames, 39 estimates and 10 policy revisions, beside 2,612 other posted
+adoptions, 87 trades and 57 exchanges.
+
+With `--statements KIB`, each account instead imports one statement a month:
+a file of the month's rows, and a statement document of `KIB` kibibytes as
+an inert text attachment. The owner adopts the month's rows when its
+statement arrives. A statement lists only posted activity, so this variant
+has no holds or expiries. A 300 KiB document matches the design's
+qualification dataset, whose 10 GiB of evidence for 100 accounts over 30
+years comes to about 290 KiB per account each month
+([technical design](technical-design.md), section 14).
+
+```text
+cargo run --release --locked -p currents-service --example replay_benchmark -- \
+    generate --out DIR --sizes 50000 [--statements 300]
+cargo run --release --locked -p currents-service --example replay_benchmark -- \
+    measure --source DIR/source-50000.db --runs 1 --modes phases,replay
+```
+
+### Measured on 2026-11-30
+
+The runs used commit ca96a5f, built in release mode from a copy outside the
+repository, on the Apple M5 Max (18 cores, 128 GiB) with macOS 26.7.1. Up to
+twelve other agents shared the machine. The load average was 9 to 17 during
+the `phases` run of the full mix and up to 98 during the other runs. User CPU
+time is the result; wall times are context.
+
+Replay of this history grows with its square again. `phases` reads the
+process's user CPU at each tenth of the replay loop. In the 50,059-record
+history, a commit in the last tenth costs 4.1 times as much user CPU as one
+in the second tenth. Per commit, in milliseconds:
+
+| Tenth | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| User CPU | 9.3 | 11.9 | 16.6 | 19.3 | 25.3 | 27.0 | 27.5 | 32.8 | 34.1 | 49.0 |
+| `ReplayEngine::apply` (wall) | 1.1 | 2.6 | 5.4 | 7.0 | 10.5 | 11.2 | 11.8 | 14.8 | 15.6 | 23.7 |
+| Recognition and identity audits (wall) | 0.8 | 2.1 | 4.4 | 5.7 | 8.9 | 9.0 | 9.8 | 12.2 | 13.0 | 20.1 |
+
+The read and the native rebuild stay between 2.7 and 18 ms per commit and
+follow the machine's load. Apply and the audits rise in proportion to the
+history before each commit. The audit trail covers none of the new kinds, so
+a commit that adopts a hold, posts a purchase against a hold, expires a hold,
+pays a loan, renames a category, records an estimate or revises the policy
+runs the full recognition and identity audits again. About one commit in four
+is such a commit. `apply` also plans each hold and each purchase against a
+hold against every earlier adoption, and copies the state for a rename or an
+estimate. [#335](https://github.com/shaug/currents/issues/335) covers these
+commits.
+
+The whole process that opens the store and runs `recover_into` took 397 s
+of user CPU and 420 s of system CPU, and held 267 MiB at its peak. The
+history of imports, adoptions, trades and exchanges alone took 226 s of user
+CPU at 50,000 records ([After #303](#after-303)). `recover_into` took
+1,536 s of wall time with the load average near 80. The `phases` run took
+216 s of user CPU in its replay loop and 336 s in all.
+
+The statement variant's 50,148-record history runs from 2016-01-01 to
+2019-03-31 and holds 585 statements with their documents in a 323 MB store.
+It writes no holds, so few of its commits leave the audit trail, and its
+replay loop's user CPU per commit rises only from 10.7 ms in the second
+tenth to 14.6 ms in the last:
+
+| Tenth | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| User CPU, statements | 10.5 | 10.7 | 11.9 | 12.6 | 12.6 | 13.1 | 14.1 | 13.3 | 14.6 | 14.6 |
+
+Its evidence bytes move the cost into storage. The `phases` process took
+176 s of user CPU and 651 s of system CPU, and auditing the destination
+alone took 1,332 s of wall time with the load average between 30 and 90.
