@@ -1,9 +1,44 @@
-//! The tests each ticket gate requires, in one list.
+//! Each ticket gate, the files its report hashes, and the tests it requires.
 //!
-//! `cargo xtask ticket CUR-0xx` reads its tests from here, and the core gate's
-//! test pool checks every entry against the tests the workspace binaries list,
-//! so an inventory that drifts from its tests fails CI without a nested build.
+//! `cargo xtask ticket CUR-0xx` runs the gate this file lists, and the core
+//! gate's test pool checks every suite against the tests the workspace binaries
+//! list, so an inventory that drifts from its tests fails CI without a nested
+//! build.
 use std::collections::{BTreeMap, BTreeSet};
+
+/// How a ticket gate runs.
+pub(crate) enum Run {
+    /// List and run each of the ticket's suites, passing these arguments to
+    /// the test binary.
+    Suites(&'static [&'static str]),
+    /// The native platform qualification.
+    Native,
+    /// The SQLCipher target, feature and linked-symbol qualification.
+    Cipher,
+}
+
+/// One ticket gate. Its suites are the ticket's entries in `SUITES`.
+pub(crate) struct Gate {
+    pub ticket: &'static str,
+    pub run: Run,
+    /// Fixtures and sources, from the repository root, whose SHA-256 the
+    /// gate's report records.
+    pub files: &'static [&'static str],
+}
+
+impl Gate {
+    /// A gate that runs its suites with no test binary arguments.
+    const fn suites(ticket: &'static str, files: &'static [&'static str]) -> Self {
+        Self {
+            ticket,
+            run: Run::Suites(&[]),
+            files,
+        }
+    }
+}
+
+/// Runs a suite's tests one at a time.
+const ONE_AT_A_TIME: &[&str] = &["--test-threads=1"];
 
 /// The tests one ticket gate requires from one test binary.
 #[derive(Debug)]
@@ -100,6 +135,11 @@ pub(crate) fn suite(ticket: &str, package: &str, target: &str) -> Result<&'stati
         .ok_or_else(|| format!("{ticket} has no inventory for {package}/{target}"))
 }
 
+/// The gate `cargo xtask ticket <ticket>` runs.
+pub(crate) fn gate(ticket: &str) -> Option<&'static Gate> {
+    GATES.iter().find(|gate| gate.ticket == ticket)
+}
+
 /// Every way the inventories differ from the tests the binaries list, keyed
 /// by the pool's binary label. Empty when they agree.
 pub(crate) fn drift(listed: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
@@ -116,6 +156,158 @@ pub(crate) fn drift(listed: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> 
         })
         .collect()
 }
+
+pub(crate) const GATES: &[Gate] = &[
+    Gate {
+        ticket: "CUR-001",
+        run: Run::Suites(ONE_AT_A_TIME),
+        files: &[],
+    },
+    Gate::suites("CUR-002", &[]),
+    Gate {
+        ticket: "CUR-003",
+        run: Run::Suites(ONE_AT_A_TIME),
+        files: &[],
+    },
+    Gate {
+        ticket: "CUR-004",
+        run: Run::Native,
+        files: &[],
+    },
+    Gate::suites("CUR-005", &[]),
+    Gate {
+        ticket: "CUR-006",
+        run: Run::Cipher,
+        files: &[],
+    },
+    Gate::suites("CUR-007", &[]),
+    Gate::suites("CUR-008", &[]),
+    Gate::suites("CUR-009", &[]),
+    Gate::suites("CUR-010", &[]),
+    Gate::suites("CUR-011", &[]),
+    Gate::suites("CUR-012", &[]),
+    Gate::suites(
+        "CUR-013",
+        &[
+            "crates/currents-domain/src/catalog.rs",
+            "crates/currents-domain/src/recognition.rs",
+            "crates/currents-domain/src/segments.rs",
+            "crates/currents-domain/src/policy_history.rs",
+            "crates/currents-domain/src/recognition_replay.rs",
+            "crates/currents-domain/src/replay.rs",
+            "crates/currents-service/src/replay.rs",
+            "fixtures/journeys/s1/authorization.json",
+            "fixtures/journeys/s1/posted.json",
+            "fixtures/journeys/s1/enrichment.json",
+            "crates/currents-domain/tests/recognition.rs",
+            "crates/currents-domain/tests/support/recognition.rs",
+            "crates/currents-service/tests/recognition.rs",
+            "crates/currents-types/src/recognition.rs",
+            "crates/currents-storage/src/references.rs",
+            "fixtures/contracts/v1/recognition/catalog.json",
+            "fixtures/contracts/v1/recognition/pending.json",
+            "fixtures/contracts/v1/recognition/digests.json",
+        ],
+    ),
+    Gate::suites(
+        "CUR-014",
+        &[
+            "crates/currents-service/tests/synthetic_slice.rs",
+            "crates/currents-service/src/import.rs",
+            "crates/currents-service/src/commands.rs",
+            "crates/currents-service/src/service.rs",
+            "crates/currents-storage/src/writer.rs",
+            "crates/currents-storage/src/staging.rs",
+            "fixtures/journeys/s1/authorization.csv",
+            "fixtures/journeys/s1/posted.csv",
+            "fixtures/journeys/s1/enrichment.csv",
+            "docs/qualification/synthetic-slice.md",
+        ],
+    ),
+    Gate::suites("CUR-015", &[]),
+    Gate::suites(
+        "CUR-016",
+        &[
+            "fixtures/journeys/s4/date-floor.json",
+            "fixtures/journeys/s5/reinterpretation.json",
+        ],
+    ),
+    Gate::suites(
+        "CUR-017",
+        &[
+            "fixtures/journeys/s9/offsetting-omissions.json",
+            "fixtures/journeys/s9/circular-anchor.json",
+        ],
+    ),
+    Gate::suites(
+        "CUR-018",
+        &[
+            "fixtures/journeys/position/source-precedence.json",
+            "fixtures/journeys/position/transfer-overlap.json",
+        ],
+    ),
+    Gate::suites("CUR-019", &["fixtures/journeys/s6/processor-change.json"]),
+    Gate::suites("CUR-021", &[]),
+    Gate::suites(
+        "CUR-022",
+        &[
+            "fixtures/investments/basis/cash-b.csv",
+            "fixtures/investments/basis/quantity-q.csv",
+            "fixtures/investments/basis/holdings-q-2026-01-31.json",
+            "fixtures/investments/basis/holdings-q-2025-12-31.json",
+            "fixtures/investments/basis/prices-2026-03-02.json",
+            "fixtures/investments/basis/prices-2026-04-30.json",
+            "fixtures/investments/basis/split-cash-b.csv",
+            "fixtures/investments/basis/split-quantity-q.csv",
+            "tests/oracles/investments/basis.json",
+        ],
+    ),
+    Gate::suites(
+        "CUR-023",
+        &[
+            "fixtures/fx/exchange-usd-eur.csv",
+            "fixtures/fx/exchange-fees.csv",
+            "fixtures/fx/rates-2026-11.json",
+            "tests/oracles/fx/README.md",
+            "tests/oracles/fx/exchange.ledger",
+            "tests/oracles/fx/exchange.beancount",
+            "tests/oracles/fx/expected.json",
+            "fixtures/fx/valuation-cash.csv",
+            "fixtures/fx/valuation-rate.json",
+            "fixtures/fx/prices-usd-2026-11-20.json",
+            "fixtures/fx/prices-usd-2026-11-28.json",
+            "fixtures/fx/prices-eur-2026-11-28.json",
+            "fixtures/fx/holdings-q-2026-10-31.json",
+            "fixtures/fx/holdings-q-2026-11-29.json",
+        ],
+    ),
+    Gate::suites(
+        "CUR-024",
+        &[
+            "fixtures/positions/loans-manual/manual.json",
+            "fixtures/positions/loans-manual/loan-payments.json",
+        ],
+    ),
+    Gate::suites(
+        "CUR-025",
+        &[
+            "crates/currents-planning/src/calendar.rs",
+            "crates/currents-planning/src/commitments.rs",
+            "crates/currents-planning/tests/portable_planning.rs",
+            "crates/currents-service/tests/durable_planning.rs",
+            "fixtures/planning/calendar/edges.json",
+            "fixtures/contracts/v1/records.json",
+        ],
+    ),
+    Gate::suites("CUR-044", &[]),
+    Gate::suites(
+        "CUR-047",
+        &[
+            "schemas/setup/inventory-v1.json",
+            "fixtures/setup/synthetic-household/inventory.json",
+        ],
+    ),
+];
 
 pub(crate) const SUITES: &[Suite] = &[
     Suite::exact(
@@ -892,7 +1084,7 @@ pub(crate) const SUITES: &[Suite] = &[
 
 #[cfg(test)]
 mod tests {
-    use super::{BTreeMap, BTreeSet, SUITES, Suite, drift};
+    use super::{BTreeMap, BTreeSet, GATES, SUITES, Suite, drift, of};
 
     const EXACT: Suite = Suite::exact("CUR-900", "pkg", "target", "cur_900_", &["cur_900_1"]);
     const SUBSET: Suite = Suite::subset("CUR-901", "pkg", "target", &["cur_901_1"]);
@@ -936,6 +1128,36 @@ mod tests {
             let unique: BTreeSet<_> = suite.tests.iter().collect();
             assert_eq!(unique.len(), suite.tests.len(), "{}", suite.label());
             assert!(!suite.tests.is_empty(), "{}", suite.label());
+        }
+    }
+
+    #[test]
+    fn every_gate_has_suites_and_every_suite_one_gate() {
+        let mut tickets = BTreeSet::new();
+        for gate in GATES {
+            assert!(tickets.insert(gate.ticket), "{} twice", gate.ticket);
+            assert!(
+                of(gate.ticket).next().is_some(),
+                "{} has no suites",
+                gate.ticket
+            );
+        }
+        for suite in SUITES {
+            assert!(
+                tickets.contains(suite.ticket),
+                "{} has no gate",
+                suite.label()
+            );
+        }
+    }
+
+    #[test]
+    fn every_gate_file_exists() {
+        let root = crate::checks::root();
+        for gate in GATES {
+            for file in gate.files {
+                assert!(root.join(file).is_file(), "{} {file}", gate.ticket);
+            }
         }
     }
 }
