@@ -436,6 +436,89 @@ fn schema(path: Option<&Path>) -> Result<Value> {
     }
     Ok(json!({"schema":path}))
 }
+/// The contract fixtures, which `generate.py` in this directory writes from
+/// the C02 schema.
+const FIXTURES: &str = "fixtures/contracts/v1";
+
+/// The files under `dir`, by path relative to it, with their bytes.
+fn tree(dir: &Path) -> Result<BTreeMap<PathBuf, Vec<u8>>> {
+    let mut files = vec![];
+    walk(dir, &mut files)?;
+    files
+        .into_iter()
+        .map(|path| {
+            let bytes = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let relative = path.strip_prefix(dir).map_err(|e| e.to_string())?;
+            Ok((relative.to_path_buf(), bytes))
+        })
+        .collect()
+}
+
+/// Copies the fixture generator's inputs and outputs under `from` to the
+/// same paths under `to`.
+fn copy_fixtures(from: &Path, to: &Path) -> Result<()> {
+    for dir in [FIXTURES, "schemas/v1"] {
+        for (path, bytes) in tree(&from.join(dir))? {
+            let path = to.join(dir).join(path);
+            fs::create_dir_all(path.parent().ok_or("fixture without parent")?)
+                .map_err(|e| e.to_string())?;
+            fs::write(path, bytes).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn python(script: &Path, cwd: &Path) -> Result<String> {
+    let script = script.to_str().ok_or("invalid script path")?;
+    // `-B` keeps the run from writing `__pycache__` beside the scripts.
+    checked(Path::new("python3"), &["-B", script], cwd, None)
+}
+
+/// Runs the fixture generator on a copy of its inputs under `root`, and fails
+/// unless it writes exactly the fixtures `root` holds.
+fn fixture_drift(root: &Path) -> Result<Value> {
+    let copy = std::env::temp_dir().join(format!(
+        "currents-fixtures-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+    let run = || {
+        copy_fixtures(root, &copy)?;
+        python(&copy.join(FIXTURES).join("generate.py"), &copy)?;
+        Ok::<_, String>((tree(&root.join(FIXTURES))?, tree(&copy.join(FIXTURES))?))
+    };
+    let result = run();
+    let _ = fs::remove_dir_all(&copy);
+    let (committed, generated) = result?;
+    let changed: BTreeSet<_> = committed
+        .keys()
+        .chain(generated.keys())
+        .filter(|path| committed.get(*path) != generated.get(*path))
+        .map(|path| path.display().to_string())
+        .collect();
+    if !changed.is_empty() {
+        return Err(format!(
+            "fixture drift: run python3 {FIXTURES}/generate.py and review {}",
+            changed.into_iter().collect::<Vec<_>>().join(", ")
+        ));
+    }
+    Ok(json!({"fixtures":FIXTURES,"files":committed.len()}))
+}
+
+/// The generated files that a script writes: the contract fixtures, and the
+/// planning package's rendered bodies, which `validate.py` checks while the
+/// package exists.
+fn generators() -> Result<Value> {
+    let fixtures = fixture_drift(&root())?;
+    let planning = root().join("docs/planning/validate.py");
+    if planning.is_file() {
+        python(&planning, &root())?;
+    }
+    Ok(json!({"fixtures":fixtures,"planning":planning.is_file()}))
+}
 fn generated() -> Result<Value> {
     // C34/C07 own the first generated header/migration. Do not silently approve newly added files.
     let mut found = vec![];
@@ -474,13 +557,14 @@ fn generated() -> Result<Value> {
     for name in [
         "reviewed_inventory_matches_opened_schema",
         "history_commit_queries_search_by_commit",
+        "history_effect_records_search_by_id",
     ] {
         if !schema_verification.contains(&format!("test schema::tests::{name} ... ok")) {
             return Err(format!("schema evidence assertion did not execute: {name}"));
         }
     }
-    if !schema_verification.contains("2 passed; 0 failed; 0 ignored") {
-        return Err("schema evidence assertions did not both pass".into());
+    if !schema_verification.contains("3 passed; 0 failed; 0 ignored") {
+        return Err("schema evidence assertions did not all pass".into());
     }
     Ok(json!({
         "header_migration": "No public generated header; CUR008 migration is bound by exact opened schema attestation and the reviewed inventory.",
@@ -835,6 +919,7 @@ pub fn all(with_docs: bool) -> Result<Value> {
     allowlist(None)?;
     nested_cargo()?;
     schema(None)?;
+    generators()?;
     generated()?;
     workflow(None)?;
     if with_docs {
@@ -842,7 +927,7 @@ pub fn all(with_docs: bool) -> Result<Value> {
     }
     dependencies()?;
     Ok(
-        json!({"quality":"format/compiler/Clippy/allowlist/nested-cargo/schema/header/migration/workflow/dependencies","docs":with_docs}),
+        json!({"quality":"format/compiler/Clippy/allowlist/nested-cargo/schema/generators/header/migration/workflow/dependencies","docs":with_docs}),
     )
 }
 pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
@@ -863,9 +948,22 @@ pub fn qualify(gate: &str, args: &[String]) -> Result<Value> {
 
 #[cfg(test)]
 mod tests {
-    use super::{starts_cargo, unused_dependencies};
+    use super::{FIXTURES, copy_fixtures, fixture_drift, starts_cargo, unused_dependencies};
+    use crate::checks::root;
     use serde_json::json;
     use std::fs;
+
+    #[test]
+    fn a_fixture_the_generator_would_change_fails() {
+        assert!(fixture_drift(&root()).is_ok());
+        let copy = std::env::temp_dir().join(format!("currents-drift-{}", std::process::id()));
+        copy_fixtures(&root(), &copy).unwrap();
+        fs::write(copy.join(FIXTURES).join("records.json"), "[]\n").unwrap();
+        let error = fixture_drift(&copy).unwrap_err();
+        fs::remove_dir_all(&copy).unwrap();
+        assert!(error.contains("records.json"), "{error}");
+        assert!(!error.contains("command.json"), "{error}");
+    }
 
     #[test]
     fn finds_dependencies_with_no_use() {

@@ -1,9 +1,9 @@
 //! Per-component position selection (C09). For each component in scope, the
 //! query lists the source balances its aliases bind, selects the latest
-//! compatible one at or before the requested date, and reports the journal's
-//! anchored balance or, without an anchor, the known movements. Without a
-//! source candidate, the owner's latest manual observation (C11) is selected
-//! before the anchored balance. Beside them it labels the freshness of each
+//! compatible one at or before the requested date, counts and sums the
+//! journal's known movements, and reports the anchored balance of an account
+//! with an anchor. Without a source candidate, the owner's latest manual
+//! observation (C11) is selected before the anchored balance. Beside them it labels the freshness of each
 //! selected balance or observation and lists pending activity,
 //! the selected sources' reported coverage and any journal discrepancy. It
 //! reads the state and writes nothing. It never rolls a source balance
@@ -25,7 +25,7 @@ use currents_types::{
         SourceAliasV1, SourceIdentityV1,
     },
     ids::{
-        AccountId, CommitSeq, ComponentId, ConnectionId, ManualObservationId, ObservationId,
+        AccountId, CommitSeq, ComponentId, ConnectionId, LegId, ManualObservationId, ObservationId,
         ReceiptId, RecordId,
     },
     ledger::{AccountComponentV1, AccountingSegmentV1, FinancialLegV1},
@@ -38,7 +38,7 @@ use currents_types::{
     queries::{
         AccountMovementV1, AccountScope, AnchoredBalanceV1, ExplanationEdgeV1,
         ExplanationNodeKindV1, ExplanationNodeV1, ExplanationV1, FreshnessStatus, FreshnessV1,
-        ManualAssertionV1, PositionAssertionV1, PositionResponseV1,
+        ManualAssertionV1, MovementSummaryV1, PositionAssertionV1, PositionResponseV1,
     },
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1},
@@ -421,12 +421,16 @@ fn balances(
     Ok(readings)
 }
 
-/// The journal side of `component`'s position on `day`. With an active
-/// anchor whose cutoff is on or before `day`, the anchored balance in
-/// journal sign: the opening, converted by the account's normal sign, plus
-/// the live legs on the account after the cutoff through `day`. Without one,
-/// it pushes each live leg on the account through `day` to `movements` and
-/// adds `unknown_opening`.
+/// An anchored balance and the legs it adds to its opening.
+type Anchored = (AnchoredBalanceV1, BTreeSet<LegId>);
+
+/// The journal side of `component`'s position on `day`: the live legs on
+/// the account dated on or before `day`, after the cutoff of an active
+/// anchor whose cutoff is on or before `day`, counted and summed in journal
+/// sign. The sum is `Unknown` when a live leg on the account has no civil
+/// effective date. With that anchor it also returns the anchored balance,
+/// the opening converted by the account's normal sign plus the sum, and the
+/// legs it adds. Without one it adds `unknown_opening`.
 fn journal(
     state: &DomainState,
     legs: &[&FinancialLegV1],
@@ -434,62 +438,58 @@ fn journal(
     catalog: &SetAccountCatalogV1,
     day: Date,
     codes: &mut BTreeSet<&'static str>,
-    movements: &mut Vec<AccountMovementV1>,
-) -> Result<Option<AnchoredBalanceV1>, EngineError> {
+) -> Result<(MovementSummaryV1, Option<Anchored>), EngineError> {
     let account = catalog.account_id;
     let anchored = anchor(state, account, day)?;
-    let mut amount = anchored
-        .as_ref()
-        .map(|(a, _)| journal_sign(catalog.normal_sign, a.opening.amount))
-        .transpose()?;
-    let mut dependencies: Vec<RecordId> = anchored.iter().map(|(a, _)| a.segment.into()).collect();
+    let mut net = Amount::new(0, 0, catalog.unit_id)?;
+    let mut counted = BTreeSet::new();
     let mut unmapped = false;
     for leg in legs.iter().filter(|l| l.account_id == account) {
         let Some(leg_day) = civil_date(DateBasis::Effective, &leg.effective, &leg.posting) else {
             unmapped = true;
             continue;
         };
-        if leg_day > day {
+        if leg_day > day || anchored.as_ref().is_some_and(|(a, _)| leg_day <= a.cutoff) {
             continue;
         }
-        match &anchored {
-            Some((anchor, _)) if leg_day > anchor.cutoff => {
-                amount = amount.map(|a| a.checked_add(&leg.movement)).transpose()?;
-                dependencies.push(leg.id.into());
-            }
-            Some(_) => {}
-            None => movements.push(AccountMovementV1 {
-                account,
-                component,
-                amount: leg.movement,
-                effective: leg.effective.clone(),
-                posting: leg.posting.clone(),
-                evidence: std::iter::once(RecordId::from(leg.id))
-                    .chain(leg.allocations.iter().map(|a| a.observation.into()))
-                    .collect(),
-            }),
-        }
+        net = net.checked_add(&leg.movement)?;
+        counted.insert(leg.id);
     }
-    if unmapped {
+    let net = if unmapped {
         codes.insert("missing_date_mapping");
-    }
-    let Some((_, segment)) = anchored else {
-        codes.insert("unknown_opening");
-        return Ok(None);
+        SourceValue::Unknown
+    } else {
+        SourceValue::Known(net.normalized()?)
     };
-    Ok(Some(AnchoredBalanceV1 {
+    let summary = MovementSummaryV1 {
+        account,
+        component,
+        count: u32::try_from(counted.len()).map_err(|_| EngineError::precision())?,
+        net_movement: net.clone(),
+    };
+    let Some((anchor, segment)) = anchored else {
+        codes.insert("unknown_opening");
+        return Ok((summary, None));
+    };
+    let amount = match net {
+        SourceValue::Known(net) => SourceValue::Known(
+            journal_sign(catalog.normal_sign, anchor.opening.amount)?
+                .checked_add(&net)?
+                .normalized()?,
+        ),
+        _ => SourceValue::Unknown,
+    };
+    let balance = AnchoredBalanceV1 {
         component,
         opening: segment.opening,
-        amount: match (amount, unmapped) {
-            (Some(amount), false) => SourceValue::Known(amount.normalized()?),
-            _ => SourceValue::Unknown,
-        },
+        amount,
         through: TemporalValue::Date {
             civil: day,
             original_text: day.to_string(),
         },
-        dependencies,
-    }))
+        dependencies: vec![anchor.segment.into()],
+    };
+    Ok((summary, Some((balance, counted))))
 }
 
 /// Whether a loan payment on `component` has an unresolved portion and its
@@ -723,15 +723,8 @@ impl PositionEngine {
                 ));
             }
             pending_movements.extend(pending(state, &held, *component, catalog.account_id, day)?);
-            let anchored = journal(
-                state,
-                &legs,
-                *component,
-                catalog,
-                day,
-                &mut codes,
-                &mut movements,
-            )?;
+            let (summary, anchored) = journal(state, &legs, *component, catalog, day, &mut codes)?;
+            movements.push(summary);
             // The selected source amount, else the selected manual amount,
             // else the anchored balance, each in the source's convention: a
             // liability's is the amount owed.
@@ -767,7 +760,7 @@ impl PositionEngine {
                     )
                 }
                 (_, _, None) => Found::Missing("unknown_opening"),
-                (_, _, Some(anchored)) => match anchored.amount {
+                (_, _, Some((anchored, counted))) => match anchored.amount {
                     SourceValue::Known(amount) => {
                         let (opening, _) = anchor(state, catalog.account_id, day)?
                             .ok_or_else(|| EngineError::refused("scope").naming(*component))?;
@@ -781,7 +774,7 @@ impl PositionEngine {
                             Found::Known(
                                 journal_sign(catalog.normal_sign, amount)?,
                                 anchored.dependencies.clone(),
-                                Basis::Anchored(Box::new(opening)),
+                                Basis::Anchored(Box::new(opening), counted.clone()),
                             )
                         }
                     }
@@ -791,7 +784,7 @@ impl PositionEngine {
             found.push((*component, amount));
             assertions.extend(reading.assertions);
             manual_assertions.extend(listed.iter().map(manual_assertion));
-            anchored_balance.extend(anchored);
+            anchored_balance.extend(anchored.map(|(balance, _)| balance));
         }
         let household = aggregation::aggregate(state, day, evaluated, found)?;
         Ok(PositionResponseV1 {

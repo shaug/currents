@@ -44,6 +44,10 @@ authority and production activation remain with their named owners.
 
 `async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
+`Service::query` refuses a response that would pass the message limits, 1 MiB
+or 16,384 items in one array or object, with `ResponseTooLarge` and
+`CorrectInput`: the query is valid, and a narrower one can be answered.
+
 <a id="c04"></a>
 
 ## C04: Private transactional storage, owners CUR-005–008
@@ -621,7 +625,7 @@ creates, and refuses a commit where two totals list one part.
 
 Files: `crates/currents-domain/src/{reconciliation,position,aggregation,history,review}.rs`.
 
-`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:ClaimId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:DatasetPolicyId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:ComponentId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movements/anchored balance, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and holding valuations, and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
+`ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:ClaimId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:DatasetPolicyId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:ComponentId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movement summaries, anchored balances, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and holding valuations, and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
 
 `ReconciliationClaimV1 { id, kind:ReconciliationKindV1, comparison_version, basis:ReadBasis, scope, unit, cutoffs, evidence_dependencies, decision_dependencies, accounting_dependencies, dependency_digest, matched_allocations, differences, exclusions, status, reasons:Vec<ClaimReasonV1>, reason }`.
 `status` is `Proposed`, `PartiallySupported`, `ConfirmedForScope`, `Disputed`
@@ -1020,11 +1024,13 @@ service's authorization, approval, retry and stale-head rules.
 PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>
 PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source, coverage }
 ManualAssertionV1 { id, component, amount:Amount, as_of:TemporalValue, method, ownership_share:SourceValue<OwnershipShareV1> }
+MovementSummaryV1 { account, component, count:u32, net_movement:SourceValue<Amount> }
 ```
 
 The query reports, for each component in scope, the source balances that
-assert its position, the one it selects, and the journal's anchored balance
-or known movements. It reads the state and writes nothing.
+assert its position, the one it selects, the count and net movement of the
+journal's known movements, and the anchored balance of an account with an
+anchor. It reads the state and writes nothing.
 
 It refuses with `StaleBasis` a basis whose `through_commit` is not the
 state's commit, and a state whose accounting index lags it. It refuses with
@@ -1079,17 +1085,21 @@ forward and never refreshes itself.
 `selected_basis` lists the selected observation version IDs and manual
 observation IDs in ID order.
 
-When the component's account has an active anchor (C08) whose cutoff is on or
-before the requested date, `anchored_balance` reports, in journal sign, the
-anchor's opening converted by the account's normal sign plus every live
-Activity leg on the account dated after the cutoff and on or
-before the requested date by its effective date. It names the opening
-recognition, the requested date as `through`, and the segment and those legs
-as dependencies. Its amount is `Unknown` when a live leg on the account has
-no civil effective date. Without such an anchor, `movements` lists each live
-leg on the account dated on or before the requested date, with the leg ID and
-its allocated observations as evidence. A source balance is never rolled
-forward by later movements.
+`movements` holds one entry for each component in scope, in component order.
+Its `count` is the number of live Activity legs on the component's account
+dated on or before the requested date by their effective date and, when the
+account has an active anchor (C08) whose cutoff is on or before the requested
+date, after that cutoff. `net_movement` is their sum in journal sign. A net
+movement is a change, never a balance: it starts from the anchor's opening
+or, without one, from an unknown opening, never from zero. It is `Unknown`
+when a live leg on the account has no civil effective date. The history query lists
+the legs a page at a time; `movements` never lists them.
+
+With such an anchor, `anchored_balance` reports, in journal sign, the
+anchor's opening converted by the account's normal sign plus the net
+movement. It names the opening recognition, the requested date as `through`,
+and the segment as its one dependency. Its amount is `Unknown` when the net
+movement is. A source balance is never rolled forward by later movements.
 
 `missing_inputs` lists each code that applies once, sorted:
 
@@ -1107,8 +1117,8 @@ forward by later movements.
 - `unknown_opening`: the component has no anchor at or before the requested
   date.
 - `missing_date_mapping`: a live leg on the component's account has no civil
-  effective date. It leaves the movements and makes the anchored amount
-  `Unknown`.
+  effective date. It is not counted, and the net movement and the anchored
+  amount are `Unknown`.
 - `unresolved_loan_payment`: the component's known anchored balance decides
   its amount, and a loan payment on it whose cash is dated after the anchor's
   cutoff and on or before the requested date, or has no civil date, has an
@@ -1158,7 +1168,7 @@ no `coverage` entry and no discrepancy.
 activity adoption that no expiry and no posted adoption has consumed
 (`RecognitionEngine::pending`), when the leg's civil effective date is on or
 before the requested date. Each entry names the leg ID and its allocated
-observations as evidence. A pending leg is never in `movements`, the
+observations as evidence. A pending leg is never counted in `movements`, the
 anchored balance or a selected amount.
 
 `coverage` lists the reported coverage entries of every receipt whose source
@@ -1195,8 +1205,8 @@ quantity, price, rate, ownership or value never counts as zero.
 A component's amount is its selected assertion's amount, with the selected
 observation version IDs as evidence. Without a source selection it is its
 selected manual observation's amount, with the selected observation IDs as
-evidence. Without either it is the anchored balance, with the segment and
-legs as evidence. Without any of them it is `Unknown`. Every amount is in the source's convention, so a liability's
+evidence. Without either it is the anchored balance, with the segment as
+evidence. Without any of them it is `Unknown`. Every amount is in the source's convention, so a liability's
 amount is the positive amount owed (ruling G5 on #27). A selected source
 balance and a manual observation already report it that way. The anchored balance is in journal sign
 and is converted by the account's normal sign, the same conversion C08
@@ -1358,9 +1368,9 @@ A leg's membership in a counted amount is included, excluded or unknown:
 - Several selected balances must agree; otherwise the leg is unknown.
 - The leg's own dates are journal dates, not the balance source's, so they
   never decide a reported balance's membership.
-- The anchored balance includes the legs it adds as evidence. It adds none
-  after the requested date, so it excludes a leg whose effective date is
-  after that date.
+- The anchored balance includes the legs it adds, which `movements` counts.
+  It adds none after the requested date, so it excludes a leg whose
+  effective date is after that date.
 - A leg whose effective date is at or before the anchor's cutoff is inside
   the opening when the opening's `included_activity` names one of the
   leg's movement-facet lines, compared by fact. It is outside when the

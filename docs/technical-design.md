@@ -295,7 +295,7 @@ Validation order: authenticate and authorize; check protocol and dataset; return
 | `Export`, `Backup`, `Verify`, `Rebuild`, `Migrate` | Privileged maintenance operations with explicit destination, coherent basis, and recovery state. |
 | `QueryPosition`, `QueryHistory`, `Explain`, `QueryReview`, `RunForecast` | Read-only outputs with basis/coverage/freshness; running a forecast is transient until explicitly saved. |
 
-Stable error classes are unauthorized, locked, unsupported_version, stale_basis, invalid_reference, duplicate_recognition, allocation_conflict, unbalanced, precision_or_overflow, incomplete_basis, integrity_failure, storage_failure, canceled, and result_unknown. Errors identify affected scope and safe next action without exposing secrets. Successful queries identify processed commit and healthy/degraded/unavailable state. An older projection can be returned only as explicitly historical; it cannot satisfy a request for the current head.
+Stable error classes are unauthorized, locked, unsupported_version, stale_basis, invalid_reference, duplicate_recognition, allocation_conflict, unbalanced, precision_or_overflow, incomplete_basis, integrity_failure, storage_failure, canceled, result_unknown, and response_too_large. Errors identify affected scope and safe next action without exposing secrets. Successful queries identify processed commit and healthy/degraded/unavailable state. An older projection can be returned only as explicitly historical; it cannot satisfy a request for the current head.
 
 ### Authorization and process trust
 

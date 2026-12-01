@@ -898,7 +898,8 @@ impl Service {
         if response.processed_head != prefix.through || response.basis != query.basis {
             return Err(error(ErrorClass::IntegrityFailure));
         }
-        canonical_bytes(&response)?;
+        // A typed response fails to encode only past the message limits.
+        canonical_bytes(&response).map_err(|_| EngineError::too_large())?;
         Ok(response)
     }
     /// Await admitted operations, not just the lifetime of their callers.

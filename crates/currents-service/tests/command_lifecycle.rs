@@ -3,8 +3,8 @@
 mod support;
 use currents_accounting::test_fixtures::{self, ClosureFault};
 use currents_protocol::{
-    CommandBodyV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1, canonical_bytes,
-    command_digest,
+    CommandBodyV1, MAX_COLLECTION_ITEMS, MAX_MESSAGE_BYTES, OperationV1, QueryOutputV1,
+    QueryResponseV1, QueryV1, canonical_bytes, command_digest,
 };
 use currents_service::{self as service_api, CommandPlan, CommandPlanner};
 use currents_types::{
@@ -13,7 +13,7 @@ use currents_types::{
         AccountingIntent, CommandState, MetadataDeclarationV1, ReviewDisposition,
         ReviewDispositionV1,
     },
-    errors::{EngineError, ErrorClass, Health},
+    errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{CommitSeq, Digest, SessionId, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
     records::AuthoritativeRecordV1,
@@ -556,6 +556,58 @@ impl CommandPlanner for Altered {
     ) -> Result<QueryResponseV1, EngineError> {
         Planner.query(query, prefix)
     }
+}
+
+/// Answers as `Planner` does, with each review row naming its first target
+/// `targets` times and giving `reason` as its reason.
+struct Padded {
+    targets: usize,
+    reason: String,
+}
+impl CommandPlanner for Padded {
+    fn prepare(
+        &self,
+        body: &CommandBodyV1,
+        prefix: &AccountingPrefixV1,
+    ) -> Result<CommandPlan, EngineError> {
+        Planner.prepare(body, prefix)
+    }
+    fn query(
+        &self,
+        query: &QueryV1,
+        prefix: &AccountingPrefixV1,
+    ) -> Result<QueryResponseV1, EngineError> {
+        let mut response = Planner.query(query, prefix)?;
+        if let QueryOutputV1::Review(rows) = &mut response.output {
+            for row in rows {
+                row.targets = vec![row.targets[0]; self.targets];
+                row.reason.clone_from(&self.reason);
+            }
+        }
+        Ok(response)
+    }
+}
+
+#[tokio::test]
+async fn an_oversized_response_names_the_limit() {
+    let f = Fixture::new().await;
+    let prefix = f.prefix().await;
+    // One array past the item limit in a response under the byte limit,
+    // then a response past the byte limit.
+    for (targets, reason, under_byte_limit) in [
+        (MAX_COLLECTION_ITEMS + 1, "synthetic".to_string(), true),
+        (1, "x".repeat(MAX_MESSAGE_BYTES), false),
+    ] {
+        let padded = Padded { targets, reason };
+        let answer = padded.query(&f.query(), &prefix).unwrap();
+        let bytes = serde_json::to_vec(&answer).unwrap().len();
+        assert_eq!(bytes < MAX_MESSAGE_BYTES, under_byte_limit, "{bytes} bytes");
+        f.planner.set(Arc::new(padded));
+        let error = f.service.query(f.ctx(), f.query()).await.unwrap_err();
+        assert_eq!(error.class, ErrorClass::ResponseTooLarge);
+        assert_eq!(error.next_action, SafeNextAction::CorrectInput);
+    }
+    f.service.close().await.unwrap();
 }
 
 fn review(f: &Fixture, n: u128, head: u64) -> CommandBodyV1 {
