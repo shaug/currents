@@ -1,11 +1,12 @@
 //! Exact-prefix trusted-host verification of segment replacements. No segment
 //! route is dispatched.
-use currents_domain::segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1};
+use currents_domain::segments::{SegmentEngine, SegmentPreviewV1};
 use currents_storage::Writer;
 use currents_types::{
     accounting::{AccountingBatchV1, AccountingPrefixV1},
     commands::DecisionPlan,
     errors::EngineError,
+    segments::SegmentReplacementV1,
     state::DomainState,
 };
 

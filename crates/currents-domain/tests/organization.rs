@@ -4,14 +4,12 @@ use currents_domain::{
     associations::IdentityEngine,
     correction::{CorrectionEngine, CorrectionPreviewV1},
     dependents::OrganizationQuestionV1,
-    organization::{
-        LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationEngine,
-        OrganizationTierV1, ResolvedFieldV1, SelectionV1,
-    },
+    organization::{OrganizationEngine, OrganizationTierV1, ResolvedFieldV1, SelectionV1},
     proposals::{ProducerOutputV1, ProducerResultV1, ProposalInputV1, ProposalProducer},
     recognition::RecognitionEngine,
     rules::{HeldLegV1, RuleAdoptionV1, RuleEvaluator, RulePreviewV1},
 };
+use currents_types::organization::{LegValueRequestV1, LegValueV1, OrganizationChangeV1};
 use currents_types::{
     amount::Amount,
     associations::{
@@ -19,7 +17,7 @@ use currents_types::{
         QuantifiedFacetAllocationV1,
     },
     commands::{AccountingIntent, DecisionPlan},
-    errors::EngineError,
+    errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{RelationshipKind, ReportedFieldV1},
     ids::{
         AccountId, AssignmentId, Fraction, GrantId, LegId, OrganizationId, ProposalId,
@@ -198,8 +196,6 @@ fn portion(category: u32, cents: i128) -> CategoryPortionV1 {
 /// The owner splits `purchase`'s leg into exact `portions`.
 fn split(purchase: u32, portions: &[CategoryPortionV1]) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![],
         values: vec![LegValueRequestV1 {
             field: OrganizationFieldV1::Category,
@@ -226,8 +222,6 @@ fn thirds(purchase: u32, categories: &[u32]) -> OrganizationChangeV1 {
     let each = i64::try_from(categories.len()).unwrap();
     let ratios = ratios(&categories.iter().map(|n| (*n, 1, each)).collect::<Vec<_>>());
     OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![],
         values: vec![LegValueRequestV1 {
             field: OrganizationFieldV1::Category,
@@ -345,8 +339,6 @@ fn held_value(field: OrganizationFieldV1, n: u32) -> AssignedValueV1 {
 
 fn category(legs: &[u32], to: u32, action: OverrideActionV1) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![],
         values: vec![value(OrganizationFieldV1::Category, legs, to, action)],
     }
@@ -355,8 +347,6 @@ fn category(legs: &[u32], to: u32, action: OverrideActionV1) -> OrganizationChan
 /// The owner's change that clears the category on `legs`.
 fn uncategorized(legs: &[u32]) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![],
         values: vec![LegValueRequestV1 {
             field: OrganizationFieldV1::Category,
@@ -397,7 +387,8 @@ impl Organized {
     }
     /// Preview `change`, commit its plan and replay it.
     fn change(&mut self, change: &OrganizationChangeV1) -> (DecisionPlan, Vec<LegId>) {
-        let preview = OrganizationEngine::set(&self.state, change).unwrap();
+        let preview =
+            OrganizationEngine::set(&self.state, change, AuthorityKind::Owner, None).unwrap();
         assert!(preview.plan.invalidations.is_empty());
         assert!(matches!(
             preview.plan.accounting,
@@ -416,7 +407,7 @@ impl Organized {
     }
     /// The engine refuses `change` with no plan.
     fn refuses(&self, change: &OrganizationChangeV1) {
-        let preview = OrganizationEngine::set(&self.state, change);
+        let preview = OrganizationEngine::set(&self.state, change, AuthorityKind::Owner, None);
         assert!(preview.is_err(), "accepted {change:?}");
     }
     /// Replay refuses a commit holding `records`, naming `field`, and the
@@ -430,8 +421,6 @@ impl Organized {
     #[track_caller]
     fn refuses_records(&self, records: Vec<OrganizationRecordV1>, field: &'static str) {
         self.refuses(&OrganizationChangeV1 {
-            authority: AuthorityKind::Owner,
-            grant: None,
             records: records.clone(),
             values: vec![],
         });
@@ -457,7 +446,7 @@ impl Organized {
     }
     /// The legs whose party `change` would change, without committing it.
     fn party_changes(&self, change: &OrganizationChangeV1) -> Vec<LegId> {
-        OrganizationEngine::set(&self.state, change)
+        OrganizationEngine::set(&self.state, change, AuthorityKind::Owner, None)
             .unwrap()
             .party_changes
     }
@@ -471,8 +460,6 @@ impl Organized {
 
 fn records(records: Vec<OrganizationRecordV1>) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records,
         values: vec![],
     }
@@ -624,8 +611,6 @@ fn assignment(plan: &DecisionPlan) -> OrganizationAssignmentV1 {
 fn cur_019_owner_meaning_replays_identically() {
     let mut organized = Organized::new();
     organized.change(&OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: definitions(),
         values: vec![],
     });
@@ -643,8 +628,6 @@ fn cur_019_owner_meaning_replays_identically() {
     ];
     let set = |(field, to)| value(field, &[L1], to, OverrideActionV1::Replace);
     let (plan, skipped) = organized.change(&OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![note],
         values: fields.map(set).to_vec(),
     });
@@ -717,8 +700,6 @@ fn cur_019_revision_guards() {
     let (coffee, _) = organized.change(&category(&[L1], COFFEE, OverrideActionV1::Replace));
     let coffee_v1 = organized.definition(COFFEE);
     organized.change(&OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![revise(&coffee_v1, 700)],
         values: vec![],
     });
@@ -794,8 +775,6 @@ fn cur_019_revision_guards() {
         );
         organized.refuses_records(vec![note], "targets");
         organized.refuses(&OrganizationChangeV1 {
-            authority: AuthorityKind::Owner,
-            grant: None,
             records: vec![],
             values: vec![LegValueRequestV1 {
                 field: OrganizationFieldV1::Category,
@@ -1016,8 +995,6 @@ fn cur_019_precedence_owner_provider_unknown() {
     // Owner values win over the provider proposal, which they leave alone.
     let set = |field, purchase, to| value(field, &[purchase], to, OverrideActionV1::Replace);
     organized.change(&OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![define(Q, OrganizationKindV1::Party, "Ritual")],
         values: vec![
             set(OrganizationFieldV1::Party, L1, Q),
@@ -1695,7 +1672,13 @@ fn cur_019_2_largest_remainder_is_deterministic() {
     let planned: Vec<OrganizationAssignmentV1> = orders
         .iter()
         .map(|order| {
-            let preview = OrganizationEngine::set(&organized.state, &thirds(L6, order)).unwrap();
+            let preview = OrganizationEngine::set(
+                &organized.state,
+                &thirds(L6, order),
+                AuthorityKind::Owner,
+                None,
+            )
+            .unwrap();
             assignment(&preview.plan)
         })
         .collect();
@@ -1734,7 +1717,8 @@ fn cur_019_2_largest_remainder_is_deterministic() {
     let mut mixed = thirds(L6, &[g, h, p]);
     let shares = ratios(&[(g, 1, 2), (h, 1, 3), (p, 1, 6)]);
     mixed.values[0].change = replacing(LegValueV1::Ratios(shares.clone()));
-    let preview = OrganizationEngine::set(&organized.state, &mixed).unwrap();
+    let preview =
+        OrganizationEngine::set(&organized.state, &mixed, AuthorityKind::Owner, None).unwrap();
     let mixed = CategorySplitV1 {
         portions: vec![portion(g, -5000), portion(h, -3333), portion(p, -1667)],
         ratios: shares,
@@ -1806,14 +1790,10 @@ fn cur_019_2_parent_and_child_tags_count_leg_once() {
     let mut organized = Organized::defined();
     // A tag twice in one set.
     organized.refuses(&OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![],
         values: vec![tag(L2, &[TRAVEL, TRAVEL])],
     });
     let (plan, _) = organized.change(&OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![],
         values: vec![tag(L1, &[FLIGHTS, TRAVEL]), tag(L6, &[FLIGHTS])],
     });
@@ -1967,8 +1947,6 @@ fn proposed() -> (Organized, Synthetic, OrganizationProposalV1) {
 /// The owner's change that adopts `proposal`'s category `to` on L5.
 fn adopt(proposal: ProposalId, to: u32) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![],
         values: vec![LegValueRequestV1 {
             adopts: Some(proposal),
@@ -2202,7 +2180,12 @@ fn admitted_world(purchases: &[(u32, u32, serde_json::Value)]) -> DomainState {
 
 /// The state after the owner's `change` is admitted.
 fn organize(state: &DomainState, change: &OrganizationChangeV1) -> DomainState {
-    admitted(state, &OrganizationEngine::set(state, change).unwrap().plan)
+    admitted(
+        state,
+        &OrganizationEngine::set(state, change, AuthorityKind::Owner, None)
+            .unwrap()
+            .plan,
+    )
 }
 
 /// Purchase L1 and every definition, admitted.
@@ -2223,8 +2206,6 @@ fn assignment_on(state: &DomainState, purchase: u32, field: OrganizationFieldV1)
 /// The owner's change that adopts `proposal`'s Groceries on L1.
 fn adopt_on_l1(proposal: ProposalId) -> OrganizationChangeV1 {
     OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![],
         values: vec![LegValueRequestV1 {
             adopts: Some(proposal),
@@ -2244,8 +2225,6 @@ fn organized_l1() -> (DomainState, ProposalId) {
     let state = organize(
         &l1_world(),
         &OrganizationChangeV1 {
-            authority: AuthorityKind::Owner,
-            grant: None,
             records: vec![note_n()],
             values: vec![split(L1, &l1_split()).values[0].clone(), tag(L1, &[TRAVEL])],
         },
@@ -2399,7 +2378,9 @@ fn cur_019_2_correction_split_asks_remap() {
         CorrectionPreviewV1::NeedsOrganizationDecision(asked)
     );
     // Before the correction, the owner may still adopt the proposal on L1.
-    assert!(OrganizationEngine::set(&state, &adopt_on_l1(proposal)).is_ok());
+    assert!(
+        OrganizationEngine::set(&state, &adopt_on_l1(proposal), AuthorityKind::Owner, None).is_ok()
+    );
 
     // The commit replays: admission derives it again from the prior state.
     let plan = corrected(&state, &l1_correction(&state, l1_remap(&state)));
@@ -2456,8 +2437,11 @@ fn cur_019_2_correction_split_asks_remap() {
     // L1 is retired: no owner value goes on it, directly or by adopting the
     // proposal.
     let direct = category(&[L1], GROCERIES, OverrideActionV1::Replace);
-    assert!(OrganizationEngine::set(&after, &direct).is_err());
-    assert!(OrganizationEngine::set(&after, &adopt_on_l1(proposal)).is_err());
+    assert!(OrganizationEngine::set(&after, &direct, AuthorityKind::Owner, None).is_err());
+    assert!(
+        OrganizationEngine::set(&after, &adopt_on_l1(proposal), AuthorityKind::Owner, None)
+            .is_err()
+    );
 }
 
 #[test]
@@ -2612,8 +2596,6 @@ fn cur_019_2_merge_asks_remap() {
     // The owner moves Coffee to L7 first.
     let release = uncategorized(&[L8]);
     let moved = OrganizationChangeV1 {
-        authority: AuthorityKind::Owner,
-        grant: None,
         records: vec![],
         values: [coffee(&[L7]).values, release.values].concat(),
     };
@@ -2627,7 +2609,7 @@ fn cur_019_2_merge_asks_remap() {
         }
     );
     // L8 is retired, so no owner value goes on it again.
-    assert!(OrganizationEngine::set(&merged, &coffee(&[L8])).is_err());
+    assert!(OrganizationEngine::set(&merged, &coffee(&[L8]), AuthorityKind::Owner, None).is_err());
 }
 
 // Transfer and payroll family remaps. The CUR-015 fixtures' transfer family
@@ -2724,8 +2706,6 @@ fn organized_family(
     let state = organize(
         &state,
         &OrganizationChangeV1 {
-            authority: AuthorityKind::Owner,
-            grant: None,
             records: vec![note.clone()],
             values: vec![
                 family_value(OrganizationFieldV1::Tag, 0, TRAVEL),
@@ -2834,12 +2814,10 @@ fn cur_019_2_family_remap_asks_remap() {
 
         // The family's old legs are retired: no owner value goes on them.
         let travel = OrganizationChangeV1 {
-            authority: AuthorityKind::Owner,
-            grant: None,
             records: vec![],
             values: vec![family_value(OrganizationFieldV1::Tag, 0, TRAVEL)],
         };
-        assert!(OrganizationEngine::set(&after, &travel).is_err());
+        assert!(OrganizationEngine::set(&after, &travel, AuthorityKind::Owner, None).is_err());
     }
 }
 
@@ -3057,7 +3035,7 @@ fn cur_019_owner_preserve_skips_rule_value() {
     // Replay refuses an owner `Preserve` on L3 that the engine would skip.
     let replace = category(&[L3], COFFEE, OverrideActionV1::Replace);
     let mut forged = assignment(
-        &OrganizationEngine::set(&organized.state, &replace)
+        &OrganizationEngine::set(&organized.state, &replace, AuthorityKind::Owner, None)
             .unwrap()
             .plan,
     );
@@ -3157,20 +3135,24 @@ fn cur_019_3_internal_rule_adopts_with_attribution() {
 fn cur_019_3_external_caller_cannot_claim_rule_authority() {
     let organized = Organized::granted(&g1(), |_| {});
     let change = category(&[L9], COFFEE, OverrideActionV1::Replace);
+    // The command route passes the session's authority and the standing-rule
+    // grant the change acts under. Only the owner, under no grant, may set
+    // values.
     let grant = Some(id::<GrantId>(G1));
     for (authority, grant) in [
         (AuthorityKind::StandingRule, None),
         (AuthorityKind::StandingRule, grant),
         (AuthorityKind::Owner, grant),
+        (AuthorityKind::Source, None),
     ] {
-        organized.refuses(&OrganizationChangeV1 {
-            authority,
-            grant,
-            ..change.clone()
-        });
+        let refusal = OrganizationEngine::set(&organized.state, &change, authority, grant)
+            .expect_err("only the owner sets values");
+        assert_eq!(refusal.class, ErrorClass::Unauthorized);
+        assert_eq!(refusal.next_action, SafeNextAction::Authenticate);
+        assert_eq!(refusal.field, None);
     }
     // The owner's own change is accepted.
-    assert!(OrganizationEngine::set(&organized.state, &change).is_ok());
+    assert!(OrganizationEngine::set(&organized.state, &change, AuthorityKind::Owner, None).is_ok());
 }
 
 #[test]

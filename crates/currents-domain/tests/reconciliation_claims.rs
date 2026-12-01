@@ -5,13 +5,12 @@ use currents_accounting::AccountingAdapter;
 use currents_domain::associations::IdentityEngine;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
-use currents_domain::organization::{
-    LegValueRequestV1, LegValueV1, OrganizationChangeV1, OrganizationEngine,
-};
+use currents_domain::organization::OrganizationEngine;
 use currents_domain::recognition::RecognitionEngine;
 use currents_domain::reconciliation::{
     ClaimApplicabilityV1, InvalidationReasonV1, ReconciliationEngine,
 };
+use currents_types::organization::{LegValueRequestV1, LegValueV1, OrganizationChangeV1};
 use currents_types::{
     amount::Amount,
     associations::AssociationRequestV1,
@@ -1289,8 +1288,6 @@ fn cur_017_3_cosmetic_tag_keeps_claim() {
     let preview = OrganizationEngine::set(
         &world.state,
         &OrganizationChangeV1 {
-            authority: AuthorityKind::Owner,
-            grant: None,
             records: vec![tag],
             values: vec![LegValueRequestV1 {
                 field: OrganizationFieldV1::Tag,
@@ -1302,6 +1299,8 @@ fn cur_017_3_cosmetic_tag_keeps_claim() {
                 adopts: None,
             }],
         },
+        AuthorityKind::Owner,
+        None,
     )
     .unwrap();
     world.commit_as(&preview.plan, DecisionKind::Organization);

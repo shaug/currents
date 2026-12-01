@@ -221,7 +221,7 @@ money. Reconnect reuses explicit catalog aliases. See
 
 ## C08: Catalog, recognition and segments, owners CUR-013, CUR-016
 
-Files: `crates/currents-domain/src/{recognition,segments,correction}.rs`.
+Files: `crates/currents-domain/src/{recognition,segments,correction}.rs`. The requests are `currents-types` DTOs with schema entries: `CatalogRequestV1` and `ActivityRequestV1` in `recognition.rs`, `CorrectionV1` in `ledger.rs`, and `SegmentReplacementV1` with its backfill, transfer join and re-emission types in `segments.rs`. `SegmentPreviewV1` stays in the domain.
 
 `SetAccountCatalogV1 { account_id, component_id:ComponentId, account_class, unit_id, normal_sign, aliases, lifecycle, display_name }` is the catalog payload that `CatalogRequestV1` carries; immutable native paths/unit codes/classes cannot be silently changed. `CatalogEngine::set(state:&DomainState,request:&CatalogRequestV1)->Result<DecisionPlan,EngineError>` produces a metadata-only native declaration plan when needed; separate financial preview follows committed declaration head. `CorrectionV1 { active_recognition, replacement, remapping, reason }`; `RecognitionEngine::adopt(state:&DomainState,request:&ActivityRequestV1)->Result<DecisionPlan,EngineError>`; `CorrectionEngine::correct(state,&CorrectionV1)->Result<DecisionPlan,EngineError>`; `SegmentEngine::replace(state:&DomainState,request:&SegmentReplacementV1)->Result<SegmentPreviewV1,EngineError>`. Each enforces facet and leg ownership, whole-entry closure, explicit dates, supported anchors, no overlapping segments, no silent residual plug; atomically invalidates dependent claims and guards organization mapping. It refuses a change that occurrence matches, basis results, saved forecast runs or review records depend on, until CUR-026, CUR-022, CUR-027 and CUR-020 define their correction rules.
 
@@ -1562,9 +1562,9 @@ and `Service::query` refuses a basis other than its head.
 
 ## C10: Organization and deterministic rules, owner CUR-019
 
-Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`.
+Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`. `OrganizationChangeV1`, `LegValueRequestV1` and `LegValueV1` are `currents-types` DTOs with schema entries in `crates/currents-types/src/organization.rs`. `OrganizationPreviewV1` stays in the domain.
 
-`RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,version,supersedes,grant_id,rule_id,rule_version,accounts,conditions,operation_kinds }`. `OrganizationEngine::set(state,&OrganizationChangeV1)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule,legs)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
+`RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,version,supersedes,grant_id,rule_id,rule_version,accounts,conditions,operation_kinds }`. `OrganizationEngine::set(state,&OrganizationChangeV1,authority:AuthorityKind,grant:Option<GrantId>)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule,legs)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
 
 ### CUR-019 owner organization records
 
@@ -1581,7 +1581,7 @@ CategorySplitV1 { portions:Vec<CategoryPortionV1>, ratios:Vec<CategoryRatioV1>, 
 CategoryPortionV1 { category:OrganizationId, amount:Amount }
 CategoryRatioV1 { category:OrganizationId, share:Fraction }
 SplitRuleV1 = ExactAmounts | LargestRemainder
-OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueRequestV1>, authority:AuthorityKind, grant:Option<GrantId> }
+OrganizationChangeV1 { records:Vec<OrganizationRecordV1>, values:Vec<LegValueRequestV1> }
 LegValueRequestV1 { field, legs:Vec<LegId>, change:ValueChangeV1<LegValueV1>, adopts:Option<ProposalId> }
 LegValueV1 = Definition(OrganizationId) | Tags(Vec<OrganizationId>) | Amounts(Vec<CategoryPortionV1>) | Ratios(Vec<CategoryRatioV1>)
 OrganizationPreviewV1 { plan:DecisionPlan, skipped:Vec<LegId>, party_changes:Vec<LegId> }
@@ -1624,9 +1624,13 @@ rule tier resolves to one, adopted or matched. `Replace` supersedes the current 
 it with a `Clear` version; a leg with no value has nothing to clear and is
 refused.
 
-`set` refuses, with no plan, an empty change, a change whose `authority` is
-not `Owner` or that names a `grant`, and a value request with no legs or a
-leg twice. Only the internal rule evaluator exercises standing-rule
+`set` refuses, with no plan, an empty change and a value request with no
+legs or a leg twice. The change names no authority or grant. The command
+route passes `authority`, the authority of its authenticated session (C03),
+and `grant`, the standing-rule grant the change acts under: a `RuleGrantV1`
+grant ID, never the session's `RequestContext.grant_id`, and `None` for the
+owner's own change. `set` refuses any authority but `Owner`, and any grant,
+as `Unauthorized`. Only the internal rule evaluator exercises standing-rule
 authority.
 It and replay both refuse:
 
@@ -3056,9 +3060,16 @@ its nonauthoritative latest-ID index. Full comparison hashes ordered authority,
 not that lossy index. `Service::recover_into(destination)` requires a fresh
 host-supplied encrypted shadow, holds serial exclusion, verifies complete
 correspondence and unchanged source, and only then publishes the verified prefix.
-It holds admission exclusion only while it confirms no admitted work and clears
-the prefix, so command status and command cancel answer during replay with
-`ResultUnknown` and health `RecoveryInProgress`. `Service::cancel_recovery()`
+It runs in a task the service owns, so a dropped caller leaves no recovery
+behind. Before it clears the prefix it refuses a destination that is not empty
+and any admitted command that has not finished; a refused recovery leaves the
+prefix and health unchanged. A busy store stops it with `StorageFailure` and
+restores the prior prefix and health. It holds admission exclusion only while
+it checks admitted work and clears the prefix. Command status and command
+cancel answer during replay: history returns a committed command, the admission
+ledger returns a finished one, and any other command reads `ResultUnknown`. Each
+answer carries health `RecoveryInProgress`. A preview during replay returns
+`IncompleteBasis`. `Service::cancel_recovery()`
 stops a running recovery at its next checkpoint, at most one replayed commit or
 one full-history check away. A recovery it reaches returns `Canceled` even if
 replay had finished, publishes no prefix, leaves health `RecoveryInProgress`

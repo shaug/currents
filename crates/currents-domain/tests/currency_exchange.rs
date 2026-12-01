@@ -2,7 +2,6 @@
 //! synthetic identities and exact public interfaces.
 use currents_accounting::AccountingAdapter;
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
-use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1};
 use currents_domain::{
     catalog::CatalogEngine,
     correction::CorrectionEngine,
@@ -18,7 +17,10 @@ use currents_domain::{
     policy::PolicyEngine,
     position::PositionEngine,
     recognition::RecognitionEngine,
-    segments::{ReemissionV1, SegmentEngine, SegmentReplacementV1},
+    segments::SegmentEngine,
+};
+use currents_types::segments::{
+    MovementBackfillV1, ReemissionV1, SegmentBackfillV1, SegmentReplacementV1,
 };
 use currents_types::{
     accounting::{AccountingBatchV1, FrozenNativeOperationV1},

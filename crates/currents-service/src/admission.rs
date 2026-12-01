@@ -9,7 +9,7 @@ use currents_types::{
     ids::{ClientId, CommandId, Digest, GrantId},
     time::OffsetDateTime,
 };
-use std::sync::Arc;
+use std::{collections::BTreeMap, sync::Arc};
 
 pub(crate) const MAX_ADMISSIONS: usize = 1024;
 pub(crate) const MAX_PREVIEWS: usize = 1024;
@@ -31,6 +31,10 @@ pub(crate) struct Admission {
     pub phase: Phase,
     pub result: Option<CommandResultV1>,
     pub retained_bytes: usize,
+    /// Set when the command's own task records an outcome without a commit;
+    /// a later outcome has a larger value. Only such an entry makes room for
+    /// new work or lets recovery run.
+    pub finished: Option<u64>,
 }
 impl Admission {
     pub fn phase(&self) -> Phase {
@@ -61,6 +65,46 @@ impl Admission {
             },
         )
     }
+}
+/// The value of an outcome recorded after every finished entry's.
+pub(crate) fn next_finished(admissions: &BTreeMap<CommandId, Admission>) -> u64 {
+    admissions
+        .values()
+        .filter_map(|entry| entry.finished)
+        .map(|finished| finished.saturating_add(1))
+        .max()
+        .unwrap_or(0)
+}
+/// The finished entries to drop, oldest first, so that one more admission
+/// retaining `bytes` fits within the entry and byte limits. Refuses when the
+/// unfinished entries alone leave no room: an uncertain command is never
+/// dropped.
+pub(crate) fn room(
+    admissions: &BTreeMap<CommandId, Admission>,
+    bytes: usize,
+) -> Result<Vec<CommandId>, EngineError> {
+    let mut finished: Vec<_> = admissions
+        .iter()
+        .filter_map(|(id, entry)| Some((entry.finished?, *id, entry.retained_bytes)))
+        .collect();
+    finished.sort_unstable();
+    let mut entries = admissions.len();
+    let mut retained = admissions
+        .values()
+        .fold(bytes, |n, entry| n.saturating_add(entry.retained_bytes));
+    let mut dropped = vec![];
+    for (_, id, entry_bytes) in finished {
+        if entries < MAX_ADMISSIONS && retained <= MAX_RETAINED_BYTES {
+            break;
+        }
+        entries = entries.saturating_sub(1);
+        retained = retained.saturating_sub(entry_bytes);
+        dropped.push(id);
+    }
+    if entries >= MAX_ADMISSIONS || retained > MAX_RETAINED_BYTES {
+        return Err(EngineError::invalid());
+    }
+    Ok(dropped)
 }
 pub(crate) struct PreviewEntry {
     pub challenge: ApprovalChallenge,
