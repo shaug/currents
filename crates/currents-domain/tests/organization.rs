@@ -413,13 +413,16 @@ impl Organized {
         let preview = OrganizationEngine::set(&self.state, change);
         assert!(preview.is_err(), "accepted {change:?}");
     }
-    /// Replay refuses a commit holding `records`, and the state stays at its
-    /// prior head.
-    fn replay_refuses(&self, records: Vec<AuthoritativeRecordV1>) {
-        refused(&self.state, records);
+    /// Replay refuses a commit holding `records`, naming `field`, and the
+    /// state stays at its prior head.
+    #[track_caller]
+    fn replay_refuses(&self, records: Vec<AuthoritativeRecordV1>, field: &'static str) {
+        refused(&self.state, records, field);
     }
-    /// Both the engine and replay refuse a change that is exactly `records`.
-    fn refuses_records(&self, records: Vec<OrganizationRecordV1>) {
+    /// Both the engine and replay refuse a change that is exactly `records`,
+    /// and replay names `field`.
+    #[track_caller]
+    fn refuses_records(&self, records: Vec<OrganizationRecordV1>, field: &'static str) {
         self.refuses(&OrganizationChangeV1 {
             authority: AuthorityKind::Owner,
             grant: None,
@@ -431,6 +434,7 @@ impl Organized {
                 .into_iter()
                 .map(AuthoritativeRecordV1::Organization)
                 .collect(),
+            field,
         );
     }
     fn definition(&self, n: u32) -> OrganizationRecordV1 {
@@ -697,7 +701,7 @@ fn cur_019_revision_guards() {
     });
 
     // A second successor of version 1.
-    organized.refuses_records(vec![revise(&coffee_v1, 701)]);
+    organized.refuses_records(vec![revise(&coffee_v1, 701)], "supersedes");
     // Replay refuses a commit that restates version 1 beside a version 0
     // policy for the definition, which it checks before the policy.
     let mut policy = organized
@@ -721,25 +725,40 @@ fn cur_019_revision_guards() {
     );
     // Version 3 after version 1.
     let travel = organized.definition(TRAVEL);
-    organized.refuses_records(vec![OrganizationRecordV1 {
-        version: 3,
-        ..revise(&travel, 702)
-    }]);
+    organized.refuses_records(
+        vec![OrganizationRecordV1 {
+            version: 3,
+            ..revise(&travel, 702)
+        }],
+        "supersedes",
+    );
     // A change of kind.
-    organized.refuses_records(vec![OrganizationRecordV1 {
-        kind: category_kind(None),
-        ..revise(&travel, 703)
-    }]);
+    organized.refuses_records(
+        vec![OrganizationRecordV1 {
+            kind: category_kind(None),
+            ..revise(&travel, 703)
+        }],
+        "supersedes",
+    );
     // A category whose parent chain returns to itself: Food under Coffee,
     // which is under Food.
     let food = organized.definition(FOOD);
-    organized.refuses_records(vec![OrganizationRecordV1 {
-        kind: category_kind(Some(COFFEE)),
-        ..revise(&food, 704)
-    }]);
-    organized.refuses_records(vec![define(705, category_kind(Some(705)), "Itself")]);
+    organized.refuses_records(
+        vec![OrganizationRecordV1 {
+            kind: category_kind(Some(COFFEE)),
+            ..revise(&food, 704)
+        }],
+        "parent",
+    );
+    organized.refuses_records(
+        vec![define(705, category_kind(Some(705)), "Itself")],
+        "parent",
+    );
     // A missing parent.
-    organized.refuses_records(vec![define(706, category_kind(Some(9999)), "Orphan")]);
+    organized.refuses_records(
+        vec![define(706, category_kind(Some(9999)), "Orphan")],
+        "parent",
+    );
 
     // A target that is a recognition ID, a posting ID or a missing leg.
     for (n, target) in [(707, L1 + 3), (708, L1 + 5), (709, 9998)] {
@@ -750,7 +769,7 @@ fn cur_019_revision_guards() {
             },
             "Not a leg",
         );
-        organized.refuses_records(vec![note]);
+        organized.refuses_records(vec![note], "targets");
         organized.refuses(&OrganizationChangeV1 {
             authority: AuthorityKind::Owner,
             grant: None,
@@ -765,7 +784,10 @@ fn cur_019_revision_guards() {
         let mut forged = assignment(&coffee);
         forged.id = id(n + 100);
         forged.legs = vec![id::<LegId>(target)];
-        organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationAssignment(forged)]);
+        organized.replay_refuses(
+            vec![AuthoritativeRecordV1::OrganizationAssignment(forged)],
+            "legs",
+        );
     }
 
     // Replay also refuses a second successor of a leg value, a second first
@@ -773,29 +795,41 @@ fn cur_019_revision_guards() {
     let v1 = assignment(&coffee);
     let (groceries, _) = organized.change(&category(&[L1], GROCERIES, OverrideActionV1::Replace));
     let v2 = assignment(&groceries);
-    for forged in [
-        OrganizationAssignmentV1 {
-            id: id(710),
-            version: 2,
-            supersedes: Some(v1.id),
-            ..v1.clone()
-        },
-        OrganizationAssignmentV1 {
-            id: id(711),
-            ..v1.clone()
-        },
-        OrganizationAssignmentV1 {
-            id: id(712),
-            version: 3,
-            supersedes: Some(v2.id),
-            change: ValueChangeV1::Set {
-                value: AssignedValueV1::Definition(id(COFFEE)),
-                action: OverrideActionV1::Preserve,
+    for (forged, field) in [
+        (
+            OrganizationAssignmentV1 {
+                id: id(710),
+                version: 2,
+                supersedes: Some(v1.id),
+                ..v1.clone()
             },
-            ..v1.clone()
-        },
+            "supersedes",
+        ),
+        (
+            OrganizationAssignmentV1 {
+                id: id(711),
+                ..v1.clone()
+            },
+            "legs",
+        ),
+        (
+            OrganizationAssignmentV1 {
+                id: id(712),
+                version: 3,
+                supersedes: Some(v2.id),
+                change: ValueChangeV1::Set {
+                    value: AssignedValueV1::Definition(id(COFFEE)),
+                    action: OverrideActionV1::Preserve,
+                },
+                ..v1.clone()
+            },
+            "change",
+        ),
     ] {
-        organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationAssignment(forged)]);
+        organized.replay_refuses(
+            vec![AuthoritativeRecordV1::OrganizationAssignment(forged)],
+            field,
+        );
     }
 }
 
@@ -1492,11 +1526,11 @@ fn cur_019_bulk_preview_lists_exact_identities() {
             ..rule_assignment(&preview.plan, L3)
         },
     ));
-    organized.replay_refuses(added);
+    organized.replay_refuses(added, "id");
     let mut dropped = preview.plan.records.clone();
     dropped.pop();
-    organized.replay_refuses(dropped);
-    organized.replay_refuses(preview.plan.records[1..].to_vec());
+    organized.replay_refuses(dropped, "id");
+    organized.replay_refuses(preview.plan.records[1..].to_vec(), "source");
 
     // Replay refuses a rule version that reuses an existing record's ID,
     // even with the plan it would have without that record.
@@ -1507,7 +1541,7 @@ fn cur_019_bulk_preview_lists_exact_identities() {
     let mut without = organized.state.clone();
     without.records_mut().remove(&id(HOUSEHOLD));
     let plan = RuleEvaluator::propose(&without, &reused).unwrap().plan;
-    organized.replay_refuses(plan.records);
+    organized.replay_refuses(plan.records, "id");
 
     // Replay accepts the plan as previewed.
     organized.commit_records(preview.plan.records.clone());
@@ -1624,7 +1658,10 @@ fn cur_019_2_split_sums_exactly() {
         })),
         ..committed
     };
-    organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationAssignment(forged)]);
+    organized.replay_refuses(
+        vec![AuthoritativeRecordV1::OrganizationAssignment(forged)],
+        "value",
+    );
 }
 
 #[test]
@@ -1711,7 +1748,10 @@ fn cur_019_2_largest_remainder_is_deterministic() {
         change: replacing(AssignedValueV1::Split(moved)),
         ..committed
     };
-    organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationAssignment(forged)]);
+    organized.replay_refuses(
+        vec![AuthoritativeRecordV1::OrganizationAssignment(forged)],
+        "value",
+    );
 }
 
 #[test]
@@ -2008,24 +2048,36 @@ fn cur_019_4_proposal_cannot_adopt_or_run_commands() {
         OrganizationSourceV1::Proposal(again.id),
         GROCERIES,
     )));
-    organized.replay_refuses(forged);
+    organized.replay_refuses(forged, "source");
     // It also refuses a claim to a value the proposal did not suggest, on a
     // leg it did not name, or to a record that is not a proposal.
     let other_leg = OrganizationAssignmentV1 {
         legs: vec![leg(L1)],
         ..claim(OrganizationSourceV1::Proposal(suggested.id), GROCERIES)
     };
-    for forged in [
-        claim(OrganizationSourceV1::Proposal(suggested.id), COFFEE),
-        other_leg,
-        claim(OrganizationSourceV1::Proposal(id(GROCERIES)), GROCERIES),
+    for (forged, field) in [
+        (
+            claim(OrganizationSourceV1::Proposal(suggested.id), COFFEE),
+            "value",
+        ),
+        (other_leg, "value"),
+        (
+            claim(OrganizationSourceV1::Proposal(id(GROCERIES)), GROCERIES),
+            "source",
+        ),
     ] {
-        organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationAssignment(forged)]);
+        organized.replay_refuses(
+            vec![AuthoritativeRecordV1::OrganizationAssignment(forged)],
+            field,
+        );
     }
     // And a proposal with an output for another leg.
     let mut stray = again;
     stray.outputs.push(suggest(L1, category, GROCERIES));
-    organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationProposal(stray)]);
+    organized.replay_refuses(
+        vec![AuthoritativeRecordV1::OrganizationProposal(stray)],
+        "outputs",
+    );
 
     // The owner cannot adopt a value the proposal did not suggest, or clear
     // a value by adopting it.
@@ -2969,7 +3021,10 @@ fn cur_019_owner_preserve_skips_rule_value() {
         value: AssignedValueV1::Definition(id(COFFEE)),
         action: OverrideActionV1::Preserve,
     };
-    organized.replay_refuses(vec![AuthoritativeRecordV1::OrganizationAssignment(forged)]);
+    organized.replay_refuses(
+        vec![AuthoritativeRecordV1::OrganizationAssignment(forged)],
+        "change",
+    );
 
     // Only an owner `Replace` overrides the rule's value.
     organized.change(&replace);
@@ -3142,18 +3197,18 @@ fn cur_019_3_replay_rejects_forged_rule_authority() {
         version: 1,
         grant: None,
     };
-    organized.replay_refuses(claimed(&adoption.plan, &unnamed, RESTAURANTS));
+    organized.replay_refuses(claimed(&adoption.plan, &unnamed, RESTAURANTS), "source");
 
     // A rule assignment that names a revoked grant.
     let mut revoked = Organized::granted(&g1(), |_| {});
     revoked.grant(&g1_revoked());
-    revoked.replay_refuses(adoption.plan.records.clone());
+    revoked.replay_refuses(adoption.plan.records.clone(), "records");
 
     // A rule assignment that names a grant for another version of R.
     let moved = Organized::granted(&g1(), |organized| {
         organized.apply(&r_v2());
     });
-    moved.replay_refuses(forged(2, G1, DINING));
+    moved.replay_refuses(forged(2, G1, DINING), "records");
 
     // A rule assignment that names a grant its own commit records, which was
     // not active at the prior commit.
@@ -3170,7 +3225,7 @@ fn cur_019_3_replay_rejects_forged_rule_authority() {
         ..g1()
     })];
     beside.extend(forged(1, G3, RESTAURANTS));
-    elsewhere.replay_refuses(beside);
+    elsewhere.replay_refuses(beside, "records");
 
     // Replay accepts the adoption as planned.
     let mut organized = organized;
