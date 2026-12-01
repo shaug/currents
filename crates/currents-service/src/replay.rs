@@ -8,7 +8,7 @@ use currents_storage::{
 use currents_types::{
     accounting::AccountingIndexV1,
     associations::{RelationshipCaptureBatchV1, RelationshipParseBatchV1},
-    commands::DomainCommitV1,
+    commands::{DomainCommitV1, NativeHead},
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{ContentReferenceV1, EvidenceContentV1},
     ids::{CommitSeq, Digest},
@@ -95,8 +95,10 @@ impl ReplayCoordinator {
         destination: EncryptedStore,
     ) -> Result<ReplayReport, EngineError> {
         let result = async {
+            let empty = empty_destination(&destination).await?;
             let replayed =
-                Self::rebuild_inner(&source, &destination, &RecoveryControl::default()).await?;
+                Self::rebuild_inner(&source, &destination, empty, &RecoveryControl::default())
+                    .await?;
             replayed.close(source.replay_evidence().await?)
         }
         .await
@@ -113,21 +115,19 @@ impl ReplayCoordinator {
             }
         }
     }
-    /// Replays the source into the destination in one pass over the source
-    /// history, then audits the destination once. The caller still has to
-    /// check the source's closing evidence with `Replayed::close`.
+    /// Replays the source into the destination, whose empty native head
+    /// `empty_destination` returned, in one pass over the source history,
+    /// then audits the destination once. The caller still has to check the
+    /// source's closing evidence with `Replayed::close`.
     pub(crate) async fn rebuild_inner(
         source: &HistoryReader,
         destination: &EncryptedStore,
+        empty: NativeHead,
         control: &RecoveryControl,
     ) -> Result<Replayed, EngineError> {
         let through = source.head().await?;
         control.checkpoint().await?;
-        let empty = destination.writer().audited_prefix().await?;
-        if empty.through != CommitSeq(0) {
-            return Err(EngineError::invalid());
-        }
-        let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
+        let mut state = DomainState::new(AccountingIndexV1::empty(empty));
         let mut trail = AuditTrail::verified(&state)?;
         let mut hashes = EvidenceHashes::new();
         let mut stream = source.stream_prefix(through).await?;
@@ -149,6 +149,18 @@ impl ReplayCoordinator {
             state,
         })
     }
+}
+
+/// The native head of an empty destination. Replay refuses any other
+/// destination before it reads the source.
+pub(crate) async fn empty_destination(
+    destination: &EncryptedStore,
+) -> Result<NativeHead, EngineError> {
+    let empty = destination.writer().audited_prefix().await?;
+    if empty.through != CommitSeq(0) {
+        return Err(EngineError::invalid());
+    }
+    Ok(empty.native_head)
 }
 
 /// One replay pass: the destination's audited report, the projection it

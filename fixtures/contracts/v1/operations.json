@@ -1609,8 +1609,10 @@
           "kind": "Split",
           "value": {
             "split": {
-              "numerator": 3,
-              "denominator": 2,
+              "ratio": {
+                "numerator": "3",
+                "denominator": "2"
+              },
               "prior_basis": 1,
               "resulting_basis": 2
             },
@@ -1848,8 +1850,10 @@
             "kind": "Split",
             "value": {
               "split": {
-                "numerator": 2,
-                "denominator": 1,
+                "ratio": {
+                  "numerator": "2",
+                  "denominator": "1"
+                },
                 "prior_basis": 1,
                 "resulting_basis": 2
               },
