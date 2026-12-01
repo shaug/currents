@@ -644,7 +644,8 @@ impl InvestmentEngine {
                 retired_action: old.id,
                 replacement_action: corrected.id,
                 retired_recognitions: vec![],
-                retired_allocations: vec![],
+                retired_disposal_bases: vec![],
+                retired_lot_transfers: vec![],
                 reason: request.reason.clone(),
             }),
         );
@@ -687,8 +688,8 @@ impl InvestmentEngine {
                 }
             }
         }
-        // Each reversed basis, then each reversed lot transfer that moved a
-        // known cost.
+        // The recognition of each reversed basis, then of each reversed lot
+        // transfer that moved a known cost.
         let allocations: Vec<RecognitionId> = bases
             .iter()
             .map(|b| b.recognition)
@@ -747,7 +748,8 @@ impl InvestmentEngine {
             retired_action: old.id,
             replacement_action: corrected.id,
             retired_recognitions: retired,
-            retired_allocations: allocations,
+            retired_disposal_bases: bases.iter().map(|b| b.id).collect(),
+            retired_lot_transfers: moved.iter().map(|t| t.id).collect(),
             reason: reason.clone(),
         };
         Ok(DecisionPlan {

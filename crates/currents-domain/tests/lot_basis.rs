@@ -27,7 +27,7 @@ use currents_types::{
     commands::{AccountingIntent, DecisionPlan},
     errors::{EngineError, ErrorClass},
     evidence::EvidenceAllocationV1,
-    ids::{AccountId, LegId, RecognitionId, RecordId},
+    ids::{AccountId, DisposalBasisId, LegId, LotTransferId, RecognitionId, RecordId},
     investments::{
         CashInLieuRequestV1, CorporateActionRequestTermsV1, CorporateActionRequestV1,
         DisposalBasisRequestV1, DisposalBasisV1, DisposalResultV1, DisposalV1, KnownDisposalV1,
@@ -1896,6 +1896,20 @@ fn trade_revision(plan: &DecisionPlan) -> &RecognitionCorrectionRevisionV1 {
     revision
 }
 
+/// The disposal bases and lot transfers the trade correction in `plan`
+/// retires.
+fn retired_allocations(plan: &DecisionPlan) -> (&[DisposalBasisId], &[LotTransferId]) {
+    let RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_disposal_bases,
+        retired_lot_transfers,
+        ..
+    } = &trade_revision(plan).remap_disposition
+    else {
+        panic!("a trade correction")
+    };
+    (retired_disposal_bases, retired_lot_transfers)
+}
+
 /// `state` holding balance claim 8950 on B through 2026-03-31. Replay
 /// derives a committed claim again from its request, so the claim is placed
 /// in the state.
@@ -1972,7 +1986,8 @@ fn cur_022_4_cost_correction_reverses_gain() {
             remap_disposition: RecognitionCorrectionRemapV1::ReplacedTrade {
                 retired_trade: id(8200),
                 replacement_trade: id(8400),
-                retired_allocations: vec![id::<RecognitionId>(9001)],
+                retired_disposal_bases: vec![id(9000)],
+                retired_lot_transfers: vec![],
             },
         }
     );
@@ -2055,7 +2070,8 @@ fn cur_022_4_cost_correction_reverses_gain() {
     forged.remap_disposition = RecognitionCorrectionRemapV1::ReplacedTrade {
         retired_trade: id(8200),
         replacement_trade: id(8400),
-        retired_allocations: vec![],
+        retired_disposal_bases: vec![],
+        retired_lot_transfers: vec![],
     };
     let mut forged = plan.clone();
     forged.records = records;
@@ -2076,14 +2092,7 @@ fn cur_022_4_date_correction_reorders_fifo() {
         Some(moved),
     );
     let plan = replace_trade(&state, recognition(8220), &request).unwrap();
-    let RecognitionCorrectionRemapV1::ReplacedTrade {
-        retired_allocations,
-        ..
-    } = &trade_revision(&plan).remap_disposition
-    else {
-        panic!("a trade correction")
-    };
-    assert_eq!(retired_allocations, &[id::<RecognitionId>(9001)]);
+    assert_eq!(retired_allocations(&plan), (&[id(9000)][..], &[][..]));
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(
         fifo(&next, 8240),
@@ -2165,16 +2174,9 @@ fn cur_022_4_quantity_correction_reverses_later_allocations() {
         None,
     );
     let plan = replace_trade(&state, recognition(8220), &request).unwrap();
-    let RecognitionCorrectionRemapV1::ReplacedTrade {
-        retired_allocations,
-        ..
-    } = &trade_revision(&plan).remap_disposition
-    else {
-        panic!("a trade correction")
-    };
     assert_eq!(
-        retired_allocations,
-        &[id::<RecognitionId>(9001), id::<RecognitionId>(9021)]
+        retired_allocations(&plan),
+        (&[id(9000), id(9020)][..], &[][..])
     );
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), None);
@@ -2201,14 +2203,7 @@ fn cur_022_4_quantity_correction_reverses_later_allocations() {
         Some("2026-04-03"),
     );
     let plan = replace_trade(&both, recognition(8280), &request).unwrap();
-    let RecognitionCorrectionRemapV1::ReplacedTrade {
-        retired_allocations,
-        ..
-    } = &trade_revision(&plan).remap_disposition
-    else {
-        panic!("a trade correction")
-    };
-    assert!(retired_allocations.is_empty());
+    assert_eq!(retired_allocations(&plan), (&[][..], &[][..]));
     assert!(matches!(&plan.accounting, AccountingIntent::Corrections(c) if c.len() == 1));
     let next = admit(&both, &planned(&both, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), Some(usd(&o["gain_before"])));
@@ -2370,14 +2365,7 @@ fn cur_022_4_sale_correction_reverses_own_allocation() {
         None,
     );
     let plan = replace_trade(&state, recognition(8240), &request).unwrap();
-    let RecognitionCorrectionRemapV1::ReplacedTrade {
-        retired_allocations,
-        ..
-    } = &trade_revision(&plan).remap_disposition
-    else {
-        panic!("a trade correction")
-    };
-    assert_eq!(retired_allocations, &[id::<RecognitionId>(9001)]);
+    assert_eq!(retired_allocations(&plan), (&[id(9000)][..], &[][..]));
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(balance_of(&next, G), None);
     assert_eq!(
@@ -2437,14 +2425,7 @@ fn cur_022_4_correction_keeps_earlier_cash_in_lieu() {
         Some("2026-04-02"),
     );
     let plan = replace_trade(&both, recognition(8240), &moved).unwrap();
-    let RecognitionCorrectionRemapV1::ReplacedTrade {
-        retired_allocations,
-        ..
-    } = &trade_revision(&plan).remap_disposition
-    else {
-        panic!("a trade correction")
-    };
-    assert_eq!(retired_allocations, &[id::<RecognitionId>(9021)]);
+    assert_eq!(retired_allocations(&plan), (&[id(9020)][..], &[][..]));
     let next = admit(&both, &planned(&both, &plan)).unwrap();
     let reversed = &next.accounting().unwrap().reversed;
     assert!(!reversed.contains(&id::<RecognitionId>(9001)));
@@ -2795,7 +2776,8 @@ fn cur_022_trade_correction_reaches_transfer() {
         RecognitionCorrectionRemapV1::ReplacedTrade {
             retired_trade: id(8200),
             replacement_trade: id(8400),
-            retired_allocations: vec![reversed_basis, reversed_move],
+            retired_disposal_bases: vec![id(9200)],
+            retired_lot_transfers: vec![id(9100)],
         }
     );
     assert!(plan.invalidations.contains(&id(9100)));
@@ -2850,7 +2832,8 @@ fn cur_022_trade_correction_reaches_transfer() {
     revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedTrade {
         retired_trade: id(8200),
         replacement_trade: id(8400),
-        retired_allocations: vec![reversed_basis],
+        retired_disposal_bases: vec![id(9200)],
+        retired_lot_transfers: vec![],
     };
     rejected(&state, &planned(&state, &forged), "records");
 }
@@ -2931,7 +2914,8 @@ fn cur_022_4_split_correction_reverses_gain() {
             retired_action: id(8500),
             replacement_action: id(8700),
             retired_recognitions: vec![retired(8501), retired(8512)],
-            retired_allocations: vec![retired(9001), retired(9021)],
+            retired_disposal_bases: vec![id(9000), id(9020)],
+            retired_lot_transfers: vec![],
             reason: "Synthetic split correction".into(),
         })
     );
@@ -3044,7 +3028,7 @@ fn cur_022_4_split_correction_reverses_gain() {
     let AuthoritativeRecordV1::SplitCorrection(record) = &mut forged.records[0] else {
         panic!("the correction first")
     };
-    record.retired_allocations.pop();
+    record.retired_disposal_bases.pop();
     rejected(&state, &planned(&state, &forged), "records");
 }
 
@@ -3254,12 +3238,97 @@ fn cur_022_split_correction_reaches_transfer() {
     let AuthoritativeRecordV1::SplitCorrection(record) = &plan.records[0] else {
         panic!("the correction first")
     };
-    assert_eq!(record.retired_allocations, [id::<RecognitionId>(9101)]);
+    assert!(record.retired_disposal_bases.is_empty());
+    assert_eq!(record.retired_lot_transfers, [id::<LotTransferId>(9100)]);
     assert!(plan.invalidations.contains(&id(9100)));
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(carrying(&next, P2), balance(0, 1));
     assert_eq!(carrying(&next, P), usd(&oracle("transfer")["moved_cost"]));
     assert_eq!(balance_of(&next, Q), Some(balance(5, SECA_UNIT)));
+}
+
+#[test]
+fn cur_022_corrections_list_unpriced_transfer() {
+    // X holds a 10-SECA opening of unknown cost and buys 5 SECA for 600.00
+    // on 2026-03-02 (trade 8200). The family then moves 5 SECA, which FIFO
+    // takes from the opening, so the lot transfer posts nothing.
+    let (opened, rows) = opened();
+    let bought = trades(
+        &with_destination(&opened),
+        &rows,
+        &[(8200, Buy, "known-buy")],
+    );
+    let unpriced = lot_transfer(9100, LotSelectionV1::Fifo, None);
+    let mut state = transferred(&moved(&bought, "5"), &unpriced);
+    // Correcting the buy reverses the lot transfer. The revision lists it,
+    // and the commit reverses only the trade, the one recognition.
+    let cash = revised(
+        &mut state,
+        &rows.cash["known-buy"],
+        8700,
+        usd(&"-660.00".into()),
+    );
+    let request = retrade(
+        &state,
+        8400,
+        Buy,
+        (&cash, &rows.quantity["known-buy"]),
+        None,
+    );
+    let plan = replace_trade(&state, recognition(8200), &request).unwrap();
+    assert_eq!(
+        retired_allocations(&plan),
+        (&[][..], &[id::<LotTransferId>(9100)][..])
+    );
+    assert!(plan.invalidations.contains(&id(9100)));
+    let good = planned(&state, &plan);
+    assert_eq!(
+        frozen_entries(&good),
+        [(recognition(8200), true), (recognition(8400), false)]
+    );
+    admit(&state, &good).unwrap();
+    // Replay refuses a revision that does not list the lot transfer.
+    let mut forged = plan.clone();
+    let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = &mut forged.records[0]
+    else {
+        panic!("the revision first")
+    };
+    revision.remap_disposition = RecognitionCorrectionRemapV1::ReplacedTrade {
+        retired_trade: id(8200),
+        replacement_trade: id(8400),
+        retired_disposal_bases: vec![],
+        retired_lot_transfers: vec![],
+    };
+    rejected(&state, &planned(&state, &forged), "records");
+
+    // The opening splits 2-for-1 on 2026-06-01 and the family moves 10 of
+    // the 20. Correcting the split to 3-for-2 lists the lot transfer too.
+    let doubled = seca_split_on(units(10, SECA_UNIT), "2026-06-01");
+    let opened = with_destination(&opened);
+    let plan = InvestmentEngine::act(&opened, &doubled).unwrap();
+    let after_split = admit(&opened, &planned(&opened, &plan)).unwrap();
+    let state = transferred(&moved(&after_split, "10"), &unpriced);
+    let mut three_for_two = action_on(8700, SECA, split(3, 2), "2026-06-01");
+    three_for_two
+        .split_mut()
+        .adjustments
+        .push(SplitAdjustmentRequestV1 {
+            position: id(P),
+            terms: action_terms_on(
+                8701,
+                (Q, QUANTITY_CONTROL),
+                units(5, SECA_UNIT),
+                "2026-06-01",
+            ),
+        });
+    let plan = correct_split(&state, 8500, three_for_two).unwrap();
+    let AuthoritativeRecordV1::SplitCorrection(record) = &plan.records[0] else {
+        panic!("the correction first")
+    };
+    assert!(record.retired_disposal_bases.is_empty());
+    assert_eq!(record.retired_lot_transfers, [id::<LotTransferId>(9100)]);
+    assert!(plan.invalidations.contains(&id(9100)));
+    admit(&state, &planned(&state, &plan)).unwrap();
 }
 
 /// `state` after the complete snapshot of Q as of 2025-12-31, which lists

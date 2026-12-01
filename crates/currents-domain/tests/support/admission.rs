@@ -247,7 +247,7 @@ fn admit_in_full(state: &DomainState, c: &Candidate) -> Result<DomainState, Engi
         .accounting()
         .cloned()
         .ok_or_else(|| EngineError::refused("accounting"))?;
-    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
+    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index, state.records())?;
     projection.set_accounting(index);
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;
@@ -282,7 +282,9 @@ fn admit_traced(
         &c.commit,
         &c.bytes,
         declared,
-        |index| AccountingAdapter::verify_correspondence(&c.commit, &c.batch, index),
+        |index| {
+            AccountingAdapter::verify_correspondence(&c.commit, &c.batch, index, state.records())
+        },
     )?;
     trail.audit(&projection, &c.commit)?;
     Ok(projection)

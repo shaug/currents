@@ -46,7 +46,7 @@ fn review(n: u128) -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::Review(ReviewRecordV1 {
         id: id(n),
         targets: vec![],
-        disposition: ReviewDisposition::Accepted,
+        disposition: ReviewDisposition::Reviewed,
         reason: "synthetic".into(),
     })
 }
@@ -536,7 +536,7 @@ async fn lookups_beyond_one_chunk_keep_every_check() {
         records.push(AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(6_000),
             targets: reviews.iter().map(|n| id(*n)).collect(),
-            disposition: ReviewDisposition::Accepted,
+            disposition: ReviewDisposition::Reviewed,
             reason: "synthetic".into(),
         }));
         let mut input = append_input(0, records);

@@ -627,6 +627,10 @@ Files: `crates/currents-domain/src/{reconciliation,position,aggregation,history,
 
 `ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:ClaimId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:DatasetPolicyId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:ComponentId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movement summaries, anchored balances, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and holding valuations, and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
 
+`ReviewDispositionV1 { targets, disposition, reason }` sets the review state
+that `ReviewRecordV1 { id, targets, disposition, reason }` records. A
+`ReviewDisposition` is `Unreviewed`, `Reviewed`, `Flagged` or `Resolved`.
+
 `ReconciliationClaimV1 { id, kind:ReconciliationKindV1, comparison_version, basis:ReadBasis, scope, unit, cutoffs, evidence_dependencies, decision_dependencies, accounting_dependencies, dependency_digest, matched_allocations, differences, exclusions, status, reasons:Vec<ClaimReasonV1>, reason }`.
 `status` is `Proposed`, `PartiallySupported`, `ConfirmedForScope`, `Disputed`
 or `Superseded`. `reasons` lists why a claim is partial: `UnknownOpening`,
@@ -2404,7 +2408,7 @@ Security transfers follow in the CUR-022 lot transfer checkpoint.
 ### CUR-022 trade correction
 
 ```text
-RecognitionCorrectionRemapV1 += ReplacedTrade { retired_trade:TradeId, replacement_trade:TradeId, retired_allocations:Vec<RecognitionId> }
+RecognitionCorrectionRemapV1 += ReplacedTrade { retired_trade:TradeId, replacement_trade:TradeId, retired_disposal_bases:Vec<DisposalBasisId>, retired_lot_transfers:Vec<LotTransferId> }
 ```
 
 `CorrectionEngine::replace_trade(state,revision_id,&CorrectionV1,&TradeRequestV1)->Result<DecisionPlan,EngineError>`
@@ -2427,12 +2431,13 @@ The plan holds a version-4 `RecognitionCorrectionRevisionV1` whose
 `TradeV1` and recognition. In the same commit it reverses, at its own dates, the
 recognition of every live `DisposalBasisV1` of the position whose sale or cash
 in lieu is dated on or after the earlier of the two trades' first posting dates
-(ruling G4 on #31), and lists each in `retired_allocations` in disposal order:
+(ruling G4 on #31), and lists each in `retired_disposal_bases` in disposal order:
 by day, cash in lieu before that day's sales, then record ID. The accounting
 intent is `Corrections`: the trade's reversal and replacement, then one reversal
-with no replacement per listed basis, if any. C05 checks those entries in that
-order. A reversed basis is no longer current: its disposal previews FIFO again
-and may be adopted again; the engine never adopts it on its own. The plan
+with no replacement per listed basis, if any. C05 finds each listed basis's
+recognition and checks those entries in that order. A reversed basis is no
+longer current: its disposal previews FIFO again and may be adopted again; the
+engine never adopts it on its own. The plan
 invalidates the old recognition, its legs, each reversed basis recognition and
 the claims the net posting change reaches, which includes the reversed
 allocations. The old trade, its event and legs, and each reversed basis stay
@@ -2499,9 +2504,11 @@ A lot transfer is live until a committed result invalidates it. A trade
 correction (CUR-022 trade correction) also reverses every live lot transfer
 out of the position that departs on or after the earlier trade date, and
 then, at each destination it reaches, every live disposal basis and lot
-transfer from the arrival on, in the same commit. `retired_allocations` lists
-the reversed bases in disposal order and then the reversed lot transfers'
-recognitions by departure; the accounting intent reverses them in that order.
+transfer from the arrival on, in the same commit. `retired_disposal_bases`
+lists the reversed bases in disposal order, and `retired_lot_transfers` lists
+every reversed lot transfer by departure, including one that posted nothing.
+The accounting intent reverses each basis's recognition and then each lot
+transfer's recognition, when it has one, in that order.
 The plan invalidates each reversed lot transfer, including one that posted
 nothing. Association admission refuses a revision of a family that a live lot
 transfer names (ruling G5 on #31). Replay restores each lot transfer's
@@ -2514,7 +2521,7 @@ command route are out of scope.
 
 ```text
 SplitCorrectionRequestV1 { schema_version, id, action:CorporateActionId, corrected:CorporateActionRequestV1, reason }
-SplitCorrectionV1 { id, schema_version, retired_action:CorporateActionId, replacement_action:CorporateActionId, retired_recognitions:Vec<RecognitionId>, retired_allocations:Vec<RecognitionId>, reason }
+SplitCorrectionV1 { id, schema_version, retired_action:CorporateActionId, replacement_action:CorporateActionId, retired_recognitions:Vec<RecognitionId>, retired_disposal_bases:Vec<DisposalBasisId>, retired_lot_transfers:Vec<LotTransferId>, reason }
 ```
 
 `InvestmentEngine::correct_split(state,&SplitCorrectionRequestV1)->Result<DecisionPlan,EngineError>`
@@ -2539,14 +2546,16 @@ order. In the same commit the plan reverses, at their own dates, those
 recognitions and every live allocation that the trade correction rule
 (CUR-022 lot transfers) reaches from each of the security's positions from the
 earlier of the two split days (ruling G4 on #31): each `DisposalBasisV1` and
-each `LotTransferV1`, once. `retired_allocations` lists the bases' recognitions,
-by position and then in disposal order, and then the recognitions of the lot
-transfers that moved a known cost, by departure. The accounting intent is
-`Corrections`: one reversal per retired recognition, the first of which lists
-every new recognition as its replacement, then one reversal per listed
-allocation. It is `NoEffect` when no position held the security before either
-day and no allocation depends on the split. C05 checks that the commit's
-reversals are exactly the listed recognitions, in that order. The plan
+each `LotTransferV1`, once. `retired_disposal_bases` lists the bases, by
+position and then in disposal order, and `retired_lot_transfers` lists the lot
+transfers, by departure, including one that posted nothing. The accounting
+intent is `Corrections`: one reversal per retired recognition, the first of
+which lists every new recognition as its replacement, then one reversal per
+listed basis and per listed lot transfer that moved a known cost. It is
+`NoEffect` when no position held the security before either day and no
+allocation depends on the split. C05 checks that the commit's reversals are
+exactly the retired recognitions and then the recognitions of the listed
+allocations, in that order. The plan
 invalidates each retired recognition and its legs, each reversed allocation
 recognition, each reversed lot transfer and the claims the net posting change
 reaches, which include holdings claims over the quantity accounts.
@@ -2559,8 +2568,8 @@ own. The retired action and every reversed record stay byte-identical, so
 replay through an earlier commit still shows the retired split's quantities.
 Replay derives the whole commit again from the prior prefix and the commit's
 own records. `AuthoritativeRecordV1` adds `SplitCorrection(SplitCorrectionV1)`,
-and C04 checks its action and recognition references and allows one
-correction per retired action.
+and C04 checks its action, recognition, disposal basis and lot transfer
+references and allows one correction per retired action.
 
 Manual observations and loan payments follow below. These create no institution operations.
 

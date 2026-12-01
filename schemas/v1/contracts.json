@@ -10318,7 +10318,18 @@
                               },
                               "type": "string"
                             },
-                            "retired_allocations": {
+                            "retired_disposal_bases": {
+                              "items": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "maxItems": 16384,
+                              "type": "array"
+                            },
+                            "retired_lot_transfers": {
                               "items": {
                                 "format": "uuid",
                                 "not": {
@@ -10340,7 +10351,8 @@
                           "required": [
                             "retired_trade",
                             "replacement_trade",
-                            "retired_allocations"
+                            "retired_disposal_bases",
+                            "retired_lot_transfers"
                           ],
                           "type": "object"
                         }
@@ -11477,9 +11489,9 @@
                 "disposition": {
                   "enum": [
                     "Unreviewed",
-                    "Accepted",
-                    "Rejected",
-                    "NeedsEvidence"
+                    "Reviewed",
+                    "Flagged",
+                    "Resolved"
                   ],
                   "type": "string"
                 },
@@ -27382,7 +27394,18 @@
                   },
                   "type": "string"
                 },
-                "retired_allocations": {
+                "retired_disposal_bases": {
+                  "items": {
+                    "format": "uuid",
+                    "not": {
+                      "const": "00000000-0000-0000-0000-000000000000"
+                    },
+                    "type": "string"
+                  },
+                  "maxItems": 16384,
+                  "type": "array"
+                },
+                "retired_lot_transfers": {
                   "items": {
                     "format": "uuid",
                     "not": {
@@ -27416,7 +27439,8 @@
                 "retired_action",
                 "replacement_action",
                 "retired_recognitions",
-                "retired_allocations",
+                "retired_disposal_bases",
+                "retired_lot_transfers",
                 "reason"
               ],
               "type": "object"
@@ -29171,9 +29195,9 @@
                     "disposition": {
                       "enum": [
                         "Unreviewed",
-                        "Accepted",
-                        "Rejected",
-                        "NeedsEvidence"
+                        "Reviewed",
+                        "Flagged",
+                        "Resolved"
                       ],
                       "type": "string"
                     },
@@ -49872,7 +49896,18 @@
                                     },
                                     "type": "string"
                                   },
-                                  "retired_allocations": {
+                                  "retired_disposal_bases": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "retired_lot_transfers": {
                                     "items": {
                                       "format": "uuid",
                                       "not": {
@@ -49894,7 +49929,8 @@
                                 "required": [
                                   "retired_trade",
                                   "replacement_trade",
-                                  "retired_allocations"
+                                  "retired_disposal_bases",
+                                  "retired_lot_transfers"
                                 ],
                                 "type": "object"
                               }
@@ -51031,9 +51067,9 @@
                       "disposition": {
                         "enum": [
                           "Unreviewed",
-                          "Accepted",
-                          "Rejected",
-                          "NeedsEvidence"
+                          "Reviewed",
+                          "Flagged",
+                          "Resolved"
                         ],
                         "type": "string"
                       },
@@ -66936,7 +66972,18 @@
                         },
                         "type": "string"
                       },
-                      "retired_allocations": {
+                      "retired_disposal_bases": {
+                        "items": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "retired_lot_transfers": {
                         "items": {
                           "format": "uuid",
                           "not": {
@@ -66970,7 +67017,8 @@
                       "retired_action",
                       "replacement_action",
                       "retired_recognitions",
-                      "retired_allocations",
+                      "retired_disposal_bases",
+                      "retired_lot_transfers",
                       "reason"
                     ],
                     "type": "object"
@@ -71203,7 +71251,18 @@
                                     },
                                     "type": "string"
                                   },
-                                  "retired_allocations": {
+                                  "retired_disposal_bases": {
+                                    "items": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "maxItems": 16384,
+                                    "type": "array"
+                                  },
+                                  "retired_lot_transfers": {
                                     "items": {
                                       "format": "uuid",
                                       "not": {
@@ -71225,7 +71284,8 @@
                                 "required": [
                                   "retired_trade",
                                   "replacement_trade",
-                                  "retired_allocations"
+                                  "retired_disposal_bases",
+                                  "retired_lot_transfers"
                                 ],
                                 "type": "object"
                               }
@@ -72362,9 +72422,9 @@
                       "disposition": {
                         "enum": [
                           "Unreviewed",
-                          "Accepted",
-                          "Rejected",
-                          "NeedsEvidence"
+                          "Reviewed",
+                          "Flagged",
+                          "Resolved"
                         ],
                         "type": "string"
                       },
@@ -88267,7 +88327,18 @@
                         },
                         "type": "string"
                       },
-                      "retired_allocations": {
+                      "retired_disposal_bases": {
+                        "items": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "maxItems": 16384,
+                        "type": "array"
+                      },
+                      "retired_lot_transfers": {
                         "items": {
                           "format": "uuid",
                           "not": {
@@ -88301,7 +88372,8 @@
                       "retired_action",
                       "replacement_action",
                       "retired_recognitions",
-                      "retired_allocations",
+                      "retired_disposal_bases",
+                      "retired_lot_transfers",
                       "reason"
                     ],
                     "type": "object"
@@ -96618,9 +96690,9 @@
                       "disposition": {
                         "enum": [
                           "Unreviewed",
-                          "Accepted",
-                          "Rejected",
-                          "NeedsEvidence"
+                          "Reviewed",
+                          "Flagged",
+                          "Resolved"
                         ],
                         "type": "string"
                       },
@@ -103361,9 +103433,9 @@
                             "disposition": {
                               "enum": [
                                 "Unreviewed",
-                                "Accepted",
-                                "Rejected",
-                                "NeedsEvidence"
+                                "Reviewed",
+                                "Flagged",
+                                "Resolved"
                               ],
                               "type": "string"
                             },
@@ -119322,9 +119394,9 @@
                                 "disposition": {
                                   "enum": [
                                     "Unreviewed",
-                                    "Accepted",
-                                    "Rejected",
-                                    "NeedsEvidence"
+                                    "Reviewed",
+                                    "Flagged",
+                                    "Resolved"
                                   ],
                                   "type": "string"
                                 },
