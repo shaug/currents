@@ -1,16 +1,22 @@
 //! Incremental replay audits. A full recognition and identity audit of a
 //! verified projection records what it established. After a commit that only
-//! adds evidence, posted adoptions, trades, exchanges and their recognitions,
-//! the next audit checks the new records against that record instead of
-//! revalidating every earlier adoption. Any other commit, and any new record
-//! the record cannot clear, gets the full audit, so every result, error
-//! included, is the one the full audit gives.
-use crate::recognition::{Fact, RecognitionEngine, audit_adoption, facet_of};
+//! adds evidence, adoptions, pending expiries, trades, exchanges, their
+//! recognitions and new openings' first segments, the next audit checks the
+//! new records against that record instead of revalidating every earlier
+//! adoption. Any other commit, and any new record the record cannot clear,
+//! gets the full audit, so every result, error included, is the one the full
+//! audit gives.
+use crate::recognition::{
+    Fact, Ownership, Pending, RecognitionEngine, audit_adoption, facet_of, fact,
+};
 use currents_types::{
     accounting::AccountingIndexV1,
     commands::DomainCommitV1,
     errors::EngineError,
-    ids::{CommitSeq, Digest, LegId, LineageId, ObservationId, PostingId, RecognitionId, RecordId},
+    ids::{
+        AccountId, AdoptionId, CommitSeq, Digest, LegId, LineageId, ObservationId, PostingId,
+        RecognitionId, RecordId,
+    },
     ledger::RecognitionV1,
     recognition::{ActivityAdoptionV1, ActivityRequestV1, AdoptedFacetV1},
     records::AuthoritativeRecordV1,
@@ -34,8 +40,8 @@ pub struct AuditTrail {
     /// The accounting index's declarations: calendar, units, accounts, date
     /// policies and reversed recognitions.
     declarations: (bool, usize, usize, usize, usize),
-    /// What the adoptions own.
-    owned: crate::recognition::Ownership,
+    /// What the adoptions own, and the pending adoptions nothing consumed.
+    owned: Ownership,
     /// The lineages of adopted recognitions.
     adopted_lineages: BTreeSet<LineageId>,
     /// Every recognition's IDs, legs, lineages, postings and allocated facts.
@@ -140,21 +146,98 @@ impl AuditTrail {
                     })))
     }
 
-    /// The prefix's adoptions own none of the adoption's legs, recognition
-    /// or facts, and it repeats no leg, so it adds only new owners.
-    pub(crate) fn owns_none_of(&self, state: &DomainState, adoption: &ActivityAdoptionV1) -> bool {
+    /// The prefix's adoptions pass the ownership check with `adoption`, whose
+    /// legs are on `accounts`, as one more owner.
+    pub(crate) fn admits(
+        &self,
+        state: &DomainState,
+        adoption: &ActivityAdoptionV1,
+        accounts: BTreeSet<AccountId>,
+    ) -> bool {
+        self.owner(state, adoption, accounts, &mut Ownership::default())
+    }
+
+    /// Whether `adoption` is a pending adoption that nothing consumed, when
+    /// the trail describes `state`.
+    pub(crate) fn unconsumed(&self, state: &DomainState, adoption: AdoptionId) -> Option<bool> {
+        self.simple_at(state)
+            .then(|| self.owned.pending.contains_key(&adoption))
+    }
+
+    /// Whether the prefix's adoptions and the commit's `added` owners pass
+    /// the ownership check with `adoption`, whose legs are on `accounts`, as
+    /// one more owner; if so, add it to `added`. It may share facts only with
+    /// the pending adoption it consumes, which nothing consumed yet and whose
+    /// legs are on the same accounts. An opening also owns its included facts.
+    fn owner(
+        &self,
+        state: &DomainState,
+        adoption: &ActivityAdoptionV1,
+        accounts: BTreeSet<AccountId>,
+        added: &mut Ownership,
+    ) -> bool {
+        let owned = &self.owned;
         let mut legs = BTreeSet::new();
-        adoption
+        if !adoption
             .legs
             .iter()
-            .all(|leg| !self.owned.legs.contains(leg) && legs.insert(*leg))
-            && adoption
-                .recognition()
-                .is_none_or(|r| !self.owned.recognitions.contains(&r))
-            && adoption.facets.iter().all(|facet| {
-                facet_of(state, &facet.source, false)
-                    .is_ok_and(|(fact, _)| !self.owned.facts.contains(&fact))
-            })
+            .all(|leg| !owned.legs.contains(leg) && !added.legs.contains(leg) && legs.insert(*leg))
+        {
+            return false;
+        }
+        let recognition = adoption.recognition();
+        if recognition
+            .is_some_and(|r| owned.recognitions.contains(&r) || added.recognitions.contains(&r))
+        {
+            return false;
+        }
+        let consumes = match adoption.prior_pending() {
+            None => None,
+            Some(prior) => match owned.pending.get(&prior) {
+                Some(pending)
+                    if !added.consumed.contains(&prior) && pending.accounts == accounts =>
+                {
+                    Some((prior, pending))
+                }
+                _ => return false,
+            },
+        };
+        let mut facts = BTreeSet::new();
+        for facet in &adoption.facets {
+            match facet_of(state, &facet.source, false) {
+                Ok((fact, _))
+                    if !added.facts.contains(&fact)
+                        && (!owned.facts.contains(&fact)
+                            || consumes.is_some_and(|(_, p)| p.facts.contains(&fact))) =>
+                {
+                    facts.insert(fact);
+                }
+                _ => return false,
+            }
+        }
+        let mut included = BTreeSet::new();
+        for source in adoption.opening().iter().flat_map(|o| &o.included_activity) {
+            match fact(state, source) {
+                Ok(fact)
+                    if !owned.facts.contains(&fact)
+                        && !added.facts.contains(&fact)
+                        && !facts.contains(&fact)
+                        && included.insert(fact) => {}
+                _ => return false,
+            }
+        }
+        added.legs.append(&mut legs);
+        added.recognitions.extend(recognition);
+        added.consumed.extend(consumes.map(|(prior, _)| prior));
+        if adoption.status.is_pending() {
+            let facts = facts.clone();
+            added
+                .pending
+                .insert(adoption.id, Pending { facts, accounts });
+        }
+        added.facts.append(&mut facts);
+        added.facts.append(&mut included);
+        true
     }
 
     fn add_recognition(&mut self, state: &DomainState, r: &RecognitionV1) {
@@ -196,7 +279,9 @@ impl AuditTrail {
         }
         // Each kind below is read by an earlier adoption's audit only through
         // its own ID, which is new here. A parse product of a new observation
-        // version joins no earlier version's products.
+        // version joins no earlier version's products. An earlier opening's
+        // audit reads its component's segments, and a new opening's audit
+        // reads the same chain.
         let versions: BTreeSet<ObservationId> = commit
             .records
             .iter()
@@ -207,6 +292,8 @@ impl AuditTrail {
             .collect();
         let mut recognitions = Vec::new();
         let mut adoptions = Vec::new();
+        let mut expiries = Vec::new();
+        let mut segments = Vec::new();
         for record in &commit.records {
             match record {
                 AuthoritativeRecordV1::ImportReceipt(_)
@@ -220,8 +307,20 @@ impl AuditTrail {
                     if versions.contains(&p.product.source_version_id) => {}
                 AuthoritativeRecordV1::Recognition(r) => recognitions.push(r),
                 AuthoritativeRecordV1::ActivityAdoption(a) => adoptions.push(a),
+                AuthoritativeRecordV1::PendingExpiry(e) => expiries.push(e),
+                AuthoritativeRecordV1::AccountingSegment(s) if s.prior_segment.is_none() => {
+                    segments.push(s.id);
+                }
                 _ => return false,
             }
+        }
+        // Each first segment is a new opening's.
+        if !segments.iter().all(|id| {
+            adoptions
+                .iter()
+                .any(|a| a.opening().is_some_and(|o| o.segment_id == *id))
+        }) {
+            return false;
         }
         // A new recognition of an adopted lineage would fail that adoption's
         // audit.
@@ -231,19 +330,16 @@ impl AuditTrail {
         {
             return false;
         }
-        let mut owned = crate::recognition::Ownership::default();
+        let mut added = Ownership::default();
         let mut lineages = Vec::new();
         for a in adoptions {
-            // Only a posted adoption without a pending link or an opening
-            // adds owners and nothing else to the ownership check.
-            if a.posted().is_none() || a.prior_pending().is_some() || a.opening().is_some() {
-                return false;
-            }
-            let Some(own) = a
-                .recognition()
-                .and_then(|id| recognitions.iter().find(|r| r.id == id))
-            else {
-                return false;
+            // A posted adoption's recognition is new here.
+            let own = match a.recognition() {
+                None => None,
+                Some(id) => match recognitions.iter().find(|r| r.id == id) {
+                    Some(r) => Some(*r),
+                    None => return false,
+                },
             };
             // Its recognition is the only one of its lineage when no earlier
             // recognition and no other new one shares it.
@@ -258,35 +354,31 @@ impl AuditTrail {
             if audit_adoption(state, RecordId::from(a.id), a, false, sole).is_err() {
                 return false;
             }
-            for leg in &a.legs {
-                if self.owned.legs.contains(leg) || !owned.legs.insert(*leg) {
-                    return false;
-                }
-            }
-            if self.owned.recognitions.contains(&own.id) || !owned.recognitions.insert(own.id) {
+            let Ok(accounts) = crate::recognition::accounts(state, &a.legs) else {
+                return false;
+            };
+            if !self.owner(state, a, accounts, &mut added) {
                 return false;
             }
-            let mut facts = BTreeSet::new();
-            for facet in &a.facets {
-                match facet_of(state, &facet.source, false) {
-                    Ok((fact, _)) if !self.owned.facts.contains(&fact) => {
-                        facts.insert(fact);
-                    }
-                    _ => return false,
-                }
-            }
-            // Facts are owned once per adoption; two new adoptions may not
-            // share one.
-            for fact in facts {
-                if !owned.facts.insert(fact) {
-                    return false;
-                }
-            }
-            lineages.push(own.lineage);
+            lineages.extend(own.map(|r| r.lineage));
         }
-        self.owned.legs.append(&mut owned.legs);
-        self.owned.recognitions.append(&mut owned.recognitions);
-        self.owned.facts.append(&mut owned.facts);
+        // An expiry consumes a pending adoption that nothing consumed.
+        for e in expiries {
+            if crate::expiry::validate(state, e).is_err()
+                || !self.owned.pending.contains_key(&e.pending_adoption)
+                || !added.consumed.insert(e.pending_adoption)
+            {
+                return false;
+            }
+        }
+        for id in &added.consumed {
+            self.owned.pending.remove(id);
+        }
+        self.owned.consumed.append(&mut added.consumed);
+        self.owned.legs.append(&mut added.legs);
+        self.owned.recognitions.append(&mut added.recognitions);
+        self.owned.facts.append(&mut added.facts);
+        self.owned.pending.append(&mut added.pending);
         self.adopted_lineages.extend(lineages);
         for r in recognitions {
             self.add_recognition(state, r);

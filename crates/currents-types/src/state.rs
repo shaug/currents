@@ -29,8 +29,8 @@ use crate::{
     loans::LoanPaymentRecordV1,
     manual::ManualObservationV1,
     organization::{
-        OrganizationAssignmentV1, OrganizationFieldV1, OrganizationProposalV1,
-        OrganizationRecordV1, OwnerValueV1, RuleDefinitionV1, RuleGrantV1,
+        OrganizationAssignmentV1, OrganizationProposalV1, OrganizationRecordV1, RuleDefinitionV1,
+        RuleGrantV1,
     },
     planning::{CommitmentV1, ForecastRunV1, ScenarioV1},
     policy::{DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1, OwnershipPerimeterV1},
@@ -532,34 +532,6 @@ impl DomainState {
     /// A claim is invalidated from the commit whose result lists it.
     pub fn claim_invalidated(&self, id: ClaimId) -> bool {
         self.claim_status(id).is_some() && self.invalidated.contains(&id.into())
-    }
-    /// The latest version of the owner's `field` assignment that holds `leg`
-    /// at this prefix, including one that adopts a proposal or clears the
-    /// value.
-    pub fn owner_assignment(
-        &self,
-        leg: LegId,
-        field: OrganizationFieldV1,
-    ) -> Option<&OrganizationAssignmentV1> {
-        let assignments = self.records.of::<OrganizationAssignmentV1>();
-        let superseded: BTreeSet<AssignmentId> =
-            assignments.clone().filter_map(|a| a.supersedes).collect();
-        assignments.into_iter().find(|a| {
-            a.field == field
-                && a.source.is_owner()
-                && a.legs.contains(&leg)
-                && !superseded.contains(&a.id)
-        })
-    }
-    /// The owner's current value of `field` on `leg` at this prefix: the
-    /// latest owner assignment that holds the leg, unless it clears the value.
-    pub fn owner_value(&self, leg: LegId, field: OrganizationFieldV1) -> Option<OwnerValueV1> {
-        let current = self.owner_assignment(leg, field)?;
-        Some(OwnerValueV1 {
-            record: current.id,
-            version: current.version,
-            value: current.change.value()?.clone(),
-        })
     }
 }
 /// Hand-built states for tests, which move parts of the head that only a
