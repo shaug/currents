@@ -81,22 +81,35 @@ pub struct EngineError {
     pub next_action: SafeNextAction,
 }
 impl EngineError {
-    pub fn invalid() -> Self {
+    /// An error of `class` that the caller fixes by correcting its input.
+    fn correct_input(class: ErrorClass) -> Self {
         Self {
-            class: ErrorClass::InvalidReference,
+            class,
             affected_scope: vec![],
             field: None,
             next_action: SafeNextAction::CorrectInput,
         }
     }
+    pub fn invalid() -> Self {
+        Self::correct_input(ErrorClass::InvalidReference)
+    }
     /// The refusal of the input in `field`: JSON field names joined by dots.
     /// [`Self::naming`] adds the record it rejected.
     pub fn refused(field: &'static str) -> Self {
+        Self::correct_input(ErrorClass::InvalidReference).at(field)
+    }
+    /// The refusal of a message as a whole: it passes a size, depth or
+    /// collection limit, repeats a key, or does not decode. It names no
+    /// field, because none can be read from such a message.
+    pub fn malformed() -> Self {
+        Self::correct_input(ErrorClass::InvalidReference)
+    }
+    /// This error, naming `field`. Arithmetic takes that path from its
+    /// caller, so an overflow names the value that overflowed.
+    pub(crate) fn at(mut self, field: &'static str) -> Self {
         debug_assert!(FieldPath::valid(field), "field path {field:?}");
-        Self {
-            field: Some(FieldPath(Cow::Borrowed(field))),
-            ..Self::invalid()
-        }
+        self.field = Some(FieldPath(Cow::Borrowed(field)));
+        self
     }
     /// This error, with `record` added to its scope.
     #[must_use]
@@ -104,8 +117,10 @@ impl EngineError {
         self.affected_scope.push(record.into());
         self
     }
-    /// The store did not finish in time, for example because another
-    /// connection held the file. Nothing failed a check, so a retry can work.
+    /// The work could not start in time: the store was busy, for example
+    /// because another connection held the file, or unfinished commands
+    /// filled the service's admission limits. Nothing failed a check, so a
+    /// retry can work.
     pub fn unavailable() -> Self {
         Self {
             class: ErrorClass::StorageFailure,
@@ -118,16 +133,10 @@ impl EngineError {
     /// items in one array or object. The query itself was valid, and a
     /// narrower one can be answered.
     pub fn too_large() -> Self {
-        Self {
-            class: ErrorClass::ResponseTooLarge,
-            ..Self::invalid()
-        }
+        Self::correct_input(ErrorClass::ResponseTooLarge)
     }
     pub fn precision() -> Self {
-        Self {
-            class: ErrorClass::PrecisionOrOverflow,
-            ..Self::invalid()
-        }
+        Self::correct_input(ErrorClass::PrecisionOrOverflow)
     }
     pub fn version() -> Self {
         Self {

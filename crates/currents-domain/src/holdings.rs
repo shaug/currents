@@ -54,7 +54,7 @@ pub fn compare_holdings(
             }
         }
         let (source, journal) = (quantity(s).normalized()?, quantity(j).normalized()?);
-        if source.checked_sub(&journal)?.signum() != 0 {
+        if source.checked_sub(&journal, "quantity")?.signum() != 0 {
             differences.push(HoldingDifferenceV1::Quantity(QuantityMismatchV1 {
                 source,
                 journal,

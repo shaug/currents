@@ -395,7 +395,7 @@ fn joined_revision(
     }
     let unit = leg.movement.unit_id;
     let residual = residuals.entry(unit).or_insert(Amount::new(0, 0, unit)?);
-    *residual = residual.checked_add(&leg.movement)?;
+    *residual = residual.checked_add(&leg.movement, "backfill.transfers")?;
     let again = |id: &RecognitionId| {
         reemissions
             .iter()
@@ -867,12 +867,12 @@ fn residual<'r>(
             .iter()
             .filter(|p| p.account_id == c.account_id)
             .try_fold(Amount::new(0, 0, c.unit_id)?, |total, p| {
-                total.checked_add(&p.amount)
+                total.checked_add(&p.amount, "opening")
             })
     };
     let mut residual = on_account(old)?.checked_neg()?;
     for r in added {
-        residual = residual.checked_add(&on_account(r)?)?;
+        residual = residual.checked_add(&on_account(r)?, "opening")?;
     }
     residual.normalized()
 }

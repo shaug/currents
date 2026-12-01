@@ -21,8 +21,11 @@ impl<'a> ActivityPredicateV1<'a> {
         start: Date,
         end: Date,
     ) -> Result<Self, EngineError> {
-        if accounts.is_empty() || start > end {
-            return Err(EngineError::version());
+        if accounts.is_empty() {
+            return Err(EngineError::refused("accounts"));
+        }
+        if start > end {
+            return Err(EngineError::refused("end"));
         }
         Ok(Self {
             accounts,

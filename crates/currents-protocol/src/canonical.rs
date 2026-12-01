@@ -1,4 +1,6 @@
 //! RFC8785 preimages. Bounds apply before deserialization and canonicalization.
+//! Every refusal here is [`EngineError::malformed`]: a message is refused as
+//! a whole, so no field is named.
 use currents_types::{commands::DomainCommitV1, errors::EngineError, ids::Digest};
 use serde::{
     Serialize,
@@ -36,11 +38,11 @@ impl Write for Bounded {
 /// Pure bounded decode. Errors never contain serde's input snippets or caller values.
 pub fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, EngineError> {
     let value = parse(bytes, MESSAGE_LIMITS)?;
-    serde_json::from_value(value).map_err(|_| EngineError::invalid())
+    serde_json::from_value(value).map_err(|_| EngineError::malformed())
 }
 fn parse(bytes: &[u8], limits: CanonicalLimits) -> Result<serde_json::Value, EngineError> {
     if bytes.len() > limits.max_bytes {
-        return Err(EngineError::invalid());
+        return Err(EngineError::malformed());
     }
     // Scan structural depth before serde recursion or allocation; ignore delimiters in strings.
     let (mut depth, mut quoted, mut escaped) = (0usize, false, false);
@@ -57,13 +59,13 @@ fn parse(bytes: &[u8], limits: CanonicalLimits) -> Result<serde_json::Value, Eng
             match b {
                 b'"' => quoted = true,
                 b'{' | b'[' => {
-                    depth = depth.checked_add(1).ok_or_else(EngineError::invalid)?;
+                    depth = depth.checked_add(1).ok_or_else(EngineError::malformed)?;
                     if depth > MAX_DEPTH {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::malformed());
                     }
                 }
                 b'}' | b']' => {
-                    depth = depth.checked_sub(1).ok_or_else(EngineError::invalid)?;
+                    depth = depth.checked_sub(1).ok_or_else(EngineError::malformed)?;
                 }
                 _ => {}
             }
@@ -72,9 +74,9 @@ fn parse(bytes: &[u8], limits: CanonicalLimits) -> Result<serde_json::Value, Eng
     let mut deserializer = serde_json::Deserializer::from_slice(bytes);
     let value = UniqueSeed(limits.max_collection_items)
         .deserialize(&mut deserializer)
-        .map_err(|_| EngineError::invalid())?
+        .map_err(|_| EngineError::malformed())?
         .0;
-    deserializer.end().map_err(|_| EngineError::invalid())?;
+    deserializer.end().map_err(|_| EngineError::malformed())?;
     Ok(value)
 }
 pub fn canonical_bytes<T: Serialize>(value: &T) -> Result<Vec<u8>, EngineError> {
@@ -86,11 +88,11 @@ pub fn canonical_bytes_with_limits<T: Serialize>(
     limits: CanonicalLimits,
 ) -> Result<Vec<u8>, EngineError> {
     let mut writer = Bounded(Vec::new(), limits.max_bytes);
-    serde_json::to_writer(&mut writer, value).map_err(|_| EngineError::invalid())?;
+    serde_json::to_writer(&mut writer, value).map_err(|_| EngineError::malformed())?;
     let value = parse(&writer.0, limits)?;
-    let bytes = serde_json_canonicalizer::to_vec(&value).map_err(|_| EngineError::invalid())?;
+    let bytes = serde_json_canonicalizer::to_vec(&value).map_err(|_| EngineError::malformed())?;
     if bytes.len() > limits.max_bytes {
-        return Err(EngineError::invalid());
+        return Err(EngineError::malformed());
     }
     Ok(bytes)
 }
@@ -111,7 +113,7 @@ pub fn commit_digest_with_limits(
     let mut value = parse(&canonical_bytes_with_limits(commit, limits)?, limits)?;
     value
         .as_object_mut()
-        .ok_or_else(EngineError::invalid)?
+        .ok_or_else(EngineError::malformed)?
         .remove("digest");
     Ok(Digest(
         Sha256::digest(canonical_bytes_with_limits(&value, limits)?).into(),
