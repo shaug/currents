@@ -16,12 +16,6 @@ pub trait Id: Copy + Ord + std::hash::Hash + std::fmt::Debug {
 }
 macro_rules! ids {
     ($($(#[$doc:meta])* $name:ident),+ $(,)?) => { $(
-    ids!(@id $(#[$doc])* $name);
-    impl crate::walk::Walk for $name {
-        fn walk(&self, _: &mut dyn crate::walk::Walker) {}
-    }
-    )+ };
-    (@id $(#[$doc:meta])* $name:ident) => {
     $(#[$doc])*
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
     pub struct $name(Uuid);
@@ -63,10 +57,10 @@ macro_rules! ids {
             serde_json::json!({"type":"string","format":"uuid","not":{"const":Uuid::nil()}})
         }
     }
-    };
+    )+ };
 }
-ids!(@id AccountId);
 ids!(
+    AccountId,
     DatasetId,
     InstanceId,
     CommandId,

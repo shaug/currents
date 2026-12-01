@@ -3,8 +3,9 @@
 use currents_types::{
     associations::{
         RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_CORRECTION_PARSER, RELATIONSHIP_SOURCE_MEDIA,
-        RelationshipCaptureBatchV1, RelationshipCaptureV1, RelationshipCorrectionProfileV1,
-        RelationshipParseBatchV1, RelationshipParseRevisionV1, RelationshipSourceRowV1,
+        RELATIONSHIP_SOURCE_PARSER, RelationshipCaptureBatchV1, RelationshipCaptureV1,
+        RelationshipCorrectionProfileV1, RelationshipParseBatchV1, RelationshipParseRevisionV1,
+        RelationshipSourceRowV1,
     },
     errors::EngineError,
     evidence::{
@@ -76,7 +77,7 @@ impl RelationshipSourceParser {
             id: ctx.receipt_id,
             source: ctx.source.clone(),
             adapter_version: "synthetic-relationships/1".into(),
-            parser_version: "1".into(),
+            parser_version: RELATIONSHIP_SOURCE_PARSER.into(),
             requested_coverage: ctx.coverage.clone(),
             reported_coverage: ctx.coverage,
             received_time: ctx.received_at,
