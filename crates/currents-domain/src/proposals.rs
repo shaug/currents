@@ -202,7 +202,7 @@ pub(crate) fn adopted(prior: Overlay<'_>, a: &OrganizationAssignmentV1) -> Resul
     let OrganizationSourceV1::Proposal(id) = a.source else {
         return Ok(());
     };
-    let (Some(p), Some(value)) = (prior.find(id), &a.value) else {
+    let (Some(p), Some(value)) = (prior.find(id), a.change.value()) else {
         return Err(EngineError::refused("source").naming(id));
     };
     let suggested = a.legs.iter().all(|&leg| {

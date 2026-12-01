@@ -18,6 +18,7 @@ use currents_types::{
     evidence::{EvidenceAllocationV1, ObservationKind},
     ids::{CommitSeq, LegId, RecordId, UnitId},
     ledger::RecognitionV1,
+    organization::OrganizationKindV1,
     planning::{CivilDateV1, ForecastStartingPositionV1},
     recognition::{ControlRoleV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
@@ -369,7 +370,9 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     let mut dependents = vec![];
     if let AuthoritativeRecordV1::Organization(mut organization) = fixture_record("Organization") {
         organization.id = id(3402);
-        organization.targets = vec![id(OLD_OPENING)];
+        organization.kind = OrganizationKindV1::Note {
+            targets: vec![id(OLD_OPENING)],
+        };
         dependents.push(AuthoritativeRecordV1::Organization(organization));
     }
     if let AuthoritativeRecordV1::Review(mut review) = fixture_record("Review") {
