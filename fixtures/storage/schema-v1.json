@@ -1,5 +1,5 @@
 {
-  "schema_sha256": "0ae8c365d1e6321ae752b30b177805008813b104becc67a38978846ad3b9ae05",
+  "schema_sha256": "bbadeb721ee266f07a0effe2c7f711d6763bfbcfa09a57f785188aab21462912",
   "objects": [
     [
       "index",
@@ -401,7 +401,7 @@
       "table",
       "currents_definitions",
       "currents_definitions",
-      "CREATE TABLE currents_definitions (\n kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>=0), seq INTEGER NOT NULL, position INTEGER NOT NULL,\n PRIMARY KEY(kind,id,version), FOREIGN KEY(seq,position) REFERENCES currents_items(seq,position)\n) STRICT"
+      "CREATE TABLE currents_definitions (\n kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>=0), seq INTEGER NOT NULL, position INTEGER NOT NULL,\n PRIMARY KEY(id,kind,version), FOREIGN KEY(seq,position) REFERENCES currents_items(seq,position)\n) STRICT"
     ],
     [
       "table",

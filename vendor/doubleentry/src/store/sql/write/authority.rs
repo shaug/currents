@@ -272,6 +272,33 @@ impl CurrentsAuthorityTransaction<'_> {
         }
         Ok(found)
     }
+    /// For each ID in order, how many of `kinds` define it at or before
+    /// commit `through`. The definitions' primary key leads with the ID, so
+    /// each ID is one search. Both lists are bound as JSON values; no caller
+    /// text reaches the SQL.
+    ///
+    /// # Errors
+    /// Returns the underlying transaction failure without exposing arbitrary SQL.
+    pub async fn definition_kind_counts(
+        &mut self,
+        ids: &[&str],
+        kinds: &[&str],
+        through: i64,
+    ) -> Result<Vec<i64>, StoreError> {
+        let found: Vec<i64> = sqlx::query_scalar(
+            "SELECT (SELECT count(DISTINCT d.kind) FILTER (WHERE d.kind IN (SELECT value FROM json_each(?2))) FROM currents_definitions AS d WHERE d.id=p.value AND d.seq<=?3) FROM json_each(?1) AS p ORDER BY p.key",
+        )
+        .bind(json_strings(ids))
+        .bind(json_strings(kinds))
+        .bind(through)
+        .fetch_all(&mut *self.session.tx)
+        .await
+        .map_err(|e| self.session.fail(e))?;
+        if found.len() != ids.len() {
+            return Err(integrity("definition kind count", None));
+        }
+        Ok(found)
+    }
     /// Read the canonical commit that declares a dataset, and the
     /// declaration's position in it, inside this transaction.
     ///
@@ -384,6 +411,18 @@ impl CurrentsAuthorityTransaction<'_> {
             .await
             .map_err(StoreError::outcome_unknown)
     }
+}
+/// `values` as a JSON array of strings, each escaped by `json_string`.
+fn json_strings(values: &[&str]) -> String {
+    let mut json = String::from("[");
+    for (index, value) in values.iter().enumerate() {
+        if index > 0 {
+            json.push(',');
+        }
+        json_string(&mut json, value);
+    }
+    json.push(']');
+    json
 }
 /// Append `value` as a JSON string: quote, backslash and control characters escaped.
 fn json_string(out: &mut String, value: &str) {
