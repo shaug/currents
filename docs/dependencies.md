@@ -68,12 +68,12 @@ and its target-prefixed forms, are rejected before core/MSRV builds.
 `tools/versions.lock.json` records official registry archive checksums, source
 URLs, licenses, Rust requirements and enabled features; Cargo.lock locks the
 complete resolved graph. Jiff 1.0.2/jiff-tzdb 1.0.0 contains timezone data 2026f.
-Two manifest corrections were verified directly against published packages:
-sha2 0.11.1 has no `std` feature, and secrecy 0.10.3 has no `std`/`alloc` feature.
-Both therefore use their supported default-free configuration. Reqwest 0.13.5
-uses only `rustls,stream`; Jiff disables ambient system timezone discovery.
-No crate depends on reqwest yet. `currents-acquisition` adds it, with that
-configuration, in the ticket that implements fetching.
+sha2 0.11.1 has no `std` feature and secrecy 0.10.3 has no `std`/`alloc` feature,
+so both use their default-free configuration. Reqwest 0.13.5 uses only
+`rustls,stream`; Jiff disables ambient system timezone discovery. The inventory
+can list a crate that no manifest declares. The quality gate rejects a
+dependency with no use, so the ticket that first uses a listed crate adds it to
+the manifests with the recorded features.
 
 Obtain every `artifacts` entry only from its exact `source`, save it as `path` in
 one local cache, and verify SHA-256 against `sha256`. Then run:
