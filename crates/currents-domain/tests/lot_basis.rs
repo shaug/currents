@@ -6,15 +6,7 @@ use currents_domain::{
     associations::IdentityEngine,
     catalog::CatalogEngine,
     correction::CorrectionEngine,
-    investments::{
-        BasisEngine, InvestmentEngine,
-        basis::{
-            BasisResultV1, KnownPartV1, LotSelectionV1, LotV1, UnknownBasisV1, UnrealizedGapV1,
-            UnrealizedV1,
-        },
-        quantity::OpeningCohortV1,
-        valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine},
-    },
+    investments::{BasisEngine, InvestmentEngine, ValuationEngine, quantity::OpeningCohortV1},
     position::PositionEngine,
     recognition::RecognitionEngine,
     segments::{SegmentEngine, SegmentPreviewV1},
@@ -29,11 +21,12 @@ use currents_types::{
     evidence::EvidenceAllocationV1,
     ids::{AccountId, DisposalBasisId, Fraction, LegId, LotTransferId, RecognitionId, RecordId},
     investments::{
-        CashInLieuRequestV1, CorporateActionRequestTermsV1, CorporateActionRequestV1,
-        DisposalBasisRequestV1, DisposalBasisV1, DisposalResultV1, DisposalV1, KnownDisposalV1,
-        LotShareV1, LotTransferRequestV1, PartialDisposalV1, ReinvestmentRequestV1, SelectedLotV1,
+        BasisResultV1, CashInLieuRequestV1, CorporateActionRequestTermsV1,
+        CorporateActionRequestV1, DisposalBasisRequestV1, DisposalBasisV1, DisposalResultV1,
+        DisposalV1, HoldingValueV1, KnownDisposalV1, KnownPartV1, LotSelectionV1, LotShareV1,
+        LotTransferRequestV1, LotV1, PartialDisposalV1, ReinvestmentRequestV1, SelectedLotV1,
         SplitAdjustmentRequestV1, SplitCorrectionRequestV1, SplitCorrectionV1, SplitV1,
-        TradeRequestV1, TradeSideV1,
+        TradeRequestV1, TradeSideV1, UnknownBasisV1, UnknownValueV1, UnrealizedGapV1, UnrealizedV1,
     },
     ledger::{
         AccountClass, AccountingSegmentV1, AuthorityKind, CorrectionV1, FinancialEventV1,
@@ -41,6 +34,7 @@ use currents_types::{
         RecognitionCorrectionRevisionV1, RecognitionKind, RecognitionV1,
     },
     measure::{Money, Quantity},
+    planning::CivilDateV1,
     policy::{DatePolicyReferenceV1, PolicyReferenceV1},
     queries::{AccountScope, MissingInputV1},
     recognition::{
@@ -142,7 +136,7 @@ fn lot(
 ) -> LotV1 {
     LotV1 {
         recognition: id::<RecognitionId>(n + 4),
-        acquired: SourceValue::Known(civil(day)),
+        acquired: SourceValue::Known(CivilDateV1(civil(day))),
         quantity: Quantity::from(quantity),
         remaining: Quantity::from(remaining),
         cost,
@@ -3195,7 +3189,7 @@ fn cur_022_split_correction_keeps_basis_number() {
         computed.value.normalized().unwrap(),
         Money::from(usd(&o["value"]))
     );
-    assert_eq!(computed.observed, civil("2026-04-30"));
+    assert_eq!(computed.observed, CivilDateV1(civil("2026-04-30")));
 }
 
 #[test]
