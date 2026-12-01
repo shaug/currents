@@ -3,7 +3,8 @@ use crate::{EncryptedStore, HistoryReader, history::HistoryAppend};
 use currents_accounting::{AccountingAdapter, ClosureControl};
 use currents_types::{
     accounting::{
-        AccountingBatchV1, AccountingIndexV1, DateConversionPolicyV1, FrozenNativeOperationV1,
+        AccountingBatchV1, AccountingIndexV1, DateConversionPolicyV1, FrozenAccountingManifestV1,
+        FrozenNativeOperationV1,
     },
     commands::DomainCommitV1,
     errors::EngineError,
@@ -24,13 +25,14 @@ pub struct FrozenCommit {
     declared: BTreeMap<(DatePolicyId, u32), DateConversionPolicyV1>,
 }
 impl FrozenCommit {
-    /// The frozen `batch` and its canonical `instructions`, read against
-    /// the `prior` prefix.
-    pub(crate) fn new(
+    /// The batch `manifest` freezes, read from its canonical
+    /// `instructions` as replay reads it, against the `prior` prefix.
+    pub(crate) fn parse(
         prior: &DomainState,
-        batch: AccountingBatchV1,
+        manifest: &FrozenAccountingManifestV1,
         instructions: Vec<u8>,
-    ) -> Self {
+    ) -> Result<Self, EngineError> {
+        let batch = AccountingAdapter::from_manifest(manifest, &instructions)?;
         let mut declared = BTreeMap::new();
         if let Some(index) = prior.accounting() {
             for operation in &batch.operations {
@@ -50,12 +52,12 @@ impl FrozenCommit {
                 }
             }
         }
-        Self {
+        Ok(Self {
             prior_through: prior.through(),
             instructions,
             batch,
             declared,
-        }
+        })
     }
     /// Move the accounting index of `state`, which already holds the
     /// commit's domain records, over the commit in place, and check the
@@ -108,8 +110,7 @@ impl HistoryReader {
         let instructions = self
             .content_bytes(commit.seq, manifest.instructions.digest)
             .await?;
-        let batch = AccountingAdapter::from_manifest(manifest, &instructions)?;
-        Ok(FrozenCommit::new(prior, batch, instructions))
+        FrozenCommit::parse(prior, manifest, instructions)
     }
 
     /// Validate frozen semantics against an authenticated commit without

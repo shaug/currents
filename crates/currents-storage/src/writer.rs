@@ -236,21 +236,18 @@ impl Writer {
                 return Err(CommitFailure::DefinitelyRolledBack(EngineError::invalid()));
             }
         }
-        let mut records = prepared.decision_plan.records;
-        records.push(AuthoritativeRecordV1::FrozenAccountingManifest(
-            currents_accounting::AccountingAdapter::manifest(
-                prepared.manifest_id,
-                &prepared.frozen_batch,
-            )
-            .map_err(CommitFailure::DefinitelyRolledBack)?,
-        ));
+        let manifest = currents_accounting::AccountingAdapter::manifest(
+            prepared.manifest_id,
+            &prepared.frozen_batch,
+        )
+        .map_err(CommitFailure::DefinitelyRolledBack)?;
         let batch = currents_accounting::AccountingAdapter::prepare_closure(&prepared.frozen_batch)
             .map_err(CommitFailure::DefinitelyRolledBack)?;
-        let frozen = crate::FrozenCommit::new(
-            prior,
-            prepared.frozen_batch,
-            batch.instruction_bytes().to_vec(),
-        );
+        let frozen =
+            crate::FrozenCommit::parse(prior, &manifest, batch.instruction_bytes().to_vec())
+                .map_err(CommitFailure::DefinitelyRolledBack)?;
+        let mut records = prepared.decision_plan.records;
+        records.push(AuthoritativeRecordV1::FrozenAccountingManifest(manifest));
         let mut staged = Vec::new();
         let mut tokens = Vec::new();
         for content in &prepared.evidence {
@@ -284,7 +281,13 @@ impl Writer {
                 },
                 batch,
                 &prepared.control,
-                |commit| basis.check(commit, &frozen),
+                // The check reads the commit as history stores it, as
+                // replay does.
+                |stored| {
+                    let commit =
+                        serde_json::from_slice(stored).map_err(|_| crate::schema::failure())?;
+                    basis.check(&commit, &frozen)
+                },
             )
             .await?;
         Ok(CommitReceipt {

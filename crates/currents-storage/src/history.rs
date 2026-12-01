@@ -307,15 +307,16 @@ impl Writer {
     }
     /// C04 closure execution; C05 supplies the opaque validated instructions.
     /// The instruction bytes are staged here and discarded with the input's
-    /// own staged handles. `check` sees the new commit once its native
-    /// closure and references are written, before COMMIT; an error rolls
-    /// the commit back. A retry that finds the command committed skips it.
+    /// own staged handles. `check` sees the new commit's stored bytes once
+    /// its native closure and references are written, before COMMIT; an
+    /// error rolls the commit back. A retry that finds the command
+    /// committed skips it.
     pub(crate) async fn append_closure(
         &self,
         input: HistoryAppend,
         batch: currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
-        check: impl FnOnce(&DomainCommitV1) -> Result<(), EngineError> + Send,
+        check: impl FnOnce(&[u8]) -> Result<(), EngineError> + Send,
     ) -> Result<DomainCommitV1, CommitFailure> {
         let mut tokens = staged_tokens(&input);
         let outcome = self
@@ -330,7 +331,7 @@ impl Writer {
         batch: currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
         tokens: &mut Vec<uuid::Uuid>,
-        check: impl FnOnce(&DomainCommitV1) -> Result<(), EngineError> + Send,
+        check: impl FnOnce(&[u8]) -> Result<(), EngineError> + Send,
     ) -> Result<DomainCommitV1, CommitFailure> {
         control.claim().map_err(failed)?;
         let result = async {
@@ -371,7 +372,7 @@ impl Writer {
         input: HistoryAppend,
         batch: &currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
-        check: impl FnOnce(&DomainCommitV1) -> Result<(), EngineError> + Send,
+        check: impl FnOnce(&[u8]) -> Result<(), EngineError> + Send,
     ) -> Result<DomainCommitV1, CommitFailure> {
         if !item_counts_within_limits(&input.records, &input.decisions) {
             return Err(failed(EngineError::invalid()));
@@ -454,12 +455,12 @@ impl Writer {
                 return Err(EngineError::invalid());
             }
             commit.digest = hash(&bytes);
-            let bytes = canonical(&commit)?;
+            let stored = canonical(&commit)?;
             tx.insert_commit(
                 number,
                 &commit.previous_digest.0,
                 &commit.digest.0,
-                &bytes,
+                &stored,
                 commit.command_result.command_id.uuid().as_bytes(),
             )
             .await?;
@@ -598,7 +599,7 @@ impl Writer {
                         .await?;
                 }
             }
-            check(&commit)?;
+            check(&stored)?;
             control.before_commit().await?;
             control.submit_commit()?;
             Ok::<_, EngineError>(commit)
