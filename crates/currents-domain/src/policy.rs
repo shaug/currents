@@ -206,11 +206,9 @@ impl PolicyEngine {
         )? {
             let accounts = declared_accounts(state);
             if !distinct(entries.iter().map(|e| e.account_id))
-                || entries.iter().any(|e| {
-                    !accounts.contains(&e.account_id)
-                        || e.denominator.0 == 0
-                        || e.numerator > e.denominator
-                })
+                || entries
+                    .iter()
+                    .any(|e| !accounts.contains(&e.account_id) || !e.share.is_share())
             {
                 return Err(EngineError::refused("ownership_perimeter.value"));
             }

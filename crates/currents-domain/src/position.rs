@@ -27,7 +27,7 @@ use currents_types::{
     },
     ids::{
         AccountId, CommitSeq, ComponentId, ConnectionId, LegId, ManualObservationId, ObservationId,
-        ReceiptId, RecordId,
+        ReceiptId, RecordId, Seconds,
     },
     ledger::{AccountComponentV1, AccountingSegmentV1, FinancialLegV1},
     loans::LoanPaymentRecordV1,
@@ -562,7 +562,7 @@ pub(crate) fn freshness(
         source: selected,
         status,
         as_of: as_of.clone(),
-        threshold_seconds: CommitSeq(seconds),
+        threshold_seconds: Seconds(seconds),
     }
 }
 

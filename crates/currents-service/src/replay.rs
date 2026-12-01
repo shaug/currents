@@ -331,7 +331,7 @@ mod independence {
     use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1, TrustedClock};
     use currents_types::{
         errors::Health,
-        ids::{DatasetId, InstanceId},
+        ids::{DatasetId, InstanceId, Seconds},
         time::OffsetDateTime,
     };
     use std::sync::Arc;
@@ -415,7 +415,7 @@ mod independence {
         else {
             panic!("advanced projection must contain accepted policy content");
         };
-        assert_eq!(policy.freshness_seconds, CommitSeq(300));
+        assert_eq!(policy.freshness_seconds, Seconds(300));
         assert_eq!(policy.policies.timezone_data, "synthetic");
         let mut query = fixture.query();
         query.basis.through_commit = CommitSeq(1);

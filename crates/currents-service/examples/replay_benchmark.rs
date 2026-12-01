@@ -64,7 +64,7 @@ use currents_types::{
     fx::{FxBasisV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
         AccountId, AdoptionId, CommandId, CommitSeq, ComponentId, ConnectionId, DatasetId, Digest,
-        EventId, Id, InstanceId, PositionId,
+        EventId, Fraction, Id, InstanceId, PositionId, Seconds,
     },
     investments::{
         PositionV1, SecurityDeclarationV1, SecuritySourceIdV1, SecurityV1, TradeRequestV1,
@@ -79,8 +79,8 @@ use currents_types::{
     manual::ManualPositionV1,
     measure::{Money, Rate},
     policy::{
-        DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipShareV1,
-        OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
+        DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1,
+        PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
     },
     recognition::{
         AccountCatalogRevisionV1, AccountOriginV1, ActivityKindV1, ActivityRequestV1,
@@ -579,8 +579,7 @@ impl Generator {
             },
             ownership: OwnershipV1 {
                 account_id: account,
-                numerator: CommitSeq(1),
-                denominator: CommitSeq(1),
+                share: Fraction::ONE,
             },
             origin,
             overlaps: vec![],
@@ -1200,10 +1199,7 @@ impl Generator {
             as_of: fixture::date(&day.text()),
             method: "synthetic estimate".into(),
             evidence: vec![],
-            ownership_share: SourceValue::Known(OwnershipShareV1 {
-                numerator: CommitSeq(1),
-                denominator: CommitSeq(1),
-            }),
+            ownership_share: SourceValue::Known(Fraction::ONE),
         };
         let plan = ManualEngine::observe(&self.state, &request).map_err(fail("estimate"))?;
         self.commit(plan, vec![], DecisionKind::Interpretation)
@@ -1217,7 +1213,7 @@ impl Generator {
         for (account, days) in [household.house, household.car].into_iter().zip(days) {
             thresholds.push(FreshnessThresholdV1 {
                 source: FreshnessSourceV1::Component(self.component(account)?),
-                seconds: CommitSeq(days * 86_400),
+                seconds: Seconds(days * 86_400),
             });
         }
         let request = SetDatasetPolicyV1 {
