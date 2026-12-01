@@ -69,7 +69,7 @@ use currents_types::{
         InterpretationV1, Lifecycle, NormalSign, PostingV1, UnitCatalogV1, UnitDefinition,
         UnitKind,
     },
-    loans::{LoanPaymentV1, LoanPortionClassV1, LoanPortionV1},
+    loans::{LoanAmountV1, LoanInterestV1, LoanPaymentV1, LoanPortionsV1},
     manual::ManualPositionV1,
     measure::{Money, Rate},
     policy::{
@@ -1270,11 +1270,6 @@ impl Generator {
             self.posting(loan.interest, interest, day),
         ];
         let terms = self.terms(postings, day);
-        let portion = |class, account, amount| LoanPortionV1 {
-            class,
-            account,
-            amount: SourceValue::Known(amount),
-        };
         let request = LoanPaymentV1 {
             schema_version: 1,
             id: self.id(),
@@ -1286,10 +1281,14 @@ impl Generator {
             },
             cash: cash_leg,
             principal_leg: Some(principal_leg),
-            portions: vec![
-                portion(LoanPortionClassV1::Principal, loan.account, principal),
-                portion(LoanPortionClassV1::Interest, loan.interest, interest),
-            ],
+            portions: LoanPortionsV1 {
+                principal: LoanAmountV1::Known(principal),
+                interest: LoanInterestV1 {
+                    account: loan.interest,
+                    amount: LoanAmountV1::Known(interest),
+                },
+                fees: vec![],
+            },
             unresolved_account: None,
             terms,
             interpretation: adopted,

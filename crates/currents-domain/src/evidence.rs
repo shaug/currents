@@ -5,9 +5,10 @@ use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::{
-        CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, EvidenceContentV1, ImportCaptureMetadataV1,
-        ImportFormatV1, ImportResult, MovementFacetV1, ObservationKind, ObservationVersionV1,
-        ReportedFieldV1, SyntheticHoldingsV1, SyntheticImportRowV1, SyntheticRateRowV1,
+        CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, CaptureFormatV1, EvidenceContentV1,
+        ImportCaptureMetadataV1, ImportResult, MovementFacetV1, ObservationKind,
+        ObservationVersionV1, ReportedFieldV1, SyntheticHoldingsV1, SyntheticImportRowV1,
+        SyntheticRateRowV1,
     },
     fx::FxRatesV1,
     ids::{Digest, ObservationId},
@@ -120,7 +121,7 @@ impl ValidatedEvidenceBatchV1 {
             || metadata_reference.byte_count.0 != metadata_content.bytes.len() as u64
             || metadata_content.bytes.len() > 1_048_576
             || file.media_type
-                != if batch.format == ImportFormatV1::InertText {
+                != if matches!(batch.format, CaptureFormatV1::InertText) {
                     "text/plain"
                 } else {
                     "application/x-currents-synthetic"
@@ -141,36 +142,32 @@ impl ValidatedEvidenceBatchV1 {
                 original_capture_time: batch.original_capture_time.clone(),
                 file_digest: file.digest,
                 sanitizer_version: batch.sanitized_contract.clone(),
-                profile_id: batch.format.parser_id().into(),
+                profile_id: batch.format.import_format().parser_id().into(),
                 parser_version: batch.parser_version.clone(),
                 unit: batch.unit.clone(),
             })
         {
             return Err(EngineError::refused("contents"));
         }
-        let holdings = batch.format == ImportFormatV1::SyntheticHoldings;
-        let rates = batch.format == ImportFormatV1::SyntheticRates;
         // A holdings batch lists each position, then each price; a rates
-        // batch lists each rate.
-        let listed = batch.snapshot.as_ref().map_or(0, |s| s.holdings.len());
-        let kind = |position: usize| match (holdings || rates, position < listed) {
-            (false, _) => ObservationKind::Movement,
-            (true, true) => ObservationKind::Holding,
-            (true, false) => ObservationKind::Valuation,
+        // batch lists each rate. Every other batch lists movements.
+        let listed = match &batch.format {
+            CaptureFormatV1::SyntheticHoldings(snapshot) => Some(snapshot.holdings.len()),
+            CaptureFormatV1::SyntheticRates(_) => Some(0),
+            _ => None,
+        };
+        let kind = |position: usize| match listed {
+            None => ObservationKind::Movement,
+            Some(listed) if position < listed => ObservationKind::Holding,
+            Some(_) => ObservationKind::Valuation,
         };
         let mut ids = BTreeSet::from([receipt.id.uuid()]);
-        if holdings != batch.snapshot.is_some() {
-            return Err(EngineError::refused("snapshot"));
-        }
-        if rates != batch.rates.is_some() {
-            return Err(EngineError::refused("rates"));
-        }
         for (position, (observation, product)) in
             batch.observations.iter().zip(&batch.products).enumerate()
         {
             product.validate()?;
             if product.product.source_version_id != observation.id
-                || product.product.parser_id != batch.format.parser_id()
+                || product.product.parser_id != batch.format.import_format().parser_id()
                 || product.product.parser_version != batch.parser_version
                 || product.product.facets.len() != 1
             {
@@ -225,7 +222,7 @@ impl ValidatedEvidenceBatchV1 {
             {
                 return Err(EngineError::refused("contents").naming(observation.id));
             }
-            if !holdings && !rates {
+            if listed.is_none() {
                 validate_row(observation, facet, &batch.unit, file.digest, position)?;
             } else if observation.original_ids != file_ids(file.digest, position)? {
                 return Err(EngineError::refused("observations").naming(observation.id));
@@ -234,17 +231,18 @@ impl ValidatedEvidenceBatchV1 {
                 amount.validate()?;
             }
         }
-        if let Some(snapshot) = &batch.snapshot {
-            let bytes = bytes
+        let source = || {
+            bytes
                 .get(&file.digest)
-                .ok_or_else(|| EngineError::refused("contents"))?;
-            snapshot_file(&batch, snapshot, bytes)?;
-        }
-        if let Some(draft) = &batch.rates {
-            let bytes = bytes
-                .get(&file.digest)
-                .ok_or_else(|| EngineError::refused("contents"))?;
-            rates_file(&batch, draft, bytes)?;
+                .copied()
+                .ok_or_else(|| EngineError::refused("contents"))
+        };
+        match &batch.format {
+            CaptureFormatV1::SyntheticHoldings(snapshot) => {
+                snapshot_file(&batch, snapshot, source()?)?;
+            }
+            CaptureFormatV1::SyntheticRates(draft) => rates_file(&batch, draft, source()?)?,
+            _ => {}
         }
         Ok(Self(batch))
     }
@@ -308,24 +306,29 @@ impl EvidenceEngine {
     ) -> Result<DecisionPlan, EngineError> {
         let batch = batch.0;
         // A snapshot changes no quantity, and rates convert nothing.
-        if let Some(draft) = batch.snapshot.clone() {
-            return derived(
-                state,
-                batch,
-                |rows| {
-                    crate::investments::holdings::derive(state, rows, &draft)
-                        .map(AuthoritativeRecordV1::HoldingsSnapshot)
-                },
-                "Holdings snapshot evidence only; no quantity change.",
-            );
-        }
-        if let Some(draft) = batch.rates.clone() {
-            return derived(
-                state,
-                batch,
-                |rows| crate::fx::rates(state, rows, &draft).map(AuthoritativeRecordV1::FxRates),
-                crate::fx::RATES_ONLY,
-            );
+        match batch.format.clone() {
+            CaptureFormatV1::SyntheticHoldings(draft) => {
+                return derived(
+                    state,
+                    batch,
+                    |rows| {
+                        crate::investments::holdings::derive(state, rows, &draft)
+                            .map(AuthoritativeRecordV1::HoldingsSnapshot)
+                    },
+                    "Holdings snapshot evidence only; no quantity change.",
+                );
+            }
+            CaptureFormatV1::SyntheticRates(draft) => {
+                return derived(
+                    state,
+                    batch,
+                    |rows| {
+                        crate::fx::rates(state, rows, &draft).map(AuthoritativeRecordV1::FxRates)
+                    },
+                    crate::fx::RATES_ONLY,
+                );
+            }
+            _ => {}
         }
         let mut records = Vec::new();
         if state.records().contains_key(&batch.receipt.id.into()) {
