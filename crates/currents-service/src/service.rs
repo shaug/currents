@@ -84,6 +84,11 @@ struct Job {
     preview: PreviewEntry,
     control: Arc<CommitControl>,
 }
+/// The bounds on a previewed plan and its import descriptor.
+const CLOSURE_LIMITS: CanonicalLimits = CanonicalLimits {
+    max_bytes: 65 * 1_048_576,
+    max_collection_items: 65_536,
+};
 /// The previewed plan and its import evidence, as the closure digest binds them.
 #[derive(serde::Serialize)]
 struct PlanClosure<'a> {
@@ -506,10 +511,7 @@ impl Service {
                 plan: &plan,
                 import: import.as_ref(),
             },
-            CanonicalLimits {
-                max_bytes: 65 * 1_048_576,
-                max_collection_items: 65_536,
-            },
+            CLOSURE_LIMITS,
         )?;
         let retained_bytes = bytes
             .len()
@@ -563,41 +565,26 @@ impl Service {
         Ok(preview)
     }
     /// The planner's plan for `body` at the verified state. Only a
-    /// `PublishImport` may come with evidence, and its plan must be the
-    /// evidence engine's.
+    /// `PublishImport` comes with evidence, and only the evidence it names.
     fn plan(
         &self,
         body: &CommandBodyV1,
         verified: &Verified,
         import: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
-        let state = &verified.state;
-        let plan = self
-            .inner
-            .planner
-            .prepare(body, state, &verified.trail, import)?;
-        plan.validate_scope()?;
         match (&body.operation, import) {
-            (OperationV1::PublishImport(request), Some(evidence)) => {
-                if *request != evidence.request() {
-                    return Err(EngineError::invalid());
-                }
-                let expected = evidence.plan(state)?;
-                let limits = CanonicalLimits {
-                    max_bytes: 64 * 1_048_576,
-                    max_collection_items: 65_536,
-                };
-                if canonical_bytes_with_limits(&expected, limits)?
-                    != canonical_bytes_with_limits(&plan.decision_plan, limits)?
-                {
-                    return Err(EngineError::invalid());
-                }
-            }
-            (OperationV1::PublishImport(_), None) | (_, Some(_)) => {
+            (OperationV1::PublishImport(request), Some(evidence))
+                if *request == evidence.request() => {}
+            (OperationV1::PublishImport(_), _) | (_, Some(_)) => {
                 return Err(EngineError::invalid());
             }
             (_, None) => {}
         }
+        let plan = self
+            .inner
+            .planner
+            .prepare(body, &verified.state, &verified.trail, import)?;
+        plan.validate_scope()?;
         Ok(plan)
     }
     pub async fn submit(

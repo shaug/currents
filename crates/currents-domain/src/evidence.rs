@@ -302,17 +302,17 @@ impl EvidenceEngine {
     /// record its rows give.
     pub fn publish(
         state: &DomainState,
-        batch: ValidatedEvidenceBatchV1,
+        batch: &ValidatedEvidenceBatchV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let batch = batch.0;
+        let batch = &batch.0;
         // A snapshot changes no quantity, and rates convert nothing.
-        match batch.format.clone() {
+        match &batch.format {
             CaptureFormatV1::SyntheticHoldings(draft) => {
                 return derived(
                     state,
                     batch,
                     |rows| {
-                        crate::investments::holdings::derive(state, rows, &draft)
+                        crate::investments::holdings::derive(state, rows, draft)
                             .map(AuthoritativeRecordV1::HoldingsSnapshot)
                     },
                     "Holdings snapshot evidence only; no quantity change.",
@@ -322,9 +322,7 @@ impl EvidenceEngine {
                 return derived(
                     state,
                     batch,
-                    |rows| {
-                        crate::fx::rates(state, rows, &draft).map(AuthoritativeRecordV1::FxRates)
-                    },
+                    |rows| crate::fx::rates(state, rows, draft).map(AuthoritativeRecordV1::FxRates),
                     crate::fx::RATES_ONLY,
                 );
             }
@@ -334,8 +332,8 @@ impl EvidenceEngine {
         if state.records().contains_key(&batch.receipt.id.into()) {
             return Err(EngineError::refused("receipt.id").naming(batch.receipt.id));
         }
-        records.push(AuthoritativeRecordV1::ImportReceipt(batch.receipt));
-        for observation in batch.observations {
+        records.push(AuthoritativeRecordV1::ImportReceipt(batch.receipt.clone()));
+        for observation in &batch.observations {
             let incoming = AuthoritativeRecordV1::ObservationVersion(observation.clone());
             match state.records().get(&observation.id.into()) {
                 Some(prior) if prior != &incoming => {
@@ -345,7 +343,7 @@ impl EvidenceEngine {
                 None => records.push(incoming),
             }
         }
-        for product in batch.products {
+        for product in &batch.products {
             if state.records().contains_key(&product.id.into()) {
                 return Err(EngineError::refused("products").naming(product.id));
             }
@@ -370,7 +368,9 @@ impl EvidenceEngine {
                     return Err(EngineError::refused("products").naming(product.id));
                 }
             }
-            records.push(AuthoritativeRecordV1::AddressedParseProduct(product));
+            records.push(AuthoritativeRecordV1::AddressedParseProduct(
+                product.clone(),
+            ));
         }
         Ok(DecisionPlan {
             records,
@@ -387,7 +387,7 @@ impl EvidenceEngine {
 /// from those rows, with `NoEffect` accounting for `reason`.
 fn derived(
     state: &DomainState,
-    batch: CaptureBatchV1,
+    batch: &CaptureBatchV1,
     derive: impl FnOnce(&Rows) -> Result<AuthoritativeRecordV1, EngineError>,
     reason: &str,
 ) -> Result<DecisionPlan, EngineError> {
@@ -410,7 +410,7 @@ fn derived(
         rows.insert(observation.id, (observation, facet));
     }
     let record = derive(&rows)?;
-    let mut records = vec![AuthoritativeRecordV1::ImportReceipt(batch.receipt)];
+    let mut records = vec![AuthoritativeRecordV1::ImportReceipt(batch.receipt.clone())];
     records.extend(
         batch
             .observations
@@ -421,7 +421,8 @@ fn derived(
     records.extend(
         batch
             .products
-            .into_iter()
+            .iter()
+            .cloned()
             .map(AuthoritativeRecordV1::AddressedParseProduct),
     );
     records.push(record);

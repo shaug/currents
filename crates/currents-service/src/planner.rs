@@ -39,12 +39,9 @@ impl CommandPlanner for DomainPlanner {
     ) -> Result<CommandPlan, EngineError> {
         let mut accounts = Vec::new();
         let decision_plan = match &body.operation {
-            OperationV1::PublishImport(request) => {
-                let evidence = import.ok_or_else(EngineError::invalid)?;
-                if *request != evidence.request() {
-                    return Err(EngineError::invalid());
-                }
-                evidence.plan(state)?
+            // The service pairs the command with the evidence it names.
+            OperationV1::PublishImport(_) => {
+                import.ok_or_else(EngineError::invalid)?.plan(state)?
             }
             OperationV1::SetAccountCatalog(request) => CatalogEngine::set(state, request)?,
             OperationV1::AssociateLegs(request) => {

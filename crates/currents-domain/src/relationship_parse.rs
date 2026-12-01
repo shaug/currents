@@ -8,7 +8,7 @@ use currents_types::{
     },
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
-    evidence::{ImportReceiptV1, ImportResult},
+    evidence::{EvidenceContentV1, ImportReceiptV1, ImportResult},
     ids::{CaptureId, Digest, RecordId},
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -48,6 +48,10 @@ impl ValidatedRelationshipParseV1 {
             return Err(EngineError::refused("correction").naming(id));
         }
         Ok(Self(batch))
+    }
+    /// The correction profile bytes the host stages with the revision.
+    pub fn contents(&self) -> &[EvidenceContentV1] {
+        &self.0.contents
     }
 }
 fn metadata(p: &RelationshipParseRevisionV1, r: &ImportReceiptV1) -> Result<(), EngineError> {
@@ -264,7 +268,7 @@ pub struct RelationshipParseEngine;
 impl RelationshipParseEngine {
     pub fn publish(
         state: &DomainState,
-        batch: ValidatedRelationshipParseV1,
+        batch: &ValidatedRelationshipParseV1,
     ) -> Result<DecisionPlan, EngineError> {
         plan(state, &batch.0.revision, &batch.0.receipt)
     }

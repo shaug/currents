@@ -827,7 +827,7 @@ fn receipted_batch(name: &str, n: u32, receipt: u32) -> CaptureBatchV1 {
 /// The plan that publishes `name` after `state` as receipt `n`.
 fn snapshot_plan(state: &DomainState, name: &str, n: u32) -> DecisionPlan {
     let batch = ValidatedEvidenceBatchV1::new(snapshot_batch(name, n)).unwrap();
-    EvidenceEngine::publish(state, batch).unwrap()
+    EvidenceEngine::publish(state, &batch).unwrap()
 }
 
 /// `name` published after `state` and admitted by replay, with no
@@ -1076,7 +1076,7 @@ fn cur_021_snapshot_replay() {
     // A snapshot under an already published receipt has no plan.
     let name = "holdings-x-complete-2026-12-31.json";
     let reused = ValidatedEvidenceBatchV1::new(receipted_batch(name, 7400, 7000)).unwrap();
-    assert!(EvidenceEngine::publish(&next, reused).is_err());
+    assert!(EvidenceEngine::publish(&next, &reused).is_err());
 }
 
 /// Security SECW, with quantity exponent 0.
@@ -2741,7 +2741,7 @@ fn reported(state: &DomainState, bytes: Vec<u8>, n: u32) -> (DomainState, Vec<Ob
     ];
     let batch = holdings_batch_of(bytes, n, n, usd(), &securities);
     let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
-    let plan = EvidenceEngine::publish(state, batch).unwrap();
+    let plan = EvidenceEngine::publish(state, &batch).unwrap();
     let observations = snapshot_of(&plan)
         .holdings
         .iter()
