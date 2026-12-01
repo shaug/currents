@@ -67,6 +67,14 @@ struct Job {
     preview: PreviewEntry,
     control: Arc<CommitControl>,
 }
+/// The previewed plan and its import evidence, as the closure digest binds them.
+#[derive(serde::Serialize)]
+struct PlanClosure<'a> {
+    #[serde(flatten)]
+    plan: &'a CommandPlan,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    import: Option<&'a ImportEvidence>,
+}
 impl Service {
     /// Trusted owner construction, never a transport entrypoint. The current
     /// unsigned implementation accepts synthetic profiles only. Rejected stores
@@ -401,9 +409,8 @@ impl Service {
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
-        let mut plan =
+        let plan =
             self.with_verified_projection(|state| self.plan(&body, state, import.as_ref()))??;
-        plan.import = import;
         if plan.frozen_batch.preconditions != prefix
             || plan.decision_plan.invalidations != plan.effects.invalidations
             || plan.decision_plan.records.iter().any(|r| {
@@ -417,7 +424,10 @@ impl Service {
             return Err(EngineError::invalid());
         }
         let bytes = canonical_bytes_with_limits(
-            &plan,
+            &PlanClosure {
+                plan: &plan,
+                import: import.as_ref(),
+            },
             CanonicalLimits {
                 max_bytes: 65 * 1_048_576,
                 max_collection_items: 65_536,
@@ -425,7 +435,7 @@ impl Service {
         )?;
         let retained_bytes = bytes
             .len()
-            .saturating_add(plan.import.as_ref().map_or(0, |e| e.retained_bytes()));
+            .saturating_add(import.as_ref().map_or(0, |e| e.retained_bytes()));
         let preview = PreviewV1 {
             digest,
             expected_head: body.expected_head,
@@ -468,6 +478,7 @@ impl Service {
             PreviewEntry {
                 challenge,
                 plan,
+                import,
                 bytes: retained_bytes,
             },
         );
@@ -697,6 +708,7 @@ impl Service {
             return Err(error(ErrorClass::StaleBasis));
         }
         let plan = job.preview.plan;
+        let import = job.preview.import;
         let result = CommandResultV1 {
             command_id: job.body.command_id,
             digest,
@@ -747,8 +759,7 @@ impl Service {
             .commit(
                 &basis,
                 PreparedCommit {
-                    evidence: plan
-                        .import
+                    evidence: import
                         .map_or_else(Vec::new, |e| e.contents(&plan.decision_plan.records)),
                     decision_plan: plan.decision_plan,
                     frozen_batch: plan.frozen_batch,

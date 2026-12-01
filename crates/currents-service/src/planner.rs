@@ -126,7 +126,6 @@ impl CommandPlanner for DomainPlanner {
             .ok_or_else(EngineError::invalid)?;
         let invalidations = decision_plan.invalidations.clone();
         Ok(CommandPlan {
-            import: None,
             decision_plan,
             frozen_batch,
             effects: EffectsV1 {

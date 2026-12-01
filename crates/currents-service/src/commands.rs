@@ -18,10 +18,6 @@ use currents_types::{
 
 #[derive(Clone, serde::Serialize)]
 pub struct CommandPlan {
-    /// The evidence a `PublishImport` publishes. The service sets it from the
-    /// evidence it previewed; a planner leaves it `None`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub import: Option<crate::ImportEvidence>,
     pub decision_plan: DecisionPlan,
     pub frozen_batch: AccountingBatchV1,
     pub effects: EffectsV1,
