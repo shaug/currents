@@ -139,9 +139,10 @@ async fn cur_010_2() {
     f.service
         .set_test_control(first.command_id, held.clone())
         .unwrap();
+    let approved = f.approve(&second).await;
     let a = f.spawn(&first).await;
     wait_paused(&held).await;
-    let b = f.spawn(&second).await;
+    let b = f.spawn_approved(&second, approved);
     wait_pending(
         &f.service,
         f.ctx(),
@@ -214,10 +215,11 @@ async fn cur_010_3() {
         f.service
             .set_test_control(first.command_id, held.clone())
             .unwrap();
+        let second = f.body(33);
+        let approved = f.approve(&second).await;
         let a = f.spawn(&first).await;
         wait_paused(&held).await;
-        let second = f.body(33);
-        let b = f.spawn(&second).await;
+        let b = f.spawn_approved(&second, approved);
         wait_pending(
             &f.service,
             f.ctx(),
@@ -328,9 +330,10 @@ async fn cur_010_4() {
     f.service
         .set_test_control(first.command_id, held.clone())
         .unwrap();
+    let approved = f.approve(&queued).await;
     let a = f.spawn(&first).await;
     wait_paused(&held).await;
-    let b = f.spawn(&queued).await;
+    let b = f.spawn_approved(&queued, approved);
     wait_pending(
         &f.service,
         f.ctx(),
@@ -441,6 +444,7 @@ async fn cur_010_4() {
         f.service
             .set_test_control(first.command_id, control.clone())
             .unwrap();
+        let approved = f.approve(&queued).await;
         let a = f.spawn(&first).await;
         wait_paused(&control).await;
         assert!(if submitted {
@@ -448,7 +452,7 @@ async fn cur_010_4() {
         } else {
             control.completed_operations() == 5
         });
-        let b = f.spawn(&queued).await;
+        let b = f.spawn_approved(&queued, approved);
         wait_pending(
             &f.service,
             f.ctx(),
@@ -709,9 +713,10 @@ async fn refuses_a_frozen_batch_that_differs_from_its_plan() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_failed_correspondence_check_stops_writes() {
+async fn a_plan_replay_refuses_is_refused_before_commit() {
     // The plan's batch is its own freeze, but its records name a unit that the
-    // native ledger never declares, so the stored records and batch disagree.
+    // native ledger never declares, so replay's correspondence check refuses
+    // the commit.
     let f = Fixture::with_planner(Arc::new(Altered(|plan, _| {
         let catalog = id(7006);
         plan.decision_plan
@@ -725,48 +730,32 @@ async fn a_failed_correspondence_check_stops_writes() {
     })))
     .await;
     declare_catalog(&f).await;
+    let before = f.prefix().await;
     let body = review(&f, 81, 1);
-    let result = f
+    let error = f
         .service
         .submit(f.ctx(), body.clone(), f.approve(&body).await)
         .await
-        .unwrap();
-    assert_eq!(result.state, CommandState::Committed);
-    assert_eq!(result.commit, Some(CommitSeq(2)));
-    assert_eq!(result.health, vec![Health::IntegrityFailed]);
-    assert_eq!(f.service.replay_health().unwrap(), Health::IntegrityFailed);
-    // Status and cancel still find the commit, with the health it left.
-    let digest = command_digest(&body).unwrap();
-    for found in [
-        f.service
-            .command_result(f.ctx(), body.command_id, digest)
-            .await
-            .unwrap(),
-        f.service.cancel(f.ctx(), body.command_id).await.unwrap(),
-    ] {
-        assert_eq!(found.state, CommandState::Committed);
-        assert_eq!(found.commit, Some(CommitSeq(2)));
-        assert_eq!(found.health, vec![Health::IntegrityFailed]);
-    }
-    // The next command is refused before any write.
-    let next = review(&f, 82, 2);
-    let (next_id, next_digest) = (next.command_id, command_digest(&next).unwrap());
-    for error in [
-        f.service.preview(f.ctx(), next.clone()).await.unwrap_err(),
-        f.service
-            .submit(f.ctx(), next, f.auth(None))
-            .await
-            .unwrap_err(),
-    ] {
-        assert_eq!(error.class, ErrorClass::IntegrityFailure);
-    }
-    let missing = f
+        .unwrap_err();
+    assert_eq!(error.class, ErrorClass::IntegrityFailure);
+    // Neither the domain history nor the native ledger moved.
+    assert_eq!(f.prefix().await, before);
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
+    let found = f
         .service
-        .command_result(f.ctx(), next_id, next_digest)
+        .command_result(f.ctx(), body.command_id, command_digest(&body).unwrap())
         .await
         .unwrap();
-    assert_eq!(missing.state, CommandState::ResultUnknown);
-    assert_eq!(missing.health, vec![Health::IntegrityFailed]);
-    assert_eq!(f.prefix().await.through, CommitSeq(2));
+    assert_eq!(found.state, CommandState::DefinitelyNotCommitted);
+    assert_eq!(found.health, vec![Health::Healthy]);
+    // The next command commits on the same head.
+    let next = review(&f, 82, 1);
+    let result = f
+        .service
+        .submit(f.ctx(), next.clone(), f.approve(&next).await)
+        .await
+        .unwrap();
+    assert_eq!(result.commit, Some(CommitSeq(2)));
+    assert_eq!(result.health, vec![Health::Healthy]);
     f.service.close().await.unwrap();
 }

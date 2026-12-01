@@ -149,7 +149,7 @@ impl Writer {
         batch: currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
     ) -> Result<DomainCommitV1, CommitFailure> {
-        self.append_closure(input, batch, control).await
+        self.append_closure(input, batch, control, |_| Ok(())).await
     }
     /// Test support: appends `input` as a commit with no accounting effect. It
     /// adds the manifest of an empty frozen batch at `input.prior_head`, so a
@@ -191,6 +191,7 @@ impl Writer {
             input,
             closure,
             &currents_accounting::ClosureControl::default(),
+            |_| Ok(()),
         )
         .await
     }
@@ -306,16 +307,19 @@ impl Writer {
     }
     /// C04 closure execution; C05 supplies the opaque validated instructions.
     /// The instruction bytes are staged here and discarded with the input's
-    /// own staged handles.
+    /// own staged handles. `check` sees the new commit once its native
+    /// closure and references are written, before COMMIT; an error rolls
+    /// the commit back. A retry that finds the command committed skips it.
     pub(crate) async fn append_closure(
         &self,
         input: HistoryAppend,
         batch: currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
+        check: impl FnOnce(&DomainCommitV1) -> Result<(), EngineError> + Send,
     ) -> Result<DomainCommitV1, CommitFailure> {
         let mut tokens = staged_tokens(&input);
         let outcome = self
-            .append_closure_once(input, batch, control, &mut tokens)
+            .append_closure_once(input, batch, control, &mut tokens, check)
             .await;
         self.discard_staging(&tokens).await;
         outcome
@@ -326,6 +330,7 @@ impl Writer {
         batch: currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
         tokens: &mut Vec<uuid::Uuid>,
+        check: impl FnOnce(&DomainCommitV1) -> Result<(), EngineError> + Send,
     ) -> Result<DomainCommitV1, CommitFailure> {
         control.claim().map_err(failed)?;
         let result = async {
@@ -355,7 +360,7 @@ impl Writer {
                 .map_err(failed)?;
             tokens.push(staged.token);
             input.staged.push(staged);
-            self.append_inner(input, &batch, control).await
+            self.append_inner(input, &batch, control, check).await
         }
         .await;
         control.settle();
@@ -366,6 +371,7 @@ impl Writer {
         input: HistoryAppend,
         batch: &currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
+        check: impl FnOnce(&DomainCommitV1) -> Result<(), EngineError> + Send,
     ) -> Result<DomainCommitV1, CommitFailure> {
         if !item_counts_within_limits(&input.records, &input.decisions) {
             return Err(failed(EngineError::invalid()));
@@ -592,6 +598,7 @@ impl Writer {
                         .await?;
                 }
             }
+            check(&commit)?;
             control.before_commit().await?;
             control.submit_commit()?;
             Ok::<_, EngineError>(commit)

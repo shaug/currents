@@ -13,7 +13,8 @@ result, staged content, and exactly one frozen accounting manifest whose native
 closure runs in the same transaction (see [atomic closures](atomic-closures.md)).
 The native-owned transaction applies the closure, obtains its checkpoint, then
 performs only named Currents writes. Any failed record/reference check rolls back
-the native effect too. Commit/rollback I/O uncertainty is not reported as definite
+the native effect too, and so does the caller's check, which runs last, before
+COMMIT. Commit/rollback I/O uncertainty is not reported as definite
 noncommit. Tests that need history `commit` would refuse use raw appends that
 compile only with the `synthetic-test-fixtures` feature, which only
 dev-dependencies enable.

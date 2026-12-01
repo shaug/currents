@@ -1,8 +1,10 @@
 //! Full frozen reconstruction into an explicit trusted-host destination.
-use crate::service::calendar::restore;
 use crate::verified_prefix::Verified;
 use currents_domain::audit_trail::AuditTrail;
-use currents_planning::commitments::CommitmentEngine;
+use currents_planning::{
+    calendar::{CalendarEngine, MAX_TIMEZONE_BYTES},
+    commitments::CommitmentEngine,
+};
 use currents_storage::{
     EncryptedStore, EvidenceHashes, FrozenCommit, HistoryReader, ReplayEvidence, ReplayReport,
 };
@@ -13,9 +15,11 @@ use currents_types::{
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{ContentReferenceV1, EvidenceContentV1},
     ids::{CommitSeq, Digest},
+    planning::CommitmentV1,
     records::AuthoritativeRecordV1,
     state::DomainState,
 };
+use std::collections::BTreeMap;
 #[cfg(feature = "synthetic-test-fixtures")]
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -219,8 +223,7 @@ pub(crate) async fn replay_step(
     trail: &mut AuditTrail,
     commit: &DomainCommitV1,
 ) -> Result<FrozenCommit, EngineError> {
-    verify_retained_relationships(source, commit).await?;
-    verify_commitment(source, state, commit).await?;
+    let retained = Retained::read(source, commit.seq, &[], &commit.records).await?;
     // Domain errors come first, as when the index was checked after them.
     // A busy store checked nothing, so the step stops before it changes
     // anything.
@@ -230,11 +233,27 @@ pub(crate) async fn replay_step(
     {
         return Err(busy.clone());
     }
+    apply(state, trail, commit, frozen.as_ref(), &retained)?;
+    frozen
+}
+
+/// Replay's checks of `commit`, which move `state` and `trail` over it in
+/// place: its relationship sources and commitment against `retained`, then
+/// its domain records, the accounting index `frozen` moves, and the audits.
+/// `frozen` may hold the error reading the instructions gave; a domain error
+/// comes first. After an error a caller discards the pair.
+pub(crate) fn apply(
+    state: &mut DomainState,
+    trail: &mut AuditTrail,
+    commit: &DomainCommitV1,
+    frozen: Result<&FrozenCommit, &EngineError>,
+    retained: &Retained,
+) -> Result<(), EngineError> {
+    verify_relationships(commit, retained)?;
+    verify_commitment(state, commit, retained)?;
     currents_domain::ReplayEngine::apply_traced(state, commit, trail)?;
-    let frozen = frozen?;
-    frozen.advance(state, commit)?;
-    trail.audit(state, commit)?;
-    Ok(frozen)
+    frozen.map_err(Clone::clone)?.advance(state, commit)?;
+    trail.audit(state, commit)
 }
 
 /// The bytes of `content`, retained through `seq`, when they are at most
@@ -259,75 +278,123 @@ pub(crate) async fn retained(
     Ok(bytes)
 }
 
-/// Derive a commitment again from the prior projection `prior`: restore its
-/// calendar with the service's retained-calendar source and run
-/// `CommitmentEngine`'s checks. A commitment owns its whole commit.
-async fn verify_commitment(
-    source: &HistoryReader,
-    prior: &DomainState,
-    commit: &DomainCommitV1,
-) -> Result<(), EngineError> {
-    let Some(commitment) = commit.records.iter().find_map(|record| match record {
+/// The largest retained relationship source replay reads.
+const RELATIONSHIP_BYTES: usize = 1_048_576;
+
+/// The content replay's checks of one commit read, by digest: each
+/// relationship source and the timezone bytes of its commitment.
+pub(crate) struct Retained(BTreeMap<Digest, Vec<u8>>);
+impl Retained {
+    /// Reads the content `records` name from `staged`, the content a commit
+    /// not yet written carries, or else from what `source` retains through
+    /// `through`.
+    pub(crate) async fn read(
+        source: &HistoryReader,
+        through: CommitSeq,
+        staged: &[EvidenceContentV1],
+        records: &[AuthoritativeRecordV1],
+    ) -> Result<Self, EngineError> {
+        let mut wanted: Vec<(&ContentReferenceV1, usize)> = records
+            .iter()
+            .filter_map(|record| match record {
+                AuthoritativeRecordV1::RelationshipParseRevision(p) => {
+                    Some((&p.profile, RELATIONSHIP_BYTES))
+                }
+                AuthoritativeRecordV1::RelationshipCapture(c) => Some((&c.raw, RELATIONSHIP_BYTES)),
+                _ => None,
+            })
+            .collect();
+        wanted.extend(
+            commitment(records).map(|c| (&c.calendar_data.timezone_data, MAX_TIMEZONE_BYTES)),
+        );
+        let mut read = BTreeMap::new();
+        for (content, limit) in wanted {
+            if read.contains_key(&content.digest) {
+                continue;
+            }
+            let bytes = match staged.iter().find(|s| s.digest == content.digest) {
+                Some(staged)
+                    if usize::try_from(content.byte_count.0).is_ok_and(|n| n <= limit)
+                        && staged.bytes.len() <= limit =>
+                {
+                    staged.bytes.clone()
+                }
+                Some(_) => return Err(EngineError::invalid()),
+                None => retained(source, through, content, limit).await?,
+            };
+            read.insert(content.digest, bytes);
+        }
+        Ok(Self(read))
+    }
+    fn bytes(&self, content: &ContentReferenceV1) -> Result<&[u8], EngineError> {
+        self.0
+            .get(&content.digest)
+            .map(Vec::as_slice)
+            .ok_or_else(EngineError::invalid)
+    }
+}
+
+/// The commitment that owns a commit of `records`, if it holds one.
+fn commitment(records: &[AuthoritativeRecordV1]) -> Option<&CommitmentV1> {
+    records.iter().find_map(|record| match record {
         AuthoritativeRecordV1::Commitment(c) => Some(c),
         _ => None,
-    }) else {
+    })
+}
+
+/// Derive a commitment again from the prior projection `prior`: restore its
+/// calendar from the retained timezone bytes and run `CommitmentEngine`'s
+/// checks. A commitment owns its whole commit.
+fn verify_commitment(
+    prior: &DomainState,
+    commit: &DomainCommitV1,
+    retained: &Retained,
+) -> Result<(), EngineError> {
+    let Some(commitment) = commitment(&commit.records) else {
         return Ok(());
     };
-    let calendar = restore(source, commit.seq, &commitment.calendar_data).await?;
+    let calendar = CalendarEngine::from_saved(
+        &commitment.calendar_data,
+        retained.bytes(&commitment.calendar_data.timezone_data)?,
+    )?;
     let engine = CommitmentEngine::new(calendar);
     currents_domain::ReplayEngine::check_plan(commit, &engine.set(prior, commitment)?)
 }
 
-/// The largest retained relationship source replay reads.
-const RELATIONSHIP_BYTES: usize = 1_048_576;
-
-pub(crate) async fn verify_retained_relationships(
-    source: &HistoryReader,
-    commit: &DomainCommitV1,
-) -> Result<(), EngineError> {
-    // Verify descriptive typed rows against the actual authenticated raw
-    // object before any destination publication or projection activation.
+/// Verify descriptive typed rows against the actual authenticated raw
+/// object before any destination publication or projection activation.
+fn verify_relationships(commit: &DomainCommitV1, retained: &Retained) -> Result<(), EngineError> {
+    let receipt = |id| {
+        commit
+            .records
+            .iter()
+            .find_map(|r| match r {
+                AuthoritativeRecordV1::ImportReceipt(r) if r.id == id => Some(r),
+                _ => None,
+            })
+            .ok_or_else(EngineError::invalid)
+    };
     for record in &commit.records {
         if let AuthoritativeRecordV1::RelationshipParseRevision(p) = record {
-            let receipt = commit
-                .records
-                .iter()
-                .find_map(|r| match r {
-                    AuthoritativeRecordV1::ImportReceipt(r) if r.id == p.receipt_id => Some(r),
-                    _ => None,
-                })
-                .ok_or_else(EngineError::invalid)?;
-            let bytes = retained(source, commit.seq, &p.profile, RELATIONSHIP_BYTES).await?;
             currents_domain::relationship_parse::ValidatedRelationshipParseV1::new(
                 RelationshipParseBatchV1 {
-                    receipt: receipt.clone(),
+                    receipt: receipt(p.receipt_id)?.clone(),
                     revision: p.clone(),
                     contents: vec![EvidenceContentV1 {
                         digest: p.profile.digest,
-                        bytes,
+                        bytes: retained.bytes(&p.profile)?.to_vec(),
                     }],
                 },
             )?;
         }
         if let AuthoritativeRecordV1::RelationshipCapture(capture) = record {
-            let receipt = commit
-                .records
-                .iter()
-                .find_map(|r| match r {
-                    AuthoritativeRecordV1::ImportReceipt(r) if r.id == capture.receipt_id => {
-                        Some(r)
-                    }
-                    _ => None,
-                })
-                .ok_or_else(EngineError::invalid)?;
-            let bytes = retained(source, commit.seq, &capture.raw, RELATIONSHIP_BYTES).await?;
             currents_domain::relationship_evidence::ValidatedRelationshipCaptureV1::new(
                 RelationshipCaptureBatchV1 {
-                    receipt: receipt.clone(),
+                    receipt: receipt(capture.receipt_id)?.clone(),
                     capture: capture.clone(),
                     contents: vec![EvidenceContentV1 {
                         digest: capture.raw.digest,
-                        bytes,
+                        bytes: retained.bytes(&capture.raw)?.to_vec(),
                     }],
                 },
             )?;
