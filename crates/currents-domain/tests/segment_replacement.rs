@@ -16,7 +16,7 @@ use currents_types::{
     commands::AccountingIntent,
     errors::ErrorClass,
     evidence::{EvidenceAllocationV1, ObservationKind},
-    ids::{CommitSeq, LegId, RecordId, UnitId},
+    ids::{Count, LegId, RecordId, UnitId},
     ledger::RecognitionV1,
     organization::OrganizationKindV1,
     planning::{CivilDateV1, ForecastStartingPositionV1},
@@ -48,7 +48,7 @@ const OLD_OPENING: u32 = 703;
 /// A batch with changed operations, its counts and digests bound again so
 /// only the operations themselves differ.
 fn rebound(mut batch: AccountingBatchV1) -> AccountingBatchV1 {
-    let count = CommitSeq(batch.operations.len() as u64);
+    let count = Count(batch.operations.len() as u64);
     batch.result_expectations = AccountingExpectationsV1 {
         native_operation_count: count,
         financial_entry_count: count,

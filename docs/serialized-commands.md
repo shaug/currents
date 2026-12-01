@@ -139,12 +139,13 @@ the reported outcome: a committed import still returns its receipt, and the next
 open removes the leftover rows. A command without an import descriptor has no
 import field in its canonical plan.
 
-## Currency exchange, manual and loan commands
+## Owner record commands
 
-`RecordFxExchange`, `RecordManualPosition` and `RecordLoanPayment` send an
-owner's currency exchange, manual observation and loan payment through the same
-preview, approval, admission and retry path as every other command (C11,
-CUR-023 command route and CUR-024 command routes). The preview
+The seven investment tags, such as `RecordTrade`, and `RecordFxExchange`,
+`RecordManualPosition` and `RecordLoanPayment` send an owner's records through
+the same preview, approval, admission and retry path as every other command
+(C11: CUR-021 and CUR-022 command routes, CUR-023 command route and CUR-024
+command routes). The preview
 digest depends only on the canonical body, so two clients that send the same
 bytes get the same preview, and an approved submit commits once. Whether a
 second client may read a committed result is a HostGrants decision. The

@@ -5,8 +5,8 @@ use crate::{
     choices, dto,
     evidence::ReportedFieldV1,
     ids::{
-        AccountId, AssignmentId, GrantId, LegId, ObservationId, OrganizationId, ProposalId,
-        RecordId, RuleGrantId, RuleId,
+        AccountId, AssignmentId, Fraction, GrantId, LegId, ObservationId, OrganizationId,
+        ProposalId, RecordId, RuleGrantId, RuleId,
     },
     tagged,
 };
@@ -111,11 +111,11 @@ dto!(CategoryPortionV1 {
     category: OrganizationId,
     amount: Amount
 });
-// One category's exact share in a split by ratio: its weight over the sum of
-// the split's weights.
+// One category's exact share in a split by ratio. A split's shares are
+// positive and sum to exactly one.
 dto!(CategoryRatioV1 {
     category: OrganizationId,
-    weight: u32
+    share: Fraction
 });
 // How a split found its portions.
 choices!(SplitRuleV1 {

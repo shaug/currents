@@ -7,7 +7,7 @@ use currents_types::{
     amount::Amount,
     commands::AccountingIntent,
     errors::ErrorClass,
-    ids::{CommitSeq, Digest, Id, RecordId},
+    ids::{Digest, Id, Ordinal, RecordId},
     ledger::{AuthorityKind, DecisionKind},
     planning::{
         CivilDateV1, CommitmentSupersessionV1, CommitmentV1, OccurrenceKeyV1, OccurrenceRemapV1,
@@ -93,7 +93,7 @@ fn key(c: &CommitmentV1, n: u64) -> OccurrenceKeyV1 {
     OccurrenceKeyV1 {
         commitment_id: c.id,
         series_generation: c.series_generation,
-        ordinal: CommitSeq(n),
+        ordinal: Ordinal(n),
     }
 }
 fn pattern(prior: &CommitmentV1, from: u64, day: u8, not_before: &str) -> CommitmentV1 {
@@ -104,7 +104,7 @@ fn pattern(prior: &CommitmentV1, from: u64, day: u8, not_before: &str) -> Commit
     c.supersession = Some(CommitmentSupersessionV1 {
         prior_version: prior.version,
         prior_generation: prior.series_generation,
-        from_ordinal: CommitSeq(from),
+        from_ordinal: Ordinal(from),
         not_before: CivilDateV1(date(not_before)),
         remaps: vec![],
     });
@@ -206,7 +206,7 @@ fn cur_025_1() {
     c.end = Some(CivilDateV1(date("2024-06-08")));
     assert_eq!(engine.expand(&c, c.start.0, 1).unwrap().len(), 2);
     c.exceptions = vec![PlanningExceptionV1 {
-        ordinal: CommitSeq(1),
+        ordinal: Ordinal(1),
         action: PlanningExceptionActionV1::Skip,
         due_date: None,
         legs: vec![],
@@ -383,7 +383,7 @@ fn cur_025_3() {
             removed.version += 1;
             match removal {
                 "cancel" | "skip" => removed.exceptions.push(PlanningExceptionV1 {
-                    ordinal: CommitSeq(0),
+                    ordinal: Ordinal(0),
                     action: if removal == "cancel" {
                         PlanningExceptionActionV1::Cancel
                     } else {
@@ -468,7 +468,7 @@ fn cur_025_3() {
     ] {
         let mut never_active = commitment();
         never_active.exceptions.push(PlanningExceptionV1 {
-            ordinal: CommitSeq(0),
+            ordinal: Ordinal(0),
             action,
             due_date: None,
             legs: vec![],
@@ -595,7 +595,7 @@ fn supersession_boundary_regressions() {
         };
         if shifted {
             first.exceptions.push(PlanningExceptionV1 {
-                ordinal: CommitSeq(0),
+                ordinal: Ordinal(0),
                 action: PlanningExceptionActionV1::Replace,
                 due_date: Some(CivilDateV1(date("2024-01-15"))),
                 legs: vec![],
@@ -612,7 +612,7 @@ fn supersession_boundary_regressions() {
         second.supersession = Some(CommitmentSupersessionV1 {
             prior_version: 1,
             prior_generation: 1,
-            from_ordinal: CommitSeq(10),
+            from_ordinal: Ordinal(10),
             not_before: CivilDateV1(date(if shifted { "2024-01-16" } else { "2024-01-11" })),
             remaps: vec![],
         });
@@ -707,7 +707,7 @@ fn supersession_boundary_regressions() {
         third.supersession = Some(CommitmentSupersessionV1 {
             prior_version: safe.version,
             prior_generation: safe.series_generation,
-            from_ordinal: CommitSeq(0),
+            from_ordinal: Ordinal(0),
             not_before: CivilDateV1(date(lower)),
             remaps: vec![],
         });
@@ -753,7 +753,7 @@ fn supersession_boundary_edge_controls() {
         day: None,
     };
     first.exceptions = vec![PlanningExceptionV1 {
-        ordinal: CommitSeq(0),
+        ordinal: Ordinal(0),
         action: PlanningExceptionActionV1::Replace,
         due_date: Some(CivilDateV1(date("9999-12-31"))),
         legs: vec![],
@@ -769,7 +769,7 @@ fn supersession_boundary_edge_controls() {
     next.supersession = Some(CommitmentSupersessionV1 {
         prior_version: 1,
         prior_generation: 1,
-        from_ordinal: CommitSeq(10),
+        from_ordinal: Ordinal(10),
         not_before: next.start,
         remaps: vec![],
     });
@@ -782,7 +782,7 @@ fn supersession_boundary_edge_controls() {
             "cancel" => prior.exceptions[0].action = PlanningExceptionActionV1::Cancel,
             "end" => prior.end = Some(CivilDateV1(date("9999-10-10"))),
             "before-start" => prior.exceptions[0].due_date = Some(CivilDateV1(date("9999-09-30"))),
-            "retired" => prior.exceptions[0].ordinal = CommitSeq(10),
+            "retired" => prior.exceptions[0].ordinal = Ordinal(10),
             _ => unreachable!(),
         }
         let mut accepted = state(&prior);
@@ -821,7 +821,7 @@ fn supersession_boundary_edge_controls() {
     first.exceptions[0].due_date = Some(CivilDateV1(date("9999-12-30")));
     next.start = CivilDateV1(date("9999-12-31"));
     next.due_date = next.start;
-    next.supersession.as_mut().unwrap().from_ordinal = CommitSeq(91);
+    next.supersession.as_mut().unwrap().from_ordinal = Ordinal(91);
     next.supersession.as_mut().unwrap().not_before = next.start;
     let history = vec![first.clone(), next.clone()];
     assert_eq!(
