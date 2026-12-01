@@ -1,14 +1,23 @@
 //! Replay with an audit trail accepts and refuses exactly what replay with
 //! full audits does. Each commit here is admitted both ways by
-//! `admission::admit`, which panics when the two disagree. The cases are the
-//! ones the trail must not clear on its own: a new record that an earlier
-//! adoption's audit reads, and an adoption that reuses owned evidence.
-use currents_domain::recognition::RecognitionEngine;
+//! `admission::admit`, which panics when the two disagree. The refused cases
+//! are the ones the trail must not clear on its own: a new record that an
+//! earlier adoption's audit reads, and an adoption or expiry that reuses owned
+//! evidence or an already consumed pending adoption. The admitted pending,
+//! consuming, opening and expiry cases also show that the trail clears them
+//! without auditing an earlier adoption again.
+use currents_domain::{
+    audit_trail::AuditTrail, catalog::CatalogEngine, expiry::PendingExpiryEngine,
+    recognition::RecognitionEngine,
+};
 use currents_types::{
+    accounting::NativeAccountMappingV1,
     commands::{AccountingIntent, DecisionPlan},
     errors::ErrorClass,
-    ids::RecordId,
-    recognition::ActivityRequestV1,
+    ids::{AccountId, RecordId},
+    ledger::AccountClass,
+    policy::PolicyReferenceV1,
+    recognition::{ActivityRequestV1, PendingExpiryV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
 };
@@ -19,7 +28,7 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
-use admission::{admit, admitted, planned, unposted};
+use admission::{Candidate, admit, admit_traced, admitted, planned, unposted};
 
 /// The expense account the fixture's purchases debit.
 const EXPENSE: u32 = 30;
@@ -37,14 +46,64 @@ fn adopted() -> (DomainState, ActivityRequestV1) {
     (admitted(&state, &plan), request)
 }
 
+/// Replay with a trail of `state` clears `c` without auditing an earlier
+/// adoption again: it admits `c` over a copy of `state` whose adoptions all
+/// fail their audits.
+fn cleared(state: &DomainState, c: &Candidate) -> bool {
+    let mut trail = AuditTrail::verified(state).unwrap();
+    let mut forged = state.clone();
+    for record in forged.records_mut().values_mut() {
+        if let AuthoritativeRecordV1::ActivityAdoption(adoption) = record {
+            adoption.interpretation.reason.clear();
+        }
+    }
+    admit_traced(&forged, &mut trail, c).is_ok()
+}
+
+/// A replayed state holding the purchase and the pending adoption 8150 of
+/// observation 8100.
+fn authorized() -> DomainState {
+    let (mut state, _) = adopted();
+    let binding = evidence(&mut state, 8100, 4000, None);
+    let plan = RecognitionEngine::adopt(&state, &pending(binding, 8150)).unwrap();
+    admitted(&state, &plan)
+}
+
+/// The posted adoption 8250 of a revision of observation 8100, which
+/// consumes the pending adoption 8150 and shares its fact.
+fn settling(state: &mut DomainState) -> ActivityRequestV1 {
+    let revision = evidence(state, 8200, 4200, Some(id(8100)));
+    let mut request = posted(revision, 8250, EXPENSE);
+    request.movement_mut().prior_pending = Some(id(8150));
+    request
+}
+
+/// The owner's expiry 8400 of the pending adoption 8150.
+fn expiry() -> PendingExpiryV1 {
+    let mut interpretation = interpretation();
+    interpretation.evidence = vec![id(8100)];
+    PendingExpiryV1 {
+        id: id(8400),
+        schema_version: 1,
+        pending_adoption: id(8150),
+        interpretation,
+        governing_policy: PolicyReferenceV1 {
+            id: id(104),
+            version: 1,
+        },
+    }
+}
+
 #[test]
 fn a_second_adoption_is_admitted_both_ways() {
     let (mut state, _) = adopted();
     let binding = evidence(&mut state, 8100, 4000, None);
     let request = posted(binding, 8150, EXPENSE);
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
-    let next = admit(&state, &planned(&state, &plan)).unwrap();
+    let c = planned(&state, &plan);
+    let next = admit(&state, &c).unwrap();
     assert!(next.records().contains_key(&id(8150)));
+    assert!(cleared(&state, &c));
 }
 
 #[test]
@@ -136,4 +195,159 @@ fn a_reparse_of_adopted_evidence_is_audited_in_full_both_ways() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn a_pending_adoption_is_cleared_by_the_trail() {
+    let (mut state, _) = adopted();
+    let binding = evidence(&mut state, 8100, 4000, None);
+    let plan = RecognitionEngine::adopt(&state, &pending(binding, 8150)).unwrap();
+    let c = planned(&state, &plan);
+    let next = admit(&state, &c).unwrap();
+    assert_eq!(RecognitionEngine::pending(&next).unwrap().len(), 1);
+    assert!(cleared(&state, &c));
+}
+
+#[test]
+fn a_posted_adoption_that_consumes_a_pending_one_is_cleared_by_the_trail() {
+    let mut state = authorized();
+    let request = settling(&mut state);
+    let plan = RecognitionEngine::adopt(&state, &request).unwrap();
+    let c = planned(&state, &plan);
+    let next = admit(&state, &c).unwrap();
+    assert!(RecognitionEngine::pending(&next).unwrap().is_empty());
+    assert!(cleared(&state, &c));
+}
+
+#[test]
+fn a_second_posted_adoption_of_one_pending_adoption_is_refused_both_ways() {
+    let mut prior = authorized();
+    let first = settling(&mut prior);
+    // Evidence of its own, so only the consumed pending adoption refuses it.
+    let binding = evidence(&mut prior, 8300, 500, None);
+    let state = admitted(&prior, &RecognitionEngine::adopt(&prior, &first).unwrap());
+    let mut second = posted(binding, 8350, EXPENSE);
+    second.movement_mut().prior_pending = Some(id(8150));
+    // The planner refuses it, so plan it before the first one consumed 8150.
+    let plan = RecognitionEngine::adopt(&prior, &second).unwrap();
+    let error = admit(&state, &planned(&state, &plan)).unwrap_err();
+    assert_eq!(error.class, ErrorClass::DuplicateRecognition);
+}
+
+#[test]
+fn a_posted_adoption_on_other_accounts_than_its_pending_one_is_refused_both_ways() {
+    let mut state = authorized();
+    // A second external account, 60.
+    let mut account = catalog();
+    account.revision_id = id(62);
+    account.catalog.component_id = id(61);
+    account.catalog.account_id = id::<AccountId>(60);
+    account.ownership.account_id = account.catalog.account_id;
+    let plan = CatalogEngine::set(&state, &account).unwrap();
+    apply(&mut state, &plan);
+    state.accounting_mut().unwrap().accounts.insert(
+        id(60),
+        NativeAccountMappingV1 {
+            account_id: id(60),
+            unit_id: id(1),
+            account_class: AccountClass::Asset,
+            path: format!("Currents:A{}", id::<AccountId>(60).uuid().simple()),
+        },
+    );
+    let mut request = settling(&mut state);
+    request.legs[0].leg.account_id = id(60);
+    request.terms_mut().postings[0].account_id = id(60);
+    // The planner refuses it, so plan it where the pending leg is on 60 too.
+    let mut forged = state.clone();
+    let Some(AuthoritativeRecordV1::FinancialLeg(leg)) = forged.records_mut().get_mut(&id(8151))
+    else {
+        panic!("the pending adoption's leg")
+    };
+    leg.account_id = id(60);
+    let plan = RecognitionEngine::adopt(&forged, &request).unwrap();
+    assert!(admit(&state, &planned(&state, &plan)).is_err());
+}
+
+#[test]
+fn an_opening_is_cleared_by_the_trail() {
+    let mut state = monetary_state();
+    // A pending adoption on the opening's account, so the trail has an
+    // earlier adoption to skip.
+    let binding = evidence(&mut state, 8100, 4000, None);
+    let plan = RecognitionEngine::adopt(&state, &pending(binding, 8150)).unwrap();
+    let mut state = admitted(&state, &plan);
+    let opening = supported_opening(&mut state);
+    let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
+    let c = planned(&state, &plan);
+    let next = admit(&state, &c).unwrap();
+    assert!(next.records().contains_key(&id(707)));
+    assert!(cleared(&state, &c));
+}
+
+#[test]
+fn a_pending_adoption_of_an_opening_s_included_fact_is_refused_both_ways() {
+    let mut prior = monetary_state();
+    let opening = supported_opening(&mut prior);
+    let included = opening.opening().unwrap().included_activity[0].clone();
+    let state = admitted(&prior, &RecognitionEngine::adopt(&prior, &opening).unwrap());
+    // The planner refuses it, so plan it before the opening.
+    let plan = RecognitionEngine::adopt(&prior, &pending(included, 8550)).unwrap();
+    let error = admit(&state, &planned(&state, &plan)).unwrap_err();
+    assert_eq!(error.class, ErrorClass::DuplicateRecognition);
+}
+
+#[test]
+fn an_opening_that_includes_an_adopted_fact_is_refused_both_ways() {
+    let mut prior = monetary_state();
+    let opening = supported_opening(&mut prior);
+    let included = opening.opening().unwrap().included_activity[0].clone();
+    let state = admitted(
+        &prior,
+        &RecognitionEngine::adopt(&prior, &pending(included, 8550)).unwrap(),
+    );
+    // The planner refuses it, so plan it before the pending adoption.
+    let plan = RecognitionEngine::adopt(&prior, &opening).unwrap();
+    let error = admit(&state, &planned(&state, &plan)).unwrap_err();
+    assert_eq!(error.class, ErrorClass::DuplicateRecognition);
+}
+
+#[test]
+fn a_pending_expiry_is_cleared_by_the_trail() {
+    let state = authorized();
+    let plan = PendingExpiryEngine::expire(&state, &expiry()).unwrap();
+    let c = planned(&state, &plan);
+    let next = admit(&state, &c).unwrap();
+    assert!(RecognitionEngine::pending(&next).unwrap().is_empty());
+    assert!(cleared(&state, &c));
+}
+
+#[test]
+fn a_posted_adoption_of_an_expired_pending_adoption_is_refused_both_ways() {
+    let mut prior = authorized();
+    let request = settling(&mut prior);
+    let state = admitted(
+        &prior,
+        &PendingExpiryEngine::expire(&prior, &expiry()).unwrap(),
+    );
+    // The planner refuses it, so plan it before the expiry.
+    let plan = RecognitionEngine::adopt(&prior, &request).unwrap();
+    let error = admit(&state, &planned(&state, &plan)).unwrap_err();
+    assert_eq!(error.class, ErrorClass::DuplicateRecognition);
+}
+
+#[test]
+fn an_expiry_and_a_posted_adoption_of_one_pending_adoption_in_one_commit_are_refused_both_ways() {
+    let mut state = authorized();
+    let request = settling(&mut state);
+    // Each plan passes against the prior prefix, but together they consume
+    // the pending adoption twice.
+    let expired = PendingExpiryEngine::expire(&state, &expiry()).unwrap();
+    let settled = RecognitionEngine::adopt(&state, &request).unwrap();
+    let both = DecisionPlan {
+        records: [expired.records, settled.records].concat(),
+        invalidations: [expired.invalidations, settled.invalidations].concat(),
+        accounting: settled.accounting,
+    };
+    let error = admit(&state, &planned(&state, &both)).unwrap_err();
+    assert_eq!(error.class, ErrorClass::DuplicateRecognition);
 }
