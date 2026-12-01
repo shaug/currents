@@ -493,7 +493,7 @@ fn cur_018_policy_replay_rejects_forged_revision() {
     // A second revision on the same prior version, planned before version 1.
     let rival = PolicyEngine::set(&state, &priority(&state, None, from.clone(), [S2, S1])).unwrap();
     state = admitted(&state, &v1);
-    refused(&state, rival.records);
+    refused(&state, rival.records, "prior_version");
 
     // Two revisions on the same prior version in one commit.
     let a = PolicyEngine::set(&state, &priority(&state, Some(1), from.clone(), [S2, S1])).unwrap();
@@ -503,12 +503,13 @@ fn cur_018_policy_replay_rejects_forged_revision() {
     refused(
         &state,
         a.records.iter().chain(&b.records).cloned().collect(),
+        "records",
     );
 
     // A stale prior version: version 2 is committed, then a revision that
     // still names version 1.
     state = admitted(&state, &a);
-    refused(&state, b.records);
+    refused(&state, b.records, "prior_version");
 
     // An ownership share of 3/2 the engine would refuse.
     let mut owned = request(Some(2), from);
@@ -519,6 +520,7 @@ fn cur_018_policy_replay_rejects_forged_revision() {
     refused(
         &state,
         vec![AuthoritativeRecordV1::DatasetPolicyRevision(forged)],
+        "ownership_perimeter.value",
     );
     // A revision under another ID than the one its family and version derive.
     let mut renamed = revision(&plan);
@@ -526,6 +528,7 @@ fn cur_018_policy_replay_rejects_forged_revision() {
     refused(
         &state,
         vec![AuthoritativeRecordV1::DatasetPolicyRevision(renamed)],
+        "records",
     );
     // The engine's own plan is admitted.
     admitted(&state, &plan);
@@ -1774,7 +1777,7 @@ fn cur_018_overlap_declaration_rules() {
     if let AuthoritativeRecordV1::AccountComponent(root) = &mut forged[0] {
         root.overlapping_components = vec![id(C + 1), id(R + 1)];
     }
-    refused(&state, forged);
+    refused(&state, forged, "overlaps");
     state = admitted(&state, &plan);
 
     // A second total over a part T lists, or over T itself, is refused; one

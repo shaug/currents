@@ -205,6 +205,14 @@ fn key(case: &Case) -> String {
     format!("{} {}", case.binary.label, case.name)
 }
 
+/// Whether `stdout`, the run of one named test, shows that it passed.
+/// `cargo test` also reports an `#[ignore]` test without running it, which
+/// counts only when no ticket gate requires the test.
+fn passed(stdout: &str, required: bool) -> bool {
+    stdout.contains("test result: ok. 1 passed; 0 failed; 0 ignored;")
+        || (!required && stdout.contains("test result: ok. 0 passed; 0 failed; 1 ignored;"))
+}
+
 /// The test run order, as indexes into `cases`, and how many listed tests lead
 /// it: the listed tests in list order, then every other test in listing order.
 fn schedule(cases: &[Case], limits: &Limits) -> (Vec<usize>, usize) {
@@ -525,12 +533,9 @@ update them with the tests:\n  {}",
                     &out,
                 )
             });
+            let required = crate::inventory::requires(&case.binary.label, &case.name);
             match recorded {
-                // `cargo test` also reports an #[ignore] test without running it.
-                Ok(stdout)
-                    if stdout.contains("test result: ok. 1 passed; 0 failed; 0 ignored;")
-                        || stdout.contains("test result: ok. 0 passed; 0 failed; 1 ignored;") =>
-                {
+                Ok(stdout) if passed(&stdout, required) => {
                     if let Some(slot) = outputs.get_mut(index) {
                         *slot = stdout;
                     }
@@ -577,7 +582,7 @@ update them with the tests:\n  {}",
 
 #[cfg(test)]
 mod tests {
-    use super::{Binary, Case, Limits, Shard, binaries, pool, schedule};
+    use super::{Binary, Case, Limits, Shard, binaries, passed, pool, schedule};
     use std::{
         collections::BTreeSet,
         path::{Path, PathBuf},
@@ -587,6 +592,21 @@ mod tests {
 
     fn limits(text: &str) -> Limits {
         Limits::parse(text).unwrap()
+    }
+
+    #[test]
+    fn a_test_a_gate_requires_must_run() {
+        let result =
+            |counts: &str| format!("test result: ok. {counts}; 0 measured; 0 filtered out");
+        let ran = result("1 passed; 0 failed; 0 ignored");
+        let ignored = result("0 passed; 0 failed; 1 ignored");
+        let none = result("0 passed; 0 failed; 0 ignored");
+        for required in [true, false] {
+            assert!(passed(&ran, required));
+            assert!(!passed(&none, required));
+        }
+        assert!(passed(&ignored, false));
+        assert!(!passed(&ignored, true));
     }
 
     #[test]
