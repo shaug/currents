@@ -65,7 +65,7 @@ fn reversed_allocations(
     bases: &[DisposalBasisId],
     transfers: &[LotTransferId],
 ) -> Result<Vec<RecognitionId>, EngineError> {
-    let mut reversed = Vec::with_capacity(bases.len() + transfers.len());
+    let mut reversed = Vec::new();
     for &id in bases {
         let basis = records.find(id).ok_or_else(EngineError::invalid)?;
         reversed.push(basis.recognition);
