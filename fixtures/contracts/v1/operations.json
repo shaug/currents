@@ -820,5 +820,293 @@
       }
     },
     "protocol_version": 1
+  },
+  {
+    "command_id": "00000000-0000-0000-0000-000000000001",
+    "dataset_id": "00000000-0000-0000-0000-000000000001",
+    "expected_head": "1",
+    "operation": {
+      "kind": "RecordFxExchange",
+      "value": {
+        "schema_version": 1,
+        "id": "00000000-0000-0000-0000-000000007300",
+        "event": {
+          "id": "00000000-0000-0000-0000-000000007301",
+          "legs": [
+            "00000000-0000-0000-0000-000000007302",
+            "00000000-0000-0000-0000-000000007303"
+          ],
+          "interpretation": {
+            "state": "Known",
+            "value": {
+              "kind": "Interpretation",
+              "authority": "Owner",
+              "evidence": [
+                "00000000-0000-0000-0000-000000007101",
+                "00000000-0000-0000-0000-000000007201"
+              ],
+              "reason": "synthetic owner exchange of USD for EUR"
+            }
+          }
+        },
+        "source": {
+          "leg": {
+            "id": "00000000-0000-0000-0000-000000007302",
+            "event_id": "00000000-0000-0000-0000-000000007301",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "movement": {
+              "coefficient": "-100",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            },
+            "allocations": [
+              {
+                "observation": "00000000-0000-0000-0000-000000007101",
+                "facet": "00000000-0000-0000-0000-000000007103",
+                "amount": {
+                  "coefficient": "-100",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
+                }
+              }
+            ],
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            },
+            "unresolved_residual": {
+              "state": "Absent"
+            },
+            "interpretation": {
+              "state": "Known",
+              "value": {
+                "kind": "Interpretation",
+                "authority": "Owner",
+                "evidence": [
+                  "00000000-0000-0000-0000-000000007101",
+                  "00000000-0000-0000-0000-000000007201"
+                ],
+                "reason": "synthetic owner exchange of USD for EUR"
+              }
+            }
+          },
+          "sources": [
+            {
+              "observation": "00000000-0000-0000-0000-000000007101",
+              "parse_product": "00000000-0000-0000-0000-000000007102",
+              "facet": "00000000-0000-0000-0000-000000007103",
+              "amount": {
+                "coefficient": "-100",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            }
+          ]
+        },
+        "destination": {
+          "leg": {
+            "id": "00000000-0000-0000-0000-000000007303",
+            "event_id": "00000000-0000-0000-0000-000000007301",
+            "account_id": "00000000-0000-0000-0000-000000007010",
+            "movement": {
+              "coefficient": "90",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            },
+            "allocations": [
+              {
+                "observation": "00000000-0000-0000-0000-000000007201",
+                "facet": "00000000-0000-0000-0000-000000007203",
+                "amount": {
+                  "coefficient": "90",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                }
+              }
+            ],
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-11-10",
+              "original_text": "2026-11-10"
+            },
+            "unresolved_residual": {
+              "state": "Absent"
+            },
+            "interpretation": {
+              "state": "Known",
+              "value": {
+                "kind": "Interpretation",
+                "authority": "Owner",
+                "evidence": [
+                  "00000000-0000-0000-0000-000000007101",
+                  "00000000-0000-0000-0000-000000007201"
+                ],
+                "reason": "synthetic owner exchange of USD for EUR"
+              }
+            }
+          },
+          "sources": [
+            {
+              "observation": "00000000-0000-0000-0000-000000007201",
+              "parse_product": "00000000-0000-0000-0000-000000007202",
+              "facet": "00000000-0000-0000-0000-000000007203",
+              "amount": {
+                "coefficient": "90",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000007000"
+              }
+            }
+          ]
+        },
+        "fees": [],
+        "basis": {
+          "kind": "Validated",
+          "value": {
+            "quote": {
+              "rate": {
+                "per": "00000000-0000-0000-0000-000000000001",
+                "price": {
+                  "coefficient": "9",
+                  "scale": 1,
+                  "unit_id": "00000000-0000-0000-0000-000000007000"
+                }
+              },
+              "quoted_at": {
+                "kind": "Instant",
+                "utc": "2026-11-10T14:00:00Z",
+                "original_offset": null,
+                "original_zone": null,
+                "precision": "Second",
+                "original_text": "2026-11-10T14:00Z"
+              },
+              "source": "synthetic-bank"
+            },
+            "increment": {
+              "coefficient": "1",
+              "scale": 2,
+              "unit_id": "00000000-0000-0000-0000-000000007000"
+            }
+          }
+        },
+        "source_control": "00000000-0000-0000-0000-000000007020",
+        "destination_control": "00000000-0000-0000-0000-000000007030",
+        "terms": {
+          "recognition_id": "00000000-0000-0000-0000-000000007304",
+          "lineage": "00000000-0000-0000-0000-000000007305",
+          "postings": [
+            {
+              "id": "00000000-0000-0000-0000-000000007306",
+              "account_id": "00000000-0000-0000-0000-000000000010",
+              "amount": {
+                "coefficient": "-100",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              },
+              "effective": {
+                "kind": "Date",
+                "civil": "2026-11-10",
+                "original_text": "2026-11-10"
+              },
+              "posting": {
+                "kind": "Date",
+                "civil": "2026-11-10",
+                "original_text": "2026-11-10"
+              }
+            },
+            {
+              "id": "00000000-0000-0000-0000-000000007307",
+              "account_id": "00000000-0000-0000-0000-000000007020",
+              "amount": {
+                "coefficient": "100",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              },
+              "effective": {
+                "kind": "Date",
+                "civil": "2026-11-10",
+                "original_text": "2026-11-10"
+              },
+              "posting": {
+                "kind": "Date",
+                "civil": "2026-11-10",
+                "original_text": "2026-11-10"
+              }
+            },
+            {
+              "id": "00000000-0000-0000-0000-000000007308",
+              "account_id": "00000000-0000-0000-0000-000000007010",
+              "amount": {
+                "coefficient": "90",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000007000"
+              },
+              "effective": {
+                "kind": "Date",
+                "civil": "2026-11-10",
+                "original_text": "2026-11-10"
+              },
+              "posting": {
+                "kind": "Date",
+                "civil": "2026-11-10",
+                "original_text": "2026-11-10"
+              }
+            },
+            {
+              "id": "00000000-0000-0000-0000-000000007309",
+              "account_id": "00000000-0000-0000-0000-000000007030",
+              "amount": {
+                "coefficient": "-90",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000007000"
+              },
+              "effective": {
+                "kind": "Date",
+                "civil": "2026-11-10",
+                "original_text": "2026-11-10"
+              },
+              "posting": {
+                "kind": "Date",
+                "civil": "2026-11-10",
+                "original_text": "2026-11-10"
+              }
+            }
+          ],
+          "bookkeeping_date": {
+            "kind": "Date",
+            "civil": "2026-11-10",
+            "original_text": "2026-11-10"
+          },
+          "date_policy": {
+            "id": "00000000-0000-0000-0000-000000000103",
+            "version": 1
+          }
+        },
+        "interpretation": {
+          "kind": "Interpretation",
+          "authority": "Owner",
+          "evidence": [
+            "00000000-0000-0000-0000-000000007101",
+            "00000000-0000-0000-0000-000000007201"
+          ],
+          "reason": "synthetic owner exchange of USD for EUR"
+        },
+        "governing_policy": {
+          "id": "00000000-0000-0000-0000-000000000104",
+          "version": 1
+        }
+      }
+    },
+    "protocol_version": 1
   }
 ]
