@@ -347,8 +347,8 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &["cur_006_1", "cur_006_2", "cur_006_3", "cur_006_4"],
     ),
-    // The failed-initializer boundary, the two rejected-open tests (#192) and
-    // the two statement-cache tests.
+    // The failed-initializer boundary, the two rejected-open tests (#192), the
+    // two statement-cache tests and the driver-error sorting (#342).
     Suite::exact(
         "CUR-006",
         "currents-cipher",
@@ -356,6 +356,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &[
             "tests::close_leaves_nothing_for_a_rejected_open_to_write",
+            "tests::driver_errors_sort_by_result_code",
             "tests::failed_open_waits_for_locked_initializer",
             "tests::pooled_connections_cache_statements",
             "tests::rejected_key_does_not_apply_a_crash_wal",

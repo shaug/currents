@@ -2,6 +2,7 @@
 //! gives, through any sequence of writes.
 use currents_types::{
     accounting::AccountingIndexV1,
+    associations::AssociationRevisionV1,
     commands::{
         CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead, ReviewDisposition,
         ReviewRecordV1,
@@ -9,7 +10,7 @@ use currents_types::{
     evidence::{
         AddressedParseProductV1, ImportReceiptV1, ImportResult, ParseProductV1, SourceIdentityV1,
     },
-    ids::{CommitSeq, Digest, Id, ObservationId, RecordId, ReviewId},
+    ids::{AssociationId, CommitSeq, Digest, FacetId, Id, ObservationId, RecordId, ReviewId},
     ledger::UnitCatalogV1,
     recognition::ActivityAdoptionV1,
     records::AuthoritativeRecordV1,
@@ -25,31 +26,46 @@ fn id<T: Id>(n: u128) -> T {
     T::new(uuid(n)).unwrap()
 }
 
-/// An adoption under `n`, pending or posted with an opening.
-fn adoption(n: u128, opening: bool) -> AuthoritativeRecordV1 {
-    let one = serde_json::json!("00000000-0000-0000-0000-000000000001");
-    let amount = serde_json::json!({"coefficient": "1", "scale": 1, "unit_id": one});
-    let status = if opening {
-        serde_json::json!({"kind": "Posted", "value": {
-            "recognition": one,
+fn one() -> serde_json::Value {
+    serde_json::json!("00000000-0000-0000-0000-000000000001")
+}
+fn amount() -> serde_json::Value {
+    serde_json::json!({"coefficient": "1", "scale": 1, "unit_id": one()})
+}
+fn interpretation() -> serde_json::Value {
+    serde_json::json!({"authority": "Owner", "evidence": [], "kind": "Interpretation", "reason": "synthetic"})
+}
+/// A binding of facet `2000 + facet`.
+fn binding(facet: u128) -> serde_json::Value {
+    serde_json::json!({"observation": one(), "parse_product": one(), "facet": uuid(2000 + facet), "amount": amount()})
+}
+
+/// An adoption under `n` that binds facet `2000 + facet`: a pending one
+/// through its facets, or a posted one through its opening's inclusion map.
+fn adoption(n: u128, opening: bool, facet: u128) -> AuthoritativeRecordV1 {
+    let (status, facets) = if opening {
+        let status = serde_json::json!({"kind": "Posted", "value": {
+            "recognition": one(),
             "kind": {"kind": "Opening", "value": {
-                "segment_id": one,
-                "component_id": one,
-                "amount": amount,
+                "segment_id": one(),
+                "component_id": one(),
+                "amount": amount(),
                 "cutoff": {"civil": "2026-11-09", "kind": "Date", "original_text": "synthetic"},
-                "evidence": {"observation": one, "parse_product": one, "facet": one, "amount": amount},
-                "included_activity": [],
+                "evidence": binding(9),
+                "included_activity": [binding(facet)],
             }},
-        }})
+        }});
+        (status, serde_json::json!([]))
     } else {
-        serde_json::json!({"kind": "Pending"})
+        let facets = serde_json::json!([{"leg_id": one(), "source": binding(facet)}]);
+        (serde_json::json!({"kind": "Pending"}), facets)
     };
     serde_json::from_value(serde_json::json!({"kind": "ActivityAdoption", "value": {
-        "event_id": one,
-        "facets": [],
-        "governing_policy": {"id": one, "version": 1},
+        "event_id": one(),
+        "facets": facets,
+        "governing_policy": {"id": one(), "version": 1},
         "id": uuid(n),
-        "interpretation": {"authority": "Owner", "evidence": [], "kind": "Interpretation", "reason": "synthetic"},
+        "interpretation": interpretation(),
         "legs": [],
         "schema_version": 1,
         "status": status,
@@ -57,12 +73,56 @@ fn adoption(n: u128, opening: bool) -> AuthoritativeRecordV1 {
     .unwrap()
 }
 
-/// A record of one of five kinds under `n`. A parse product reads
-/// observation version `version`.
+/// A recognition under `n` that allocates facet `2000 + facet`.
+fn recognition(n: u128, facet: u128) -> AuthoritativeRecordV1 {
+    let day =
+        serde_json::json!({"civil": "2026-11-09", "kind": "Date", "original_text": "synthetic"});
+    serde_json::from_value(serde_json::json!({"kind": "Recognition", "value": {
+        "id": uuid(n),
+        "lineage": one(),
+        "postings": [],
+        "kind": "Activity",
+        "evidence_allocations": [{"observation": one(), "facet": uuid(2000 + facet), "amount": amount()}],
+        "leg_ids": [],
+        "scope": {"start": null, "end": null, "basis": "Effective"},
+        "bookkeeping_date": day,
+        "date_policy": {"id": one(), "version": 1},
+    }}))
+    .unwrap()
+}
+
+/// An association revision under `n` that replaces revision `1 + facet` and
+/// allocates facet `2000 + facet`.
+fn revision(n: u128, facet: u128) -> AuthoritativeRecordV1 {
+    serde_json::from_value(serde_json::json!({"kind": "AssociationRevision", "value": {
+        "id": uuid(n),
+        "schema_version": 1,
+        "root": uuid(n),
+        "prior_revision": uuid(1 + facet),
+        "kind": "Transfer",
+        "legs": [],
+        "allocations": [{"source": binding(facet), "leg": one(), "allocated": amount(), "mode": "Corroborating"}],
+        "captured_allocations": [],
+        "recognitions": [],
+        "residuals": [],
+        "superseded_adoptions": [],
+        "survivor": null,
+        "retired_recognitions": [],
+        "interpretation": interpretation(),
+        "governing_policy": {"id": one(), "version": 1},
+    }}))
+    .unwrap()
+}
+
+/// A record of one of seven kinds under `n`. A parse product reads
+/// observation version `1000 + version`; an adoption, recognition or
+/// association revision binds facet `2000 + version`.
 fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
     match kind {
-        3 => adoption(n, false),
-        4 => adoption(n, true),
+        3 => adoption(n, false, version),
+        4 => adoption(n, true, version),
+        5 => recognition(n, version),
+        6 => revision(n, version),
         0 => AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(n),
             targets: vec![],
@@ -97,15 +157,32 @@ enum Write {
 }
 fn write() -> impl Strategy<Value = Write> {
     prop_oneof![
-        (1..12u128, 0..5u8, 0..3u128).prop_map(|(n, k, v)| Write::Insert(n, k, v)),
+        (1..12u128, 0..7u8, 0..3u128).prop_map(|(n, k, v)| Write::Insert(n, k, v)),
         (1..12u128).prop_map(Write::Remove),
-        (1..12u128, 0..5u8, 0..3u128).prop_map(|(n, k, v)| Write::Change(n, k, v)),
+        (1..12u128, 0..7u8, 0..3u128).prop_map(|(n, k, v)| Write::Change(n, k, v)),
         (2..5u128).prop_map(Write::Retain),
     ]
 }
 
 fn scan<K: RecordKind>(records: &Records) -> Vec<&K> {
     records.values().filter_map(K::of).collect()
+}
+/// Whether `record` binds `facet`, read from the record itself.
+fn binds(record: &AuthoritativeRecordV1, facet: FacetId) -> bool {
+    match record {
+        AuthoritativeRecordV1::ActivityAdoption(a) => {
+            a.facets.iter().any(|f| f.source.facet == facet)
+                || a.opening()
+                    .is_some_and(|o| o.included_activity.iter().any(|s| s.facet == facet))
+        }
+        AuthoritativeRecordV1::Recognition(r) => {
+            r.evidence_allocations.iter().any(|e| e.facet == facet)
+        }
+        AuthoritativeRecordV1::AssociationRevision(r) => {
+            r.allocations.iter().any(|e| e.source.facet == facet)
+        }
+        _ => false,
+    }
 }
 fn assert_reads_match_scan(records: &Records) {
     assert_eq!(
@@ -165,6 +242,24 @@ fn assert_reads_match_scan(records: &Records) {
         assert_eq!(
             records.find(review),
             records.get(&review.into()).and_then(ReviewRecordV1::of)
+        );
+        let revision: AssociationId = id(n);
+        assert_eq!(
+            records.superseded(revision),
+            scan::<AssociationRevisionV1>(records)
+                .iter()
+                .any(|r| r.prior_revision == Some(revision))
+        );
+    }
+    // An opening's own evidence, facet 2009, binds nothing here.
+    for facet in [0, 1, 2, 9] {
+        let facet: FacetId = id(2000 + facet);
+        assert_eq!(
+            records.binding(facet).collect::<Vec<_>>(),
+            records
+                .values()
+                .filter(|record| binds(record, facet))
+                .collect::<Vec<_>>()
         );
     }
 }
