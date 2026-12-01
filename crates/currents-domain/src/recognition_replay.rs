@@ -28,20 +28,7 @@ pub(crate) fn validate_transition(
     // prior prefix is every record before the manifest, with the same
     // invalidations.
     if let Some(plan) = whole_commit_plan(transition, commit)? {
-        let [
-            records @ ..,
-            AuthoritativeRecordV1::FrozenAccountingManifest(_),
-        ] = commit.records.as_slice()
-        else {
-            return Err(EngineError::refused("records"));
-        };
-        if records != plan.records.as_slice() {
-            return Err(EngineError::refused("records"));
-        }
-        if commit.command_result.effects.invalidations != plan.invalidations {
-            return Err(EngineError::refused("command_result.effects.invalidations"));
-        }
-        return Ok(());
+        return crate::ReplayEngine::check_plan(commit, &plan);
     }
     // Only a whole-commit kind invalidates a claim, and each derives its
     // invalidations again. A later input change in a claim's scope shows in

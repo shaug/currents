@@ -2,7 +2,7 @@
 use crate::schema::Schema;
 use crate::{
     amount::Amount,
-    choices, dto,
+    choices, codes, dto,
     evidence::{BalanceKindV1, CoverageV1, SourceIdentityV1},
     ids::{
         AccountId, AssociationId, CommitSeq, ComponentId, LegId, ManualObservationId,
@@ -49,9 +49,39 @@ dto!(FreshnessV1 {
     threshold_seconds: CommitSeq
 });
 dto!(AggregateComponentV1 { component:ComponentId, amount:SourceValue<Amount>, evidence:Vec<RecordId> });
+// Why the household aggregate omits a component (C09), and what keeps it
+// from one known total: each omission reason, and `transfer_membership`
+// when a transfer leaves the total without one amount or range.
+macro_rules! omissions { ($($variant:ident = $code:literal),* $(,)?) => {
+    codes!(OmissionReasonV1 { $($variant = $code),* });
+    codes!(AggregateObstructionV1 { $($variant = $code,)* TransferMembership = "transfer_membership" });
+    impl From<OmissionReasonV1> for AggregateObstructionV1 {
+        fn from(reason: OmissionReasonV1) -> Self {
+            match reason { $(OmissionReasonV1::$variant => Self::$variant),* }
+        }
+    }
+}; }
+omissions!(
+    UnknownOwnership = "unknown_ownership",
+    UnknownReportingCurrency = "unknown_reporting_currency",
+    UnsupportedClass = "unsupported_class",
+    Conflict = "conflict",
+    ManualConflict = "manual_conflict",
+    UnknownOpening = "unknown_opening",
+    MissingDateMapping = "missing_date_mapping",
+    UnresolvedLoanPayment = "unresolved_loan_payment",
+    UnknownQuantity = "unknown_quantity",
+    MissingValue = "missing_value",
+    PriceBasisMismatch = "price_basis_mismatch",
+    MissingRate = "missing_rate",
+    StaleRate = "stale_rate",
+    InexactConversion = "inexact_conversion",
+    InexactShare = "inexact_share",
+    OverlapUnresolved = "overlap_unresolved",
+);
 // One in-perimeter component a known subtotal leaves out, with the one code
 // that names why (C09).
-dto!(AggregateOmissionV1 { component:ComponentId, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String });
+dto!(AggregateOmissionV1 { component:ComponentId, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:OmissionReasonV1 });
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
 pub enum AggregateV1 {
@@ -59,7 +89,7 @@ pub enum AggregateV1 {
     KnownSubtotal {
         known: Amount,
         omitted: Vec<AggregateOmissionV1>,
-        obstructions: Vec<String>,
+        obstructions: Vec<AggregateObstructionV1>,
     },
     Range {
         low: Amount,
@@ -67,14 +97,14 @@ pub enum AggregateV1 {
     },
     Indeterminate {
         components: Vec<AggregateComponentV1>,
-        obstructions: Vec<String>,
+        obstructions: Vec<AggregateObstructionV1>,
     },
 }
 impl Schema for AggregateV1 {
     fn schema() -> serde_json::Value {
         use serde_json::json;
         let v = |kind: &str, value: serde_json::Value| json!({"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":kind},"value":value}});
-        json!({"oneOf":[v("Exact",Amount::schema()),v("KnownSubtotal",json!({"type":"object","additionalProperties":false,"required":["known","omitted","obstructions"],"properties":{"known":Amount::schema(),"omitted":Vec::<AggregateOmissionV1>::schema(),"obstructions":Vec::<String>::schema()}})),v("Range",json!({"type":"object","additionalProperties":false,"required":["low","high"],"properties":{"low":Amount::schema(),"high":Amount::schema()}})),v("Indeterminate",json!({"type":"object","additionalProperties":false,"required":["components","obstructions"],"properties":{"components":Vec::<AggregateComponentV1>::schema(),"obstructions":Vec::<String>::schema()}}))]})
+        json!({"oneOf":[v("Exact",Amount::schema()),v("KnownSubtotal",json!({"type":"object","additionalProperties":false,"required":["known","omitted","obstructions"],"properties":{"known":Amount::schema(),"omitted":Vec::<AggregateOmissionV1>::schema(),"obstructions":Vec::<AggregateObstructionV1>::schema()}})),v("Range",json!({"type":"object","additionalProperties":false,"required":["low","high"],"properties":{"low":Amount::schema(),"high":Amount::schema()}})),v("Indeterminate",json!({"type":"object","additionalProperties":false,"required":["components","obstructions"],"properties":{"components":Vec::<AggregateComponentV1>::schema(),"obstructions":Vec::<AggregateObstructionV1>::schema()}}))]})
     }
 }
 // One component amount in another currency that the household aggregate
@@ -104,10 +134,24 @@ choices!(HoldingQuantitySourceV1 {
 // `reported` is the market value the latest snapshot listing the position
 // reports. It is shown and never counted.
 dto!(HoldingValuationV1 { component:ComponentId, position:PositionId, quantity:Quantity, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Money>, remainder:Option<Money>, reported:Option<Money> });
-dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<MovementSummaryV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<String>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
+// An input a position query lacks (C09).
+codes!(MissingInputV1 {
+    AmbiguousAlias = "ambiguous_alias",
+    IncompatibleBalanceKind = "incompatible_balance_kind",
+    UnknownBalanceKind = "unknown_balance_kind",
+    IncompatibleUnit = "incompatible_unit",
+    UnknownAsOf = "unknown_as_of",
+    UnknownAmount = "unknown_amount",
+    Conflict = "conflict",
+    ManualConflict = "manual_conflict",
+    UnknownOpening = "unknown_opening",
+    MissingDateMapping = "missing_date_mapping",
+    UnresolvedLoanPayment = "unresolved_loan_payment",
+});
+dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<MovementSummaryV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<MissingInputV1>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
 dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });
-dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<String> });
+dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<MissingInputV1> });
 dto!(HistoryResponseV1 { basis:ReadBasis, items:Vec<HistoryItemV1>, unknown_date_bucket:Vec<HistoryItemV1>, incomplete_buckets:Vec<IncompleteBucketV1>, next_cursor:Option<String> });
 choices!(ExplanationNodeKindV1 {
     Evidence,
@@ -119,9 +163,18 @@ dto!(ExplanationNodeV1 {
     kind: ExplanationNodeKindV1,
     summary: String
 });
+// How one explanation node leads to another (C09).
+codes!(ExplanationRelationshipV1 {
+    Selected = "selected",
+    ConflictsWith = "conflicts_with",
+    Anchors = "anchors",
+    Governs = "governs",
+    Labels = "labels",
+    Converts = "converts",
+});
 dto!(ExplanationEdgeV1 {
     from: RecordId,
     to: RecordId,
-    relationship: String
+    relationship: ExplanationRelationshipV1
 });
 dto!(ExplanationV1 { basis:ReadBasis, roots:Vec<RecordId>, nodes:Vec<ExplanationNodeV1>, edges:Vec<ExplanationEdgeV1> });
