@@ -11,7 +11,7 @@ use currents_types::{
         ContentReferenceV1, ImportReceiptV1, ImportResult, ObservationKind, ObservationVersionV1,
         SourceIdentityV1,
     },
-    ids::{CommandId, CommitSeq, Digest, Id},
+    ids::{CommandId, CommitSeq, Count, Digest, Id, Seconds},
     ledger::{AuthorityKind, DecisionKind},
     planning::{CalendarReferenceV1, SettlementRuleV1},
     policy::{DatasetPolicyV1, DatePolicyReferenceV1, PolicyReferenceV1, PolicyVersionsV1},
@@ -59,7 +59,7 @@ fn receipt(n: u128, digest: Digest, size: usize, complete: bool) -> Authoritativ
         cursor: SourceValue::Known(format!("cursor-{n}")),
         contents: vec![ContentReferenceV1 {
             digest,
-            byte_count: CommitSeq(size as u64),
+            byte_count: Count(size as u64),
             media_type: "text/plain".into(),
         }],
     })
@@ -99,7 +99,7 @@ async fn append_with_native(
             timezone_data: "synthetic".into(),
         },
         source_precedence: vec![],
-        freshness_seconds: CommitSeq(1),
+        freshness_seconds: Seconds(1),
         opening_policy: id(500),
         withholding_policy: id(500),
     });

@@ -104,8 +104,10 @@
       "overlapping_components": [],
       "ownership": {
         "account_id": "00000000-0000-0000-0000-000000000001",
-        "denominator": "1",
-        "numerator": "1"
+        "share": {
+          "denominator": "1",
+          "numerator": "1"
+        }
       },
       "unit_id": "00000000-0000-0000-0000-000000000001"
     }
@@ -821,9 +823,11 @@
           "adjustments": [],
           "cash_in_lieu": [],
           "split": {
-            "denominator": 1,
-            "numerator": 1,
             "prior_basis": 1,
+            "ratio": {
+              "denominator": "1",
+              "numerator": "1"
+            },
             "resulting_basis": 1
           }
         }

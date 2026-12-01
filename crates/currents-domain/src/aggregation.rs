@@ -24,13 +24,11 @@ use currents_types::{
     associations::{AssociationRevisionV1, RelationshipFacetRoleV1},
     errors::EngineError,
     evidence::{CoverageStatus, ImportReceiptV1, RelationshipKind, SourceIdentityV1},
-    ids::{AccountId, CommitSeq, ComponentId, FacetId, LegId, ObservationId, RecordId, UnitId},
+    ids::{AccountId, ComponentId, FacetId, Fraction, LegId, ObservationId, RecordId, UnitId},
     investments::PositionV1,
     ledger::{AccountClass, AccountComponentV1, FinancialLegV1, UnitKind},
     measure::{Money, Quantity},
-    policy::{
-        FreshnessSourceV1, FreshnessThresholdV1, OwnershipShareV1, OwnershipV1, PolicySettingV1,
-    },
+    policy::{FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicySettingV1},
     queries::{
         AggregateComponentV1, AggregateObstructionV1, AggregateOmissionV1, AggregateV1,
         ConversionV1, FreshnessStatus, HoldingQuantitySourceV1, HoldingValuationV1,
@@ -139,8 +137,8 @@ impl Perimeter {
 
 fn ratio(ownership: &OwnershipV1) -> (i128, i128) {
     (
-        i128::from(ownership.numerator.0),
-        i128::from(ownership.denominator.0),
+        i128::from(ownership.share.numerator()),
+        i128::from(ownership.share.denominator()),
     )
 }
 
@@ -809,16 +807,9 @@ fn transfers(
 fn share_of(
     field: &'static str,
     (numerator, denominator): (i128, i128),
-) -> Result<OwnershipShareV1, EngineError> {
-    let side = |n: i128| {
-        u64::try_from(n)
-            .map(CommitSeq)
-            .map_err(|_| EngineError::refused(field))
-    };
-    Ok(OwnershipShareV1 {
-        numerator: side(numerator)?,
-        denominator: side(denominator)?,
-    })
+) -> Result<Fraction, EngineError> {
+    let side = |n: i128| i64::try_from(n).map_err(|_| EngineError::refused(field));
+    Fraction::new(side(numerator)?, side(denominator)?)
 }
 
 /// Each current transfer that moves funds between two counted components at
@@ -854,7 +845,7 @@ fn ownership_effects(
                     continue;
                 };
                 // Equal shares may be written differently, such as 1/2 and
-                // 2/4. Each side comes from a `u64`, so the cross products
+                // 2/4. Each side comes from an `i64`, so the cross products
                 // fit in an `i128`.
                 let ((a, b), (c, d)) = (from.share, to.share);
                 let cross = a.checked_mul(d);

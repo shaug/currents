@@ -10,7 +10,7 @@ use currents_types::{
     evidence::{
         ContentReferenceV1, ImportReceiptV1, ImportResult, RelationshipKind, SourceIdentityV1,
     },
-    ids::{AccountId, CaptureId, CommitSeq, Digest, LegId, RecognitionId, UnitId},
+    ids::{AccountId, CaptureId, Count, Digest, LegId, RecognitionId, UnitId},
     ledger::{
         AccountClass, AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1,
         InterpretationV1, NormalSign, PostingV1, RecognitionKind, RecognitionV1,
@@ -29,7 +29,7 @@ pub(crate) fn retained_relationships(
     use fixture::*;
     let raw = ContentReferenceV1 {
         digest: Digest([1; 32]),
-        byte_count: CommitSeq(1),
+        byte_count: Count(1),
         media_type: RELATIONSHIP_SOURCE_MEDIA.into(),
     };
     let source = SourceIdentityV1 {

@@ -12,7 +12,7 @@ use currents_types::{
         SyntheticRateRowV1,
     },
     fx::{FxRateV1, FxRatesV1},
-    ids::{CommitSeq, Digest},
+    ids::{Count, Digest},
     investments::{HoldingsSnapshotV1, SecuritySourceIdV1, SnapshotHoldingV1, SnapshotPriceV1},
     ledger::{UnitDefinition, UnitKind},
     measure::{Money, Quantity, Rate},
@@ -219,7 +219,7 @@ fn assemble(
     let file_digest = digest(&file);
     let file_reference = ContentReferenceV1 {
         digest: file_digest,
-        byte_count: CommitSeq(file.len() as u64),
+        byte_count: Count(file.len() as u64),
         media_type: if matches!(format, CaptureFormatV1::InertText) {
             "text/plain"
         } else {
@@ -244,7 +244,7 @@ fn assemble(
     }
     let metadata_reference = ContentReferenceV1 {
         digest: digest(&metadata_bytes),
-        byte_count: CommitSeq(metadata_bytes.len() as u64),
+        byte_count: Count(metadata_bytes.len() as u64),
         media_type: CAPTURE_METADATA_MEDIA_TYPE.into(),
     };
     let mut contents = vec![

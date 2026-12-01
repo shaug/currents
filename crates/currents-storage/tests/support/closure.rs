@@ -10,7 +10,7 @@ use currents_types::{
     },
     amount::Amount,
     commands::{AccountingIntent, DomainCommitV1, MetadataDeclarationV1, NativeHead, NoEffectV1},
-    ids::{AccountId, CommitSeq, Id, RecognitionId, UnitId},
+    ids::{AccountId, Count, Fraction, Id, RecognitionId, UnitId},
     ledger::{
         AccountClass, AccountComponentV1, CorrectionV1, Lifecycle, NormalSign, PostingV1,
         RecognitionKind, RecognitionV1, UnitCatalogV1, UnitDefinition, UnitKind,
@@ -62,8 +62,7 @@ fn account(n: u128, class: AccountClass) -> AccountComponentV1 {
         aliases: vec![],
         ownership: OwnershipV1 {
             account_id: id::<AccountId>(n),
-            numerator: CommitSeq(1),
-            denominator: CommitSeq(1),
+            share: Fraction::ONE,
         },
         coverage: vec![],
         opening_boundary: SourceValue::Unknown,
@@ -175,8 +174,8 @@ fn combine(state: &DomainState, operations: Vec<FrozenNativeOperationV1>) -> Acc
     .unwrap();
     batch.operations = operations;
     batch.result_expectations = AccountingExpectationsV1 {
-        native_operation_count: CommitSeq(batch.operations.len() as u64),
-        financial_entry_count: CommitSeq(
+        native_operation_count: Count(batch.operations.len() as u64),
+        financial_entry_count: Count(
             batch
                 .operations
                 .iter()
