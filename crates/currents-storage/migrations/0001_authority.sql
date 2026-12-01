@@ -13,9 +13,11 @@ CREATE TABLE currents_items (
  kind TEXT NOT NULL, digest BLOB NOT NULL CHECK(length(digest)=32),
  PRIMARY KEY(seq,position)
 ) STRICT;
+-- The key leads with id: a command effect names a record by ID alone, and one
+-- search finds every kind defined for that ID.
 CREATE TABLE currents_definitions (
  kind TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL CHECK(version>=0), seq INTEGER NOT NULL, position INTEGER NOT NULL,
- PRIMARY KEY(kind,id,version), FOREIGN KEY(seq,position) REFERENCES currents_items(seq,position)
+ PRIMARY KEY(id,kind,version), FOREIGN KEY(seq,position) REFERENCES currents_items(seq,position)
 ) STRICT;
 CREATE UNIQUE INDEX currents_one_dataset ON currents_definitions(kind) WHERE kind='Dataset';
 CREATE INDEX currents_definitions_by_item ON currents_definitions(seq,position,kind,id,version);
