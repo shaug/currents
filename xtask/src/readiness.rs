@@ -278,22 +278,3 @@ pub fn inspect_stdin() -> Result<(), String> {
         Err("BLOCKED: private household activation or input validation requires the actions in the redacted readiness report.".into())
     }
 }
-/// Synthetic contract qualification is deliberately separate from private activation.
-pub fn qualify() -> Result<Value, String> {
-    let (suite, _) =
-        crate::checks::run_named("CUR-047", "currents-service", "household_readiness", &[])?;
-    let assertions = suite.tests;
-    use sha2::{Digest, Sha256};
-    let mut inputs = Vec::new();
-    for path in [
-        "schemas/setup/inventory-v1.json",
-        "fixtures/setup/synthetic-household/inventory.json",
-    ] {
-        let bytes = std::fs::read(crate::checks::root().join(path))
-            .map_err(|_| "Missing synthetic setup contract input")?;
-        inputs.push(json!({"path":path,"sha256":Sha256::digest(bytes).iter().map(|b|format!("{b:02x}")).collect::<String>()}));
-    }
-    Ok(
-        json!({"assertions":assertions,"inputs":inputs,"actual_household":"Blocked","scope":"synthetic input contract only"}),
-    )
-}
