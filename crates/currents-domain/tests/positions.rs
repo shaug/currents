@@ -29,8 +29,8 @@ use currents_types::{
     },
     queries::{
         AccountMovementV1, AccountScope, AggregateComponentV1, AggregateV1, AnchoredBalanceV1,
-        ExplanationNodeKindV1, ExplanationV1, FreshnessStatus, FreshnessV1, PositionAssertionV1,
-        PositionResponseV1,
+        ExplanationNodeKindV1, ExplanationV1, FreshnessStatus, FreshnessV1, MovementSummaryV1,
+        PositionAssertionV1, PositionResponseV1,
     },
     recognition::{
         ActivityRequestV1, ActivityStatusV1, CatalogRequestV1, OpeningBasisV1, PostedActivityV1,
@@ -947,45 +947,58 @@ fn movement_on(
     value: i128,
     day: &str,
 ) -> LegId {
+    let (evidence, request) = activity(account, n, value, day);
+    publish(state, evidence);
+    let leg = request.legs[0].leg.id;
+    let plan = RecognitionEngine::adopt(state, &request).unwrap();
+    apply(state, &plan);
+    leg
+}
+
+/// Movement observation `n` and its product, and a posted activity on
+/// `account` of `value` on `day` against expense that recognizes it.
+fn activity(
+    account: AccountId,
+    n: u32,
+    value: i128,
+    day: &str,
+) -> (Vec<AuthoritativeRecordV1>, ActivityRequestV1) {
     let binding = SourceFacetBindingV1 {
         observation: id(n),
         parse_product: id(n + 1),
         facet: id(n + 2),
         amount: amount(value),
     };
-    publish(
-        state,
-        vec![
-            AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
-                id: id(n),
-                source: from(102),
-                original_ids: vec![format!("row:{n}")],
-                sanitized_representation: "synthetic".into(),
-                reported_fields: vec![],
-                temporal: date(day),
-                semantic_kind: ObservationKind::Movement,
-                prior_version: None,
-                tombstone_of: None,
-                content_digest: Digest([0; 32]),
-            }),
-            AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
-                id: id(n + 1),
-                schema_version: 1,
-                product: ParseProductV1 {
-                    source_version_id: id(n),
-                    parser_id: "synthetic".into(),
-                    parser_version: "1".into(),
-                    facets: vec![MovementFacetV1 {
-                        lineage_key: binding.facet,
-                        kind: ObservationKind::Movement,
-                        amount: SourceValue::Known(amount(value)),
-                        temporal: date(day),
-                    }],
-                },
-                balance_kinds: vec![],
-            }),
-        ],
-    );
+    let evidence = vec![
+        AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
+            id: id(n),
+            source: from(102),
+            original_ids: vec![format!("row:{n}")],
+            sanitized_representation: "synthetic".into(),
+            reported_fields: vec![],
+            temporal: date(day),
+            semantic_kind: ObservationKind::Movement,
+            prior_version: None,
+            tombstone_of: None,
+            content_digest: Digest([0; 32]),
+        }),
+        AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
+            id: id(n + 1),
+            schema_version: 1,
+            product: ParseProductV1 {
+                source_version_id: id(n),
+                parser_id: "synthetic".into(),
+                parser_version: "1".into(),
+                facets: vec![MovementFacetV1 {
+                    lineage_key: binding.facet,
+                    kind: ObservationKind::Movement,
+                    amount: SourceValue::Known(amount(value)),
+                    temporal: date(day),
+                }],
+            },
+            balance_kinds: vec![],
+        }),
+    ];
     let mut request = posted(binding, n + 10, EXPENSE);
     on_account(&mut request, account);
     for item in &mut request.legs {
@@ -998,28 +1011,19 @@ fn movement_on(
         posting.effective = date(day);
         posting.posting = date(day);
     }
-    let leg = request.legs[0].leg.id;
-    let plan = RecognitionEngine::adopt(state, &request).unwrap();
-    apply(state, &plan);
-    leg
+    (evidence, request)
 }
 
 #[test]
 fn cur_018_unknown_opening_returns_movements_only() {
     let mut state = positions();
-    let leg = movement(&mut state, 3000, -40, "2026-11-03");
+    movement(&mut state, 3000, -40, "2026-11-03");
+    movement(&mut state, 3100, 15, "2026-11-04");
     let response = query(&state, "2026-11-06");
     assert!(response.anchored_balance.is_empty());
     assert!(response.selected_basis.is_empty());
     assert!(response.assertions.is_empty());
-    let [moved] = response.movements.as_slice() else {
-        panic!("one movement")
-    };
-    assert_eq!(moved.account, account(CHECKING));
-    assert_eq!(moved.component, id(CHECKING + 1));
-    assert_eq!(moved.amount, amount(-40));
-    assert_eq!(moved.effective, date("2026-11-03"));
-    assert_eq!(moved.evidence, vec![RecordId::from(leg), id(3000)]);
+    assert_eq!(response.movements, vec![moved(2, -25)]);
     assert_eq!(codes(&response), vec!["unknown_opening"]);
     // Known movements are not a position: without an opening, A has no
     // amount to count.
@@ -1027,9 +1031,49 @@ fn cur_018_unknown_opening_returns_movements_only() {
         response.aggregate,
         indeterminate(&response, "unknown_opening")
     );
-    // A movement after the requested date is not listed.
-    movement(&mut state, 3100, -10, "2026-11-08");
-    assert_eq!(query(&state, "2026-11-06").movements.len(), 1);
+    // A movement after the requested date is not counted.
+    movement(&mut state, 3200, -10, "2026-11-08");
+    assert_eq!(query(&state, "2026-11-06").movements, response.movements);
+}
+
+/// A's movement summary: `count` legs whose net movement is `net`.
+fn moved(count: u32, net: i128) -> MovementSummaryV1 {
+    MovementSummaryV1 {
+        account: account(CHECKING),
+        component: id(CHECKING + 1),
+        count,
+        net_movement: SourceValue::Known(amount(net)),
+    }
+}
+
+/// A history of `count` posted activities of -1 on A against expense, in
+/// 2026. Each is adopted against `positions()` with only its own evidence:
+/// the activities share nothing, so each plan is the one the whole history
+/// would give, and building the history takes time linear in its length.
+fn long_history(count: u32) -> DomainState {
+    let base = positions();
+    let mut state = base.clone();
+    for i in 0..count {
+        let day = format!("2026-{:02}-{:02}", 1 + (i / 28) % 12, 1 + i % 28);
+        let (evidence, request) = activity(account(CHECKING), 100_000 + 20 * i, -1, &day);
+        let mut alone = base.clone();
+        publish(&mut alone, evidence.clone());
+        let plan = RecognitionEngine::adopt(&alone, &request).unwrap();
+        publish(&mut state, evidence);
+        apply(&mut state, &plan);
+    }
+    state
+}
+
+#[test]
+fn cur_018_long_history_keeps_the_response_small() {
+    // One entry per leg would take about 435 bytes, so 2,500 legs would
+    // pass the 1 MiB message limit.
+    let state = long_history(2_500);
+    let response = query(&state, "2026-12-31");
+    assert_eq!(response.movements, vec![moved(2_500, -2_500)]);
+    let bytes = serde_json::to_vec(&response).unwrap().len();
+    assert!(bytes < 4 * 1024, "{bytes} bytes");
 }
 
 #[test]
@@ -1039,7 +1083,7 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
     let opening = supported_opening(&mut state);
     let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
     apply(&mut state, &plan);
-    let first = movement(&mut state, 3000, -100, "2026-11-03");
+    movement(&mut state, 3000, -100, "2026-11-03");
 
     let response = query(&state, "2026-11-06");
     let [anchored] = response.anchored_balance.as_slice() else {
@@ -1049,8 +1093,9 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
     assert_eq!(anchored.opening, opening.terms().unwrap().recognition_id);
     assert_eq!(anchored.amount, SourceValue::Known(amount(3200)));
     assert_eq!(anchored.through, date("2026-11-06"));
-    assert_eq!(anchored.dependencies, vec![id(707), RecordId::from(first)]);
-    assert!(response.movements.is_empty());
+    assert_eq!(anchored.dependencies, vec![id(707)]);
+    // The leg after the cutoff is counted; the opening is not a movement.
+    assert_eq!(response.movements, vec![moved(1, -100)]);
     assert!(response.selected_basis.is_empty());
     assert!(response.missing_inputs.is_empty());
     // Without a selected assertion, A counts its anchored balance.
@@ -3128,7 +3173,7 @@ type Facts = (
     Vec<RecordId>,
     Vec<FreshnessV1>,
     Vec<AnchoredBalanceV1>,
-    Vec<AccountMovementV1>,
+    Vec<MovementSummaryV1>,
     Vec<AccountMovementV1>,
 );
 
@@ -3141,13 +3186,12 @@ fn facts(response: &PositionResponseV1, component: u32) -> Facts {
         .cloned()
         .collect();
     let mine = |source: &RecordId| assertions.iter().any(|a| RecordId::from(a.id) == *source);
-    let on = |movements: &[AccountMovementV1]| -> Vec<AccountMovementV1> {
-        movements
-            .iter()
-            .filter(|m| m.component == component)
-            .cloned()
-            .collect()
-    };
+    let pending: Vec<AccountMovementV1> = response
+        .pending
+        .iter()
+        .filter(|m| m.component == component)
+        .cloned()
+        .collect();
     (
         assertions.clone(),
         response
@@ -3168,8 +3212,13 @@ fn facts(response: &PositionResponseV1, component: u32) -> Facts {
             .filter(|a| a.component == component)
             .cloned()
             .collect(),
-        on(&response.movements),
-        on(&response.pending),
+        response
+            .movements
+            .iter()
+            .filter(|m| m.component == component)
+            .cloned()
+            .collect(),
+        pending,
     )
 }
 
