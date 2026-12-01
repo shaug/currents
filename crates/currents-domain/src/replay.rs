@@ -1,6 +1,6 @@
 //! Deterministic typed domain projection. No clocks, entropy, network or storage.
 use currents_types::{
-    commands::{CommandState, DomainCommitV1},
+    commands::{CommandState, DecisionPlan, DomainCommitV1},
     errors::EngineError,
     ids::{DatasetPolicyId, RecordId},
     policy::DatasetPolicyV1,
@@ -26,6 +26,25 @@ impl ReplayEngine {
     ) -> Result<(), EngineError> {
         let fresh = apply_with(state, commit, Some(trail))?;
         trail.applied(commit, fresh);
+        Ok(())
+    }
+    /// Check a commit that one record owns whole against `plan`, the plan
+    /// derived again from the prior prefix: the commit holds the plan's
+    /// records and then the manifest, and records the plan's invalidations.
+    pub fn check_plan(commit: &DomainCommitV1, plan: &DecisionPlan) -> Result<(), EngineError> {
+        let [
+            records @ ..,
+            AuthoritativeRecordV1::FrozenAccountingManifest(_),
+        ] = commit.records.as_slice()
+        else {
+            return Err(EngineError::refused("records"));
+        };
+        if records != plan.records.as_slice() {
+            return Err(EngineError::refused("records"));
+        }
+        if commit.command_result.effects.invalidations != plan.invalidations {
+            return Err(EngineError::refused("command_result.effects.invalidations"));
+        }
         Ok(())
     }
 }
@@ -117,9 +136,15 @@ fn apply_with(
             AuthoritativeRecordV1::LoanPayment(v) => version_one(v.schema_version)?,
             AuthoritativeRecordV1::SplitCorrection(v) => version_one(v.schema_version)?,
             AuthoritativeRecordV1::SegmentReemission(v) => version_one(v.schema_version)?,
-            // This owner has not delivered semantic validation yet. Full
+            // These owners have not delivered semantic validation yet. Full
             // structural closure alone must never certify financial trust.
-            AuthoritativeRecordV1::OccurrenceMatch(_) => return Err(EngineError::version()),
+            AuthoritativeRecordV1::OccurrenceMatch(_)
+            | AuthoritativeRecordV1::Scenario(_)
+            | AuthoritativeRecordV1::ForecastRun(_) => return Err(EngineError::version()),
+            // Service replay derives a commitment again with
+            // `CommitmentEngine` and the calendar bytes history retains,
+            // which the domain cannot read.
+            AuthoritativeRecordV1::Commitment(_) => {}
             AuthoritativeRecordV1::AddressedParseProduct(v) => v.validate()?,
             // `validate` checks organization records, assignments,
             // proposals, rules and grants below.
@@ -150,10 +175,7 @@ fn apply_with(
             | AuthoritativeRecordV1::AccountingSegment(_)
             | AuthoritativeRecordV1::ReconciliationClaim(_)
             | AuthoritativeRecordV1::ReconciliationDisposition(_)
-            | AuthoritativeRecordV1::Review(_)
-            | AuthoritativeRecordV1::Commitment(_)
-            | AuthoritativeRecordV1::Scenario(_)
-            | AuthoritativeRecordV1::ForecastRun(_) => {}
+            | AuthoritativeRecordV1::Review(_) => {}
         }
         if let Some(id) = record.id() {
             written.push((id, record));
