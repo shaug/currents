@@ -181,7 +181,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
         &other_plan.invalidations,
         AccountingAdapter::freeze(&other_plan.accounting, &state).unwrap(),
     );
-    refused_commit(&replaced, &fork);
+    refused_commit(&replaced, &fork, "prior_segment");
 
     // A successor that names itself as its prior segment.
     let mut own = request.clone();
@@ -198,6 +198,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
     refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, first.batch.clone()),
+        ErrorClass::IncompleteBasis,
     );
 
     // A commit that would leave two active segments for account A.
@@ -209,6 +210,7 @@ fn cur_016_2_overlapping_active_segments_rejected() {
     refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, first.batch.clone()),
+        "records",
     );
     assert_eq!(snapshot(&state), before);
 }
@@ -292,6 +294,7 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
     refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
+        "legs",
     );
 
     // Native operations that differ from the plan derived again. The adapter
@@ -302,6 +305,7 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
         rejected(
             &state,
             &invalidating(&state, plan.records.clone(), &plan.invalidations, batch),
+            ErrorClass::InvalidReference,
         );
     };
     let mut missing = good.batch.clone();
@@ -776,6 +780,7 @@ fn cur_016_1_cross_account_replay() {
             &plan.invalidations,
             rebound(twice),
         ),
+        ErrorClass::InvalidReference,
     );
 
     // Native history that issues the receipt to another counterpart.
@@ -796,6 +801,7 @@ fn cur_016_1_cross_account_replay() {
     rejected(
         &state,
         &invalidating(&state, plan.records.clone(), &plan.invalidations, other),
+        ErrorClass::InvalidReference,
     );
 
     // Domain history whose new revision or re-emission link differs.
@@ -807,10 +813,11 @@ fn cur_016_1_cross_account_replay() {
     }
     let mut unlinked = plan.records.clone();
     unlinked.retain(|r| !matches!(r, AuthoritativeRecordV1::SegmentReemission(_)));
-    for records in [residual, unlinked] {
+    for (records, field) in [(residual, "records"), (unlinked, "backfill.reemissions")] {
         refused_commit(
             &state,
             &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
+            field,
         );
     }
 }
