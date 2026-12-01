@@ -8,15 +8,17 @@
 //! changes. Replay recomputes the plan and accepts exactly it.
 //!
 //! A standing grant is a `RuleGrantV1` for one exact rule version. The
-//! internal evaluator's `adopt` sets a rule's value, naming the grant, on each
-//! leg an active grant for the rule's latest version covers. Every other leg
-//! the rule would change goes back to the owner as a proposal. Replay
-//! recomputes the adoption against the prior commit and accepts exactly it.
+//! internal evaluator's `adopt` visits only the legs it is given, such as a
+//! commit's new legs. On each one an active grant for the rule's latest
+//! version covers, it sets the rule's value, naming the grant. Every other
+//! leg the rule would change goes back to the owner as a proposal. Replay
+//! recomputes the adoption for the legs the commit names against the prior
+//! commit and accepts exactly it.
 use crate::organization::{
     OrganizationTierV1, ResolvedFieldV1, Resolver, adoptable, first_version, resolved,
 };
 use crate::reconciliation::derived_id;
-use crate::replay::{Overlay, Transition};
+use crate::replay::{Overlay, Transition, written};
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
@@ -58,8 +60,9 @@ pub struct RulePreviewV1 {
 }
 
 /// The internal evaluator's adoption of one rule's latest version under the
-/// owner's standing grants. It visits each leg the version matches that the
-/// rule has adopted no value on. Each list is in leg ID order.
+/// owner's standing grants. It visits each leg it is given that the version
+/// matches and the rule has adopted no value on. Each list is in leg ID
+/// order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RuleAdoptionV1 {
     /// One assignment per adopted leg, naming its grant. It holds no records
@@ -95,18 +98,26 @@ impl RuleEvaluator {
     /// Plan one version of an owner's standing grant. The plan holds the
     /// version and changes no accounting.
     pub fn grant(state: &DomainState, grant: &RuleGrantV1) -> Result<DecisionPlan, EngineError> {
-        let record = AuthoritativeRecordV1::RuleGrant(grant.clone());
-        let mut next = state.records().clone();
-        next.insert(grant.id.into(), record.clone());
-        granted(state.records().into(), &next, grant)?;
-        Ok(no_effect(vec![record], "Rule grant"))
+        let records = vec![AuthoritativeRecordV1::RuleGrant(grant.clone())];
+        let written = written(&records);
+        granted(
+            state.records().into(),
+            Overlay::new(state.records(), &written),
+            grant,
+        )?;
+        Ok(no_effect(records, "Rule grant"))
     }
 
-    /// Adopt the latest version of `rule`, a rule's ID, under the active
-    /// grants. Only the service's internal evaluator calls this; an owner
-    /// change can never claim a grant.
-    pub fn adopt(state: &DomainState, rule: RuleId) -> Result<RuleAdoptionV1, EngineError> {
-        adopt(state, rule)
+    /// Adopt the latest version of `rule`, a rule's ID, on `legs` under the
+    /// active grants. The internal evaluator passes the legs one commit
+    /// wrote, so each run visits only those. Only the service's internal
+    /// evaluator calls this; an owner change can never claim a grant.
+    pub fn adopt(
+        state: &DomainState,
+        rule: RuleId,
+        legs: &[LegId],
+    ) -> Result<RuleAdoptionV1, EngineError> {
+        adopt(state, rule, legs)
     }
 }
 
@@ -129,31 +140,31 @@ struct Visit {
     standing: Standing,
 }
 
-/// Each leg `rule`, a version of rule `family` in `records`, visits, in leg
-/// ID order: each leg it matches and each leg the rule adopted a value on,
-/// even one a source revision no longer matches, but never a leg a
-/// correction retired.
+/// Each of `legs`, given in leg ID order, that `rule`, a version of rule
+/// `family` in the resolver's records, visits: each leg it matches and each
+/// leg the rule adopted a value on, even one a source revision no longer
+/// matches, but never a leg a correction retired.
 fn visit(
     state: &DomainState,
-    records: &Records,
     resolver: &Resolver,
     rule: &RuleDefinitionV1,
     family: RuleId,
+    legs: impl IntoIterator<Item = LegId>,
 ) -> Result<Vec<Visit>, EngineError> {
     let tier = tier_of(&rule.scope);
     let value = adoptable(rule.field, rule.adopted_value);
     // A correction retired these legs; no value can be set on them.
     let retired = crate::dependents::retired_legs(state);
     let mut visits = Vec::new();
-    for leg in records.of::<FinancialLegV1>() {
-        if retired.contains(&leg.id) {
+    for leg in legs {
+        if retired.contains(&leg) {
             continue;
         }
-        let adopted = resolver.rules.adopted(family, leg.id, rule.field);
-        if adopted.is_none() && !resolver.matches(leg.id, rule)? {
+        let adopted = resolver.rules.adopted(family, leg, rule.field);
+        if adopted.is_none() && !resolver.matches(leg, rule)? {
             continue;
         }
-        let held = resolver.resolve(leg.id, rule.field)?;
+        let held = resolver.resolve(leg, rule.field)?;
         // The tier that holds the field, whether this version is among its
         // winners, and whether they disagree.
         let (holder, wins, conflicted) = match &held {
@@ -185,7 +196,7 @@ fn visit(
             Standing::Changes
         };
         visits.push(Visit {
-            held: HeldLegV1 { leg: leg.id, held },
+            held: HeldLegV1 { leg, held },
             adopted: adopted.is_some(),
             standing,
         });
@@ -197,9 +208,9 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
     let records = state.records();
     definition(records, rule)?;
     let defined = AuthoritativeRecordV1::RuleDefinition(rule.clone());
-    let mut next = records.clone();
-    next.insert(rule.id.into(), defined.clone());
-    let resolver = Resolver::new(&next);
+    let written = written(std::slice::from_ref(&defined));
+    let next = Overlay::new(records, &written);
+    let resolver = Resolver::new(next);
     let source = RuleSourceV1 {
         rule: resolver
             .rules
@@ -212,7 +223,8 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
     let mut changed = Vec::new();
     let mut skipped = Vec::new();
     let mut conflicts = Vec::new();
-    for visit in visit(state, &next, &resolver, rule, source.rule)? {
+    let legs = next.of::<FinancialLegV1>().map(|leg| leg.id);
+    for visit in visit(state, &resolver, rule, source.rule, legs)? {
         match visit.standing {
             Standing::Changes => {
                 plan.push(assignment(rule, visit.held.leg, &source)?);
@@ -222,7 +234,7 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
             Standing::Conflicts => conflicts.push(visit.held),
         }
     }
-    let plan = planned(state, &next, plan, "Organization rule")?;
+    let plan = planned(state, plan, "Organization rule")?;
     Ok(RulePreviewV1 {
         plan,
         changed,
@@ -231,9 +243,9 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
     })
 }
 
-fn adopt(state: &DomainState, rule: RuleId) -> Result<RuleAdoptionV1, EngineError> {
+fn adopt(state: &DomainState, rule: RuleId, legs: &[LegId]) -> Result<RuleAdoptionV1, EngineError> {
     let records = state.records();
-    let resolver = Resolver::new(records);
+    let resolver = Resolver::new(records.into());
     let latest = match resolver.rules.family(rule) {
         Some(family) if family == rule => resolver.rules.latest(rule),
         _ => None,
@@ -244,7 +256,8 @@ fn adopt(state: &DomainState, rule: RuleId) -> Result<RuleAdoptionV1, EngineErro
     let mut adopted = Vec::new();
     let mut skipped = Vec::new();
     let mut proposals = Vec::new();
-    for visit in visit(state, records, &resolver, latest, rule)? {
+    let legs: BTreeSet<LegId> = legs.iter().copied().collect();
+    for visit in visit(state, &resolver, latest, rule, legs)? {
         if visit.adopted {
             continue;
         }
@@ -270,7 +283,7 @@ fn adopt(state: &DomainState, rule: RuleId) -> Result<RuleAdoptionV1, EngineErro
             }
         }
     }
-    let plan = planned(state, records, plan, "Standing rule grant")?;
+    let plan = planned(state, plan, "Standing rule grant")?;
     Ok(RuleAdoptionV1 {
         plan,
         adopted,
@@ -315,20 +328,14 @@ fn assignment_id(
 }
 
 /// `records` as a plan after the organization rules accept them against
-/// `next` and its assignments. It changes no accounting.
+/// `state` and the records themselves. It changes no accounting.
 fn planned(
     state: &DomainState,
-    next: &Records,
     records: Vec<AuthoritativeRecordV1>,
     reason: &str,
 ) -> Result<DecisionPlan, EngineError> {
-    let mut next = next.clone();
-    for record in &records {
-        if let AuthoritativeRecordV1::OrganizationAssignment(a) = record {
-            next.insert(a.id.into(), record.clone());
-        }
-    }
-    crate::organization::validate(state, &next, &records)?;
+    let written = written(&records);
+    crate::organization::validate(state, Overlay::new(state.records(), &written), &records)?;
     Ok(no_effect(records, reason))
 }
 
@@ -444,7 +451,7 @@ fn definition(records: &Records, rule: &RuleDefinitionV1) -> Result<(), EngineEr
     if !exact(&rule.predicate) {
         return Err(EngineError::refused("predicate").naming(rule.id));
     }
-    if !first_version(records, rule.adopted_value, rule.field) {
+    if !first_version(records.into(), rule.adopted_value, rule.field) {
         return Err(EngineError::refused("adopted_value").naming(rule.adopted_value));
     }
     Ok(())
@@ -460,7 +467,7 @@ fn definition(records: &Records, rule: &RuleDefinitionV1) -> Result<(), EngineEr
 ///   with a known value.
 /// - A revision revokes the grant: it is the next version of the first
 ///   version, which no other record supersedes, and keeps every other field.
-fn granted(prior: Overlay<'_>, next: &Records, grant: &RuleGrantV1) -> Result<(), EngineError> {
+fn granted(prior: Overlay<'_>, next: Overlay<'_>, grant: &RuleGrantV1) -> Result<(), EngineError> {
     if prior.contains_key(&grant.id.into()) {
         return Err(EngineError::refused("id").naming(grant.id));
     }
@@ -525,16 +532,16 @@ fn granted(prior: Overlay<'_>, next: &Records, grant: &RuleGrantV1) -> Result<()
 /// - A rule version comes with exactly the plan `propose` gives for it
 ///   against the commit's other records.
 /// - Rule assignments without a rule version are an adoption: the commit is
-///   exactly the plan `adopt` gives for their rule against the prior
-///   projection, then its manifest, so each names a grant active at the
-///   prior commit that covers its leg.
+///   exactly the plan `adopt` gives for their rule and legs against the
+///   prior projection, then its manifest, so each names a grant active at
+///   the prior commit that covers its leg.
 /// - Each record's ID is fresh.
 pub(crate) fn validate(
     transition: &mut Transition,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
     let (prior, next) = transition.both();
-    let next = next.records();
+    let next = next.records().into();
     let mut ruled = Vec::new();
     let mut ids = Vec::new();
     for record in records {
@@ -575,13 +582,24 @@ pub(crate) fn validate(
                     ..
                 }),
             ..
-        })) => match records {
-            [
-                planned @ ..,
-                AuthoritativeRecordV1::FrozenAccountingManifest(_),
-            ] if adopt(transition.prior(), *rule)?.plan.records == planned => Ok(()),
-            _ => Err(EngineError::refused("records")),
-        },
+        })) => {
+            let legs: Vec<LegId> = ruled
+                .iter()
+                .filter_map(|record| match record {
+                    AuthoritativeRecordV1::OrganizationAssignment(a) => Some(&a.legs),
+                    _ => None,
+                })
+                .flatten()
+                .copied()
+                .collect();
+            match records {
+                [
+                    planned @ ..,
+                    AuthoritativeRecordV1::FrozenAccountingManifest(_),
+                ] if adopt(transition.prior(), *rule, &legs)?.plan.records == planned => Ok(()),
+                _ => Err(EngineError::refused("records")),
+            }
+        }
         Some(_) => Err(EngineError::refused("source")),
     }
 }
@@ -599,7 +617,7 @@ pub(crate) struct RuleIndex<'a> {
 }
 
 impl<'a> RuleIndex<'a> {
-    pub(crate) fn new(records: &'a Records) -> Self {
+    pub(crate) fn new(records: Overlay<'a>) -> Self {
         let definitions: BTreeMap<RuleId, &RuleDefinitionV1> = records
             .of::<RuleDefinitionV1>()
             .map(|r| (r.id, r))
