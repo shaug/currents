@@ -112,6 +112,16 @@ fn decimal(value: &str) -> Result<(), EngineError> {
 }
 
 impl RelationshipSourceRowV1 {
+    /// The civil day the row states as effective, or `None` when it states
+    /// no `YYYY-MM-DD` day.
+    pub fn effective_date(&self) -> Option<TemporalValue> {
+        let format =
+            ::time::format_description::parse_borrowed::<2>("[year]-[month]-[day]").ok()?;
+        Some(TemporalValue::Date {
+            civil: ::time::Date::parse(&self.effective, &format).ok()?,
+            original_text: self.effective.clone(),
+        })
+    }
     /// Shared pure DTO bounds; no source precedence or financial interpretation.
     /// A refusal names `field`, the caller's path to `rows`.
     pub fn validate_all(field: &'static str, rows: &[Self]) -> Result<(), EngineError> {
@@ -121,8 +131,6 @@ impl RelationshipSourceRowV1 {
         }
         let mut versions = BTreeSet::new();
         let mut total = 0usize;
-        let date_format = ::time::format_description::parse_borrowed::<2>("[year]-[month]-[day]")
-            .map_err(|_| EngineError::refused(field))?;
         for row in rows {
             if !key(&row.source_record)
                 || !key(&row.source_revision)
@@ -132,7 +140,7 @@ impl RelationshipSourceRowV1 {
                     .is_some_and(|p| !key(p) || *p == row.source_revision)
                 || !versions.insert((&row.source_record, &row.source_revision))
                 || row.facets.len() > 256
-                || ::time::Date::parse(&row.effective, &date_format).is_err()
+                || row.effective_date().is_none()
             {
                 return Err(EngineError::refused(field));
             }
@@ -184,6 +192,8 @@ pub struct RelationshipCaptureBatchV1 {
 }
 pub const RELATIONSHIP_SOURCE_MEDIA: &str =
     "application/vnd.currents.synthetic-relationships.v1+json";
+/// The parser version of every relationship capture's receipt.
+pub const RELATIONSHIP_SOURCE_PARSER: &str = "1";
 
 // A null parse reference names the original interpretation.
 dto!(CapturedFacetBindingV1 {
@@ -193,9 +203,17 @@ dto!(CapturedFacetBindingV1 {
     facet: String,
     parse_revision: Option<RelationshipParseId>
 });
+/// One captured fact: the source, the record it reports and the facet's
+/// lineage. Every revision of the record reports the same fact.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FactKeyV1 {
+    pub source: SourceIdentityV1,
+    pub source_record: String,
+    pub facet: String,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedCapturedFacetV1 {
-    pub fact_key: String,
+    pub fact_key: FactKeyV1,
     pub amount: Amount,
     pub role: RelationshipFacetRoleV1,
     pub group: String,

@@ -14,7 +14,8 @@ use currents_types::{
     reconciliation::ReconciliationClaimV1,
     records::AuthoritativeRecordV1,
     state::{DomainState, RecordKind},
-    time::{Date, DateBasis, TemporalValue},
+    time::{Date, DateBasis, ReadBasis, TemporalValue},
+    walk::{Walk, Walker},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -247,24 +248,12 @@ pub(crate) struct Dependents {
 /// retired identity other than a leg, and a live disposal basis or lot
 /// transfer on any retired identity. A disposal basis whose recognition is
 /// reversed, or a lot transfer that is invalidated, is no longer current,
-/// nor is one the change reverses.
+/// nor is one the change reverses. The refusal names the record that blocks
+/// the change.
 pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents, EngineError> {
     let reversed = state.accounting().map(|index| &index.reversed);
-    let names: BTreeSet<String> = change
-        .accounts
-        .iter()
-        .map(|a| a.uuid())
-        .chain(change.retired.iter().copied())
-        .map(|id| id.to_string())
-        .collect();
-    let retired: BTreeSet<String> = change.retired.iter().map(|id| id.to_string()).collect();
+    let accounts: BTreeSet<uuid::Uuid> = change.accounts.iter().map(|a| a.uuid()).collect();
     let legs: BTreeSet<uuid::Uuid> = change.retired_legs.iter().map(|leg| leg.uuid()).collect();
-    let others: BTreeSet<String> = change
-        .retired
-        .iter()
-        .filter(|id| !legs.contains(id))
-        .map(|id| id.to_string())
-        .collect();
     let mut claims = Vec::new();
     // The kinds that can name a changed record.
     for (key, record) in state.records().of_kinds(&[
@@ -275,30 +264,22 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
         LotTransferV1::KIND,
         ReconciliationClaimV1::KIND,
     ]) {
-        match record {
+        let blocks = match record {
             AuthoritativeRecordV1::Review(_) | AuthoritativeRecordV1::ForecastRun(_) => {
-                if names_any(&serialized(record)?, &names) {
-                    return Err(EngineError::version());
-                }
+                named(record).any(|id| change.retired.contains(&id) || accounts.contains(&id))
             }
             AuthoritativeRecordV1::Organization(_) => {
-                if names_any(&serialized(record)?, &others) {
-                    return Err(EngineError::version());
-                }
+                named(record).any(|id| change.retired.contains(&id) && !legs.contains(&id))
             }
             AuthoritativeRecordV1::DisposalBasis(basis) => {
-                let current = reversed.is_none_or(|r| !r.contains(&basis.recognition))
-                    && !change.retired.contains(&basis.recognition.uuid());
-                if current && names_any(&serialized(record)?, &retired) {
-                    return Err(EngineError::version());
-                }
+                reversed.is_none_or(|r| !r.contains(&basis.recognition))
+                    && !change.retired.contains(&basis.recognition.uuid())
+                    && named(record).any(|id| change.retired.contains(&id))
             }
             AuthoritativeRecordV1::LotTransfer(moved) => {
-                let current = !state.invalidated().contains(&moved.id.into())
-                    && !change.retired.contains(&moved.id.uuid());
-                if current && names_any(&serialized(record)?, &retired) {
-                    return Err(EngineError::version());
-                }
+                !state.invalidated().contains(&moved.id.into())
+                    && !change.retired.contains(&moved.id.uuid())
+                    && named(record).any(|id| change.retired.contains(&id))
             }
             AuthoritativeRecordV1::ReconciliationClaim(claim) => {
                 if key != RecordId::from(claim.id) {
@@ -309,8 +290,12 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
                 {
                     claims.push(claim.id.into());
                 }
+                false
             }
-            _ => {}
+            _ => false,
+        };
+        if blocks {
+            return Err(EngineError::version().naming(key));
         }
     }
     Ok(Dependents {
@@ -319,14 +304,22 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
     })
 }
 
-fn serialized(record: &AuthoritativeRecordV1) -> Result<serde_json::Value, EngineError> {
-    serde_json::to_value(record).map_err(|_| EngineError::refused("id"))
+/// The UUID of every account and record `record` holds, its own ID among them.
+fn named(record: &AuthoritativeRecordV1) -> impl Iterator<Item = uuid::Uuid> {
+    let mut named = Named::default();
+    record.walk(&mut named);
+    named.0.into_iter()
 }
-fn names_any(value: &serde_json::Value, ids: &BTreeSet<String>) -> bool {
-    match value {
-        serde_json::Value::String(text) => ids.contains(text),
-        serde_json::Value::Array(items) => items.iter().any(|v| names_any(v, ids)),
-        serde_json::Value::Object(fields) => fields.values().any(|v| names_any(v, ids)),
-        _ => false,
+#[derive(Default)]
+struct Named(BTreeSet<uuid::Uuid>);
+impl Walker for Named {
+    fn account(&mut self, id: AccountId) {
+        self.0.insert(id.uuid());
     }
+    fn amount(&mut self, _: &Amount) {}
+    fn basis(&mut self, _: &ReadBasis) {}
+    fn record(&mut self, id: RecordId, _: Option<&'static str>) {
+        self.0.insert(id.uuid());
+    }
+    fn unit(&mut self, _: UnitId) {}
 }

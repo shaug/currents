@@ -554,7 +554,8 @@ async fn chain_tamper() {
         "DROP TRIGGER currents_items_no_update; UPDATE currents_items SET digest=zeroblob(32) WHERE seq=1",
         "DROP TRIGGER currents_chunks_no_delete; DELETE FROM currents_chunks",
         "DROP TRIGGER currents_references_no_delete; DELETE FROM currents_references",
-        "DROP TRIGGER currents_references_no_update; UPDATE currents_references SET target_kind='ObservationVersion',target_id='00000000-0000-0000-0000-0000000003e9',target_version=0 WHERE rowid=(SELECT min(rowid) FROM currents_references WHERE position=1)",
+        // The decision's first reference, to the receipt, now names the observation.
+        "DROP TRIGGER currents_references_no_update; UPDATE currents_references SET target_kind='ObservationVersion',target_id='00000000-0000-0000-0000-0000000003e9',target_version=0 WHERE rowid=(SELECT min(rowid) FROM currents_references WHERE position=4)",
         "INSERT INTO currents_definitions(kind,id,version,seq,position) VALUES('Review','00000000-0000-0000-0000-000000000194',0,1,0)",
         "DROP TRIGGER currents_items_no_update; UPDATE currents_items SET kind=(SELECT kind FROM currents_items WHERE position=1) WHERE position=0",
         // Extra rows beside every expected one.
@@ -572,7 +573,10 @@ async fn chain_tamper() {
             .await
             .unwrap();
         pool.close().await;
-        assert!(store.history().read_prefix(CommitSeq(1)).await.is_err());
+        assert!(
+            store.history().read_prefix(CommitSeq(1)).await.is_err(),
+            "{mutation}"
+        );
         store.close().await.unwrap();
     }
 }

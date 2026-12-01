@@ -264,6 +264,20 @@ dto!(CoverageV1 {
     status: CoverageStatus
 });
 dto!(SourceIdentityV1 { source:String, connection_id:ConnectionId, device_id:Option<DeviceId> });
+impl Ord for SourceIdentityV1 {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (&self.source, self.connection_id, self.device_id).cmp(&(
+            &other.source,
+            other.connection_id,
+            other.device_id,
+        ))
+    }
+}
+impl PartialOrd for SourceIdentityV1 {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 dto!(SourceAliasV1 {
     source: SourceIdentityV1,
     original_id: String
