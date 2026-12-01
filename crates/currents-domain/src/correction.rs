@@ -27,7 +27,7 @@ use currents_types::{
     },
     records::AuthoritativeRecordV1,
     state::DomainState,
-    time::{Date, SourceValue},
+    time::Date,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -212,7 +212,7 @@ impl CorrectionEngine {
         }
         // A split already posted the quantity held before it, so a quantity
         // dated before the latest split stays (#220 corrects splits).
-        if let SourceValue::Known(facet) = &retired.quantity {
+        if let Some(facet) = &retired.quantity {
             let Some(leg) = state.records().find(facet.leg_id) else {
                 return Err(EngineError::refused("quantity").naming(facet.leg_id));
             };
@@ -973,10 +973,8 @@ fn same_sources(
 fn trade_sources(trade: &TradeV1) -> impl Iterator<Item = &SourceFacetBindingV1> {
     [&trade.cash, &trade.quantity]
         .into_iter()
-        .filter_map(|side| match side {
-            SourceValue::Known(facet) => Some(&facet.source),
-            _ => None,
-        })
+        .flatten()
+        .map(|facet| &facet.source)
 }
 
 /// `replacing` binds the cash fact `retired` bound and the lender's row its

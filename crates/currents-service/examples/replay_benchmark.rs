@@ -61,7 +61,7 @@ use currents_types::{
         CaptureBatchV1, EvidenceAllocationV1, EvidenceContentV1, ImportContextV1, ImportFormatV1,
         ImportRowIdsV1, ParserProfileV1, SourceIdentityV1,
     },
-    fx::{FxBasisV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
+    fx::{FxBasisV1, FxFeesV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{
         AccountId, AdoptionId, CommandId, CommitSeq, ComponentId, ConnectionId, DatasetId, Digest,
         EventId, Fraction, Id, InstanceId, PositionId, Seconds,
@@ -1030,8 +1030,8 @@ impl Generator {
                 legs: vec![cash_leg.leg.id, quantity_leg.leg.id],
                 interpretation: SourceValue::Known(adopted.clone()),
             },
-            cash: SourceValue::Known(cash_leg),
-            quantity: SourceValue::Known(quantity_leg),
+            cash: Some(cash_leg),
+            quantity: Some(quantity_leg),
             fee: Money::from(fixture::amount(0)),
             terms,
             interpretation: adopted,
@@ -1091,7 +1091,10 @@ impl Generator {
             terms,
             source,
             destination,
-            fees: vec![],
+            fees: FxFeesV1 {
+                source: None,
+                destination: None,
+            },
             basis: FxBasisV1::Validated(FxRateTermsV1 {
                 quote: FxQuoteV1 {
                     rate: Rate {

@@ -834,7 +834,10 @@
             }
           ]
         },
-        "fees": [],
+        "fees": {
+          "source": null,
+          "destination": null
+        },
         "basis": {
           "kind": "Validated",
           "value": {
@@ -1054,58 +1057,18 @@
           }
         },
         "cash": {
-          "state": "Known",
-          "value": {
-            "leg": {
-              "id": "00000000-0000-0000-0000-000000008202",
-              "event_id": "00000000-0000-0000-0000-000000008201",
-              "account_id": "00000000-0000-0000-0000-000000000010",
-              "movement": {
-                "coefficient": "-45",
-                "scale": 0,
-                "unit_id": "00000000-0000-0000-0000-000000000001"
-              },
-              "allocations": [
-                {
-                  "observation": "00000000-0000-0000-0000-000000008001",
-                  "facet": "00000000-0000-0000-0000-000000008003",
-                  "amount": {
-                    "coefficient": "-45",
-                    "scale": 0,
-                    "unit_id": "00000000-0000-0000-0000-000000000001"
-                  }
-                }
-              ],
-              "effective": {
-                "kind": "Date",
-                "civil": "2026-02-02",
-                "original_text": "2026-02-02"
-              },
-              "posting": {
-                "kind": "Date",
-                "civil": "2026-02-02",
-                "original_text": "2026-02-02"
-              },
-              "unresolved_residual": {
-                "state": "Absent"
-              },
-              "interpretation": {
-                "state": "Known",
-                "value": {
-                  "kind": "Interpretation",
-                  "authority": "Owner",
-                  "evidence": [
-                    "00000000-0000-0000-0000-000000008001",
-                    "00000000-0000-0000-0000-000000008101"
-                  ],
-                  "reason": "Explicit synthetic adoption"
-                }
-              }
+          "leg": {
+            "id": "00000000-0000-0000-0000-000000008202",
+            "event_id": "00000000-0000-0000-0000-000000008201",
+            "account_id": "00000000-0000-0000-0000-000000000010",
+            "movement": {
+              "coefficient": "-45",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
             },
-            "sources": [
+            "allocations": [
               {
                 "observation": "00000000-0000-0000-0000-000000008001",
-                "parse_product": "00000000-0000-0000-0000-000000008002",
                 "facet": "00000000-0000-0000-0000-000000008003",
                 "amount": {
                   "coefficient": "-45",
@@ -1113,62 +1076,59 @@
                   "unit_id": "00000000-0000-0000-0000-000000000001"
                 }
               }
-            ]
-          }
+            ],
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "unresolved_residual": {
+              "state": "Absent"
+            },
+            "interpretation": {
+              "state": "Known",
+              "value": {
+                "kind": "Interpretation",
+                "authority": "Owner",
+                "evidence": [
+                  "00000000-0000-0000-0000-000000008001",
+                  "00000000-0000-0000-0000-000000008101"
+                ],
+                "reason": "Explicit synthetic adoption"
+              }
+            }
+          },
+          "sources": [
+            {
+              "observation": "00000000-0000-0000-0000-000000008001",
+              "parse_product": "00000000-0000-0000-0000-000000008002",
+              "facet": "00000000-0000-0000-0000-000000008003",
+              "amount": {
+                "coefficient": "-45",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
+              }
+            }
+          ]
         },
         "quantity": {
-          "state": "Known",
-          "value": {
-            "leg": {
-              "id": "00000000-0000-0000-0000-000000008203",
-              "event_id": "00000000-0000-0000-0000-000000008201",
-              "account_id": "00000000-0000-0000-0000-000000006100",
-              "movement": {
-                "coefficient": "3",
-                "scale": 0,
-                "unit_id": "00000000-0000-0000-0000-000000006001"
-              },
-              "allocations": [
-                {
-                  "observation": "00000000-0000-0000-0000-000000008101",
-                  "facet": "00000000-0000-0000-0000-000000008103",
-                  "amount": {
-                    "coefficient": "3",
-                    "scale": 0,
-                    "unit_id": "00000000-0000-0000-0000-000000006001"
-                  }
-                }
-              ],
-              "effective": {
-                "kind": "Date",
-                "civil": "2026-02-02",
-                "original_text": "2026-02-02"
-              },
-              "posting": {
-                "kind": "Date",
-                "civil": "2026-02-02",
-                "original_text": "2026-02-02"
-              },
-              "unresolved_residual": {
-                "state": "Absent"
-              },
-              "interpretation": {
-                "state": "Known",
-                "value": {
-                  "kind": "Interpretation",
-                  "authority": "Owner",
-                  "evidence": [
-                    "00000000-0000-0000-0000-000000008001",
-                    "00000000-0000-0000-0000-000000008101"
-                  ],
-                  "reason": "Explicit synthetic adoption"
-                }
-              }
+          "leg": {
+            "id": "00000000-0000-0000-0000-000000008203",
+            "event_id": "00000000-0000-0000-0000-000000008201",
+            "account_id": "00000000-0000-0000-0000-000000006100",
+            "movement": {
+              "coefficient": "3",
+              "scale": 0,
+              "unit_id": "00000000-0000-0000-0000-000000006001"
             },
-            "sources": [
+            "allocations": [
               {
                 "observation": "00000000-0000-0000-0000-000000008101",
-                "parse_product": "00000000-0000-0000-0000-000000008102",
                 "facet": "00000000-0000-0000-0000-000000008103",
                 "amount": {
                   "coefficient": "3",
@@ -1176,8 +1136,45 @@
                   "unit_id": "00000000-0000-0000-0000-000000006001"
                 }
               }
-            ]
-          }
+            ],
+            "effective": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "posting": {
+              "kind": "Date",
+              "civil": "2026-02-02",
+              "original_text": "2026-02-02"
+            },
+            "unresolved_residual": {
+              "state": "Absent"
+            },
+            "interpretation": {
+              "state": "Known",
+              "value": {
+                "kind": "Interpretation",
+                "authority": "Owner",
+                "evidence": [
+                  "00000000-0000-0000-0000-000000008001",
+                  "00000000-0000-0000-0000-000000008101"
+                ],
+                "reason": "Explicit synthetic adoption"
+              }
+            }
+          },
+          "sources": [
+            {
+              "observation": "00000000-0000-0000-0000-000000008101",
+              "parse_product": "00000000-0000-0000-0000-000000008102",
+              "facet": "00000000-0000-0000-0000-000000008103",
+              "amount": {
+                "coefficient": "3",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000006001"
+              }
+            }
+          ]
         },
         "fee": {
           "coefficient": "0",
