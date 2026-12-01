@@ -43,6 +43,25 @@ impl<T: Schema> Schema for Option<T> {
         json!({"anyOf":[T::schema(),{"type":"null"}]})
     }
 }
+// Parts of the schema of a hand-written enum that serde tags with `kind`
+// and `value`, for an enum that mixes variants with and without a value.
+/// A variant that holds `value`.
+pub(crate) fn variant(kind: &str, value: Value) -> Value {
+    json!({"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":kind},"value":value}})
+}
+/// A variant that holds nothing, which serializes as its `kind` alone.
+pub(crate) fn bare(kind: &str) -> Value {
+    json!({"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":kind}}})
+}
+/// A struct variant's value: an object that requires each of `fields`.
+pub(crate) fn fields(fields: &[(&str, Value)]) -> Value {
+    let required: Vec<&str> = fields.iter().map(|(name, _)| *name).collect();
+    let properties: serde_json::Map<String, Value> = fields
+        .iter()
+        .map(|(name, schema)| ((*name).to_owned(), schema.clone()))
+        .collect();
+    json!({"type":"object","additionalProperties":false,"required":required,"properties":properties})
+}
 #[macro_export]
 macro_rules! dto { ($name:ident { $($field:ident : $ty:ty),* $(,)? }) => {
  #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

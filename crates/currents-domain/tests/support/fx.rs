@@ -15,7 +15,7 @@ use currents_domain::catalog::CatalogEngine;
 use currents_types::{
     amount::Amount,
     evidence::EvidenceAllocationV1,
-    fx::{FxBasisV1, FxFeeV1, FxQuoteV1, FxRateTermsV1, FxRequestV1, FxSideV1},
+    fx::{FxBasisV1, FxFeeV1, FxFeesV1, FxQuoteV1, FxRateTermsV1, FxRequestV1},
     ids::{LegId, RecognitionId, RecordId},
     ledger::{
         FinancialEventV1, FinancialLegV1, PostingV1, UnitCatalogV1, UnitDefinition, UnitKind,
@@ -223,23 +223,20 @@ pub fn charged(
         posting(8, E, &destination, destination.leg.movement),
         posting(9, XE, &destination, offset(&destination, destination_fee)),
     ];
-    let mut fees = vec![];
+    let fee = |amount: Amount, account: u32| FxFeeV1 {
+        amount: Money::from(amount),
+        account: account_id(account),
+    };
     if let Some(amount) = source_fee {
         postings.push(posting(10, FU, &source, amount));
-        fees.push(FxFeeV1 {
-            side: FxSideV1::Source,
-            amount: Money::from(amount),
-            account: account_id(FU),
-        });
     }
     if let Some(amount) = destination_fee {
         postings.push(posting(11, FE, &destination, amount));
-        fees.push(FxFeeV1 {
-            side: FxSideV1::Destination,
-            amount: Money::from(amount),
-            account: account_id(FE),
-        });
     }
+    let fees = FxFeesV1 {
+        source: source_fee.map(|amount| fee(amount, FU)),
+        destination: destination_fee.map(|amount| fee(amount, FE)),
+    };
     FxRequestV1 {
         schema_version: 1,
         id: id(n),

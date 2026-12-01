@@ -1,6 +1,6 @@
 //! C11 currency exchange records. CUR-023 owns their validation.
 use crate::{
-    choices, dto,
+    dto,
     ids::{AccountId, EventId, FxExchangeId, FxRatesId, ObservationId, ReceiptId, RecognitionId},
     ledger::{FinancialEventV1, InterpretationV1},
     measure::{Money, Rate},
@@ -17,18 +17,18 @@ dto!(FxQuoteV1 {
     quoted_at: TemporalValue,
     source: String
 });
-// The side of an exchange a fee belongs to.
-choices!(FxSideV1 {
-    Source,
-    Destination
-});
 // A fee charged on one side of an exchange: a positive `amount` in that
 // side's currency, posted once to `account`, an expense-flow account in the
 // same currency.
 dto!(FxFeeV1 {
-    side: FxSideV1,
     amount: Money,
     account: AccountId
+});
+// An exchange's fees: the source side's, if any, and the destination side's,
+// if any.
+dto!(FxFeesV1 {
+    source: Option<FxFeeV1>,
+    destination: Option<FxFeeV1>
 });
 // A validated exchange's terms: the quote and the destination's declared cash
 // increment.
@@ -51,7 +51,7 @@ tagged!(FxBasisV1 {
 // One currency exchange. `source` moves an external account out of one
 // currency and `destination` moves another external account into a
 // different currency, each one leg bound to one movement fact. `fees` holds
-// at most one fee per side. Each side posts against the exchange-control
+// each side's fee, if any. Each side posts against the exchange-control
 // account in its currency. `terms` carries the recognition's identities,
 // postings and dates.
 dto!(FxRequestV1 {
@@ -60,7 +60,7 @@ dto!(FxRequestV1 {
     event: FinancialEventV1,
     source: AdoptedLegV1,
     destination: AdoptedLegV1,
-    fees: Vec<FxFeeV1>,
+    fees: FxFeesV1,
     basis: FxBasisV1,
     source_control: AccountId,
     destination_control: AccountId,
@@ -106,7 +106,7 @@ dto!(FxExchangeV1 {
     event_id: EventId,
     source: AdoptedFacetV1,
     destination: AdoptedFacetV1,
-    fees: Vec<FxFeeV1>,
+    fees: FxFeesV1,
     posted: Money,
     status: Box<FxStatusV1>,
     recognition: RecognitionId,

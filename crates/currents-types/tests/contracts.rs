@@ -19,6 +19,7 @@ fn cur_002_2() {
     specified_commands();
     review_states();
     strict_bounds();
+    investment_results();
     nil_identifiers();
     error_contracts();
     canonical_boundary_limits();
@@ -315,6 +316,49 @@ fn strict_bounds() {
     assert_eq!(
         schema["$defs"]["OrganizationChangeV1"],
         currents_types::organization::OrganizationChangeV1::schema()
+    );
+}
+/// A client reads each C11 valuation and basis result: the contract schema
+/// lists each read's result, and every value `investment-results.json`
+/// holds, one of each variant, decodes and encodes back to the same JSON.
+fn investment_results() {
+    use currents_types::{investments::*, schema::Schema};
+    let schema: Value = serde_json::from_str(
+        &fs::read_to_string(
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../schemas/v1/contracts.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let results: Value = serde_json::from_str(&fixture("investment-results.json")).unwrap();
+    macro_rules! read {
+        ($($ty:ident),+ $(,)?) => {$(
+            let name = stringify!($ty);
+            for value in results[name].as_array().unwrap() {
+                let decoded: $ty = decode(&serde_json::to_vec(value).unwrap()).unwrap();
+                assert_eq!(serde_json::to_value(decoded).unwrap(), *value, "{name}");
+            }
+        )+};
+    }
+    macro_rules! listed {
+        ($($ty:ident),+ $(,)?) => {$(
+            assert_eq!(schema["$defs"][stringify!($ty)], $ty::schema());
+            read!($ty);
+        )+};
+    }
+    listed!(
+        AccountValuationV1,
+        AllocationV1,
+        ReportedValueV1,
+        LotV1,
+        BasisResultV1,
+        UnrealizedV1,
+    );
+    read!(
+        HoldingValueV1,
+        UnknownValueV1,
+        UnknownBasisV1,
+        UnrealizedGapV1
     );
 }
 fn temporal_precision() {
