@@ -144,8 +144,8 @@ The host stages its exposed contents through the existing encrypted store, then
 appends the `EvidenceEngine::publish` plan atomically through the existing command
 lifecycle. The plan has `AccountingIntent::NoEffect`; acquisition and domain have
 no storage or native accounting writer dependencies. `EvidenceEngine::publish`
-refuses a holdings or rates batch, which `publish_holdings` and `publish_rates`
-publish instead.
+also publishes a holdings batch with its snapshot and a rates batch with its
+rates record.
 
 Unexpected secret markers fail before any capture batch is returned. No raw error
 or input body appears in errors. Rejected input is quarantined from authoritative
