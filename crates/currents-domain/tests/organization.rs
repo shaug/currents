@@ -512,12 +512,33 @@ fn revision(
 
 /// The resolved `field` on `purchase`'s leg.
 fn resolved(state: &DomainState, purchase: u32, field: OrganizationFieldV1) -> ResolvedFieldV1 {
-    OrganizationEngine::resolve(state, leg(purchase), field).unwrap()
+    let resolver = OrganizationEngine::resolver(state);
+    OrganizationEngine::resolve(&resolver, leg(purchase), field).unwrap()
 }
 
 /// The provider tier's answer for `field` on `purchase`'s leg.
 fn provider(state: &DomainState, purchase: u32, field: OrganizationFieldV1) -> ResolvedFieldV1 {
-    OrganizationEngine::provider(state, leg(purchase), field).unwrap()
+    let resolver = OrganizationEngine::resolver(state);
+    OrganizationEngine::provider(&resolver, leg(purchase), field).unwrap()
+}
+
+/// The latest owner assignment of `field` on `leg`, including one that
+/// clears the value.
+fn owner_assignment(
+    state: &DomainState,
+    leg: LegId,
+    field: OrganizationFieldV1,
+) -> Option<&OrganizationAssignmentV1> {
+    OrganizationEngine::owner_assignment(&OrganizationEngine::resolver(state), leg, field)
+}
+
+/// The owner's current value of `field` on `leg`.
+fn owner_value(
+    state: &DomainState,
+    leg: LegId,
+    field: OrganizationFieldV1,
+) -> Option<OwnerValueV1> {
+    OrganizationEngine::owner_value(&OrganizationEngine::resolver(state), leg, field)
 }
 
 fn sources(ids: &[RecordId]) -> Vec<RecordId> {
@@ -548,7 +569,7 @@ fn reported_value(text: &str, observation: u32) -> ResolvedFieldV1 {
 /// The owner's current value for `field` on `purchase`'s leg, from the owner
 /// tier, with its assignment as the source: one definition, or a tag set.
 fn owned(state: &DomainState, purchase: u32, field: OrganizationFieldV1) -> ResolvedFieldV1 {
-    let held = state.owner_value(leg(purchase), field).unwrap();
+    let held = owner_value(state, leg(purchase), field).unwrap();
     let (tier, sources) = (OrganizationTierV1::Owner, vec![RecordId::from(held.record)]);
     match held.value {
         AssignedValueV1::Definition(value) => ResolvedFieldV1::Known {
@@ -579,12 +600,10 @@ fn current(
     purchase: u32,
     field: OrganizationFieldV1,
 ) -> Option<OrganizationId> {
-    state
-        .owner_value(leg(purchase), field)
-        .map(|v| match v.value.definitions().as_slice() {
-            [one] => *one,
-            many => panic!("not one definition: {many:?}"),
-        })
+    owner_value(state, leg(purchase), field).map(|v| match v.value.definitions().as_slice() {
+        [one] => *one,
+        many => panic!("not one definition: {many:?}"),
+    })
 }
 
 /// The one assignment `plan` holds.
@@ -629,7 +648,7 @@ fn cur_019_owner_meaning_replays_identically() {
     let fresh = organized.through(organized.history.len());
     for state in [&organized.state, &fresh] {
         for (field, expected) in fields {
-            let held = state.owner_value(leg(L1), field).unwrap();
+            let held = owner_value(state, leg(L1), field).unwrap();
             assert_eq!(held.value, held_value(field, expected));
             assert_eq!(held.version, 1);
             assert_eq!(current(state, L2, field), None);
@@ -663,7 +682,7 @@ fn cur_019_revisions_keep_prior_meaning() {
 
     let field = OrganizationFieldV1::Category;
     assert_eq!(
-        organized.through(earlier).owner_value(leg(L1), field),
+        owner_value(&organized.through(earlier), leg(L1), field),
         Some(OwnerValueV1 {
             record: v1.id,
             version: 1,
@@ -671,9 +690,7 @@ fn cur_019_revisions_keep_prior_meaning() {
         })
     );
     assert_eq!(
-        organized
-            .through(organized.history.len())
-            .owner_value(leg(L1), field),
+        owner_value(&organized.through(organized.history.len()), leg(L1), field),
         Some(OwnerValueV1 {
             record: v2.id,
             version: 2,
@@ -1012,10 +1029,7 @@ fn cur_019_precedence_owner_provider_unknown() {
             owned(&organized.state, purchase, field)
         );
     }
-    let party = organized
-        .state
-        .owner_value(leg(L1), OrganizationFieldV1::Party)
-        .unwrap();
+    let party = owner_value(&organized.state, leg(L1), OrganizationFieldV1::Party).unwrap();
     assert_eq!(
         resolved(&organized.state, L1, OrganizationFieldV1::Party),
         ResolvedFieldV1::Known {
@@ -1034,15 +1048,10 @@ fn cur_019_precedence_owner_provider_unknown() {
     );
 
     // The resolver refuses an ID that is not a leg.
+    let resolver = OrganizationEngine::resolver(&organized.state);
     for target in [L1 + 3, 9998] {
-        assert!(
-            OrganizationEngine::resolve(
-                &organized.state,
-                id::<LegId>(target),
-                OrganizationFieldV1::Party
-            )
-            .is_err()
-        );
+        let read = OrganizationEngine::resolve(&resolver, id(target), OrganizationFieldV1::Party);
+        assert!(read.is_err());
     }
 }
 
@@ -1111,15 +1120,16 @@ fn cur_019_s6_journey_rebuilds_identical_meaning() {
         OrganizationFieldV1::Category,
         OrganizationFieldV1::Tag,
     ];
-    // Every leg's resolved value for every field.
+    // Every leg's resolved value for every field, read through one resolver.
     let meaning = |state: &DomainState| -> Vec<(LegId, OrganizationFieldV1, ResolvedFieldV1)> {
+        let resolver = OrganizationEngine::resolver(state);
         let legs = state.records().values().filter_map(|record| match record {
             AuthoritativeRecordV1::FinancialLeg(l) => Some(l.id),
             _ => None,
         });
         legs.flat_map(|leg| {
             fields.map(|field| {
-                let resolved = OrganizationEngine::resolve(state, leg, field).unwrap();
+                let resolved = OrganizationEngine::resolve(&resolver, leg, field).unwrap();
                 (leg, field, resolved)
             })
         })
@@ -1773,7 +1783,7 @@ fn cur_019_2_parent_and_child_tags_count_leg_once() {
     });
     // One assignment holds L1's whole set.
     assert_eq!(plan.records.len(), 2);
-    let held = organized.state.owner_value(leg(L1), tags).unwrap();
+    let held = owner_value(&organized.state, leg(L1), tags).unwrap();
     assert_eq!(
         held.value,
         AssignedValueV1::Tags(vec![id(TRAVEL), id(FLIGHTS)])
@@ -1956,7 +1966,7 @@ fn cur_019_4_injected_source_text_stays_data() {
         OrganizationFieldV1::Category,
         OrganizationFieldV1::Tag,
     ] {
-        assert_eq!(organized.state.owner_assignment(leg(L5), field), None);
+        assert_eq!(owner_assignment(&organized.state, leg(L5), field), None);
         assert_eq!(current(&organized.state, L5, field), None);
         assert_eq!(
             resolved(&organized.state, L5, field),
@@ -2107,7 +2117,7 @@ fn cur_019_4_owner_adopts_proposal() {
             }
         );
         assert_eq!(
-            state.owner_value(leg(L5), OrganizationFieldV1::Category),
+            owner_value(state, leg(L5), OrganizationFieldV1::Category),
             Some(OwnerValueV1 {
                 record: adopted.id,
                 version: 1,
@@ -2171,7 +2181,7 @@ fn note_n() -> OrganizationRecordV1 {
 
 /// The current owner assignment of `field` on `purchase`'s leg.
 fn assignment_on(state: &DomainState, purchase: u32, field: OrganizationFieldV1) -> AssignmentId {
-    state.owner_assignment(leg(purchase), field).unwrap().id
+    owner_assignment(state, leg(purchase), field).unwrap().id
 }
 
 /// The owner's change that adopts `proposal`'s Groceries on L1.
@@ -2359,16 +2369,14 @@ fn cur_019_2_correction_split_asks_remap() {
     let plan = corrected(&state, &l1_correction(&state, l1_remap(&state)));
     let after = admitted(&state, &plan);
     for field in [OrganizationFieldV1::Category, OrganizationFieldV1::Tag] {
-        assert_eq!(after.owner_value(leg(L1), field), None);
+        assert_eq!(owner_value(&after, leg(L1), field), None);
     }
     assert_eq!(
         current(&after, L1A, OrganizationFieldV1::Category),
         Some(id(GROCERIES))
     );
     assert_eq!(
-        after
-            .owner_value(l1b(), OrganizationFieldV1::Category)
-            .map(|v| v.value),
+        owner_value(&after, l1b(), OrganizationFieldV1::Category).map(|v| v.value),
         Some(held_value(OrganizationFieldV1::Category, HOUSEHOLD))
     );
     let OrganizationRemapV1::Record(n2) = successor(&note_n(), N2, &[l1a()]) else {
@@ -2689,7 +2697,7 @@ fn organized_family(
             ],
         },
     );
-    let owner = |n: u32, field| state.owner_assignment(family_leg(n), field).unwrap().id;
+    let owner = |n: u32, field| owner_assignment(&state, family_leg(n), field).unwrap().id;
     let answers = vec![
         remap(
             owner(0, OrganizationFieldV1::Tag),
@@ -2714,7 +2722,7 @@ fn organized_family(
 fn cur_019_2_family_remap_asks_remap() {
     for (payroll, last) in [(false, 3), (true, 4)] {
         let (state, family, answers) = organized_family(payroll, last);
-        let owner = |n: u32, field| state.owner_assignment(family_leg(n), field).unwrap().id;
+        let owner = |n: u32, field| owner_assignment(&state, family_leg(n), field).unwrap().id;
         // A remap gives every replaced leg a fresh identity: a remap that
         // keeps one of the family's leg IDs everywhere it names that leg is
         // refused for the reused ID, before any organization question.
@@ -2755,7 +2763,7 @@ fn cur_019_2_family_remap_asks_remap() {
             (0, OrganizationFieldV1::Tag),
             (last, OrganizationFieldV1::Category),
         ] {
-            assert_eq!(after.owner_value(family_leg(n), field), None);
+            assert_eq!(owner_value(&after, family_leg(n), field), None);
         }
         let movement = |n: usize| family.legs[n].movement.normalized().unwrap();
         assert_eq!(
@@ -2803,8 +2811,7 @@ fn cur_019_2_family_remap_asks_remap() {
 fn cur_019_2_family_remap_refuses_wrong_answers() {
     let (state, family, good) = organized_family(false, 3);
     assert!(IdentityEngine::associate(&state, &family_remap(&family, good.clone())).is_ok());
-    let category = state
-        .owner_assignment(family_leg(3), OrganizationFieldV1::Category)
+    let category = owner_assignment(&state, family_leg(3), OrganizationFieldV1::Category)
         .unwrap()
         .id;
     let household = held_value(OrganizationFieldV1::Category, HOUSEHOLD);
@@ -2958,10 +2965,11 @@ impl Organized {
         assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
         self.commit_records(plan.records);
     }
-    /// The evaluator's adoption of rule `rule`. Its plan has no invalidations
-    /// and no accounting effect.
-    fn adoption(&self, rule: u32) -> RuleAdoptionV1 {
-        let adoption = RuleEvaluator::adopt(&self.state, id(rule)).unwrap();
+    /// The evaluator's adoption of rule `rule` on the legs of `purchases`.
+    /// Its plan has no invalidations and no accounting effect.
+    fn adoption(&self, rule: u32, purchases: &[u32]) -> RuleAdoptionV1 {
+        let legs: Vec<LegId> = purchases.iter().map(|n| leg(*n)).collect();
+        let adoption = RuleEvaluator::adopt(&self.state, id(rule), &legs).unwrap();
         assert!(adoption.plan.invalidations.is_empty());
         assert!(matches!(
             adoption.plan.accounting,
@@ -2969,10 +2977,10 @@ impl Organized {
         ));
         adoption
     }
-    /// R adopts nothing, and returns L9 and L10 as proposals that hold
-    /// `held`.
+    /// R adopts nothing on L9 and L10, and returns them as proposals that
+    /// hold `held`.
     fn proposes_only(&self, held: &ResolvedFieldV1) {
-        let adoption = self.adoption(R);
+        let adoption = self.adoption(R, &[L9, L10]);
         assert!(adoption.plan.records.is_empty());
         assert!(adoption.adopted.is_empty() && adoption.skipped.is_empty());
         let proposals = [L9, L10].map(|purchase| HeldLegV1 {
@@ -3044,7 +3052,7 @@ fn cur_019_3_internal_rule_adopts_with_attribution() {
         grant: Some(id::<GrantId>(G1)),
     });
     let mut organized = Organized::granted(&g1(), |_| {});
-    let adoption = organized.adoption(R);
+    let adoption = organized.adoption(R, &[L9, L10]);
     assert_eq!(adoption.adopted, vec![leg(L9), leg(L10)]);
     assert!(adoption.skipped.is_empty() && adoption.proposals.is_empty());
     assert_eq!(adoption.plan.records.len(), 2);
@@ -3066,7 +3074,7 @@ fn cur_019_3_internal_rule_adopts_with_attribution() {
         );
     }
     // The adopted values stay; adopting again changes nothing.
-    let again = organized.adoption(R);
+    let again = organized.adoption(R, &[L9, L10]);
     assert!(again.plan.records.is_empty() && again.adopted.is_empty());
     assert!(again.skipped.is_empty() && again.proposals.is_empty());
 
@@ -3075,7 +3083,7 @@ fn cur_019_3_internal_rule_adopts_with_attribution() {
     let mut organized = Organized::granted(&g1(), |_| {});
     organized.change(&category(&[L10], COFFEE, OverrideActionV1::Replace));
     let coffee = owned(&organized.state, L10, field);
-    let adoption = organized.adoption(R);
+    let adoption = organized.adoption(R, &[L9, L10]);
     assert_eq!(adoption.adopted, vec![leg(L9)]);
     assert_eq!(
         adoption.skipped,
@@ -3088,6 +3096,25 @@ fn cur_019_3_internal_rule_adopts_with_attribution() {
     assert_eq!(rule_assignment(&adoption.plan, L9).source, source);
     organized.commit_records(adoption.plan.records);
     assert_eq!(resolved(&organized.state, L10, field), coffee);
+
+    // The evaluator visits only the legs it is given, in leg ID order
+    // whatever order they come in. Adopting for L9 alone leaves L10, which
+    // R also matches, unvisited; replay accepts that adoption, and a later
+    // run for L10 adopts it.
+    let mut organized = Organized::granted(&g1(), |_| {});
+    assert_eq!(
+        organized.adoption(R, &[L10, L9, L10]).plan,
+        organized.adoption(R, &[L9, L10]).plan
+    );
+    let first = organized.adoption(R, &[L9]);
+    assert_eq!(first.adopted, vec![leg(L9)]);
+    assert!(first.skipped.is_empty() && first.proposals.is_empty());
+    organized.commit_records(first.plan.records);
+    let second = organized.adoption(R, &[L10]);
+    assert_eq!(second.adopted, vec![leg(L10)]);
+    assert!(second.skipped.is_empty() && second.proposals.is_empty());
+    organized.commit_records(second.plan.records);
+    assert!(organized.adoption(R, &[L9, L10]).plan.records.is_empty());
 }
 
 #[test]
@@ -3178,7 +3205,7 @@ fn cur_019_3_revoked_or_changed_version_grant_cannot_adopt() {
 #[test]
 fn cur_019_3_replay_rejects_forged_rule_authority() {
     let organized = Organized::granted(&g1(), |_| {});
-    let adoption = organized.adoption(R);
+    let adoption = organized.adoption(R, &[L9, L10]);
     let forged = |version, grant: u32, to| {
         claimed(
             &adoption.plan,

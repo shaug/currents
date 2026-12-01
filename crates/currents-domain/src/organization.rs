@@ -8,7 +8,7 @@
 //! engine and replay both apply it, so replay accepts exactly what the engine
 //! can plan.
 use crate::reconciliation::derived_id;
-use crate::replay::{Overlay, Transition};
+use crate::replay::{Overlay, Transition, written};
 use currents_types::rounding::largest_remainder;
 use currents_types::{
     amount::Amount,
@@ -23,7 +23,8 @@ use currents_types::{
     organization::{
         AssignedValueV1, CategoryPortionV1, CategoryRatioV1, CategorySplitV1,
         OrganizationAssignmentV1, OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1,
-        OrganizationSourceV1, OrganizationValueV1, OverrideActionV1, SplitRuleV1, ValueChangeV1,
+        OrganizationSourceV1, OrganizationValueV1, OverrideActionV1, OwnerValueV1, SplitRuleV1,
+        ValueChangeV1,
     },
     records::AuthoritativeRecordV1,
     state::{DomainState, Records},
@@ -160,7 +161,7 @@ impl OrganizationEngine {
         if change.grant.is_some() {
             return Err(EngineError::refused("grant"));
         }
-        let resolver = Resolver::new(state.records());
+        let resolver = Resolver::new(state.records().into());
         let mut records: Vec<AuthoritativeRecordV1> = change
             .records
             .iter()
@@ -174,7 +175,7 @@ impl OrganizationEngine {
                 return Err(EngineError::refused("values.legs"));
             }
             for &leg in &request.legs {
-                let prior = state.owner_assignment(leg, request.field);
+                let prior = resolver.owner(leg, request.field);
                 let held = prior.is_some_and(|a| a.change.value().is_some());
                 match request.change {
                     ValueChangeV1::Set {
@@ -200,7 +201,7 @@ impl OrganizationEngine {
                 };
                 let change = match &request.change {
                     ValueChangeV1::Set { value, action } => ValueChangeV1::Set {
-                        value: assigned(state.records(), leg, value)?,
+                        value: assigned(state.records().into(), leg, value)?,
                         action: *action,
                     },
                     ValueChangeV1::Clear => ValueChangeV1::Clear,
@@ -221,14 +222,10 @@ impl OrganizationEngine {
                 ));
             }
         }
-        let mut next = state.records().clone();
-        for record in &records {
-            if let Some(id) = id_of(record) {
-                next.insert(id, record.clone());
-            }
-        }
-        validate(state, &next, &records)?;
-        let party_changes = party_changes(state, &next, change)?;
+        let written = written(&records);
+        let next = Overlay::new(state.records(), &written);
+        validate(state, next, &records)?;
+        let party_changes = party_changes(&resolver, next, change)?;
         Ok(OrganizationPreviewV1 {
             plan: DecisionPlan {
                 records,
@@ -242,24 +239,57 @@ impl OrganizationEngine {
         })
     }
 
+    /// The indexes of `state`'s records that `resolve`, `provider`,
+    /// `owner_assignment` and `owner_value` read. Building them reads every
+    /// organization record, rule, assignment and observation version, so a
+    /// caller that reads many legs builds one resolver for all of them.
+    pub fn resolver(state: &DomainState) -> Resolver<'_> {
+        Resolver::new(state.records().into())
+    }
+
     /// `leg`'s value for `field`: the owner's value, then the account rule
     /// tier, the dataset rule tier, the provider proposal, then unknown.
     pub fn resolve(
-        state: &DomainState,
+        resolver: &Resolver,
         leg: LegId,
         field: OrganizationFieldV1,
     ) -> Result<ResolvedFieldV1, EngineError> {
-        Resolver::new(state.records()).resolve(leg, field)
+        resolver.resolve(leg, field)
     }
 
     /// The provider tier's answer alone for `leg` and `field`, which an owner
     /// value hides but never changes.
     pub fn provider(
-        state: &DomainState,
+        resolver: &Resolver,
         leg: LegId,
         field: OrganizationFieldV1,
     ) -> Result<ResolvedFieldV1, EngineError> {
-        Resolver::new(state.records()).provider(leg, field)
+        resolver.provider(leg, field)
+    }
+
+    /// The latest version of the owner's `field` assignment that holds `leg`,
+    /// including one that adopts a proposal or clears the value.
+    pub fn owner_assignment<'a>(
+        resolver: &Resolver<'a>,
+        leg: LegId,
+        field: OrganizationFieldV1,
+    ) -> Option<&'a OrganizationAssignmentV1> {
+        resolver.owner(leg, field)
+    }
+
+    /// The owner's current value of `field` on `leg`: the latest owner
+    /// assignment that holds the leg, unless it clears the value.
+    pub fn owner_value(
+        resolver: &Resolver,
+        leg: LegId,
+        field: OrganizationFieldV1,
+    ) -> Option<OwnerValueV1> {
+        let current = resolver.owner(leg, field)?;
+        Some(OwnerValueV1 {
+            record: current.id,
+            version: current.version,
+            value: current.change.value()?.clone(),
+        })
     }
 
     /// The legs whose resolved value falls under `definition`, a category's
@@ -277,7 +307,7 @@ impl OrganizationEngine {
             _ => return Err(EngineError::refused("definition").naming(definition)),
         };
         let under = descendants(records, definition);
-        let resolver = Resolver::new(records);
+        let resolver = Resolver::new(records.into());
         let mut legs = Vec::new();
         let mut totals: BTreeMap<UnitId, Amount> = BTreeMap::new();
         for leg in records.of::<FinancialLegV1>() {
@@ -323,7 +353,7 @@ impl OrganizationEngine {
 /// The value an assignment on `leg` stores for `value`. Tags and a split's
 /// categories are sorted; `validate` refuses a duplicate.
 fn assigned(
-    records: &Records,
+    records: Overlay<'_>,
     leg: LegId,
     value: &LegValueV1,
 ) -> Result<AssignedValueV1, EngineError> {
@@ -364,7 +394,7 @@ fn assigned(
 
 /// A leg's signed amount and its unit's scale.
 fn leg_amount(
-    records: &Records,
+    records: Overlay<'_>,
     leg: LegId,
     field: &'static str,
 ) -> Result<(Amount, u8), EngineError> {
@@ -446,12 +476,13 @@ fn descendants(records: &Records, root: OrganizationId) -> BTreeSet<Organization
     }
 }
 
-/// The legs whose resolved party differs between `state` and `next`. A new
-/// or revised alias can change any leg's party; otherwise only the legs the
-/// change sets a party on can change.
+/// The legs whose resolved party differs between `before`, the resolver of
+/// the records before the change, and `next`. A new or revised alias can
+/// change any leg's party; otherwise only the legs the change sets a party on
+/// can change.
 fn party_changes(
-    state: &DomainState,
-    next: &Records,
+    before: &Resolver,
+    next: Overlay<'_>,
     change: &OrganizationChangeV1,
 ) -> Result<Vec<LegId>, EngineError> {
     let field = OrganizationFieldV1::Party;
@@ -472,7 +503,7 @@ fn party_changes(
     if legs.is_empty() {
         return Ok(vec![]);
     }
-    let (before, after) = (Resolver::new(state.records()), Resolver::new(next));
+    let after = Resolver::new(next);
     let mut changed = Vec::new();
     for leg in legs {
         if before.resolve(leg, field)? != after.resolve(leg, field)? {
@@ -483,8 +514,9 @@ fn party_changes(
 }
 
 /// Indexes of one set of records for resolving leg values.
-pub(crate) struct Resolver<'a> {
-    records: &'a Records,
+/// `OrganizationEngine::resolver` builds one for a state.
+pub struct Resolver<'a> {
+    records: Overlay<'a>,
     pub(crate) rules: crate::rules::RuleIndex<'a>,
     /// Each leg's latest owner assignment per field.
     owner: BTreeMap<(LegId, u8), &'a OrganizationAssignmentV1>,
@@ -495,7 +527,7 @@ pub(crate) struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
-    pub(crate) fn new(records: &'a Records) -> Self {
+    pub(crate) fn new(records: Overlay<'a>) -> Self {
         let organizations = records.of::<OrganizationRecordV1>();
         let superseded: BTreeSet<RecordId> = organizations
             .clone()
@@ -540,14 +572,22 @@ impl<'a> Resolver<'a> {
         }
     }
 
+    /// The latest owner assignment that holds `leg` for `field`.
+    pub(crate) fn owner(
+        &self,
+        leg: LegId,
+        field: OrganizationFieldV1,
+    ) -> Option<&'a OrganizationAssignmentV1> {
+        self.owner.get(&(leg, field as u8)).copied()
+    }
+
     pub(crate) fn resolve(
         &self,
         leg: LegId,
         field: OrganizationFieldV1,
     ) -> Result<ResolvedFieldV1, EngineError> {
         let owned = self
-            .owner
-            .get(&(leg, field as u8))
+            .owner(leg, field)
             .and_then(|a| Some((a.id, a.change.value()?)));
         if let Some((record, value)) = owned {
             return Ok(resolved(
@@ -698,7 +738,7 @@ fn id_of(record: &AuthoritativeRecordV1) -> Option<RecordId> {
     }
 }
 
-fn is_leg(records: &Records, id: RecordId) -> bool {
+fn is_leg(records: Overlay<'_>, id: RecordId) -> bool {
     matches!(
         records.get(&id),
         Some(AuthoritativeRecordV1::FinancialLeg(_))
@@ -707,7 +747,7 @@ fn is_leg(records: &Records, id: RecordId) -> bool {
 
 /// Whether `value` names a definition a value of `field` can hold.
 pub(crate) fn is_value(
-    records: &Records,
+    records: Overlay<'_>,
     field: OrganizationFieldV1,
     value: OrganizationId,
 ) -> bool {
@@ -753,7 +793,7 @@ pub(crate) fn resolved(
 /// Whether `id` is the first version of a definition whose values `field`
 /// holds, which values and parents name.
 pub(crate) fn first_version(
-    records: &Records,
+    records: Overlay<'_>,
     id: OrganizationId,
     field: OrganizationFieldV1,
 ) -> bool {
@@ -799,7 +839,7 @@ fn successors<T: Id + Into<RecordId>>(
 /// - Each leg has at most one latest owner assignment per field.
 pub(crate) fn validate(
     state: &DomainState,
-    next: &Records,
+    next: Overlay<'_>,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
     let before = Before::new(state, records);
@@ -813,7 +853,7 @@ pub(crate) fn replayed(
 ) -> Result<(), EngineError> {
     let before = Before::new(transition.prior(), records);
     let (prior, next) = transition.both();
-    checked(prior, &before, next.records(), records)
+    checked(prior, &before, next.records().into(), records)
 }
 
 /// What `validate` reads from the prefix before a commit besides its
@@ -845,10 +885,10 @@ impl Before {
             if !owner_preserve(a) {
                 continue;
             }
-            let resolver = resolver.get_or_insert_with(|| Resolver::new(state.records()));
+            let resolver = resolver.get_or_insert_with(|| Resolver::new(state.records().into()));
             for leg in &a.legs {
                 let held = || {
-                    if is_leg(state.records(), (*leg).into()) {
+                    if is_leg(state.records().into(), (*leg).into()) {
                         rule_held(resolver, *leg, a.field)
                     } else {
                         Ok(false)
@@ -881,7 +921,7 @@ fn owner_preserve(a: &OrganizationAssignmentV1) -> bool {
 fn checked(
     prior: Overlay<'_>,
     before: &Before,
-    next: &Records,
+    next: Overlay<'_>,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
     let mut fresh = BTreeSet::new();
@@ -947,7 +987,7 @@ fn checked(
 }
 
 /// The rules one definition or note version must meet on its own.
-fn definition(next: &Records, o: &OrganizationRecordV1) -> Result<(), EngineError> {
+fn definition(next: Overlay<'_>, o: &OrganizationRecordV1) -> Result<(), EngineError> {
     match o.supersedes {
         None if o.version == 1 => {}
         Some(prior) if prior != o.id => {
@@ -989,7 +1029,7 @@ fn definition(next: &Records, o: &OrganizationRecordV1) -> Result<(), EngineErro
 }
 
 /// The rules one assignment version must meet on its own.
-fn assignment(next: &Records, a: &OrganizationAssignmentV1) -> Result<(), EngineError> {
+fn assignment(next: Overlay<'_>, a: &OrganizationAssignmentV1) -> Result<(), EngineError> {
     // `rules::validate` holds a rule source to the plan of its rule version
     // or adoption.
     if a.schema_version != 1 {
@@ -1039,7 +1079,7 @@ fn assignment(next: &Records, a: &OrganizationAssignmentV1) -> Result<(), Engine
 /// one of the field's kind, and tags and split categories are strictly
 /// ascending.
 fn holdable(
-    next: &Records,
+    next: Overlay<'_>,
     a: &OrganizationAssignmentV1,
     value: &AssignedValueV1,
 ) -> Result<(), EngineError> {
@@ -1070,7 +1110,11 @@ fn holdable(
 /// and zero or of the leg's sign. An `ExactAmounts` split has no ratios and
 /// a zero remainder; a `LargestRemainder` split is exactly what its ratios,
 /// each a positive weight on a portion's category, give.
-fn exact_split(next: &Records, leg: LegId, split: &CategorySplitV1) -> Result<bool, EngineError> {
+fn exact_split(
+    next: Overlay<'_>,
+    leg: LegId,
+    split: &CategorySplitV1,
+) -> Result<bool, EngineError> {
     let (amount, exponent) = leg_amount(next, leg, "legs")?;
     if split.portions.len() < 2 {
         return Ok(false);
@@ -1107,12 +1151,12 @@ fn exact_split(next: &Records, leg: LegId, split: &CategorySplitV1) -> Result<bo
 
 /// No category, tag or alias parent chain, read through each definition's
 /// latest version, returns to where it started.
-fn acyclic(
-    next: &Records,
+fn acyclic<'a>(
+    next: Overlay<'a>,
     definitions: &[&OrganizationRecordV1],
     successor: &BTreeMap<OrganizationId, OrganizationId>,
 ) -> Result<(), EngineError> {
-    let latest = |first: OrganizationId| -> Result<&OrganizationRecordV1, EngineError> {
+    let latest = |first: OrganizationId| -> Result<&'a OrganizationRecordV1, EngineError> {
         let mut id = first;
         for _ in 0..=definitions.len() {
             match successor.get(&id) {
