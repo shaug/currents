@@ -40,14 +40,17 @@ direct accounting, SQLx or native dependency. The service's `DomainPlanner`
 its domain engine, whose owner defines its financial meaning. Signed-host
 authority and production activation remain with their named owners.
 
-`CommandPlanner::prepare(body:&CommandBodyV1,state:&DomainState,trail:&AuditTrail,import:Option<&ImportEvidence>)->Result<CommandPlan,EngineError>`
+`CommandPlanner::prepare(body:&CommandBodyV1,state:&DomainState,trail:&AuditTrail,import:Option<&ImportEvidence>,calendar:Option<CalendarEngine>)->Result<CommandPlan,EngineError>`
 and `CommandPlanner::query(query:&QueryV1,state:&DomainState,trail:&AuditTrail)->Result<QueryResponseV1,EngineError>`
 receive the service's verified projection and its audit trail (C06), so one
 planner serves every commit. `DomainPlanner` plans adoptions and expiries and
 answers position queries and explanations through the trail.
 `Service::preview_import` passes the trusted host's import evidence to the
 planner; `Service::preview` passes none, and the service refuses evidence
-offered with any command other than the import it describes.
+offered with any command other than the import it describes. For a
+`SetCommitment`, the service restores the calendar named by the commitment's
+`calendar_data` with its retained-calendar source and passes it to the planner
+(C12, CUR-025 command route). Every other command gets no calendar.
 
 `CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), and CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
@@ -3013,6 +3016,24 @@ Files: `crates/currents-planning/src/{commitments,calendar,matches,forecast,recu
 The service gathers a run's `ExpandedForecastInputsV1` from its verified state, and `run` takes no `DomainState`. `commitments` and `assumptions` hold the requested versions. `occurrences` holds their `CommitmentEngine::expand_history` over the request's horizon, with each commitment's calendar from the service's retained-calendar source. `starting_positions` comes from `PositionEngine` (design section 6). The service's domain engines also decide which actual and pending legs each starting amount includes and which occurrences those legs match, for `inclusion_map` and `matches`. Planning therefore computes no position, pending exposure or inclusion itself, and depends only on `currents-types`.
 
 The retained-calendar source is `async Service::retained_calendar(data:&ForecastCalendarDataV1)->Result<CalendarEngine,EngineError>`. It reads the TZif bytes that `data.timezone_data` names from the history through the service's current prefix, and restores them with `CalendarEngine::from_saved`. A snapshot whose bytes the history does not retain fails with `InvalidReference` on `timezone_data`. Replay restores each stored commitment's calendar from the same retained bytes.
+
+### CUR-025 command route
+
+```text
+OperationV1::SetCommitment(CommitmentV1)
+```
+
+An owner creates or revises a commitment through the C03 service with this
+tag. The tag holds the commitment unchanged, so the caller supplies its
+identity, version and calendar snapshot, and the command keeps the service's
+authorization, preview, approval, retry and stale-head rules. At preview the
+service restores the calendar named by the commitment's `calendar_data` from
+the bytes its history retains. `DomainPlanner` then plans the command with
+`CommitmentEngine::set` at the verified prefix. A commitment posts nothing, so
+its approval scope names every account in its legs and exception legs, and in
+those of the revision it replaces, as a `Planning` decision. A snapshot whose bytes the history lacks fails with
+`InvalidReference` on `timezone_data`. An engine refusal also returns no
+preview.
 
 <a id="c13"></a>
 

@@ -8,31 +8,26 @@ use currents_planning::{
     calendar::CalendarEngine,
     commitments::{CommitmentEngine, resolve_occurrence},
 };
-use currents_protocol::{
-    ApprovalScopeV1, CommandBodyV1, OperationV1, QueryResponseV1, QueryV1, command_digest,
-};
+use currents_protocol::{ApprovalScopeV1, OperationV1, command_digest};
 use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::{AccountingIndexV1, FrozenNativeOperationV1},
     amount::Amount,
-    commands::{
-        AccountingIntent, CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead,
-    },
+    commands::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
     errors::{EngineError, ErrorClass, Health},
     evidence::ImportResult,
     ids::{
-        AccountId, CommandId, CommitSeq, CommitmentId, Count, DatasetId, DecisionId, Digest,
-        InstanceId, Ordinal, RecordId, UnitId,
+        AccountId, CommandId, CommitSeq, CommitmentId, Count, DatasetId, Digest, InstanceId,
+        Ordinal, RecordId, UnitId,
     },
-    ledger::{AuthorityKind, DecisionKind, InterpretationV1},
+    ledger::{AccountComponentV1, AuthorityKind, DecisionKind, InterpretationV1},
     planning::{
         CivilDateV1, CommitmentSupersessionV1, CommitmentV1, ForecastCalendarDataV1,
         OccurrenceKeyV1, OccurrenceRemapV1, PlannedLegV1, PlanningAmountsV1, PlanningEmptyV1,
         PlanningExceptionActionV1, PlanningExceptionV1, RecurrenceCadenceV1, RecurrenceV1,
         SettlementRuleV1,
     },
-    policy::PolicyReferenceV1,
     records::AuthoritativeRecordV1,
     state::DomainState,
     time::SourceValue,
@@ -69,66 +64,6 @@ fn key(c: &CommitmentV1, generation: u32, ordinal: u64) -> OccurrenceKeyV1 {
         commitment_id: c.id,
         series_generation: generation,
         ordinal: Ordinal(ordinal),
-    }
-}
-
-// Plans commitments with a calendar restored from retained content. Deliberately
-// not a new production host, C06 replay implementation or background scheduler.
-// There is no storage capability inside CommitmentEngine.
-struct PlanningFixture {
-    engine: CommitmentEngine,
-}
-impl CommandPlanner for PlanningFixture {
-    fn prepare(
-        &self,
-        body: &CommandBodyV1,
-        state: &DomainState,
-        _: &currents_domain::audit_trail::AuditTrail,
-        _: Option<&ImportEvidence>,
-    ) -> Result<CommandPlan, EngineError> {
-        let OperationV1::SetCommitment(c) = &body.operation else {
-            return Err(EngineError::version());
-        };
-        let decision_plan = self.engine.set(state, c)?;
-        assert!(matches!(
-            decision_plan.accounting,
-            AccountingIntent::NoEffect(_)
-        ));
-        let frozen_batch = AccountingAdapter::freeze(&decision_plan.accounting, state)?;
-        assert!(frozen_batch.operations.is_empty());
-        assert_eq!(
-            frozen_batch.result_expectations.financial_entry_count,
-            Count(0)
-        );
-        Ok(CommandPlan {
-            effects: EffectsV1 {
-                records: vec![RecordId::from(c.id)],
-                accounts: c.legs.iter().map(|l| l.account_id).collect(),
-                amounts: vec![],
-                invalidations: decision_plan.invalidations.clone(),
-            },
-            approval_scope: ApprovalScopeV1 {
-                accounts: c.legs.iter().map(|l| l.account_id).collect(),
-                operation: DecisionKind::Planning,
-            },
-            decision_plan,
-            frozen_batch,
-            warnings: vec![],
-            decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
-            manifest_id: id(body.command_id.uuid().as_u128() + 200_000),
-            policy: PolicyReferenceV1 {
-                id: id(700),
-                version: 1,
-            },
-        })
-    }
-    fn query(
-        &self,
-        _: &QueryV1,
-        _: &DomainState,
-        _: &currents_domain::audit_trail::AuditTrail,
-    ) -> Result<QueryResponseV1, EngineError> {
-        Err(EngineError::version())
     }
 }
 
@@ -449,16 +384,13 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     c.due_date = date("2024-01-05");
     c.end = Some(date("2024-01-04"));
     expected.push(c.clone());
+    let engine = CommitmentEngine::new(calendar);
     let mut submitted = vec![];
     for (i, revision) in expected.iter().enumerate() {
         // Fresh process-like reopen and durable state load for EVERY revision.
         let store = open(&path).await;
         let (state, history) = state_at_tip(&store, &empty_native).await;
         assert_eq!(history, expected[..i]);
-        let retained = content(&store, state.through(), calendar_data.timezone_data.digest).await;
-        let restored = CalendarEngine::from_saved(&calendar_data, &retained).unwrap();
-        assert_eq!(restored.calendar_data(), calendar_data);
-        let engine = CommitmentEngine::new(restored);
         if i > 4 {
             for source in [key(&c, 1, 1), key(&c, 2, 0), key(&c, 3, 0)] {
                 assert_eq!(resolve_occurrence(&history, &source).unwrap(), None);
@@ -479,7 +411,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
             id::<InstanceId>(999),
             ServiceProfile::Synthetic,
             f.host.clone(),
-            Arc::new(PlanningFixture { engine }),
+            Arc::new(DomainPlanner),
             f.clock.clone(),
         )
         .await
@@ -543,7 +475,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
         id::<InstanceId>(999),
         ServiceProfile::Synthetic,
         f.host.clone(),
-        Arc::new(PlanningFixture { engine }),
+        Arc::new(DomainPlanner),
         f.clock.clone(),
     )
     .await
@@ -728,7 +660,7 @@ async fn durable_boundary_regressions(
                 id::<InstanceId>(999),
                 ServiceProfile::Synthetic,
                 f.host.clone(),
-                Arc::new(PlanningFixture { engine }),
+                Arc::new(DomainPlanner),
                 f.clock.clone(),
             )
             .await
@@ -752,9 +684,6 @@ async fn durable_boundary_regressions(
                 assert_eq!(f.prefix().await.through, head);
                 let mut invalid_history = history.clone();
                 invalid_history.push(unsafe_edit);
-                let engine = CommitmentEngine::new(
-                    CalendarEngine::from_saved(calendar_data, &bytes).unwrap(),
-                );
                 assert!(
                     engine
                         .expand_history(&invalid_history, first.start.0, 1)
@@ -976,4 +905,106 @@ async fn cur_025_service_restores_calendars_from_retained_bytes() {
     assert_eq!(service.replay_health().unwrap(), Health::Healthy);
     assert!(service.retained_calendar(&retained).await.is_ok());
     service.close().await.unwrap();
+}
+
+// The production planner plans a commitment with `CommitmentEngine` and the
+// calendar the service restores from the bytes its history retains. A
+// revision names the accounts of the revision it replaces. History stores
+// amounts normalized, so a commitment written with trailing zeros must still
+// replay.
+#[tokio::test]
+async fn cur_025_set_commitment_route() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("route.db");
+    let Seeded {
+        mut f,
+        calendar,
+        unit,
+        account,
+        ..
+    } = seeded(&path).await;
+    f.planner = Arc::new(DomainPlanner);
+    f.service = f.reopen().await;
+    support::recover_service(&f.service).await;
+    let amount = |coefficient| {
+        SourceValue::Known(Amount {
+            coefficient,
+            scale: 2,
+            unit_id: unit,
+        })
+    };
+    let mut first = commitment(&calendar.calendar_data(), unit, account);
+    first.amounts.nominal = amount(110);
+    first.legs[0].amounts = first.amounts.clone();
+    // The revision moves the leg to the catalog's other account.
+    let other = f
+        .state()
+        .records()
+        .of::<AccountComponentV1>()
+        .map(|a| a.account_id)
+        .find(|a| *a != account)
+        .unwrap();
+    let mut second = first.clone();
+    second.version = 2;
+    second.amounts.nominal = amount(250);
+    second.legs[0].amounts = second.amounts.clone();
+    second.legs[0].account_id = other;
+
+    // The history retains no bytes for this snapshot's zone.
+    let (zone, tzif) = jiff_tzdb::get("Europe/London").unwrap();
+    let mut absent = first.clone();
+    *absent.calendar_data = CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif)
+        .unwrap()
+        .calendar_data();
+    let mut body = f.body(61_000);
+    body.expected_head = CommitSeq(2);
+    body.operation = OperationV1::SetCommitment(absent);
+    let refusal = f.service.preview(f.ctx(), body).await.unwrap_err();
+    assert_eq!(refusal.class, ErrorClass::InvalidReference);
+    assert_eq!(
+        refusal.field.as_ref().map(|f| f.as_str()),
+        Some("timezone_data")
+    );
+
+    let id = RecordId::from(first.id);
+    let mut both = vec![account, other];
+    both.sort();
+    for (head, revision, accounts, invalidations) in [
+        (2, first, vec![account], vec![]),
+        (3, second, both, vec![id]),
+    ] {
+        let mut body = f.body(61_000 + u128::from(head));
+        body.expected_head = CommitSeq(head);
+        body.operation = OperationV1::SetCommitment(revision);
+        let preview = f.service.preview(f.ctx(), body.clone()).await.unwrap();
+        assert_eq!(
+            preview.effects,
+            EffectsV1 {
+                records: vec![id],
+                accounts: accounts.clone(),
+                amounts: vec![],
+                invalidations,
+            }
+        );
+        assert_eq!(
+            preview.approval_scope,
+            ApprovalScopeV1 {
+                accounts,
+                operation: DecisionKind::Planning,
+            }
+        );
+        let result = f
+            .service
+            .submit(f.ctx(), body.clone(), f.approval(&body))
+            .await
+            .unwrap();
+        assert_eq!(result.state, CommandState::Committed);
+        assert_eq!(result.commit, Some(CommitSeq(head + 1)));
+        // The service replayed the stored commitment before answering.
+        assert_eq!(result.health, vec![Health::Healthy]);
+    }
+    f.service.close().await.unwrap();
+    rebuild(&path, &dir.path().join("rebuilt.db"))
+        .await
+        .unwrap();
 }

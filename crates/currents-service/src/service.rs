@@ -1,5 +1,6 @@
 //! One serialized writer; dropping a submit future never drops admitted work.
 use crate::{ImportEvidence, admission::*, commands::*, verified_prefix::Verified};
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
     PreviewV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock, canonical_bytes,
@@ -485,13 +486,19 @@ impl Service {
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
+        let calendar = match &body.operation {
+            OperationV1::SetCommitment(commitment) => {
+                Some(self.retained_calendar(&commitment.calendar_data).await?)
+            }
+            _ => None,
+        };
         let plan = self
             .with_verified_projection(|verified| {
                 // A commit may have moved the projection while this waited.
                 if verified.state.through() != prefix.through {
                     return Err(error(ErrorClass::StaleBasis));
                 }
-                self.plan(&body, verified, import.as_ref())
+                self.plan(&body, verified, import.as_ref(), calendar)
             })
             .await??;
         if plan.frozen_batch.preconditions != prefix
@@ -571,6 +578,7 @@ impl Service {
         body: &CommandBodyV1,
         verified: &Verified,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
         match (&body.operation, import) {
             (OperationV1::PublishImport(request), Some(evidence))
@@ -580,10 +588,10 @@ impl Service {
             }
             (_, None) => {}
         }
-        let plan = self
-            .inner
-            .planner
-            .prepare(body, &verified.state, &verified.trail, import)?;
+        let plan =
+            self.inner
+                .planner
+                .prepare(body, &verified.state, &verified.trail, import, calendar)?;
         plan.validate_scope()?;
         Ok(plan)
     }
