@@ -738,12 +738,6 @@ pub(crate) fn restore(
         governing_policy: adoption.governing_policy.clone(),
     })
 }
-fn consumed(
-    state: &DomainState,
-    adoptions: &[ActivityAdoptionV1],
-) -> Result<BTreeSet<AdoptionId>, EngineError> {
-    ownership(state, adoptions).map(|o| o.consumed)
-}
 /// What one ownership check established over a set of adoptions: the
 /// pending adoptions consumed, the legs, recognitions and facts owned, and
 /// each pending adoption that nothing consumed.
@@ -882,7 +876,7 @@ impl RecognitionEngine {
         let draft = Self::draft(state, request, Admission::Ordinary, None, None)?;
         let mut all = Self::audit(state)?;
         all.push(draft.adoption);
-        consumed(&prospective(state, &draft.records), &all)?;
+        ownership(&prospective(state, &draft.records), &all)?;
         Ok(adoption_plan(request, draft.records, draft.recognition))
     }
     /// Draft one adoption. A draft that replaces the legs of `retiring` may
@@ -1182,7 +1176,7 @@ pub(crate) fn adopt_drafts<'a>(
     if added.iter().any(|id| !ids.insert(*id)) {
         return Err(duplicate("adoption_id"));
     }
-    consumed(&prospective(state, &records), &all)?;
+    ownership(&prospective(state, &records), &all)?;
     Ok(planned)
 }
 /// Plan `request`, a posted adoption that replaces the legs of `retired`,
@@ -1232,6 +1226,6 @@ pub(crate) fn replace_adoption(
         }
     }
     all.push(draft.adoption.clone());
-    consumed(&prospective(state, &draft.records), &all)?;
+    ownership(&prospective(state, &draft.records), &all)?;
     Ok((draft.records, draft.adoption, recognition))
 }
