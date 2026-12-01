@@ -471,8 +471,8 @@ fn cur_021_1_buy_commits_cash_and_quantity() {
     };
     assert_eq!(record.position, id(P));
     assert_eq!(record.recognition, buy.terms.recognition_id);
-    assert!(matches!(record.cash, SourceValue::Known(_)));
-    assert!(matches!(record.quantity, SourceValue::Known(_)));
+    assert!(record.cash.is_some());
+    assert!(record.quantity.is_some());
 
     // One native batch whose one entry balances each unit on its own.
     let batch = AccountingAdapter::freeze(&plan.accounting, &state).unwrap();
@@ -605,7 +605,7 @@ fn cur_021_1_missing_side_stays_explicit() {
 
     let cash = &rows.cash["buy"];
     let cash_only = trade(&state, 8200, TradeSideV1::Buy, Some(cash), None, 0);
-    assert_eq!(cash_only.quantity, SourceValue::Missing);
+    assert_eq!(cash_only.quantity, None);
     let next = traded(&state, &cash_only);
     assert_eq!(
         changes(&state, &next),
@@ -619,7 +619,7 @@ fn cur_021_1_missing_side_stays_explicit() {
 
     let quantity = &rows.quantity["buy"];
     let quantity_only = trade(&state, 8200, TradeSideV1::Buy, None, Some(quantity), 0);
-    assert_eq!(quantity_only.cash, SourceValue::Missing);
+    assert_eq!(quantity_only.cash, None);
     let next = traded(&state, &quantity_only);
     assert_eq!(
         changes(&state, &next),
@@ -662,7 +662,7 @@ fn cur_021_1_no_sum_of_dollars_and_shares() {
     // 0.00001 SECA exceeds exponent 4, and the engine never rounds it.
     let mut fine = buy.clone();
     let tiny = Amount::new(1, 5, unit_id(SECA_UNIT)).unwrap();
-    let SourceValue::Known(leg) = &mut fine.quantity else {
+    let Some(leg) = &mut fine.quantity else {
         panic!("a quantity leg")
     };
     leg.leg.movement = tiny;
@@ -743,7 +743,7 @@ fn quantity_buy(
 ) -> TradeRequestV1 {
     let mut request = trade(state, n, TradeSideV1::Buy, None, Some(binding), 0);
     request.position = id(position);
-    let SourceValue::Known(leg) = &mut request.quantity else {
+    let Some(leg) = &mut request.quantity else {
         panic!("a quantity side")
     };
     leg.leg.account_id = account_id(account);

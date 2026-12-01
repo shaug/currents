@@ -678,7 +678,6 @@ pub fn trade(
         .map(|l| l.leg.effective.clone())
         .next()
         .unwrap_or_else(|| date("2026-11-03"));
-    let known = |leg: Option<AdoptedLegV1>| leg.map_or(SourceValue::Missing, SourceValue::Known);
     TradeRequestV1 {
         schema_version: 1,
         id: id(n),
@@ -689,8 +688,8 @@ pub fn trade(
             legs: cash.iter().chain(&quantity).map(|l| l.leg.id).collect(),
             interpretation: SourceValue::Known(adopted.clone()),
         },
-        cash: known(cash),
-        quantity: known(quantity),
+        cash,
+        quantity,
         fee: Money::from(fee),
         terms: RecognitionTermsV1 {
             recognition_id: id::<RecognitionId>(n + 4),

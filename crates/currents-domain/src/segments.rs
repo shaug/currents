@@ -1030,7 +1030,7 @@ fn replace_quantity(
     let mut trades = Vec::new();
     let mut added: Vec<uuid::Uuid> = Vec::new();
     for trade in requested {
-        let SourceValue::Known(quantity) = &trade.quantity else {
+        let Some(quantity) = &trade.quantity else {
             return Err(EngineError::refused("backfill"));
         };
         if trade.position != position.id || !within(civil(&quantity.leg.effective)?) {
@@ -1062,13 +1062,10 @@ fn replace_quantity(
     // Each fact the old opening included moves exactly once: to a trade's
     // sources or to the new opening's inclusion map. No fact moves twice.
     let mut moved = BTreeMap::<_, usize>::new();
-    let sources = requested.iter().flat_map(|t| {
-        let sides = [&t.cash, &t.quantity];
-        sides.into_iter().filter_map(|side| match side {
-            SourceValue::Known(leg) => Some(&leg.sources),
-            _ => None,
-        })
-    });
+    let sources = requested
+        .iter()
+        .flat_map(|t| [&t.cash, &t.quantity].into_iter().flatten())
+        .map(|leg| &leg.sources);
     for source in basis.included_activity.iter().chain(sources.flatten()) {
         let count = moved.entry(fact(state, source)?).or_default();
         *count = count.saturating_add(1);

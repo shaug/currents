@@ -22,7 +22,7 @@ const CUR_021: [Vector; 8] = [
     (
         "specified-commands.json",
         "RecordTrade",
-        "d2bc8d9f2287f3e4b4731db8b0f95433f0d3cc5172ac22c4140b91bb1713059f",
+        "2ff444efe025d3e5671eec45b1253aa60281a70f40b3a4369285fab1020da77c",
     ),
     (
         "specified-commands.json",
@@ -42,7 +42,7 @@ const CUR_021: [Vector; 8] = [
     (
         "operations.json",
         "RecordTrade",
-        "34d791c45aab476a0275536e7f1078e2287a6943864e41853152bda444048e79",
+        "3004791aa9de64662df1ea23d9e0628069308c3535c5a8990cc514bf824db437",
     ),
     (
         "operations.json",
@@ -88,12 +88,12 @@ const CUR_023: [Vector; 2] = [
     (
         "specified-commands.json",
         "RecordFxExchange",
-        "b4dd1f06eb9754619d64fa170ec0d7f9f24b9aa601672eb6000b00035c427b14",
+        "7fb62a9ffa74b7b11021251f340407eb23f797c8eb8fc2282cf1f08fec36cc42",
     ),
     (
         "operations.json",
         "RecordFxExchange",
-        "b3fed55da6ce6e316faedeab7a442999b281df09323c8b3d8bb1305c3c4cee60",
+        "4089cf23c112240067f1e742b5995ad2fc3f42b0438b4d4b0965aa8e730a9a26",
     ),
 ];
 
