@@ -110,7 +110,6 @@ impl CommandPlanner for PlanningFixture {
             approval_scope: ApprovalScopeV1 {
                 accounts: c.legs.iter().map(|l| l.account_id).collect(),
                 operation: DecisionKind::Planning,
-                fields: vec!["commitment".into()],
             },
             decision_plan,
             frozen_batch,

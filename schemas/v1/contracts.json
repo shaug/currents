@@ -103016,14 +103016,6 @@
               "maxItems": 16384,
               "type": "array"
             },
-            "fields": {
-              "items": {
-                "maxLength": 1048576,
-                "type": "string"
-              },
-              "maxItems": 16384,
-              "type": "array"
-            },
             "operation": {
               "enum": [
                 "Interpretation",
@@ -103041,8 +103033,7 @@
           },
           "required": [
             "accounts",
-            "operation",
-            "fields"
+            "operation"
           ],
           "type": "object"
         },

@@ -184,10 +184,6 @@ impl CommandPlanner for DomainPlanner {
                     OperationV1::SetDatasetPolicy(_) => DecisionKind::Policy,
                     _ => DecisionKind::Interpretation,
                 },
-                fields: vec![match &body.operation {
-                    OperationV1::SetDatasetPolicy(_) => "dataset-policy".into(),
-                    _ => "relationship-source".into(),
-                }],
             },
             decision_id: derived_id(body.command_id, 200_000)?,
             manifest_id: derived_id(body.command_id, 300_000)?,
