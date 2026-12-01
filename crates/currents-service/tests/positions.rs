@@ -15,7 +15,10 @@ use currents_types::{
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, SetDatasetPolicyV1,
     },
-    queries::{AccountScope, AggregateV1, FreshnessStatus, FreshnessV1, PositionResponseV1},
+    queries::{
+        AccountScope, AggregateObstructionV1, AggregateV1, FreshnessStatus, FreshnessV1,
+        MissingInputV1, PositionResponseV1,
+    },
     records::AuthoritativeRecordV1,
     state::DomainState,
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
@@ -528,7 +531,7 @@ async fn cur_018_policy_priority_edit_affects_only_ties() {
         SourceValue::Known(vec![fixture::id(S2), fixture::id(S1)]),
     );
     let (before, after, _) = world.change(57_020, request, &[Name::B]).await;
-    let conflict = "conflict".to_string();
+    let conflict = MissingInputV1::Conflict;
     assert_eq!(after.selected_basis, vec![fixture::id(3020)]);
     assert!(!after.missing_inputs.contains(&conflict));
     assert!(before.selected_basis.is_empty());
@@ -589,7 +592,7 @@ async fn cur_018_policy_unknown_not_defaulted() {
         assert_eq!(components.len(), response.scope.components.len());
         assert_eq!(
             obstructions,
-            &vec!["unknown_reporting_currency".to_string()]
+            &vec![AggregateObstructionV1::UnknownReportingCurrency]
         );
     }
     // No zone and no reporting unit stands in for either unknown.

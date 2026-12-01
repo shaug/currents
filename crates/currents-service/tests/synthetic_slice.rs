@@ -28,7 +28,7 @@ use currents_types::{
     },
     ids::{AccountId, CommandId, CommitSeq, DatasetId, Digest, InstanceId, RecordId, UnitId},
     ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
-    queries::{HistoryItemV1, HistoryResponseV1, IncompleteBucketV1},
+    queries::{HistoryItemV1, HistoryResponseV1, IncompleteBucketV1, MissingInputV1},
     recognition::{AccountOriginV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -164,7 +164,7 @@ impl CommandPlanner for Planner {
                 incomplete_buckets: vec![IncompleteBucketV1 {
                     accounts: query.accounts.clone(),
                     scope: query.basis.effective_scope.clone(),
-                    missing_inputs: vec!["Unknown opening; movements only, not a balance".into()],
+                    missing_inputs: vec![MissingInputV1::UnknownOpening],
                 }],
                 next_cursor: None,
             }),
