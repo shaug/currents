@@ -5,6 +5,7 @@ use crate::{
     dependents::{self, Change, Dependents, OrganizationQuestionV1},
     investments::replay::trade_request,
     recognition::{adopt_drafts, fact, restore},
+    replay::Transition,
 };
 use currents_types::{
     accounting::{AccountingIndexV1, MAX_CLOSURE_OPERATIONS, MAX_COMMIT_ITEMS},
@@ -1178,13 +1179,14 @@ fn replace_quantity(
     Ok(ready(records, invalidations, corrections))
 }
 /// The plan a successor segment's commit records, derived again from the
-/// prior prefix with the request the commit's records restore.
+/// prior prefix with the request the commit's records restore from the next
+/// projection.
 pub(crate) fn replayed(
-    prior: &DomainState,
-    next: &DomainState,
+    transition: &mut Transition,
     commit: &DomainCommitV1,
     successor: &AccountingSegmentV1,
 ) -> Result<DecisionPlan, EngineError> {
+    let next = transition.next();
     let mut owners = BTreeMap::<RecognitionId, Vec<&ActivityAdoptionV1>>::new();
     let mut traded = BTreeMap::<RecognitionId, Vec<&TradeV1>>::new();
     for a in next.records().of::<ActivityAdoptionV1>() {
@@ -1246,6 +1248,9 @@ pub(crate) fn replayed(
             _ => {}
         }
     }
+    // The opening's request, refused in its place below if it fails.
+    let opening = draft(successor.opening, "opening");
+    let prior = transition.prior();
     let Some(component) = prior.records().find(successor.component) else {
         return Err(incomplete());
     };
@@ -1271,7 +1276,7 @@ pub(crate) fn replayed(
         prior_segment: successor
             .prior_segment
             .ok_or_else(|| EngineError::refused("prior_segment").naming(successor.id))?,
-        opening: draft(successor.opening, "opening")?,
+        opening: opening?,
         approved_accounts: successor.approved_accounts.clone(),
         backfill,
     };

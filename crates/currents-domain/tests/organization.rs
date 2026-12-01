@@ -698,6 +698,27 @@ fn cur_019_revision_guards() {
 
     // A second successor of version 1.
     organized.refuses_records(vec![revise(&coffee_v1, 701)]);
+    // Replay refuses a commit that restates version 1 beside a version 0
+    // policy for the definition, which it checks before the policy.
+    let mut policy = organized
+        .state
+        .dataset_policies()
+        .values()
+        .next()
+        .unwrap()
+        .clone();
+    policy.version = 0;
+    let both = unposted(
+        &organized.state,
+        vec![
+            AuthoritativeRecordV1::Organization(coffee_v1.clone()),
+            AuthoritativeRecordV1::DatasetPolicy(policy),
+        ],
+    );
+    assert_eq!(
+        admit(&organized.state, &both).unwrap_err(),
+        EngineError::refused("id").naming(coffee_v1.id)
+    );
     // Version 3 after version 1.
     let travel = organized.definition(TRAVEL);
     organized.refuses_records(vec![OrganizationRecordV1 {
