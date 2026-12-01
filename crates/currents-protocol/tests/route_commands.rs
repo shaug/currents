@@ -1,9 +1,25 @@
-//! CUR-024 wire vectors for manual observations and loan payments.
+//! Wire vectors for the owner command routes: CUR-023 currency exchanges, and
+//! CUR-024 manual observations and loan payments.
 use currents_protocol::{CommandBodyV1, canonical_bytes, command_digest, decode};
 use serde_json::Value;
 
-/// Each vector's fixture file, operation kind and recorded command digest.
-const VECTORS: [(&str, &str, &str); 4] = [
+/// A vector's fixture file, operation kind and recorded command digest.
+type Vector = (&'static str, &'static str, &'static str);
+
+const CUR_023: [Vector; 2] = [
+    (
+        "specified-commands.json",
+        "RecordFxExchange",
+        "b4dd1f06eb9754619d64fa170ec0d7f9f24b9aa601672eb6000b00035c427b14",
+    ),
+    (
+        "operations.json",
+        "RecordFxExchange",
+        "b3fed55da6ce6e316faedeab7a442999b281df09323c8b3d8bb1305c3c4cee60",
+    ),
+];
+
+const CUR_024: [Vector; 4] = [
     (
         "specified-commands.json",
         "RecordManualPosition",
@@ -43,11 +59,22 @@ fn vector(file: &str, kind: &str) -> Value {
 }
 
 #[test]
+fn cur_023_wire_vectors_round_trip() {
+    round_trip(&CUR_023);
+}
+
+#[test]
 fn cur_024_wire_vectors_round_trip() {
+    round_trip(&CUR_024);
+}
+
+/// Each vector decodes, re-encodes to its canonical bytes, has its recorded
+/// digest and satisfies the schema, which refuses it with a nil ID.
+fn round_trip(vectors: &[Vector]) {
     let schema: Value =
         serde_json::from_slice(include_bytes!("../../../schemas/v1/contracts.json")).unwrap();
     let command = &schema["$defs"]["CommandBodyV1"];
-    for (file, kind, digest) in VECTORS {
+    for &(file, kind, digest) in vectors {
         let case = vector(file, kind);
         let body: CommandBodyV1 = decode(&serde_json::to_vec(&case).unwrap()).unwrap();
         assert_eq!(

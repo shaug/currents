@@ -19,7 +19,7 @@ use currents_types::{
     commands::{
         AccountingIntent, CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead,
     },
-    errors::{EngineError, ErrorClass},
+    errors::{EngineError, ErrorClass, Health},
     evidence::ImportResult,
     ids::{
         AccountId, CommandId, CommitSeq, CommitmentId, DatasetId, DecisionId, Digest, InstanceId,
@@ -928,4 +928,56 @@ fn cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs() {
         refused += 1;
     }
     assert_eq!(refused, 3);
+}
+
+// The service restores a calendar from the timezone bytes its history
+// retains, so a planning route or forecast never reads an installed timezone
+// database.
+#[tokio::test]
+async fn cur_025_service_restores_calendars_from_retained_bytes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("calendars.db");
+    let Seeded {
+        f,
+        calendar,
+        unit,
+        account,
+        ..
+    } = seeded(&path).await;
+    let service = f.reopen().await;
+    let retained = calendar.calendar_data();
+    // Before recovery the service has no verified prefix to read at.
+    let unrecovered = service.retained_calendar(&retained).await.err().unwrap();
+    assert_eq!(unrecovered.class, ErrorClass::ResultUnknown);
+    support::recover_service(&service).await;
+
+    let restored = service.retained_calendar(&retained).await.unwrap();
+    assert_eq!(restored.calendar_data(), retained);
+    let c = commitment(&retained, unit, account);
+    assert_eq!(
+        restored.expand(&c, c.start.0, 3).unwrap(),
+        calendar.expand(&c, c.start.0, 3).unwrap()
+    );
+
+    // The history retains no bytes for this zone.
+    let (zone, tzif) = jiff_tzdb::get("Europe/London").unwrap();
+    let absent = CalendarEngine::new(zone, jiff_tzdb::VERSION, tzif)
+        .unwrap()
+        .calendar_data();
+    let refusal = service.retained_calendar(&absent).await.err().unwrap();
+    assert_eq!(refusal.class, ErrorClass::InvalidReference);
+    assert_eq!(
+        refusal.field.as_ref().map(|f| f.as_str()),
+        Some("timezone_data")
+    );
+    // The retained bytes, under a calendar version the engine does not support.
+    let mut unsupported = retained.clone();
+    unsupported.calendar_version = 2;
+    let refusal = service.retained_calendar(&unsupported).await.err().unwrap();
+    assert_eq!(refusal.class, ErrorClass::InvalidReference);
+
+    // Refusals leave the service healthy and the retained calendar readable.
+    assert_eq!(service.replay_health().unwrap(), Health::Healthy);
+    assert!(service.retained_calendar(&retained).await.is_ok());
+    service.close().await.unwrap();
 }

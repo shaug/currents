@@ -20,9 +20,13 @@ after the bundled release changes. calendar_data() produces the
 existing ForecastCalendarDataV1 snapshot with content digest, byte count and
 application/tzif media type. The trusted owner retains these exact bytes through
 accepted content history before accepting a commitment that references them.
-The planning crate does not retrieve or stage content. A missing content object
-fails the storage reference audit. A caller must supply retained bytes and their
-recorded name/version, never substitute whatever tzdb happens to be installed.
+The planning crate does not retrieve or stage content; the service reads it.
+`Service::retained_calendar` restores the calendar a snapshot names from the
+bytes the history retains, with from_saved, and refuses a snapshot whose bytes
+the history lacks. Replay restores each stored commitment's calendar from the
+same bytes. A missing content object fails the storage reference audit. A
+caller must supply retained bytes and their recorded name/version, never
+substitute whatever tzdb happens to be installed.
 Expansion compares the entire snapshot. A changed digest, length, zone or
 release label fails visibly. A newer library/database does not rewrite an
 existing snapshot or expanded result.

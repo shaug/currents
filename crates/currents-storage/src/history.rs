@@ -552,7 +552,7 @@ impl Writer {
             for chunk in records.chunks(PROBES_PER_QUERY) {
                 let ids: Vec<&str> = chunk.iter().map(String::as_str).collect();
                 let counts = tx
-                    .definition_kind_counts(&ids, crate::references::RECORDS, number)
+                    .definition_kind_counts(&ids, &crate::references::RECORDS, number)
                     .await?;
                 if !one_kind_each(ids.len(), &counts) {
                     return Err(EngineError::invalid());
@@ -752,6 +752,18 @@ impl HistoryReader {
             digest,
             next: 0,
         })
+    }
+    /// Whether a commit through `through` retains the content `digest` names.
+    /// `stream_content` still verifies the bytes.
+    pub async fn retains(&self, through: CommitSeq, digest: Digest) -> Result<bool, EngineError> {
+        let found: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM currents_blobs WHERE digest=? AND first_seq<=?")
+                .bind(digest.0.as_slice())
+                .bind(seq(through)?)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|error| schema::pool_failure(&self.rejection, error))?;
+        Ok(found.is_some())
     }
     pub async fn content_count(&self, through: CommitSeq) -> Result<u64, EngineError> {
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM currents_blobs WHERE first_seq<=?")
@@ -1129,7 +1141,8 @@ async fn record_effects_resolve(
     effects: &EffectsV1,
     through: i64,
 ) -> Result<bool, EngineError> {
-    let kinds = serde_json::to_string(crate::references::RECORDS).map_err(|_| schema::failure())?;
+    let kinds =
+        serde_json::to_string(&*crate::references::RECORDS).map_err(|_| schema::failure())?;
     for chunk in crate::references::effect_records(effects).chunks(PROBES_PER_QUERY) {
         let ids = serde_json::to_string(chunk).map_err(|_| schema::failure())?;
         let counts: Vec<i64> = sqlx::query_scalar(DEFINITION_KIND_COUNTS)

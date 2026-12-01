@@ -147,6 +147,8 @@ fn allowed_internal(name: &str) -> &'static [&'static str] {
     match name {
         "currents-types" => &[],
         "currents-protocol" => &["currents-types"],
+        // Planning reads the forecast inputs the service gathers with domain
+        // engines (C12), so it never reaches domain code itself.
         "currents-domain" | "currents-planning" | "currents-acquisition" => &["currents-types"],
         // Accounting sorts its writer transaction's driver errors with cipher's
         // `CipherError::of`, as storage sorts every read.
@@ -189,8 +191,13 @@ fn sqlite_dependency_allowed(name: &str, dependency: &str) -> bool {
 }
 
 fn direction(manifest: &Path) -> Result<Value> {
-    let meta = metadata(manifest)?;
-    for p in packages(&meta)? {
+    refuse_forbidden(&metadata(manifest)?)?;
+    Ok(json!({"manifest":manifest,"dependency_direction":"accepted"}))
+}
+/// Fails on the first shipped dependency of a Currents package that the
+/// layering rules forbid. `meta` is `cargo metadata` output.
+fn refuse_forbidden(meta: &Value) -> Result<()> {
+    for p in packages(meta)? {
         let name = p["name"].as_str().ok_or("missing package name")?;
         if !name.starts_with("currents-") {
             continue;
@@ -233,7 +240,7 @@ fn direction(manifest: &Path) -> Result<Value> {
             }
         }
     }
-    Ok(json!({"manifest":manifest,"dependency_direction":"accepted"}))
+    Ok(())
 }
 fn inventory(path: &Path, artifact_root: Option<&Path>) -> Result<Value> {
     let data = read_json(path)?;
@@ -745,5 +752,48 @@ mod cipher_direction_tests {
         for dependency in ["sqlx", "sqlx-core", "sqlx-sqlite", "libsqlite3-sys"] {
             assert!(sqlite_dependency_allowed("currents-cipher", dependency));
         }
+    }
+}
+
+#[cfg(test)]
+mod planning_direction_tests {
+    use super::refuse_forbidden;
+    use serde_json::{Value, json};
+    /// `cargo metadata` output for one package and its shipped dependencies.
+    fn package(name: &str, dependencies: &[&str]) -> Value {
+        let dependencies: Vec<_> = dependencies
+            .iter()
+            .map(|d| json!({"name": d, "kind": null}))
+            .collect();
+        json!({"packages": [{"name": name, "dependencies": dependencies}]})
+    }
+    #[test]
+    fn planning_depends_only_on_types() {
+        let planning = ["currents-types", "jiff", "jiff-tzdb", "sha2"];
+        assert_eq!(
+            refuse_forbidden(&package("currents-planning", &planning)),
+            Ok(())
+        );
+        for engine in [
+            "currents-domain",
+            "currents-storage",
+            "currents-accounting",
+            "currents-service",
+        ] {
+            assert_eq!(
+                refuse_forbidden(&package("currents-planning", &[engine])),
+                Err(format!(
+                    "forbidden dependency: currents-planning -> {engine}"
+                ))
+            );
+        }
+    }
+    #[test]
+    fn service_gathers_forecast_inputs_with_domain_and_planning() {
+        let service = ["currents-domain", "currents-planning", "currents-storage"];
+        assert_eq!(
+            refuse_forbidden(&package("currents-service", &service)),
+            Ok(())
+        );
     }
 }

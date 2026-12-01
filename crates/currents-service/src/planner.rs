@@ -73,6 +73,9 @@ impl CommandPlanner for DomainPlanner {
             OperationV1::RecordLoanPayment(request) => {
                 currents_domain::loans::LoanEngine::recognize(state, request)?
             }
+            OperationV1::RecordFxExchange(request) => {
+                currents_domain::fx::FxEngine::recognize(state, request)?
+            }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
             // the request's changes adopt (ruling G8 on #27).
@@ -146,9 +149,9 @@ impl CommandPlanner for DomainPlanner {
                 accounts,
                 operation: match &body.operation {
                     OperationV1::SetAccountCatalog(_) => DecisionKind::Catalog,
-                    OperationV1::AdoptActivity(_) | OperationV1::RecordLoanPayment(_) => {
-                        DecisionKind::Recognition
-                    }
+                    OperationV1::AdoptActivity(_)
+                    | OperationV1::RecordLoanPayment(_)
+                    | OperationV1::RecordFxExchange(_) => DecisionKind::Recognition,
                     OperationV1::SetDatasetPolicy(_) => DecisionKind::Policy,
                     _ => DecisionKind::Interpretation,
                 },

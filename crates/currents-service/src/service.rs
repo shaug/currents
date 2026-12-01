@@ -1090,6 +1090,8 @@ impl Service {
     }
 }
 
+pub(crate) mod calendar;
+
 #[cfg(test)]
 mod advance_tests;
 #[cfg(test)]
