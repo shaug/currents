@@ -51,6 +51,9 @@ struct Inner {
     recovery: crate::replay::RecoveryControl,
     #[cfg(feature = "synthetic-test-fixtures")]
     controls: Mutex<BTreeMap<CommandId, Arc<CommitControl>>>,
+    /// Synthetic tests only: wakes waiters each time a command is admitted.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    admitted: tokio::sync::Notify,
     /// Unit tests only: the next commit signals the first channel, then waits
     /// for the second before its projection step.
     #[cfg(test)]
@@ -115,6 +118,8 @@ impl Service {
                 recovery: crate::replay::RecoveryControl::default(),
                 #[cfg(feature = "synthetic-test-fixtures")]
                 controls: Mutex::new(BTreeMap::new()),
+                #[cfg(feature = "synthetic-test-fixtures")]
+                admitted: tokio::sync::Notify::new(),
                 #[cfg(test)]
                 before_advance: Mutex::new(None),
             }),
@@ -678,6 +683,8 @@ impl Service {
         });
         self.inner.tasks.lock().await.push(task);
         drop(admissions);
+        #[cfg(feature = "synthetic-test-fixtures")]
+        self.inner.admitted.notify_waiters();
         rx.await
             .unwrap_or_else(|_| Ok(status(id, digest, CommandState::ResultUnknown)))
     }
@@ -1042,6 +1049,12 @@ impl Service {
             let _ = reached.send(());
             let _ = resume.await;
         }
+    }
+    /// Wakes its waiters each time a command is admitted.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    #[doc(hidden)]
+    pub fn admitted(&self) -> &tokio::sync::Notify {
+        &self.inner.admitted
     }
     #[cfg(feature = "synthetic-test-fixtures")]
     #[doc(hidden)]

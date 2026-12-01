@@ -40,7 +40,7 @@ async fn cur_010_1() {
         let c = f.ctx();
         async move { s.submit(c, b, auth).await }
     });
-    wait_for(|| control.commit_submitted()).await;
+    test_fixtures::wait_paused(&control).await;
     caller.abort(); // Lost caller, not cancellation of the admitted writer.
     test_fixtures::release_control(&control);
     f.service.drain().await.unwrap();
@@ -140,7 +140,7 @@ async fn cur_010_2() {
         .set_test_control(first.command_id, held.clone())
         .unwrap();
     let a = f.spawn(&first).await;
-    wait_for(|| held.commit_submitted()).await;
+    test_fixtures::wait_paused(&held).await;
     let b = f.spawn(&second).await;
     wait_pending(
         &f.service,
@@ -215,7 +215,7 @@ async fn cur_010_3() {
             .set_test_control(first.command_id, held.clone())
             .unwrap();
         let a = f.spawn(&first).await;
-        wait_for(|| held.commit_submitted()).await;
+        test_fixtures::wait_paused(&held).await;
         let second = f.body(33);
         let b = f.spawn(&second).await;
         wait_pending(
@@ -312,8 +312,10 @@ async fn cur_010_4() {
             .set_test_control(body.command_id, control.clone())
             .unwrap();
         let _task = f.spawn(&body).await;
-        wait_for(|| control.commit_submitted()).await;
-        std::fs::write(path.with_extension("submitted"), b"submitted").unwrap();
+        test_fixtures::wait_paused(&control).await;
+        use std::io::Write;
+        println!("CUR010_COMMIT_SUBMITTED");
+        std::io::stdout().flush().unwrap();
         std::future::pending::<()>().await;
         return;
     }
@@ -327,7 +329,7 @@ async fn cur_010_4() {
         .set_test_control(first.command_id, held.clone())
         .unwrap();
     let a = f.spawn(&first).await;
-    wait_for(|| held.commit_submitted()).await;
+    test_fixtures::wait_paused(&held).await;
     let b = f.spawn(&queued).await;
     wait_pending(
         &f.service,
@@ -389,7 +391,8 @@ async fn cur_010_4() {
         .set_test_control(body.command_id, control.clone())
         .unwrap();
     let task = f.spawn(&body).await;
-    wait_for(|| control.completed_operations() == 5).await;
+    test_fixtures::wait_paused(&control).await;
+    assert_eq!(control.completed_operations(), 5);
     assert_eq!(
         f.service
             .cancel(f.ctx(), body.command_id)
@@ -439,14 +442,12 @@ async fn cur_010_4() {
             .set_test_control(first.command_id, control.clone())
             .unwrap();
         let a = f.spawn(&first).await;
-        wait_for(|| {
-            if submitted {
-                control.commit_submitted()
-            } else {
-                control.completed_operations() == 5
-            }
-        })
-        .await;
+        test_fixtures::wait_paused(&control).await;
+        assert!(if submitted {
+            control.commit_submitted()
+        } else {
+            control.completed_operations() == 5
+        });
         let b = f.spawn(&queued).await;
         wait_pending(
             &f.service,
@@ -459,7 +460,10 @@ async fn cur_010_4() {
             let service = f.service.clone();
             async move { service.close().await }
         });
-        wait_for(|| f.host.revoked.load(std::sync::atomic::Ordering::SeqCst)).await;
+        wait_for(&f.host.revocation, || {
+            f.host.revoked.load(std::sync::atomic::Ordering::SeqCst)
+        })
+        .await;
         if submitted {
             assert!(!close.is_finished());
             test_fixtures::release_control(&control);
@@ -507,13 +511,28 @@ async fn cur_010_4() {
     let mut child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "cur_010_4", "--nocapture"])
         .env("CUR010_CRASH_PATH", &path)
-        .stdout(output.try_clone().unwrap())
+        .stdout(std::process::Stdio::piped())
         .stderr(output)
         .spawn()
         .unwrap();
-    wait_for(|| path.with_extension("submitted").exists()).await;
+    let stdout = child.stdout.take().unwrap();
+    let (send, receive) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in std::io::BufReader::new(stdout).lines() {
+            if line.unwrap_or_default().contains("CUR010_COMMIT_SUBMITTED") {
+                let _ = send.send(());
+                return;
+            }
+        }
+    });
+    let submitted = receive
+        .recv_timeout(std::time::Duration::from_secs(20))
+        .is_ok();
     child.kill().unwrap();
     assert!(!child.wait().unwrap().success());
+    reader.join().unwrap();
+    assert!(submitted, "child never submitted COMMIT");
     let f = Fixture::unrecovered(path).await;
     let body = f.body(70);
     assert_eq!(

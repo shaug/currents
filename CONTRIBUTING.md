@@ -61,16 +61,16 @@ spreads them evenly. In CI the core gate prints each test's start time and
 duration and fails when a test runs past its limit. Every run of the workspace
 gate, local or CI, fails when the list names a test that no longer exists.
 Local runs do not check limits, because local machines vary too much. Each
-limit is about twice the test's slowest CI time, and its reason records that
-measurement. AGENTS.md gives the rules for adding an entry.
+limit leaves room above the test's slowest time in recent main CI runs, and its
+reason records that measurement. AGENTS.md gives the rules for adding an entry.
 
 The quality gate also rejects a function under `crates/` that calls
 `Command::new("cargo")` or `Command::new(env!("CARGO"))`, directly or through
 other functions or methods in the same file, unless
 `docs/nested-cargo-tests.json` lists that file and function with a reason, and
-it rejects entries whose function no longer starts cargo. CI job timeouts sit
-at about twice the slowest job in recent runs, so a job that doubles in time
-fails instead of running for an hour.
+it rejects entries whose function no longer starts cargo. Each CI job's timeout
+leaves room above that job's slowest recent run, so a job that slows down
+sharply fails instead of running for an hour.
 
 The quality gate's dependency check (`cargo xtask qualify dependencies`) runs
 cargo-deny and rejects a dependency with no use. A normal or build dependency

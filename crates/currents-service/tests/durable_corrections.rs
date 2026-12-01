@@ -369,7 +369,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
         manifest_id: fixture::id(9501),
         control,
     };
-    use currents_accounting::test_fixtures::{ClosureFault, fault_control};
+    use currents_accounting::test_fixtures::{ClosureFault, fault_control, wait_paused};
     use currents_service::synthetic_commit_verified_correction;
     use currents_storage::CommitFailure;
     let writer = source.writer();
@@ -391,9 +391,7 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
     );
     let control = Arc::new(fault_control(ClosureFault::PauseBetweenCorrectionEntries));
     let cancel_between_entries = async {
-        while control.completed_operations() == 0 {
-            tokio::task::yield_now().await;
-        }
+        wait_paused(&control).await;
         let completed = control.completed_operations();
         assert!(control.request_cancel());
         completed
@@ -1107,7 +1105,7 @@ async fn cur_016_segment_commit_rejects_stale_or_altered_plans() {
 
 #[tokio::test]
 async fn cur_016_segment_cancel_and_retry() {
-    use currents_accounting::test_fixtures::{ClosureFault, fault_control};
+    use currents_accounting::test_fixtures::{ClosureFault, fault_control, wait_paused};
     use currents_service::synthetic_commit_verified_segment;
     use currents_storage::CommitFailure;
     let dir = tempfile::tempdir().unwrap();
@@ -1129,9 +1127,8 @@ async fn cur_016_segment_cancel_and_retry() {
     );
     let control = prepared.control.clone();
     let cancel = async {
-        while control.completed_operations() == 0 {
-            tokio::task::yield_now().await;
-        }
+        wait_paused(&control).await;
+        assert!(control.completed_operations() > 0);
         assert!(control.request_cancel());
     };
     let (outcome, ()) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
@@ -1214,7 +1211,9 @@ async fn cur_016_segment_cancel_and_retry() {
 
 #[tokio::test]
 async fn cur_016_4_1200_operation_replacement_is_atomic() {
-    use currents_accounting::test_fixtures::{ClosureFault, fault_control, release_control};
+    use currents_accounting::test_fixtures::{
+        ClosureFault, fault_control, release_control, wait_paused,
+    };
     use currents_service::{ReplayCoordinator, synthetic_commit_verified_segment};
     use currents_storage::CommitFailure;
     // Each full read of this history costs seconds, so the test reads it
@@ -1237,9 +1236,8 @@ async fn cur_016_4_1200_operation_replacement_is_atomic() {
     let prepared = identical(fault_control(ClosureFault::PauseAfter1200));
     let control = prepared.control.clone();
     let cancel = async {
-        while control.completed_operations() < 1200 {
-            tokio::task::yield_now().await;
-        }
+        wait_paused(&control).await;
+        assert_eq!(control.completed_operations(), 1200);
         assert!(control.request_cancel());
     };
     let (outcome, ()) = tokio::time::timeout(std::time::Duration::from_secs(120), async {
@@ -1272,9 +1270,7 @@ async fn cur_016_4_1200_operation_replacement_is_atomic() {
     let prepared = identical(fault_control(ClosureFault::PauseAfter600));
     let control = prepared.control.clone();
     let observe = async {
-        while control.completed_operations() < 600 {
-            tokio::task::yield_now().await;
-        }
+        wait_paused(&control).await;
         assert_eq!(control.completed_operations(), 600);
         assert_eq!(history.audit_report().await.unwrap(), prior);
         release_control(&control);
