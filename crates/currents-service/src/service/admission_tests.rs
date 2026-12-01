@@ -97,13 +97,15 @@ async fn a_canceled_command_waiting_for_the_writer_keeps_its_entry() {
         }
     }
 
-    // Its task has not run, so its entry makes no room.
+    // Its task has not run, so its entry makes no room. An admitted submit
+    // would wait for the writer this test holds.
     let next = f.body(91);
     let auth = f.approve(&next).await;
-    assert_eq!(
-        f.service.submit(f.ctx(), next, auth).await.unwrap_err(),
-        EngineError::invalid()
-    );
+    let submit = f.service.submit(f.ctx(), next, auth);
+    let refused = tokio::time::timeout(std::time::Duration::from_secs(20), submit)
+        .await
+        .expect("the submit was admitted and waited for the writer");
+    assert_eq!(refused.unwrap_err(), EngineError::invalid());
     drop(serial);
     let settled = task.await.unwrap().unwrap();
     assert_eq!(settled.state, CommandState::DefinitelyNotCommitted);
