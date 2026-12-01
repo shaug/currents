@@ -388,7 +388,7 @@ async fn real_service_transfer_mode(
             .set_test_control(body.command_id, control.clone())
             .unwrap();
         let caller = f.spawn(&body).await;
-        test_fixtures::wait_paused(&control).await;
+        support::wait_paused(&control).await;
         assert_eq!(control.completed_operations(), 8);
         f.service.cancel(f.ctx(), body.command_id).await.unwrap();
         test_fixtures::release_control(&control);

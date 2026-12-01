@@ -596,7 +596,7 @@ async fn cur_014_2_slice_fault() {
                 .set_test_control(body.command_id, control.clone())
                 .unwrap();
             let _task = f.spawn(&body).await;
-            test_fixtures::wait_paused(&control).await;
+            support::wait_paused(&control).await;
             assert!(control.completed_operations() > 0);
             assert!(!control.commit_submitted());
         } else {
@@ -702,7 +702,7 @@ async fn cur_014_2_slice_fault() {
         .set_test_control(body.command_id, control.clone())
         .unwrap();
     let caller = f.spawn(&body).await;
-    test_fixtures::wait_paused(&control).await;
+    support::wait_paused(&control).await;
     caller.abort();
     test_fixtures::release_control(&control);
     f.service.drain().await.unwrap();
@@ -804,7 +804,7 @@ async fn cur_014_2_import_rejection_and_cancel() {
     // it while it is still queued settles it as DefinitelyNotCommitted. The
     // import posts no native operations, so completed_operations() stays 0
     // and cannot show that the command started.
-    test_fixtures::wait_paused(&control).await;
+    support::wait_paused(&control).await;
     assert_eq!(
         f.service
             .cancel(f.ctx(), body.command_id)

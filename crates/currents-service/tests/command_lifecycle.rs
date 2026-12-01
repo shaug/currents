@@ -40,7 +40,7 @@ async fn cur_010_1() {
         let c = f.ctx();
         async move { s.submit(c, b, auth).await }
     });
-    test_fixtures::wait_paused(&control).await;
+    wait_paused(&control).await;
     caller.abort(); // Lost caller, not cancellation of the admitted writer.
     test_fixtures::release_control(&control);
     f.service.drain().await.unwrap();
@@ -140,7 +140,7 @@ async fn cur_010_2() {
         .set_test_control(first.command_id, held.clone())
         .unwrap();
     let a = f.spawn(&first).await;
-    test_fixtures::wait_paused(&held).await;
+    wait_paused(&held).await;
     let b = f.spawn(&second).await;
     wait_pending(
         &f.service,
@@ -215,7 +215,7 @@ async fn cur_010_3() {
             .set_test_control(first.command_id, held.clone())
             .unwrap();
         let a = f.spawn(&first).await;
-        test_fixtures::wait_paused(&held).await;
+        wait_paused(&held).await;
         let second = f.body(33);
         let b = f.spawn(&second).await;
         wait_pending(
@@ -312,7 +312,7 @@ async fn cur_010_4() {
             .set_test_control(body.command_id, control.clone())
             .unwrap();
         let _task = f.spawn(&body).await;
-        test_fixtures::wait_paused(&control).await;
+        wait_paused(&control).await;
         use std::io::Write;
         println!("CUR010_COMMIT_SUBMITTED");
         std::io::stdout().flush().unwrap();
@@ -329,7 +329,7 @@ async fn cur_010_4() {
         .set_test_control(first.command_id, held.clone())
         .unwrap();
     let a = f.spawn(&first).await;
-    test_fixtures::wait_paused(&held).await;
+    wait_paused(&held).await;
     let b = f.spawn(&queued).await;
     wait_pending(
         &f.service,
@@ -391,7 +391,7 @@ async fn cur_010_4() {
         .set_test_control(body.command_id, control.clone())
         .unwrap();
     let task = f.spawn(&body).await;
-    test_fixtures::wait_paused(&control).await;
+    wait_paused(&control).await;
     assert_eq!(control.completed_operations(), 5);
     assert_eq!(
         f.service
@@ -442,7 +442,7 @@ async fn cur_010_4() {
             .set_test_control(first.command_id, control.clone())
             .unwrap();
         let a = f.spawn(&first).await;
-        test_fixtures::wait_paused(&control).await;
+        wait_paused(&control).await;
         assert!(if submitted {
             control.commit_submitted()
         } else {

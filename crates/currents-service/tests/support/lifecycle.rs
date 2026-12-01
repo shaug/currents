@@ -1,5 +1,5 @@
 use super::service_api::*;
-use currents_accounting::AccountingAdapter;
+use currents_accounting::{AccountingAdapter, ClosureControl, test_fixtures};
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_protocol::{
     ApprovalScopeV1, AuthorizationEnvelope, CommandBodyV1, OperationV1, PreviewV1, ProtocolVersion,
@@ -612,6 +612,15 @@ pub async fn wait_for(signal: &Notify, condition: impl Fn() -> bool) {
     })
     .await
     .expect("expected lifecycle point not reached");
+}
+/// Waits until the writer reaches the control's pause point.
+pub async fn wait_paused(control: &ClosureControl) {
+    tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        test_fixtures::wait_paused(control),
+    )
+    .await
+    .expect("the writer did not reach its pause point");
 }
 /// Waits until the service has admitted the command, checking after each admission.
 pub async fn wait_pending(s: &Service, c: RequestContext, id: CommandId, digest: Digest) {
