@@ -1,8 +1,10 @@
 //! The owner command routes through the encrypted service, from their golden
-//! wire commands: CUR-023 currency exchanges, with the rates and holdings
-//! imports beside them, and CUR-024 manual observations and loan payments
-//! (ruling G2 on #33).
+//! wire commands: CUR-021 and CUR-022 security, position, trade, basis, lot
+//! transfer, split and split correction commands, CUR-023 currency
+//! exchanges, with the rates and holdings imports beside them, and CUR-024
+//! manual observations and loan payments (ruling G2 on #33).
 use currents_acquisition::{capture::BoundedEvidence, parse::FileParser};
+use currents_domain::investments::InvestmentEngine;
 use currents_protocol::{
     CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, QueryV1, RequestContext,
 };
@@ -26,7 +28,7 @@ use currents_types::{
     recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
     records::AuthoritativeRecordV1,
     state::{DomainState, Records},
-    time::SourceValue,
+    time::{SourceValue, TemporalValue},
 };
 use std::{
     path::Path,
@@ -40,12 +42,17 @@ mod counting;
 mod fixture;
 #[path = "support/replay.rs"]
 mod replay;
+#[path = "../../currents-domain/tests/support/security_transfers.rs"]
+mod security_transfers;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
 #[path = "support/financial_service.rs"]
 #[allow(dead_code)]
 mod support_financial;
+#[path = "../../currents-domain/tests/support/transfers.rs"]
+#[allow(dead_code)]
+mod transfer_fixtures;
 use counting::Counting;
 use support_financial::*;
 
@@ -696,5 +703,251 @@ async fn cur_023_rates_and_holdings_import() {
         panic!("one holding")
     };
     assert_eq!(holding.security, None);
+    replays_identically(f, &path).await;
+}
+
+/// Whole-share security SECA, its unit and its unit catalog, as the golden
+/// `DeclareSecurity` declares them.
+const SECA: u32 = 6000;
+const SECA_UNIT: u32 = 6001;
+/// Position P holds SECA on quantity account Q with carrying account K, and
+/// position P2 on Q2 with K2. QC is quantity control, DC disposal clearing,
+/// G realized gain and T the clearing account a transfer of SECA passes
+/// through. Cash moves on the checking account C.
+const Q: u32 = 6100;
+const K: u32 = 6110;
+const QC: u32 = 6120;
+const DC: u32 = 6130;
+const G: u32 = 6160;
+const Q2: u32 = 6180;
+const K2: u32 = 6190;
+const T: u32 = 6280;
+const P: u32 = 6200;
+const P2: u32 = 6210;
+/// The receipts of the cash rows on C and the quantity row on Q.
+const CASH_ROWS: u32 = 8000;
+const QUANTITY_ROWS: u32 = 8100;
+/// The receipt of the transfer rows, and the base of its family.
+const TRANSFER_ROWS: u32 = 7700;
+const FAMILY: u32 = 7800;
+/// The records each golden command creates. The buy: trade, event, cash
+/// and quantity legs, and recognition.
+const TRADE: [u32; 5] = [8200, 8201, 8202, 8203, 8204];
+/// The lot transfer and its recognition.
+const LOT_TRANSFER: [u32; 2] = [9100, 9101];
+/// The split, P's adjustment, and P2's cash in lieu event, leg and
+/// recognition.
+const SPLIT: [u32; 5] = [8500, 8501, 8510, 8511, 8512];
+/// The cash in lieu's basis and its recognition.
+const BASIS: [u32; 2] = [9000, 9001];
+/// The correction, the 2-for-1 split, and P's and P2's adjustments.
+const CORRECTION: [u32; 4] = [8600, 8700, 8701, 8711];
+
+/// Account `n` in `unit`, declared with `class` and `origin`.
+fn investment_account(
+    n: u32,
+    unit: u32,
+    class: AccountClass,
+    origin: AccountOriginV1,
+) -> CatalogRequestV1 {
+    let mut request = declaration(n, class, origin, 1, "Synthetic investment account");
+    request.catalog.unit_id = fixture::id(unit);
+    request
+}
+
+/// The accounts the investment commands post to, besides C.
+fn investment_accounts() -> [CatalogRequestV1; 8] {
+    use AccountClass::*;
+    let external = AccountOriginV1::External;
+    [
+        investment_account(Q, SECA_UNIT, Asset, external.clone()),
+        investment_account(Q2, SECA_UNIT, Asset, external),
+        investment_account(K, 1, Asset, control(ControlRoleV1::InvestmentCarrying)),
+        investment_account(K2, 1, Asset, control(ControlRoleV1::InvestmentCarrying)),
+        investment_account(
+            QC,
+            SECA_UNIT,
+            Equity,
+            control(ControlRoleV1::QuantityControl),
+        ),
+        investment_account(DC, 1, Equity, control(ControlRoleV1::DisposalClearing)),
+        investment_account(G, 1, Income, control(ControlRoleV1::RealizedGain)),
+        investment_account(T, SECA_UNIT, Asset, control(ControlRoleV1::Clearing)),
+    ]
+}
+
+/// Publishes `csv` in `unit` as command `n`, receipt `receipt`.
+async fn import_rows(
+    f: &mut support::Fixture,
+    n: u128,
+    receipt: u32,
+    csv: &str,
+    unit: UnitDefinition,
+) {
+    let rows = u32::try_from(csv.lines().count() - 1).unwrap();
+    let input = BoundedEvidence::new(
+        "synthetic.csv",
+        csv.as_bytes().to_vec(),
+        context(receipt, rows),
+    );
+    let profile = ParserProfileV1 {
+        schema_version: 1,
+        format: ImportFormatV1::SyntheticCsv,
+        parser_version: "1".into(),
+        unit,
+    };
+    import(f, n, FileParser::parse(input.unwrap(), profile).unwrap()).await;
+}
+
+/// Previews golden command `kind` as command `n` from two clients and
+/// commits it once, checking that the preview names `accounts` for
+/// `operation` and creates `records`.
+async fn golden_step(
+    f: &mut support::Fixture,
+    n: u128,
+    kind: &str,
+    accounts: &[u32],
+    operation: DecisionKind,
+    records: &[u32],
+) -> OperationV1 {
+    let body = body(f, n, golden(kind)).await;
+    commit_from_two_clients(f, &body, accounts, operation, records).await;
+    body.operation
+}
+
+/// The CUR-021 and CUR-022 routes, from the golden commands: a security and
+/// a position are declared, P buys 3 shares for 45.00, one share's lot moves
+/// to P2, a 3-for-2 split pays cash in lieu of P2's half share, the cash in
+/// lieu's basis is adopted, and the split is corrected to 2-for-1. Each
+/// command's preview names the accounts it changes, and the encrypted
+/// history replays to the same records and postings.
+#[tokio::test]
+async fn cur_022_wire_investment_commands() {
+    use DecisionKind::{Catalog, Correction, Recognition};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cur022.db");
+    let (mut f, _) =
+        bootstrap_genesis(&path, &[], |_, _, _| {}, Arc::new(DomainPlanner), &[]).await;
+    // Both clients read every result under the owner's one grant.
+    f.host.shared_grant.store(true, SeqCst);
+    let checking = declaration(
+        C,
+        AccountClass::Asset,
+        AccountOriginV1::External,
+        1,
+        "Synthetic checking",
+    );
+    submit(&mut f, 22_000, OperationV1::SetAccountCatalog(checking)).await;
+
+    let OperationV1::DeclareSecurity(security) = golden_step(
+        &mut f,
+        22_001,
+        "DeclareSecurity",
+        &[],
+        Catalog,
+        &[SECA + 2, SECA],
+    )
+    .await
+    else {
+        panic!("a security declaration")
+    };
+    for (n, request) in (22_010..).zip(investment_accounts()) {
+        submit(&mut f, n, OperationV1::SetAccountCatalog(request)).await;
+    }
+    let OperationV1::DeclarePosition(mut position) =
+        golden_step(&mut f, 22_020, "DeclarePosition", &[Q, K], Catalog, &[P]).await
+    else {
+        panic!("a position declaration")
+    };
+    position.id = fixture::id(P2);
+    position.quantity_account = account(Q2);
+    position.carrying_account = account(K2);
+    submit(&mut f, 22_021, OperationV1::DeclarePosition(position)).await;
+
+    // The rows quote 45.00 and 6.00. History returns every amount
+    // normalized, so the service's replay after each commit and the replay
+    // at the end show that each route derives its records again from
+    // normalized amounts.
+    let cash = "original_id,amount,unit,effective,description\n\
+        buy,-45.00,USD,2026-02-02,synthetic buy of 3 SECA\n\
+        cash-in-lieu,6.00,USD,2026-04-01,synthetic cash in lieu of 0.5 SECA\n";
+    import_rows(&mut f, 22_030, CASH_ROWS, cash, unit(1, "USD")).await;
+    let quantity = "original_id,amount,unit,effective,description\n\
+        buy,3,SCA,2026-02-02,synthetic buy of 3 SECA\n";
+    import_rows(&mut f, 22_031, QUANTITY_ROWS, quantity, security.unit).await;
+    golden_step(
+        &mut f,
+        22_040,
+        "RecordTrade",
+        &[C, K, Q, QC],
+        Recognition,
+        &TRADE,
+    )
+    .await;
+
+    // One share leaves Q on 2026-03-02 and reaches Q2 on 2026-03-03.
+    let rows = security_transfers::movement_rows(&[
+        ("send-x", "2026-03-02", "-1", "SCA"),
+        ("receipt-y", "2026-03-03", "1", "SCA"),
+    ]);
+    publish_relationship_rows(&mut f, TRANSFER_ROWS, rows.clone()).await;
+    let family = security_transfers::security_family(
+        fixture::id(TRANSFER_ROWS + 1),
+        &rows,
+        FAMILY,
+        &[(Q, 0, SECA_UNIT, T), (Q2, 1, SECA_UNIT, T)],
+    );
+    submit(&mut f, 22_050, OperationV1::AssociateLegs(family)).await;
+    golden_step(
+        &mut f,
+        22_051,
+        "TransferLots",
+        &[K, K2],
+        Recognition,
+        &LOT_TRANSFER,
+    )
+    .await;
+
+    golden_step(
+        &mut f,
+        22_060,
+        "RecordCorporateAction",
+        &[C, Q, QC, DC],
+        Recognition,
+        &SPLIT,
+    )
+    .await;
+    golden_step(
+        &mut f,
+        22_061,
+        "AdoptDisposalBasis",
+        &[DC, K2, G],
+        Recognition,
+        &BASIS,
+    )
+    .await;
+    golden_step(
+        &mut f,
+        22_062,
+        "CorrectSplit",
+        &[C, Q, Q2, QC, DC, K2, G],
+        Correction,
+        &CORRECTION,
+    )
+    .await;
+
+    // The correction reverses the cash in lieu and its basis, so P holds 4
+    // shares carried at 45.00 less the 15.00 that moved, and P2 holds 2.
+    let live = f.state();
+    let TemporalValue::Date { civil: through, .. } = fixture::date("2026-04-30") else {
+        panic!("a civil date")
+    };
+    for (position, shares, cost) in [(P, 4, 30), (P2, 2, 15)] {
+        let held = InvestmentEngine::holdings(&live, fixture::id(position), through).unwrap();
+        let expected = Amount::new(shares, 0, fixture::id(SECA_UNIT)).unwrap();
+        assert_eq!(held.quantity.amount().normalized(), expected.normalized());
+        let expected = Amount::new(cost, 0, fixture::id(1)).unwrap();
+        assert_eq!(held.carrying.amount().normalized(), expected.normalized());
+    }
     replays_identically(f, &path).await;
 }

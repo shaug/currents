@@ -47,7 +47,7 @@ receive the service's verified projection, so one planner serves every commit.
 planner; `Service::preview` passes none, and the service refuses evidence
 offered with any command other than the import it describes.
 
-`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), and CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
+`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), and CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
 `async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::preview_import(ctx,body,evidence:ImportEvidence)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
@@ -569,7 +569,9 @@ CUR-021 quantity openings checkpoint in C11), which posts a quantity account
 against `QuantityControl` in the security's unit. Association admission refuses
 a leg or posting in a security unit, except in a transfer family that moves one
 security (C07). Apart from that opening and those transfers, only the C11
-investment engine moves quantities.
+investment engine moves quantities, through the `RecordTrade`,
+`RecordCorporateAction` and `CorrectSplit` routes (C11, CUR-021 and CUR-022
+command routes).
 
 ### CUR-023 currency exchange
 
@@ -591,7 +593,8 @@ realized-gain account. Association admission refuses one too, since it accepts
 only the roles named for each relationship kind, and a trade refuses one
 because it posts only to its position's slots. Only an adopted disposal basis
 posts to a realized-gain account (see the CUR-022 disposal basis checkpoint in
-C11). The CUR-018 aggregate omits it as `unsupported_class`, like every
+C11), and the `AdoptDisposalBasis` route sends one (C11, CUR-021 and CUR-022
+command routes). The CUR-018 aggregate omits it as `unsupported_class`, like every
 income-class account.
 
 For basis results, every correction path and segment replacement refuses a
@@ -1913,7 +1916,9 @@ Replay derives each security and position commit again from the prior prefix.
 A new security's unit must be declared by a unit catalog in the same commit,
 and a unit catalog that declares a security unit needs that security record.
 Openings, snapshots, corporate actions, transfers and valuation belong to the
-later CUR-021 leaves; basis and lots to CUR-022. There is no command route.
+later CUR-021 leaves; basis and lots to CUR-022. The CUR-021 and CUR-022
+command routes checkpoint below sends both declarations through the service. A
+security revision has no command route.
 
 ### CUR-021 trades
 
@@ -2430,8 +2435,9 @@ recognition. A recognition that posts to a carrying, disposal-clearing or
 realized-gain account needs a plan that emits it. Every correction path and
 segment replacement refuses a recognition a `DisposalBasisV1` names (see the
 CUR-022 realized gain role checkpoint in C08). Changing an adopted selection,
-automatic allocation at sale time, gains in a reporting currency, tax-lot
-elections, and a command route belong to later CUR-022 leaves or other tickets.
+automatic allocation at sale time, gains in a reporting currency and tax-lot
+elections belong to later CUR-022 leaves or other tickets. The CUR-021 and
+CUR-022 command routes checkpoint below sends an adoption through the service.
 Security transfers follow in the CUR-022 lot transfer checkpoint.
 
 ### CUR-022 trade correction
@@ -2543,8 +2549,9 @@ nothing. Association admission refuses a revision of a family that a live lot
 transfer names (ruling G5 on #31). Replay restores each lot transfer's
 request from its records and derives the plan again from the prior prefix.
 Transfers across the household perimeter, between carrying accounts in
-different currencies, corrections of a security transfer family and a
-command route are out of scope.
+different currencies and corrections of a security transfer family are out of
+scope. The CUR-021 and CUR-022 command routes checkpoint below sends a lot
+transfer through the service.
 
 ### CUR-022 split correction
 
@@ -2601,6 +2608,39 @@ and C04 checks its action, recognition, disposal basis and lot transfer
 references and allows one correction per retired action.
 
 Manual observations and loan payments follow below. These create no institution operations.
+
+### CUR-021 and CUR-022 command routes
+
+```text
+OperationV1::DeclareSecurity(SecurityDeclarationV1)
+OperationV1::DeclarePosition(PositionV1)
+OperationV1::RecordTrade(TradeRequestV1)
+OperationV1::AdoptDisposalBasis(DisposalBasisRequestV1)
+OperationV1::TransferLots(LotTransferRequestV1)
+OperationV1::RecordCorporateAction(CorporateActionRequestV1)
+OperationV1::CorrectSplit(SplitCorrectionRequestV1)
+```
+
+An owner declares securities and positions, records trades, corporate actions
+and split corrections, and adopts disposal bases and lot transfers through the
+C03 service with these tags. Each tag holds the domain request unchanged, so
+the caller supplies every identity, and the command keeps the service's
+authorization, preview, approval, retry and stale-head rules. The service's
+`DomainPlanner` prepares each one at the verified prefix with its engine from
+the checkpoints above: `InvestmentEngine::declare_security`,
+`declare_position`, `recognize`, `act` or `correct_split`, or
+`BasisEngine::adopt` or `transfer`. An engine refusal returns no preview.
+
+A security or position declaration is a `Catalog` decision, a split correction
+is a `Correction` decision, and every other tag is a `Recognition` decision.
+The approval scope names every account the plan posts to. A position also
+names its quantity and carrying accounts, and a lot transfer names the carrying
+accounts of both positions, even when it moves no known cost. Security
+revisions, reinvested dividends and trade corrections have no tag.
+
+Golden vectors for the seven tags are in
+`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
+their command digests recorded in the route contract test.
 
 ### CUR-023 currency exchange
 

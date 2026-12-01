@@ -3,6 +3,7 @@
 //! with their owners.
 use crate::{CommandPlan, CommandPlanner, ImportEvidence};
 use currents_domain::catalog::CatalogEngine;
+use currents_domain::investments::{BasisEngine, InvestmentEngine};
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_protocol::{
@@ -69,6 +70,17 @@ impl CommandPlanner for DomainPlanner {
             OperationV1::RecordFxExchange(request) => {
                 currents_domain::fx::FxEngine::recognize(state, request)?
             }
+            OperationV1::DeclareSecurity(request) => {
+                InvestmentEngine::declare_security(state, request)?
+            }
+            OperationV1::DeclarePosition(position) => {
+                InvestmentEngine::declare_position(state, position)?
+            }
+            OperationV1::RecordTrade(request) => InvestmentEngine::recognize(state, request)?,
+            OperationV1::AdoptDisposalBasis(request) => BasisEngine::adopt(state, request)?,
+            OperationV1::TransferLots(request) => BasisEngine::transfer(state, request)?,
+            OperationV1::RecordCorporateAction(request) => InvestmentEngine::act(state, request)?,
+            OperationV1::CorrectSplit(request) => InvestmentEngine::correct_split(state, request)?,
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
             // the request's changes adopt (ruling G8 on #27).
@@ -106,6 +118,19 @@ impl CommandPlanner for DomainPlanner {
             match record {
                 AuthoritativeRecordV1::AccountCatalogRevision(r) => accounts.push(r.account_id),
                 AuthoritativeRecordV1::FinancialLeg(leg) => accounts.push(leg.account_id),
+                AuthoritativeRecordV1::Position(p) => {
+                    accounts.extend([p.quantity_account, p.carrying_account]);
+                }
+                // A lot transfer changes both positions' cost, even when it
+                // moves no known cost.
+                AuthoritativeRecordV1::LotTransfer(t) => {
+                    for position in [t.source, t.destination] {
+                        let Some(p) = state.records().find(position) else {
+                            return Err(EngineError::invalid());
+                        };
+                        accounts.push(p.carrying_account);
+                    }
+                }
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(pending) = state.records().find(expiry.pending_adoption) else {
                         return Err(EngineError::invalid());
@@ -141,10 +166,17 @@ impl CommandPlanner for DomainPlanner {
             approval_scope: ApprovalScopeV1 {
                 accounts,
                 operation: match &body.operation {
-                    OperationV1::SetAccountCatalog(_) => DecisionKind::Catalog,
+                    OperationV1::SetAccountCatalog(_)
+                    | OperationV1::DeclareSecurity(_)
+                    | OperationV1::DeclarePosition(_) => DecisionKind::Catalog,
                     OperationV1::AdoptActivity(_)
                     | OperationV1::RecordLoanPayment(_)
-                    | OperationV1::RecordFxExchange(_) => DecisionKind::Recognition,
+                    | OperationV1::RecordFxExchange(_)
+                    | OperationV1::RecordTrade(_)
+                    | OperationV1::AdoptDisposalBasis(_)
+                    | OperationV1::TransferLots(_)
+                    | OperationV1::RecordCorporateAction(_) => DecisionKind::Recognition,
+                    OperationV1::CorrectSplit(_) => DecisionKind::Correction,
                     OperationV1::SetDatasetPolicy(_) => DecisionKind::Policy,
                     _ => DecisionKind::Interpretation,
                 },
