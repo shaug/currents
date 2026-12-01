@@ -237,6 +237,7 @@ impl CommandPlanner for Planner {
         &self,
         body: &CommandBodyV1,
         state: &DomainState,
+        _: &currents_domain::audit_trail::AuditTrail,
         _: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
         if let OperationV1::SetReviewDisposition(request) = &body.operation {
@@ -354,7 +355,12 @@ impl CommandPlanner for Planner {
             },
         })
     }
-    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
+    fn query(
+        &self,
+        query: &QueryV1,
+        state: &DomainState,
+        _: &currents_domain::audit_trail::AuditTrail,
+    ) -> Result<QueryResponseV1, EngineError> {
         let QueryV1::QueryReview(review) = query else {
             return Err(EngineError::version());
         };

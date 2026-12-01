@@ -99,7 +99,14 @@ impl AuditTrail {
 
     /// The trail describes `state`, which holds no correction revision.
     pub(crate) fn simple_at(&self, state: &DomainState) -> bool {
-        !self.corrected && self.at == Some((state.through(), state.domain_digest()))
+        !self.corrected && self.describes(state)
+    }
+
+    /// The trail records the audits of `state`. Its unconsumed pending
+    /// adoptions are then the full audit's, even after a correction
+    /// revision, because such a prefix gets a full audit at every commit.
+    fn describes(&self, state: &DomainState) -> bool {
+        self.at == Some((state.through(), state.domain_digest()))
     }
 
     pub(crate) fn applied(&mut self, commit: &DomainCommitV1, fresh: bool) {
@@ -147,8 +154,18 @@ impl AuditTrail {
     /// Whether `adoption` is a pending adoption that nothing consumed, when
     /// the trail describes `state`.
     pub(crate) fn unconsumed(&self, state: &DomainState, adoption: AdoptionId) -> Option<bool> {
-        self.simple_at(state)
+        self.describes(state)
             .then(|| self.owned.pending.contains_key(&adoption))
+    }
+
+    /// Each pending adoption that nothing consumed, in ID order, when the
+    /// trail describes `state`.
+    pub(crate) fn pending(
+        &self,
+        state: &DomainState,
+    ) -> Option<impl Iterator<Item = AdoptionId> + '_> {
+        self.describes(state)
+            .then(|| self.owned.pending.keys().copied())
     }
 
     /// Whether the prefix's adoptions and the commit's `added` owners pass
