@@ -146,12 +146,15 @@ impl Metadata {
             family,
         });
     }
+    /// A walked reference to `id` as one of `kinds`. A record that holds an
+    /// ID in several fields refers to it once.
     fn walked(&mut self, kinds: &[&str], id: impl Display) {
         let id = id.to_string();
-        self.walked
-            .entry(id.clone())
-            .or_default()
-            .push(self.references.len());
+        let walked = self.walked.entry(id.clone()).or_default();
+        if walked.iter().any(|at| self.references[*at].kinds == kinds) {
+            return;
+        }
+        walked.push(self.references.len());
         self.references.push(Reference {
             kinds: kinds.iter().map(|s| (*s).into()).collect(),
             id,
@@ -823,9 +826,10 @@ mod tests {
                 ("PendingAdoption".into(), id(9400), None),
             ]
         );
-        // A bare record ID may name any addressable kind.
+        // A bare record ID may name any addressable kind, and a record that
+        // holds it twice refers to it once.
         let review: ReviewRecordV1 = serde_json::from_value(serde_json::json!({
-            "id": id(9600), "targets": [id(9300)], "disposition": "Unreviewed", "reason": "synthetic"
+            "id": id(9600), "targets": [id(9300), id(9300)], "disposition": "Unreviewed", "reason": "synthetic"
         }))
         .unwrap();
         assert_eq!(
