@@ -4,11 +4,12 @@ use currents_types::{
     amount::Amount,
     errors::EngineError,
     evidence::{
-        AddressedParseProductV1, CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, ContentReferenceV1,
-        EvidenceContentV1, HoldingsProfileV1, ImportCaptureMetadataV1, ImportContextV1,
-        ImportFormatV1, ImportReceiptV1, ImportResult, ImportRowIdsV1, MovementFacetV1,
-        ObservationKind, ObservationVersionV1, ParseProductV1, ParserProfileV1, RatesProfileV1,
-        ReportedFieldV1, SyntheticHoldingsV1, SyntheticImportRowV1, SyntheticRateRowV1,
+        AddressedParseProductV1, CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, CaptureFormatV1,
+        ContentReferenceV1, EvidenceContentV1, HoldingsProfileV1, ImportCaptureMetadataV1,
+        ImportContextV1, ImportFormatV1, ImportReceiptV1, ImportResult, ImportRowIdsV1,
+        MovementFacetV1, ObservationKind, ObservationVersionV1, ParseProductV1, ParserProfileV1,
+        RatesProfileV1, ReportedFieldV1, SyntheticHoldingsV1, SyntheticImportRowV1,
+        SyntheticRateRowV1,
     },
     fx::{FxRateV1, FxRatesV1},
     ids::{CommitSeq, Digest},
@@ -210,17 +211,16 @@ type Parsed = (ObservationVersionV1, AddressedParseProductV1, Vec<u8>);
 fn assemble(
     file: Vec<u8>,
     ctx: ImportContextV1,
-    format: ImportFormatV1,
+    format: CaptureFormatV1,
     parser_version: String,
     unit: UnitDefinition,
     parsed: Vec<Parsed>,
-    snapshot: Option<Box<HoldingsSnapshotV1>>,
 ) -> Result<CaptureBatchV1, EngineError> {
     let file_digest = digest(&file);
     let file_reference = ContentReferenceV1 {
         digest: file_digest,
         byte_count: CommitSeq(file.len() as u64),
-        media_type: if format == ImportFormatV1::InertText {
+        media_type: if matches!(format, CaptureFormatV1::InertText) {
             "text/plain"
         } else {
             "application/x-currents-synthetic"
@@ -234,7 +234,7 @@ fn assemble(
         original_capture_time: ctx.captured_at.clone(),
         file_digest,
         sanitizer_version: "synthetic-allowlist/1".into(),
-        profile_id: format.parser_id().into(),
+        profile_id: format.import_format().parser_id().into(),
         parser_version: parser_version.clone(),
         unit: unit.clone(),
     };
@@ -293,8 +293,6 @@ fn assemble(
         receipt,
         products,
         contents,
-        snapshot,
-        rates: None,
     })
 }
 /// What one row reports: its retained bytes, its original identities and
@@ -365,12 +363,14 @@ impl FileParser {
             return Err(EngineError::version());
         }
         profile.unit.validate()?;
-        if matches!(
-            profile.format,
-            ImportFormatV1::SyntheticHoldings | ImportFormatV1::SyntheticRates
-        ) {
-            return Err(EngineError::invalid());
-        }
+        let format = match profile.format {
+            ImportFormatV1::SyntheticCsv => CaptureFormatV1::SyntheticCsv,
+            ImportFormatV1::SyntheticManual => CaptureFormatV1::SyntheticManual,
+            ImportFormatV1::InertText => CaptureFormatV1::InertText,
+            ImportFormatV1::SyntheticHoldings | ImportFormatV1::SyntheticRates => {
+                return Err(EngineError::invalid());
+            }
+        };
         screen(&input.bytes, &input.context)?;
         let ctx = input.context;
         let parsed = if profile.format == ImportFormatV1::InertText {
@@ -429,11 +429,10 @@ impl FileParser {
         assemble(
             input.bytes,
             ctx,
-            profile.format,
+            format,
             profile.parser_version,
             profile.unit,
             out,
-            None,
         )
     }
 
@@ -600,11 +599,10 @@ impl FileParser {
         assemble(
             input.bytes,
             ctx,
-            ImportFormatV1::SyntheticHoldings,
+            CaptureFormatV1::SyntheticHoldings(Box::new(snapshot)),
             profile.parser_version,
             profile.currency,
             out,
-            Some(Box::new(snapshot)),
         )
     }
 
@@ -699,16 +697,13 @@ impl FileParser {
             receipt: ctx.receipt_id,
             rates,
         };
-        let mut batch = assemble(
+        assemble(
             input.bytes,
             ctx,
-            ImportFormatV1::SyntheticRates,
+            CaptureFormatV1::SyntheticRates(Box::new(record)),
             profile.parser_version,
             first,
             out,
-            None,
-        )?;
-        batch.rates = Some(Box::new(record));
-        Ok(batch)
+        )
     }
 }

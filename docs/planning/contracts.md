@@ -105,7 +105,7 @@ rejects a confirmation whose claim no longer applies at the prior history.
 
 Files: `crates/currents-acquisition/src/{adapter,capture,parse,identity,refresh}.rs`, `crates/currents-domain/src/{evidence,relationship_evidence,relationship_parse,associations,association_admission,association_duplicates,expiry}.rs`.
 
-`AdapterCapabilitiesV1` defines endpoint allowlist, credential scopes, IDs/revision order, deletion/lifecycle, history, units/components/balance semantics, paging and freshness; unknown is explicit. `CaptureBatchV1 { format, unit, connection_id, source_identity, parser_version, coverage, cursor, observations, sanitized_contract, original_capture_time, receipt, products, contents, snapshot, rates }` is one parsed batch: `receipt` is its `ImportReceiptV1`, `products` holds one `AddressedParseProductV1` for each observation, and `contents` holds the retained bytes in order: the source file, its capture metadata, then each observation's sanitized representation. `ValidatedEvidenceBatchV1` in currents-domain wraps one `CaptureBatchV1`. `ValidatedEvidenceBatchV1::new(batch:CaptureBatchV1)->Result<ValidatedEvidenceBatchV1,EngineError>` checks the batch against its receipt, products and contents, and `ValidatedEvidenceBatchV1::contents()->&[EvidenceContentV1]` returns the batch's retained bytes. The service passes C04 the retained bytes named by the plan's records, as `PreparedCommit.evidence`. `ParseProductV1 { source_version_id, parser_id, parser_version, facets:Vec<MovementFacetV1> }`; `MovementFacetV1 { lineage_key, kind, amount, temporal }`. Facet lineage survives parse/provider revisions; payroll has separate net/gross/withholding/contribution facets.
+`AdapterCapabilitiesV1` defines endpoint allowlist, credential scopes, IDs/revision order, deletion/lifecycle, history, units/components/balance semantics, paging and freshness; unknown is explicit. `CaptureBatchV1 { format:CaptureFormatV1, unit, connection_id, source_identity, parser_version, coverage, cursor, observations, sanitized_contract, original_capture_time, receipt, products, contents }` is one parsed batch: `format` is `SyntheticCsv`, `SyntheticManual`, `InertText`, `SyntheticHoldings(Box<HoldingsSnapshotV1>)` or `SyntheticRates(Box<FxRatesV1>)`, `receipt` is its `ImportReceiptV1`, `products` holds one `AddressedParseProductV1` for each observation, and `contents` holds the retained bytes in order: the source file, its capture metadata, then each observation's sanitized representation. `ValidatedEvidenceBatchV1` in currents-domain wraps one `CaptureBatchV1`. `ValidatedEvidenceBatchV1::new(batch:CaptureBatchV1)->Result<ValidatedEvidenceBatchV1,EngineError>` checks the batch against its receipt, products and contents, and `ValidatedEvidenceBatchV1::contents()->&[EvidenceContentV1]` returns the batch's retained bytes. The service passes C04 the retained bytes named by the plan's records, as `PreparedCommit.evidence`. `ParseProductV1 { source_version_id, parser_id, parser_version, facets:Vec<MovementFacetV1> }`; `MovementFacetV1 { lineage_key, kind, amount, temporal }`. Facet lineage survives parse/provider revisions; payroll has separate net/gross/withholding/contribution facets.
 
 CUR012 adds the authoritative `AddressedParseProductV1 { id:ParseProductId, schema_version:u32, product:ParseProductV1, balance_kinds:Vec<BalanceFacetKindV1> }` under the `AddressedParseProduct` record kind, at schema version 1. IDs are frozen trusted acceptance input and distinct from source/facet IDs. This is a new explicit decision/evidence reference role with same/prior-prefix closure. The bounded in-process profile/context/batch types and rejection policy are documented in [synthetic import profiles](../formats/import-profiles.md). No provider precedence policy is introduced.
 
@@ -115,9 +115,9 @@ CUR012 adds the authoritative `AddressedParseProductV1 { id:ParseProductId, sche
 
 CUR-021 adds the `SyntheticHoldings` profile,
 `FileParser::parse_holdings(input:BoundedEvidence,profile:HoldingsProfileV1)->Result<CaptureBatchV1,EngineError>`,
-and `CaptureBatchV1.snapshot`, set only by that profile. Evidence batch
-admission accepts `Holding` observations, then `Valuation` observations for its
-prices, from that profile only. `EvidenceEngine::publish` publishes a holdings
+and the `SyntheticHoldings` batch format, which holds the snapshot draft.
+Evidence batch admission accepts `Holding` observations, then `Valuation`
+observations for its prices, from that profile only. `EvidenceEngine::publish` publishes a holdings
 batch with its snapshot, so the service's `PublishImport` route publishes it
 like any other import (C11, CUR-023 command route); see
 [CUR-021 holdings snapshots](#cur-021-holdings-snapshots) and
@@ -125,8 +125,9 @@ like any other import (C11, CUR-023 command route); see
 
 CUR-023 adds the `SyntheticRates` profile,
 `FileParser::parse_rates(input:BoundedEvidence,profile:RatesProfileV1)->Result<CaptureBatchV1,EngineError>`,
-and `CaptureBatchV1.rates`, set only by that profile. Evidence batch admission
-accepts `Valuation` observations from that profile, one per rate.
+and the `SyntheticRates` batch format, which holds the rates draft. Evidence
+batch admission accepts `Valuation` observations from that profile, one per
+rate.
 `EvidenceEngine::publish` publishes a rates batch with its rates record, so the
 service's `PublishImport` route publishes it too; see
 [CUR-023 FX rates](#cur-023-fx-rates).
@@ -2788,9 +2789,11 @@ service.
 ### CUR-024 known loan payments
 
 ```text
-LoanPortionClassV1 = Principal | Interest | Fee
-LoanPortionV1 { class:LoanPortionClassV1, account:AccountId, amount:SourceValue<Amount> }
-LoanPaymentV1 { schema_version, id, loan, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:Vec<LoanPortionV1>, unresolved_account:Option<AccountId>, terms:RecognitionTermsV1, interpretation, governing_policy }
+LoanAmountV1 = Known(Amount) | Unknown
+LoanInterestV1 { account:AccountId, amount:LoanAmountV1 }
+LoanFeeV1 { account:AccountId, amount:Amount }
+LoanPortionsV1 { principal:LoanAmountV1, interest:LoanInterestV1, fees:Vec<LoanFeeV1> }
+LoanPaymentV1 { schema_version, id, loan, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:LoanPortionsV1, unresolved_account:Option<AccountId>, terms:RecognitionTermsV1, interpretation, governing_policy }
 LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> }
 LoanUnresolvedPortionV1 { account:AccountId, amount:Amount }
 LoanPaymentRecordV1 { id, schema_version, loan, event_id, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation, governing_policy }
@@ -2798,12 +2801,12 @@ LoanPaymentRecordV1 { id, schema_version, loan, event_id, cash:AdoptedFacetV1, p
 
 `LoanEngine::recognize(state,&LoanPaymentV1)->Result<DecisionPlan,EngineError>`
 plans a loan payment whose principal, interest and fees are known. `loan`
-names the loan's component. `portions` lists the principal, then the
-interest, then each fee. The principal's account is the loan's account, and
-interest and each fee post to an `ExpenseFlow` account. The plan holds the
-event, the cash leg, the principal leg when the principal is not zero, one
-version-1 `LoanPaymentRecordV1` and one `Activity` recognition, with no
-invalidations. `AuthoritativeRecordV1` adds `LoanPayment(LoanPaymentRecordV1)`.
+names the loan's component. `portions` holds the principal, which posts to
+the loan's account, and the interest and each fee, which post to an
+`ExpenseFlow` account. `LoanAmountV1` serializes as `SourceValue`'s `Known`
+and `Unknown` states. The plan holds the event, the cash leg, the principal
+leg when the principal is not zero, one version-1 `LoanPaymentRecordV1` and
+one `Activity` recognition, with no invalidations. `AuthoritativeRecordV1` adds `LoanPayment(LoanPaymentRecordV1)`.
 The CUR-024 command routes checkpoint below sends a payment through the
 service.
 
@@ -2813,10 +2816,10 @@ portions on one expense account post once, as their sum, on the cash leg's
 dates. The loan's posting takes the principal leg's dates. Each unit sums to
 zero. The cash leg binds exactly one movement row. The principal leg binds the
 lender's movement row when the request names one; otherwise it binds none, and
-the owner's adoption is its authority (ruling G6). The record keeps each
-portion's class, account and amount, so principal never reads as spending and
-interest never reads as debt reduction. Interest that the lender charges to the
-loan balance stays ordinary activity adoption against an expense account.
+the owner's adoption is its authority (ruling G6). The record keeps the
+portions, so principal never reads as spending and interest never reads as
+debt reduction. Interest that the lender charges to the loan balance stays
+ordinary activity adoption against an expense account.
 
 The planner refuses:
 
@@ -2825,23 +2828,21 @@ The planner refuses:
   loan's, or with a movement that is not negative;
 - a cash or lender row that an adoption, an opening's inclusion map or a
   recognition already binds;
-- portions out of order, a principal on another account, known portions that
-  do not sum to the payment, or a negative portion;
+- known portions that do not sum to the payment, or a negative portion;
 - a principal leg that is missing for a principal that is not zero, present for
   a zero principal, or whose movement differs from the principal;
 - an interest or fee account that is not `ExpenseFlow`, and a posting to an
   account the portions do not name;
 - a posting or leg on an account dated at or before the cutoff of that
   account's opening (C08);
-- an amount beyond its unit's exponent; and
-- a fee that is not `Known`, and a principal or interest that is neither
-  `Known` nor `Unknown`.
+- an amount beyond its unit's exponent.
 
 Replay admits a payment only as the plan `recognize` derives again from the
 prior prefix, from the request its record, event, legs and recognition
 restore. C05 checks the frozen entry against the recognition. Storage
-references the loan's component, the event, both legs, their rows, each
-portion's account and the recognition, and lets each leg be adopted once.
+references the loan's component, the event, both legs, their rows, the
+interest and fee accounts and the recognition, and lets each leg be adopted
+once.
 Every correction route refuses a payment's recognition, as it refuses a
 trade's quantity, except the owner's resolution of an unresolved portion
 below (ruling G8). A segment replacement issues each closure recognition again
@@ -2856,9 +2857,9 @@ a guess. The unknown portion is the payment minus the known portions. It posts
 to the account `unresolved_account` names, which must be an open
 `UnresolvedEquity` account (ruling G7 on #33), on the cash leg's dates. The
 record's `unresolved` names that account and the amount, and each unknown
-portion keeps its class, its account and `Unknown`. An unknown principal posts
-nothing to the loan and has no principal leg. A payment whose portions are all
-known has no `unresolved` entry. Replay restores `unresolved_account`
+portion stays `Unknown`. An unknown principal posts nothing to the loan and
+has no principal leg. A payment whose portions are all known has no
+`unresolved` entry. Replay restores `unresolved_account`
 from `unresolved`.
 
 The planner also refuses:
@@ -2891,12 +2892,13 @@ once the retired recognition no longer binds its facts. The new payment:
 - pays the same loan, with a cash leg on the same account, of the same
   movement and on the same dates, that binds the same cash row;
 - binds the lender's row the retired principal leg bound, if any;
-- keeps each retired portion in order with its class and account, keeps each
-  known amount, gives each `Unknown` portion a known amount, and may add fees.
+- keeps the retired interest account and each retired fee in order, keeps
+  each known amount, gives each `Unknown` portion a known amount, and may add
+  fees after the retired ones.
 
-`recognize`'s own rules then require every portion to be known and the
-portions to sum exactly to the payment, so the new amounts sum exactly to the
-unresolved portion, and the new record has no `unresolved` entry.
+`recognize`'s own rules then require the portions to sum exactly to the
+payment, so the new amounts sum exactly to the unresolved portion, and the
+new record has no `unresolved` entry.
 
 A ready plan holds a version-3 `RecognitionCorrectionRevisionV1` whose
 `ReplacedLegs(LoanPayment(ReplacedLoanPaymentV1 { retired, replacement }))`

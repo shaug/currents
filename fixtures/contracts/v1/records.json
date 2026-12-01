@@ -1102,7 +1102,28 @@
         "reason": "synthetic"
       },
       "loan": "00000000-0000-0000-0000-000000000001",
-      "portions": [],
+      "portions": {
+        "fees": [],
+        "interest": {
+          "account": "00000000-0000-0000-0000-000000000001",
+          "amount": {
+            "state": "Known",
+            "value": {
+              "coefficient": "1",
+              "scale": 1,
+              "unit_id": "00000000-0000-0000-0000-000000000001"
+            }
+          }
+        },
+        "principal": {
+          "state": "Known",
+          "value": {
+            "coefficient": "1",
+            "scale": 1,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
+          }
+        }
+      },
       "principal_leg": null,
       "recognition": "00000000-0000-0000-0000-000000000001",
       "schema_version": 1,

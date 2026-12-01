@@ -13,6 +13,7 @@ use crate::{
     },
     investments::{DisposalV1, LotSelectionV1},
     ledger::{RecognitionCorrectionRemapV1, UnitDefinition},
+    loans::LoanAmountV1,
     organization::{OrganizationKindV1, OrganizationSourceV1, RuleScopeV1, ValueChangeV1},
     planning::{CivilDateV1, ForecastMonthsV1},
     policy::{FreshnessSourceV1, PolicyChangeV1, PolicySettingV1},
@@ -194,6 +195,13 @@ impl<T: Walk> Walk for ActivityStatusV1<T> {
     fn walk(&self, walker: &mut dyn Walker) {
         if let Self::Posted(posted) = self {
             posted.walk(walker);
+        }
+    }
+}
+impl Walk for LoanAmountV1 {
+    fn walk(&self, walker: &mut dyn Walker) {
+        if let Self::Known(amount) = self {
+            amount.walk(walker);
         }
     }
 }

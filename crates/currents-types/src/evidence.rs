@@ -63,9 +63,31 @@ pub struct EvidenceContentV1 {
     pub digest: Digest,
     pub bytes: Vec<u8>,
 }
+/// A batch's format. A holdings batch holds the snapshot it publishes, with
+/// no absences yet, and a rates batch holds the rates record it publishes.
+#[derive(Clone)]
+pub enum CaptureFormatV1 {
+    SyntheticCsv,
+    SyntheticManual,
+    InertText,
+    SyntheticHoldings(Box<HoldingsSnapshotV1>),
+    SyntheticRates(Box<FxRatesV1>),
+}
+impl CaptureFormatV1 {
+    /// The profile format that parsed the batch.
+    pub fn import_format(&self) -> ImportFormatV1 {
+        match self {
+            Self::SyntheticCsv => ImportFormatV1::SyntheticCsv,
+            Self::SyntheticManual => ImportFormatV1::SyntheticManual,
+            Self::InertText => ImportFormatV1::InertText,
+            Self::SyntheticHoldings(_) => ImportFormatV1::SyntheticHoldings,
+            Self::SyntheticRates(_) => ImportFormatV1::SyntheticRates,
+        }
+    }
+}
 #[derive(Clone)]
 pub struct CaptureBatchV1 {
-    pub format: ImportFormatV1,
+    pub format: CaptureFormatV1,
     pub unit: UnitDefinition,
     pub connection_id: ConnectionId,
     pub source_identity: SourceIdentityV1,
@@ -78,12 +100,6 @@ pub struct CaptureBatchV1 {
     pub receipt: ImportReceiptV1,
     pub products: Vec<AddressedParseProductV1>,
     pub contents: Vec<EvidenceContentV1>,
-    /// The holdings snapshot a `SyntheticHoldings` batch publishes, with no
-    /// absences yet; every other format has none.
-    pub snapshot: Option<Box<HoldingsSnapshotV1>>,
-    /// The rates record a `SyntheticRates` batch publishes; every other
-    /// format has none.
-    pub rates: Option<Box<FxRatesV1>>,
 }
 
 /// Explicit synthetic source grammar, not a client command or authoritative record.

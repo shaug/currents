@@ -17,7 +17,7 @@ use currents_types::{
     ids::{AccountId, EventId, FacetId, LegId, ObservationId, RecognitionId, RecordId, UnitId},
     ledger::{AccountClass, InterpretationV1, Lifecycle, RecognitionV1, UnitKind},
     loans::{
-        LoanPaymentRecordV1, LoanPaymentV1, LoanPortionClassV1, LoanPortionV1, LoanPrincipalLegV1,
+        LoanAmountV1, LoanPaymentRecordV1, LoanPaymentV1, LoanPrincipalLegV1,
         LoanUnresolvedPortionV1,
     },
     recognition::{
@@ -32,25 +32,20 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub struct LoanEngine;
 
-/// The amount of `portion`, in `unit`, never negative and within the unit's
-/// exponent, or `None` for a principal or interest that is `Unknown`.
-/// Portions on one expense account post as one sum, so each is checked on
-/// its own.
-fn amount(
+/// Check the portion `field`, `amount`: in `unit`, never negative and within
+/// the unit's exponent. Portions on one expense account post as one sum, so
+/// each is checked on its own.
+fn portion(
     state: &DomainState,
     unit: UnitId,
-    portion: &LoanPortionV1,
-) -> Result<Option<Amount>, EngineError> {
-    let amount = match portion.amount {
-        SourceValue::Known(amount) => amount,
-        SourceValue::Unknown if portion.class != LoanPortionClassV1::Fee => return Ok(None),
-        _ => return Err(EngineError::refused("portions")),
-    };
+    field: &'static str,
+    amount: Amount,
+) -> Result<Amount, EngineError> {
     if amount.unit_id != unit || amount.coefficient < 0 {
-        return Err(EngineError::refused("portions"));
+        return Err(EngineError::refused(field));
     }
     exact(state, &amount)?;
-    Ok(Some(amount))
+    Ok(amount)
 }
 
 /// Check the principal leg, which moves the loan by `principal`. It binds
@@ -108,7 +103,7 @@ impl LoanEngine {
     /// an outflow from another external account in the loan's unit or whose
     /// row something already binds, negative portions, known portions that
     /// do not sum to the payment or that leave nothing for an unknown portion,
-    /// an unknown fee, an unresolved account that is not `UnresolvedEquity` or
+    /// an unresolved account that is not `UnresolvedEquity` or
     /// that is named for a payment with no unknown portion, an interest or fee
     /// account that is not `ExpenseFlow`, a posting the portions do not name,
     /// a posting to the loan at or before its opening's cutoff and an amount
@@ -167,33 +162,38 @@ impl LoanEngine {
             return Err(EngineError::refused("cash.leg.movement").naming(cash.leg.id));
         }
 
-        // The principal, then the interest, then each fee. They are never
-        // negative and are in the loan's unit. The known ones sum to the
-        // payment, or, with an unknown one, leave a positive rest of it, so
-        // the payment is an outflow in that unit.
-        let [principal, interest, fees @ ..] = request.portions.as_slice() else {
-            return Err(EngineError::refused("portions"));
+        // The principal, the interest and each fee are never negative and
+        // are in the loan's unit. The known ones sum to the payment, or,
+        // with an unknown principal or interest, leave a positive rest of
+        // it, so the payment is an outflow in that unit.
+        let portions = &request.portions;
+        let known = |field, value: LoanAmountV1| {
+            value
+                .known()
+                .map(|amount| portion(state, loan.unit_id, field, amount))
+                .transpose()
         };
-        if principal.class != LoanPortionClassV1::Principal
-            || principal.account != loan.account_id
-            || interest.class != LoanPortionClassV1::Interest
-            || fees.iter().any(|f| f.class != LoanPortionClassV1::Fee)
-        {
-            return Err(EngineError::refused("portions"));
+        let principal = known("portions.principal", portions.principal)?;
+        let interest = known("portions.interest", portions.interest.amount)?;
+        // Each expense account and what it takes: the interest, then each
+        // fee.
+        let mut charges = vec![("portions.interest", portions.interest.account, interest)];
+        for fee in &portions.fees {
+            let amount = portion(state, loan.unit_id, "portions.fees", fee.amount)?;
+            charges.push(("portions.fees", fee.account, Some(amount)));
         }
         let payment = cash.leg.movement;
         let mut total = payment;
-        let mut amounts = Vec::with_capacity(request.portions.len());
-        for portion in &request.portions {
-            let amount = amount(state, loan.unit_id, portion)?;
-            if let Some(amount) = amount {
-                total = total.checked_add(&amount)?;
-            }
-            amounts.push(amount);
+        for amount in std::iter::once(principal)
+            .chain(charges.iter().map(|charge| charge.2))
+            .flatten()
+        {
+            total = total.checked_add(&amount)?;
         }
         // The rest of the payment posts to the named unresolved account
         // (ruling G7 on #33), never to the loan.
-        let unresolved = match (amounts.contains(&None), request.unresolved_account) {
+        let unknown = principal.is_none() || interest.is_none();
+        let unresolved = match (unknown, request.unresolved_account) {
             (false, None) if total.coefficient == 0 => None,
             (true, Some(unresolved)) if total.coefficient < 0 => {
                 let (_, catalog) = account(state, unresolved)?;
@@ -221,7 +221,7 @@ impl LoanEngine {
         let mut required = BTreeMap::new();
         required.insert(cash.leg.account_id, (payment, cash_dates.0, cash_dates.1));
         let mut legs = vec![cash];
-        match (&request.principal_leg, amounts[0]) {
+        match (&request.principal_leg, principal) {
             (Some(item), Some(principal)) if principal.coefficient != 0 => {
                 if let Some(fact) = principal_leg(
                     state,
@@ -242,8 +242,8 @@ impl LoanEngine {
             (None, Some(principal)) if principal.coefficient == 0 => {}
             _ => return Err(EngineError::refused("principal_leg")),
         }
-        for (charge, amount) in std::iter::once(interest).chain(fees).zip(&amounts[1..]) {
-            let (_, catalog) = account(state, charge.account)?;
+        for (field, charged, amount) in charges {
+            let (_, catalog) = account(state, charged)?;
             if !matches!(
                 catalog.origin,
                 AccountOriginV1::Internal(InternalAccountV1 {
@@ -251,12 +251,12 @@ impl LoanEngine {
                     ..
                 })
             ) {
-                return Err(EngineError::refused("portions"));
+                return Err(EngineError::refused(field));
             }
             let Some(amount) = amount.filter(|a| a.coefficient != 0) else {
                 continue;
             };
-            let slot = required.entry(charge.account).or_insert((
+            let slot = required.entry(charged).or_insert((
                 Amount::new(0, 0, loan.unit_id)?,
                 cash_dates.0,
                 cash_dates.1,
@@ -355,13 +355,12 @@ pub(crate) fn payment_of(
 
 /// Check that `request`, a fresh payment, resolves the unresolved portion of
 /// `retired` (ruling G8). It pays the same loan with a cash leg on the same
-/// account, of the same movement and on the same dates. It keeps each of
-/// `retired`'s portions in order, with its class and account. A known portion
-/// keeps its amount, an unknown one takes a known amount, and fees may
-/// follow. `LoanEngine::recognize` then requires every portion to be known
-/// and the portions to sum to the payment, so the new amounts sum exactly to
-/// the unresolved portion. A payment with nothing unresolved has no
-/// resolution.
+/// account, of the same movement and on the same dates. Its principal and
+/// interest are known: each keeps the amount `retired` knew, or takes one
+/// where `retired` had none. Its interest keeps `retired`'s account, and its
+/// fees start with `retired`'s fees. `LoanEngine::recognize` then requires the
+/// portions to sum to the payment, so the new amounts sum exactly to the
+/// unresolved portion. A payment with nothing unresolved has no resolution.
 pub(crate) fn resolves(
     state: &DomainState,
     retired: &LoanPaymentRecordV1,
@@ -389,18 +388,23 @@ pub(crate) fn resolves(
     if paid.posting != cash.posting {
         return Err(EngineError::refused("cash.leg.posting").naming(retired.id));
     }
-    if request.portions.len() < retired.portions.len() {
+    let (old, new) = (&retired.portions, &request.portions);
+    let kept = |old: LoanAmountV1, new: LoanAmountV1| match (old, new) {
+        (_, LoanAmountV1::Unknown) => Ok(false),
+        (LoanAmountV1::Unknown, LoanAmountV1::Known(_)) => Ok(true),
+        (LoanAmountV1::Known(prior), LoanAmountV1::Known(now)) => {
+            Ok::<_, EngineError>(prior.normalized()? == now.normalized()?)
+        }
+    };
+    if !kept(old.principal, new.principal)?
+        || !kept(old.interest.amount, new.interest.amount)?
+        || old.interest.account != new.interest.account
+        || new.fees.len() < old.fees.len()
+    {
         return Err(EngineError::refused("portions").naming(retired.id));
     }
-    for (old, new) in retired.portions.iter().zip(&request.portions) {
-        let SourceValue::Known(amount) = new.amount else {
-            return Err(EngineError::refused("portions").naming(retired.id));
-        };
-        let kept = match old.amount {
-            SourceValue::Known(prior) => prior.normalized()? == amount.normalized()?,
-            _ => true,
-        };
-        if old.class != new.class || old.account != new.account || !kept {
+    for (old, new) in old.fees.iter().zip(&new.fees) {
+        if old.account != new.account || old.amount.normalized()? != new.amount.normalized()? {
             return Err(EngineError::refused("portions").naming(retired.id));
         }
     }
