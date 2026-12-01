@@ -18,7 +18,7 @@ Workspace members: `currents-types`, `currents-protocol`, `currents-cipher`, `cu
 
 Files: `crates/currents-types/src/{ids,amount,time,records,errors}.rs`, `crates/currents-protocol/src/{v1,canonical}.rs`, `schemas/v1/*.json`, `fixtures/contracts/v1/*.json`.
 
-ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `AccountId`, `UnitId`, `LegId`, `RecognitionId`, `CommitmentId`, `OccurrenceId`, `GrantId`, `SessionId`, `PairingId`, and one type for each other record kind, such as `TradeId` and `ComponentId`. `RecordId` names a record of any kind; each record kind's ID converts into it, and `crates/currents-types/src/ids.rs` holds every conversion between kinds. `FacetId`, `PostingId`, `LineageId`, `PlannedLegId`, `AssumptionId`, `ConnectionId`, `DeviceId`, `ClientId` and `CalendarId` name parts of records or things outside the dataset, so they do not convert into `RecordId`. No ID is nil: construction and deserialization refuse the nil UUID. Each serializes as its UUID string. `CommitSeq(u64)` names a commit's place in history; `Count(u64)` counts bytes, operations or entries; `Seconds(u64)` is a length of time in whole seconds; and `Ordinal(u64)` is an occurrence's place in its commitment's recurrence. Each serializes as a decimal string. `Fraction` is an exact `numerator / denominator` with an `i64` numerator and a positive `i64` denominator, serialized as `{numerator, denominator}` decimal strings; ownership shares, split ratios, basis remainders and category ratio shares use it. `Digest([u8;32])` serializes as lowercase hex. `Amount { coefficient:i128, scale:u8, unit_id:UnitId }`; `UnitDefinition { id, exponent:u8, native_code:String, kind:Currency|Security|Analytical }`. `Money`, `Quantity` and `Price` each wrap an `Amount` and serialize as one: money in a currency, a quantity of a security in its unit, and the price of one unit of a security as money. `Rate { per:UnitId, price:Money }` is the price of one unit of currency `per` in another currency. `Quantity::times(&Price)->Result<Money,EngineError>` and `Money::convert(&Rate)->Result<Money,EngineError>` are exact and build a new value; `convert` refuses money in any currency but `per`. `Amount` stays the unit-generic ledger amount, since an account can hold a currency or a security. `currents_types::rounding` holds the only rounding rules: `half_even` and `largest_remainder`, which gives ties to the earlier weight. `Amount::checked_rescale(scale:u8)->Result<Amount,EngineError>` and `canonical_bytes<T:Serialize>(&T)->Result<Vec<u8>,EngineError>` enforce design sections 5/11/16. Arithmetic multiplies/divides through bounded `BigInt` intermediates, then checked i128 conversion; do not deserialize arbitrary huge integers before size limits.
+ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `AccountId`, `UnitId`, `LegId`, `RecognitionId`, `CommitmentId`, `OccurrenceId`, `GrantId`, `SessionId`, `PairingId`, and one type for each other record kind, such as `TradeId` and `ComponentId`. `RecordId` names a record of any kind; each record kind's ID converts into it, and `crates/currents-types/src/ids.rs` holds every conversion between kinds. `FacetId`, `PostingId`, `LineageId`, `PlannedLegId`, `AssumptionId`, `ConnectionId`, `DeviceId`, `ClientId` and `CalendarId` name parts of records or things outside the dataset, so they do not convert into `RecordId`. No ID is nil: construction and deserialization refuse the nil UUID. Each serializes as its UUID string. `CommitSeq(u64)` names a commit's place in history; `Count(u64)` counts bytes, operations or entries; `Seconds(u64)` is a length of time in whole seconds; and `Ordinal(u64)` is an occurrence's place in its commitment's recurrence. Each serializes as a decimal string. `Fraction` is an exact `numerator / denominator` with an `i64` numerator and a positive `i64` denominator, serialized as `{numerator, denominator}` decimal strings; ownership shares, split ratios, basis remainders, allocation shares and category ratio shares use it. `Digest([u8;32])` serializes as lowercase hex. `Amount { coefficient:i128, scale:u8, unit_id:UnitId }`; `UnitDefinition { id, exponent:u8, native_code:String, kind:Currency|Security|Analytical }`. `Money`, `Quantity` and `Price` each wrap an `Amount` and serialize as one: money in a currency, a quantity of a security in its unit, and the price of one unit of a security as money. `Rate { per:UnitId, price:Money }` is the price of one unit of currency `per` in another currency. `Quantity::times(&Price)->Result<Money,EngineError>` and `Money::convert(&Rate)->Result<Money,EngineError>` are exact and build a new value; `convert` refuses money in any currency but `per`. `Amount` stays the unit-generic ledger amount, since an account can hold a currency or a security. `currents_types::rounding` holds the only rounding rules: `half_even` and `largest_remainder`, which gives ties to the earlier weight. `Amount::checked_rescale(scale:u8)->Result<Amount,EngineError>` and `canonical_bytes<T:Serialize>(&T)->Result<Vec<u8>,EngineError>` enforce design sections 5/11/16. Arithmetic multiplies/divides through bounded `BigInt` intermediates, then checked i128 conversion; do not deserialize arbitrary huge integers before size limits.
 
 `TemporalValue = Date { civil, original_text } | Instant { utc, original_offset, original_zone, precision, original_text } | Unknown { original_text }`; `DateScope { start:Option<Date>, end:Option<Date>, basis:Effective|Posting }`; `ReadBasis { dataset_id, through_commit, effective_scope, evaluation_instant, query_semantics_version, selection_policy_version, unit_catalog_version }`. Dates use `time::Date`; instants use `time::OffsetDateTime`; source unknown/null/absent values are distinct enums. IANA timezone data and calendar definitions are explicit versioned input, not an ambient conversion.
 
@@ -40,14 +40,17 @@ direct accounting, SQLx or native dependency. The service's `DomainPlanner`
 its domain engine, whose owner defines its financial meaning. Signed-host
 authority and production activation remain with their named owners.
 
-`CommandPlanner::prepare(body:&CommandBodyV1,state:&DomainState,trail:&AuditTrail,import:Option<&ImportEvidence>)->Result<CommandPlan,EngineError>`
+`CommandPlanner::prepare(body:&CommandBodyV1,state:&DomainState,trail:&AuditTrail,import:Option<&ImportEvidence>,calendar:Option<CalendarEngine>)->Result<CommandPlan,EngineError>`
 and `CommandPlanner::query(query:&QueryV1,state:&DomainState,trail:&AuditTrail)->Result<QueryResponseV1,EngineError>`
 receive the service's verified projection and its audit trail (C06), so one
 planner serves every commit. `DomainPlanner` plans adoptions and expiries and
 answers position queries and explanations through the trail.
 `Service::preview_import` passes the trusted host's import evidence to the
 planner; `Service::preview` passes none, and the service refuses evidence
-offered with any command other than the import it describes.
+offered with any command other than the import it describes. For a
+`SetCommitment`, the service restores the calendar named by the commitment's
+`calendar_data` with its retained-calendar source and passes it to the planner
+(C12, CUR-025 command route). Every other command gets no calendar.
 
 `CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-021 and CUR-022 add `DeclareSecurity(SecurityDeclarationV1)`, `DeclarePosition(PositionV1)`, `RecordTrade(TradeRequestV1)`, `AdoptDisposalBasis(DisposalBasisRequestV1)`, `TransferLots(LotTransferRequestV1)`, `RecordCorporateAction(CorporateActionRequestV1)` and `CorrectSplit(SplitCorrectionRequestV1)` (C11, CUR-021 and CUR-022 command routes), CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), and CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
@@ -1933,13 +1936,13 @@ security revision has no command route.
 
 ```text
 TradeSideV1 = Buy | Sell
-TradeRequestV1 { schema_version, id, position, side, event:FinancialEventV1, cash:SourceValue<AdoptedLegV1>, quantity:SourceValue<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation, governing_policy }
-TradeV1 { id, schema_version, position, side, event_id, cash:SourceValue<AdoptedFacetV1>, quantity:SourceValue<AdoptedFacetV1>, fee, recognition, interpretation, governing_policy }
+TradeRequestV1 { schema_version, id, position, side, event:FinancialEventV1, cash:Option<AdoptedLegV1>, quantity:Option<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation, governing_policy }
+TradeV1 { id, schema_version, position, side, event_id, cash:Option<AdoptedFacetV1>, quantity:Option<AdoptedFacetV1>, fee, recognition, interpretation, governing_policy }
 ```
 
 `InvestmentEngine::recognize(state,&TradeRequestV1)` plans one buy or sale of
-a position's security. Each side is `Known`, one leg bound to one movement
-fact, or `Missing`. The cash leg moves an open external account in the
+a position's security. Each side is one leg bound to one movement fact, or
+`null` when missing. The cash leg moves an open external account in the
 carrying account's currency; the quantity leg moves the position's quantity
 account in the security's unit. Each observation keeps C07's one facet, so the
 two sides bind separate rows. `terms` holds the recognition's identities,
@@ -2111,17 +2114,25 @@ sale's (see the CUR-022 lots and FIFO basis checkpoint below).
 
 ```text
 SnapshotPriceV1 { observation, security:Option<SecurityId>, venue, price:Price, observed:TemporalValue, precision:u8, basis:u32 }
-ReportedValueV1 { snapshot, as_of, value }
-ConvertedValueV1 { value, remainder, rate:ObservationId, observed:Date }
-ComputedValueV1 { value, remainder, price, observed, converted:Option<ConvertedValueV1> }
+ReportedValueV1 { snapshot, as_of:CivilDateV1, value }
+ConvertedValueV1 { value, remainder, rate:ObservationId, observed:CivilDateV1 }
+ComputedValueV1 { value, remainder, price, observed:CivilDateV1, converted:Option<ConvertedValueV1> }
 UnknownValueV1 = NoPrice | BasisMismatch { price, price_basis, position_basis } | MissingRate { price }
 HoldingValueV1 = Computed(Box<ComputedValueV1>) | Unknown(UnknownValueV1)
 PositionValueV1 { position, security, quantity, basis, value:HoldingValueV1, reported:Option<ReportedValueV1> }
 CashValueV1 { account, balance, converted:Option<ConvertedValueV1> }
-AccountValuationV1 { on, currency, cash, positions, known, unknown:Vec<PositionId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> }
-ShareV1 { security, value, share }
+AccountValuationV1 { on:CivilDateV1, currency, cash, positions, known, unknown:Vec<PositionId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> }
+ShareV1 { security, value, share:Fraction }
 AllocationV1 { shares, unknown:Vec<SecurityId> }
 ```
+
+These read results and the CUR-022 basis results below live in
+`currents-types/src/investments.rs`. `schemas/v1/contracts.json` lists each
+read's result: `AccountValuationV1`, `AllocationV1`, `ReportedValueV1`,
+`LotV1`, `BasisResultV1` and `UnrealizedV1`. Each enum encodes as
+`{"kind":...,"value":...}`, and a variant with no value as its `kind` alone.
+`fixtures/contracts/v1/investment-results.json` holds one value of each
+result and each variant. A day encodes as a `YYYY-MM-DD` string.
 
 A holdings file may list prices after its positions. Each price becomes one
 `Valuation` observation and one `SnapshotPriceV1` in the snapshot record: the
@@ -2164,9 +2175,9 @@ and a position is `Unknown(MissingRate)`, naming the price. Neither counts in
 Source totals and reported market values never convert.
 
 `ValuationEngine::allocation(&AccountValuationV1)` gives each security's
-computed value in `currency` and its share of `known`, in hundredths of a
-percent rounded half to even, and lists apart each security with a position of
-unknown value.
+computed value in `currency` and its share of `known` as a `Fraction` over
+10,000, which counts hundredths of a percent rounded half to even. It lists
+apart each security with a position of unknown value.
 A known subtotal that is not positive is refused.
 `ValuationEngine::account_history(state,accounts)` lists the totals of the
 snapshots whose scope is exactly `accounts`, and
@@ -2293,7 +2304,7 @@ recognitions post one: a later split may already have restated it.
 ```text
 SelectedLotV1 { lot:RecognitionId, quantity:Quantity }
 LotSelectionV1 = Fifo | Explicit { acquisitions:Vec<SelectedLotV1>, attributed_choice:InterpretationV1 }
-LotV1 { recognition:RecognitionId, acquired:SourceValue<Date>, quantity:Quantity, remaining:Quantity, cost:SourceValue<Money>, remaining_cost:SourceValue<Money> }
+LotV1 { recognition:RecognitionId, acquired:SourceValue<CivilDateV1>, quantity:Quantity, remaining:Quantity, cost:SourceValue<Money>, remaining_cost:SourceValue<Money> }
 KnownPartV1 { quantity:Quantity, carrying_cost:Money, remainder:Fraction }
 UnknownBasisV1 = UnknownCost | NoLot | MissingCash | MissingQuantity | Split | UnresolvedAction(CorporateActionId) | Transfer
 BasisResultV1 = Known { carrying_cost, gross_gain, fees, net_result, remainder:Fraction } | Partial { known:KnownPartV1, unknown_quantity:Quantity } | Unknown { reason:UnknownBasisV1 }
@@ -2302,11 +2313,12 @@ UnrealizedV1 = Known { value, remaining_cost, difference } | Unavailable { reaso
 ```
 
 `BasisEngine::lots`, `allocate` and `unrealized` in `investments/basis.rs`
-read; they write no record, recognition or posting. `LotSelectionV1`
-and `SelectedLotV1` are C02 types, since the disposal basis record holds
-them; the other types are domain read results, not records, so
-`schemas/v1/contracts.json` does not list them. `LotSelectionV1` encodes as
-`{"kind":"Fifo"}` or `{"kind":"Explicit","value":{...}}`.
+read; they write no record, recognition or posting. The disposal basis
+record holds `LotSelectionV1` and `SelectedLotV1`. The other types are read
+results, and the contract schema lists them beside the CUR-021 valuation
+results.
+`LotSelectionV1` encodes as `{"kind":"Fifo"}` or
+`{"kind":"Explicit","value":{...}}`.
 
 `BasisEngine::lots(state,position,on)->Result<Vec<LotV1>,EngineError>` lists
 the lots a position holds on `on`. A live buy whose quantity side is known and
@@ -2655,11 +2667,11 @@ their command digests recorded in the route contract test.
 
 ```text
 FxQuoteV1 { rate:Rate, quoted_at:TemporalValue, source }
-FxFeeV1 { side:FxSideV1, amount:Money, account:AccountId }
-FxSideV1 = Source | Destination
+FxFeeV1 { amount:Money, account:AccountId }
+FxFeesV1 { source:Option<FxFeeV1>, destination:Option<FxFeeV1> }
 FxBasisV1 = Validated(FxRateTermsV1 { quote:FxQuoteV1, increment:Money }) | Unresolved(FxUnresolvedTermsV1 { quote:Option<FxQuoteV1>, explanation })
-FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, fees:Vec<FxFeeV1>, basis:FxBasisV1, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
-FxExchangeV1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, fees:Vec<FxFeeV1>, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
+FxRequestV1 { schema_version, id, event:FinancialEventV1, source:AdoptedLegV1, destination:AdoptedLegV1, fees:FxFeesV1, basis:FxBasisV1, source_control:AccountId, destination_control:AccountId, terms:RecognitionTermsV1, interpretation, governing_policy }
+FxExchangeV1 { id, schema_version:1, event_id, source:AdoptedFacetV1, destination:AdoptedFacetV1, fees:FxFeesV1, posted, status:FxStatusV1, recognition, interpretation, governing_policy }
 FxStatusV1 = Validated(FxValidatedV1 { quote, increment, exact, remainder }) | Unresolved(FxUnresolvedV1 { stated:Option<FxStatedQuoteV1 { quote, implied, difference }>, explanation })
 ```
 
@@ -2675,7 +2687,7 @@ exchange-control account (C08) is in its side's currency. `increment` is the
 destination's declared cash increment: a positive multiple of the
 destination unit's smallest step (ruling G6 on #32).
 
-`fees` holds at most one fee per side, the source fee first. Each fee is a
+`fees` holds an optional fee for each side. Each fee is a
 positive amount in its side's currency, smaller than its leg's movement, and
 names an open `ExpenseFlow` account in that currency. A source fee is part of
 the source movement, so the converted source amount is the movement less the
@@ -3004,6 +3016,24 @@ Files: `crates/currents-planning/src/{commitments,calendar,matches,forecast,recu
 The service gathers a run's `ExpandedForecastInputsV1` from its verified state, and `run` takes no `DomainState`. `commitments` and `assumptions` hold the requested versions. `occurrences` holds their `CommitmentEngine::expand_history` over the request's horizon, with each commitment's calendar from the service's retained-calendar source. `starting_positions` comes from `PositionEngine` (design section 6). The service's domain engines also decide which actual and pending legs each starting amount includes and which occurrences those legs match, for `inclusion_map` and `matches`. Planning therefore computes no position, pending exposure or inclusion itself, and depends only on `currents-types`.
 
 The retained-calendar source is `async Service::retained_calendar(data:&ForecastCalendarDataV1)->Result<CalendarEngine,EngineError>`. It reads the TZif bytes that `data.timezone_data` names from the history through the service's current prefix, and restores them with `CalendarEngine::from_saved`. A snapshot whose bytes the history does not retain fails with `InvalidReference` on `timezone_data`. Replay restores each stored commitment's calendar from the same retained bytes.
+
+### CUR-025 command route
+
+```text
+OperationV1::SetCommitment(CommitmentV1)
+```
+
+An owner creates or revises a commitment through the C03 service with this
+tag. The tag holds the commitment unchanged, so the caller supplies its
+identity, version and calendar snapshot, and the command keeps the service's
+authorization, preview, approval, retry and stale-head rules. At preview the
+service restores the calendar named by the commitment's `calendar_data` from
+the bytes its history retains. `DomainPlanner` then plans the command with
+`CommitmentEngine::set` at the verified prefix. A commitment posts nothing, so
+its approval scope names every account in its legs and exception legs, and in
+those of the revision it replaces, as a `Planning` decision. A snapshot whose bytes the history lacks fails with
+`InvalidReference` on `timezone_data`. An engine refusal also returns no
+preview.
 
 <a id="c13"></a>
 
