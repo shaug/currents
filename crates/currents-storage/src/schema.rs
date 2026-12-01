@@ -1,4 +1,5 @@
 //! Exact schema-object attestation, including native indexes and triggers.
+pub(crate) use currents_accounting::cipher_failure;
 use currents_cipher::{CipherError, Rejection};
 use currents_types::errors::{EngineError, ErrorClass, SafeNextAction};
 use sha2::{Digest, Sha256};
@@ -21,14 +22,6 @@ pub(crate) fn failure() -> EngineError {
         affected_scope: vec![],
         field: None,
         next_action: SafeNextAction::Recover,
-    }
-}
-/// A pool timeout or a locked file never reached the data, so it is not
-/// evidence of damage. Every other failure is.
-pub(crate) fn cipher_failure(error: CipherError) -> EngineError {
-    match error {
-        CipherError::Unavailable => EngineError::unavailable(),
-        CipherError::Rejected => failure(),
     }
 }
 /// A statement on a connection the caller already holds cannot time out on

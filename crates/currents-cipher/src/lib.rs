@@ -47,27 +47,33 @@ impl CipherProfileV1 {
 pub enum CipherError {
     /// The key, the profile or the file failed a check. Retrying cannot help.
     Rejected,
-    /// The open did not finish: it ran out of time or the file was locked.
-    /// Nothing failed a check, so a later retry can succeed.
+    /// The store did not finish: it ran out of time, the file was locked,
+    /// the disk was full or a read or write failed. Nothing failed a check,
+    /// so a later retry can succeed.
     Unavailable,
 }
 impl CipherError {
-    /// Sorts a driver error without exposing it. Only a pool timeout or a
-    /// lock is `Unavailable`, as in doubleentry's own classification; every
-    /// other error, including a corrupt page or a wrong key, stays `Rejected`.
+    /// Sorts a driver error without exposing it. A pool timeout, a lock, a
+    /// full disk and an I/O error are `Unavailable`; every other error,
+    /// including a corrupt page or a wrong key, stays `Rejected`. SQLCipher
+    /// reports a page that fails its HMAC as an error or a corrupt page, not
+    /// as an I/O error, so tampering stays `Rejected`.
     pub fn of(error: &sqlx::Error) -> Self {
-        // SQLITE_BUSY and SQLITE_LOCKED, as primary result codes.
+        // Primary result codes: SQLITE_BUSY, SQLITE_LOCKED, SQLITE_IOERR and
+        // SQLITE_FULL.
         const BUSY: i32 = 5;
         const LOCKED: i32 = 6;
-        let locked = match error {
+        const IOERR: i32 = 10;
+        const FULL: i32 = 13;
+        let unavailable = match error {
             sqlx::Error::PoolTimedOut => true,
             sqlx::Error::Database(error) => error
                 .code()
                 .and_then(|code| code.parse::<i32>().ok())
-                .is_some_and(|code| matches!(code & 0xff, BUSY | LOCKED)),
+                .is_some_and(|code| matches!(code & 0xff, BUSY | LOCKED | IOERR | FULL)),
             _ => false,
         };
-        if locked {
+        if unavailable {
             Self::Unavailable
         } else {
             Self::Rejected
