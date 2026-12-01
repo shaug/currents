@@ -159,9 +159,16 @@ fn apply_with(
             written.push((id, record));
         }
     }
-    let policies = crate::policy_history::PolicyHistory::project(state, &commit.records)?;
+    // The organization, proposal and rule checks read no dataset policies
+    // and refuse a commit before its policies do, so a commit whose policies
+    // fail keeps the prior ones until those checks have run.
+    let (policies, projected) =
+        match crate::policy_history::PolicyHistory::project(state, &commit.records) {
+            Ok(policies) => (policies, Ok(())),
+            Err(error) => (state.dataset_policies().clone(), Err(error)),
+        };
     let mut transition = Transition::write(state, written, policies);
-    let checked = validate(&mut transition, commit, organized, trail);
+    let checked = validate(&mut transition, commit, organized, projected, trail);
     let fresh = transition.fresh;
     transition.turn(checked.is_ok());
     checked?;
@@ -171,11 +178,12 @@ fn apply_with(
 
 /// Check `commit` against the prior projection. Organization, proposal and
 /// rule records, when it holds any, are checked against both projections
-/// first.
+/// first, and then `projected`, the projection of its dataset policies.
 fn validate(
     transition: &mut Transition,
     commit: &DomainCommitV1,
     organized: bool,
+    projected: Result<(), EngineError>,
     trail: Option<&crate::audit_trail::AuditTrail>,
 ) -> Result<(), EngineError> {
     if organized {
@@ -184,6 +192,7 @@ fn validate(
         crate::proposals::validate(prior, next.records(), &commit.records)?;
         crate::rules::validate(transition, &commit.records)?;
     }
+    projected?;
     crate::recognition_replay::validate_transition(transition, commit, trail)
 }
 
