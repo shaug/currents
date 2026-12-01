@@ -3098,8 +3098,9 @@ fn cur_019_3_internal_rule_adopts_with_attribution() {
 fn cur_019_3_external_caller_cannot_claim_rule_authority() {
     let organized = Organized::granted(&g1(), |_| {});
     let change = category(&[L9], COFFEE, OverrideActionV1::Replace);
-    // The authority and grant are the authenticated grant's, not the change's.
-    // Only the owner, with no grant, may set values.
+    // The command route passes the session's authority and the standing-rule
+    // grant the change acts under. Only the owner, under no grant, may set
+    // values.
     let grant = Some(id::<GrantId>(G1));
     for (authority, grant) in [
         (AuthorityKind::StandingRule, None),

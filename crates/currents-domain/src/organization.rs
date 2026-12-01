@@ -108,10 +108,12 @@ impl OrganizationEngine {
     /// own assignment: the next version of the leg's current one for that
     /// field, or a first version.
     ///
-    /// `authority` and `grant` are the authenticated grant's, which the
-    /// service supplies; the change itself names neither. Only the owner, with
-    /// no grant, can make a change. Standing-rule authority belongs to the
-    /// internal rule evaluator.
+    /// The change names no authority or grant. The command route passes
+    /// `authority`, the authority of its authenticated session, and `grant`,
+    /// the standing-rule grant the change acts under, which is `None` for the
+    /// owner's own change. Only the owner, under no standing-rule grant, can
+    /// make a change. Standing-rule authority belongs to the internal rule
+    /// evaluator.
     pub fn set(
         state: &DomainState,
         change: &OrganizationChangeV1,

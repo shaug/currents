@@ -1612,10 +1612,13 @@ it with a `Clear` version; a leg with no value has nothing to clear and is
 refused.
 
 `set` refuses, with no plan, an empty change and a value request with no
-legs or a leg twice. The change names no authority or grant: the command
-route passes the authenticated grant's `authority` and `grant` (C03). `set`
-refuses any authority but `Owner`, and any grant, as `Unauthorized`. Only the
-internal rule evaluator exercises standing-rule authority.
+legs or a leg twice. The change names no authority or grant. The command
+route passes `authority`, the authority of its authenticated session (C03),
+and `grant`, the standing-rule grant the change acts under: a `RuleGrantV1`
+grant ID, never the session's `RequestContext.grant_id`, and `None` for the
+owner's own change. `set` refuses any authority but `Owner`, and any grant,
+as `Unauthorized`. Only the internal rule evaluator exercises standing-rule
+authority.
 It and replay both refuse:
 
 - a record whose ID is already recorded or used twice in the commit;

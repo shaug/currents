@@ -181,7 +181,7 @@ impl OrganizationSourceV1 {
 }
 // One owner change: definitions and notes to create or revise, then values
 // to set, replace or clear on legs. It names no authority or grant: the
-// service passes the authenticated grant's to `OrganizationEngine::set`.
+// command route passes both to `OrganizationEngine::set`.
 dto!(OrganizationChangeV1 {
     records: Vec<OrganizationRecordV1>,
     values: Vec<LegValueRequestV1>
