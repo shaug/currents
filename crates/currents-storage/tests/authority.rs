@@ -196,7 +196,7 @@ async fn prefix_visibility() {
     let invalid = AuthoritativeRecordV1::Review(ReviewRecordV1 {
         id: id(3),
         targets: vec![id(404)],
-        disposition: ReviewDisposition::Accepted,
+        disposition: ReviewDisposition::Reviewed,
         reason: "synthetic".into(),
     });
     assert!(

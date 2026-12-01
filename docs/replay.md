@@ -30,7 +30,7 @@ This is not active-generation switching. Rebuilding another file does not make a
 damaged original writable. C13/CUR-032 owns subsequent file/key activation.
 
 [Startup replay cost](performance.md) records how long a full `recover_into`
-takes at household scale and the decision to make it faster.
+takes at household scale.
 
 ## Damage and evidence inspection
 
@@ -47,8 +47,8 @@ retains the source damage in `problems`.
 A complete source rewrite together with all checkpoints cannot be detected without
 an independent saved checkpoint. These checks are corruption/correspondence
 checks, not protection against a privileged attacker rewriting every authority.
-Unsupported semantic versions fail explicitly; no record is skipped to create
-apparently healthy totals. Snapshot acceleration remains CUR-030-owned.
+A record with an unsupported version fails replay with `UnsupportedVersion`; no
+record is skipped to create apparently healthy totals.
 
 ## Qualification
 

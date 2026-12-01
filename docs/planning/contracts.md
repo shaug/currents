@@ -1,6 +1,6 @@
 # Shared implementation contracts
 
-These names and boundaries are requirements for future implementation, not existing APIs. Read [the technical design](../technical-design.md) first. Each owning ticket publishes its exact versioned schema and golden examples before consumers merge. A referenced contract is part of each issue's scope; consumers may not invent an alternative signature or change semantics. Private storage types are never wire types. Rust functions below return `Result<T, EngineError>` unless the signature explicitly says otherwise. Collections are bounded by the design, not implicitly unlimited. Async functions own their inputs across await points.
+Code must follow these shared names and boundaries. Read [the technical design](../technical-design.md) first. Each owning ticket publishes its exact versioned schema and golden examples before consumers merge. A referenced contract is part of each issue's scope; consumers may not invent an alternative signature or change semantics. Private storage types are never wire types. Rust functions below return `Result<T, EngineError>` unless the signature explicitly says otherwise. Collections are bounded by the design, not implicitly unlimited. Async functions own their inputs across await points.
 
 <a id="c01"></a>
 
@@ -10,7 +10,7 @@ Files: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, 
 
 Workspace members: `currents-types`, `currents-protocol`, `currents-cipher`, `currents-transfer`, `currents-domain`, `currents-accounting`, `currents-storage`, `currents-service`, `currents-planning`, `currents-acquisition`, `currents-ffi`, `currents-cli`, `currents-mcp`, `currents-verify`, and `xtask`. All are `publish=false`. Types has no storage/platform/runtime dependencies; domain and planning depend on types; accounting depends on types, cipher and the patched kernel; storage depends on types/accounting; service composes domain, planning and storage; acquisition yields typed evidence to service, never writes storage; protocol converts types; FFI/CLI/MCP call service or the Mac transport. The verifier composes storage and replay without Apple APIs/network. Only accounting calls native accounting APIs. Private currents-cipher owns the reviewed SQLCipher connection profile/key initialization shared by storage and transfer, and the driver-error sorting that storage and accounting share; it depends only on SQLx/sys and secret wrappers, not service/domain/accounting. currents-transfer is an iOS transfer-only staticlib depending on types/protocol/cipher and serialization, never owner/service/domain/accounting. Platform glue may call system crypto, never implement accounting.
 
-`cargo xtask check <lane>` executes explicit checked-in commands for `quality`, `core`, `msrv`, `native`, `security`, `deep`, `release`, `all`. `cargo xtask ticket CUR-NNN` runs the tests that `xtask/src/inventory.rs` lists for the ticket, by package, target and test name, and fails when a listed test is missing, ignored or failing, when an exact list lacks a test in its target, when the ticket has no registered suite, or when a prerequisite is unavailable. `cargo xtask qualify <gate>` produces a versioned pass/fail report plus inputs and evidence, never a fabricated green result. `cargo xtask gates --profile private-activation --prerequisites-for CUR-048` checks only signed-host/key/restore/inventory prerequisites. `cargo xtask gates --profile production --prerequisites-for CUR-054` checks every final-release prerequisite but excludes CUR-054 itself. The CUR-054 suite runs next and persists its own QualificationReportV1; only then does `cargo xtask gates --profile production` audit all results. Profile checks never invoke themselves or count absent reports as passed. Commands are created by their owning tickets, registered centrally, and are not available yet. No implementation-era command is claimed executed by this plan.
+`cargo xtask check <lane>` executes explicit checked-in commands for `quality`, `core`, `msrv`, `native`, `security`, `deep`, `release`, `all`. `cargo xtask ticket CUR-NNN` runs the tests that `xtask/src/inventory.rs` lists for the ticket, by package, target and test name, and fails when a listed test is missing, ignored or failing, when an exact list lacks a test in its target, when the ticket has no registered suite, or when a prerequisite is unavailable. `cargo xtask qualify <gate>` produces a versioned pass/fail report plus inputs and evidence, never a fabricated green result. `cargo xtask gates --profile private-activation --prerequisites-for CUR-048` checks only signed-host/key/restore/inventory prerequisites. `cargo xtask gates --profile production --prerequisites-for CUR-054` checks every final-release prerequisite but excludes CUR-054 itself. The CUR-054 suite runs next and persists its own QualificationReportV1; only then does `cargo xtask gates --profile production` audit all results. Profile checks never invoke themselves or count absent reports as passed. Each command's owning ticket registers it in `xtask/src/checks.rs`; an unregistered command or lane fails with `BLOCKED` rather than passing.
 
 <a id="c02"></a>
 
@@ -40,9 +40,16 @@ direct accounting, SQLx or native dependency. The service's `DomainPlanner`
 its domain engine, whose owner defines its financial meaning. Signed-host
 authority and production activation remain with their named owners.
 
+`CommandPlanner::prepare(body:&CommandBodyV1,state:&DomainState,import:Option<&ImportEvidence>)->Result<CommandPlan,EngineError>`
+and `CommandPlanner::query(query:&QueryV1,state:&DomainState)->Result<QueryResponseV1,EngineError>`
+receive the service's verified projection, so one planner serves every commit.
+`Service::preview_import` passes the trusted host's import evidence to the
+planner; `Service::preview` passes none, and the service refuses evidence
+offered with any command other than the import it describes.
+
 `CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
-`async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
+`async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::preview_import(ctx,body,evidence:ImportEvidence)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
 `Service::query` refuses a response that would pass the message limits, 1 MiB
 or 16,384 items in one array or object, with `ResponseTooLarge` and
@@ -237,11 +244,11 @@ The feature-gated synthetic host path rehydrates the exact prior from the same
 Writer's audited retained history, then re-admits and re-freezes the proposed
 correction; caller projections are not inputs to that write helper. Encrypted
 tests exercise cancellation between reversal and replacement, exact retry, and
-fresh rebuild. There is no default service or wire dispatch. This slice
-now allows another identity-only correction of the authenticated live tip
-of a standalone chain. Replayed activity retains one adoption root and
+fresh rebuild. There is no default service or wire dispatch. Another
+identity-only correction may replace the authenticated live tip of a
+standalone chain. Replayed activity retains one adoption root and
 one native live tip. Reversing archived entries, revision forks, reused
-posting identities, ownership changes and dependency remapping remain
+posting identities, ownership changes and dependency remapping are
 unsupported. A real refund is new economic activity at its own date, not
 compensation of an archived posting. General corrections and segment
 replacement remain outside this checkpoint.
@@ -627,6 +634,10 @@ Files: `crates/currents-domain/src/{reconciliation,position,aggregation,history,
 
 `ReconciliationRequestV1 { kind:Balance|Activity|Relationship|Holdings, scope, cutoffs:DateScope, evidence, exclusions, basis }`; `ClaimV1` is the `ReconciliationClaimV1` record; `ReconciliationEngine::evaluate(state,&request)->Result<ReconciliationClaimV1,EngineError>`; `ReconciliationEngine::confirm(state,claim:ClaimId,digest:Digest)->Result<DecisionPlan,EngineError>`; `record`, `dispute` and `lifecycle` follow the CUR-017 claim lifecycle checkpoint. `SetDatasetPolicyV1 { policy_id:DatasetPolicyId, prior_version, effective_scope, ownership_perimeter, source_priority, freshness_thresholds, timezone, reporting_currency }` contains typed optional changes with explicit unknowns and adopted basis; `PolicyEngine::set(state:&DomainState,request:&SetDatasetPolicyV1)->Result<DecisionPlan,EngineError>` previews material meaning changes and required invalidation without altering prior policy versions. `PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->Result<PositionResponseV1,EngineError>` and `PositionEngine::explain(state,basis,component:ComponentId)->Result<ExplanationV1,EngineError>` (see the CUR-018 position explanation checkpoint); response contains assertions, movement summaries, anchored balances, selected basis, pending, freshness/coverage, discrepancies, missing inputs, the aggregate's rate conversions and holding valuations, and `AggregateV1 = Exact(Amount)|KnownSubtotal{known,omitted,obstructions}|Range{low,high}|Indeterminate{components,obstructions}` (see the CUR-018 household aggregate checkpoint). Ownership shares exact rational; range only when alternatives evidenced. `HistoryEngine::query(state,basis,filter:HistoryFilterV1)->Result<HistoryResponseV1,EngineError>`; `ReviewEngine::set(state,request:ReviewDispositionV1)->Result<DecisionPlan,EngineError>`. Filter names account/party/category/tag/date basis/page cursor; response includes unknown/incomplete buckets. Every paged result pins the same basis. `ExplanationV1` is a scoped graph of evidence/decisions/selected policies, not unrestricted raw records.
 
+`ReviewDispositionV1 { targets, disposition, reason }` sets the review state
+that `ReviewRecordV1 { id, targets, disposition, reason }` records. A
+`ReviewDisposition` is `Unreviewed`, `Reviewed`, `Flagged` or `Resolved`.
+
 `ReconciliationClaimV1 { id, kind:ReconciliationKindV1, comparison_version, basis:ReadBasis, scope, unit, cutoffs, evidence_dependencies, decision_dependencies, accounting_dependencies, dependency_digest, matched_allocations, differences, exclusions, status, reasons:Vec<ClaimReasonV1>, reason }`.
 `status` is `Proposed`, `PartiallySupported`, `ConfirmedForScope`, `Disputed`
 or `Superseded`. `reasons` lists why a claim is partial: `UnknownOpening`,
@@ -636,7 +647,7 @@ or `Superseded`. `reasons` lists why a claim is partial: `UnknownOpening`,
 decisions, and `accounting_dependencies` name recognitions, legs,
 association revisions and accounting segments. `unit` names a declared unit,
 and `basis` names the dataset, its unit catalog version and a commit at or
-before the claim's own. No route writes claims yet.
+before the claim's own. Claims have no command route.
 
 The bounded in-process Activity comparison compares caller-selected source
 and allocation lines by exact observation/facet identity, scope, selected
@@ -2425,7 +2436,7 @@ Security transfers follow in the CUR-022 lot transfer checkpoint.
 ### CUR-022 trade correction
 
 ```text
-RecognitionCorrectionRemapV1 += ReplacedTrade { retired_trade:TradeId, replacement_trade:TradeId, retired_allocations:Vec<RecognitionId> }
+RecognitionCorrectionRemapV1 += ReplacedTrade { retired_trade:TradeId, replacement_trade:TradeId, retired_disposal_bases:Vec<DisposalBasisId>, retired_lot_transfers:Vec<LotTransferId> }
 ```
 
 `CorrectionEngine::replace_trade(state,revision_id,&CorrectionV1,&TradeRequestV1)->Result<DecisionPlan,EngineError>`
@@ -2448,12 +2459,13 @@ The plan holds a version-4 `RecognitionCorrectionRevisionV1` whose
 `TradeV1` and recognition. In the same commit it reverses, at its own dates, the
 recognition of every live `DisposalBasisV1` of the position whose sale or cash
 in lieu is dated on or after the earlier of the two trades' first posting dates
-(ruling G4 on #31), and lists each in `retired_allocations` in disposal order:
+(ruling G4 on #31), and lists each in `retired_disposal_bases` in disposal order:
 by day, cash in lieu before that day's sales, then record ID. The accounting
 intent is `Corrections`: the trade's reversal and replacement, then one reversal
-with no replacement per listed basis, if any. C05 checks those entries in that
-order. A reversed basis is no longer current: its disposal previews FIFO again
-and may be adopted again; the engine never adopts it on its own. The plan
+with no replacement per listed basis, if any. C05 finds each listed basis's
+recognition and checks those entries in that order. A reversed basis is no
+longer current: its disposal previews FIFO again and may be adopted again; the
+engine never adopts it on its own. The plan
 invalidates the old recognition, its legs, each reversed basis recognition and
 the claims the net posting change reaches, which includes the reversed
 allocations. The old trade, its event and legs, and each reversed basis stay
@@ -2520,9 +2532,11 @@ A lot transfer is live until a committed result invalidates it. A trade
 correction (CUR-022 trade correction) also reverses every live lot transfer
 out of the position that departs on or after the earlier trade date, and
 then, at each destination it reaches, every live disposal basis and lot
-transfer from the arrival on, in the same commit. `retired_allocations` lists
-the reversed bases in disposal order and then the reversed lot transfers'
-recognitions by departure; the accounting intent reverses them in that order.
+transfer from the arrival on, in the same commit. `retired_disposal_bases`
+lists the reversed bases in disposal order, and `retired_lot_transfers` lists
+every reversed lot transfer by departure, including one that posted nothing.
+The accounting intent reverses each basis's recognition and then each lot
+transfer's recognition, when it has one, in that order.
 The plan invalidates each reversed lot transfer, including one that posted
 nothing. Association admission refuses a revision of a family that a live lot
 transfer names (ruling G5 on #31). Replay restores each lot transfer's
@@ -2535,7 +2549,7 @@ command route are out of scope.
 
 ```text
 SplitCorrectionRequestV1 { schema_version, id, action:CorporateActionId, corrected:CorporateActionRequestV1, reason }
-SplitCorrectionV1 { id, schema_version, retired_action:CorporateActionId, replacement_action:CorporateActionId, retired_recognitions:Vec<RecognitionId>, retired_allocations:Vec<RecognitionId>, reason }
+SplitCorrectionV1 { id, schema_version, retired_action:CorporateActionId, replacement_action:CorporateActionId, retired_recognitions:Vec<RecognitionId>, retired_disposal_bases:Vec<DisposalBasisId>, retired_lot_transfers:Vec<LotTransferId>, reason }
 ```
 
 `InvestmentEngine::correct_split(state,&SplitCorrectionRequestV1)->Result<DecisionPlan,EngineError>`
@@ -2560,14 +2574,16 @@ order. In the same commit the plan reverses, at their own dates, those
 recognitions and every live allocation that the trade correction rule
 (CUR-022 lot transfers) reaches from each of the security's positions from the
 earlier of the two split days (ruling G4 on #31): each `DisposalBasisV1` and
-each `LotTransferV1`, once. `retired_allocations` lists the bases' recognitions,
-by position and then in disposal order, and then the recognitions of the lot
-transfers that moved a known cost, by departure. The accounting intent is
-`Corrections`: one reversal per retired recognition, the first of which lists
-every new recognition as its replacement, then one reversal per listed
-allocation. It is `NoEffect` when no position held the security before either
-day and no allocation depends on the split. C05 checks that the commit's
-reversals are exactly the listed recognitions, in that order. The plan
+each `LotTransferV1`, once. `retired_disposal_bases` lists the bases, by
+position and then in disposal order, and `retired_lot_transfers` lists the lot
+transfers, by departure, including one that posted nothing. The accounting
+intent is `Corrections`: one reversal per retired recognition, the first of
+which lists every new recognition as its replacement, then one reversal per
+listed basis and per listed lot transfer that moved a known cost. It is
+`NoEffect` when no position held the security before either day and no
+allocation depends on the split. C05 checks that the commit's reversals are
+exactly the retired recognitions and then the recognitions of the listed
+allocations, in that order. The plan
 invalidates each retired recognition and its legs, each reversed allocation
 recognition, each reversed lot transfer and the claims the net posting change
 reaches, which include holdings claims over the quantity accounts.
@@ -2580,8 +2596,8 @@ own. The retired action and every reversed record stay byte-identical, so
 replay through an earlier commit still shows the retired split's quantities.
 Replay derives the whole commit again from the prior prefix and the commit's
 own records. `AuthoritativeRecordV1` adds `SplitCorrection(SplitCorrectionV1)`,
-and C04 checks its action and recognition references and allows one
-correction per retired action.
+and C04 checks its action, recognition, disposal basis and lot transfer
+references and allows one correction per retired action.
 
 Manual observations and loan payments follow below. These create no institution operations.
 

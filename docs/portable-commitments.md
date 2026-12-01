@@ -7,8 +7,8 @@ commitment invalidation. C03's trusted owner persists this plan using the accept
 serialized service; passing time never calls recognition. Service replay runs
 `set` again on each stored commitment against the prior projection, with the
 calendar bytes the history retains, so replay fails on any commitment that
-`set` refuses. Production remains disabled. Matching allocations and forecasts
-remain with their respective owners.
+`set` refuses. Matching allocations and forecasts remain with their respective
+owners.
 
 ## Explicit calendar evidence
 

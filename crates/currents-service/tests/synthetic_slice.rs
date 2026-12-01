@@ -16,7 +16,7 @@ use currents_protocol::{
 use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
-    accounting::{AccountingIndexV1, AccountingPrefixV1},
+    accounting::AccountingIndexV1,
     commands::{
         AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
         NativeHead,
@@ -93,28 +93,21 @@ impl HostGrants for ScopedHost {
     }
 }
 
-struct Planner {
-    state: DomainState,
-    capture: Option<CaptureBatchV1>,
-}
+/// The domain planner, with a synthetic history query beside it.
+struct Planner;
 impl CommandPlanner for Planner {
     fn prepare(
         &self,
         body: &CommandBodyV1,
-        prefix: &AccountingPrefixV1,
+        state: &DomainState,
+        import: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
-        let evidence = self.capture.clone().map(ImportEvidence::new).transpose()?;
-        DomainPlanner::new(self.state.clone(), evidence).prepare(body, prefix)
+        DomainPlanner.prepare(body, state, import)
     }
-    fn query(
-        &self,
-        query: &QueryV1,
-        prefix: &AccountingPrefixV1,
-    ) -> Result<QueryResponseV1, EngineError> {
+    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
         // Narrow synthetic current-history projection, not C09 position selection.
         if !matches!(query.kind, QueryKindV1::QueryHistory)
-            || query.basis.through_commit != self.state.through()
-            || self.state.accounting().map(|a| &a.prefix) != Some(prefix)
+            || query.basis.through_commit != state.through()
             || query.basis.effective_scope.start.is_some()
             || query.basis.effective_scope.end.is_some()
             || !query.records.is_empty()
@@ -124,13 +117,13 @@ impl CommandPlanner for Planner {
         {
             return Err(EngineError::version());
         }
-        RecognitionEngine::audit(&self.state)?;
+        RecognitionEngine::audit(state)?;
         let mut items = Vec::new();
-        for record in self.state.records().values() {
+        for record in state.records().values() {
             if let AuthoritativeRecordV1::Recognition(recognition) = record {
                 for leg_id in &recognition.leg_ids {
                     let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
-                        self.state.records().get(&RecordId::from(*leg_id))
+                        state.records().get(&RecordId::from(*leg_id))
                     else {
                         return Err(EngineError::invalid());
                     };
@@ -154,7 +147,7 @@ impl CommandPlanner for Planner {
             }
         }
         Ok(QueryResponseV1 {
-            processed_head: prefix.through,
+            processed_head: state.through(),
             basis: query.basis.clone(),
             health: vec![Health::SourcePartial],
             output: QueryOutputV1::History(HistoryResponseV1 {
@@ -202,22 +195,6 @@ async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
     }
     state
 }
-/// Installs a planner for the service's verified state. The service keeps that
-/// state current after its own commits, so only a reopened service replays.
-async fn refresh(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState {
-    match f.service.verified_projection() {
-        Ok(state) => {
-            f.host.reconnect();
-            f.planner.set(Arc::new(Planner {
-                state: state.clone(),
-                capture: None,
-            }));
-            state
-        }
-        Err(error) if error.class == ErrorClass::ResultUnknown => reopen(f, path, empty).await,
-        Err(error) => panic!("verified projection did not follow the last commit: {error:?}"),
-    }
-}
 /// Reopens the service with the query-scoped host and checks its full replay
 /// against an independent fold of the retained history.
 async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState {
@@ -225,10 +202,6 @@ async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState 
     let store = open(path).await;
     let state = snapshot(&store, empty).await;
     f.host.reconnect();
-    f.planner.set(Arc::new(Planner {
-        state: state.clone(),
-        capture: None,
-    }));
     f.service = Service::new(
         store,
         support::id::<DatasetId>(1000),
@@ -263,8 +236,17 @@ async fn submit(f: &mut Fixture, n: u128, operation: OperationV1) -> CommandResu
     let approval = f.approve(&body).await;
     f.service.submit(f.ctx(), body, approval).await.unwrap()
 }
+/// Publishes `capture` as command `n`.
+async fn publish(f: &mut Fixture, n: u128, capture: CaptureBatchV1) -> CommandResultV1 {
+    let evidence = ImportEvidence::new(capture).unwrap();
+    let mut body = f.body(n);
+    body.expected_head = f.prefix().await.through;
+    body.operation = OperationV1::PublishImport(evidence.request());
+    let approval = f.approve_import(&body, evidence).await;
+    f.service.submit(f.ctx(), body, approval).await.unwrap()
+}
 async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
-    let f = Fixture::at_path(path.to_path_buf()).await;
+    let f = Fixture::at_path_with_planner(path.to_path_buf(), Arc::new(Planner)).await;
     let empty = f.prefix().await.native_head;
     f.service.close().await.unwrap();
     let store = open(path).await;
@@ -343,8 +325,8 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
         .unwrap();
     store.close().await.unwrap();
     let mut f = f;
-    f.service = f.reopen().await; // Host/clock only; production domain planner installed by refresh.
-    refresh(&mut f, path, empty.clone()).await;
+    // The reopened service replays genesis.
+    reopen(&mut f, path, empty.clone()).await;
     (f, empty)
 }
 
@@ -396,36 +378,29 @@ fn capture_version(n: u32, version: &str) -> CaptureBatchV1 {
 async fn cur_014_1_import_retains_real_parsed_evidence() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("slice.db");
-    let (mut f, empty) = bootstrap(&path).await;
-    let capture = capture(200);
-    let request = ImportEvidence::new(capture.clone()).unwrap().request();
-    install_capture(&mut f, &path, empty, capture).await;
-    let result = submit(&mut f, 120, OperationV1::PublishImport(request)).await;
+    let (mut f, _) = bootstrap(&path).await;
+    let result = publish(&mut f, 120, capture(200)).await;
     assert_eq!(result.state, CommandState::Committed);
     f.service.close().await.unwrap();
 }
 
-async fn install_capture(f: &mut Fixture, path: &Path, empty: NativeHead, capture: CaptureBatchV1) {
-    let state = refresh(f, path, empty).await;
-    f.planner.set(Arc::new(Planner {
-        state,
-        capture: Some(capture),
-    }));
-}
 async fn import_stage(f: &mut Fixture, path: &Path, empty: &NativeHead, n: u32) {
-    let capture = capture(n);
-    let request = ImportEvidence::new(capture.clone()).unwrap().request();
+    let evidence = ImportEvidence::new(capture(n)).unwrap();
     let before = f.prefix().await.native_head;
-    install_capture(f, path, empty.clone(), capture).await;
     let mut body = f.body(10_000 + u128::from(n));
     body.expected_head = f.prefix().await.through;
-    body.operation = OperationV1::PublishImport(request.clone());
+    body.operation = OperationV1::PublishImport(evidence.request());
     let mut wrong = body.clone();
     if let OperationV1::PublishImport(ref mut r) = wrong.operation {
         r.staged_batch_digest = Digest([99; 32]);
     }
-    assert!(f.service.preview(f.ctx(), wrong).await.is_err());
-    let approval = f.approve(&body).await;
+    assert!(
+        f.service
+            .preview_import(f.ctx(), wrong, evidence.clone())
+            .await
+            .is_err()
+    );
+    let approval = f.approve_import(&body, evidence).await;
     let result = f
         .service
         .submit(f.ctx(), body.clone(), approval)
@@ -445,9 +420,8 @@ async fn import_stage(f: &mut Fixture, path: &Path, empty: &NativeHead, n: u32) 
         result
     );
 }
-async fn setup_accounts(f: &mut Fixture, path: &Path, empty: &NativeHead) {
+async fn setup_accounts(f: &mut Fixture) {
     submit(f, 120, OperationV1::SetAccountCatalog(data::catalog())).await;
-    refresh(f, path, empty.clone()).await;
     let mut r = data::catalog();
     r.revision_id = data::id(32);
     r.catalog.component_id = data::id(31);
@@ -460,7 +434,6 @@ async fn setup_accounts(f: &mut Fixture, path: &Path, empty: &NativeHead) {
         created_at: data::date("2026-01-01"),
     });
     submit(f, 130, OperationV1::SetAccountCatalog(r)).await;
-    refresh(f, path, empty.clone()).await;
 }
 fn binding(n: u32) -> SourceFacetBindingV1 {
     let c = capture(n);
@@ -488,7 +461,7 @@ async fn cur_014_1_slice_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("slice.db");
     let (mut f, empty) = bootstrap(&path).await;
-    setup_accounts(&mut f, &path, &empty).await;
+    setup_accounts(&mut f).await;
     import_stage(&mut f, &path, &empty, 200).await;
     let before = f.prefix().await.native_head;
     submit(
@@ -498,7 +471,7 @@ async fn cur_014_1_slice_end_to_end() {
     )
     .await;
     assert_eq!(f.prefix().await.native_head, before);
-    let state = refresh(&mut f, &path, empty.clone()).await;
+    let state = f.state();
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
     import_stage(&mut f, &path, &empty, 210).await;
     let mut posted = data::posted(binding(210), 400, 30);
@@ -512,7 +485,7 @@ async fn cur_014_1_slice_end_to_end() {
         .submit(f.ctx(), body.clone(), approval)
         .await
         .unwrap();
-    let state = refresh(&mut f, &path, empty.clone()).await;
+    let state = f.state();
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
     assert_eq!(
         f.service
@@ -540,7 +513,7 @@ async fn cur_014_1_slice_end_to_end() {
     unauthorized.accounts.push(data::id::<AccountId>(30));
     assert!(f.service.query(f.ctx(), unauthorized).await.is_err());
     import_stage(&mut f, &path, &empty, 220).await;
-    let state = refresh(&mut f, &path, empty.clone()).await;
+    let state = f.state();
     assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
     f.service.close().await.unwrap();
     let store = open(&path).await;
@@ -588,7 +561,7 @@ async fn cur_014_3_synthetic_enforcement() {
 
 async fn ready_post(path: &Path) -> (Fixture, NativeHead, CommandBodyV1) {
     let (mut f, empty) = bootstrap(path).await;
-    setup_accounts(&mut f, path, &empty).await;
+    setup_accounts(&mut f).await;
     import_stage(&mut f, path, &empty, 200).await;
     submit(
         &mut f,
@@ -596,7 +569,6 @@ async fn ready_post(path: &Path) -> (Fixture, NativeHead, CommandBodyV1) {
         OperationV1::AdoptActivity(data::pending(binding(200), 300)),
     )
     .await;
-    refresh(&mut f, path, empty.clone()).await;
     import_stage(&mut f, path, &empty, 210).await;
     let mut posted = data::posted(binding(210), 400, 30);
     posted.movement_mut().prior_pending = Some(data::id(300));
@@ -614,7 +586,7 @@ async fn cur_014_2_slice_fault() {
             serde_json::from_slice(&std::fs::read(path.with_extension("empty")).unwrap()).unwrap();
         let body: CommandBodyV1 =
             serde_json::from_slice(&std::fs::read(path.with_extension("body")).unwrap()).unwrap();
-        let mut f = Fixture::at_path(path.clone()).await;
+        let mut f = Fixture::at_path_with_planner(path.clone(), Arc::new(Planner)).await;
         reopen(&mut f, &path, empty).await;
         if std::env::var("CUR014_CRASH_PHASE").unwrap() == "before" {
             let control = Arc::new(test_fixtures::fault_control(
@@ -706,7 +678,6 @@ async fn cur_014_2_slice_fault() {
         };
         let result = f.service.submit(f.ctx(), body.clone(), auth).await.unwrap();
         assert_eq!(result.state, CommandState::Committed);
-        refresh(&mut f, &path, empty).await;
         let q = history_query(&f, f.prefix().await.through);
         let QueryOutputV1::History(h) = f.service.query(f.ctx(), q).await.unwrap().output else {
             panic!("history")
@@ -785,18 +756,20 @@ async fn cur_014_2_import_rejection_and_cancel() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("canceled.db");
     let (mut f, empty) = bootstrap(&path).await;
-    install_capture(&mut f, &path, empty.clone(), first.clone()).await;
+    let evidence = ImportEvidence::new(first.clone()).unwrap();
     let mut unrelated = f.body(500);
     unrelated.expected_head = f.prefix().await.through;
     unrelated.operation = OperationV1::SetAccountCatalog(data::catalog());
     assert!(
-        f.service.preview(f.ctx(), unrelated).await.is_err(),
+        f.service
+            .preview_import(f.ctx(), unrelated, evidence.clone())
+            .await
+            .is_err(),
         "unrelated command cannot carry content"
     );
     let mut body = f.body(501);
     body.expected_head = f.prefix().await.through;
-    body.operation =
-        OperationV1::PublishImport(ImportEvidence::new(first.clone()).unwrap().request());
+    body.operation = OperationV1::PublishImport(evidence.request());
     for kind in 0..3 {
         let mut wrong = body.clone();
         let OperationV1::PublishImport(ref mut r) = wrong.operation else {
@@ -807,7 +780,12 @@ async fn cur_014_2_import_rejection_and_cancel() {
             1 => r.receipt = data::id(9999),
             _ => r.checkpoint = SourceValue::Known("foreign".into()),
         };
-        assert!(f.service.preview(f.ctx(), wrong).await.is_err());
+        assert!(
+            f.service
+                .preview_import(f.ctx(), wrong, evidence.clone())
+                .await
+                .is_err()
+        );
     }
     let before = f.prefix().await;
     let control = Arc::new(test_fixtures::fault_control(
@@ -816,7 +794,11 @@ async fn cur_014_2_import_rejection_and_cancel() {
     f.service
         .set_test_control(body.command_id, control.clone())
         .unwrap();
-    let task = f.spawn(&body).await;
+    let approval = f.approve_import(&body, evidence.clone()).await;
+    let task = tokio::spawn({
+        let (service, ctx, body) = (f.service.clone(), f.ctx(), body.clone());
+        async move { service.submit(ctx, body, approval).await }
+    });
     // Cancel only once the command waits before COMMIT. A cancel that reaches
     // it while it is still queued settles it as DefinitelyNotCommitted. The
     // import posts no native operations, so completed_operations() stays 0
@@ -834,10 +816,9 @@ async fn cur_014_2_import_rejection_and_cancel() {
     assert_eq!(task.await.unwrap().unwrap_err().class, ErrorClass::Canceled);
     assert_eq!(f.prefix().await, before);
     // This service keeps the canceled outcome; a reopened one may run it again.
-    let state = reopen(&mut f, &path, empty.clone()).await;
+    let state = reopen(&mut f, &path, empty).await;
     assert!(!state.records().contains_key(&first.receipt.id.into()));
-    install_capture(&mut f, &path, empty.clone(), first).await;
-    let approval = f.approve(&body).await;
+    let approval = f.approve_import(&body, evidence).await;
     assert_eq!(
         f.service
             .submit(f.ctx(), body.clone(), approval)
@@ -846,7 +827,6 @@ async fn cur_014_2_import_rejection_and_cancel() {
             .state,
         CommandState::Committed
     );
-    refresh(&mut f, &path, empty.clone()).await;
     assert_eq!(
         f.service
             .submit(f.ctx(), body, f.auth(None))
@@ -855,11 +835,8 @@ async fn cur_014_2_import_rejection_and_cancel() {
             .state,
         CommandState::Committed
     );
-    let reparse = capture_version(200, "2");
-    let request = ImportEvidence::new(reparse.clone()).unwrap().request();
-    install_capture(&mut f, &path, empty.clone(), reparse).await;
-    submit(&mut f, 502, OperationV1::PublishImport(request)).await;
-    let state = refresh(&mut f, &path, empty).await;
+    publish(&mut f, 502, capture_version(200, "2")).await;
+    let state = f.state();
     assert!(state.records().contains_key(&data::id(202)));
     assert!(state.records().contains_key(&data::id(20_200)));
     assert!(state.records().contains_key(&data::id(10_200)));

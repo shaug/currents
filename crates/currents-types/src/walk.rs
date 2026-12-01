@@ -178,11 +178,13 @@ impl Walk for RecognitionCorrectionRemapV1 {
             Self::ReplacedTrade {
                 retired_trade,
                 replacement_trade,
-                retired_allocations,
+                retired_disposal_bases,
+                retired_lot_transfers,
             } => {
                 retired_trade.walk(walker);
                 replacement_trade.walk(walker);
-                retired_allocations.walk(walker);
+                retired_disposal_bases.walk(walker);
+                retired_lot_transfers.walk(walker);
             }
             Self::UnchangedStableLegs => {}
         }

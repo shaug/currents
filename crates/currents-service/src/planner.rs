@@ -11,7 +11,7 @@ use currents_protocol::{
 };
 use currents_storage::Writer;
 use currents_types::{
-    accounting::{AccountingPrefixV1, FrozenNativeOperationV1},
+    accounting::FrozenNativeOperationV1,
     commands::EffectsV1,
     errors::{EngineError, Health},
     ids::{CommandId, ComponentId, Id, RecordId},
@@ -23,81 +23,63 @@ use currents_types::{
     time::ReadBasis,
 };
 
-/// Plans commands and answers queries from one verified state. Install a new
-/// planner when the state changes.
-pub struct DomainPlanner {
-    state: DomainState,
-    evidence: Option<ImportEvidence>,
-}
-
-impl DomainPlanner {
-    /// `state` is the verified state at the prefix the service plans against.
-    /// `evidence` is the capture a `PublishImport` command must match.
-    pub fn new(state: DomainState, evidence: Option<ImportEvidence>) -> Self {
-        Self { state, evidence }
-    }
-}
+/// Plans commands and answers queries from the state the service supplies.
+pub struct DomainPlanner;
 
 impl CommandPlanner for DomainPlanner {
     fn prepare(
         &self,
         body: &CommandBodyV1,
-        prefix: &AccountingPrefixV1,
+        state: &DomainState,
+        import: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
-        if self.state.accounting().map(|v| &v.prefix) != Some(prefix) {
-            return Err(EngineError::invalid());
-        }
         let mut accounts = Vec::new();
         let decision_plan = match &body.operation {
             OperationV1::PublishImport(request) => {
-                let evidence = self.evidence.as_ref().ok_or_else(EngineError::invalid)?;
+                let evidence = import.ok_or_else(EngineError::invalid)?;
                 if *request != evidence.request() {
                     return Err(EngineError::invalid());
                 }
-                evidence.plan(&self.state)?
+                evidence.plan(state)?
             }
-            OperationV1::SetAccountCatalog(request) => CatalogEngine::set(&self.state, request)?,
+            OperationV1::SetAccountCatalog(request) => CatalogEngine::set(state, request)?,
             OperationV1::AssociateLegs(request) => {
-                currents_domain::associations::IdentityEngine::associate(&self.state, request)?
+                currents_domain::associations::IdentityEngine::associate(state, request)?
             }
             OperationV1::AdoptActivity(request) => {
-                currents_domain::recognition::RecognitionEngine::adopt(&self.state, request)?
+                currents_domain::recognition::RecognitionEngine::adopt(state, request)?
             }
             OperationV1::ExpirePending(request) => {
-                currents_domain::expiry::PendingExpiryEngine::expire(&self.state, request)?
+                currents_domain::expiry::PendingExpiryEngine::expire(state, request)?
             }
             // An observation posts nothing, so the preview names the observed
             // component's account.
             OperationV1::RecordManualPosition(request) => {
-                let plan = currents_domain::manual::ManualEngine::observe(&self.state, request)?;
+                let plan = currents_domain::manual::ManualEngine::observe(state, request)?;
                 accounts.push(
-                    CatalogEngine::current(&self.state, request.component)?
+                    CatalogEngine::current(state, request.component)?
                         .catalog
                         .account_id,
                 );
                 plan
             }
             OperationV1::RecordLoanPayment(request) => {
-                currents_domain::loans::LoanEngine::recognize(&self.state, request)?
+                currents_domain::loans::LoanEngine::recognize(state, request)?
             }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
             // the request's changes adopt (ruling G8 on #27).
             OperationV1::SetDatasetPolicy(request) => {
                 for basis in adopted_bases(request) {
-                    for component in PolicyEngine::affected(&self.state, request, basis)? {
-                        accounts.push(
-                            CatalogEngine::current(&self.state, component)?
-                                .catalog
-                                .account_id,
-                        );
+                    for component in PolicyEngine::affected(state, request, basis)? {
+                        accounts.push(CatalogEngine::current(state, component)?.catalog.account_id);
                     }
                 }
-                PolicyEngine::set(&self.state, request)?
+                PolicyEngine::set(state, request)?
             }
             _ => return Err(EngineError::version()),
         };
-        let frozen_batch = Writer::freeze(&decision_plan.accounting, &self.state)?;
+        let frozen_batch = Writer::freeze(&decision_plan.accounting, state)?;
         let records = decision_plan
             .records
             .iter()
@@ -122,11 +104,11 @@ impl CommandPlanner for DomainPlanner {
                 AuthoritativeRecordV1::AccountCatalogRevision(r) => accounts.push(r.account_id),
                 AuthoritativeRecordV1::FinancialLeg(leg) => accounts.push(leg.account_id),
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
-                    let Some(pending) = self.state.records().find(expiry.pending_adoption) else {
+                    let Some(pending) = state.records().find(expiry.pending_adoption) else {
                         return Err(EngineError::invalid());
                     };
                     for leg in &pending.legs {
-                        let Some(leg) = self.state.records().find(*leg) else {
+                        let Some(leg) = state.records().find(*leg) else {
                             return Err(EngineError::invalid());
                         };
                         accounts.push(leg.account_id);
@@ -137,15 +119,13 @@ impl CommandPlanner for DomainPlanner {
         }
         accounts.sort();
         accounts.dedup();
-        let policy = self
-            .state
+        let policy = state
             .dataset_policies()
             .values()
             .next()
             .ok_or_else(EngineError::invalid)?;
         let invalidations = decision_plan.invalidations.clone();
         Ok(CommandPlan {
-            import: self.evidence.clone(),
             decision_plan,
             frozen_batch,
             effects: EffectsV1 {
@@ -179,23 +159,19 @@ impl CommandPlanner for DomainPlanner {
         })
     }
 
-    /// Position queries and explanations answer from the planner's state.
-    /// The position engine refuses a basis other than its commit.
-    fn query(
-        &self,
-        query: &QueryV1,
-        _: &AccountingPrefixV1,
-    ) -> Result<QueryResponseV1, EngineError> {
+    /// Position queries and explanations answer from `state`. The position
+    /// engine refuses a basis other than its commit.
+    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
         let output = match query.kind {
             QueryKindV1::QueryPosition => QueryOutputV1::Position(PositionEngine::query(
-                &self.state,
+                state,
                 &query.basis,
                 &AccountScope {
                     accounts: query.accounts.clone(),
                     components: query
                         .records
                         .iter()
-                        .map(|id| component(&self.state, *id))
+                        .map(|id| component(state, *id))
                         .collect::<Result<_, _>>()?,
                 },
             )?),
@@ -205,15 +181,15 @@ impl CommandPlanner for DomainPlanner {
                     return Err(EngineError::invalid());
                 };
                 QueryOutputV1::Explanation(PositionEngine::explain(
-                    &self.state,
+                    state,
                     &query.basis,
-                    self::component(&self.state, *component)?,
+                    self::component(state, *component)?,
                 )?)
             }
             _ => return Err(EngineError::version()),
         };
         Ok(QueryResponseV1 {
-            processed_head: self.state.through(),
+            processed_head: state.through(),
             basis: query.basis.clone(),
             health: vec![Health::Healthy],
             output,

@@ -23,6 +23,6 @@ python3 docs/planning/validate.py
 python3 -m unittest discover -s docs/planning -p 'test_*.py' -v
 ```
 
-Generation does not recreate the retired plan, publication receipt or mapping. Their dated snapshots remain in Git history; the [review record](../review-record.md) retains review facts and hashes. Check the diff after regeneration. Intentional changes to reviewed definitions need review and reconciliation with the affected live issues; do not overwrite current GitHub work state from the historical snapshot.
+Generation writes only `manifest.json` and the bodies in `issues/`. Check the diff after regeneration. Intentional changes to reviewed definitions need review and reconciliation with the affected live issues; do not overwrite current GitHub work state from the historical snapshot.
 
 Generation and validation do not run application tests or update GitHub. Verification commands inside issues belong to future code/test suites, not assertions of current success. Any separately authorized issue update must preserve scope and acceptance content, verify the current remote body and relationships, and check uncertain outcomes before retrying. Parent membership is not a blocking edge. Public examples remain synthetic.

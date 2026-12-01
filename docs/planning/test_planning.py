@@ -74,7 +74,7 @@ class PlanningTests(unittest.TestCase):
             self.assertNotIn(b'implementation-plan.md', body, name)
 
     def test_validator_catches_broken_links_in_current_docs(self):
-        for name in ('README.md', 'docs/review-record.md', 'docs/engineering-guide.md'):
+        for name in ('README.md', 'docs/engineering-guide.md'):
             with self.subTest(name=name):
                 path = self.repo / name
                 before = path.read_text() if path.exists() else '# Engineering guide\n'

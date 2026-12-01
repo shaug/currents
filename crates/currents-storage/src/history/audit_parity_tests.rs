@@ -53,7 +53,7 @@ fn review(n: u128) -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::Review(ReviewRecordV1 {
         id: id(n),
         targets: vec![],
-        disposition: ReviewDisposition::Accepted,
+        disposition: ReviewDisposition::Reviewed,
         reason: String::new(),
     })
 }
@@ -601,7 +601,7 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
         AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(80_002),
             targets: vec![id(target)],
-            disposition: ReviewDisposition::Accepted,
+            disposition: ReviewDisposition::Reviewed,
             reason: String::new(),
         })
     };

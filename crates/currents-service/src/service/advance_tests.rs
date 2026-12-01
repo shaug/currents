@@ -35,7 +35,7 @@ fn review_at(f: &Fixture, n: u128, head: u64) -> CommandBodyV1 {
     body.expected_head = CommitSeq(head);
     body.operation = OperationV1::SetReviewDisposition(ReviewDispositionV1 {
         targets: vec![id(700)],
-        disposition: ReviewDisposition::Accepted,
+        disposition: ReviewDisposition::Reviewed,
         reason: "synthetic".into(),
     });
     body
