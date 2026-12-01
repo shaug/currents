@@ -1,6 +1,6 @@
 //! Synthetic pure-domain fixtures. Service tests persist real content and declare actual native accounts.
 use currents_domain::catalog::CatalogEngine;
-use currents_domain::segments::{MovementBackfillV1, SegmentBackfillV1, SegmentReplacementV1};
+use currents_types::segments::{MovementBackfillV1, SegmentBackfillV1, SegmentReplacementV1};
 use currents_types::{
     accounting::{
         AccountingIndexV1, BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1,

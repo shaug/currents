@@ -33,7 +33,7 @@ save('operations.json',[dict(example(s['CommandBodyV1']),operation=kind(example(
 save('canonical.json',{'source':'RFC 8785 section 3.2.3 UTF16 property sorting and section 3.2.2.2 escaping','utf16':{'input':{'\u20ac':'Euro Sign','\r':'Carriage Return','\ufb33':'Hebrew Letter Dalet With Dagesh','1':'One','\U0001f600':'Emoji: Grinning Face','\u0080':'Control','\u00f6':'Latin Small Letter O With Diaeresis'},'expected_keys':['\r','1','\u0080','\u00f6','\u20ac','\U0001f600','\ufb33']},'escaping':{'input':'\u0000\b\t\n\f\r"\\/€','expected':'"\\u0000\\b\\t\\n\\f\\r\\"\\\\/€"'}})
 save('bounds.json',{'scale19':{'coefficient':'1','scale':19,'unit_id':u},'minimum':{'coefficient':str(-2**127),'scale':0,'unit_id':u},'overflow':{'coefficient':str(2**127),'scale':0,'unit_id':u}})
 save('temporal.json',{'kind':'Date','civil':'2026-11-09','original_text':'11/09/2026'})
-save('dtos.json',{name:example(s[name]) for name in ['ReadBasis','DomainCommitV1','CommandResultV1','PreviewV1','QueryV1','QueryResponseV1','DecisionPlan']})
+save('dtos.json',{name:curated['dtos'].get(name,example(s[name])) for name in ['ReadBasis','DomainCommitV1','CommandResultV1','PreviewV1','QueryV1','QueryResponseV1','DecisionPlan','SegmentReplacementV1','OrganizationChangeV1']})
 save('requests.json',[example(v) for v in s['RequestV1']['oneOf']])
 
 import hashlib

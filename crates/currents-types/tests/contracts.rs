@@ -212,6 +212,14 @@ fn strict_bounds() {
     roundtrip!(currents_protocol::QueryV1, "QueryV1");
     roundtrip!(currents_protocol::QueryResponseV1, "QueryResponseV1");
     roundtrip!(currents_types::commands::DecisionPlan, "DecisionPlan");
+    roundtrip!(
+        currents_types::segments::SegmentReplacementV1,
+        "SegmentReplacementV1"
+    );
+    roundtrip!(
+        currents_types::organization::OrganizationChangeV1,
+        "OrganizationChangeV1"
+    );
     let requests: Vec<currents_protocol::RequestV1> =
         decode(fixture("requests.json").as_bytes()).unwrap();
     assert_eq!(requests.len(), 5);
@@ -301,6 +309,14 @@ fn strict_bounds() {
     );
     assert_eq!(schema["$defs"]["CommandBodyV1"], CommandBodyV1::schema());
     assert_eq!(schema["$defs"]["Amount"], Amount::schema());
+    assert_eq!(
+        schema["$defs"]["SegmentReplacementV1"],
+        currents_types::segments::SegmentReplacementV1::schema()
+    );
+    assert_eq!(
+        schema["$defs"]["OrganizationChangeV1"],
+        currents_types::organization::OrganizationChangeV1::schema()
+    );
 }
 /// A client reads each C11 valuation and basis result: the contract schema
 /// lists each read's result, and every value `investment-results.json`
