@@ -213,8 +213,8 @@ impl OrganizationEngine {
 
     /// The indexes of `state`'s records that `resolve`, `provider`,
     /// `owner_assignment` and `owner_value` read. Building them reads every
-    /// organization record, rule, assignment and observation version, so a
-    /// caller that reads many legs builds one resolver for all of them.
+    /// organization record, rule and assignment, so a caller that reads many
+    /// legs builds one resolver for all of them.
     pub fn resolver(state: &DomainState) -> Resolver<'_> {
         Resolver::new(state.records().into())
     }
@@ -511,8 +511,6 @@ pub struct Resolver<'a> {
     owner: BTreeMap<(LegId, u8), &'a OrganizationAssignmentV1>,
     /// Each alias's latest version and its party, by its exact text.
     aliases: BTreeMap<&'a str, Vec<(OrganizationId, OrganizationId)>>,
-    /// Each observation version's revisions.
-    revisions: BTreeMap<ObservationId, Vec<ObservationId>>,
 }
 
 impl<'a> Resolver<'a> {
@@ -527,12 +525,6 @@ impl<'a> Resolver<'a> {
                     .filter_map(|a| a.supersedes.map(RecordId::from)),
             )
             .collect();
-        let mut revisions: BTreeMap<ObservationId, Vec<ObservationId>> = BTreeMap::new();
-        for o in records.of::<ObservationVersionV1>() {
-            if let Some(prior) = o.prior_version {
-                revisions.entry(prior).or_default().push(o.id);
-            }
-        }
         let mut owner = BTreeMap::new();
         for a in records.of::<OrganizationAssignmentV1>() {
             if a.source.is_owner() && !superseded.contains(&a.id.into()) {
@@ -557,7 +549,6 @@ impl<'a> Resolver<'a> {
             rules: crate::rules::RuleIndex::new(records),
             owner,
             aliases,
-            revisions,
         }
     }
 
@@ -684,16 +675,7 @@ impl<'a> Resolver<'a> {
 
     /// The latest explicit revision of observation version `id`.
     fn latest(&self, id: ObservationId) -> Result<&'a ObservationVersionV1, EngineError> {
-        let mut current = id;
-        let mut seen = BTreeSet::from([current]);
-        loop {
-            match self.revisions.get(&current).map(Vec::as_slice) {
-                None => break,
-                Some([next]) if seen.insert(*next) => current = *next,
-                // A fork or a cycle has no latest version.
-                Some(_) => return Err(EngineError::refused("prior_version").naming(current)),
-            }
-        }
+        let current = crate::dependencies::latest_version(self.records, id, "prior_version")?;
         self.records
             .find(current)
             .ok_or_else(|| EngineError::refused("prior_version").naming(current))

@@ -5,18 +5,18 @@ use crate::{
     associations::{AssociationRevisionV1, RelationshipCaptureV1, RelationshipParseRevisionV1},
     commands::{DecisionEnvelopeV1, DomainCommitV1, ReviewRecordV1},
     errors::EngineError,
-    evidence::{AddressedParseProductV1, ImportReceiptV1, ObservationVersionV1},
+    evidence::{AddressedParseProductV1, ImportReceiptV1, ObservationVersionV1, SourceIdentityV1},
     fx::{FxExchangeV1, FxRatesV1},
     ids::{
-        AccountAliasId, AdoptionId, AssignmentId, AssociationId, CaptureId, CatalogRevisionId,
-        ClaimDispositionId, ClaimId, CommitSeq, CommitmentId, ComponentId, CorporateActionId,
-        CorrectionRevisionId, DatasetId, DatasetPolicyId, DatePolicyId, DecisionId, Digest,
-        DisposalBasisId, EventId, ExpiryId, FacetId, ForecastRunId, FxExchangeId, FxRatesId, Id,
-        LegId, LoanPaymentId, LotTransferId, ManifestId, ManualObservationId, ObservationId,
-        OrganizationId, ParseProductId, PerimeterId, PolicyRevisionId, PositionId, ProposalId,
-        ReceiptId, RecognitionId, RecordId, ReemissionId, ReinvestmentId, RelationshipParseId,
-        ReviewId, RuleGrantId, RuleId, ScenarioId, SecurityId, SegmentId, SnapshotId,
-        SplitCorrectionId, TradeId, UnitCatalogId,
+        AccountAliasId, AccountId, AdoptionId, AssignmentId, AssociationId, CaptureId,
+        CatalogRevisionId, ClaimDispositionId, ClaimId, CommitSeq, CommitmentId, ComponentId,
+        CorporateActionId, CorrectionRevisionId, DatasetId, DatasetPolicyId, DatePolicyId,
+        DecisionId, Digest, DisposalBasisId, EventId, ExpiryId, FacetId, ForecastRunId,
+        FxExchangeId, FxRatesId, Id, LegId, LoanPaymentId, LotTransferId, ManifestId,
+        ManualObservationId, ObservationId, OrganizationId, ParseProductId, PerimeterId,
+        PolicyRevisionId, PositionId, ProposalId, ReceiptId, RecognitionId, RecordId, ReemissionId,
+        ReinvestmentId, RelationshipParseId, ReviewId, RuleGrantId, RuleId, ScenarioId, SecurityId,
+        SegmentId, SnapshotId, SplitCorrectionId, TradeId, UnitCatalogId,
     },
     investments::{
         CorporateActionV1, DisposalBasisV1, HoldingsSnapshotV1, LotTransferV1, PositionV1,
@@ -134,9 +134,12 @@ kinds!(
 
 /// Records by ID, with the IDs of each kind, the parse products of each
 /// observation version, the adoptions with an opening, the records that bind
-/// each facet and the association revisions that replace each revision. Every
-/// read keeps ID order, so the records of one kind come in the order a scan
-/// of every record gives them.
+/// each facet, the association revisions that replace each revision, the
+/// observation versions that revise each version, the observation versions
+/// and import receipts from each source, the legs on each account, the legs
+/// that allocate each observation and the recognitions that list each leg.
+/// Every read keeps ID order, so the records of one kind come in the order a
+/// scan of every record gives them.
 ///
 /// `insert` and `remove` keep the index current. A record borrowed for
 /// change may change its kind, so `get_mut` and `values_mut` drop the index
@@ -156,6 +159,11 @@ struct Index {
     openings: BTreeSet<RecordId>,
     bindings: BTreeMap<FacetId, BTreeSet<RecordId>>,
     successors: BTreeMap<AssociationId, BTreeSet<RecordId>>,
+    revisions: BTreeMap<ObservationId, BTreeSet<RecordId>>,
+    sources: BTreeMap<SourceIdentityV1, BTreeSet<RecordId>>,
+    legs: BTreeMap<AccountId, BTreeSet<RecordId>>,
+    allocating: BTreeMap<RecordId, BTreeSet<RecordId>>,
+    listing: BTreeMap<LegId, BTreeSet<RecordId>>,
 }
 fn parsed_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
     match record {
@@ -200,6 +208,31 @@ fn prior_revision(record: &AuthoritativeRecordV1) -> Option<AssociationId> {
         _ => None,
     }
 }
+fn prior_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
+    match record {
+        AuthoritativeRecordV1::ObservationVersion(o) => o.prior_version,
+        _ => None,
+    }
+}
+fn source(record: &AuthoritativeRecordV1) -> Option<&SourceIdentityV1> {
+    match record {
+        AuthoritativeRecordV1::ObservationVersion(o) => Some(&o.source),
+        AuthoritativeRecordV1::ImportReceipt(r) => Some(&r.source),
+        _ => None,
+    }
+}
+fn leg(record: &AuthoritativeRecordV1) -> Option<&FinancialLegV1> {
+    match record {
+        AuthoritativeRecordV1::FinancialLeg(leg) => Some(leg),
+        _ => None,
+    }
+}
+fn listed_legs(record: &AuthoritativeRecordV1) -> &[LegId] {
+    match record {
+        AuthoritativeRecordV1::Recognition(r) => &r.leg_ids,
+        _ => &[],
+    }
+}
 fn drop_id<K: Ord>(index: &mut BTreeMap<K, BTreeSet<RecordId>>, key: K, id: RecordId) {
     if let btree_map::Entry::Occupied(mut ids) = index.entry(key) {
         ids.get_mut().remove(&id);
@@ -223,6 +256,22 @@ impl Index {
         if let Some(prior) = prior_revision(record) {
             self.successors.entry(prior).or_default().insert(id);
         }
+        if let Some(prior) = prior_version(record) {
+            self.revisions.entry(prior).or_default().insert(id);
+        }
+        if let Some(source) = source(record) {
+            self.sources.entry(source.clone()).or_default().insert(id);
+        }
+        if let Some(leg) = leg(record) {
+            self.legs.entry(leg.account_id).or_default().insert(id);
+            for allocation in &leg.allocations {
+                let observation = allocation.observation.into();
+                self.allocating.entry(observation).or_default().insert(id);
+            }
+        }
+        for leg in listed_legs(record) {
+            self.listing.entry(*leg).or_default().insert(id);
+        }
     }
     fn remove(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
         drop_id(&mut self.kinds, record.kind(), id);
@@ -235,6 +284,21 @@ impl Index {
         }
         if let Some(prior) = prior_revision(record) {
             drop_id(&mut self.successors, prior, id);
+        }
+        if let Some(prior) = prior_version(record) {
+            drop_id(&mut self.revisions, prior, id);
+        }
+        if let Some(source) = source(record) {
+            drop_id(&mut self.sources, source.clone(), id);
+        }
+        if let Some(leg) = leg(record) {
+            drop_id(&mut self.legs, leg.account_id, id);
+            for allocation in &leg.allocations {
+                drop_id(&mut self.allocating, allocation.observation.into(), id);
+            }
+        }
+        for leg in listed_legs(record) {
+            drop_id(&mut self.listing, *leg, id);
         }
     }
 }
@@ -289,12 +353,8 @@ impl Records {
     pub fn entries<K: RecordKind>(
         &self,
     ) -> impl DoubleEndedIterator<Item = (RecordId, &K)> + Clone {
-        self.index()
-            .kinds
-            .get(K::KIND)
-            .into_iter()
-            .flatten()
-            .filter_map(|id| Some((*id, self.all.get(id).and_then(K::of)?)))
+        self.listed(self.index().kinds.get(K::KIND))
+            .filter_map(|(id, record)| Some((id, K::of(record)?)))
     }
     /// Every record of the named kinds with its ID, in ID order across them.
     /// Name each kind by its [`RecordKind::KIND`].
@@ -317,19 +377,13 @@ impl Records {
         &self,
         version: ObservationId,
     ) -> impl DoubleEndedIterator<Item = &AddressedParseProductV1> + Clone {
-        self.index()
-            .parsed
-            .get(&version)
-            .into_iter()
-            .flatten()
-            .filter_map(|id| self.all.get(id).and_then(AddressedParseProductV1::of))
+        self.listed(self.index().parsed.get(&version))
+            .filter_map(|(_, record)| AddressedParseProductV1::of(record))
     }
     /// Every activity adoption with an opening, in ID order.
     pub fn openings(&self) -> impl DoubleEndedIterator<Item = &ActivityAdoptionV1> + Clone {
-        self.index()
-            .openings
-            .iter()
-            .filter_map(|id| self.all.get(id).and_then(ActivityAdoptionV1::of))
+        self.listed(Some(&self.index().openings))
+            .filter_map(|(_, record)| ActivityAdoptionV1::of(record))
     }
     /// Every record that binds `facet`, in ID order: an adoption through its
     /// facets or its opening's inclusion map, a recognition through its
@@ -339,16 +393,61 @@ impl Records {
         &self,
         facet: FacetId,
     ) -> impl DoubleEndedIterator<Item = &AuthoritativeRecordV1> + Clone {
-        self.index()
-            .bindings
-            .get(&facet)
-            .into_iter()
-            .flatten()
-            .filter_map(|id| self.all.get(id))
+        self.listed(self.index().bindings.get(&facet))
+            .map(|(_, record)| record)
     }
     /// Whether an association revision names `revision` as its prior.
     pub fn superseded(&self, revision: AssociationId) -> bool {
         self.index().successors.contains_key(&revision)
+    }
+    /// The records under `ids`, each with its ID, in ID order.
+    fn listed(
+        &self,
+        ids: Option<&BTreeSet<RecordId>>,
+    ) -> impl DoubleEndedIterator<Item = (RecordId, &AuthoritativeRecordV1)> + Clone {
+        ids.into_iter()
+            .flatten()
+            .filter_map(|id| Some((*id, self.all.get(id)?)))
+    }
+    /// The observation versions that name `version` as their prior, in ID
+    /// order.
+    pub fn revisions(
+        &self,
+        version: ObservationId,
+    ) -> impl DoubleEndedIterator<Item = &ObservationVersionV1> + Clone {
+        self.listed(self.index().revisions.get(&version))
+            .filter_map(|(_, record)| ObservationVersionV1::of(record))
+    }
+    /// Every record of kind `K` from `source`, in ID order: the observation
+    /// versions or the import receipts it sent.
+    pub fn from_source<K: RecordKind>(
+        &self,
+        source: &SourceIdentityV1,
+    ) -> impl DoubleEndedIterator<Item = &K> + Clone {
+        self.listed(self.index().sources.get(source))
+            .filter_map(|(_, record)| K::of(record))
+    }
+    /// Every leg on `account` with the ID it is stored under, in ID order.
+    pub fn legs_on(
+        &self,
+        account: AccountId,
+    ) -> impl DoubleEndedIterator<Item = (RecordId, &FinancialLegV1)> + Clone {
+        self.listed(self.index().legs.get(&account))
+            .filter_map(|(id, record)| Some((id, leg(record)?)))
+    }
+    /// Every leg that allocates the observation `observation` names, with
+    /// the ID it is stored under, in ID order.
+    pub fn allocating(
+        &self,
+        observation: impl Into<RecordId>,
+    ) -> impl DoubleEndedIterator<Item = (RecordId, &FinancialLegV1)> + Clone {
+        self.listed(self.index().allocating.get(&observation.into()))
+            .filter_map(|(id, record)| Some((id, leg(record)?)))
+    }
+    /// Every recognition that lists `leg`, in ID order.
+    pub fn listing(&self, leg: LegId) -> impl DoubleEndedIterator<Item = &RecognitionV1> + Clone {
+        self.listed(self.index().listing.get(&leg))
+            .filter_map(|(_, record)| RecognitionV1::of(record))
     }
     /// Store `record` under `id` and return the record it replaces.
     pub fn insert(

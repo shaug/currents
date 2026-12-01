@@ -17,17 +17,22 @@ use crate::catalog::{CatalogEngine, incomplete};
 use crate::investments::InvestmentEngine;
 use crate::investments::quantity::PositionHoldingsV1;
 use crate::reconciliation::InvalidationReasonV1;
+use crate::replay::Overlay;
 use currents_types::{
+    accounting::AccountingIndexV1,
     associations::AssociationRevisionV1,
     commands::SetAccountCatalogV1,
     errors::{EngineError, ErrorClass, SafeNextAction},
-    evidence::{CoverageStatus, CoverageV1, EvidenceAllocationV1, ObservationVersionV1},
-    ids::{AccountId, CommitSeq, Digest, LegId, ObservationId, ReceiptId, RecordId, SegmentId},
+    evidence::{CoverageStatus, CoverageV1, EvidenceAllocationV1},
+    ids::{
+        AccountId, CommitSeq, Digest, LegId, ObservationId, ReceiptId, RecognitionId, RecordId,
+        SegmentId,
+    },
     ledger::{
         AccountComponentV1, AccountingSegmentV1, FinancialLegV1, RecognitionKind, RecognitionV1,
         UnitKind,
     },
-    recognition::{ActivityAdoptionV1, OpeningBasisV1},
+    recognition::OpeningBasisV1,
     reconciliation::{ClaimReasonV1, EvidenceLineV1, ReconciliationClaimV1, ReconciliationKindV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -175,7 +180,7 @@ impl Anchor {
     fn of(state: &DomainState, segment: &AccountingSegmentV1) -> Result<Self, EngineError> {
         let opening = state
             .records()
-            .of::<ActivityAdoptionV1>()
+            .openings()
             .filter(|a| a.recognition() == Some(segment.opening))
             .find_map(|a| a.opening())
             .ok_or_else(incomplete)?;
@@ -202,16 +207,22 @@ impl Anchor {
     }
 }
 
-/// Every leg of a live Activity recognition, in leg order. A recognition is
-/// live until the accounting index records its reversal. The index must be
-/// current with the state.
-pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, EngineError> {
+/// The state's accounting index, which must be current with the state.
+pub(crate) fn current_index(state: &DomainState) -> Result<&AccountingIndexV1, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
     if index.prefix.through != state.through()
         || index.prefix.domain_digest != state.domain_digest()
     {
         return Err(stale());
     }
+    Ok(index)
+}
+
+/// Every leg of a live Activity recognition, in leg order. A recognition is
+/// live until the accounting index records its reversal. The index must be
+/// current with the state.
+pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, EngineError> {
+    let index = current_index(state)?;
     let mut legs = BTreeMap::<LegId, &FinancialLegV1>::new();
     for recognition in state.records().of::<RecognitionV1>() {
         if recognition.kind != RecognitionKind::Activity || index.reversed.contains(&recognition.id)
@@ -226,6 +237,66 @@ pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, Eng
                 return Err(EngineError::refused("leg_ids").naming(*id));
             }
             legs.insert(*id, leg);
+        }
+    }
+    Ok(legs.into_values().collect())
+}
+
+/// Whether the leg stored under `id` is live: a live Activity recognition
+/// lists it, as `live_legs` reads it. `reversed` holds the recognitions the
+/// current index records as reversed.
+fn live(
+    state: &DomainState,
+    reversed: &BTreeSet<RecognitionId>,
+    id: RecordId,
+    leg: &FinancialLegV1,
+) -> Result<bool, EngineError> {
+    let listed = state
+        .records()
+        .listing(leg.id)
+        .any(|r| r.kind == RecognitionKind::Activity && !reversed.contains(&r.id));
+    if listed && RecordId::from(leg.id) != id {
+        return Err(EngineError::refused("leg_ids").naming(leg.id));
+    }
+    Ok(listed)
+}
+
+/// The live legs on `account`, in leg order: what `live_legs` holds there,
+/// read through the legs on the account alone.
+pub(crate) fn live_legs_on(
+    state: &DomainState,
+    account: AccountId,
+) -> Result<Vec<&FinancialLegV1>, EngineError> {
+    let reversed = &current_index(state)?.reversed;
+    let mut legs = Vec::new();
+    for (id, leg) in state.records().legs_on(account) {
+        if live(state, reversed, id, leg)? {
+            legs.push(leg);
+        }
+    }
+    Ok(legs)
+}
+
+/// The live legs a claim on `scope` reads, given `on_account`, the live legs
+/// on its account: those that affect it there, and every live leg that
+/// allocates a record it names, in leg order. They are the live legs that
+/// `scope.relevant` accepts.
+pub(crate) fn relevant_legs<'s>(
+    state: &'s DomainState,
+    scope: &ClaimScope<'_>,
+    on_account: &[&'s FinancialLegV1],
+) -> Result<Vec<&'s FinancialLegV1>, EngineError> {
+    let reversed = &current_index(state)?.reversed;
+    let mut legs: BTreeMap<LegId, &FinancialLegV1> = on_account
+        .iter()
+        .filter(|leg| scope.relevant(leg))
+        .map(|leg| (leg.id, *leg))
+        .collect();
+    for named in scope.evidence {
+        for (id, leg) in state.records().allocating(*named) {
+            if live(state, reversed, id, leg)? {
+                legs.insert(leg.id, leg);
+            }
         }
     }
     Ok(legs.into_values().collect())
@@ -320,19 +391,26 @@ pub(crate) fn current_version(
     state: &DomainState,
     observation: ObservationId,
 ) -> Result<ObservationId, EngineError> {
+    latest_version(state.records().into(), observation, "evidence")
+}
+
+/// The latest explicit revision of `observation` that `records` hold. A
+/// version with two revisions, or a cycle, has no latest revision and is
+/// refused at `field`.
+pub(crate) fn latest_version(
+    records: Overlay<'_>,
+    observation: ObservationId,
+    field: &'static str,
+) -> Result<ObservationId, EngineError> {
     let mut current = observation;
     let mut seen = BTreeSet::from([current]);
     loop {
-        let mut next = state
-            .records()
-            .of::<ObservationVersionV1>()
-            .filter(|o| o.prior_version == Some(current))
-            .map(|o| o.id);
+        let mut next = records.revisions(current).map(|o| o.id);
         let Some(successor) = next.next() else {
             return Ok(current);
         };
         if next.next().is_some() || !seen.insert(successor) {
-            return Err(EngineError::refused("evidence").naming(current));
+            return Err(EngineError::refused(field).naming(current));
         }
         current = successor;
     }
@@ -399,7 +477,14 @@ pub(crate) struct ClaimInputs {
 }
 
 impl ClaimInputs {
-    pub(crate) fn read(state: &DomainState, scope: &ClaimScope<'_>) -> Result<Self, EngineError> {
+    /// What a claim on `scope` reads at `state`. `legs` are the live legs
+    /// relevant to the scope; a Holdings claim reads its journal quantity
+    /// instead and passes none.
+    pub(crate) fn read(
+        state: &DomainState,
+        scope: &ClaimScope<'_>,
+        legs: &[&FinancialLegV1],
+    ) -> Result<Self, EngineError> {
         let mut observations = Vec::new();
         for id in scope.evidence {
             if let Some(AuthoritativeRecordV1::ObservationVersion(o)) = state.records().get(id) {
@@ -415,11 +500,7 @@ impl ClaimInputs {
                 .map(|id| json!(id))
                 .collect()
         } else {
-            live_legs(state)?
-                .into_iter()
-                .filter(|leg| scope.relevant(leg))
-                .map(row)
-                .collect::<Result<_, _>>()?
+            legs.iter().map(|leg| row(leg)).collect::<Result<_, _>>()?
         };
         let mut catalog = catalog(state, scope.account)?;
         catalog.display_name = String::new();
