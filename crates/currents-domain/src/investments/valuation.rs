@@ -352,7 +352,8 @@ impl ValuationEngine {
             shares.push(ShareV1 {
                 security,
                 value,
-                share: Fraction::new(share, 10_000)?,
+                // The denominator is positive, so the fraction exists.
+                share: Fraction::new(share, 10_000).ok_or_else(EngineError::precision)?,
             });
         }
         Ok(AllocationV1 {
