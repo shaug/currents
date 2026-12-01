@@ -622,14 +622,17 @@ fn cur_023_replay_readmits_only_the_exact_exchange() {
     rejected(
         &state,
         &changed(&|x| validated_mut(x).quote.rate.price = Money::from(money(91, 2, EUR))),
+        "destination.leg.movement",
     );
     rejected(
         &state,
         &changed(&|x| validated_mut(x).exact = Money::from(eur_cents(9001))),
+        "records",
     );
     rejected(
         &state,
         &changed(&|x| validated_mut(x).remainder = Money::from(eur_cents(1))),
+        "records",
     );
 
     // A frozen entry that holds only one currency's postings.
@@ -642,6 +645,7 @@ fn cur_023_replay_readmits_only_the_exact_exchange() {
         rejected(
             &state,
             &candidate(&state, plan.records.clone(), rebound(one_side)),
+            ErrorClass::InvalidReference,
         );
     }
 }
@@ -856,9 +860,18 @@ fn cur_023_rates_publish_and_replay() {
     rejected(
         &state,
         &changed(&|r| r.rate.price = Money::from(money(111, 2, 1))),
+        "rates.rate",
     );
-    rejected(&state, &changed(&|r| r.observed = date("2026-11-11")));
-    rejected(&state, &changed(&|r| r.venue = "other-bank".into()));
+    rejected(
+        &state,
+        &changed(&|r| r.observed = date("2026-11-11")),
+        "rates.rate",
+    );
+    rejected(
+        &state,
+        &changed(&|r| r.venue = "other-bank".into()),
+        "rates.rate",
+    );
     // The same receipt cannot publish again.
     assert!(rates_plan(&next, RATES.as_bytes(), 8000, &[]).is_err());
 }
@@ -1265,12 +1278,12 @@ fn cur_023_unresolved_needs_owner_choice() {
             remainder: Money::from(eur_cents(-100)),
         });
     };
-    for change in [
-        &difference as &dyn Fn(&mut FxExchangeV1),
-        &implied,
-        &validated_status,
+    for (change, field) in [
+        (&difference as &dyn Fn(&mut FxExchangeV1), "records"),
+        (&implied, "records"),
+        (&validated_status, "destination.leg.movement"),
     ] {
-        rejected(&state, &changed(&state, &plan, change));
+        rejected(&state, &changed(&state, &plan, change), field);
     }
 
     let fees = with_fees(&state, &rows, "source-fee", "destination-fee", (true, true));
@@ -1279,8 +1292,12 @@ fn cur_023_unresolved_needs_owner_choice() {
     let dropped = |x: &mut FxExchangeV1| x.fees.truncate(1);
     let smaller = |x: &mut FxExchangeV1| x.fees[0].amount = Money::from(usd_cents(100));
     let moved = |x: &mut FxExchangeV1| x.fees[1].side = FxSideV1::Source;
-    for change in [&dropped as &dyn Fn(&mut FxExchangeV1), &smaller, &moved] {
-        rejected(&state, &changed(&state, &plan, change));
+    for (change, field) in [
+        (&dropped as &dyn Fn(&mut FxExchangeV1), "recognition"),
+        (&smaller, "destination.leg.movement"),
+        (&moved, "fees"),
+    ] {
+        rejected(&state, &changed(&state, &plan, change), field);
     }
 }
 
@@ -1808,12 +1825,8 @@ fn cur_023_oracle_fixtures_match_engine() {
         let (cases, whole) = journal_balances(&changed).unwrap();
         assert_ne!(cases, expected);
         assert_ne!(whole, after_journal);
-    }
-}
 
-#[test]
-fn cur_023_oracle_journals_need_no_price() {
-    for text in [LEDGER_JOURNAL, BEANCOUNT_JOURNAL] {
+        // The journals need no price.
         assert!(!text.contains('@'));
         let transactions = journal(text).unwrap();
         assert_eq!(transactions.len(), 5);

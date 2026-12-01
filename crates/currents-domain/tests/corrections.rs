@@ -80,6 +80,7 @@ fn cur_016_identity_correction_and_claims() {
         refused_commit(
             &state,
             &invalidating(&state, records, invalidations, good.batch.clone()),
+            "command_result.effects.invalidations",
         );
     }
     assert!(corrected.accounting().unwrap().reversed.contains(&bought));
@@ -332,6 +333,7 @@ fn cur_016_leg_provider_revision() {
     refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, good.batch.clone()),
+        "remap_disposition",
     );
     // The new recognition is the live tip, and its adoption owns it.
     let again = identity_correction(&corrected, NEW_ADOPTION + 3, 8800);
@@ -494,6 +496,7 @@ fn cur_016_leg_split_asks_organization_remap() {
     refused_commit(
         &state,
         &invalidating(&state, dropped, &plan.invalidations, good.batch.clone()),
+        "remapping",
     );
 
     // A remap that drops or duplicates the note, or targets a retired leg, is
@@ -569,7 +572,7 @@ fn cur_016_leg_guards() {
         &plan.invalidations,
         good.batch,
     );
-    rejected(&corrected, &replayed);
+    rejected(&corrected, &replayed, "active_recognition");
 }
 
 // Leg corrections of a purchase that consumed its pending authorization: the
@@ -628,6 +631,7 @@ fn cur_016_leg_pending_date_correction() {
     refused_commit(
         &state,
         &invalidating(&state, records, &plan.invalidations, good.batch),
+        "status.kind.prior_pending",
     );
 
     // The replacement is the live tip: a second leg correction takes the

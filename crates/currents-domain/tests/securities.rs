@@ -355,19 +355,25 @@ fn cur_021_replay_readmits_declarations() {
     refused(
         &state,
         vec![AuthoritativeRecordV1::Security(borrowed.security.clone())],
+        "unit_catalog",
     );
     // A unit catalog in the same commit that declares another unit.
     let own = declaration(6020, "SCC", "SYN-0003", 4);
     let plan = InvestmentEngine::declare_security(&state, &own).unwrap();
     let mut records = plan.records.clone();
     records[1] = AuthoritativeRecordV1::Security(borrowed.security);
-    refused(&state, records);
+    refused(&state, records, "unit_catalog");
     // A security unit with no security record.
-    refused(&state, vec![plan.records[0].clone()]);
+    refused(
+        &state,
+        vec![plan.records[0].clone()],
+        ErrorClass::UnsupportedVersion,
+    );
     // A forged position whose quantity account is in USD.
     refused(
         &state,
         vec![AuthoritativeRecordV1::Position(position(6201, SECB, 10, K))],
+        "quantity_account",
     );
     // The declaration itself still replays at this head.
     admitted(&state, &plan);
@@ -520,7 +526,7 @@ fn cur_021_1_buy_commits_cash_and_quantity() {
         };
         entry.postings.retain(|p| p.unit.id == unit);
         let c = candidate(&state, plan.records.clone(), rebound(one_side));
-        rejected(&state, &c);
+        rejected(&state, &c, ErrorClass::InvalidReference);
     }
 }
 
@@ -984,7 +990,7 @@ fn cur_021_3_unmapped_position_withholds_absences() {
         version: 1,
         prior: None,
     });
-    rejected(&state, &candidate(&state, forged, batch));
+    rejected(&state, &candidate(&state, forged, batch), "records");
 
     // A later complete snapshot with no unmapped position records the
     // absence as usual.
@@ -1062,7 +1068,7 @@ fn cur_021_snapshot_replay() {
         version: 1,
         prior: None,
     });
-    rejected(&next, &candidate(&next, forged, batch.clone()));
+    rejected(&next, &candidate(&next, forged, batch.clone()), "records");
     // The commit as planned still replays at that head.
     admit(&next, &candidate(&next, plan.records, batch)).unwrap();
     // A snapshot under an already published receipt has no plan.
@@ -1796,7 +1802,11 @@ fn cur_021_actions_replay() {
     let intent = AccountingIntent::Recognitions(forged.clone());
     let batch = AccountingAdapter::freeze(&intent, head).unwrap();
     let records = split_plan.records.clone();
-    rejected(head, &candidate(head, records, batch.clone()));
+    rejected(
+        head,
+        &candidate(head, records, batch.clone()),
+        ErrorClass::InvalidReference,
+    );
     // Nor do records that agree with those operations.
     let records = split_plan
         .records
@@ -1808,11 +1818,15 @@ fn cur_021_actions_replay() {
             other => other.clone(),
         })
         .collect();
-    rejected(head, &candidate(head, records, batch));
+    rejected(head, &candidate(head, records, batch), "terms.postings");
     // A split adjustment with no corporate action has no owner.
     let alone = vec![AuthoritativeRecordV1::Recognition(original[0].clone())];
     let batch = AccountingAdapter::freeze(&split_plan.accounting, head).unwrap();
-    rejected(head, &candidate(head, alone, batch));
+    rejected(
+        head,
+        &candidate(head, alone, batch),
+        ErrorClass::UnsupportedVersion,
+    );
 }
 
 const SECC: u32 = 6040;
@@ -2338,6 +2352,7 @@ fn cur_021_quantity_opening_replay() {
     rejected(
         &state,
         &candidate(&state, plan.records.clone(), rebound(forged)),
+        ErrorClass::InvalidReference,
     );
     // The commit as planned replays.
     let next = admit(&state, &candidate(&state, plan.records, batch)).unwrap();

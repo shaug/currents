@@ -16,7 +16,7 @@ use currents_types::{
         AccountingIntent, CommandResultV1, CommandState, DecisionEnvelopeV1, DecisionPlan,
         DomainCommitV1, EffectsV1, MetadataDeclarationV1, NativeHead, NoEffectV1,
     },
-    errors::EngineError,
+    errors::{EngineError, ErrorClass, FieldPath},
     ids::{CommitSeq, Digest, RecordId, UnitCatalogId},
     ledger::{AuthorityKind, DecisionKind, UnitCatalogV1, UnitDefinition},
     policy::PolicyReferenceV1,
@@ -302,9 +302,44 @@ pub fn admitted(state: &DomainState, plan: &DecisionPlan) -> DomainState {
     admit(state, &planned(state, plan)).unwrap()
 }
 
-/// Admission refuses `c`.
-pub fn rejected(state: &DomainState, c: &Candidate) {
-    assert!(admit(state, c).is_err());
+/// What a refusal names: the field it rejected, such as `"basis.quote"`, or
+/// the class of a refusal that names no field, such as a version refusal.
+pub enum Refusal {
+    Field(&'static str),
+    Class(ErrorClass),
+}
+
+impl From<&'static str> for Refusal {
+    fn from(field: &'static str) -> Self {
+        Self::Field(field)
+    }
+}
+
+impl From<ErrorClass> for Refusal {
+    fn from(class: ErrorClass) -> Self {
+        Self::Class(class)
+    }
+}
+
+impl Refusal {
+    /// Fails unless `error` names what this refusal names.
+    #[track_caller]
+    fn check(self, error: &EngineError) {
+        let field = error.field.as_ref().map(FieldPath::as_str);
+        match self {
+            Self::Field(expected) => assert_eq!(field, Some(expected), "{error:?}"),
+            Self::Class(class) => assert_eq!((error.class, field), (class, None), "{error:?}"),
+        }
+    }
+}
+
+/// Admission refuses `c` with `refusal`.
+#[track_caller]
+pub fn rejected(state: &DomainState, c: &Candidate, refusal: impl Into<Refusal>) {
+    let Err(error) = admit(state, c) else {
+        panic!("admitted {:?}", c.commit.records);
+    };
+    refusal.into().check(&error);
 }
 
 impl std::borrow::Borrow<DomainCommitV1> for Candidate {
@@ -314,15 +349,19 @@ impl std::borrow::Borrow<DomainCommitV1> for Candidate {
 }
 
 /// Domain replay refuses `commit`, or a candidate's commit, after `state`
-/// and keeps the prior head.
-pub fn refused_commit(state: &DomainState, commit: &impl std::borrow::Borrow<DomainCommitV1>) {
+/// with `refusal` and keeps the prior head.
+#[track_caller]
+pub fn refused_commit(
+    state: &DomainState,
+    commit: &impl std::borrow::Borrow<DomainCommitV1>,
+    refusal: impl Into<Refusal>,
+) {
     let commit = commit.borrow();
     let mut copy = state.clone();
-    assert!(
-        ReplayEngine::apply(&mut copy, commit).is_err(),
-        "replayed {:?}",
-        commit.records
-    );
+    let Err(error) = ReplayEngine::apply(&mut copy, commit) else {
+        panic!("replayed {:?}", commit.records);
+    };
+    refusal.into().check(&error);
     assert_eq!(copy.through(), state.through());
     assert_eq!(copy.domain_digest(), state.domain_digest());
     assert_eq!(copy.records(), state.records());
@@ -330,7 +369,12 @@ pub fn refused_commit(state: &DomainState, commit: &impl std::borrow::Borrow<Dom
 }
 
 /// Domain replay refuses a commit after `state` that holds only `records`
-/// and posts no money.
-pub fn refused(state: &DomainState, records: Vec<AuthoritativeRecordV1>) {
-    refused_commit(state, &unposted(state, records));
+/// and posts no money, with `refusal`.
+#[track_caller]
+pub fn refused(
+    state: &DomainState,
+    records: Vec<AuthoritativeRecordV1>,
+    refusal: impl Into<Refusal>,
+) {
+    refused_commit(state, &unposted(state, records), refusal);
 }

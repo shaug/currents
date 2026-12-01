@@ -4,6 +4,7 @@ use currents_domain::recognition::RecognitionEngine;
 use currents_types::{
     accounting::{FrozenEntryV1, FrozenNativeOperationV1},
     amount::Amount,
+    errors::ErrorClass,
     evidence::ObservationKind,
     ids::{AccountId, PostingId, RecordId},
     ledger::{
@@ -168,12 +169,21 @@ fn cur_016_reinterpret_deposit_as_income() {
         change(interpretation);
         invalidating(&state, records, &plan.invalidations, good.batch.clone())
     };
-    refused_commit(&state, &forged(|i| i.changed_accounts.truncate(1)));
+    refused_commit(
+        &state,
+        &forged(|i| i.changed_accounts.truncate(1)),
+        "records",
+    );
     refused_commit(
         &state,
         &forged(|i| i.unresolved_account = Some(account(UNRESOLVED))),
+        "status.kind.unresolved_account",
     );
-    refused_commit(&state, &forged(|i| i.governing_policy.version = 2));
+    refused_commit(
+        &state,
+        &forged(|i| i.governing_policy.version = 2),
+        ErrorClass::IncompleteBasis,
+    );
 }
 
 #[test]
