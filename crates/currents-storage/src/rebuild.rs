@@ -9,7 +9,7 @@ use currents_types::{
     errors::EngineError,
     ids::{CommitSeq, DatePolicyId},
     records::AuthoritativeRecordV1,
-    state::DomainState,
+    state::{DomainState, Records},
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,13 +33,18 @@ impl FrozenCommit {
         state: &mut DomainState,
         commit: &DomainCommitV1,
     ) -> Result<(), EngineError> {
-        let index = state.accounting_mut().ok_or_else(EngineError::invalid)?;
-        self.advance_index(index, commit)
+        state.advance_accounting(|index, records| {
+            let index = index.ok_or_else(EngineError::invalid)?;
+            self.advance_index(index, commit, records)
+        })
     }
+    /// Move `index` over the commit and check the batch against it.
+    /// `records` holds every record the commit names from the prior prefix.
     fn advance_index(
         &self,
         index: &mut AccountingIndexV1,
         commit: &DomainCommitV1,
+        records: &Records,
     ) -> Result<(), EngineError> {
         AccountingAdapter::advance_in_place(
             index,
@@ -47,7 +52,7 @@ impl FrozenCommit {
             commit,
             &self.instructions,
             |wanted| self.declared.get(&(wanted.id, wanted.version)).cloned(),
-            |index| AccountingAdapter::verify_correspondence(commit, &self.batch, index),
+            |index| AccountingAdapter::verify_correspondence(commit, &self.batch, index, records),
         )
     }
 }
@@ -110,7 +115,7 @@ impl HistoryReader {
             .accounting()
             .cloned()
             .ok_or_else(EngineError::invalid)?;
-        frozen.advance_index(&mut index, commit)?;
+        frozen.advance_index(&mut index, commit, state.records())?;
         Ok(index)
     }
 
@@ -130,7 +135,7 @@ impl HistoryReader {
             .accounting()
             .cloned()
             .ok_or_else(EngineError::invalid)?;
-        frozen.advance_index(&mut index, commit)?;
+        frozen.advance_index(&mut index, commit, state.records())?;
         self.write_frozen(destination, &frozen, commit, hashes)
             .await?;
         Ok(index)

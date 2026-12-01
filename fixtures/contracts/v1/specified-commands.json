@@ -123,8 +123,8 @@
         "targets": [
           "00000000-0000-0000-0000-000000000001"
         ],
-        "disposition": "NeedsEvidence",
-        "reason": "synthetic missing evidence"
+        "disposition": "Flagged",
+        "reason": "synthetic flagged activity"
       }
     }
   },
