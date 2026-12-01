@@ -711,10 +711,18 @@ fn cur_022_1_sale_posts_basis_and_gain() {
             known.carrying_cost = Money::from(usd(&"35.00".into()));
         }
     }
-    rejected(&state, &candidate(&state, records, batch.clone()));
+    rejected(
+        &state,
+        &candidate(&state, records, batch.clone()),
+        "records",
+    );
     // It refuses the recognition without its disposal basis.
     let bare = vec![plan.records[1].clone()];
-    rejected(&state, &candidate(&state, bare, batch));
+    rejected(
+        &state,
+        &candidate(&state, bare, batch),
+        ErrorClass::UnsupportedVersion,
+    );
     // It refuses a recognition without the gain posting, even balanced.
     let mut without_gain = recognition.clone();
     without_gain
@@ -728,7 +736,11 @@ fn cur_022_1_sale_posts_basis_and_gain() {
     let frozen =
         AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![without_gain]), &state)
             .unwrap();
-    rejected(&state, &candidate(&state, records, frozen));
+    rejected(
+        &state,
+        &candidate(&state, records, frozen),
+        "terms.postings",
+    );
     // And the exact records with the frozen entry of the changed
     // recognition.
     let records = plan.records.clone();
@@ -742,7 +754,11 @@ fn cur_022_1_sale_posts_basis_and_gain() {
         &state,
     )
     .unwrap();
-    rejected(&state, &candidate(&state, records, frozen));
+    rejected(
+        &state,
+        &candidate(&state, records, frozen),
+        ErrorClass::InvalidReference,
+    );
 }
 
 #[test]
@@ -1298,6 +1314,7 @@ fn cur_022_cash_in_lieu_allocates_fraction() {
     rejected(
         &state,
         &candidate(&state, vec![plan.records[1].clone()], batch),
+        ErrorClass::UnsupportedVersion,
     );
 }
 
@@ -1632,7 +1649,7 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
     if let AuthoritativeRecordV1::DisposalBasis(b) = &mut records[0] {
         b.selection = LotSelectionV1::Fifo;
     }
-    rejected(&state, &candidate(&state, records, batch));
+    rejected(&state, &candidate(&state, records, batch), "disposal");
 }
 
 #[test]
@@ -2027,6 +2044,7 @@ fn cur_022_4_cost_correction_reverses_gain() {
     rejected(
         &state,
         &invalidating(&state, plan.records.clone(), &plan.invalidations, alone),
+        ErrorClass::InvalidReference,
     );
     let mut records = plan.records.clone();
     let AuthoritativeRecordV1::RecognitionCorrectionRevision(forged) = &mut records[0] else {
@@ -2039,7 +2057,7 @@ fn cur_022_4_cost_correction_reverses_gain() {
     };
     let mut forged = plan.clone();
     forged.records = records;
-    rejected(&state, &planned(&state, &forged));
+    rejected(&state, &planned(&state, &forged), "records");
 }
 
 #[test]
@@ -2623,7 +2641,7 @@ fn cur_022_transfer_keeps_acquisition_dates() {
     if let AuthoritativeRecordV1::LotTransfer(t) = &mut records[0] {
         t.shares.reverse();
     }
-    rejected(&state, &candidate(&state, records, batch));
+    rejected(&state, &candidate(&state, records, batch), "records");
 }
 
 #[test]
@@ -2832,7 +2850,7 @@ fn cur_022_trade_correction_reaches_transfer() {
         replacement_trade: id(8400),
         retired_allocations: vec![reversed_basis],
     };
-    rejected(&state, &planned(&state, &forged));
+    rejected(&state, &planned(&state, &forged), "records");
 }
 
 /// The split world after the 3-for-2 split, with the cash in lieu adopted
@@ -3018,13 +3036,14 @@ fn cur_022_4_split_correction_reverses_gain() {
     rejected(
         &state,
         &invalidating(&state, plan.records.clone(), &plan.invalidations, short),
+        ErrorClass::InvalidReference,
     );
     let mut forged = plan.clone();
     let AuthoritativeRecordV1::SplitCorrection(record) = &mut forged.records[0] else {
         panic!("the correction first")
     };
     record.retired_allocations.pop();
-    rejected(&state, &planned(&state, &forged));
+    rejected(&state, &planned(&state, &forged), "records");
 }
 
 #[test]
@@ -3622,6 +3641,7 @@ fn cur_022_backfill_replay() {
             &rebase.invalidations,
             batch.clone(),
         ),
+        ErrorClass::InvalidReference,
     );
     // So is a commit whose closure and invalidations drop it too.
     let mut forged = rebase.clone();
@@ -3633,6 +3653,7 @@ fn cur_022_backfill_replay() {
     rejected(
         &based,
         &invalidating(&based, forged.records.clone(), &forged.invalidations, batch),
+        "records",
     );
 
     // A batch that emits the buy before the new opening is refused.
@@ -3649,5 +3670,6 @@ fn cur_022_backfill_replay() {
     rejected(
         &state,
         &invalidating(&state, plan.records.clone(), &plan.invalidations, batch),
+        ErrorClass::InvalidReference,
     );
 }
