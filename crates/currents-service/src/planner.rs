@@ -2,6 +2,7 @@
 //! engine. It plans from typed state only; host authority and activation stay
 //! with their owners.
 use crate::{CommandPlan, CommandPlanner, ImportEvidence};
+use currents_domain::audit_trail::AuditTrail;
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::investments::{BasisEngine, InvestmentEngine};
 use currents_domain::policy::PolicyEngine;
@@ -24,7 +25,8 @@ use currents_types::{
     time::ReadBasis,
 };
 
-/// Plans commands and answers queries from the state the service supplies.
+/// Plans commands and answers queries from the state and audit trail the
+/// service supplies.
 pub struct DomainPlanner;
 
 impl CommandPlanner for DomainPlanner {
@@ -32,6 +34,7 @@ impl CommandPlanner for DomainPlanner {
         &self,
         body: &CommandBodyV1,
         state: &DomainState,
+        trail: &AuditTrail,
         import: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
         let mut accounts = Vec::new();
@@ -46,10 +49,14 @@ impl CommandPlanner for DomainPlanner {
                 currents_domain::associations::IdentityEngine::associate(state, request)?
             }
             OperationV1::AdoptActivity(request) => {
-                currents_domain::recognition::RecognitionEngine::adopt(state, request)?
+                currents_domain::recognition::RecognitionEngine::adopt_traced(
+                    state,
+                    request,
+                    Some(trail),
+                )?
             }
             OperationV1::ExpirePending(request) => {
-                currents_domain::expiry::PendingExpiryEngine::expire(state, request)?
+                currents_domain::expiry::PendingExpiryEngine::expire_traced(state, request, trail)?
             }
             // An observation posts nothing, so the preview names the observed
             // component's account.
@@ -198,11 +205,16 @@ impl CommandPlanner for DomainPlanner {
         })
     }
 
-    /// Position queries and explanations answer from `state`. The position
-    /// engine refuses a basis other than its commit.
-    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
+    /// Position queries and explanations answer from `state` and its trail.
+    /// The position engine refuses a basis other than its commit.
+    fn query(
+        &self,
+        query: &QueryV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+    ) -> Result<QueryResponseV1, EngineError> {
         let output = match query.kind {
-            QueryKindV1::QueryPosition => QueryOutputV1::Position(PositionEngine::query(
+            QueryKindV1::QueryPosition => QueryOutputV1::Position(PositionEngine::query_traced(
                 state,
                 &query.basis,
                 &AccountScope {
@@ -213,6 +225,7 @@ impl CommandPlanner for DomainPlanner {
                         .map(|id| component(state, *id))
                         .collect::<Result<_, _>>()?,
                 },
+                Some(trail),
             )?),
             QueryKindV1::Explain => {
                 if !query.accounts.is_empty() {
@@ -221,10 +234,11 @@ impl CommandPlanner for DomainPlanner {
                 let [component] = query.records.as_slice() else {
                     return Err(EngineError::refused("records"));
                 };
-                QueryOutputV1::Explanation(PositionEngine::explain(
+                QueryOutputV1::Explanation(PositionEngine::explain_traced(
                     state,
                     &query.basis,
                     self::component(state, *component)?,
+                    Some(trail),
                 )?)
             }
             _ => return Err(EngineError::version()),

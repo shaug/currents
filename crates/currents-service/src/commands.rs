@@ -1,4 +1,5 @@
 //! Trusted in-process planning/host seams. None is a client transport or SQL API.
+use currents_domain::audit_trail::AuditTrail;
 use currents_protocol::{
     ApprovalScopeV1, AuthorizationEnvelope, CommandBodyV1, PreviewV1, QueryResponseV1, QueryV1,
     RequestContext,
@@ -60,18 +61,25 @@ impl CommandPlan {
     }
 }
 /// Pure typed planning against the service's verified state, which is exact at
-/// the service's current prefix. Subsystem owners implement financial
-/// semantics; unsupported operations must return UnsupportedVersion.
+/// the service's current prefix, and the audit trail of that state.
+/// Subsystem owners implement financial semantics; unsupported operations
+/// must return UnsupportedVersion.
 pub trait CommandPlanner: Send + Sync {
     /// `import` is the trusted capture a `PublishImport` command publishes.
     fn prepare(
         &self,
         body: &CommandBodyV1,
         state: &DomainState,
+        trail: &AuditTrail,
         import: Option<&crate::ImportEvidence>,
     ) -> Result<CommandPlan, EngineError>;
     /// Apply the authorized query's scope before constructing any result/count.
-    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError>;
+    fn query(
+        &self,
+        query: &QueryV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+    ) -> Result<QueryResponseV1, EngineError>;
 }
 #[derive(Clone)]
 pub struct ApprovalChallenge {

@@ -1,5 +1,5 @@
 //! One serialized writer; dropping a submit future never drops admitted work.
-use crate::{ImportEvidence, admission::*, commands::*};
+use crate::{ImportEvidence, admission::*, commands::*, verified_prefix::Verified};
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
     PreviewV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock, canonical_bytes,
@@ -30,7 +30,6 @@ pub enum ServiceProfile {
 }
 struct Meta {
     prefix: Option<AccountingPrefixV1>,
-    projection: Option<DomainState>,
     closing: bool,
     poisoned: bool,
     recovering: bool,
@@ -56,6 +55,10 @@ struct Inner {
     store: RwLock<Option<EncryptedStore>>,
     serial: AsyncMutex<()>,
     meta: Mutex<Meta>,
+    /// The verified projection at `Meta::prefix`, or behind it while a step
+    /// a busy store interrupted is unfinished, with its audit trail. Only
+    /// the holder of `serial` writes it; take it before `meta`.
+    projection: RwLock<Option<Verified>>,
     previews: Mutex<BTreeMap<(SessionId, CommandId), PreviewEntry>>,
     admissions: AsyncMutex<BTreeMap<CommandId, Admission>>,
     tasks: AsyncMutex<Vec<tokio::task::JoinHandle<()>>>,
@@ -117,12 +120,12 @@ impl Service {
                 serial: AsyncMutex::new(()),
                 meta: Mutex::new(Meta {
                     prefix: None,
-                    projection: None,
                     closing: false,
                     poisoned: false,
                     recovering: false,
                     replay_health: Health::RecoveryInProgress,
                 }),
+                projection: RwLock::new(None),
                 previews: Mutex::new(BTreeMap::new()),
                 admissions: AsyncMutex::new(BTreeMap::new()),
                 tasks: AsyncMutex::new(vec![]),
@@ -224,18 +227,19 @@ impl Service {
             )
             .await?;
             let (prefix, closing) = source.writer().audited_evidence().await?;
-            let (report, projection) = replayed.close(closing)?;
+            let (report, verified) = replayed.close(closing)?;
             if report.through != prefix.through
                 || report.native_head != prefix.native_head
                 || !report.problems.is_empty()
             {
                 return Err(error(ErrorClass::IntegrityFailure));
             }
-            Ok((report, prefix, projection))
+            Ok((report, prefix, verified))
         }
         .await;
         let closed = destination.close().await;
         let result = result.and_then(|value| closed.map(|()| value));
+        let mut projection = self.inner.projection.write().await;
         let mut meta = self
             .inner
             .meta
@@ -246,9 +250,9 @@ impl Service {
         // so a cancel after the last checkpoint still wins.
         let result = result.and_then(|value| self.inner.recovery.check().map(|()| value));
         match result {
-            Ok((report, prefix, projection)) => {
+            Ok((report, prefix, verified)) => {
                 meta.prefix = Some(prefix);
-                meta.projection = Some(projection);
+                *projection = Some(verified);
                 // This is local replay health only, never source freshness/coverage.
                 meta.replay_health = Health::Healthy;
                 Ok(report)
@@ -256,12 +260,12 @@ impl Service {
             // A busy store checked nothing, and the writer lock kept the
             // source as it was.
             Err(busy) if busy == EngineError::unavailable() => {
-                (meta.prefix, meta.projection, meta.replay_health) = prior;
+                (meta.prefix, *projection, meta.replay_health) = prior;
                 Err(busy)
             }
             Err(error) => {
                 meta.prefix = None;
-                meta.projection = None;
+                *projection = None;
                 meta.replay_health = match error.class {
                     ErrorClass::UnsupportedVersion => Health::MigrationRequired,
                     // A canceled replay proved nothing about the source.
@@ -281,7 +285,7 @@ impl Service {
     ) -> Result<
         (
             NativeHead,
-            (Option<AccountingPrefixV1>, Option<DomainState>, Health),
+            (Option<AccountingPrefixV1>, Option<Verified>, Health),
         ),
         EngineError,
     > {
@@ -293,6 +297,7 @@ impl Service {
         if admissions.values().any(|entry| entry.finished.is_none()) {
             return Err(error(ErrorClass::ResultUnknown));
         }
+        let mut projection = self.inner.projection.write().await;
         let mut meta = self
             .inner
             .meta
@@ -301,11 +306,7 @@ impl Service {
         if meta.closing || meta.poisoned {
             return Err(error(ErrorClass::ResultUnknown));
         }
-        let prior = (
-            meta.prefix.take(),
-            meta.projection.take(),
-            meta.replay_health,
-        );
+        let prior = (meta.prefix.take(), projection.take(), meta.replay_health);
         meta.replay_health = Health::RecoveryInProgress;
         meta.recovering = true;
         self.inner.recovery.reset();
@@ -329,14 +330,25 @@ impl Service {
     /// Returns only an exact-current verified projection. A later append makes
     /// this snapshot unavailable until replay catches up; it never reads stale.
     pub fn verified_projection(&self) -> Result<DomainState, EngineError> {
-        self.with_verified_projection(DomainState::clone)
+        // A step in progress holds the projection, which is not current yet.
+        let projection = self
+            .inner
+            .projection
+            .try_read()
+            .map_err(|_| error(ErrorClass::IncompleteBasis))?;
+        Ok(self.current(&projection)?.state.clone())
     }
-    /// Runs `read` on the exact-current verified projection under the meta
-    /// lock, without copying it.
-    fn with_verified_projection<T>(
+    /// Runs `read` on the exact-current verified projection and its trail,
+    /// without copying them, after any step in progress.
+    async fn with_verified_projection<T>(
         &self,
-        read: impl FnOnce(&DomainState) -> T,
+        read: impl FnOnce(&Verified) -> T,
     ) -> Result<T, EngineError> {
+        let projection = self.inner.projection.read().await;
+        Ok(read(self.current(&projection)?))
+    }
+    /// `projection` when it is exact at the current prefix.
+    fn current<'a>(&self, projection: &'a Option<Verified>) -> Result<&'a Verified, EngineError> {
         let meta = self
             .inner
             .meta
@@ -346,37 +358,37 @@ impl Service {
             .prefix
             .as_ref()
             .ok_or_else(|| error(ErrorClass::IncompleteBasis))?;
-        let projection = meta
-            .projection
+        let verified = projection
             .as_ref()
             .ok_or_else(|| error(ErrorClass::IncompleteBasis))?;
         if meta.closing
-            || projection.through() != prefix.through
-            || projection.domain_digest() != prefix.domain_digest
+            || verified.state.through() != prefix.through
+            || verified.state.domain_digest() != prefix.domain_digest
         {
             return Err(error(ErrorClass::IncompleteBasis));
         }
-        Ok(read(projection))
+        Ok(verified)
     }
-    /// Installs the projection that `advance` moved to `next`, the prefix of
-    /// a commit already in history. A busy store checked nothing, so the
-    /// projection stays behind `next` until `caught_up` repeats the step. Any
-    /// other failure is a failed check: no write is accepted until a complete
-    /// replay succeeds.
-    fn settle_advance(
-        &self,
-        next: AccountingPrefixV1,
-        advanced: Result<DomainState, EngineError>,
-    ) -> Result<(), EngineError> {
+    /// Moves the projection and its trail in place over the commits through
+    /// `next`, which history already holds, and makes `next` the prefix.
+    /// Callers hold the writer lock. A busy store checked nothing, so the
+    /// projection stays behind `next` until `finish_step` repeats the step.
+    /// Any other failure is a failed check: no write is accepted until a
+    /// complete replay succeeds.
+    async fn step(&self, writer: &Writer, next: AccountingPrefixV1) -> Result<(), EngineError> {
+        let mut projection = self.inner.projection.write().await;
+        let advanced = match projection.as_mut() {
+            Some(verified) => crate::verified_prefix::advance(writer, verified, &next).await,
+            None => Err(error(ErrorClass::IntegrityFailure)),
+        };
         let mut meta = self
             .inner
             .meta
             .lock()
             .map_err(|_| error(ErrorClass::IntegrityFailure))?;
         match advanced {
-            Ok(projection) => {
+            Ok(()) => {
                 meta.prefix = Some(next);
-                meta.projection = Some(projection);
                 Ok(())
             }
             Err(busy) if busy == EngineError::unavailable() => {
@@ -385,23 +397,24 @@ impl Service {
             }
             Err(_) => {
                 meta.prefix = None;
-                meta.projection = None;
+                *projection = None;
                 meta.replay_health = Health::IntegrityFailed;
                 Err(error(ErrorClass::IntegrityFailure))
             }
         }
     }
-    /// The prefix and the projection behind it, while a step that a busy
-    /// store interrupted is unfinished.
-    fn behind(&self) -> Result<Option<(AccountingPrefixV1, DomainState)>, EngineError> {
+    /// The prefix the projection is behind, while a step that a busy store
+    /// interrupted is unfinished.
+    async fn behind(&self) -> Result<Option<AccountingPrefixV1>, EngineError> {
+        let projection = self.inner.projection.read().await;
         let meta = self
             .inner
             .meta
             .lock()
             .map_err(|_| error(ErrorClass::IntegrityFailure))?;
-        Ok(match (&meta.prefix, &meta.projection) {
-            (Some(prefix), Some(projection)) if projection.through() != prefix.through => {
-                Some((prefix.clone(), projection.clone()))
+        Ok(match (&meta.prefix, projection.as_ref()) {
+            (Some(prefix), Some(verified)) if verified.state.through() != prefix.through => {
+                Some(prefix.clone())
             }
             _ => None,
         })
@@ -409,22 +422,15 @@ impl Service {
     /// Finishes a step that a busy store interrupted. Callers hold the writer
     /// lock.
     async fn finish_step(&self, writer: &Writer) -> Result<(), EngineError> {
-        if let Some((next, projection)) = self.behind()? {
-            let advanced = crate::verified_prefix::advance(writer, projection, &next).await;
-            self.settle_advance(next, advanced)?;
+        if let Some(next) = self.behind().await? {
+            self.step(writer, next).await?;
         }
         Ok(())
-    }
-    /// The verified projection at the current prefix, first finishing a step
-    /// that a busy store interrupted. Callers hold the writer lock.
-    async fn caught_up(&self, writer: &Writer) -> Result<DomainState, EngineError> {
-        self.finish_step(writer).await?;
-        self.verified_projection()
     }
     /// Finishes an interrupted step for a caller that does not hold the
     /// writer lock. A current projection takes no lock.
     async fn catch_up(&self) -> Result<(), EngineError> {
-        if self.behind()?.is_none() {
+        if self.behind().await?.is_none() {
             return Ok(());
         }
         let _writer = self.inner.serial.lock().await;
@@ -433,7 +439,7 @@ impl Service {
             .as_ref()
             .ok_or_else(|| error(ErrorClass::Locked))?
             .writer();
-        self.caught_up(writer).await.map(drop)
+        self.finish_step(writer).await
     }
     pub async fn preview(
         &self,
@@ -474,14 +480,19 @@ impl Service {
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
-        let plan =
-            self.with_verified_projection(|state| self.plan(&body, state, import.as_ref()))??;
-        // A commit since the prefix was read leaves the plan on a newer one.
-        if plan.frozen_batch.preconditions != prefix {
-            return Err(error(ErrorClass::StaleBasis));
-        }
-        // The decision and manifest are the service's to add.
-        if plan.decision_plan.invalidations != plan.effects.invalidations
+        let plan = self
+            .with_verified_projection(|verified| {
+                // A commit may have moved the projection while this waited.
+                if verified.state.through() != prefix.through {
+                    return Err(error(ErrorClass::StaleBasis));
+                }
+                self.plan(&body, verified, import.as_ref())
+            })
+            .await??;
+        // The plan holds to the prefix it was made at, and the decision and
+        // manifest are the service's to add.
+        if plan.frozen_batch.preconditions != prefix
+            || plan.decision_plan.invalidations != plan.effects.invalidations
             || plan.decision_plan.records.iter().any(|r| {
                 matches!(
                     r,
@@ -553,16 +564,20 @@ impl Service {
         );
         Ok(preview)
     }
-    /// The planner's plan for `body` at the verified `state`. Only a
+    /// The planner's plan for `body` at the verified state. Only a
     /// `PublishImport` may come with evidence, and its plan must be the
     /// evidence engine's.
     fn plan(
         &self,
         body: &CommandBodyV1,
-        state: &DomainState,
+        verified: &Verified,
         import: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
-        let plan = self.inner.planner.prepare(body, state, import)?;
+        let state = &verified.state;
+        let plan = self
+            .inner
+            .planner
+            .prepare(body, state, &verified.trail, import)?;
         plan.validate_scope()?;
         match (&body.operation, import) {
             (OperationV1::PublishImport(request), Some(evidence)) => {
@@ -820,11 +835,13 @@ impl Service {
             .as_ref()
             .ok_or_else(|| error(ErrorClass::Locked))?
             .writer();
-        // The writer freezes the plan again at this projection of `prefix`.
-        let basis = self.caught_up(writer).await?;
+        // The writer freezes the plan again at this projection of `prefix`,
+        // which it reads in place.
+        self.finish_step(writer).await?;
+        let projection = self.inner.projection.read().await;
         let outcome = writer
             .commit(
-                &basis,
+                &self.current(&projection)?.state,
                 PreparedCommit {
                     evidence: import
                         .map_or_else(Vec::new, |e| e.contents(&plan.decision_plan.records)),
@@ -838,6 +855,7 @@ impl Service {
                 },
             )
             .await;
+        drop(projection);
         match outcome {
             Ok(mut receipt) => {
                 let next = AccountingPrefixV1 {
@@ -849,9 +867,9 @@ impl Service {
                 self.pause_before_advance().await;
                 // Move the verified projection past this commit so the next
                 // command or query needs no full replay.
-                let advanced = crate::verified_prefix::advance(writer, basis, &next).await;
                 if self
-                    .settle_advance(next, advanced)
+                    .step(writer, next)
+                    .await
                     .is_err_and(|e| e != EngineError::unavailable())
                 {
                     receipt.result.health = vec![Health::IntegrityFailed];
@@ -860,13 +878,14 @@ impl Service {
             }
             Err(CommitFailure::DefinitelyRolledBack(e)) => Err(e),
             Err(CommitFailure::OutcomeUnknown(_)) => {
+                let mut projection = self.inner.projection.write().await;
                 let mut meta = self
                     .inner
                     .meta
                     .lock()
                     .map_err(|_| error(ErrorClass::IntegrityFailure))?;
                 meta.prefix = None;
-                meta.projection = None;
+                *projection = None;
                 meta.poisoned = true;
                 Ok(status(
                     job.body.command_id,
@@ -1005,8 +1024,13 @@ impl Service {
                 .writer();
             self.finish_step(writer).await?;
         }
-        let response =
-            self.with_verified_projection(|state| self.inner.planner.query(&query, state))??;
+        let response = self
+            .with_verified_projection(|verified| {
+                self.inner
+                    .planner
+                    .query(&query, &verified.state, &verified.trail)
+            })
+            .await??;
         if response.processed_head != prefix.through || response.basis != query.basis {
             return Err(error(ErrorClass::IntegrityFailure));
         }
@@ -1019,13 +1043,14 @@ impl Service {
         let mut tasks = self.inner.tasks.lock().await;
         while let Some(position) = tasks.iter().position(tokio::task::JoinHandle::is_finished) {
             if tasks.swap_remove(position).await.is_err() {
+                let mut projection = self.inner.projection.write().await;
                 let mut meta = self
                     .inner
                     .meta
                     .lock()
                     .map_err(|_| error(ErrorClass::IntegrityFailure))?;
                 meta.prefix = None;
-                meta.projection = None;
+                *projection = None;
                 meta.poisoned = true;
                 return Err(error(ErrorClass::ResultUnknown));
             }

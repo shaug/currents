@@ -1,5 +1,6 @@
 //! Full frozen reconstruction into an explicit trusted-host destination.
 use crate::service::calendar::restore;
+use crate::verified_prefix::Verified;
 use currents_domain::audit_trail::AuditTrail;
 use currents_planning::commitments::CommitmentEngine;
 use currents_storage::{
@@ -150,7 +151,7 @@ impl ReplayCoordinator {
             through,
             hashes: hashes.digests(),
             report,
-            state,
+            verified: Verified { state, trail },
         })
     }
 }
@@ -168,12 +169,12 @@ pub(crate) async fn empty_destination(
 }
 
 /// One replay pass: the destination's audited report, the projection it
-/// built, and the hashes of the source commits it read.
+/// built with its audit trail, and the hashes of the source commits it read.
 pub(crate) struct Replayed {
     through: CommitSeq,
     hashes: [Digest; 3],
     report: ReplayReport,
-    state: DomainState,
+    verified: Verified,
 }
 impl Replayed {
     /// Checks the source's closing evidence, read after the replay. It must
@@ -183,7 +184,7 @@ impl Replayed {
     pub(crate) fn close(
         self,
         source: ReplayEvidence,
-    ) -> Result<(ReplayReport, DomainState), EngineError> {
+    ) -> Result<(ReplayReport, Verified), EngineError> {
         let mut report = self.report;
         if source.through != self.through
             || [
@@ -201,7 +202,7 @@ impl Replayed {
             });
         }
         report.problems = source.problems;
-        Ok((report, self.state))
+        Ok((report, self.verified))
     }
 }
 
@@ -210,8 +211,8 @@ impl Replayed {
 /// records, the accounting index and its correspondence with the frozen
 /// batch, and the recognition and identity audits, which `trail` keeps from
 /// revalidating every earlier adoption. Returns the commit's frozen
-/// instructions for a destination write. A caller discards the state and
-/// trail after an error.
+/// instructions for a destination write. A busy store leaves the state and
+/// trail as they were; after any other error a caller discards them.
 pub(crate) async fn replay_step(
     source: &HistoryReader,
     state: &mut DomainState,
@@ -221,7 +222,14 @@ pub(crate) async fn replay_step(
     verify_retained_relationships(source, commit).await?;
     verify_commitment(source, state, commit).await?;
     // Domain errors come first, as when the index was checked after them.
+    // A busy store checked nothing, so the step stops before it changes
+    // anything.
     let frozen = source.frozen(state, commit).await;
+    if let Err(busy) = &frozen
+        && *busy == EngineError::unavailable()
+    {
+        return Err(busy.clone());
+    }
     currents_domain::ReplayEngine::apply_traced(state, commit, trail)?;
     let frozen = frozen?;
     frozen.advance(state, commit)?;
@@ -364,11 +372,17 @@ mod independence {
             &self,
             _: &CommandBodyV1,
             _: &DomainState,
+            _: &AuditTrail,
             _: Option<&crate::ImportEvidence>,
         ) -> Result<CommandPlan, EngineError> {
             panic!("replay must not apply current command rules")
         }
-        fn query(&self, _: &QueryV1, _: &DomainState) -> Result<QueryResponseV1, EngineError> {
+        fn query(
+            &self,
+            _: &QueryV1,
+            _: &DomainState,
+            _: &AuditTrail,
+        ) -> Result<QueryResponseV1, EngineError> {
             panic!("replay must not ask current query policy")
         }
     }
