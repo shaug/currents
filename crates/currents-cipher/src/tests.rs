@@ -55,6 +55,7 @@ fn failed_open_waits_for_locked_initializer() {
     let controller_path = path.clone();
     let controller_released = release_started.clone();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+    let (start_tx, start_rx) = std::sync::mpsc::channel();
     let controller = thread::spawn(move || {
         runtime().block_on(async {
             let key = Arc::new(Mutex::new(Some(DatasetKey::new([19; 32]))));
@@ -68,7 +69,10 @@ fn failed_open_waits_for_locked_initializer() {
             conn.execute("BEGIN EXCLUSIVE").await.unwrap();
             ready_tx.send(()).unwrap();
             // Independent native controller: the dropping Tokio thread may be blocked.
-            thread::sleep(Duration::from_secs(3));
+            // The hold starts with the opener and lasts twice its 2 s deadline, and
+            // ends before SQLite's 5 s busy timeout so the opener waits for it.
+            start_rx.recv().unwrap();
+            thread::sleep(Duration::from_secs(4));
             controller_released.store(true, Ordering::Release);
             conn.execute("ROLLBACK").await.unwrap();
             conn.close().await.unwrap();
@@ -77,6 +81,7 @@ fn failed_open_waits_for_locked_initializer() {
     ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     let rt = runtime();
     rt.block_on(async {
+        start_tx.send(()).unwrap();
         let result = open_pool(&path, DatasetKey::new([19; 32]), CipherProfileV1, 1).await;
         assert_eq!(
             result.err(),
