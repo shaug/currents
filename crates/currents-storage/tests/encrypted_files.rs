@@ -1,7 +1,9 @@
 //! Public private-library boundaries, using synthetic files and keys only.
 use currents_cipher::{CipherProfileV1, DatasetKey, connection_options, open_pool};
 use currents_storage::EncryptedStore;
-use sqlx::{ConnectOptions, Connection, Executor, Row, SqliteConnection};
+use sqlx::{
+    ConnectOptions, Connection, Executor, Row, SqliteConnection, sqlite::SqliteConnectOptions,
+};
 use std::{
     path::Path,
     sync::{Arc, Mutex},
@@ -195,6 +197,21 @@ fn cur_006_1() {
     });
 }
 
+/// Runs `statement` while `holder` keeps a write transaction open on the same
+/// file for 3 s. The statement waits for the write lock, so it runs past
+/// SQLx's one-second slow-statement threshold on any machine.
+async fn behind_write_lock<T>(
+    holder: &mut SqliteConnection,
+    statement: impl std::future::Future<Output = T>,
+) -> T {
+    holder.execute("BEGIN IMMEDIATE").await.unwrap();
+    let release = async {
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        holder.execute("ROLLBACK").await.unwrap();
+    };
+    tokio::join!(statement, release).0
+}
+
 #[derive(Clone)]
 struct LogCapture(Arc<Mutex<Vec<u8>>>);
 impl std::io::Write for LogCapture {
@@ -320,8 +337,29 @@ fn cur_006_3() {
         .finish();
     tracing::subscriber::set_global_default(subscriber).unwrap();
     tracing::info!("capture established");
-    runtime().block_on(async {
+    let controlled = runtime().block_on(async {
         let dir = tempfile::tempdir().unwrap();
+        // Control: under SQLx's default logging, a statement that waits for
+        // a write lock logs SQLx's slow-statement warning.
+        let control = SqliteConnectOptions::new()
+            .filename(dir.path().join("control.db"))
+            .create_if_missing(true);
+        let mut holder = control.connect().await.unwrap();
+        holder
+            .execute("CREATE TABLE waited (n INTEGER)")
+            .await
+            .unwrap();
+        let mut waiter = control.connect().await.unwrap();
+        behind_write_lock(&mut holder, waiter.execute("UPDATE waited SET n = n"))
+            .await
+            .unwrap();
+        waiter.close().await.unwrap();
+        holder.close().await.unwrap();
+        let controlled = log.lock().unwrap().len();
+        assert!(
+            String::from_utf8_lossy(&log.lock().unwrap()).contains("slow statement"),
+            "the control statement did not log SQLx's slow-statement warning"
+        );
         let path = dir.path().join("pool.db");
         let options = format!("{:?}", connection_options(&path));
         clean(options.as_bytes());
@@ -333,11 +371,15 @@ fn cur_006_3() {
         pool.execute("INSERT INTO sentinel VALUES (7)")
             .await
             .unwrap();
-        // Exercise the slow-query logger above SQLx's default one-second limit.
-        let start = std::time::Instant::now();
-        let _: i64 = sqlx::query_scalar("WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<50000000) SELECT sum(x) FROM n")
-            .fetch_one(pool).await.unwrap();
-        assert!(start.elapsed() >= std::time::Duration::from_secs(1), "slow-query boundary was not exercised");
+        // The same wait under the cipher's options must log nothing.
+        let mut holder = pool.acquire().await.unwrap();
+        behind_write_lock(
+            &mut holder,
+            pool.execute("UPDATE sentinel SET value = value"),
+        )
+        .await
+        .unwrap();
+        drop(holder);
         // Hold every slot simultaneously, then destroy each underlying connection.
         for _ in 0..3 {
             let mut slots = Vec::new();
@@ -361,12 +403,12 @@ fn cur_006_3() {
             }
         }
         secured.close().await;
+        controlled
     });
     let captured = log.lock().unwrap();
-    assert!(!captured.is_empty(), "log capture was not active");
     clean(&captured);
     assert!(
-        !String::from_utf8_lossy(&captured).contains("sqlx::query"),
+        !String::from_utf8_lossy(&captured[controlled..]).contains("sqlx::query"),
         "SQL statement logging was enabled"
     );
 }
