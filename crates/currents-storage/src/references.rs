@@ -606,14 +606,16 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 RecognitionCorrectionRemapV1::ReplacedTrade {
                     retired_trade,
                     replacement_trade,
-                    retired_allocations,
+                    retired_disposal_bases,
+                    retired_lot_transfers,
                 } => {
                     if retired_trade == replacement_trade {
                         return Err(EngineError::invalid());
                     }
                     m.reference(&["Trade"], retired_trade, None);
                     m.reference(&["Trade"], replacement_trade, None);
-                    m.many(&["Recognition"], retired_allocations);
+                    m.many(&["DisposalBasis"], retired_disposal_bases);
+                    m.many(&["LotTransfer"], retired_lot_transfers);
                 }
             }
             if r.prior_recognition == r.replacement_recognition || r.reason.trim().is_empty() {
@@ -805,7 +807,8 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.reference(&["CorporateAction"], correction.retired_action, None);
             m.reference(&["CorporateAction"], correction.replacement_action, None);
             m.many(&["Recognition"], &correction.retired_recognitions);
-            m.many(&["Recognition"], &correction.retired_allocations);
+            m.many(&["DisposalBasis"], &correction.retired_disposal_bases);
+            m.many(&["LotTransfer"], &correction.retired_lot_transfers);
             // One correction retires each action, so a chain never forks.
             m.define(
                 "SplitCorrectionSuccessor",

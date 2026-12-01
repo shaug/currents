@@ -10,12 +10,12 @@ use currents_types::{
     errors::EngineError,
     evidence::ContentReferenceV1,
     ids::{
-        AccountId, CommitSeq, Count, DatePolicyId, Digest, LineageId, ManifestId, RecognitionId,
-        UnitId,
+        AccountId, CommitSeq, Count, DatePolicyId, Digest, DisposalBasisId, LineageId,
+        LotTransferId, ManifestId, RecognitionId, UnitId,
     },
     ledger::{CorrectionV1, PostingV1, RecognitionCorrectionRemapV1, RecognitionV1},
     records::AuthoritativeRecordV1,
-    state::DomainState,
+    state::{DomainState, Records},
     time::TemporalValue,
 };
 use sha2::{Digest as _, Sha256};
@@ -57,6 +57,24 @@ fn date_policies(state: &DomainState) -> DatePolicies<'_> {
         policies.entry((p.id, p.version)).or_default().push(p);
     }
     policies
+}
+/// The recognitions a correction reverses for the allocations it lists: each
+/// disposal basis's, then each lot transfer's that moved a known cost.
+fn reversed_allocations(
+    records: &Records,
+    bases: &[DisposalBasisId],
+    transfers: &[LotTransferId],
+) -> Result<Vec<RecognitionId>, EngineError> {
+    let mut reversed = Vec::new();
+    for &id in bases {
+        let basis = records.find(id).ok_or_else(EngineError::invalid)?;
+        reversed.push(basis.recognition);
+    }
+    for &id in transfers {
+        let transfer = records.find(id).ok_or_else(EngineError::invalid)?;
+        reversed.extend(transfer.recognition);
+    }
+    Ok(reversed)
 }
 impl AccountingAdapter {
     pub fn freeze(
@@ -480,11 +498,14 @@ impl AccountingAdapter {
         Ok(batch)
     }
     /// Check authoritative domain facts against the original frozen operations.
-    /// No current policy selection or new freezing occurs during verification.
+    /// `records` holds the disposal bases and lot transfers a correction in
+    /// `commit` lists. No current policy selection or new freezing occurs
+    /// during verification.
     pub fn verify_correspondence(
         commit: &DomainCommitV1,
         batch: &AccountingBatchV1,
         index: &AccountingIndexV1,
+        records: &Records,
     ) -> Result<(), EngineError> {
         // A correction commit starts with its one revision and ends with its
         // manifest. A stable-leg correction holds only its replacement between
@@ -517,14 +538,15 @@ impl AccountingAdapter {
             _ => None,
         };
         if let Some((revision, replacement)) = corrected {
-            // A trade correction then reverses each allocation it lists, in
-            // order.
+            // A trade correction then reverses each allocation it lists that
+            // has a recognition, in order.
             let allocations = match &revision.remap_disposition {
                 RecognitionCorrectionRemapV1::ReplacedTrade {
-                    retired_allocations,
+                    retired_disposal_bases,
+                    retired_lot_transfers,
                     ..
-                } => retired_allocations.as_slice(),
-                _ => &[],
+                } => reversed_allocations(records, retired_disposal_bases, retired_lot_transfers)?,
+                _ => vec![],
             };
             let [
                 FrozenNativeOperationV1::Entry(reversal),
@@ -535,7 +557,7 @@ impl AccountingAdapter {
                 return Err(EngineError::invalid());
             };
             if rest.len() != allocations.len()
-                || rest.iter().zip(allocations).any(|(op, id)| {
+                || rest.iter().zip(&allocations).any(|(op, id)| {
                     !matches!(op, FrozenNativeOperationV1::Entry(e)
                         if e.recognition_id == *id && e.reverses.is_some())
                 })
@@ -559,17 +581,20 @@ impl AccountingAdapter {
         {
             return Err(EngineError::invalid());
         }
-        // A split correction reverses exactly the recognitions it lists:
-        // the retired action's, then each allocation's, in order.
+        // A split correction reverses exactly the recognitions it lists,
+        // then the recognition of each allocation it lists that has one, in
+        // order.
         let mut splits = commit.records.iter().filter_map(|r| match r {
             AuthoritativeRecordV1::SplitCorrection(c) => Some(c),
             _ => None,
         });
         if let Some(correction) = splits.next() {
-            let expected = correction
-                .retired_recognitions
-                .iter()
-                .chain(&correction.retired_allocations);
+            let allocations = reversed_allocations(
+                records,
+                &correction.retired_disposal_bases,
+                &correction.retired_lot_transfers,
+            )?;
+            let expected = correction.retired_recognitions.iter().chain(&allocations);
             let actual = batch.operations.iter().filter_map(|op| match op {
                 FrozenNativeOperationV1::Entry(e) if e.reverses.is_some() => {
                     Some(&e.recognition_id)

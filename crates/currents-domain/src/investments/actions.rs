@@ -211,10 +211,21 @@ impl InvestmentEngine {
         state: &DomainState,
         request: &ReinvestmentRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
+        Self::reinvest_traced(state, request, None)
+    }
+
+    /// `reinvest`, planning the dividend's adoption against a prefix that
+    /// `trail`, when given, describes, as `RecognitionEngine::adopt_traced`
+    /// does.
+    pub(crate) fn reinvest_traced(
+        state: &DomainState,
+        request: &ReinvestmentRequestV1,
+        trail: Option<&crate::audit_trail::AuditTrail>,
+    ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
         let dividend = &request.dividend;
         let purchase = &request.purchase;
-        let adopted = RecognitionEngine::adopt(state, dividend)?;
+        let adopted = RecognitionEngine::adopt_traced(state, dividend, trail)?;
         let bought = Self::recognize(state, purchase)?;
         let (AccountingIntent::Recognitions(income), AccountingIntent::Recognitions(buy)) =
             (&adopted.accounting, &bought.accounting)
@@ -645,7 +656,8 @@ impl InvestmentEngine {
                 retired_action: old.id,
                 replacement_action: corrected.id,
                 retired_recognitions: vec![],
-                retired_allocations: vec![],
+                retired_disposal_bases: vec![],
+                retired_lot_transfers: vec![],
                 reason: request.reason.clone(),
             }),
         );
@@ -688,8 +700,8 @@ impl InvestmentEngine {
                 }
             }
         }
-        // Each reversed basis, then each reversed lot transfer that moved a
-        // known cost.
+        // The recognition of each reversed basis, then of each reversed lot
+        // transfer that moved a known cost.
         let allocations: Vec<RecognitionId> = bases
             .iter()
             .map(|b| b.recognition)
@@ -748,7 +760,8 @@ impl InvestmentEngine {
             retired_action: old.id,
             replacement_action: corrected.id,
             retired_recognitions: retired,
-            retired_allocations: allocations,
+            retired_disposal_bases: bases.iter().map(|b| b.id).collect(),
+            retired_lot_transfers: moved.iter().map(|t| t.id).collect(),
             reason: reason.clone(),
         };
         Ok(DecisionPlan {
@@ -774,6 +787,7 @@ impl InvestmentEngine {
 pub(crate) fn readmit_reinvestment(
     transition: &mut Transition,
     link: &ReinvestmentV1,
+    trail: Option<&crate::audit_trail::AuditTrail>,
 ) -> Result<DecisionPlan, EngineError> {
     let (prior, next) = transition.both();
     if prior.contains_key(&link.adoption.into()) {
@@ -794,7 +808,7 @@ pub(crate) fn readmit_reinvestment(
         dividend: restore(next, adoption)?,
         purchase: super::replay::trade_request(next, trade)?,
     };
-    let plan = InvestmentEngine::reinvest(transition.prior(), &request)?;
+    let plan = InvestmentEngine::reinvest_traced(transition.prior(), &request, trail)?;
     let record = AuthoritativeRecordV1::Reinvestment(link.clone());
     if plan.records.last() != Some(&record) {
         return Err(EngineError::refused("id").naming(link.id));

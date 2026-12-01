@@ -1,28 +1,31 @@
 //! A planner that counts plan preparations, for the tests that show a refusal
 //! came before any.
-use currents_types::{accounting::AccountingPrefixV1, errors::EngineError};
+use currents_service::{CommandPlanner, DomainPlanner, ImportEvidence};
+use currents_types::{errors::EngineError, state::DomainState};
 
-/// Counts plan preparations, so a test can show a refusal came before any.
+/// The domain planner, counting its plan preparations, so a test can show a
+/// refusal came before any.
+#[derive(Default)]
 pub(super) struct Counting {
-    pub(super) inner: currents_service::DomainPlanner,
     pub(super) prepared: std::sync::atomic::AtomicUsize,
 }
 
-impl currents_service::CommandPlanner for Counting {
+impl CommandPlanner for Counting {
     fn prepare(
         &self,
         body: &currents_protocol::CommandBodyV1,
-        prefix: &AccountingPrefixV1,
+        state: &DomainState,
+        import: Option<&ImportEvidence>,
     ) -> Result<currents_service::CommandPlan, EngineError> {
         self.prepared
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.inner.prepare(body, prefix)
+        DomainPlanner.prepare(body, state, import)
     }
     fn query(
         &self,
         query: &currents_protocol::QueryV1,
-        prefix: &AccountingPrefixV1,
+        state: &DomainState,
     ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
-        self.inner.query(query, prefix)
+        DomainPlanner.query(query, state)
     }
 }

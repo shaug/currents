@@ -893,8 +893,13 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     )
     .unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(&commit, &omitted, s.accounting().unwrap())
-            .is_err(),
+        AccountingAdapter::verify_correspondence(
+            &commit,
+            &omitted,
+            s.accounting().unwrap(),
+            s.records()
+        )
+        .is_err(),
         "balanced replacement without required reversal must not be accepted"
     );
     let correct = AccountingAdapter::freeze(
@@ -908,16 +913,26 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     )
     .unwrap();
     assert!(
-        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting().unwrap())
-            .is_ok()
+        AccountingAdapter::verify_correspondence(
+            &commit,
+            &correct,
+            s.accounting().unwrap(),
+            s.records()
+        )
+        .is_ok()
     );
     let AuthoritativeRecordV1::AssociationRevision(v) = &mut commit.records[1] else {
         panic!()
     };
     v.retired_recognitions.clear();
     assert!(
-        AccountingAdapter::verify_correspondence(&commit, &correct, s.accounting().unwrap())
-            .is_err(),
+        AccountingAdapter::verify_correspondence(
+            &commit,
+            &correct,
+            s.accounting().unwrap(),
+            s.records()
+        )
+        .is_err(),
         "unclaimed extra reversal must not pass"
     );
 }

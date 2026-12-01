@@ -4,7 +4,7 @@ use currents_types::{
     accounting::{DateConversionV1, FixedOffsetV1, InstantConversionV1},
     amount::Amount,
     commands::AccountingIntent,
-    errors::ErrorClass,
+    errors::{ErrorClass, FieldPath},
     evidence::{EvidenceAllocationV1, SourceAliasV1, SourceIdentityV1},
     ids::{AccountId, CommitSeq, ComponentId, Fraction, RecordId, Seconds, SegmentId, UnitId},
     ledger::{AccountClass, Lifecycle, NormalSign, PostingV1, RecognitionKind},
@@ -213,6 +213,30 @@ fn cur_013_1() {
     let another = posted(final_source, 600, 30);
     assert!(RecognitionEngine::adopt(&state, &another).is_err());
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
+}
+
+/// A posted adoption consumes only a pending adoption that exists.
+#[test]
+fn a_posted_adoption_of_a_missing_or_posted_adoption_is_refused() {
+    use currents_domain::recognition::RecognitionEngine;
+    let mut state = monetary_state();
+    let binding = evidence(&mut state, 200, -80, None);
+    let purchase = RecognitionEngine::adopt(&state, &posted(binding, 300, 30)).unwrap();
+    apply(&mut state, &purchase);
+    let source = evidence(&mut state, 210, -96, None);
+    let mut request = posted(source, 400, 30);
+    // No adoption 350 exists.
+    request.movement_mut().prior_pending = Some(id(350));
+    let error = RecognitionEngine::adopt(&state, &request).unwrap_err();
+    assert_eq!(error.class, ErrorClass::IncompleteBasis, "{error:?}");
+    // Adoption 300 is posted, not pending.
+    request.movement_mut().prior_pending = Some(id(300));
+    let error = RecognitionEngine::adopt(&state, &request).unwrap_err();
+    assert_eq!(
+        error.field.as_ref().map(FieldPath::as_str),
+        Some("status.kind.prior_pending"),
+        "{error:?}"
+    );
 }
 /// An adoption's recognition holds at most the 1,024 postings one native
 /// entry allows.

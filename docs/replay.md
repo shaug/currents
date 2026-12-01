@@ -30,7 +30,7 @@ This is not active-generation switching. Rebuilding another file does not make a
 damaged original writable. C13/CUR-032 owns subsequent file/key activation.
 
 [Startup replay cost](performance.md) records how long a full `recover_into`
-takes at household scale and the decision to make it faster.
+takes at household scale.
 
 ## Damage and evidence inspection
 
@@ -47,8 +47,8 @@ retains the source damage in `problems`.
 A complete source rewrite together with all checkpoints cannot be detected without
 an independent saved checkpoint. These checks are corruption/correspondence
 checks, not protection against a privileged attacker rewriting every authority.
-Unsupported semantic versions fail explicitly; no record is skipped to create
-apparently healthy totals. Snapshot acceleration remains CUR-030-owned.
+A record with an unsupported version fails replay with `UnsupportedVersion`; no
+record is skipped to create apparently healthy totals.
 
 ## Qualification
 
@@ -81,19 +81,28 @@ values replay kept. Some of the plans that replay derives again copy the state
 or its records for their own checks.
 The recognition and identity audits after each commit give the same result as
 full audits of the whole projection, but they keep a trail of what the last
-audit established, including each pending adoption that nothing consumed,
-with its facts and accounts. When a commit writes only new IDs and only adds
-evidence, adoptions, pending expiries, trades, exchanges, their recognitions
-and new openings' first segments, the audits check the new records against
-that trail. An adoption's or expiry's plan checks its legs, recognition, facts
+audit established, including each pending adoption that nothing consumed, with
+its facts and accounts. When a commit writes only new IDs, the audits check its
+new records against that trail as long as each one is of a kind that cannot
+change an earlier adoption's audit: evidence, adoptions, pending expiries,
+recognitions, new openings' first segments, catalog and policy revisions,
+manual observations, loan payments, unit catalogs, securities, positions,
+holdings snapshots, trades, reinvestments, corporate actions, disposal bases,
+lot transfers, exchanges and their rates, and the organization, rule and
+reconciliation kinds. `AuditTrail::extend` gives each kind's reason. The plan
+of an adoption, an expiry or a reinvestment checks its legs, recognition, facts
 and any pending adoption it consumes against the trail instead of auditing
-every earlier adoption. Any other commit, and any new record the trail cannot
-clear, gets the full audit. Once the projection holds a correction revision,
-every later commit gets the full recognition audit, and once it holds an
-association revision or a segment re-emission, every later commit gets the
-full identity audit; those histories still replay in time that grows faster than the history. The domain
-equivalence tests replay every admitted commit both ways and require the same
-state, the same error and the same trail.
+every earlier adoption. Any other commit, such as a correction, an association
+revision, a segment replacement or a new account, and any new record the trail
+cannot clear, gets the full audit. Once the projection holds a correction
+revision, every later commit gets the full recognition audit, and once it holds
+an association revision or a segment re-emission, every later commit gets the
+full identity audit; those histories still replay in time that grows faster
+than the history. The domain equivalence tests replay every admitted commit
+both ways and require the same state, the same error and the same trail. They
+also replay each commit the trail clears over a copy of the prior state whose
+adoptions all fail their audits, which shows that the trail audited no earlier
+adoption again.
 
 Recovery retains the verified latest-record domain projection with its exact
 prefix. After each of its own commits, the service moves that projection forward

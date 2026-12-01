@@ -172,9 +172,8 @@ dto!(SplitCorrectionRequestV1 {
 });
 // One split correction: the action it retires and the action that replaces
 // it, the retired action's adjustment and cash in lieu recognitions, and the
-// allocation recognitions it reverses (disposal bases, then lot transfers),
-// each in plan order.
-dto!(SplitCorrectionV1 { id:SplitCorrectionId, schema_version:u32, retired_action:CorporateActionId, replacement_action:CorporateActionId, retired_recognitions:Vec<RecognitionId>, retired_allocations:Vec<RecognitionId>, reason:String });
+// disposal bases and lot transfers it reverses, each in plan order.
+dto!(SplitCorrectionV1 { id:SplitCorrectionId, schema_version:u32, retired_action:CorporateActionId, replacement_action:CorporateActionId, retired_recognitions:Vec<RecognitionId>, retired_disposal_bases:Vec<DisposalBasisId>, retired_lot_transfers:Vec<LotTransferId>, reason:String });
 // One lot an explicit selection takes from: the lot's recognition and the
 // quantity taken, in the security's unit.
 dto!(SelectedLotV1 {

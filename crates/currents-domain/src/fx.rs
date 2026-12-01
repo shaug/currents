@@ -5,7 +5,7 @@
 //! side's currency, to an expense account. An exchange's quote converts
 //! nothing else. Dated FX rates are evidence apart from any exchange.
 use crate::catalog::{incomplete, known_time, unit, version};
-use crate::evidence::decimal;
+use crate::evidence::{decimal, normalized};
 use crate::investments::holdings::{Rows, readmitted};
 use crate::investments::quantity::{
     account, fresh_id, known_leg, owner_interpretation, slotted_entry,
@@ -515,7 +515,7 @@ pub(crate) fn rates(
         else {
             return Err(EngineError::refused("rates.observed").naming(rate.observation));
         };
-        let price = decimal("rate", &row.rate, &quoted)?;
+        let price = decimal("rate", &row.rate, &quoted)?.normalized()?;
         let expected = FxRateV1 {
             observation: observation.id,
             rate: Rate {
@@ -541,7 +541,14 @@ pub(crate) fn rates(
         if facet.temporal != observed {
             return Err(EngineError::refused("rates.observed").naming(rate.observation));
         }
-        if facet.amount != SourceValue::Known(price) || *rate != expected {
+        let stated = FxRateV1 {
+            rate: Rate {
+                per: rate.rate.per,
+                price: rate.rate.price.normalized()?,
+            },
+            ..rate.clone()
+        };
+        if normalized(&facet.amount)? != SourceValue::Known(price) || stated != expected {
             return Err(EngineError::refused("rates.rate").naming(rate.observation));
         }
         if !pairs.insert((base.id, quoted.id, *civil)) {

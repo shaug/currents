@@ -1137,7 +1137,8 @@
       "reason": "synthetic",
       "replacement_action": "00000000-0000-0000-0000-000000000001",
       "retired_action": "00000000-0000-0000-0000-000000000001",
-      "retired_allocations": [],
+      "retired_disposal_bases": [],
+      "retired_lot_transfers": [],
       "retired_recognitions": [],
       "schema_version": 1
     }

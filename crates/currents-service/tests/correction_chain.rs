@@ -179,7 +179,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     let adoption = purchase.adoption_id;
     let policy = purchase.governing_policy.clone();
     submit(&mut f, 55_001, OperationV1::AdoptActivity(purchase)).await;
-    let initial = refresh_financial(&mut f, None).await;
+    let initial = f.state();
     let reinterpret =
         |state: &DomainState, request: &CorrectionV1, serial: u32, unresolved: Option<u32>| {
             let unresolved = unresolved.map(fixture::id::<AccountId>);
@@ -192,7 +192,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     let middle = first.replacement[0].id;
     let plan = reinterpret(&initial, &first, 55_010, Some(UNRESOLVED)).unwrap();
     commit(&mut f, &path, prepared(&initial, plan, 55_010).unwrap()).await;
-    let once = refresh_financial(&mut f, None).await;
+    let once = f.state();
     let index = once.accounting().unwrap();
     assert!(index.reversed.contains(&root));
     assert!(!index.reversed.contains(&middle));
@@ -211,7 +211,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     let tip = second.replacement[0].id;
     let plan = reinterpret(&once, &second, 55_030, None).unwrap();
     let report = commit(&mut f, &path, prepared(&once, plan, 55_030).unwrap()).await;
-    let current = refresh_financial(&mut f, None).await;
+    let current = f.state();
     let index = current.accounting().unwrap();
     assert!(index.reversed.contains(&root));
     assert!(index.reversed.contains(&middle));
@@ -273,7 +273,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     let adoption = purchase.adoption_id;
     let old_leg = purchase.legs[0].leg.id;
     submit(&mut f, 56_001, OperationV1::AdoptActivity(purchase)).await;
-    let adopted = refresh_financial(&mut f, None).await;
+    let adopted = f.state();
 
     // A note on the purchase's leg commits with no accounting effect.
     let note = OrganizationRecordV1 {
@@ -362,7 +362,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
         panic!("the note has its successor");
     };
     let report = commit(&mut f, &path, prepared(&initial, *plan, 56_010).unwrap()).await;
-    let current = refresh_financial(&mut f, None).await;
+    let current = f.state();
     let index = current.accounting().unwrap();
     assert!(index.reversed.contains(&original));
     assert!(!index.reversed.contains(&replacement.id));
@@ -409,12 +409,11 @@ async fn cur_016_leg_pending_encrypted_commit() {
     // A pending authorization, then the purchase that consumes it.
     let hold = fixture::pending(csv_binding(200), 9700);
     submit(&mut f, 57_001, OperationV1::AdoptActivity(hold.clone())).await;
-    refresh_financial(&mut f, None).await;
     let mut purchase = fixture::posted(csv_binding(200), 300, 30);
     purchase.movement_mut().prior_pending = Some(hold.adoption_id);
     let original = purchase.terms().unwrap().recognition_id;
     submit(&mut f, 57_002, OperationV1::AdoptActivity(purchase.clone())).await;
-    let initial = refresh_financial(&mut f, None).await;
+    let initial = f.state();
     assert!(RecognitionEngine::pending(&initial).unwrap().is_empty());
 
     // The date correction's new adoption takes over the consumption.
@@ -432,7 +431,7 @@ async fn cur_016_leg_pending_encrypted_commit() {
         panic!("no organization depends on the purchase");
     };
     let report = commit(&mut f, &path, prepared(&initial, *plan, 57_010).unwrap()).await;
-    let current = refresh_financial(&mut f, None).await;
+    let current = f.state();
     assert!(RecognitionEngine::pending(&current).unwrap().is_empty());
     assert!(current.accounting().unwrap().reversed.contains(&original));
     assert_eq!(
@@ -465,7 +464,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     let root = purchase.terms().unwrap().recognition_id;
     let adoption = purchase.adoption_id;
     submit(&mut f, 53_001, OperationV1::AdoptActivity(purchase)).await;
-    let initial = refresh_financial(&mut f, None).await;
+    let initial = f.state();
 
     let first = fresh_correction(&initial, root, 9400);
     let middle = first.replacement[0].id;
@@ -479,7 +478,8 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     .unwrap();
     store.close().await.unwrap();
     f.service = f.reopen().await;
-    let once = refresh_financial(&mut f, None).await;
+    support::recover_service(&f.service).await;
+    let once = f.state();
     assert!(once.accounting().unwrap().reversed.contains(&root));
     assert!(!once.accounting().unwrap().reversed.contains(&middle));
 
@@ -518,7 +518,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
         .await
         .unwrap();
     assert_eq!(report.native_head, committed.native_head);
-    let current = refresh_financial(&mut f, None).await;
+    let current = f.state();
     assert_eq!(
         current.records().get(&RecordId::from(adoption)),
         initial.records().get(&RecordId::from(adoption))
@@ -596,7 +596,7 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
         AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: fixture::id(53_060),
             targets: vec![RecordId::from(root)],
-            disposition: ReviewDisposition::NeedsEvidence,
+            disposition: ReviewDisposition::Flagged,
             reason: "archived dependency cannot be silently remapped".into(),
         }),
     );
@@ -618,7 +618,7 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
     let purchase_id = purchase.terms().unwrap().recognition_id;
     let purchase_event = purchase.event.id;
     submit(&mut f, 54_001, OperationV1::AdoptActivity(purchase)).await;
-    let before = refresh_financial(&mut f, None).await;
+    let before = f.state();
 
     let serial = 220;
     let capture = FileParser::parse(
@@ -655,10 +655,7 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
         },
     ).unwrap();
     let evidence = ImportEvidence::new(capture).unwrap();
-    let import = evidence.request();
-    refresh_financial(&mut f, Some(evidence)).await;
-    submit(&mut f, 54_002, OperationV1::PublishImport(import)).await;
-    refresh_financial(&mut f, None).await;
+    submit_import(&mut f, 54_002, evidence).await;
     let mut refund = fixture::posted(
         SourceFacetBindingV1 {
             amount: fixture::amount(96),
@@ -680,7 +677,7 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
     let refund_event = refund.event.id;
     assert_ne!(refund_event, purchase_event);
     submit(&mut f, 54_003, OperationV1::AdoptActivity(refund)).await;
-    let after = refresh_financial(&mut f, None).await;
+    let after = f.state();
     assert_eq!(
         after.records().get(&RecordId::from(purchase_event)),
         before.records().get(&RecordId::from(purchase_event))

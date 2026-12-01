@@ -2,8 +2,11 @@
 //! them: domain replay, the C05 native index and its correspondence, then the
 //! recognition and association audits. Each commit is admitted twice, with
 //! the full audits and as recovery does with an audit trail of the prior
-//! state, and both must give the same result. Include it beside
-//! `support/recognition.rs` as `fixture`.
+//! state, and both must give the same result. A commit the trail clears is
+//! also admitted with the trail over a copy of the prior state whose
+//! adoptions all fail their audits, which shows that the trail audited no
+//! earlier adoption again. Include it beside `support/recognition.rs` as
+//! `fixture`.
 use super::fixture::id;
 use currents_accounting::AccountingAdapter;
 use currents_domain::{
@@ -18,12 +21,15 @@ use currents_types::{
     },
     errors::{EngineError, ErrorClass, FieldPath},
     ids::{CommitSeq, Digest, RecordId, UnitCatalogId},
-    ledger::{AuthorityKind, DecisionKind, UnitCatalogV1, UnitDefinition},
+    ledger::{
+        AuthorityKind, DecisionKind, RecognitionCorrectionRevisionV1, UnitCatalogV1, UnitDefinition,
+    },
     policy::PolicyReferenceV1,
     records::AuthoritativeRecordV1,
     state::DomainState,
 };
 use sha2::{Digest as _, Sha256};
+use std::collections::BTreeSet;
 
 /// `state` with an empty native index that holds the units of its unit
 /// catalogs, so commits after it can be admitted.
@@ -215,6 +221,7 @@ pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineEr
     // same state and the trail a full audit of that state records, or the
     // same error.
     if let Ok(mut trail) = AuditTrail::verified(state) {
+        let mut prior = trail.clone();
         let traced = admit_traced(state, &mut trail, c);
         match (&full, &traced) {
             (Ok(full), Ok(traced)) => {
@@ -234,8 +241,76 @@ pub fn admit(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineEr
             }
             _ => panic!("the traced replay disagrees: full {full:?}, traced {traced:?}"),
         }
+        // A cleared commit does not depend on any earlier adoption's audit.
+        if full.is_ok() && clears(state, c) {
+            let mut forged = state.clone();
+            for record in forged.records_mut().values_mut() {
+                if let AuthoritativeRecordV1::ActivityAdoption(adoption) = record {
+                    adoption.interpretation.reason.clear();
+                }
+            }
+            if let Err(error) = admit_traced(&forged, &mut prior, c) {
+                panic!("the trail audited an earlier adoption again: {error:?}");
+            }
+        }
     }
     full
+}
+
+/// The trail clears `c` after `state`, as `docs/replay.md` states: `state`
+/// holds no correction revision, `c` writes only new IDs, and each record is
+/// of a kind the trail clears. A parse product must be of a new observation
+/// version and a segment a new opening's first.
+pub fn clears(state: &DomainState, c: &Candidate) -> bool {
+    use AuthoritativeRecordV1 as R;
+    let records = state.records();
+    let mut ids = BTreeSet::new();
+    let fresh = c
+        .commit
+        .records
+        .iter()
+        .filter_map(R::id)
+        .all(|id| !records.contains_key(&id) && ids.insert(id));
+    fresh
+        && records
+            .of::<RecognitionCorrectionRevisionV1>()
+            .next()
+            .is_none()
+        && c.commit.records.iter().all(|record| match record {
+            R::AddressedParseProduct(p) => ids.contains(&p.product.source_version_id.into()),
+            R::AccountingSegment(s) => s.prior_segment.is_none(),
+            R::ImportReceipt(_)
+            | R::ObservationVersion(_)
+            | R::FinancialEvent(_)
+            | R::FinancialLeg(_)
+            | R::FrozenAccountingManifest(_)
+            | R::Recognition(_)
+            | R::ActivityAdoption(_)
+            | R::PendingExpiry(_)
+            | R::Trade(_)
+            | R::FxExchange(_)
+            | R::FxRates(_)
+            | R::ManualObservation(_)
+            | R::LoanPayment(_)
+            | R::DatasetPolicyRevision(_)
+            | R::AccountCatalogRevision(_)
+            | R::UnitCatalog(_)
+            | R::Security(_)
+            | R::Position(_)
+            | R::HoldingsSnapshot(_)
+            | R::Reinvestment(_)
+            | R::CorporateAction(_)
+            | R::DisposalBasis(_)
+            | R::LotTransfer(_)
+            | R::Organization(_)
+            | R::OrganizationAssignment(_)
+            | R::OrganizationProposal(_)
+            | R::RuleDefinition(_)
+            | R::RuleGrant(_)
+            | R::ReconciliationClaim(_)
+            | R::ReconciliationDisposition(_) => true,
+            _ => false,
+        })
 }
 
 fn admit_in_full(state: &DomainState, c: &Candidate) -> Result<DomainState, EngineError> {
@@ -247,7 +322,7 @@ fn admit_in_full(state: &DomainState, c: &Candidate) -> Result<DomainState, Engi
         .accounting()
         .cloned()
         .ok_or_else(|| EngineError::refused("accounting"))?;
-    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index)?;
+    AccountingAdapter::verify_correspondence(&c.commit, &c.batch, &index, state.records())?;
     projection.set_accounting(index);
     RecognitionEngine::audit(&projection)?;
     IdentityEngine::audit(&projection)?;
@@ -282,7 +357,9 @@ pub fn admit_traced(
         &c.commit,
         &c.bytes,
         declared,
-        |index| AccountingAdapter::verify_correspondence(&c.commit, &c.batch, index),
+        |index| {
+            AccountingAdapter::verify_correspondence(&c.commit, &c.batch, index, state.records())
+        },
     )?;
     trail.audit(&projection, &c.commit)?;
     Ok(projection)

@@ -792,6 +792,9 @@ pub(crate) fn ownership(
     // An adoption whose legs a correction replaced no longer owns its facts;
     // its replacement binds them.
     let released = &crate::correction::replaced_adoptions(state).retired;
+    // A consuming adoption finds its pending adoption here by ID.
+    let by_id: BTreeMap<AdoptionId, &ActivityAdoptionV1> =
+        adoptions.iter().map(|a| (a.id, a)).collect();
     for a in adoptions {
         for leg in &a.legs {
             if !legs.insert(*leg) {
@@ -808,10 +811,7 @@ pub(crate) fn ownership(
             if !consumed.insert(prior) {
                 return Err(duplicate("status.kind.prior_pending").naming(prior));
             }
-            let pending = adoptions
-                .iter()
-                .find(|p| p.id == prior)
-                .ok_or_else(incomplete)?;
+            let pending = by_id.get(&prior).ok_or_else(incomplete)?;
             if !pending.status.is_pending() {
                 return Err(EngineError::refused("status.kind.prior_pending").naming(prior));
             }
@@ -1021,18 +1021,19 @@ impl RecognitionEngine {
         let owned = ownership(state, &adoptions)?;
         Ok((adoptions, owned))
     }
-    /// Plan one adoption against a prefix that `trail` describes. The trail
-    /// stands in for the audit of every earlier adoption, which passed for
-    /// this prefix, and checks the draft's ownership against what that audit
-    /// established. A draft the trail cannot clear takes `adopt`.
+    /// Plan one adoption against a prefix that `trail`, when given,
+    /// describes. The trail stands in for the audit of every earlier
+    /// adoption, which passed for this prefix, and checks the draft's
+    /// ownership against what that audit established. Without a trail, and
+    /// for a draft the trail cannot clear, this is `adopt`.
     pub(crate) fn adopt_traced(
         state: &DomainState,
         request: &ActivityRequestV1,
-        trail: &crate::audit_trail::AuditTrail,
+        trail: Option<&crate::audit_trail::AuditTrail>,
     ) -> Result<DecisionPlan, EngineError> {
-        if !trail.simple_at(state) {
+        let Some(trail) = trail.filter(|trail| trail.simple_at(state)) else {
             return Self::adopt(state, request);
-        }
+        };
         let draft = Self::draft(state, request, Admission::Ordinary, None, Some(trail))?;
         let accounts = request.legs.iter().map(|l| l.leg.account_id).collect();
         if !trail.admits(state, &draft.adoption, accounts) {

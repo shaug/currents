@@ -17,6 +17,7 @@ fn cur_002_1() {
 fn cur_002_2() {
     assert!(fixture("bounds.json").contains("scale19"));
     specified_commands();
+    review_states();
     strict_bounds();
     nil_identifiers();
     error_contracts();
@@ -276,7 +277,7 @@ fn strict_bounds() {
     let records: Vec<AuthoritativeRecordV1> = decode(fixture("records.json").as_bytes()).unwrap();
     assert_eq!(records.len(), 50);
     let operations: Vec<CommandBodyV1> = decode(fixture("operations.json").as_bytes()).unwrap();
-    assert_eq!(operations.len(), 20);
+    assert_eq!(operations.len(), 21);
     for record in records {
         let bytes = canonical_bytes(&record).unwrap();
         assert_eq!(decode::<AuthoritativeRecordV1>(&bytes).unwrap(), record);
@@ -449,6 +450,30 @@ fn specified_commands() {
         let mut injected = case.clone();
         injected["operation"]["value"]["capability"] = json!("CANARY");
         assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&injected).unwrap()).is_err());
+    }
+}
+
+/// A review is `Unreviewed`, `Reviewed`, `Flagged` or `Resolved`, the
+/// states the technical design names, and a review disposition command
+/// carries each one.
+fn review_states() {
+    use currents_types::{commands::ReviewDisposition, schema::Schema};
+    let states = ["Unreviewed", "Reviewed", "Flagged", "Resolved"];
+    assert_eq!(
+        ReviewDisposition::schema(),
+        json!({"type": "string", "enum": states})
+    );
+    let cases: Vec<Value> = serde_json::from_str(&fixture("specified-commands.json")).unwrap();
+    let review = cases
+        .iter()
+        .find(|case| case["operation"]["kind"] == "SetReviewDisposition")
+        .unwrap();
+    for state in states {
+        let mut case = review.clone();
+        case["operation"]["value"]["disposition"] = json!(state);
+        let body: CommandBodyV1 = decode(&serde_json::to_vec(&case).unwrap())
+            .unwrap_or_else(|e| panic!("a {state} review must decode: {e}"));
+        assert_eq!(serde_json::to_value(&body).unwrap(), case);
     }
 }
 
