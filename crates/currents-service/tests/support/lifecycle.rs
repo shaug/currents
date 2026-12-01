@@ -358,7 +358,7 @@ impl CommandPlanner for Planner {
                 .map(|(record, reason)| ReviewRecordV1 {
                     id: record,
                     targets: vec![record.into()],
-                    disposition: ReviewDisposition::Accepted,
+                    disposition: ReviewDisposition::Reviewed,
                     reason: reason.into(),
                 })
                 .collect(),
