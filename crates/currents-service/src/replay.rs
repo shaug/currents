@@ -339,6 +339,7 @@ mod independence {
             _: &CommandBodyV1,
             _: &DomainState,
             _: Option<&crate::ImportEvidence>,
+            _: Option<currents_planning::calendar::CalendarEngine>,
         ) -> Result<CommandPlan, EngineError> {
             panic!("replay must not apply current command rules")
         }

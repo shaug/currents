@@ -5,6 +5,7 @@ use crate::{CommandPlan, CommandPlanner, ImportEvidence};
 use currents_domain::catalog::CatalogEngine;
 use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
+use currents_planning::{calendar::CalendarEngine, commitments::CommitmentEngine};
 use currents_protocol::{
     ApprovalScopeV1, CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, QueryResponseV1,
     QueryV1,
@@ -32,6 +33,7 @@ impl CommandPlanner for DomainPlanner {
         body: &CommandBodyV1,
         state: &DomainState,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
         let mut accounts = Vec::new();
         let decision_plan = match &body.operation {
@@ -68,6 +70,10 @@ impl CommandPlanner for DomainPlanner {
             }
             OperationV1::RecordFxExchange(request) => {
                 currents_domain::fx::FxEngine::recognize(state, request)?
+            }
+            OperationV1::SetCommitment(commitment) => {
+                CommitmentEngine::new(calendar.ok_or_else(EngineError::invalid)?)
+                    .set(state, commitment)?
             }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
@@ -106,6 +112,13 @@ impl CommandPlanner for DomainPlanner {
             match record {
                 AuthoritativeRecordV1::AccountCatalogRevision(r) => accounts.push(r.account_id),
                 AuthoritativeRecordV1::FinancialLeg(leg) => accounts.push(leg.account_id),
+                AuthoritativeRecordV1::Commitment(commitment) => accounts.extend(
+                    commitment
+                        .legs
+                        .iter()
+                        .chain(commitment.exceptions.iter().flat_map(|e| &e.legs))
+                        .map(|leg| leg.account_id),
+                ),
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(pending) = state.records().find(expiry.pending_adoption) else {
                         return Err(EngineError::invalid());
@@ -146,10 +159,12 @@ impl CommandPlanner for DomainPlanner {
                     | OperationV1::RecordLoanPayment(_)
                     | OperationV1::RecordFxExchange(_) => DecisionKind::Recognition,
                     OperationV1::SetDatasetPolicy(_) => DecisionKind::Policy,
+                    OperationV1::SetCommitment(_) => DecisionKind::Planning,
                     _ => DecisionKind::Interpretation,
                 },
                 fields: vec![match &body.operation {
                     OperationV1::SetDatasetPolicy(_) => "dataset-policy".into(),
+                    OperationV1::SetCommitment(_) => "commitment".into(),
                     _ => "relationship-source".into(),
                 }],
             },

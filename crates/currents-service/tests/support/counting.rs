@@ -1,5 +1,6 @@
 //! A planner that counts plan preparations, for the tests that show a refusal
 //! came before any.
+use currents_planning::calendar::CalendarEngine;
 use currents_service::{CommandPlanner, DomainPlanner, ImportEvidence};
 use currents_types::{errors::EngineError, state::DomainState};
 
@@ -16,10 +17,11 @@ impl CommandPlanner for Counting {
         body: &currents_protocol::CommandBodyV1,
         state: &DomainState,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<currents_service::CommandPlan, EngineError> {
         self.prepared
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        DomainPlanner.prepare(body, state, import)
+        DomainPlanner.prepare(body, state, import, calendar)
     }
     fn query(
         &self,

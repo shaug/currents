@@ -36,6 +36,7 @@ use currents_domain::{
     investments::InvestmentEngine, loans::LoanEngine, manual::ManualEngine, policy::PolicyEngine,
     recognition::RecognitionEngine,
 };
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock};
 use currents_service::{
     ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ImportEvidence, ResultAccess,
@@ -1742,6 +1743,7 @@ impl CommandPlanner for Unused {
         _: &CommandBodyV1,
         _: &DomainState,
         _: Option<&ImportEvidence>,
+        _: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
         Err(unused())
     }

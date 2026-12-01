@@ -3,6 +3,7 @@
 #[allow(dead_code)]
 mod support;
 use currents_accounting::test_fixtures::{self, ClosureFault};
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     CommandBodyV1, MAX_COLLECTION_ITEMS, MAX_MESSAGE_BYTES, OperationV1, QueryOutputV1,
     QueryResponseV1, QueryV1, canonical_bytes, command_digest,
@@ -546,8 +547,9 @@ impl CommandPlanner for Altered {
         body: &CommandBodyV1,
         state: &DomainState,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
-        let mut plan = Planner.prepare(body, state, import)?;
+        let mut plan = Planner.prepare(body, state, import, calendar)?;
         if body.command_id == id(81) {
             (self.0)(&mut plan, state);
         }
@@ -570,8 +572,9 @@ impl CommandPlanner for Padded {
         body: &CommandBodyV1,
         state: &DomainState,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
-        Planner.prepare(body, state, import)
+        Planner.prepare(body, state, import, calendar)
     }
     fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
         let mut response = Planner.query(query, state)?;

@@ -1,4 +1,5 @@
 //! Trusted in-process planning/host seams. None is a client transport or SQL API.
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     ApprovalScopeV1, AuthorizationEnvelope, CommandBodyV1, PreviewV1, QueryResponseV1, QueryV1,
     RequestContext,
@@ -63,11 +64,14 @@ impl CommandPlan {
 /// semantics; unsupported operations must return UnsupportedVersion.
 pub trait CommandPlanner: Send + Sync {
     /// `import` is the trusted capture a `PublishImport` command publishes.
+    /// `calendar` is the calendar a `SetCommitment`'s snapshot names, which
+    /// the service restores from the bytes its history retains.
     fn prepare(
         &self,
         body: &CommandBodyV1,
         state: &DomainState,
         import: Option<&crate::ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError>;
     /// Apply the authorized query's scope before constructing any result/count.
     fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError>;

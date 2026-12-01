@@ -1,5 +1,6 @@
 //! One serialized writer; dropping a submit future never drops admitted work.
 use crate::{ImportEvidence, admission::*, commands::*};
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     AuthorizationEnvelope, CanonicalLimits, CommandBodyV1, MAX_MESSAGE_BYTES, OperationV1,
     PreviewV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock, canonical_bytes,
@@ -409,8 +410,15 @@ impl Service {
         if body.expected_head != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
-        let plan =
-            self.with_verified_projection(|state| self.plan(&body, state, import.as_ref()))??;
+        let calendar = match &body.operation {
+            OperationV1::SetCommitment(commitment) => {
+                Some(self.retained_calendar(&commitment.calendar_data).await?)
+            }
+            _ => None,
+        };
+        let plan = self.with_verified_projection(|state| {
+            self.plan(&body, state, import.as_ref(), calendar)
+        })??;
         if plan.frozen_batch.preconditions != prefix
             || plan.decision_plan.invalidations != plan.effects.invalidations
             || plan.decision_plan.records.iter().any(|r| {
@@ -492,8 +500,9 @@ impl Service {
         body: &CommandBodyV1,
         state: &DomainState,
         import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
-        let plan = self.inner.planner.prepare(body, state, import)?;
+        let plan = self.inner.planner.prepare(body, state, import, calendar)?;
         plan.validate_scope()?;
         match (&body.operation, import) {
             (OperationV1::PublishImport(request), Some(evidence)) => {
