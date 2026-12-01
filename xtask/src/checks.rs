@@ -213,7 +213,6 @@ fn direction(manifest: &Path) -> Result<Value> {
                     | "thiserror"
                     | "uuid"
                     | "num-bigint"
-                    | "num-integer"
                     | "num-traits"
                     | "sha2"
                     | "jiff"
@@ -224,15 +223,7 @@ fn direction(manifest: &Path) -> Result<Value> {
                 || (d == "doubleentry" && name != "currents-accounting")
                 || !sqlite_dependency_allowed(name, d)
                 || (name == "currents-cipher"
-                    && !matches!(
-                        d,
-                        "sqlx"
-                            | "sqlx-core"
-                            | "sqlx-sqlite"
-                            | "libsqlite3-sys"
-                            | "zeroize"
-                            | "secrecy"
-                    ))
+                    && !matches!(d, "sqlx" | "libsqlite3-sys" | "zeroize"))
                 || (name == "currents-verify"
                     && (d == "reqwest"
                         || d.starts_with("objc")
