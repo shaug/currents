@@ -1093,7 +1093,7 @@ date, after that cutoff. `net_movement` is their sum in journal sign. A net
 movement is a change, never a balance: it starts from the anchor's opening
 or, without one, from an unknown opening, never from zero. It is `Unknown`
 when a live leg on the account has no civil effective date. The history query lists
-the legs a page at a time; the position response never lists them.
+the legs a page at a time; `movements` never lists them.
 
 With such an anchor, `anchored_balance` reports, in journal sign, the
 anchor's opening converted by the account's normal sign plus the net
