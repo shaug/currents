@@ -1,6 +1,6 @@
 # Shared implementation contracts
 
-These names and boundaries are requirements for future implementation, not existing APIs. Read [the technical design](../technical-design.md) first. Each owning ticket publishes its exact versioned schema and golden examples before consumers merge. A referenced contract is part of each issue's scope; consumers may not invent an alternative signature or change semantics. Private storage types are never wire types. Rust functions below return `Result<T, EngineError>` unless the signature explicitly says otherwise. Collections are bounded by the design, not implicitly unlimited. Async functions own their inputs across await points.
+Code must follow these shared names and boundaries. Read [the technical design](../technical-design.md) first. Each owning ticket publishes its exact versioned schema and golden examples before consumers merge. A referenced contract is part of each issue's scope; consumers may not invent an alternative signature or change semantics. Private storage types are never wire types. Rust functions below return `Result<T, EngineError>` unless the signature explicitly says otherwise. Collections are bounded by the design, not implicitly unlimited. Async functions own their inputs across await points.
 
 <a id="c01"></a>
 
@@ -10,7 +10,7 @@ Files: `Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`, 
 
 Workspace members: `currents-types`, `currents-protocol`, `currents-cipher`, `currents-transfer`, `currents-domain`, `currents-accounting`, `currents-storage`, `currents-service`, `currents-planning`, `currents-acquisition`, `currents-ffi`, `currents-cli`, `currents-mcp`, `currents-verify`, and `xtask`. All are `publish=false`. Types has no storage/platform/runtime dependencies; domain and planning depend on types; accounting depends on types, cipher and the patched kernel; storage depends on types/accounting; service composes domain, planning and storage; acquisition yields typed evidence to service, never writes storage; protocol converts types; FFI/CLI/MCP call service or the Mac transport. The verifier composes storage and replay without Apple APIs/network. Only accounting calls native accounting APIs. Private currents-cipher owns the reviewed SQLCipher connection profile/key initialization shared by storage and transfer, and the driver-error sorting that storage and accounting share; it depends only on SQLx/sys and secret wrappers, not service/domain/accounting. currents-transfer is an iOS transfer-only staticlib depending on types/protocol/cipher and serialization, never owner/service/domain/accounting. Platform glue may call system crypto, never implement accounting.
 
-`cargo xtask check <lane>` executes explicit checked-in commands for `quality`, `core`, `msrv`, `native`, `security`, `deep`, `release`, `all`. `cargo xtask ticket CUR-NNN` runs the tests that `xtask/src/inventory.rs` lists for the ticket, by package, target and test name, and fails when a listed test is missing, ignored or failing, when an exact list lacks a test in its target, when the ticket has no registered suite, or when a prerequisite is unavailable. `cargo xtask qualify <gate>` produces a versioned pass/fail report plus inputs and evidence, never a fabricated green result. `cargo xtask gates --profile private-activation --prerequisites-for CUR-048` checks only signed-host/key/restore/inventory prerequisites. `cargo xtask gates --profile production --prerequisites-for CUR-054` checks every final-release prerequisite but excludes CUR-054 itself. The CUR-054 suite runs next and persists its own QualificationReportV1; only then does `cargo xtask gates --profile production` audit all results. Profile checks never invoke themselves or count absent reports as passed. Commands are created by their owning tickets, registered centrally, and are not available yet. No implementation-era command is claimed executed by this plan.
+`cargo xtask check <lane>` executes explicit checked-in commands for `quality`, `core`, `msrv`, `native`, `security`, `deep`, `release`, `all`. `cargo xtask ticket CUR-NNN` runs the tests that `xtask/src/inventory.rs` lists for the ticket, by package, target and test name, and fails when a listed test is missing, ignored or failing, when an exact list lacks a test in its target, when the ticket has no registered suite, or when a prerequisite is unavailable. `cargo xtask qualify <gate>` produces a versioned pass/fail report plus inputs and evidence, never a fabricated green result. `cargo xtask gates --profile private-activation --prerequisites-for CUR-048` checks only signed-host/key/restore/inventory prerequisites. `cargo xtask gates --profile production --prerequisites-for CUR-054` checks every final-release prerequisite but excludes CUR-054 itself. The CUR-054 suite runs next and persists its own QualificationReportV1; only then does `cargo xtask gates --profile production` audit all results. Profile checks never invoke themselves or count absent reports as passed. Each command's owning ticket registers it in `xtask/src/checks.rs`; an unregistered command or lane fails with `BLOCKED` rather than passing.
 
 <a id="c02"></a>
 
@@ -237,11 +237,11 @@ The feature-gated synthetic host path rehydrates the exact prior from the same
 Writer's audited retained history, then re-admits and re-freezes the proposed
 correction; caller projections are not inputs to that write helper. Encrypted
 tests exercise cancellation between reversal and replacement, exact retry, and
-fresh rebuild. There is no default service or wire dispatch. This slice
-now allows another identity-only correction of the authenticated live tip
-of a standalone chain. Replayed activity retains one adoption root and
+fresh rebuild. There is no default service or wire dispatch. Another
+identity-only correction may replace the authenticated live tip of a
+standalone chain. Replayed activity retains one adoption root and
 one native live tip. Reversing archived entries, revision forks, reused
-posting identities, ownership changes and dependency remapping remain
+posting identities, ownership changes and dependency remapping are
 unsupported. A real refund is new economic activity at its own date, not
 compensation of an archived posting. General corrections and segment
 replacement remain outside this checkpoint.
@@ -640,7 +640,7 @@ or `Superseded`. `reasons` lists why a claim is partial: `UnknownOpening`,
 decisions, and `accounting_dependencies` name recognitions, legs,
 association revisions and accounting segments. `unit` names a declared unit,
 and `basis` names the dataset, its unit catalog version and a commit at or
-before the claim's own. No route writes claims yet.
+before the claim's own. Claims have no command route.
 
 The bounded in-process Activity comparison compares caller-selected source
 and allocation lines by exact observation/facet identity, scope, selected

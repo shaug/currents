@@ -39,9 +39,9 @@ or durable decision provenance and effects; it must cover accounts, record IDs,
 amounts and other fields before revealing a digest conflict. Missing-result
 lookups also require authorized scope. The host's approval verifier checks the
 helper proof against the complete supplied challenge. These are explicit host
-obligations, not properties granted by possession of an arbitrary UUID. No
-production HostGrants implementation is shipped. Synthetic HostGrants, clocks
-and fixture planners live in integration-test support only.
+obligations, not properties granted by possession of an arbitrary UUID.
+Synthetic HostGrants, clocks and fixture planners live in integration-test
+support only.
 
 `DomainPlanner` (`crates/currents-service/src/planner.rs`) is the service's
 CommandPlanner. It plans from one verified DomainState, routes each supported
@@ -98,10 +98,11 @@ mutation and requires closing/reopening the store. It never becomes a negative
 result merely because a result row was not observed.
 
 Construction begins unaudited even though encrypted open performs its own
-checks. recover completes the accepted structural authority audit, then compares
-its exact tip and native checkpoint under the writer lock. Only that completion
-can authorize absence. This does not claim the later C06 financial replay engine
-is implemented. close stops admission, revokes host sessions, cancels queued and
+checks. `recover_into` holds the writer lock, runs the full C06 replay of the
+source into a fresh destination, then checks that the source still holds exactly
+the replayed commits with the same tip and native checkpoint
+([complete frozen replay](replay.md)). Only that completion can authorize
+absence. close stops admission, revokes host sessions, cancels queued and
 rollback-capable work, drains submitted COMMIT and awaits all encrypted connection
 shutdown before returning. Subsequent client calls are locked; a new owner needs
 fresh host authentication. Failure to drain does not claim a fully closed owner.
@@ -126,8 +127,8 @@ PreparedCommit carries the validated bytes only through private storage; the wri
 stages and atomically promotes exact referenced content with the result/records,
 then discards only that operation's staging tokens. Cleanup failure never changes
 the reported outcome: a committed import still returns its receipt, and the next
-open removes the leftover rows. Existing
-commands without import descriptors retain their canonical plan shape.
+open removes the leftover rows. A command without an import descriptor has no
+import field in its canonical plan.
 
 ## CUR-024 manual and loan commands
 

@@ -60,11 +60,9 @@ first. The pool starts listed tests first, in list order, and the shard split
 spreads them evenly. In CI the core gate prints each test's start time and
 duration and fails when a test runs past its limit. Every run of the workspace
 gate, local or CI, fails when the list names a test that no longer exists.
-Local runs do not check limits, because local machines vary too much. The
-first list held every test slower than 15 seconds in nine CI runs on
-2026-11-26, each with twice its slowest time, so every test started with at
-least twice its CI time as headroom. AGENTS.md gives the rules for adding an
-entry.
+Local runs do not check limits, because local machines vary too much. Each
+limit is about twice the test's slowest CI time, and its reason records that
+measurement. AGENTS.md gives the rules for adding an entry.
 
 The quality gate also rejects a function under `crates/` that calls
 `Command::new("cargo")` or `Command::new(env!("CARGO"))`, directly or through
@@ -98,15 +96,15 @@ every push; `check quality` still runs both.
 
 ## Required checks and repository settings
 
-Desired required status names: `quality`, `core (ubuntu-24.04, 1/3)`,
-`core (ubuntu-24.04, 2/3)`, `core (ubuntu-24.04, 3/3)`, `core (macos-15, 1/2)`,
-`core (macos-15, 2/2)`, `msrv (1/3)`, `msrv (2/3)`, `msrv (3/3)`, `docs`, `privacy`, `doubleentry (ubuntu-24.04, 1.99.0)`,
+The main branch ruleset should require these status names: `quality`,
+`core (ubuntu-24.04, 1/3)`, `core (ubuntu-24.04, 2/3)`, `core (ubuntu-24.04, 3/3)`,
+`core (macos-15, 1/2)`, `core (macos-15, 2/2)`, `msrv (1/3)`, `msrv (2/3)`,
+`msrv (3/3)`, `docs`, `privacy`, `doubleentry (ubuntu-24.04, 1.99.0)`,
 `doubleentry (macos-15, 1.99.0)`, `doubleentry (ubuntu-24.04, 1.94.0)`.
-A separately authorized administrator should add these exact names to the main
-branch ruleset, require pull requests and up-to-date passing checks, and require
-maintainer review for CODEOWNERS paths. Verify names on a real PR before applying.
-This change only documents desired rules; it does not apply settings or claim
-branch protection is enabled. Hosted checks must execute; zero checks is not green.
+It should also require pull requests, up-to-date passing checks and maintainer
+review for CODEOWNERS paths. Only a separately authorized administrator applies
+the ruleset, after verifying the names on a real PR. Hosted checks must execute;
+zero checks is not green.
 
 CI is read-only on pull_request, push to main and workflow_dispatch, checks out
 without persisted credentials, and uses only commit-pinned checkout and cache
