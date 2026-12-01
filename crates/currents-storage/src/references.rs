@@ -818,10 +818,9 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.reference(&["ReconciliationClaim"], disposition.claim, None);
         }
         AuthoritativeRecordV1::Organization(organization) => {
-            m.many(&["FinancialLeg"], &organization.targets);
-            m.optional(&["Organization"], organization.parent);
+            m.many(&["FinancialLeg"], organization.kind.targets());
+            m.optional(&["Organization"], organization.kind.parent());
             m.optional(&["Organization"], organization.supersedes);
-            m.allocations(&organization.allocations);
         }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
             match &a.source {
@@ -843,7 +842,8 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 _ => return Err(EngineError::invalid()),
             }
             m.many(&["FinancialLeg"], &a.legs);
-            for definition in a.value.iter().flat_map(AssignedValueV1::definitions) {
+            let named = a.change.value().map(AssignedValueV1::definitions);
+            for definition in named.into_iter().flatten() {
                 m.reference(&["Organization"], definition, None);
             }
         }
