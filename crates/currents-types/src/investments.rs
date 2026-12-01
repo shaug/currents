@@ -1,4 +1,5 @@
-//! C11 security and position records. CUR-021 owns their validation.
+//! C11 security and position records, which CUR-021 validates, and the
+//! valuation and basis results that reads return.
 use crate::{
     choices, dto,
     evidence::CoverageStatus,
@@ -9,11 +10,14 @@ use crate::{
     },
     ledger::{FinancialEventV1, InterpretationV1, UnitDefinition},
     measure::{Money, Price, Quantity},
+    planning::CivilDateV1,
     policy::PolicyReferenceV1,
     recognition::{ActivityRequestV1, AdoptedFacetV1, AdoptedLegV1, RecognitionTermsV1},
+    schema::{Schema, bare, fields, variant},
     tagged,
     time::{SourceValue, TemporalValue},
 };
+use serde_json::{Value, json};
 // One identifier a source assigns to a security, scoped by that source.
 dto!(SecuritySourceIdV1 {
     source: String,
@@ -46,15 +50,16 @@ dto!(PositionV1 {
 });
 // Whether a trade adds to a position or takes from it.
 choices!(TradeSideV1 { Buy, Sell });
-// A buy or sale of one position's security. Each side is `Known`, one leg
-// bound to one movement fact, or explicitly `Missing`: `cash` moves an
-// external currency account and `quantity` moves the position's quantity
-// account. `fee` is in the cash side's unit and is zero when there is none.
-// `terms` carries the recognition's identities, postings and dates.
-dto!(TradeRequestV1 { schema_version:u32, id:TradeId, position:PositionId, side:TradeSideV1, event:FinancialEventV1, cash:SourceValue<AdoptedLegV1>, quantity:SourceValue<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+// A buy or sale of one position's security. Each side is one leg bound to
+// one movement fact, or `None` when it is missing: `cash` moves an external
+// currency account and `quantity` moves the position's quantity account.
+// `fee` is in the cash side's unit and is zero when there is none. `terms`
+// carries the recognition's identities, postings and dates.
+dto!(TradeRequestV1 { schema_version:u32, id:TradeId, position:PositionId, side:TradeSideV1, event:FinancialEventV1, cash:Option<AdoptedLegV1>, quantity:Option<AdoptedLegV1>, fee:Money, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 // One recognized trade: its position and side, each side's leg and source
-// or its explicit absence, the fee and the recognition of the known sides.
-dto!(TradeV1 { id:TradeId, schema_version:u32, position:PositionId, side:TradeSideV1, event_id:EventId, cash:SourceValue<AdoptedFacetV1>, quantity:SourceValue<AdoptedFacetV1>, fee:Money, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+// or `None` when it is missing, the fee and the recognition of the known
+// sides.
+dto!(TradeV1 { id:TradeId, schema_version:u32, position:PositionId, side:TradeSideV1, event_id:EventId, cash:Option<AdoptedFacetV1>, quantity:Option<AdoptedFacetV1>, fee:Money, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 // One position a holdings snapshot lists: its observation, and the security
 // its identifier names with the quantity in that security's unit, or none
 // when the identifier names no declared security.
@@ -289,3 +294,232 @@ dto!(LotTransferRequestV1 {
 // share in the order the departure takes them, and the recognition that
 // moves their known cost, absent when every moved lot has an unknown cost.
 dto!(LotTransferV1 { id:LotTransferId, schema_version:u32, family:AssociationId, source:PositionId, destination:PositionId, departure:RecognitionId, arrival:RecognitionId, selection:LotSelectionV1, shares:Vec<LotShareV1>, recognition:Option<RecognitionId> });
+
+// The results of the C11 valuation and basis reads. Each is what a read
+// returns and is never stored as a record.
+
+// A value a source reports as of one day. It is an assertion: valuation
+// never computes it and never adds it to a computed value.
+dto!(ReportedValueV1 {
+    snapshot: SnapshotId,
+    as_of: CivilDateV1,
+    value: Money
+});
+// An amount in another currency times a dated rate, rounded half to even to
+// the valuation currency's exponent, and the exact product minus that value.
+// `rate` is the rate's observation and `observed` its day.
+dto!(ConvertedValueV1 {
+    value: Money,
+    remainder: Money,
+    rate: ObservationId,
+    observed: CivilDateV1
+});
+// Quantity times price, rounded half to even to the price currency's
+// exponent, and the exact product minus that value. `price` is the price's
+// observation. A price in another currency than the valuation's also has
+// `converted`, that rounded value in the valuation currency.
+dto!(ComputedValueV1 { value:Money, remainder:Money, price:ObservationId, observed:CivilDateV1, converted:Option<ConvertedValueV1> });
+impl ComputedValueV1 {
+    /// The value in the valuation currency.
+    pub fn valued(&self) -> Money {
+        self.converted.as_ref().map_or(self.value, |c| c.value)
+    }
+}
+/// Why a position has no computed value.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum UnknownValueV1 {
+    /// No price for the security on or before the day.
+    NoPrice,
+    /// Prices exist by then, but none on the position's quantity basis.
+    /// `price` is the latest of them, on basis `price_basis`.
+    BasisMismatch {
+        price: ObservationId,
+        price_basis: u32,
+        position_basis: u32,
+    },
+    /// The chosen price is in another currency, with no rate from it to the
+    /// valuation currency on or before the day.
+    MissingRate { price: ObservationId },
+}
+impl Schema for UnknownValueV1 {
+    fn schema() -> Value {
+        let price = ("price", ObservationId::schema());
+        let mismatch = [
+            price.clone(),
+            ("price_basis", u32::schema()),
+            ("position_basis", u32::schema()),
+        ];
+        json!({"oneOf":[
+            bare("NoPrice"),
+            variant("BasisMismatch", fields(&mismatch)),
+            variant("MissingRate", fields(&[price])),
+        ]})
+    }
+}
+// A position's computed value, or why it has none.
+tagged!(HoldingValueV1 { Computed(Box<ComputedValueV1>), Unknown(UnknownValueV1) });
+// One position on a day: its quantity and quantity basis, its computed or
+// unknown value, and the value the latest snapshot that lists it reports.
+dto!(PositionValueV1 { position:PositionId, security:SecurityId, quantity:Quantity, basis:u32, value:HoldingValueV1, reported:Option<ReportedValueV1> });
+// One cash account's balance in its own currency. A balance in another
+// currency than the valuation's also has `converted`, or none when no rate
+// converts it.
+dto!(CashValueV1 { account:AccountId, balance:Money, converted:Option<ConvertedValueV1> });
+// An account scope on a day: each cash balance and position, the known
+// subtotal of the cash and computed values in the valuation currency, the
+// positions with no computed value, the cash accounts with no rate, and the
+// latest source total for exactly this scope as a separate assertion.
+dto!(AccountValuationV1 { on:CivilDateV1, currency:UnitId, cash:Vec<CashValueV1>, positions:Vec<PositionValueV1>, known:Money, unknown:Vec<PositionId>, unconverted:Vec<AccountId>, source_total:Option<ReportedValueV1> });
+// One security's computed value in the valuation currency and its share of
+// the known subtotal: hundredths of a percent, rounded half to even, over
+// 10,000.
+dto!(ShareV1 {
+    security: SecurityId,
+    value: Money,
+    share: Fraction
+});
+// Allocation by known value, with the securities that have no computed
+// value listed apart.
+dto!(AllocationV1 { shares:Vec<ShareV1>, unknown:Vec<SecurityId> });
+// One acquisition lot on a day. `recognition` is the buy's or the opening's
+// recognition. `quantity` and `cost` are what it acquired; `remaining` is in
+// the security's quantity basis on the read's day. A known buy's cost is the
+// cash it paid, fee included. A buy whose cash side is missing has an
+// unknown cost, and the opening cohort an unknown cost and acquisition date.
+// A lot a transfer moved in keeps its recognition and acquisition date, and
+// its `quantity` and `cost` are what moved.
+dto!(LotV1 { recognition:RecognitionId, acquired:SourceValue<CivilDateV1>, quantity:Quantity, remaining:Quantity, cost:SourceValue<Money>, remaining_cost:SourceValue<Money> });
+// The part of a sale that known lots cover: its quantity, their cost and the
+// remainder of that cost's rounding.
+dto!(KnownPartV1 {
+    quantity: Quantity,
+    carrying_cost: Money,
+    remainder: Fraction
+});
+/// Why a sale has no known basis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum UnknownBasisV1 {
+    /// FIFO takes only lots of unknown cost.
+    UnknownCost,
+    /// The lots acquired by the sale's date do not cover its quantity, or
+    /// an earlier sale's lots did not cover that sale.
+    NoLot,
+    /// The sale's cash side is missing.
+    MissingCash,
+    /// A trade of the position by the sale's date has a missing quantity
+    /// side.
+    MissingQuantity,
+    /// A split by the disposal's date leaves a lot's remaining quantity
+    /// with no decimal form within 18 places.
+    Split,
+    /// An unsupported corporate action on the security, such as a merger,
+    /// is effective on or before the sale's date.
+    UnresolvedAction(CorporateActionId),
+    /// A recognition other than the position's trades, opening and live lot
+    /// transfers, such as a transfer whose lots are not yet adopted, posts to
+    /// the quantity account by the sale's date.
+    Transfer,
+}
+impl Schema for UnknownBasisV1 {
+    fn schema() -> Value {
+        json!({"oneOf":[
+            bare("UnknownCost"),
+            bare("NoLot"),
+            bare("MissingCash"),
+            bare("MissingQuantity"),
+            bare("Split"),
+            variant("UnresolvedAction", CorporateActionId::schema()),
+            bare("Transfer"),
+        ]})
+    }
+}
+/// The basis of one sale. `gross_gain` is gross proceeds minus
+/// `carrying_cost`, `fees` the trade's fee, and `net_result` the gross gain
+/// minus fees. A partly known sale reports no gain.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum BasisResultV1 {
+    Known {
+        carrying_cost: Money,
+        gross_gain: Money,
+        fees: Money,
+        net_result: Money,
+        remainder: Fraction,
+    },
+    Partial {
+        known: KnownPartV1,
+        unknown_quantity: Quantity,
+    },
+    Unknown {
+        reason: UnknownBasisV1,
+    },
+}
+impl Schema for BasisResultV1 {
+    fn schema() -> Value {
+        let known = [
+            ("carrying_cost", Money::schema()),
+            ("gross_gain", Money::schema()),
+            ("fees", Money::schema()),
+            ("net_result", Money::schema()),
+            ("remainder", Fraction::schema()),
+        ];
+        let partial = [
+            ("known", KnownPartV1::schema()),
+            ("unknown_quantity", Quantity::schema()),
+        ];
+        json!({"oneOf":[
+            variant("Known", fields(&known)),
+            variant("Partial", fields(&partial)),
+            variant("Unknown", fields(&[("reason", UnknownBasisV1::schema())])),
+        ]})
+    }
+}
+/// Why a position has no unrealized difference.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum UnrealizedGapV1 {
+    /// The position has no computed value.
+    NoValue(UnknownValueV1),
+    /// The lots do not account for the quantity the position holds.
+    UntracedQuantity,
+    /// A remaining lot has an unknown cost.
+    UnknownCost,
+}
+impl Schema for UnrealizedGapV1 {
+    fn schema() -> Value {
+        json!({"oneOf":[
+            variant("NoValue", UnknownValueV1::schema()),
+            bare("UntracedQuantity"),
+            bare("UnknownCost"),
+        ]})
+    }
+}
+/// A position's computed value, the remaining known cost of its lots and
+/// their difference.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum UnrealizedV1 {
+    Known {
+        value: Money,
+        remaining_cost: Money,
+        difference: Money,
+    },
+    Unavailable {
+        reason: UnrealizedGapV1,
+    },
+}
+impl Schema for UnrealizedV1 {
+    fn schema() -> Value {
+        let known = [
+            ("value", Money::schema()),
+            ("remaining_cost", Money::schema()),
+            ("difference", Money::schema()),
+        ];
+        json!({"oneOf":[
+            variant("Known", fields(&known)),
+            variant("Unavailable", fields(&[("reason", UnrealizedGapV1::schema())])),
+        ]})
+    }
+}

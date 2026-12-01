@@ -7,13 +7,7 @@ use currents_domain::{
     correction::CorrectionEngine,
     evidence::{EvidenceEngine, ValidatedEvidenceBatchV1},
     fx::FxEngine,
-    investments::{
-        InvestmentEngine, ValuationEngine,
-        valuation::{
-            AccountValuationV1, CashValueV1, ComputedValueV1, ConvertedValueV1, HoldingValueV1,
-            ShareV1, UnknownValueV1,
-        },
-    },
+    investments::{InvestmentEngine, ValuationEngine},
     policy::PolicyEngine,
     position::PositionEngine,
     recognition::RecognitionEngine,
@@ -34,7 +28,7 @@ use currents_types::{
         ParseProductV1, RatesProfileV1, RelationshipKind, SourceAliasV1, SourceIdentityV1,
     },
     fx::{
-        FxBasisV1, FxExchangeV1, FxQuoteV1, FxRateV1, FxRatesV1, FxRequestV1, FxSideV1,
+        FxBasisV1, FxExchangeV1, FxFeesV1, FxQuoteV1, FxRateV1, FxRatesV1, FxRequestV1,
         FxStatedQuoteV1, FxStatusV1, FxUnresolvedTermsV1, FxUnresolvedV1, FxValidatedV1,
     },
     ids::{
@@ -42,13 +36,16 @@ use currents_types::{
         RecordId, Seconds,
     },
     investments::{
-        CorporateActionRequestTermsV1, HoldingsSnapshotV1, SecurityDeclarationV1, TradeSideV1,
+        AccountValuationV1, CashValueV1, ComputedValueV1, ConvertedValueV1,
+        CorporateActionRequestTermsV1, HoldingValueV1, HoldingsSnapshotV1, SecurityDeclarationV1,
+        ShareV1, TradeSideV1, UnknownValueV1,
     },
     ledger::{
         AccountClass, CorrectionV1, FinancialLegV1, NormalSign, PostingV1, UnitCatalogV1,
         UnitDefinition, UnitKind,
     },
     measure::{Money, Quantity, Rate},
+    planning::CivilDateV1,
     policy::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicyChangeV1, PolicyReferenceV1,
         SetDatasetPolicyV1,
@@ -1143,36 +1140,25 @@ fn cur_023_3_no_rounding_plug() {
     // A source-side fee in EUR.
     let destination_only = with_fees(&state, &rows, "exchange", "destination-fee", (false, true));
     let mut euro_source = destination_only.clone();
-    euro_source.fees[0].side = FxSideV1::Source;
+    euro_source.fees.source = euro_source.fees.destination.take();
     refused(&state, &euro_source);
-    // Two fees on one side, and fees listed destination first.
-    let source_only = with_fees(&state, &rows, "source-fee", "exchange", (true, false));
-    let mut twice = source_only.clone();
-    twice.fees.push(twice.fees[0].clone());
-    refused(&state, &twice);
-    let both = with_fees(&state, &rows, "source-fee", "destination-fee", (true, true));
-    let mut doubled = both.clone();
-    doubled.fees[1].side = FxSideV1::Source;
-    refused(&state, &doubled);
-    let mut reversed = both;
-    reversed.fees.reverse();
-    refused(&state, &reversed);
     // A zero fee, and a fee at least as large as its row.
+    let source_only = with_fees(&state, &rows, "source-fee", "exchange", (true, false));
     for cents in [0, 10200, 10300] {
         let mut wrong = source_only.clone();
-        wrong.fees[0].amount = Money::from(usd_cents(cents));
+        wrong.fees.source.as_mut().unwrap().amount = Money::from(usd_cents(cents));
         refused(&state, &wrong);
     }
     for cents in [8900, 9000] {
         let mut large = destination_only.clone();
-        large.fees[0].amount = Money::from(eur_cents(cents));
+        large.fees.destination.as_mut().unwrap().amount = Money::from(eur_cents(cents));
         refused(&state, &large);
     }
     // A fee account that is not an expense account, or is one in the other
     // currency.
     for account in [XU, A, FE] {
         let mut elsewhere = source_only.clone();
-        elsewhere.fees[0].account = account_id(account);
+        elsewhere.fees.source.as_mut().unwrap().account = account_id(account);
         refused(&state, &elsewhere);
     }
 }
@@ -1203,7 +1189,11 @@ fn cur_023_2_mismatch_kept_unresolved() {
     let request = mismatch(&state, &rows, Some(quote()));
     let mut exchange = record(&ready(&state, &request, &cents)).clone();
     assert_eq!(exchange.schema_version, 1);
-    assert!(exchange.fees.is_empty());
+    let none = FxFeesV1 {
+        source: None,
+        destination: None,
+    };
+    assert_eq!(exchange.fees, none);
     assert_eq!(exchange.posted, Money::from(norm(eur_cents(9100))));
     // The record claims no validated rate.
     let wire = serde_json::to_value(&exchange).unwrap();
@@ -1296,13 +1286,16 @@ fn cur_023_unresolved_needs_owner_choice() {
     let fees = with_fees(&state, &rows, "source-fee", "destination-fee", (true, true));
     let plan = FxEngine::recognize(&state, &fees).unwrap();
     admit(&state, &planned(&state, &plan)).unwrap();
-    let dropped = |x: &mut FxExchangeV1| x.fees.truncate(1);
-    let smaller = |x: &mut FxExchangeV1| x.fees[0].amount = Money::from(usd_cents(100));
-    let moved = |x: &mut FxExchangeV1| x.fees[1].side = FxSideV1::Source;
+    let dropped = |x: &mut FxExchangeV1| x.fees.destination = None;
+    let smaller = |x: &mut FxExchangeV1| {
+        x.fees.source.as_mut().unwrap().amount = Money::from(usd_cents(100));
+    };
+    let swapped =
+        |x: &mut FxExchangeV1| std::mem::swap(&mut x.fees.source, &mut x.fees.destination);
     for (change, field) in [
         (&dropped as &dyn Fn(&mut FxExchangeV1), "recognition"),
         (&smaller, "destination.leg.movement"),
-        (&moved, "fees"),
+        (&swapped, "fees"),
     ] {
         rejected(&state, &changed(&state, &plan, change), field);
     }
@@ -1413,7 +1406,7 @@ fn converted(value: Amount, remainder: Amount, rate: u32) -> Option<ConvertedVal
         value: Money::from(value),
         remainder: Money::from(remainder),
         rate: id(rate),
-        observed: civil("2026-11-29"),
+        observed: CivilDateV1(civil("2026-11-29")),
     })
 }
 
@@ -1546,7 +1539,7 @@ fn from_eur_price() -> HoldingValueV1 {
         value: Money::from(norm(eur_cents(20_000))),
         remainder: Money::from(norm(eur_cents(0))),
         price: id(EUR_PRICE),
-        observed: civil("2026-11-28"),
+        observed: CivilDateV1(civil("2026-11-28")),
         converted: converted(norm(usd_cents(22_000)), norm(usd_cents(0)), RATE),
     }))
 }
@@ -1597,7 +1590,7 @@ fn cur_023_valuation_price_choice() {
         value: Money::from(norm(usd_cents(21_000))),
         remainder: Money::from(norm(usd_cents(0))),
         price: id(9701),
-        observed: civil("2026-11-28"),
+        observed: CivilDateV1(civil("2026-11-28")),
         converted: None,
     }));
     let valuation = valued(&both, &[Q]);
@@ -1617,7 +1610,7 @@ fn cur_023_allocation_uses_converted_values() {
     let share = ShareV1 {
         security: id(SECA),
         value: Money::from(usd_cents(22_000)),
-        share: 1654,
+        share: Fraction::new(1654, 10_000).unwrap(),
     };
     assert_eq!(allocation.shares, vec![share]);
     assert!(allocation.unknown.is_empty());
