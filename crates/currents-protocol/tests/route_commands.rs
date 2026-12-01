@@ -27,7 +27,7 @@ const CUR_021: [Vector; 8] = [
     (
         "specified-commands.json",
         "RecordCorporateAction",
-        "9b9adc5eb4e5b45b94224bd3ce39bff38225d1df65e70f3f32dc0eaf89f1a443",
+        "df355ff4e365069080775c45e0aa070d1a1b7cd5721ff83e43faeff38e28d020",
     ),
     (
         "operations.json",
@@ -47,7 +47,7 @@ const CUR_021: [Vector; 8] = [
     (
         "operations.json",
         "RecordCorporateAction",
-        "d9b33d2361cda613f4571275fa40eaa56f5329b4c0ae73d10fe9df49e3676cb9",
+        "a8434dc64a8406ec49e40a874ad1b6974a18e140b286bd3f05fe61bb49402222",
     ),
 ];
 
@@ -65,7 +65,7 @@ const CUR_022: [Vector; 6] = [
     (
         "specified-commands.json",
         "CorrectSplit",
-        "f4bbfe0e6fefb2759356c8161ba95c049fc50ea4b541244df7a4449a22f63887",
+        "9eac85367f40eb4d90cb2c1df73cf19a6d3dc9a9b4993efcbcef1190df7130b2",
     ),
     (
         "operations.json",
@@ -80,7 +80,7 @@ const CUR_022: [Vector; 6] = [
     (
         "operations.json",
         "CorrectSplit",
-        "e5b1f2ec972367e9afb78c91215c0c0b2cf88e6b6eb2d833dedee55e79832162",
+        "adc262312f422080dad18407ff6ebe386dcb96a3ad10f0d86402c565be240e8b",
     ),
 ];
 
