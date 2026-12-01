@@ -4,7 +4,7 @@ use crate::{
     dto,
     ids::{
         AccountId, CommitSeq, ComponentId, ConnectionId, DatasetId, DatasetPolicyId, DatePolicyId,
-        PerimeterId, PolicyRevisionId, UnitCatalogId, UnitId,
+        Fraction, PerimeterId, PolicyRevisionId, Seconds, UnitCatalogId, UnitId,
     },
     time::{DateScope, ReadBasis, SourceValue},
 };
@@ -22,8 +22,7 @@ dto!(PolicyVersionsV1 {
 });
 dto!(OwnershipV1 {
     account_id: AccountId,
-    numerator: CommitSeq,
-    denominator: CommitSeq
+    share: Fraction
 });
 dto!(PolicyReferenceV1 {
     id: DatasetPolicyId,
@@ -34,7 +33,7 @@ dto!(DatePolicyReferenceV1 {
     version: u32
 });
 dto!(DatasetDefinitionV1 { id:DatasetId, format_versions:FormatVersionsV1, household_timezone:SourceValue<String>, reporting_currency:UnitId, unit_catalog:UnitCatalogId, ownership_perimeter:Vec<OwnershipV1>, commit_head:CommitSeq, policy_versions:PolicyVersionsV1 });
-dto!(DatasetPolicyV1 { id:DatasetPolicyId, version:u32, policies:PolicyVersionsV1, source_precedence:Vec<ConnectionId>, freshness_seconds:CommitSeq, opening_policy:DatasetPolicyId, withholding_policy:DatasetPolicyId });
+dto!(DatasetPolicyV1 { id:DatasetPolicyId, version:u32, policies:PolicyVersionsV1, source_precedence:Vec<ConnectionId>, freshness_seconds:Seconds, opening_policy:DatasetPolicyId, withholding_policy:DatasetPolicyId });
 // One owner-adopted, effective-dated revision of a dataset policy family.
 // Each changed field is exactly as the request states it; a null field is
 // one this revision does not set.
@@ -72,7 +71,7 @@ impl Schema for FreshnessSourceV1 {
 }
 dto!(FreshnessThresholdV1 {
     source: FreshnessSourceV1,
-    seconds: CommitSeq
+    seconds: Seconds
 });
 dto!(TimezonePolicyV1 { zone:SourceValue<String>, timezone_data_version:String, calendar_version:u32 });
 dto!(SetDatasetPolicyV1 { policy_id:DatasetPolicyId, prior_version:Option<u32>, effective_scope:DateScope, ownership_perimeter:Option<PolicyChangeV1<Vec<OwnershipV1>>>, source_priority:Option<PolicyChangeV1<Vec<ConnectionId>>>, freshness_thresholds:Option<PolicyChangeV1<Vec<FreshnessThresholdV1>>>, timezone:Option<PolicyChangeV1<TimezonePolicyV1>>, reporting_currency:Option<PolicyChangeV1<UnitId>> });
@@ -93,7 +92,3 @@ impl<T: Schema> Schema for PolicySettingV1<T> {
     }
 }
 dto!(GoverningPolicyV1 { ownership_perimeter:PolicySettingV1<Vec<OwnershipV1>>, source_priority:PolicySettingV1<Vec<ConnectionId>>, freshness_thresholds:PolicySettingV1<Vec<FreshnessThresholdV1>>, timezone:PolicySettingV1<TimezonePolicyV1>, reporting_currency:PolicySettingV1<UnitId> });
-dto!(OwnershipShareV1 {
-    numerator: CommitSeq,
-    denominator: CommitSeq
-});

@@ -8,9 +8,9 @@ use currents_types::{
     commands::{CommandResultV1, CommandState, NativeHead},
     errors::ErrorClass,
     evidence::ObservationKind,
-    ids::{AccountId, CommitSeq, Digest, RecognitionId, RecordId},
+    ids::{AccountId, CommitSeq, Digest, Fraction, RecognitionId, RecordId},
     ledger::{AccountClass, DecisionKind, NormalSign},
-    policy::{OwnershipShareV1, OwnershipV1},
+    policy::OwnershipV1,
     recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
     records::AuthoritativeRecordV1,
     state::{DomainState, Records},
@@ -79,7 +79,7 @@ fn declaration(
     n: u32,
     class: AccountClass,
     origin: AccountOriginV1,
-    share: u64,
+    share: i64,
     name: &str,
 ) -> CatalogRequestV1 {
     let mut request = fixture::catalog();
@@ -94,8 +94,7 @@ fn declaration(
     request.catalog.display_name = name.into();
     request.ownership = OwnershipV1 {
         account_id: account(n),
-        numerator: CommitSeq(1),
-        denominator: CommitSeq(share),
+        share: Fraction::new(1, share).unwrap(),
     };
     request.origin = origin;
     request
@@ -348,10 +347,7 @@ async fn cur_024_wire_commands_refused() {
     let OperationV1::RecordManualPosition(mut whole) = manual.operation.clone() else {
         panic!("a manual observation")
     };
-    whole.ownership_share = SourceValue::Known(OwnershipShareV1 {
-        numerator: CommitSeq(1),
-        denominator: CommitSeq(1),
-    });
+    whole.ownership_share = SourceValue::Known(Fraction::ONE);
     let refused = f
         .service
         .preview(

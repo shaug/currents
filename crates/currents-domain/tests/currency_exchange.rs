@@ -36,7 +36,8 @@ use currents_types::{
         FxStatedQuoteV1, FxStatusV1, FxUnresolvedTermsV1, FxUnresolvedV1, FxValidatedV1,
     },
     ids::{
-        AccountId, CommitSeq, ComponentId, Digest, FxExchangeId, LegId, RecognitionId, RecordId,
+        AccountId, CommitSeq, ComponentId, Digest, Fraction, FxExchangeId, LegId, RecognitionId,
+        RecordId, Seconds,
     },
     investments::{
         CorporateActionRequestTermsV1, HoldingsSnapshotV1, SecurityDeclarationV1, TradeSideV1,
@@ -1967,7 +1968,7 @@ fn weekly(state: &mut DomainState) {
             state,
             SourceValue::Known(vec![FreshnessThresholdV1 {
                 source: FreshnessSourceV1::Connection(id(RATES_CONNECTION)),
-                seconds: CommitSeq(WEEK),
+                seconds: Seconds(WEEK),
             }]),
         );
     });
@@ -2053,7 +2054,7 @@ fn conversion(
         },
         observed: date(day),
         status,
-        threshold_seconds: CommitSeq(threshold),
+        threshold_seconds: Seconds(threshold),
         converted: converted.map(Money::from),
     }
 }
@@ -2232,10 +2233,9 @@ fn cur_023_converted_share_is_exact() {
     let eu = eur_cents(10_001);
     let mut state = household(world(), eu);
     adopt(&mut state, |state, r| {
-        let share = |n: u32, denominator: u64| OwnershipV1 {
+        let share = |n: u32, denominator: i64| OwnershipV1 {
             account_id: account_id(n),
-            numerator: CommitSeq(1),
-            denominator: CommitSeq(denominator),
+            share: Fraction::new(1, denominator).unwrap(),
         };
         let perimeter = vec![share(A, 1), share(S, 1), share(E, 2)];
         r.ownership_perimeter = change(state, SourceValue::Known(perimeter));
@@ -2359,10 +2359,9 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     // With EU owned one half, the transfer crosses the household boundary,
     // and what the household gained or lost is unknown for the same reason.
     adopt(&mut state, |state, r| {
-        let share = |n: u32, denominator: u64| OwnershipV1 {
+        let share = |n: u32, denominator: i64| OwnershipV1 {
             account_id: account_id(n),
-            numerator: CommitSeq(1),
-            denominator: CommitSeq(denominator),
+            share: Fraction::new(1, denominator).unwrap(),
         };
         let perimeter = vec![share(A, 1), share(S, 1), share(E, 2)];
         r.ownership_perimeter = change(state, SourceValue::Known(perimeter));
@@ -2665,7 +2664,7 @@ fn cur_023_holdings_priced_in_other_currency() {
         },
         observed: date(day),
         status,
-        threshold_seconds: CommitSeq(WEEK),
+        threshold_seconds: Seconds(WEEK),
         converted,
     };
     // 10 SECA at 20.00 EUR is 200.00 EUR, and 220.00 USD at 1.10.

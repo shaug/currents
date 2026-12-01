@@ -12,7 +12,7 @@ use currents_types::{
     evidence::{
         ContentReferenceV1, EvidenceContentV1, ImportReceiptV1, ImportResult, SourceIdentityV1,
     },
-    ids::{CommandId, CommitSeq, Digest, Id},
+    ids::{CommandId, CommitSeq, Count, Digest, Id},
     records::AuthoritativeRecordV1,
     state::DomainState,
     time::SourceValue,
@@ -88,7 +88,7 @@ fn import(prior: &DomainState, n: u128, bytes: &[u8]) -> PreparedCommit {
             cursor: SourceValue::Known("cursor".into()),
             contents: vec![ContentReferenceV1 {
                 digest,
-                byte_count: CommitSeq(bytes.len() as u64),
+                byte_count: Count(bytes.len() as u64),
                 media_type: "text/plain".into(),
             }],
         })],

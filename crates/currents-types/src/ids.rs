@@ -144,33 +144,6 @@ ids!(
     CalendarId,
 );
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct CommitSeq(pub u64);
-impl Serialize for CommitSeq {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&self.0.to_string())
-    }
-}
-impl<'de> Deserialize<'de> for CommitSeq {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let text = String::deserialize(d)?;
-        if text.is_empty()
-            || text.len() > 20
-            || !text.bytes().all(|b| b.is_ascii_digit())
-            || (text.len() > 1 && text.starts_with('0'))
-        {
-            return Err(serde::de::Error::custom("invalid sequence"));
-        }
-        text.parse()
-            .map(Self)
-            .map_err(|_| serde::de::Error::custom("sequence overflow"))
-    }
-}
-impl Schema for CommitSeq {
-    fn schema() -> serde_json::Value {
-        serde_json::json!({"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$","maxLength":20})
-    }
-}
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Digest(pub [u8; 32]);
 impl Serialize for Digest {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -207,6 +180,192 @@ impl<'de> Deserialize<'de> for Digest {
 impl Schema for Digest {
     fn schema() -> serde_json::Value {
         serde_json::json!({"type":"string","pattern":"^[0-9a-f]{64}$"})
+    }
+}
+// Whole numbers that serialize as decimal strings, so a value past 2^53
+// survives a JSON reader that parses numbers as doubles. Each kind of
+// number has its own type.
+macro_rules! decimals {
+    ($($(#[$doc:meta])* $name:ident),+ $(,)?) => { $(
+    $(#[$doc])*
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct $name(pub u64);
+    impl Serialize for $name {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            s.serialize_str(&self.0.to_string())
+        }
+    }
+    impl<'de> Deserialize<'de> for $name {
+        fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+            let text = String::deserialize(d)?;
+            decimal(&text)
+                .and_then(|n| u64::try_from(n).ok())
+                .map(Self)
+                .ok_or_else(|| serde::de::Error::custom("invalid decimal"))
+        }
+    }
+    impl Schema for $name {
+        fn schema() -> serde_json::Value {
+            serde_json::json!({"type":"string","pattern":"^(0|[1-9][0-9]{0,19})$","maxLength":20})
+        }
+    }
+    )+ };
+}
+decimals!(
+    /// A commit's place in a dataset's history.
+    CommitSeq,
+    /// How many bytes, operations or entries something holds.
+    Count,
+    /// A length of time in whole seconds.
+    Seconds,
+    /// An occurrence's place in its commitment's recurrence, from zero.
+    Ordinal,
+);
+/// The integer `text` writes in canonical decimal form: an optional minus
+/// sign and digits with no leading zero, never `-0`.
+fn decimal(text: &str) -> Option<i128> {
+    let digits = text.strip_prefix('-').unwrap_or(text);
+    let canonical = !digits.is_empty()
+        && digits.len() <= 20
+        && digits.bytes().all(|b| b.is_ascii_digit())
+        && (digits.len() == 1 || !digits.starts_with('0'))
+        && text != "-0";
+    canonical.then(|| text.parse().ok()).flatten()
+}
+/// An exact fraction, `numerator / denominator`, with a positive denominator.
+/// Each side serializes as a decimal string.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Fraction {
+    numerator: i64,
+    denominator: i64,
+}
+impl Fraction {
+    pub const ZERO: Self = Self {
+        numerator: 0,
+        denominator: 1,
+    };
+    pub const ONE: Self = Self {
+        numerator: 1,
+        denominator: 1,
+    };
+    /// `numerator / denominator`. A denominator below one is refused.
+    pub fn new(numerator: i64, denominator: i64) -> Result<Self, EngineError> {
+        if denominator < 1 {
+            return Err(EngineError::invalid());
+        }
+        Ok(Self {
+            numerator,
+            denominator,
+        })
+    }
+    /// `numerator / denominator` in lowest terms, refused when `denominator`
+    /// is not positive or a side of the result does not fit in an `i64`.
+    pub fn lowest(numerator: i128, denominator: i128) -> Result<Self, EngineError> {
+        if denominator < 1 {
+            return Err(EngineError::invalid());
+        }
+        let common = gcd(numerator, denominator)?;
+        let side = |n: i128| {
+            n.checked_div(common)
+                .and_then(|n| i64::try_from(n).ok())
+                .ok_or_else(EngineError::precision)
+        };
+        Self::new(side(numerator)?, side(denominator)?)
+    }
+    pub const fn numerator(self) -> i64 {
+        self.numerator
+    }
+    pub const fn denominator(self) -> i64 {
+        self.denominator
+    }
+    /// Whether the fraction is at least zero and at most one.
+    pub const fn is_share(self) -> bool {
+        self.numerator >= 0 && self.numerator <= self.denominator
+    }
+    /// Whether `self` and `other` are the same number, whatever their terms.
+    pub fn same_value(self, other: Self) -> bool {
+        // Each product of two `i64`s fits in an `i128`.
+        i128::from(self.numerator).checked_mul(i128::from(other.denominator))
+            == i128::from(other.numerator).checked_mul(i128::from(self.denominator))
+    }
+    /// `self + other`, in lowest terms.
+    pub fn checked_add(self, other: Self) -> Result<Self, EngineError> {
+        let (a, b) = (i128::from(self.numerator), i128::from(self.denominator));
+        let (c, d) = (i128::from(other.numerator), i128::from(other.denominator));
+        let numerator = a
+            .checked_mul(d)
+            .zip(c.checked_mul(b))
+            .and_then(|(x, y)| x.checked_add(y))
+            .ok_or_else(EngineError::precision)?;
+        Self::lowest(
+            numerator,
+            b.checked_mul(d).ok_or_else(EngineError::precision)?,
+        )
+    }
+    /// The least common multiple of the denominators of `fractions`.
+    pub fn common_denominator(
+        fractions: impl IntoIterator<Item = Self>,
+    ) -> Result<i128, EngineError> {
+        fractions.into_iter().try_fold(1i128, |common, f| {
+            let d = i128::from(f.denominator);
+            common
+                .checked_div(gcd(common, d)?)
+                .and_then(|c| c.checked_mul(d))
+                .ok_or_else(EngineError::precision)
+        })
+    }
+    /// The numerator of `self` written over `denominator`, which must be a
+    /// multiple of its own denominator.
+    pub fn numerator_over(self, denominator: i128) -> Result<i128, EngineError> {
+        let own = i128::from(self.denominator);
+        if denominator.checked_rem(own) != Some(0) {
+            return Err(EngineError::invalid());
+        }
+        denominator
+            .checked_div(own)
+            .and_then(|m| m.checked_mul(i128::from(self.numerator)))
+            .ok_or_else(EngineError::precision)
+    }
+}
+fn gcd(mut a: i128, mut b: i128) -> Result<i128, EngineError> {
+    while b != 0 {
+        let rest = a.checked_rem(b).ok_or_else(EngineError::precision)?;
+        a = b;
+        b = rest;
+    }
+    a.checked_abs().ok_or_else(EngineError::precision)
+}
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FractionWire {
+    numerator: String,
+    denominator: String,
+}
+impl Serialize for Fraction {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        FractionWire {
+            numerator: self.numerator.to_string(),
+            denominator: self.denominator.to_string(),
+        }
+        .serialize(s)
+    }
+}
+impl<'de> Deserialize<'de> for Fraction {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let wire = FractionWire::deserialize(d)?;
+        let side = |text: &str| decimal(text).and_then(|n| i64::try_from(n).ok());
+        side(&wire.numerator)
+            .zip(side(&wire.denominator))
+            .and_then(|(n, d)| Self::new(n, d).ok())
+            .ok_or_else(|| serde::de::Error::custom("invalid fraction"))
+    }
+}
+impl Schema for Fraction {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"type":"object","additionalProperties":false,"required":["numerator","denominator"],"properties":{
+            "numerator":{"type":"string","pattern":"^(0|-?[1-9][0-9]{0,18})$","maxLength":20},
+            "denominator":{"type":"string","pattern":"^[1-9][0-9]{0,18}$","maxLength":19}
+        }})
     }
 }
 /// A rule grant's first version names the grant.

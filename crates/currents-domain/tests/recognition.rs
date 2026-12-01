@@ -6,7 +6,7 @@ use currents_types::{
     commands::AccountingIntent,
     errors::ErrorClass,
     evidence::{EvidenceAllocationV1, SourceAliasV1, SourceIdentityV1},
-    ids::{AccountId, CommitSeq, ComponentId, RecordId, SegmentId, UnitId},
+    ids::{AccountId, CommitSeq, ComponentId, Fraction, RecordId, Seconds, SegmentId, UnitId},
     ledger::{AccountClass, Lifecycle, NormalSign, PostingV1, RecognitionKind},
     policy::DatePolicyReferenceV1,
     recognition::{
@@ -415,10 +415,9 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
     let mut wire = serde_json::to_value(&request).unwrap();
     wire.as_object_mut().unwrap().remove("ownership");
     assert!(serde_json::from_value::<CatalogRequestV1>(wire).is_err());
-    request.ownership.denominator = CommitSeq(0);
+    request.ownership.share = Fraction::new(-1, 1).unwrap();
     assert!(CatalogEngine::set(&state, &request).is_err());
-    request.ownership.denominator = CommitSeq(1);
-    request.ownership.numerator = CommitSeq(2);
+    request.ownership.share = Fraction::new(2, 1).unwrap();
     assert!(CatalogEngine::set(&state, &request).is_err());
     request = catalog();
     request.ownership.account_id = id::<AccountId>(99);
@@ -429,7 +428,7 @@ fn complete_catalog_ownership_is_explicit_and_conflicts_reject() {
         panic!()
     };
     let mut conflict = request.ownership.clone();
-    conflict.denominator = CommitSeq(2);
+    conflict.share = Fraction::new(1, 2).unwrap();
     dataset.ownership_perimeter.push(conflict);
     assert!(CatalogEngine::set(&state, &request).is_err());
 }
@@ -562,9 +561,9 @@ fn policy_history_projection_is_exact_and_atomic_without_latest_fallback() {
     let before = state.dataset_policies().clone();
     let mut second = first.clone();
     second.version = 2;
-    second.freshness_seconds = CommitSeq(2);
+    second.freshness_seconds = Seconds(2);
     let mut conflict = first.clone();
-    conflict.freshness_seconds = CommitSeq(99);
+    conflict.freshness_seconds = Seconds(99);
     assert!(
         PolicyHistory::project(
             &state,

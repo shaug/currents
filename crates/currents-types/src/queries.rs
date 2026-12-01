@@ -5,11 +5,10 @@ use crate::{
     choices, codes, dto,
     evidence::{BalanceKindV1, CoverageV1, SourceIdentityV1},
     ids::{
-        AccountId, AssociationId, CommitSeq, ComponentId, LegId, ManualObservationId,
-        ObservationId, OrganizationId, PositionId, RecognitionId, RecordId,
+        AccountId, AssociationId, ComponentId, Fraction, LegId, ManualObservationId, ObservationId,
+        OrganizationId, PositionId, RecognitionId, RecordId, Seconds,
     },
     measure::{Money, Quantity, Rate},
-    policy::OwnershipShareV1,
     reconciliation::ReconciliationClaimV1,
     time::{DateScope, ReadBasis, SourceValue, TemporalValue},
 };
@@ -34,7 +33,7 @@ dto!(PositionAssertionV1 {
 // One current manual observation (C11) the position query lists for a
 // component: its amount in the source's convention, its as-of date, its
 // method and the owner's stated share.
-dto!(ManualAssertionV1 { id:ManualObservationId, component:ComponentId, amount:Amount, as_of:TemporalValue, method:String, ownership_share:SourceValue<OwnershipShareV1> });
+dto!(ManualAssertionV1 { id:ManualObservationId, component:ComponentId, amount:Amount, as_of:TemporalValue, method:String, ownership_share:SourceValue<Fraction> });
 dto!(AnchoredBalanceV1 { component:ComponentId, opening:RecognitionId, amount:SourceValue<Amount>, through:TemporalValue, dependencies:Vec<RecordId> });
 choices!(FreshnessStatus {
     Fresh,
@@ -46,7 +45,7 @@ dto!(FreshnessV1 {
     source: RecordId,
     status: FreshnessStatus,
     as_of: TemporalValue,
-    threshold_seconds: CommitSeq
+    threshold_seconds: Seconds
 });
 dto!(AggregateComponentV1 { component:ComponentId, amount:SourceValue<Amount>, evidence:Vec<RecordId> });
 // Why the household aggregate omits a component (C09), and what keeps it
@@ -113,11 +112,11 @@ impl Schema for AggregateV1 {
 // and observed day, the rate's freshness status and threshold, and the
 // exact product before the ownership share. `converted` is absent when the
 // rate is stale or unknown or the product is inexact.
-dto!(ConversionV1 { component:ComponentId, amount:Money, observation:ObservationId, rate:Rate, observed:TemporalValue, status:FreshnessStatus, threshold_seconds:CommitSeq, converted:Option<Money> });
+dto!(ConversionV1 { component:ComponentId, amount:Money, observation:ObservationId, rate:Rate, observed:TemporalValue, status:FreshnessStatus, threshold_seconds:Seconds, converted:Option<Money> });
 // A transfer between two counted components held at different shares, with
 // what it moved into or out of the household: the receiving share times the
 // amount less the sending share times the amount (C09, ruling G5 on #33).
-dto!(OwnershipEffectV1 { association:AssociationId, sending:ComponentId, receiving:ComponentId, amount:Amount, sending_share:OwnershipShareV1, receiving_share:OwnershipShareV1, household_change:SourceValue<Amount> });
+dto!(OwnershipEffectV1 { association:AssociationId, sending:ComponentId, receiving:ComponentId, amount:Amount, sending_share:Fraction, receiving_share:Fraction, household_change:SourceValue<Amount> });
 // Where a valued holding's quantity comes from: the component's selected
 // balance, or the quantity its position's recognitions post after the
 // quantity account's live opening.

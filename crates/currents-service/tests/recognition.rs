@@ -25,7 +25,10 @@ use currents_types::{
         ImportReceiptV1, ImportResult, ObservationKind, ObservationVersionV1, SourceAliasV1,
         SourceIdentityV1,
     },
-    ids::{AccountId, CommandId, CommitSeq, DatasetId, Digest, InstanceId, RecognitionId, UnitId},
+    ids::{
+        AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, Fraction, InstanceId,
+        RecognitionId, Seconds, UnitId,
+    },
     ledger::{AccountClass, NormalSign},
     policy::DatePolicyReferenceV1,
     recognition::{
@@ -149,7 +152,7 @@ fn synthetic_receipt(n: u32, observation: &ObservationVersionV1) -> Authoritativ
         cursor: SourceValue::Absent,
         contents: vec![ContentReferenceV1 {
             digest: observation.content_digest,
-            byte_count: CommitSeq(observation.sanitized_representation.len() as u64),
+            byte_count: Count(observation.sanitized_representation.len() as u64),
             media_type: "text/plain".into(),
         }],
     })
@@ -335,10 +338,9 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
         ErrorClass::Unauthorized
     );
     f.host.revoked.store(false, Ordering::SeqCst);
-    for (numerator, denominator, account) in [(1, 0, 10), (2, 1, 10), (1, 1, 99)] {
+    for (numerator, denominator, account) in [(-1, 1, 10), (2, 1, 10), (1, 1, 99)] {
         let mut invalid = valid.clone();
-        invalid.ownership.numerator = CommitSeq(numerator);
-        invalid.ownership.denominator = CommitSeq(denominator);
+        invalid.ownership.share = Fraction::new(numerator, denominator).unwrap();
         invalid.ownership.account_id = data::id::<AccountId>(account);
         body.operation = OperationV1::SetAccountCatalog(invalid);
         assert!(f.service.preview(f.ctx(), body.clone()).await.is_err());
@@ -354,7 +356,7 @@ async fn catalog_authority_and_ownership_negatives_leave_exact_prefix_unchanged(
     let mut change = valid;
     change.revision_id = data::id(13);
     change.prior_revision = Some(data::id(12));
-    change.ownership.denominator = CommitSeq(2);
+    change.ownership.share = Fraction::new(1, 2).unwrap();
     body.expected_head = accepted.through;
     body.operation = OperationV1::SetAccountCatalog(change);
     assert!(f.service.preview(f.ctx(), body).await.is_err());
@@ -776,7 +778,7 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
         panic!()
     };
     policy.version = 2;
-    policy.freshness_seconds = CommitSeq(2);
+    policy.freshness_seconds = Seconds(2);
     date.version = 2;
     date.bookkeeping = BookkeepingFallbackV1::Explicit;
     // Exercise existing immutable policy-version history, not a new policy-editing command.
@@ -815,11 +817,11 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     let mut state = snapshot(&store, empty).await;
     assert_eq!(
         state.dataset_policies()[&(data::id(104), 1)].freshness_seconds,
-        CommitSeq(1)
+        Seconds(1)
     );
     assert_eq!(
         state.dataset_policies()[&(data::id(104), 2)].freshness_seconds,
-        CommitSeq(2)
+        Seconds(2)
     );
     assert_eq!(
         state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0]

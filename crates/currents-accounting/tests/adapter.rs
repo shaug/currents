@@ -14,7 +14,7 @@ use currents_types::{
     },
     errors::EngineError,
     evidence::RelationshipKind,
-    ids::{CommitSeq, Digest, Id, RecognitionId, UnitId},
+    ids::{CommitSeq, Count, Digest, Fraction, Id, RecognitionId, UnitId},
     ledger::{
         AccountClass, AccountComponentV1, AuthorityKind, CorrectionV1, DecisionKind,
         InterpretationV1, Lifecycle, NormalSign, PostingV1, RecognitionKind, RecognitionV1,
@@ -59,8 +59,7 @@ fn account(n: u128, u: UnitId) -> AccountComponentV1 {
         aliases: vec![],
         ownership: OwnershipV1 {
             account_id: id(n),
-            numerator: CommitSeq(1),
-            denominator: CommitSeq(1),
+            share: Fraction::ONE,
         },
         coverage: vec![],
         opening_boundary: SourceValue::Unknown,
@@ -320,7 +319,7 @@ fn cur_009_1() {
     let bytes = AccountingAdapter::instruction_bytes(&frozen).unwrap();
     use sha2::{Digest as _, Sha256};
     manifest.instructions.digest = Digest(Sha256::digest(&bytes).into());
-    manifest.instructions.byte_count = CommitSeq(bytes.len() as u64);
+    manifest.instructions.byte_count = Count(bytes.len() as u64);
     manifest.decision_digest = frozen.decision_digest;
     assert!(AccountingAdapter::from_manifest(&manifest, &bytes).is_err());
 
@@ -583,8 +582,8 @@ async fn cur_009_4() {
             preconditions: s.accounting().unwrap().prefix.clone(),
             decision_digest: Digest([0; 32]),
             result_expectations: AccountingExpectationsV1 {
-                native_operation_count: CommitSeq(1),
-                financial_entry_count: CommitSeq(0),
+                native_operation_count: Count(1),
+                financial_entry_count: Count(0),
             },
         };
         one.decision_digest = AccountingAdapter::prebinding_digest(&one).unwrap();

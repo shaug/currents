@@ -22,8 +22,8 @@ use currents_types::{
     errors::EngineError,
     evidence::{RelationshipKind, ReportedFieldV1},
     ids::{
-        AccountId, AssignmentId, GrantId, LegId, OrganizationId, ProposalId, RecognitionId,
-        RecordId, UnitId,
+        AccountId, AssignmentId, Fraction, GrantId, LegId, OrganizationId, ProposalId,
+        RecognitionId, RecordId, UnitId,
     },
     ledger::{AuthorityKind, CorrectionV1, PostingV1},
     organization::{
@@ -210,15 +210,21 @@ fn split(purchase: u32, portions: &[CategoryPortionV1]) -> OrganizationChangeV1 
     }
 }
 
+/// Each category with its share `numerator / denominator`.
+fn ratios(shares: &[(u32, i64, i64)]) -> Vec<CategoryRatioV1> {
+    shares
+        .iter()
+        .map(|&(n, numerator, denominator)| CategoryRatioV1 {
+            category: id(n),
+            share: Fraction::new(numerator, denominator).unwrap(),
+        })
+        .collect()
+}
+
 /// The owner splits `purchase`'s leg equally among `categories`.
 fn thirds(purchase: u32, categories: &[u32]) -> OrganizationChangeV1 {
-    let ratios = categories
-        .iter()
-        .map(|n| CategoryRatioV1 {
-            category: id(*n),
-            weight: 1,
-        })
-        .collect();
+    let each = i64::try_from(categories.len()).unwrap();
+    let ratios = ratios(&categories.iter().map(|n| (*n, 1, each)).collect::<Vec<_>>());
     OrganizationChangeV1 {
         authority: AuthorityKind::Owner,
         grant: None,
@@ -1702,12 +1708,7 @@ fn cur_019_2_largest_remainder_is_deterministic() {
             portion(h, cents("/thirds/portions_cents/1")),
             portion(p, cents("/thirds/portions_cents/2")),
         ],
-        ratios: [g, h, p]
-            .map(|n| CategoryRatioV1 {
-                category: id(n),
-                weight: 1,
-            })
-            .to_vec(),
+        ratios: ratios(&[(g, 1, 3), (h, 1, 3), (p, 1, 3)]),
         remainder: usd(cents("/thirds/remainder_cents")),
         rule: SplitRuleV1::LargestRemainder,
     };
@@ -1720,19 +1721,30 @@ fn cur_019_2_largest_remainder_is_deterministic() {
         replacing(AssignedValueV1::Split(expected.clone()))
     );
 
-    // A zero weight has no share.
-    let mut zero = thirds(L6, &[g, h]);
-    zero.values[0].change = replacing(LegValueV1::Ratios(vec![
-        CategoryRatioV1 {
-            category: id(g),
-            weight: 1,
-        },
-        CategoryRatioV1 {
-            category: id(h),
-            weight: 0,
-        },
-    ]));
-    organized.refuses(&zero);
+    // A zero share, and shares that do not sum to one, are refused.
+    for shares in [[(g, 1, 1), (h, 0, 1)], [(g, 1, 3), (h, 1, 3)]] {
+        let mut wrong = thirds(L6, &[g, h]);
+        wrong.values[0].change = replacing(LegValueV1::Ratios(ratios(&shares)));
+        organized.refuses(&wrong);
+    }
+
+    // Shares over different denominators split at their exact values: 1/2,
+    // 1/3 and 1/6 of -100.00 USD round to -50.00, -33.33 and -16.66, and
+    // the -0.01 remainder goes to Pharmacy's larger fraction.
+    let mut mixed = thirds(L6, &[g, h, p]);
+    let shares = ratios(&[(g, 1, 2), (h, 1, 3), (p, 1, 6)]);
+    mixed.values[0].change = replacing(LegValueV1::Ratios(shares.clone()));
+    let preview = OrganizationEngine::set(&organized.state, &mixed).unwrap();
+    let mixed = CategorySplitV1 {
+        portions: vec![portion(g, -5000), portion(h, -3333), portion(p, -1667)],
+        ratios: shares,
+        remainder: usd(-1),
+        rule: SplitRuleV1::LargestRemainder,
+    };
+    assert_eq!(
+        assignment(&preview.plan).change,
+        replacing(AssignedValueV1::Split(mixed))
+    );
 
     // The committed record replays with the same bytes.
     let (plan, _) = organized.change(&thirds(L6, &orders[3]));

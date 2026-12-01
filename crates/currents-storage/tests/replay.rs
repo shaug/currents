@@ -16,7 +16,7 @@ use currents_types::{
         ImportCaptureMetadataV1, ImportReceiptV1, ImportResult, ObservationKind,
         ObservationVersionV1, ParseProductV1, SourceIdentityV1,
     },
-    ids::{CommandId, CommitSeq, Digest, ParseProductId, UnitId},
+    ids::{CommandId, CommitSeq, Count, Digest, ParseProductId, UnitId},
     ledger::{UnitDefinition, UnitKind},
     organization::{OrganizationKindV1, OrganizationRecordV1},
     records::AuthoritativeRecordV1,
@@ -584,7 +584,7 @@ async fn append_import_history(
     let staged_metadata = source.stage(&capture_bytes).await.unwrap();
     let capture_reference = ContentReferenceV1 {
         digest: staged_metadata.digest(),
-        byte_count: CommitSeq(capture_bytes.len() as u64),
+        byte_count: Count(capture_bytes.len() as u64),
         media_type: CAPTURE_METADATA_MEDIA_TYPE.into(),
     };
     let product = ParseProductV1 {
@@ -622,7 +622,7 @@ async fn append_import_history(
             contents: vec![
                 ContentReferenceV1 {
                     digest: raw.digest(),
-                    byte_count: CommitSeq(content.len() as u64),
+                    byte_count: Count(content.len() as u64),
                     media_type: "text/plain".into(),
                 },
                 capture_reference.clone(),

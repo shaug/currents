@@ -16,8 +16,8 @@ use currents_types::{
     errors::EngineError,
     evidence::ObservationVersionV1,
     ids::{
-        AssignmentId, GrantId, Id, LegId, ObservationId, OrganizationId, ProposalId, RecordId,
-        UnitId,
+        AssignmentId, Fraction, GrantId, Id, LegId, ObservationId, OrganizationId, ProposalId,
+        RecordId, UnitId,
     },
     ledger::{AuthorityKind, FinancialLegV1},
     organization::{
@@ -67,7 +67,7 @@ pub enum LegValueV1 {
     Tags(Vec<OrganizationId>),
     /// Each category's exact portion of the leg's signed amount.
     Amounts(Vec<CategoryPortionV1>),
-    /// Each category's weight. Portions round to the unit's scale by the
+    /// Each category's share. Portions round to the unit's scale by the
     /// largest remainder.
     Ratios(Vec<CategoryRatioV1>),
 }
@@ -419,8 +419,8 @@ fn by_ratio(
         .coefficient
         .checked_abs()
         .ok_or_else(|| EngineError::refused(field))?;
-    let weights: Vec<i128> = ratios.iter().map(|r| i128::from(r.weight)).collect();
-    let split = largest_remainder(magnitude, &weights).map_err(|_| EngineError::refused(field))?;
+    let split = largest_remainder(magnitude, &weights(&ratios, field)?)
+        .map_err(|_| EngineError::refused(field))?;
     let signed = |units: i128| -> Result<Amount, EngineError> {
         let coefficient = units
             .checked_mul(sign)
@@ -440,6 +440,23 @@ fn by_ratio(
         remainder: signed(split.remainder)?,
         rule: SplitRuleV1::LargestRemainder,
     })
+}
+
+/// Each ratio's share written over the shares' least common denominator.
+/// Each share is positive, and the shares sum to exactly one.
+fn weights(ratios: &[CategoryRatioV1], field: &'static str) -> Result<Vec<i128>, EngineError> {
+    let refused = |_| EngineError::refused(field);
+    let common = Fraction::common_denominator(ratios.iter().map(|r| r.share)).map_err(refused)?;
+    let weights = ratios
+        .iter()
+        .map(|r| r.share.numerator_over(common))
+        .collect::<Result<Vec<i128>, EngineError>>()
+        .map_err(refused)?;
+    let sum = weights.iter().try_fold(0i128, |sum, w| sum.checked_add(*w));
+    if weights.iter().any(|w| *w < 1) || sum != Some(common) {
+        return Err(EngineError::refused(field));
+    }
+    Ok(weights)
 }
 
 /// `root` and every definition whose parent chain, read through each
@@ -1109,7 +1126,7 @@ fn holdable(
 /// portions. Each portion is in the leg's unit, representable at its scale,
 /// and zero or of the leg's sign. An `ExactAmounts` split has no ratios and
 /// a zero remainder; a `LargestRemainder` split is exactly what its ratios,
-/// each a positive weight on a portion's category, give.
+/// each a positive share on a portion's category, give.
 fn exact_split(
     next: Overlay<'_>,
     leg: LegId,
@@ -1143,7 +1160,7 @@ fn exact_split(
                     .ratios
                     .iter()
                     .zip(&split.portions)
-                    .all(|(r, p)| r.weight > 0 && r.category == p.category)
+                    .all(|(r, p)| r.category == p.category)
                 && by_ratio(amount, exponent, split.ratios.clone(), "value")? == *split
         }
     })

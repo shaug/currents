@@ -5,7 +5,7 @@ use crate::{
     dto,
     evidence::ContentReferenceV1,
     ids::{
-        AccountId, CommitSeq, DatePolicyId, Digest, LineageId, ManifestId, PostingId,
+        AccountId, CommitSeq, Count, DatePolicyId, Digest, LineageId, ManifestId, PostingId,
         RecognitionId, UnitId,
     },
     ledger::{AccountClass, PostingV1, UnitDefinition},
@@ -67,8 +67,8 @@ dto!(NativeCalendarV1 {
 dto!(NativePolicyV1 { effective: String });
 tagged!(FrozenNativeOperationV1 {Policy(NativePolicyV1),Calendar(NativeCalendarV1),Unit(UnitDefinition),Account(NativeAccountMappingV1),Entry(FrozenEntryV1)});
 dto!(AccountingExpectationsV1 {
-    native_operation_count: CommitSeq,
-    financial_entry_count: CommitSeq
+    native_operation_count: Count,
+    financial_entry_count: Count
 });
 /// C05 caps one atomic closure at this many native operations.
 pub const MAX_CLOSURE_OPERATIONS: usize = 20_000;

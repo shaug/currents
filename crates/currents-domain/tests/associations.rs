@@ -10,7 +10,7 @@ use currents_types::{
     commands::AccountingIntent,
     errors::ErrorClass,
     evidence::{ContentReferenceV1, RelationshipKind, SourceAliasV1, SourceIdentityV1},
-    ids::{AccountId, CommitSeq, Digest, LegId, RecordId, UnitId},
+    ids::{AccountId, CommitSeq, Count, Digest, LegId, RecordId, UnitId},
     ledger::{AccountClass, RecognitionV1},
     policy::PolicyReferenceV1,
     recognition::{AccountOriginV1, CatalogRequestV1},
@@ -787,7 +787,7 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
         "source_revision":"original", "corrections":[{"facet":"gross","expected_amount":"5000","amount":"5200"}]});
     let content = ContentReferenceV1 {
         digest: Digest([2; 32]),
-        byte_count: CommitSeq(100),
+        byte_count: Count(100),
         media_type: "application/vnd.currents.synthetic-amount-correction.v1+json".into(),
     };
     let Some(AuthoritativeRecordV1::ImportReceipt(mut receipt)) =

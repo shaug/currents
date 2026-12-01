@@ -10,7 +10,7 @@ use currents_types::{
     evidence::{
         ContentReferenceV1, EvidenceContentV1, ImportContextV1, ImportReceiptV1, ImportResult,
     },
-    ids::{CaptureId, CommitSeq, Digest, RecordId, RelationshipParseId},
+    ids::{CaptureId, Count, Digest, RecordId, RelationshipParseId},
     time::SourceValue,
 };
 pub struct RelationshipSourceParser;
@@ -69,7 +69,7 @@ impl RelationshipSourceParser {
         }
         let raw = ContentReferenceV1 {
             digest: Digest(Sha256::digest(&input.bytes).into()),
-            byte_count: CommitSeq(input.bytes.len() as u64),
+            byte_count: Count(input.bytes.len() as u64),
             media_type: RELATIONSHIP_SOURCE_MEDIA.into(),
         };
         let receipt = ImportReceiptV1 {
@@ -147,7 +147,7 @@ impl RelationshipSourceParser {
         let row = correction.apply("corrections", previous)?;
         let profile = ContentReferenceV1 {
             digest: Digest(Sha256::digest(&profile_bytes).into()),
-            byte_count: CommitSeq(profile_bytes.len() as u64),
+            byte_count: Count(profile_bytes.len() as u64),
             media_type: RELATIONSHIP_CORRECTION_MEDIA.into(),
         };
         let receipt = ImportReceiptV1 {

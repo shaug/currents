@@ -151,8 +151,7 @@ fn typed(name: &str, value: &Value) -> bool {
     }
 }
 
-/// Whether `text` matches `pattern`, one of the four patterns the schema
-/// uses.
+/// Whether `text` matches `pattern`, one of the patterns the schema uses.
 fn matches(pattern: &str, text: &str) -> bool {
     // "0", or up to `digits` digits with no leading zero.
     let decimal = |s: &str, digits: usize| {
@@ -164,6 +163,11 @@ fn matches(pattern: &str, text: &str) -> bool {
     match pattern {
         "^-?(0|[1-9][0-9]{0,38})$" => decimal(text.strip_prefix('-').unwrap_or(text), 39),
         "^(0|[1-9][0-9]{0,19})$" => decimal(text, 20),
+        "^(0|-?[1-9][0-9]{0,18})$" => {
+            let digits = text.strip_prefix('-').unwrap_or(text);
+            text == "0" || (digits != "0" && decimal(digits, 19))
+        }
+        "^[1-9][0-9]{0,18}$" => text != "0" && decimal(text, 19),
         "^[0-9a-f]{64}$" => {
             text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         }

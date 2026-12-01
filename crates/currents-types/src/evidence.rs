@@ -6,7 +6,7 @@ use crate::{
     errors::EngineError,
     fx::FxRatesV1,
     ids::{
-        AccountId, CommitSeq, ConnectionId, DeviceId, Digest, FacetId, FxRatesId, ObservationId,
+        AccountId, ConnectionId, Count, DeviceId, Digest, FacetId, FxRatesId, ObservationId,
         ParseProductId, ReceiptId, RecordId, SecurityId, SnapshotId,
     },
     investments::{HoldingsSnapshotV1, SecuritySourceIdV1},
@@ -270,7 +270,7 @@ dto!(SourceAliasV1 {
 });
 dto!(ContentReferenceV1 {
     digest: Digest,
-    byte_count: CommitSeq,
+    byte_count: Count,
     media_type: String
 });
 dto!(ImportReceiptV1 { id:ReceiptId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, contents:Vec<ContentReferenceV1> });

@@ -10,7 +10,8 @@ use currents_types::{
     errors::EngineError,
     evidence::ContentReferenceV1,
     ids::{
-        AccountId, CommitSeq, DatePolicyId, Digest, LineageId, ManifestId, RecognitionId, UnitId,
+        AccountId, CommitSeq, Count, DatePolicyId, Digest, LineageId, ManifestId, RecognitionId,
+        UnitId,
     },
     ledger::{CorrectionV1, PostingV1, RecognitionCorrectionRemapV1, RecognitionV1},
     records::AuthoritativeRecordV1,
@@ -121,8 +122,8 @@ impl AccountingAdapter {
             schema_version: 1,
             native_semantics: 1,
             result_expectations: AccountingExpectationsV1 {
-                native_operation_count: CommitSeq(operations.len() as u64),
-                financial_entry_count: CommitSeq(financial as u64),
+                native_operation_count: Count(operations.len() as u64),
+                financial_entry_count: Count(financial as u64),
             },
             operations,
             preconditions: index.prefix.clone(),
@@ -444,7 +445,7 @@ impl AccountingAdapter {
             native_semantics: 1,
             instructions: ContentReferenceV1 {
                 digest: digest(&bytes),
-                byte_count: CommitSeq(bytes.len() as u64),
+                byte_count: Count(bytes.len() as u64),
                 media_type: MEDIA.into(),
             },
             preconditions: batch.preconditions.clone(),
