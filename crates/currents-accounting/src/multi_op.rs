@@ -92,8 +92,12 @@ pub struct ClosureControl {
     pub(crate) observed_full: AtomicBool,
     #[cfg(feature = "synthetic-test-fixtures")]
     released: AtomicBool,
+    /// Wakes the writer at its synthetic pause point on release or cancellation.
     #[cfg(feature = "synthetic-test-fixtures")]
-    waker: std::sync::Mutex<Option<std::task::Waker>>,
+    resume: tokio::sync::Notify,
+    /// Wakes a test once the writer reaches its synthetic pause point.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) paused: tokio::sync::Notify,
 }
 impl ClosureControl {
     /// Returns true if cancellation was requested before COMMIT submission.
@@ -105,11 +109,7 @@ impl ClosureControl {
             .is_ok()
             || self.phase.load(Ordering::SeqCst) == 1;
         #[cfg(feature = "synthetic-test-fixtures")]
-        if let Ok(waker) = self.waker.lock()
-            && let Some(waker) = &*waker
-        {
-            waker.wake_by_ref();
-        }
+        self.resume.notify_waiters();
         requested
     }
     pub fn completed_operations(&self) -> usize {
@@ -170,34 +170,21 @@ impl ClosureControl {
     }
     #[cfg(feature = "synthetic-test-fixtures")]
     pub(crate) async fn test_pause(&self) {
-        std::future::poll_fn(|cx| {
+        self.paused.notify_one();
+        loop {
+            let resumed = self.resume.notified();
+            let mut resumed = std::pin::pin!(resumed);
+            resumed.as_mut().enable();
             if self.released.load(Ordering::SeqCst) || self.phase.load(Ordering::SeqCst) == 1 {
-                return std::task::Poll::Ready(());
+                return;
             }
-            if let Ok(mut waker) = self.waker.lock() {
-                *waker = Some(cx.waker().clone());
-            }
-            if self.released.load(Ordering::SeqCst) || self.phase.load(Ordering::SeqCst) == 1 {
-                std::task::Poll::Ready(())
-            } else {
-                std::task::Poll::Pending
-            }
-        })
-        .await;
-    }
-    /// True once the writer has waited at the synthetic pause point.
-    #[cfg(feature = "synthetic-test-fixtures")]
-    pub(crate) fn test_paused(&self) -> bool {
-        self.waker.lock().is_ok_and(|waker| waker.is_some())
+            resumed.await;
+        }
     }
     #[cfg(feature = "synthetic-test-fixtures")]
     pub(crate) fn test_release(&self) {
         self.released.store(true, Ordering::SeqCst);
-        if let Ok(waker) = self.waker.lock()
-            && let Some(waker) = &*waker
-        {
-            waker.wake_by_ref();
-        }
+        self.resume.notify_waiters();
     }
     /// True once COMMIT submission won the cancellation race. This is not a
     /// successful commit receipt; lookup/audit still resolves an unknown outcome.

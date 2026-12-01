@@ -6,8 +6,8 @@ use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
     evidence::{
-        CaptureBatchV1, HoldingsProfileV1, HoldingsSecurityV1, ImportContextV1, ImportFormatV1,
-        ImportRowIdsV1, ObservationKind, ParserProfileV1, SourceIdentityV1,
+        CaptureBatchV1, CaptureFormatV1, HoldingsProfileV1, HoldingsSecurityV1, ImportContextV1,
+        ImportFormatV1, ImportRowIdsV1, ObservationKind, ParserProfileV1, SourceIdentityV1,
     },
     ids::Id,
     investments::SecuritySourceIdV1,
@@ -166,7 +166,10 @@ fn cur_021_price_rejects_bad_input() {
         batch.products[0].product.facets[0].amount,
         SourceValue::Known(price)
     );
-    let [recorded] = batch.snapshot.as_deref().unwrap().prices.as_slice() else {
+    let CaptureFormatV1::SyntheticHoldings(snapshot) = &batch.format else {
+        panic!("a holdings batch")
+    };
+    let [recorded] = snapshot.prices.as_slice() else {
         panic!("one price")
     };
     assert_eq!(

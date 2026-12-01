@@ -918,13 +918,7 @@ mod tests {
                 "amount": {"coefficient": "-100000", "scale": 2, "unit_id": "00000000-0000-0000-0000-000000000001"}
             })
         };
-        let portion = |class: &str, account: &str, amount: &str| {
-            serde_json::json!({
-                "class": class,
-                "account": account,
-                "amount": {"state": "Known", "value": {"coefficient": amount, "scale": 2, "unit_id": "00000000-0000-0000-0000-000000000001"}}
-            })
-        };
+        let usd = |amount: &str| serde_json::json!({"coefficient": amount, "scale": 2, "unit_id": "00000000-0000-0000-0000-000000000001"});
         let principal = match principal {
             serde_json::Value::Null => principal,
             source_n => serde_json::json!({
@@ -939,11 +933,11 @@ mod tests {
             "event_id": "00000000-0000-0000-0000-000000000921",
             "cash": {"leg_id": "00000000-0000-0000-0000-000000000923", "source": source(930)},
             "principal_leg": principal,
-            "portions": [
-                portion("Principal", "00000000-0000-0000-0000-000000000810", "70000"),
-                portion("Interest", "00000000-0000-0000-0000-000000000850", "25000"),
-                portion("Fee", "00000000-0000-0000-0000-000000000860", "5000")
-            ],
+            "portions": {
+                "principal": {"state": "Known", "value": usd("70000")},
+                "interest": {"account": "00000000-0000-0000-0000-000000000850", "amount": {"state": "Known", "value": usd("25000")}},
+                "fees": [{"account": "00000000-0000-0000-0000-000000000860", "amount": usd("5000")}]
+            },
             "unresolved": null,
             "recognition": "00000000-0000-0000-0000-000000000924",
             "interpretation": {"kind": "Interpretation", "authority": "Owner", "evidence": ["00000000-0000-0000-0000-000000000930"], "reason": "synthetic"},
@@ -979,7 +973,7 @@ mod tests {
             assert!(refers(&["ObservationVersion"], row));
         }
         assert!(refers(&["AddressedParseProduct"], "941"));
-        for account in ["810", "850", "860"] {
+        for account in ["850", "860"] {
             assert!(refers(&["Account"], account));
         }
         assert!(refers(&["Unit"], "001"));

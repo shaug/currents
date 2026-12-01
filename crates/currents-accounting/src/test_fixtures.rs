@@ -73,9 +73,9 @@ pub fn fault_control(fault: ClosureFault) -> crate::ClosureControl {
 pub fn release_control(control: &crate::ClosureControl) {
     control.test_release();
 }
-/// True once the writer waits at the control's pause point.
-pub fn paused(control: &crate::ClosureControl) -> bool {
-    control.test_paused()
+/// Waits until the writer reaches the control's pause point.
+pub async fn wait_paused(control: &crate::ClosureControl) {
+    control.paused.notified().await;
 }
 
 pub fn observed_sqlite_full(control: &crate::ClosureControl) -> bool {

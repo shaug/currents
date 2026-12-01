@@ -1046,39 +1046,32 @@
         },
         "sources": []
       },
-      "portions": [
-        {
-          "class": "Principal",
-          "account": "00000000-0000-0000-0000-000000005110",
-          "amount": {
-            "state": "Known",
-            "value": {
-              "coefficient": "700",
-              "scale": 0,
-              "unit_id": "00000000-0000-0000-0000-000000000001"
-            }
+      "portions": {
+        "principal": {
+          "state": "Known",
+          "value": {
+            "coefficient": "700",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
           }
         },
-        {
-          "class": "Interest",
+        "interest": {
           "account": "00000000-0000-0000-0000-000000005120",
           "amount": {
             "state": "Unknown"
           }
         },
-        {
-          "class": "Fee",
-          "account": "00000000-0000-0000-0000-000000005130",
-          "amount": {
-            "state": "Known",
-            "value": {
+        "fees": [
+          {
+            "account": "00000000-0000-0000-0000-000000005130",
+            "amount": {
               "coefficient": "50",
               "scale": 0,
               "unit_id": "00000000-0000-0000-0000-000000000001"
             }
           }
-        }
-      ],
+        ]
+      },
       "unresolved_account": "00000000-0000-0000-0000-000000005140",
       "terms": {
         "recognition_id": "00000000-0000-0000-0000-000000005304",

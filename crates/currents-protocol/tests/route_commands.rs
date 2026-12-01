@@ -106,7 +106,7 @@ const CUR_024: [Vector; 4] = [
     (
         "specified-commands.json",
         "RecordLoanPayment",
-        "da3ee192cc83603744955e45630f0c88d94f82facfc7b665e9acc5bf9fdbd34e",
+        "25c5f4dbe42ff734d21eaed8aca98603a2f5b5116051d113ec8a61bc0a09ce3a",
     ),
     (
         "operations.json",
@@ -116,7 +116,7 @@ const CUR_024: [Vector; 4] = [
     (
         "operations.json",
         "RecordLoanPayment",
-        "4cf9b5a15d4b73da0f6a4cb1ae03054d2170c488089e8de8d75f657a6e8b5c0b",
+        "e45a364f678c0172bf3f0d559f40d7a4c7306a1a59497773848a741f46eaa175",
     ),
 ];
 
