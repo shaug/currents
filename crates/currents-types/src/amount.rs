@@ -130,6 +130,12 @@ impl Amount {
             self.unit_id,
         )
     }
+    /// `self` times `numerator / denominator`, exactly, at the smallest scale
+    /// from `min_scale` to 18 that holds the product, or `None` when no such
+    /// scale does.
+    pub fn exact_ratio(&self, numerator: i128, denominator: i128, min_scale: u8) -> Option<Self> {
+        (min_scale..=18).find_map(|scale| self.checked_ratio(numerator, denominator, scale).ok())
+    }
     pub fn decimal_string(&self) -> Result<String, EngineError> {
         let v = self.normalized()?;
         let neg = if v.coefficient < 0 { "-" } else { "" };
