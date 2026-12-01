@@ -17,6 +17,7 @@ serde_json.workspace = true
 time.workspace = true
 sha2.workspace = true
 currents-types.workspace = true
+currents-cipher.workspace = true
 doubleentry.workspace = true
 sqlx.workspace = true
 serde_json_canonicalizer.workspace = true
@@ -27,4 +28,3 @@ currents-types = { workspace = true, features = ["synthetic-test-fixtures"] }
 currents-storage = { workspace = true, features = ["synthetic-test-fixtures"] }
 tokio.workspace = true
 tempfile.workspace = true
-currents-cipher.workspace = true

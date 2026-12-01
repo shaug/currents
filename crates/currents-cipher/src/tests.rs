@@ -266,3 +266,50 @@ fn the_key_statement_is_never_cached() {
     });
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// A driver error that carries only a SQLite result code.
+#[derive(Debug)]
+struct Code(&'static str);
+impl fmt::Display for Code {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Code {}
+impl sqlx::error::DatabaseError for Code {
+    fn message(&self) -> &str {
+        self.0
+    }
+    fn code(&self) -> Option<std::borrow::Cow<'_, str>> {
+        Some(self.0.into())
+    }
+    fn as_error(&self) -> &(dyn std::error::Error + Send + Sync + 'static) {
+        self
+    }
+    fn as_error_mut(&mut self) -> &mut (dyn std::error::Error + Send + Sync + 'static) {
+        self
+    }
+    fn into_error(self: Box<Self>) -> Box<dyn std::error::Error + Send + Sync + 'static> {
+        self
+    }
+    fn kind(&self) -> sqlx::error::ErrorKind {
+        sqlx::error::ErrorKind::Other
+    }
+}
+
+#[test]
+fn driver_errors_sort_by_result_code() {
+    let sort = |code| CipherError::of(&sqlx::Error::Database(Box::new(Code(code))));
+    assert_eq!(
+        CipherError::of(&sqlx::Error::PoolTimedOut),
+        CipherError::Unavailable
+    );
+    // Busy, locked, an I/O error and a full disk, with extended codes.
+    for code in ["5", "517", "6", "262", "10", "266", "778", "13"] {
+        assert_eq!(sort(code), CipherError::Unavailable, "{code}");
+    }
+    // A generic error, a corrupt page, a constraint and not a database.
+    for code in ["1", "11", "19", "1555", "26"] {
+        assert_eq!(sort(code), CipherError::Rejected, "{code}");
+    }
+}

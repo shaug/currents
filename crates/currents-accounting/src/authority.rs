@@ -1,5 +1,6 @@
 //! Narrow C04 authority transaction; C05 operation freezing is not implemented here.
-use crate::{AtomicFailure, AtomicStore, PreparedNativeOperation};
+use crate::{AtomicFailure, AtomicStore, PreparedNativeOperation, atomic::failure, cipher_failure};
+use currents_cipher::CipherError;
 use currents_types::{
     commands::NativeHead,
     errors::EngineError,
@@ -7,7 +8,7 @@ use currents_types::{
 };
 use doubleentry::{
     LedgerId,
-    store::CurrentsAuthorityTransaction,
+    store::{CurrentsAuthorityTransaction, StoreError, StoreErrorKind},
     transparency::{Checkpoint, KeyName},
 };
 use sha2::{Digest as _, Sha256};
@@ -28,6 +29,26 @@ pub fn verify_native_checkpoint(head: &NativeHead, text: &str) -> Result<(), Eng
         return Err(EngineError::invalid());
     }
     Ok(())
+}
+/// Sorts a failure inside the writer transaction as every read is sorted: a
+/// driver error goes through `CipherError::of`. Without one, doubleentry
+/// judged the failure itself: a lock it stopped waiting for can pass on
+/// retry, stored data that fails its checks is damage, and a native
+/// operation it refused is the command's to correct.
+fn sorted(error: StoreError) -> EngineError {
+    use std::error::Error as _;
+    let driver = error
+        .source()
+        .and_then(|source| source.downcast_ref::<sqlx::Error>());
+    if let Some(driver) = driver {
+        cipher_failure(CipherError::of(driver))
+    } else if error.is_transient() {
+        EngineError::unavailable()
+    } else if matches!(error.kind(), StoreErrorKind::Integrity) {
+        failure()
+    } else {
+        EngineError::invalid()
+    }
 }
 /// Private trusted storage component. It exposes neither native commands nor SQL.
 pub struct AuthorityTransaction<'a> {
@@ -56,10 +77,7 @@ impl AtomicStore {
             .map(|inner| AuthorityTransaction { inner, command })
             .map_err(|e| match command {
                 Some(command) if e.may_have_applied() => AtomicFailure::Unknown(command),
-                _ => AtomicFailure::RolledBack(crate::atomic::unavailable_or(
-                    e.is_transient(),
-                    EngineError::invalid(),
-                )),
+                _ => AtomicFailure::RolledBack(sorted(e)),
             })
     }
 }
@@ -68,7 +86,7 @@ impl AuthorityTransaction<'_> {
         self.inner
             .command(command.uuid().as_bytes())
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     pub async fn apply_native(
         &mut self,
@@ -77,7 +95,7 @@ impl AuthorityTransaction<'_> {
         self.inner
             .apply_native(&operation.operation)
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     pub async fn apply_closure(
         &mut self,
@@ -138,8 +156,7 @@ impl AuthorityTransaction<'_> {
                                 .store(true, std::sync::atomic::Ordering::SeqCst);
                         }
                     }
-                    let _ = error;
-                    EngineError::invalid()
+                    sorted(error)
                 })?;
             control.advance(match &operation.operation {
                 doubleentry::store::Op::Batch(items) => items.len(),
@@ -150,10 +167,7 @@ impl AuthorityTransaction<'_> {
                 let fault = control.test_fault.load(std::sync::atomic::Ordering::SeqCst);
                 let count = control.completed_operations();
                 if fault == 1 && count == 600 {
-                    self.inner
-                        .test_exhaust_pages()
-                        .await
-                        .map_err(|_| EngineError::invalid())?;
+                    self.inner.test_exhaust_pages().await.map_err(sorted)?;
                 }
                 if (fault == 2 && count == 600) || (fault == 3 && count == 1200) {
                     control.test_pause().await;
@@ -172,7 +186,7 @@ impl AuthorityTransaction<'_> {
         self.inner.checkpoint()
     }
     pub async fn tip(&mut self) -> Result<Option<Vec<u8>>, EngineError> {
-        self.inner.tip().await.map_err(|_| EngineError::invalid())
+        self.inner.tip().await.map_err(sorted)
     }
     pub async fn insert_commit(
         &mut self,
@@ -185,7 +199,7 @@ impl AuthorityTransaction<'_> {
         self.inner
             .insert_commit(seq, previous, digest, canonical, command)
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     pub async fn insert_item(
         &mut self,
@@ -197,7 +211,7 @@ impl AuthorityTransaction<'_> {
         self.inner
             .insert_item(seq, position, kind, digest)
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     pub async fn insert_definition(
         &mut self,
@@ -210,7 +224,7 @@ impl AuthorityTransaction<'_> {
         self.inner
             .insert_definition(kind, id, version, seq, position)
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     pub async fn definition(
         &mut self,
@@ -221,17 +235,14 @@ impl AuthorityTransaction<'_> {
         self.inner
             .definition(kind, id, version)
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     /// Many `definition` lookups in one statement, answered in probe order.
     pub async fn definitions(
         &mut self,
         probes: &[(&str, &str, Option<i64>)],
     ) -> Result<Vec<Option<i64>>, EngineError> {
-        self.inner
-            .definitions(probes)
-            .await
-            .map_err(|_| EngineError::invalid())
+        self.inner.definitions(probes).await.map_err(sorted)
     }
     /// For each ID, how many of `kinds` define it at or before commit
     /// `through`, in one statement.
@@ -250,10 +261,7 @@ impl AuthorityTransaction<'_> {
         &mut self,
         id: &str,
     ) -> Result<Option<(Vec<u8>, i64)>, EngineError> {
-        self.inner
-            .dataset_commit(id)
-            .await
-            .map_err(|_| EngineError::invalid())
+        self.inner.dataset_commit(id).await.map_err(sorted)
     }
     pub async fn insert_reference(
         &mut self,
@@ -266,7 +274,7 @@ impl AuthorityTransaction<'_> {
         self.inner
             .insert_reference(seq, position, kind, id, version)
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     pub async fn promote_content(
         &mut self,
@@ -278,13 +286,10 @@ impl AuthorityTransaction<'_> {
         self.inner
             .promote_content(token, digest, size, seq)
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     pub async fn content_size(&mut self, digest: &[u8]) -> Result<Option<i64>, EngineError> {
-        self.inner
-            .content_size(digest)
-            .await
-            .map_err(|_| EngineError::invalid())
+        self.inner.content_size(digest).await.map_err(sorted)
     }
     pub async fn insert_content_reference(
         &mut self,
@@ -295,7 +300,7 @@ impl AuthorityTransaction<'_> {
         self.inner
             .insert_content_reference(seq, position, digest)
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     pub async fn commit_controlled(
         self,
@@ -305,31 +310,40 @@ impl AuthorityTransaction<'_> {
         if control.test_fault.load(std::sync::atomic::Ordering::SeqCst) == 4 {
             control.test_pause().await;
         }
-        let failed = self.failed();
+        let command = self.command;
         self.commit().await?;
         #[cfg(feature = "synthetic-test-fixtures")]
-        if control.test_fault.load(std::sync::atomic::Ordering::SeqCst) == 4 {
-            return Err(failed);
+        if let (4, Some(command)) = (
+            control.test_fault.load(std::sync::atomic::Ordering::SeqCst),
+            command,
+        ) {
+            return Err(AtomicFailure::Unknown(command));
         }
-        let _ = (control, failed);
+        let _ = (control, command);
         Ok(())
     }
     pub async fn commit(self) -> Result<(), AtomicFailure> {
-        let failed = self.failed();
-        self.inner.commit().await.map_err(|_| failed)
+        let command = self.command;
+        self.inner
+            .commit()
+            .await
+            .map_err(|error| unfinished(command, error))
     }
     pub async fn rollback(self) -> Result<(), AtomicFailure> {
-        let failed = self.failed();
-        self.inner.rollback().await.map_err(|_| failed)
+        let command = self.command;
+        self.inner
+            .rollback()
+            .await
+            .map_err(|error| unfinished(command, error))
     }
-    /// A failure to finish leaves a command's outcome unknown. An audit
-    /// wrote nothing.
-    fn failed(&self) -> AtomicFailure {
-        self.command.map_or_else(
-            || AtomicFailure::RolledBack(EngineError::invalid()),
-            AtomicFailure::Unknown,
-        )
-    }
+}
+/// A failure to finish leaves a command's outcome unknown. An audit wrote
+/// nothing, so its failure is sorted like any other.
+fn unfinished(command: Option<CommandId>, error: StoreError) -> AtomicFailure {
+    command.map_or_else(
+        || AtomicFailure::RolledBack(sorted(error)),
+        AtomicFailure::Unknown,
+    )
 }
 
 #[cfg(test)]

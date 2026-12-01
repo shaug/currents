@@ -1,6 +1,6 @@
 //! Private accounting boundary. Financial behavior is implemented by its owning tickets.
 mod atomic;
-pub use atomic::{AtomicFailure, AtomicStore, PreparedNativeOperation};
+pub use atomic::{AtomicFailure, AtomicStore, PreparedNativeOperation, cipher_failure};
 
 mod authority;
 pub use authority::{AuthorityTransaction, verify_native_checkpoint};
