@@ -110,8 +110,12 @@ needs a complete replay first. The trusted planner cannot bypass that check
 by returning only a matching head label. No new query/economic policy is
 introduced here.
 
-Occurrence-match records currently return `UnsupportedVersion`: C06 does not
-deliver their owning algorithm. `ReadOnlyStore::into_forensic` preserves a failed full-replay result on the same
+Replay derives each commitment again before the domain checks its commit. It
+restores the commitment's calendar from the TZif bytes the history retains and
+runs `CommitmentEngine::set` against the prior projection. The commit must hold
+only that plan's records and its manifest, and must record the plan's
+invalidations. Occurrence-match, scenario and forecast-run records return
+`UnsupportedVersion`, because no engine checks them. `ReadOnlyStore::into_forensic` preserves a failed full-replay result on the same
 read-only source; structural audit success alone does not certify these semantics.
 
 Addressed parse products retain their immutable product IDs and supported schema

@@ -1059,7 +1059,11 @@ pub(crate) const SUITES: &[Suite] = &[
         "currents-service",
         "durable_planning",
         "",
-        &["cur_025_service_durable_revisions_and_no_recognition"],
+        &[
+            "cur_025_service_durable_revisions_and_no_recognition",
+            "cur_025_replay_derives_each_commitment_again",
+            "cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs",
+        ],
     ),
     Suite::exact(
         "CUR-044",
