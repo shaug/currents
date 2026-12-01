@@ -558,10 +558,10 @@ impl CommandPlanner for Altered {
     }
 }
 
-/// Answers as `Planner` does, with `rows` copies of its review row, each
-/// with `reason` as its reason.
+/// Answers as `Planner` does, with each review row naming its first target
+/// `targets` times and giving `reason` as its reason.
 struct Padded {
-    rows: usize,
+    targets: usize,
     reason: String,
 }
 impl CommandPlanner for Padded {
@@ -579,9 +579,10 @@ impl CommandPlanner for Padded {
     ) -> Result<QueryResponseV1, EngineError> {
         let mut response = Planner.query(query, prefix)?;
         if let QueryOutputV1::Review(rows) = &mut response.output {
-            let mut row = rows[0].clone();
-            row.reason.clone_from(&self.reason);
-            *rows = vec![row; self.rows];
+            for row in rows {
+                row.targets = vec![row.targets[0]; self.targets];
+                row.reason.clone_from(&self.reason);
+            }
         }
         Ok(response)
     }
@@ -590,12 +591,18 @@ impl CommandPlanner for Padded {
 #[tokio::test]
 async fn an_oversized_response_names_the_limit() {
     let f = Fixture::new().await;
-    // Past the item limit, then past the byte limit.
-    for (rows, reason) in [
-        (MAX_COLLECTION_ITEMS + 1, "synthetic".to_string()),
-        (1, "x".repeat(MAX_MESSAGE_BYTES)),
+    let prefix = f.prefix().await;
+    // One array past the item limit in a response under the byte limit,
+    // then a response past the byte limit.
+    for (targets, reason, under_byte_limit) in [
+        (MAX_COLLECTION_ITEMS + 1, "synthetic".to_string(), true),
+        (1, "x".repeat(MAX_MESSAGE_BYTES), false),
     ] {
-        f.planner.set(Arc::new(Padded { rows, reason }));
+        let padded = Padded { targets, reason };
+        let answer = padded.query(&f.query(), &prefix).unwrap();
+        let bytes = serde_json::to_vec(&answer).unwrap().len();
+        assert_eq!(bytes < MAX_MESSAGE_BYTES, under_byte_limit, "{bytes} bytes");
+        f.planner.set(Arc::new(padded));
         let error = f.service.query(f.ctx(), f.query()).await.unwrap_err();
         assert_eq!(error.class, ErrorClass::ResponseTooLarge);
         assert_eq!(error.next_action, SafeNextAction::CorrectInput);
