@@ -47,7 +47,7 @@ receive the service's verified projection, so one planner serves every commit.
 planner; `Service::preview` passes none, and the service refuses evidence
 offered with any command other than the import it describes.
 
-`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
+`CommandBodyV1 { protocol_version, dataset_id, command_id, expected_head, operation:OperationV1 }`; `AuthorizationEnvelope { session, capability, approval }` is nonserializable into history. Operation variants are the command families in design section 10 plus the setup and intake variants `SetDatasetPolicy(SetDatasetPolicyV1)`, `SetAccountCatalog(CatalogRequestV1)` and `ExpirePending(PendingExpiryV1)`; their payloads use the typed contract below. CUR-023 adds `RecordFxExchange(FxRequestV1)` (C11, CUR-023 command route), and CUR-024 adds `RecordManualPosition(ManualPositionV1)` and `RecordLoanPayment(LoanPaymentV1)` (C11, CUR-024 command routes). `RequestV1 = Preview(CommandBodyV1) | Submit { body, authorization } | Query(QueryV1) | GetCommandResult { dataset_id, command_id, digest } | Cancel { command_id }`. Queries carry `ReadBasis` and scope. `CommandResultV1 { command_id, digest, state:Committed|Pending|ResultUnknown|DefinitelyNotCommitted, commit:Option<CommitSeq>, effects, health }`. `PreviewV1 { digest, expected_head, effects, warnings, approval_scope, closure_digest }`. `RequestContext { authenticated_client, session, grant_id, instance_id }` is supplied by the trusted host, not caller DTOs. `TrustedClock::now()->OffsetDateTime` is a host adapter sampled freshly for authorization at admission and queued execution. Bind-time timestamps and saved ReadBasis evaluation_instant cannot establish current capability/preview expiry. Test clock injection is private synthetic-only.
 
 `async Service::preview(ctx:RequestContext,body:CommandBodyV1)->Result<PreviewV1,EngineError>`; `async Service::preview_import(ctx,body,evidence:ImportEvidence)->Result<PreviewV1,EngineError>`; `async Service::submit(ctx,body,authorization)->Result<CommandResultV1,EngineError>`; `async Service::command_result(ctx,id:CommandId,digest:Digest)->Result<CommandResultV1,EngineError>`; `async Service::cancel(ctx,id)->Result<CommandResultV1,EngineError>`; `async Service::query(ctx,query:QueryV1)->Result<QueryResponseV1,EngineError>`. `QueryResponseV1` is a tagged union of the typed outputs below with processed head, basis and health. Admission records distinguish queued/running/commit-submitted/settled. Missing result is not definite noncommit until admitted work settles and restart audit completes. Identical-ID retry precedes stale-head check after authorization; changed digest errors. All DTOs have canonical golden vectors, depth/size limits and no lossy JSON numeric sequences.
 
@@ -117,19 +117,19 @@ CUR-021 adds the `SyntheticHoldings` profile,
 `FileParser::parse_holdings(input:BoundedEvidence,profile:HoldingsProfileV1)->Result<CaptureBatchV1,EngineError>`,
 and `CaptureBatchV1.snapshot`, set only by that profile. Evidence batch
 admission accepts `Holding` observations, then `Valuation` observations for its
-prices, from that profile only. `EvidenceEngine::publish` refuses a holdings
-batch, and
-`EvidenceEngine::publish_holdings(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`
-publishes it; see [CUR-021 holdings snapshots](#cur-021-holdings-snapshots)
-and [CUR-021 prices and valuation](#cur-021-prices-and-valuation).
+prices, from that profile only. `EvidenceEngine::publish` publishes a holdings
+batch with its snapshot, so the service's `PublishImport` route publishes it
+like any other import (C11, CUR-023 command route); see
+[CUR-021 holdings snapshots](#cur-021-holdings-snapshots) and
+[CUR-021 prices and valuation](#cur-021-prices-and-valuation).
 
 CUR-023 adds the `SyntheticRates` profile,
 `FileParser::parse_rates(input:BoundedEvidence,profile:RatesProfileV1)->Result<CaptureBatchV1,EngineError>`,
 and `CaptureBatchV1.rates`, set only by that profile. Evidence batch admission
 accepts `Valuation` observations from that profile, one per rate.
-`EvidenceEngine::publish` refuses a rates batch, and
-`EvidenceEngine::publish_rates(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`
-publishes it; see [CUR-023 FX rates](#cur-023-fx-rates).
+`EvidenceEngine::publish` publishes a rates batch with its rates record, so the
+service's `PublishImport` route publishes it too; see
+[CUR-023 FX rates](#cur-023-fx-rates).
 
 `BoundedEvidence::new(name:&str,bytes:Vec<u8>,context:ImportContextV1)->Result<BoundedEvidence,EngineError>` bounds the input; `FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `EvidenceEngine::similarity_candidates(state:&DomainState,batch:&ValidatedEvidenceBatchV1)->Vec<ImportSimilarityCandidateV1>` lists review-only matches with no merge authority; `IdentityEngine::associate(state:&DomainState,request:&AssociationRequestV1)->Result<DecisionPlan,EngineError>` and `IdentityEngine::audit(state:&DomainState)->Result<(),EngineError>`; the CUR015 relationship route below defines the request. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:ReceiptId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
@@ -1973,8 +1973,9 @@ A holdings snapshot is evidence of what a source reports an account scope
 held on one day. It never changes a recognized quantity. The C07
 `SyntheticHoldings` profile parses one snapshot into a receipt, one `Holding`
 observation and product per position, and a snapshot draft.
-`EvidenceEngine::publish_holdings(state,ValidatedEvidenceBatchV1)` publishes
-them with a version 1 `HoldingsSnapshotV1` and `NoEffect` accounting.
+`EvidenceEngine::publish(state,ValidatedEvidenceBatchV1)` publishes them with a
+version 1 `HoldingsSnapshotV1` and `NoEffect` accounting, through the service's
+`PublishImport` route.
 `AuthoritativeRecordV1` adds `HoldingsSnapshot(HoldingsSnapshotV1)`.
 
 Each holding names its observation and the security its source identifier
@@ -2012,7 +2013,9 @@ receipt, so the current absence is the one with the latest as-of date, not the
 highest version. In the example above, a read through 2026-12-31 reports the
 2026-12-31 absence, version 1, as current. Replay derives the snapshot
 record again from the prior prefix and the commit's own observations, so a
-forged holding or absence is refused. Holdings claims stay with CUR-017.
+forged holding or absence is refused. History returns every amount
+normalized, so the planner compares each quantity, market value and price
+with its row's in normalized form. Holdings claims stay with CUR-017.
 
 ### CUR-021 reinvested dividends and corporate actions
 
@@ -2667,7 +2670,8 @@ entry against the recognition. Every correction path and segment replacement ref
 exchange recognition, or a closure that includes one. An exchange's quote
 never converts a balance; reporting conversion reads only dated rates (the
 CUR-018 household aggregate checkpoint in C09), and FX gain or loss belongs
-to no leaf. There is no command route.
+to no leaf. The CUR-023 command route checkpoint below sends an exchange
+through the service.
 
 ### CUR-023 FX rates
 
@@ -2679,8 +2683,9 @@ FxRatesV1 { id, schema_version, receipt, rates:Vec<FxRateV1> }
 A dated FX rate is evidence, apart from any exchange (ruling G2 on #32). The
 C07 `SyntheticRates` profile parses one rates file into a receipt and one
 `Valuation` observation and product per row.
-`EvidenceEngine::publish_rates(state,ValidatedEvidenceBatchV1)` publishes
-them with a version 1 `FxRatesV1` and `NoEffect` accounting.
+`EvidenceEngine::publish(state,ValidatedEvidenceBatchV1)` publishes them with
+a version 1 `FxRatesV1` and `NoEffect` accounting, through the service's
+`PublishImport` route.
 `AuthoritativeRecordV1` adds `FxRates(FxRatesV1)`, and C04 checks its
 receipt, observation and unit references.
 
@@ -2691,7 +2696,8 @@ that is not a declared currency with the row's code, a rate that is not
 positive, a rate with more places than its precision, a precision beyond 18,
 and one pair observed twice on one day in one file. Replay derives the record
 again from the prior prefix and the commit's own observations, so a forged
-rate, day or venue is refused.
+rate, day or venue is refused. Rates compare with their rows in normalized
+form, as history returns them.
 
 `FxEngine::rate(state,base,quote,on:Date)->Result<Option<FxRateV1>,EngineError>`
 returns the latest rate for exactly that pair observed on or before `on`,
@@ -2700,6 +2706,30 @@ rate for the reverse pair and never reads an exchange's quote. The household
 aggregate converts another currency's amount with it (the CUR-018 household
 aggregate checkpoint in C09), and account valuations convert cash and prices
 with it (see CUR-021 prices and valuation).
+
+### CUR-023 command route
+
+```text
+OperationV1::RecordFxExchange(FxRequestV1)
+```
+
+An owner records a currency exchange through the C03 service with this tag.
+The tag holds the domain request unchanged, so the caller supplies every
+identity, and the command keeps the service's authorization, preview,
+approval, retry and stale-head rules. The service's `DomainPlanner` prepares it
+with `FxEngine::recognize` at the verified prefix. Its approval scope names
+every account its recognition posts to as a `Recognition` decision. An engine
+refusal returns no preview.
+
+Rates and holdings snapshots have no tag of their own. The trusted host
+publishes a `SyntheticRates` or `SyntheticHoldings` batch through
+`PublishImport` (C03 bounded evidence intake), and `EvidenceEngine::publish`
+plans it like a movement batch. Once a rates import commits, the household
+aggregate converts another currency's amount with its rates.
+
+Golden vectors for the tag are in
+`fixtures/contracts/v1/specified-commands.json` and `operations.json`, with
+their command digests recorded in the route contract test.
 
 ### CUR-024 manual observations
 
