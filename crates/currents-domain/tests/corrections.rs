@@ -117,12 +117,19 @@ fn cur_016_unsupported_dependents_still_refuse() {
             selected_basis: vec![],
             inclusion_map: vec![],
         });
-    for dependent in [
-        AuthoritativeRecordV1::Review(review.clone()),
-        AuthoritativeRecordV1::ForecastRun(run),
+    // Replay refuses a forecast run, so the run goes into the state directly.
+    let blocking_run = run.id.into();
+    let mut forecast = state.clone();
+    forecast
+        .records_mut()
+        .insert(blocking_run, AuthoritativeRecordV1::ForecastRun(run));
+    for (state, blocking) in [
+        (
+            recorded(&state, vec![AuthoritativeRecordV1::Review(review.clone())]),
+            review.id.into(),
+        ),
+        (forecast, blocking_run),
     ] {
-        let blocking = dependent.id().unwrap();
-        let state = recorded(&state, vec![dependent]);
         let before = snapshot(&state);
         // The refusal names the record that blocks the change.
         let refused = SegmentEngine::replace(&state, &request).unwrap_err();
