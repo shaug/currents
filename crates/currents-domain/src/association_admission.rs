@@ -317,7 +317,7 @@ pub(crate) fn initial(
     let mut roles = BTreeMap::new();
     let mut total = BTreeMap::new();
     let mut seen_edges = BTreeSet::new();
-    let mut capacity = BTreeMap::<String, (Amount, Amount)>::new();
+    let mut capacity = BTreeMap::<_, (Amount, Amount)>::new();
     for leg in &request.legs {
         insert("legs.id", leg.id.uuid())?;
         if !revision.legs.contains(&leg.id) {

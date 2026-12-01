@@ -678,19 +678,17 @@ fn validate_row(
         .get(1)
         .ok_or_else(|| EngineError::refused("observations").naming(observation.id))?
         .value;
-    if let SourceValue::Known(text) = amount {
-        let parsed = decimal("amount", text, unit)?;
-        if facet.amount != SourceValue::Known(parsed) {
-            return Err(EngineError::refused("products").naming(observation.id));
-        }
-    } else {
-        let source = serde_json::to_value(amount)
-            .map_err(|_| EngineError::refused("products").naming(observation.id))?;
-        let parsed = serde_json::to_value(&facet.amount)
-            .map_err(|_| EngineError::refused("products").naming(observation.id))?;
-        if source != parsed {
-            return Err(EngineError::refused("products").naming(observation.id));
-        }
+    // A stated amount parses to the facet's; any other state is the facet's own.
+    let parsed = match amount {
+        SourceValue::Known(text) => SourceValue::Known(decimal("amount", text, unit)?),
+        SourceValue::Missing => SourceValue::Missing,
+        SourceValue::Unknown => SourceValue::Unknown,
+        SourceValue::Null => SourceValue::Null,
+        SourceValue::Absent => SourceValue::Absent,
+        SourceValue::Deleted => SourceValue::Deleted,
+    };
+    if facet.amount != parsed {
+        return Err(EngineError::refused("products").naming(observation.id));
     }
     Ok(())
 }

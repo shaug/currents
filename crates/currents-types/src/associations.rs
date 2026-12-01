@@ -184,6 +184,8 @@ pub struct RelationshipCaptureBatchV1 {
 }
 pub const RELATIONSHIP_SOURCE_MEDIA: &str =
     "application/vnd.currents.synthetic-relationships.v1+json";
+/// The parser version of every relationship capture's receipt.
+pub const RELATIONSHIP_SOURCE_PARSER: &str = "1";
 
 // A null parse reference names the original interpretation.
 dto!(CapturedFacetBindingV1 {
@@ -193,14 +195,34 @@ dto!(CapturedFacetBindingV1 {
     facet: String,
     parse_revision: Option<RelationshipParseId>
 });
+/// One captured fact: the source, the record it reports and the facet's
+/// lineage. Every revision of the record reports the same fact.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct FactKeyV1 {
+    pub source: SourceIdentityV1,
+    pub source_record: String,
+    pub facet: String,
+}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResolvedCapturedFacetV1 {
-    pub fact_key: String,
+    pub fact_key: FactKeyV1,
     pub amount: Amount,
     pub role: RelationshipFacetRoleV1,
     pub group: String,
     pub effective: TemporalValue,
     pub status: RelationshipSourceStatusV1,
+}
+impl RelationshipSourceRowV1 {
+    /// The civil day the row states as effective, or `None` when it states
+    /// no `YYYY-MM-DD` day.
+    pub fn effective_date(&self) -> Option<TemporalValue> {
+        let format =
+            ::time::format_description::parse_borrowed::<2>("[year]-[month]-[day]").ok()?;
+        Some(TemporalValue::Date {
+            civil: ::time::Date::parse(&self.effective, &format).ok()?,
+            original_text: self.effective.clone(),
+        })
+    }
 }
 impl RelationshipSourceFacetV1 {
     pub fn exact_amount(&self, unit: &UnitDefinition) -> Result<Amount, EngineError> {
