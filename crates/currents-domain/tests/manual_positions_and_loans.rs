@@ -26,8 +26,8 @@ use currents_types::{
         SourceAliasV1, SourceIdentityV1,
     },
     ids::{
-        AccountId, CommitSeq, ComponentId, Digest, LegId, LoanPaymentId, ManualObservationId,
-        ObservationId, RecognitionId, RecordId, UnitId,
+        AccountId, ComponentId, Digest, Fraction, LegId, LoanPaymentId, ManualObservationId,
+        ObservationId, RecognitionId, RecordId, Seconds, UnitId,
     },
     ledger::{
         AccountClass, CorrectionV1, FinancialEventV1, FinancialLegV1, Lifecycle, NormalSign,
@@ -41,8 +41,8 @@ use currents_types::{
     manual::{ManualObservationV1, ManualPositionV1},
     organization::{AssignmentRemapV1, OrganizationRemapV1},
     policy::{
-        DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipShareV1,
-        OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
+        DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1,
+        PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
     },
     queries::{
         AccountScope, AggregateObstructionV1, AggregateOmissionV1, AggregateV1,
@@ -148,16 +148,13 @@ fn usd(text: &str) -> Amount {
     decimal(text, 1)
 }
 
-fn share(numerator: u64, denominator: u64) -> SourceValue<OwnershipShareV1> {
-    SourceValue::Known(OwnershipShareV1 {
-        numerator: CommitSeq(numerator),
-        denominator: CommitSeq(denominator),
-    })
+fn share(numerator: i64, denominator: i64) -> SourceValue<Fraction> {
+    SourceValue::Known(Fraction::new(numerator, denominator).unwrap())
 }
 
-fn fixture_share(value: &Value) -> SourceValue<OwnershipShareV1> {
+fn fixture_share(value: &Value) -> SourceValue<Fraction> {
     match value.as_array() {
-        Some(pair) => share(pair[0].as_u64().unwrap(), pair[1].as_u64().unwrap()),
+        Some(pair) => share(pair[0].as_i64().unwrap(), pair[1].as_i64().unwrap()),
         None => {
             assert_eq!(value, "Unknown");
             SourceValue::Unknown
@@ -229,8 +226,7 @@ fn declared(spec: &Value, share: &Value) -> CatalogRequestV1 {
     let SourceValue::Known(catalog_share) = fixture_share(share) else {
         panic!("catalog share")
     };
-    request.ownership.numerator = catalog_share.numerator;
-    request.ownership.denominator = catalog_share.denominator;
+    request.ownership.share = catalog_share;
     request
 }
 
@@ -420,11 +416,10 @@ fn perimeter(state: &DomainState, entries: Vec<OwnershipV1>) -> SetDatasetPolicy
     }
 }
 
-fn entry(n: u32, numerator: u64, denominator: u64) -> OwnershipV1 {
+fn entry(n: u32, numerator: i64, denominator: i64) -> OwnershipV1 {
     OwnershipV1 {
         account_id: account(n),
-        numerator: CommitSeq(numerator),
-        denominator: CommitSeq(denominator),
+        share: Fraction::new(numerator, denominator).unwrap(),
     }
 }
 
@@ -533,8 +528,8 @@ fn cur_024_manual_observation_refusals() {
         // Evidence that names a leg, and a repeated evidence ID.
         mutated(&|r| r.evidence = vec![id(LEG)]),
         mutated(&|r| r.evidence = vec![id(SOURCE), id(SOURCE)]),
-        // Shares 0/0, 3/2, and 1/1 while H's catalog share is 1/2.
-        mutated(&|r| r.ownership_share = share(0, 0)),
+        // Shares -1/2, 3/2, and 1/1 while H's catalog share is 1/2.
+        mutated(&|r| r.ownership_share = share(-1, 2)),
         mutated(&|r| r.ownership_share = share(3, 2)),
         mutated(&|r| r.ownership_share = share(1, 1)),
         // A reused ID, and a schema version other than 1.
@@ -574,7 +569,7 @@ fn cur_024_manual_observation_refusals() {
     unknown = admission::admitted(&unknown, &plan);
     ManualEngine::observe(&unknown, &mutated(&|r| r.ownership_share = share(1, 1))).unwrap();
     refuses(&unknown, &mutated(&|r| r.ownership_share = share(3, 2)));
-    refuses(&unknown, &mutated(&|r| r.ownership_share = share(0, 0)));
+    refuses(&unknown, &mutated(&|r| r.ownership_share = share(-1, 2)));
 
     // A perimeter that lists H governs its share in place of the catalog's.
     let mut listed = state.clone();
@@ -654,7 +649,7 @@ fn threshold(state: &DomainState, source: ComponentId, seconds: u64) -> SetDatas
     request.freshness_thresholds = Some(PolicyChangeV1 {
         value: SourceValue::Known(vec![FreshnessThresholdV1 {
             source: FreshnessSourceV1::Component(source),
-            seconds: CommitSeq(seconds),
+            seconds: Seconds(seconds),
         }]),
         basis: basis(state),
     });
@@ -902,7 +897,7 @@ fn cur_024_2_manual_age_stays_at_as_of() {
         source: house.id.into(),
         status,
         as_of: date("2026-06-30"),
-        threshold_seconds: CommitSeq(seconds),
+        threshold_seconds: Seconds(seconds),
     };
 
     // Without a threshold for H, the observation is selected and its age is
@@ -1588,11 +1583,8 @@ fn transfer(state: &mut DomainState, to: u32, received: u32, association: u32) {
     );
 }
 
-fn owned_share(numerator: u64, denominator: u64) -> OwnershipShareV1 {
-    OwnershipShareV1 {
-        numerator: CommitSeq(numerator),
-        denominator: CommitSeq(denominator),
-    }
+fn owned_share(numerator: i64, denominator: i64) -> Fraction {
+    Fraction::new(numerator, denominator).unwrap()
 }
 
 #[test]

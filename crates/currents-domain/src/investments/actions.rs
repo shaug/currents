@@ -147,7 +147,8 @@ fn held_before(
 /// `exponent` places. An exact quantity with no decimal form within 18
 /// places is refused; the engine never rounds it.
 fn ratio(held: Amount, split: &SplitV1, exponent: u8) -> Result<(Amount, Amount), EngineError> {
-    let (n, d) = (i128::from(split.numerator), i128::from(split.denominator));
+    let (n, d) = (split.ratio.numerator(), split.ratio.denominator());
+    let (n, d) = (i128::from(n), i128::from(d));
     let exact = (exponent..=18)
         .find_map(|scale| held.checked_ratio(n, d, scale).ok())
         .ok_or_else(EngineError::precision)?;
@@ -402,7 +403,7 @@ impl InvestmentEngine {
         };
         let split = &requested.split;
         let prior = split_days(state, request.security)?;
-        if split.numerator <= 0 || split.denominator <= 0 || split.numerator == split.denominator {
+        if split.ratio.numerator() <= 0 || split.ratio.numerator() == split.ratio.denominator() {
             return Err(EngineError::refused("terms"));
         }
         if prior.iter().any(|d| *d >= civil) {

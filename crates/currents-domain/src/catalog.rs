@@ -11,7 +11,7 @@ use currents_types::{
         AccountAliasV1, AccountClass, AccountComponentV1, Lifecycle, NormalSign, UnitCatalogV1,
         UnitDefinition, UnitKind,
     },
-    policy::{DatasetDefinitionV1, OwnershipPerimeterV1, OwnershipV1},
+    policy::{DatasetDefinitionV1, OwnershipPerimeterV1},
     recognition::{AccountCatalogRevisionV1, AccountOriginV1, CatalogRequestV1, ControlRoleV1},
     records::AuthoritativeRecordV1,
     state::{DomainState, RecordKind},
@@ -194,14 +194,11 @@ fn overlaps(
     if parts.len() != request.overlaps.len() || parts.len() > 256 {
         return Err(EngineError::refused("overlaps"));
     }
-    let share = |o: &OwnershipV1| (u128::from(o.numerator.0), u128::from(o.denominator.0));
-    let (numerator, denominator) = share(&request.ownership);
     for part in &parts {
         let Some(root) = state.records().find(*part) else {
             return Err(EngineError::refused("overlaps").naming(*part));
         };
         let current = CatalogEngine::current(state, *part)?;
-        let (n, d) = share(&root.ownership);
         let listed = state
             .records()
             .of::<AccountComponentV1>()
@@ -209,7 +206,7 @@ fn overlaps(
         if current.catalog.lifecycle == Lifecycle::Closed
             || !root.overlapping_components.is_empty()
             || listed
-            || n.checked_mul(denominator) != numerator.checked_mul(d)
+            || !root.ownership.share.same_value(request.ownership.share)
         {
             return Err(EngineError::refused("overlaps").naming(*part));
         }
@@ -322,9 +319,7 @@ impl CatalogEngine {
         if request.ownership.account_id != c.account_id {
             return Err(EngineError::refused("ownership.account_id"));
         }
-        if request.ownership.denominator.0 == 0
-            || request.ownership.numerator.0 > request.ownership.denominator.0
-        {
+        if !request.ownership.share.is_share() {
             return Err(EngineError::refused("ownership"));
         }
         let u = unit(state, c.unit_id)?;

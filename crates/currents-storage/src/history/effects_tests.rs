@@ -4,7 +4,7 @@ use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use currents_types::{
     amount::Amount, commands::EffectsV1, commands::ReviewDisposition, commands::ReviewRecordV1,
-    ids::AccountId, ids::Id, ids::RecordId, ids::UnitId, ledger::AccountClass,
+    ids::AccountId, ids::Fraction, ids::Id, ids::RecordId, ids::UnitId, ledger::AccountClass,
     ledger::AccountComponentV1, ledger::Lifecycle, ledger::NormalSign, ledger::UnitCatalogV1,
     ledger::UnitDefinition, ledger::UnitKind, policy::OwnershipV1, time::SourceValue,
 };
@@ -63,8 +63,7 @@ fn definitions(base: u128) -> Vec<AuthoritativeRecordV1> {
             aliases: vec![],
             ownership: OwnershipV1 {
                 account_id: account,
-                numerator: CommitSeq(1),
-                denominator: CommitSeq(1),
+                share: Fraction::ONE,
             },
             coverage: vec![],
             opening_boundary: SourceValue::Unknown,

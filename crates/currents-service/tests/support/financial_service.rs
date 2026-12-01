@@ -17,7 +17,7 @@ use currents_types::{
         ContentReferenceV1, ImportContextV1, ImportFormatV1, ImportReceiptV1, ImportResult,
         ImportRowIdsV1, ObservationKind, ObservationVersionV1, ParserProfileV1, SourceIdentityV1,
     },
-    ids::{AccountId, CommandId, CommitSeq, DatasetId, Digest, UnitId},
+    ids::{AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
     recognition::{CatalogRequestV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
@@ -217,7 +217,7 @@ pub(super) async fn bootstrap_genesis(
             cursor: SourceValue::Absent,
             contents: vec![ContentReferenceV1 {
                 digest,
-                byte_count: CommitSeq(bytes.len() as u64),
+                byte_count: Count(bytes.len() as u64),
                 media_type: "text/plain".into(),
             }],
         });

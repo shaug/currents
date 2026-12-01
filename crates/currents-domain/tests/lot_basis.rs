@@ -9,8 +9,8 @@ use currents_domain::{
     investments::{
         BasisEngine, InvestmentEngine,
         basis::{
-            BasisResultV1, KnownPartV1, LotSelectionV1, LotV1, RemainderV1, UnknownBasisV1,
-            UnrealizedGapV1, UnrealizedV1,
+            BasisResultV1, KnownPartV1, LotSelectionV1, LotV1, UnknownBasisV1, UnrealizedGapV1,
+            UnrealizedV1,
         },
         quantity::OpeningCohortV1,
         valuation::{HoldingValueV1, UnknownValueV1, ValuationEngine},
@@ -27,7 +27,7 @@ use currents_types::{
     commands::{AccountingIntent, DecisionPlan},
     errors::{EngineError, ErrorClass},
     evidence::EvidenceAllocationV1,
-    ids::{AccountId, DisposalBasisId, LegId, LotTransferId, RecognitionId, RecordId},
+    ids::{AccountId, DisposalBasisId, Fraction, LegId, LotTransferId, RecognitionId, RecordId},
     investments::{
         CashInLieuRequestV1, CorporateActionRequestTermsV1, CorporateActionRequestV1,
         DisposalBasisRequestV1, DisposalBasisV1, DisposalResultV1, DisposalV1, KnownDisposalV1,
@@ -104,11 +104,8 @@ fn shares(value: &Value) -> Amount {
     decimal(value, SECA_UNIT)
 }
 
-fn remainder(value: &Value) -> RemainderV1 {
-    RemainderV1 {
-        numerator: value[0].as_i64().unwrap(),
-        denominator: value[1].as_i64().unwrap(),
-    }
+fn remainder(value: &Value) -> Fraction {
+    Fraction::new(value[0].as_i64().unwrap(), value[1].as_i64().unwrap()).unwrap()
 }
 
 /// Each `(n, side, row)` committed in order after `state` as trade `n`,
@@ -368,7 +365,7 @@ fn cur_022_2_unknown_cohort_blocks_fifo() {
             known: KnownPartV1 {
                 quantity: Quantity::from(shares(&o["known_quantity"])),
                 carrying_cost: Money::from(usd(&o["known_cost"])),
-                remainder: RemainderV1::ZERO,
+                remainder: Fraction::ZERO,
             },
             unknown_quantity: Quantity::from(shares(&o["unknown_quantity"])),
         }
@@ -439,7 +436,7 @@ fn cur_022_3_fee_and_unknown_cost_read() {
             gross_gain: Money::from(usd(&o["gross_gain"])),
             fees: Money::from(usd(&o["fees"])),
             net_result: Money::from(usd(&o["net_result"])),
-            remainder: RemainderV1::ZERO,
+            remainder: Fraction::ZERO,
         }
     );
 
@@ -528,7 +525,7 @@ fn cur_022_3_fee_and_unknown_cost_read() {
             gross_gain: Money::from(usd(&"65.00".into())),
             fees: Money::from(usd(&"0".into())),
             net_result: Money::from(usd(&"65.00".into())),
-            remainder: RemainderV1::ZERO,
+            remainder: Fraction::ZERO,
         }
     );
 
@@ -627,7 +624,7 @@ fn balance_of(state: &DomainState, n: u32) -> Option<Amount> {
     balances(state).get(&account_id(n)).copied()
 }
 
-fn known_share(n: u32, quantity: Amount, cost: Amount, remainder: RemainderV1) -> LotShareV1 {
+fn known_share(n: u32, quantity: Amount, cost: Amount, remainder: Fraction) -> LotShareV1 {
     LotShareV1 {
         lot: id::<RecognitionId>(n + 4),
         quantity: Quantity::from(quantity),
@@ -687,13 +684,13 @@ fn cur_022_1_sale_posts_basis_and_gain() {
                 8200,
                 shares(&"0.30".into()),
                 usd(&"30.00".into()),
-                RemainderV1::ZERO
+                Fraction::ZERO
             ),
             known_share(
                 8220,
                 shares(&"0.05".into()),
                 usd(&"6.00".into()),
-                RemainderV1::ZERO
+                Fraction::ZERO
             ),
         ]
     );
@@ -1582,7 +1579,7 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
         gross_gain: Money::from(usd(&o["gross_gain"])),
         fees: Money::from(usd(&o["fees"])),
         net_result: Money::from(usd(&o["net_result"])),
-        remainder: RemainderV1::ZERO,
+        remainder: Fraction::ZERO,
     };
     // The preview takes the March lot's cost, where FIFO takes the opening's
     // unknown cost first.
@@ -1632,7 +1629,7 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
             8200,
             balance(3, SECA_UNIT),
             usd(&o["carrying_cost"]),
-            RemainderV1::ZERO
+            Fraction::ZERO
         )]
     );
     assert_eq!(
@@ -1719,7 +1716,7 @@ fn cur_022_2_explicit_choice_refusals() {
             gross_gain: Money::from(usd(&o["gross_gain"])),
             fees: Money::from(usd(&"0".into())),
             net_result: Money::from(usd(&o["gross_gain"])),
-            remainder: RemainderV1::ZERO,
+            remainder: Fraction::ZERO,
         }
     );
 }
@@ -1950,7 +1947,7 @@ fn known_basis(carrying_cost: &Value, gross_gain: &Value) -> BasisResultV1 {
         gross_gain: Money::from(usd(gross_gain)),
         fees: Money::from(usd(&"0".into())),
         net_result: Money::from(usd(gross_gain)),
-        remainder: RemainderV1::ZERO,
+        remainder: Fraction::ZERO,
     }
 }
 
@@ -2113,7 +2110,7 @@ fn cur_022_4_date_correction_reorders_fifo() {
     let readopted = adopted(&next, &again);
     let share = |k: usize, n: u32| {
         let [quantity, cost] = [0, 1].map(|i| o["shares"][k][i].clone());
-        known_share(n, shares(&quantity), usd(&cost), RemainderV1::ZERO)
+        known_share(n, shares(&quantity), usd(&cost), Fraction::ZERO)
     };
     assert_eq!(
         basis_record(&readopted, 9050).shares,
@@ -2582,13 +2579,13 @@ fn cur_022_transfer_keeps_acquisition_dates() {
                 8200,
                 balance(6, SECA_UNIT),
                 usd(&o["lots"][0]["cost"]),
-                RemainderV1::ZERO
+                Fraction::ZERO
             ),
             known_share(
                 8220,
                 balance(4, SECA_UNIT),
                 usd(&o["lots"][1]["cost"]),
-                RemainderV1::ZERO
+                Fraction::ZERO
             ),
         ]
     );
@@ -3078,8 +3075,7 @@ fn cur_022_split_correction_refusals() {
     // on 2026-05-01 from basis 2 to basis 3.
     let mut later = action_on(8600, SECA, split(2, 1), "2026-05-01");
     later.split_mut().split = SplitV1 {
-        numerator: 2,
-        denominator: 1,
+        ratio: Fraction::new(2, 1).unwrap(),
         prior_basis: 2,
         resulting_basis: 3,
     };
@@ -3541,7 +3537,7 @@ fn cur_022_backfill_reverses_dependent_basis() {
             known: KnownPartV1 {
                 quantity: Quantity::from(shares(known)),
                 carrying_cost: Money::from(cost),
-                remainder: RemainderV1::ZERO,
+                remainder: Fraction::ZERO,
             },
             unknown_quantity: Quantity::from(shares(&o["sale_unknown_quantity"])),
         }

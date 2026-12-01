@@ -13,7 +13,8 @@ use currents_types::{
         MovementFacetV1, ObservationKind, ObservationVersionV1, ParseProductV1, SourceIdentityV1,
     },
     ids::{
-        AccountId, CommitSeq, DatasetId, Digest, Id, LegId, ObservationId, RecognitionId, UnitId,
+        AccountId, CommitSeq, DatasetId, Digest, Fraction, Id, LegId, ObservationId, RecognitionId,
+        UnitId,
     },
     ledger::{
         AccountClass, AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1,
@@ -101,8 +102,7 @@ pub fn catalog() -> CatalogRequestV1 {
         },
         ownership: OwnershipV1 {
             account_id: id::<AccountId>(10),
-            numerator: CommitSeq(1),
-            denominator: CommitSeq(1),
+            share: Fraction::ONE,
         },
         origin: AccountOriginV1::External,
         overlaps: vec![],

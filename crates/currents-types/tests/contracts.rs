@@ -42,7 +42,7 @@ use currents_protocol::{
 use currents_types::{
     amount::Amount,
     commands::DecisionEnvelopeV1,
-    ids::{CommitSeq, UnitId},
+    ids::{CommitSeq, Count, Fraction, Ordinal, Seconds, UnitId},
     queries::{AggregateObstructionV1, AggregateV1, MissingInputV1},
     records::AuthoritativeRecordV1,
     time::{SourceValue, TemporalValue},
@@ -94,6 +94,33 @@ fn canonical_vectors() {
     assert_eq!(
         serde_json::to_value(CommitSeq(u64::MAX)).unwrap(),
         u64::MAX.to_string()
+    );
+    // Counts, seconds and ordinals are decimal strings too; a fraction is
+    // two of them, its numerator signed.
+    assert_eq!(
+        serde_json::to_value((Count(u64::MAX), Seconds(86_400), Ordinal(0))).unwrap(),
+        json!([u64::MAX.to_string(), "86400", "0"])
+    );
+    let third = Fraction::new(-1, 3).unwrap();
+    assert_eq!(
+        serde_json::to_value(third).unwrap(),
+        json!({"numerator":"-1","denominator":"3"})
+    );
+    assert_eq!(
+        decode::<Fraction>(br#"{"numerator":"-1","denominator":"3"}"#).unwrap(),
+        third
+    );
+    assert_eq!(
+        Fraction::new(1, 6)
+            .unwrap()
+            .checked_add(Fraction::new(1, 3).unwrap())
+            .unwrap(),
+        Fraction::new(1, 2).unwrap()
+    );
+    assert!(
+        Fraction::new(2, 4)
+            .unwrap()
+            .same_value(Fraction::new(1, 2).unwrap())
     );
 }
 fn strict_bounds() {
@@ -236,6 +263,20 @@ fn strict_bounds() {
     assert!(decode::<Value>(br#"{"x":1,"\u0078":2}"#).is_err());
     assert!(decode::<CommitSeq>(b"9007199254740993").is_err());
     assert!(decode::<CommitSeq>(br#""18446744073709551616""#).is_err());
+    assert!(decode::<Seconds>(b"60").is_err());
+    assert!(decode::<Count>(br#""-1""#).is_err());
+    assert!(Fraction::new(1, 0).is_err());
+    for (numerator, denominator) in [
+        ("1", "0"),
+        ("1", "-2"),
+        ("-0", "1"),
+        ("01", "2"),
+        ("1", "9223372036854775808"),
+    ] {
+        let wire = json!({"numerator":numerator,"denominator":denominator});
+        assert!(decode::<Fraction>(&serde_json::to_vec(&wire).unwrap()).is_err());
+    }
+    assert!(decode::<Fraction>(br#"{"numerator":1,"denominator":2}"#).is_err());
     assert_eq!(
         command_digest(&baseline).unwrap(),
         digest,
@@ -244,7 +285,7 @@ fn strict_bounds() {
     let records: Vec<AuthoritativeRecordV1> = decode(fixture("records.json").as_bytes()).unwrap();
     assert_eq!(records.len(), 50);
     let operations: Vec<CommandBodyV1> = decode(fixture("operations.json").as_bytes()).unwrap();
-    assert_eq!(operations.len(), 21);
+    assert_eq!(operations.len(), 28);
     for record in records {
         let bytes = canonical_bytes(&record).unwrap();
         assert_eq!(decode::<AuthoritativeRecordV1>(&bytes).unwrap(), record);
