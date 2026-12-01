@@ -6,10 +6,11 @@
 //! nothing else. Dated FX rates are evidence apart from any exchange.
 use crate::catalog::{incomplete, known_time, unit, version};
 use crate::evidence::decimal;
-use crate::investments::holdings::{Rows, new_rows};
+use crate::investments::holdings::{Rows, readmitted};
 use crate::investments::quantity::{
     account, fresh_id, known_leg, owner_interpretation, slotted_entry,
 };
+use crate::replay::Transition;
 use currents_types::rounding::half_even;
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -551,17 +552,18 @@ pub(crate) fn rates(
 }
 
 /// The plan replay derives again for `record`: its receipt and each rate's
-/// observation are new in `next`, and the record is the one `rates` gives
-/// from the prior prefix.
+/// observation are new in the next projection, and the record is the one
+/// `rates` gives from the prior prefix.
 pub(crate) fn readmit_rates(
-    prior: &DomainState,
-    next: &DomainState,
+    transition: &mut Transition,
     record: &FxRatesV1,
 ) -> Result<DecisionPlan, EngineError> {
     let wanted = record.rates.iter().map(|r| r.observation).collect();
-    let rows = new_rows(prior, next, record.receipt, &wanted)?;
+    let published = readmitted(transition, record.receipt, &wanted, |prior, rows| {
+        rates(prior, rows, record)
+    })?;
     Ok(DecisionPlan {
-        records: vec![AuthoritativeRecordV1::FxRates(rates(prior, &rows, record)?)],
+        records: vec![AuthoritativeRecordV1::FxRates(published)],
         invalidations: vec![],
         accounting: AccountingIntent::NoEffect(NoEffectV1 {
             reason: RATES_ONLY.into(),
