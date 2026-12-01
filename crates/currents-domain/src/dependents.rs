@@ -49,9 +49,9 @@ pub(crate) fn organization_on(
     let mut questions = Vec::new();
     for (_, record) in organized() {
         let (id, targets): (RecordId, &[LegId]) = match record {
-            AuthoritativeRecordV1::Organization(o) => (o.id.into(), &o.targets),
+            AuthoritativeRecordV1::Organization(o) => (o.id.into(), o.kind.targets()),
             AuthoritativeRecordV1::OrganizationAssignment(a)
-                if a.source.is_owner() && a.value.is_some() =>
+                if a.source.is_owner() && a.change.value().is_some() =>
             {
                 (a.id.into(), &a.legs)
             }

@@ -14,7 +14,7 @@ use currents_types::{
         PostingV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1,
         ReplacedAdoptionV1, ReplacedLegsV1,
     },
-    organization::{OrganizationRecordV1, OrganizationRemapV1},
+    organization::{OrganizationKindV1, OrganizationRecordV1, OrganizationRemapV1},
     planning::{CivilDateV1, ForecastStartingPositionV1},
     recognition::{ActivityRequestV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
@@ -467,7 +467,9 @@ fn cur_016_leg_split_asks_organization_remap() {
     let successor = OrganizationRecordV1 {
         id: id(8602),
         version: prior.version + 1,
-        targets: vec![id(NEW_ADOPTION + 1)],
+        kind: OrganizationKindV1::Note {
+            targets: vec![id(NEW_ADOPTION + 1)],
+        },
         supersedes: Some(id(NOTE)),
         ..prior.clone()
     };
@@ -505,7 +507,9 @@ fn cur_016_leg_split_asks_organization_remap() {
         ..successor.clone()
     };
     let retired = OrganizationRecordV1 {
-        targets: vec![id(OLD_CARD_LEG)],
+        kind: OrganizationKindV1::Note {
+            targets: vec![id(OLD_CARD_LEG)],
+        },
         ..successor.clone()
     };
     for remapping in [
@@ -520,7 +524,9 @@ fn cur_016_leg_split_asks_organization_remap() {
         assert!(replace_legs(&state, &correction).is_err());
     }
     correction.0.remapping = vec![OrganizationRemapV1::Record(OrganizationRecordV1 {
-        targets: vec![id(NEW_ADOPTION + 1), id(NEW_ADOPTION + 11)],
+        kind: OrganizationKindV1::Note {
+            targets: vec![id(NEW_ADOPTION + 1), id(NEW_ADOPTION + 11)],
+        },
         ..successor
     })];
     legs_ready(&state, &correction);
