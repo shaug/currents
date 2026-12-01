@@ -7,7 +7,7 @@
 //! one through `OrganizationEngine::set`, and the assignment's source names it.
 use crate::organization::OrganizationEngine;
 use crate::reconciliation::derived_id;
-use crate::replay::Overlay;
+use crate::replay::{Overlay, written};
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
@@ -17,7 +17,7 @@ use currents_types::{
         ProposalInputFieldV1, ProposedValueV1,
     },
     records::AuthoritativeRecordV1,
-    state::{DomainState, Records},
+    state::DomainState,
     time::SourceValue,
 };
 use std::collections::BTreeSet;
@@ -101,11 +101,10 @@ impl OrganizationEngine {
             confidence: result.confidence,
             note: result.note,
         };
-        let record = AuthoritativeRecordV1::OrganizationProposal(proposal.clone());
-        let mut next = state.records().clone();
-        next.insert(proposal.id.into(), record.clone());
-        let records = vec![record];
-        validate(state.records().into(), &next, &records)?;
+        let records = vec![AuthoritativeRecordV1::OrganizationProposal(proposal)];
+        let written = written(&records);
+        let next = Overlay::new(state.records(), &written);
+        validate(state.records().into(), next, &records)?;
         Ok(DecisionPlan {
             records,
             invalidations: vec![],
@@ -129,7 +128,7 @@ impl OrganizationEngine {
 /// - Its confidence is at most 10,000 basis points.
 pub(crate) fn validate(
     prior: Overlay<'_>,
-    next: &Records,
+    next: Overlay<'_>,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
     let mut fresh = BTreeSet::new();
@@ -151,7 +150,7 @@ pub(crate) fn validate(
     Ok(())
 }
 
-fn proposal(next: &Records, p: &OrganizationProposalV1) -> Result<(), EngineError> {
+fn proposal(next: Overlay<'_>, p: &OrganizationProposalV1) -> Result<(), EngineError> {
     let mut legs = BTreeSet::new();
     let legs_valid = !p.legs.is_empty()
         && p.legs
