@@ -12,7 +12,7 @@ use currents_domain::{
     segments::{SegmentEngine, SegmentPreviewV1, SegmentReplacementV1},
 };
 use currents_types::{
-    accounting::{FrozenEntryV1, NativeAccountMappingV1},
+    accounting::{FrozenEntryV1, NativeAccountMappingV1, RecognitionEntries},
     amount::Amount,
     associations::AssociationRevisionV1,
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -47,7 +47,7 @@ pub type Snapshot = (
     CommitSeq,
     Digest,
     Records,
-    BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,
+    RecognitionEntries,
     BTreeSet<RecognitionId>,
 );
 pub fn snapshot(state: &DomainState) -> Snapshot {
