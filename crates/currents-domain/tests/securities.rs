@@ -34,8 +34,8 @@ use currents_types::{
         CaptureBatchV1, CoverageStatus, EvidenceAllocationV1, ObservationKind, RelationshipKind,
     },
     ids::{
-        AccountId, CaptureId, ClaimId, DatasetId, LegId, ObservationId, RecognitionId, RecordId,
-        UnitId,
+        AccountId, CaptureId, ClaimId, DatasetId, Fraction, LegId, ObservationId, RecognitionId,
+        RecordId, UnitId,
     },
     investments::{
         CashInLieuRequestV1, CorporateActionRequestTermsV1, CorporateActionRequestV1,
@@ -1633,8 +1633,7 @@ fn cur_021_2_split_keeps_carrying_amount() {
     assert!(InvestmentEngine::act(&state, &wrong).is_err());
     let mut skipped = request.clone();
     skipped.split_mut().split = SplitV1 {
-        numerator: 2,
-        denominator: 1,
+        ratio: Fraction::new(2, 1).unwrap(),
         prior_basis: 2,
         resulting_basis: 3,
     };
@@ -1753,9 +1752,9 @@ fn cur_021_unsupported_corporate_action_stays_unresolved() {
     assert!(holdings_of(&next, P, "2026-11-24").unresolved.is_empty());
     assert!(holdings_of(&next, PW, "2026-11-30").unresolved.is_empty());
 
-    // A split needs a positive numerator and denominator, even with the
-    // change its ratio would give.
-    for (numerator, denominator, change) in [(0, 1, -6), (2, -1, -18)] {
+    // A split needs a positive numerator, even with the change its ratio
+    // would give.
+    for (numerator, denominator, change) in [(0, 1, -6), (-2, 1, -18)] {
         let mut bad = seca_split(units(change, SECA_UNIT));
         bad.split_mut().split = ratio(numerator, denominator);
         assert!(InvestmentEngine::act(&state, &bad).is_err());

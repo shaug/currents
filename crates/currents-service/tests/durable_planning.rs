@@ -18,8 +18,8 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health},
     evidence::ImportResult,
     ids::{
-        AccountId, CommandId, CommitSeq, CommitmentId, DatasetId, Digest, InstanceId, RecordId,
-        UnitId,
+        AccountId, CommandId, CommitSeq, CommitmentId, Count, DatasetId, Digest, InstanceId,
+        Ordinal, RecordId, UnitId,
     },
     ledger::{AuthorityKind, DecisionKind, InterpretationV1},
     planning::{
@@ -63,7 +63,7 @@ fn key(c: &CommitmentV1, generation: u32, ordinal: u64) -> OccurrenceKeyV1 {
     OccurrenceKeyV1 {
         commitment_id: c.id,
         series_generation: generation,
-        ordinal: CommitSeq(ordinal),
+        ordinal: Ordinal(ordinal),
     }
 }
 
@@ -81,10 +81,7 @@ async fn state_at_tip(
             if let AuthoritativeRecordV1::FrozenAccountingManifest(m) = record {
                 instructions = content(store, commit.seq, m.instructions.digest).await;
                 let batch = AccountingAdapter::from_manifest(m, &instructions).unwrap();
-                assert_eq!(
-                    batch.result_expectations.financial_entry_count,
-                    CommitSeq(0)
-                );
+                assert_eq!(batch.result_expectations.financial_entry_count, Count(0));
                 assert!(
                     !batch
                         .operations
@@ -329,7 +326,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     c.supersession = Some(CommitmentSupersessionV1 {
         prior_version: 2,
         prior_generation: 1,
-        from_ordinal: CommitSeq(1),
+        from_ordinal: Ordinal(1),
         not_before: date("2024-01-03"),
         remaps: vec![
             OccurrenceRemapV1 {
@@ -350,7 +347,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     c.supersession = Some(CommitmentSupersessionV1 {
         prior_version: 3,
         prior_generation: 2,
-        from_ordinal: CommitSeq(0),
+        from_ordinal: Ordinal(0),
         not_before: date("2024-01-03"),
         remaps: vec![
             OccurrenceRemapV1 {
@@ -368,7 +365,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     // commands. Every revision is checked again after closing and reopening.
     c.version = 5;
     c.exceptions.push(PlanningExceptionV1 {
-        ordinal: CommitSeq(0),
+        ordinal: Ordinal(0),
         action: PlanningExceptionActionV1::Cancel,
         due_date: None,
         legs: vec![],
@@ -466,7 +463,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     assert!(
         active
             .iter()
-            .all(|o| o.key.series_generation != 1 || o.key.ordinal == CommitSeq(0))
+            .all(|o| o.key.series_generation != 1 || o.key.ordinal == Ordinal(0))
     );
     let snapshot = active.clone();
     let tip = store.writer().audited_prefix().await.unwrap();
@@ -563,7 +560,7 @@ async fn durable_boundary_regressions(
         first.recurrence.cadence = RecurrenceCadenceV1::Daily;
         first.recurrence.interval = 1;
         first.exceptions = vec![PlanningExceptionV1 {
-            ordinal: CommitSeq(0),
+            ordinal: Ordinal(0),
             action: PlanningExceptionActionV1::Replace,
             due_date: Some(date(shifted)),
             legs: vec![],
@@ -579,7 +576,7 @@ async fn durable_boundary_regressions(
         second.supersession = Some(CommitmentSupersessionV1 {
             prior_version: 1,
             prior_generation: 1,
-            from_ordinal: CommitSeq(10),
+            from_ordinal: Ordinal(10),
             not_before: date(lower),
             remaps: vec![],
         });
@@ -599,7 +596,7 @@ async fn durable_boundary_regressions(
         third.supersession = Some(CommitmentSupersessionV1 {
             prior_version: earlier_anchor.version,
             prior_generation: earlier_anchor.series_generation,
-            from_ordinal: CommitSeq(0),
+            from_ordinal: Ordinal(0),
             not_before: date(lower),
             remaps: vec![],
         });

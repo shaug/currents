@@ -2,7 +2,7 @@
 use currents_types::{
     errors::EngineError,
     evidence::ContentReferenceV1,
-    ids::{CommitSeq, Digest},
+    ids::{Count, Digest, Ordinal},
     ledger::{AuthorityKind, DecisionKind},
     planning::{
         CivilDateV1, CommitmentV1, ForecastCalendarDataV1, OccurrenceKeyV1, OccurrenceV1,
@@ -66,7 +66,7 @@ impl CalendarEngine {
                 holidays: vec![],
                 timezone_data: ContentReferenceV1 {
                     digest: Digest(Sha256::digest(bytes).into()),
-                    byte_count: CommitSeq(
+                    byte_count: Count(
                         u64::try_from(bytes.len()).map_err(|_| EngineError::precision())?,
                     ),
                     media_type: "application/tzif".into(),
@@ -185,7 +185,7 @@ impl CalendarEngine {
                 key: OccurrenceKeyV1 {
                     commitment_id: c.id,
                     series_generation: c.series_generation,
-                    ordinal: CommitSeq(n),
+                    ordinal: Ordinal(n),
                 },
                 version: c.version,
                 legs,

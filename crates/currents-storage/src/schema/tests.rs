@@ -137,7 +137,7 @@ async fn history_effect_records_search_by_id() {
     let explain = format!("EXPLAIN QUERY PLAN {}", history::DEFINITION_KIND_COUNTS);
     let plan = sqlx::query(sqlx::AssertSqlSafe(explain.as_str()))
         .bind(r#"["00000000-0000-0000-0000-000000000001"]"#)
-        .bind(serde_json::to_string(crate::references::RECORDS).unwrap())
+        .bind(serde_json::to_string(&*crate::references::RECORDS).unwrap())
         .bind(1_i64)
         .fetch_all(pool.pool())
         .await

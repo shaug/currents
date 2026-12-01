@@ -93,14 +93,16 @@ only within this file and at or before the referring commit, including same-
 commit forward references. Decision actor/grant and source connection/device IDs
 are provenance identities, not nonexistent authoritative actor/device tables.
 
-Storage reads references from the typed record, never from its JSON. The
-exhaustive AuthoritativeRecordV1 match in storage/references.rs documents
-record-specific edges. It checks observation predecessor/tombstone, parse source,
-facets, allocations, event/leg/recognition/segment closure, decision and review
-references, policies, account/unit roles, organization and planning references.
-A typed walk adds the account, unit, dataset and catalog version of every
-account ID, amount and read basis a record holds. Every record kind that states
-a schema version must state the one storage accepts. A missing ID or wrong kind
+Storage reads references from the typed record, never from its JSON. A typed
+walk refers to every record, unit and account ID, amount and read basis a
+record holds: to the record, as the ID's own kind or, for a bare record ID, as
+any addressable kind; to the unit or account; to the amount's unit; and to the
+basis's dataset and catalog version. A record's own ID defines it instead. The
+exhaustive AuthoritativeRecordV1 match in storage/references.rs adds what the
+walk cannot know: exact policy, date-policy and commitment versions, the
+narrower kinds that evidence and claim dependencies may name, and storage's own
+families, such as facets, planned legs, pending adoptions and successors. Every
+record kind that states a schema version must state the one storage accepts. A missing ID or wrong kind
 fails the transaction. Storage does not claim that
 absent provenance contract or semantic allocation conservation is implemented.
 
