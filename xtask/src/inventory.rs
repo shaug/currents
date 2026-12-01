@@ -423,6 +423,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &[
             "a_failed_correspondence_check_stops_writes",
+            "an_oversized_response_names_the_limit",
             "cur_010_1",
             "cur_010_2",
             "cur_010_3",
@@ -742,6 +743,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_018_1_overlapping_boundaries_conflict",
             "cur_018_1_equal_boundary_needs_adopted_priority",
             "cur_018_unknown_opening_returns_movements_only",
+            "cur_018_long_history_keeps_the_response_small",
             "cur_018_anchored_balance_is_not_rolled_forward",
             "cur_018_incompatible_candidates_never_selected",
             "cur_018_query_refuses_stale_basis",
