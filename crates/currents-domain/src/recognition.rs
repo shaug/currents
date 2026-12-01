@@ -1021,18 +1021,19 @@ impl RecognitionEngine {
         let owned = ownership(state, &adoptions)?;
         Ok((adoptions, owned))
     }
-    /// Plan one adoption against a prefix that `trail` describes. The trail
-    /// stands in for the audit of every earlier adoption, which passed for
-    /// this prefix, and checks the draft's ownership against what that audit
-    /// established. A draft the trail cannot clear takes `adopt`.
+    /// Plan one adoption against a prefix that `trail`, when given,
+    /// describes. The trail stands in for the audit of every earlier
+    /// adoption, which passed for this prefix, and checks the draft's
+    /// ownership against what that audit established. Without a trail, and
+    /// for a draft the trail cannot clear, this is `adopt`.
     pub(crate) fn adopt_traced(
         state: &DomainState,
         request: &ActivityRequestV1,
-        trail: &crate::audit_trail::AuditTrail,
+        trail: Option<&crate::audit_trail::AuditTrail>,
     ) -> Result<DecisionPlan, EngineError> {
-        if !trail.simple_at(state) {
+        let Some(trail) = trail.filter(|trail| trail.simple_at(state)) else {
             return Self::adopt(state, request);
-        }
+        };
         let draft = Self::draft(state, request, Admission::Ordinary, None, Some(trail))?;
         let accounts = request.legs.iter().map(|l| l.leg.account_id).collect();
         if !trail.admits(state, &draft.adoption, accounts) {

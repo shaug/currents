@@ -210,10 +210,21 @@ impl InvestmentEngine {
         state: &DomainState,
         request: &ReinvestmentRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
+        Self::reinvest_traced(state, request, None)
+    }
+
+    /// `reinvest`, planning the dividend's adoption against a prefix that
+    /// `trail`, when given, describes, as `RecognitionEngine::adopt_traced`
+    /// does.
+    pub(crate) fn reinvest_traced(
+        state: &DomainState,
+        request: &ReinvestmentRequestV1,
+        trail: Option<&crate::audit_trail::AuditTrail>,
+    ) -> Result<DecisionPlan, EngineError> {
         version(request.schema_version)?;
         let dividend = &request.dividend;
         let purchase = &request.purchase;
-        let adopted = RecognitionEngine::adopt(state, dividend)?;
+        let adopted = RecognitionEngine::adopt_traced(state, dividend, trail)?;
         let bought = Self::recognize(state, purchase)?;
         let (AccountingIntent::Recognitions(income), AccountingIntent::Recognitions(buy)) =
             (&adopted.accounting, &bought.accounting)
@@ -773,6 +784,7 @@ impl InvestmentEngine {
 pub(crate) fn readmit_reinvestment(
     transition: &mut Transition,
     link: &ReinvestmentV1,
+    trail: Option<&crate::audit_trail::AuditTrail>,
 ) -> Result<DecisionPlan, EngineError> {
     let (prior, next) = transition.both();
     if prior.contains_key(&link.adoption.into()) {
@@ -793,7 +805,7 @@ pub(crate) fn readmit_reinvestment(
         dividend: restore(next, adoption)?,
         purchase: super::replay::trade_request(next, trade)?,
     };
-    let plan = InvestmentEngine::reinvest(transition.prior(), &request)?;
+    let plan = InvestmentEngine::reinvest_traced(transition.prior(), &request, trail)?;
     let record = AuthoritativeRecordV1::Reinvestment(link.clone());
     if plan.records.last() != Some(&record) {
         return Err(EngineError::refused("id").naming(link.id));

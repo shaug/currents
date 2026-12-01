@@ -57,6 +57,16 @@ class PlanningTests(unittest.TestCase):
                 self.assertIn(f"- [ ] `{test['name']}`: {test['assertion']}\n", body)
             self.assertIn(ticket['verification']['command'], body)
 
+    def test_ticket_bodies_name_behavior_test_files(self):
+        self.assert_success(self.run_script('render.py'))
+        manifest = json.loads((self.repo / 'docs/planning/manifest.json').read_text())
+        bodies = self.bodies()
+        for ticket in manifest['tickets']:
+            with self.subTest(ticket=ticket['id']):
+                body = bodies[ticket['id'] + '.md'].decode()
+                self.assertNotRegex(body, r'tests/cur_\d+')
+                self.assertNotIn('--test cur_', body)
+
     def test_every_body_links_durable_guidance(self):
         self.assert_success(self.run_script('render.py'))
         for name, body in self.bodies().items():

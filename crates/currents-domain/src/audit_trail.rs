@@ -1,16 +1,17 @@
 //! Incremental replay audits. A full recognition and identity audit of a
-//! verified projection records what it established. After a commit that only
-//! adds evidence, adoptions, pending expiries, trades, exchanges, their
-//! recognitions and new openings' first segments, the next audit checks the
-//! new records against that record instead of revalidating every earlier
-//! adoption. Any other commit, and any new record the record cannot clear,
-//! gets the full audit, so every result, error included, is the one the full
-//! audit gives.
+//! verified projection records what it established. After a commit that
+//! writes only new IDs, the next audit checks the new records against that
+//! record instead of revalidating every earlier adoption, when each new
+//! record is of a kind that cannot change an earlier adoption's audit.
+//! `AuditTrail::extend` lists those kinds with each one's reason. Any other
+//! commit, such as a correction, an association revision, a split correction
+//! or a new account, and any new record the record cannot clear, gets the
+//! full audit, so every result, error included, is the one the full audit
+//! gives.
 use crate::recognition::{
     Fact, Ownership, Pending, RecognitionEngine, audit_adoption, facet_of, fact,
 };
 use currents_types::{
-    accounting::AccountingIndexV1,
     commands::DomainCommitV1,
     errors::EngineError,
     ids::{
@@ -37,9 +38,6 @@ pub struct AuditTrail {
     corrected: bool,
     /// The prefix holds an association revision or a segment re-emission.
     associated: bool,
-    /// The accounting index's declarations: calendar, units, accounts, date
-    /// policies and reversed recognitions.
-    declarations: (bool, usize, usize, usize, usize),
     /// What the adoptions own, and the pending adoptions nothing consumed.
     owned: Ownership,
     /// The lineages of adopted recognitions.
@@ -52,16 +50,6 @@ pub struct AuditTrail {
     allocations: BTreeSet<Fact>,
     /// An allocation's observation has no valid source root.
     allocation_failed: bool,
-}
-
-fn declarations(index: &AccountingIndexV1) -> (bool, usize, usize, usize, usize) {
-    (
-        index.calendar_declared,
-        index.units.len(),
-        index.accounts.len(),
-        index.date_policies.len(),
-        index.reversed.len(),
-    )
 }
 
 impl AuditTrail {
@@ -91,7 +79,6 @@ impl AuditTrail {
                 trail.adopted_lineages.insert(r.lineage);
             }
         }
-        trail.declarations = state.accounting().map(declarations).unwrap_or_default();
         Ok(trail)
     }
 
@@ -266,22 +253,17 @@ impl AuditTrail {
             return false;
         };
         // The commit wrote only new IDs over a prefix the trail describes,
-        // and changed no correction or index declaration that an earlier
-        // adoption's audit reads.
+        // and the prefix holds no correction revision. The native index adds
+        // declarations but never changes one, so an earlier adoption's audit
+        // reads the same calendar, units, accounts and date policies.
         if self.at != Some((CommitSeq(prior), commit.previous_digest))
             || self.fresh != Some(commit.seq)
             || self.corrected
-            || declarations(index) != self.declarations
             || index.prefix.through != state.through()
             || index.prefix.domain_digest != state.domain_digest()
         {
             return false;
         }
-        // Each kind below is read by an earlier adoption's audit only through
-        // its own ID, which is new here. A parse product of a new observation
-        // version joins no earlier version's products. An earlier opening's
-        // audit reads its component's segments, and a new opening's audit
-        // reads the same chain.
         let versions: BTreeSet<ObservationId> = commit
             .records
             .iter()
@@ -295,22 +277,58 @@ impl AuditTrail {
         let mut expiries = Vec::new();
         let mut segments = Vec::new();
         for record in &commit.records {
+            use AuthoritativeRecordV1 as R;
             match record {
-                AuthoritativeRecordV1::ImportReceipt(_)
-                | AuthoritativeRecordV1::ObservationVersion(_)
-                | AuthoritativeRecordV1::FinancialEvent(_)
-                | AuthoritativeRecordV1::FinancialLeg(_)
-                | AuthoritativeRecordV1::FrozenAccountingManifest(_)
-                | AuthoritativeRecordV1::Trade(_)
-                | AuthoritativeRecordV1::FxExchange(_) => {}
-                AuthoritativeRecordV1::AddressedParseProduct(p)
-                    if versions.contains(&p.product.source_version_id) => {}
-                AuthoritativeRecordV1::Recognition(r) => recognitions.push(r),
-                AuthoritativeRecordV1::ActivityAdoption(a) => adoptions.push(a),
-                AuthoritativeRecordV1::PendingExpiry(e) => expiries.push(e),
-                AuthoritativeRecordV1::AccountingSegment(s) if s.prior_segment.is_none() => {
-                    segments.push(s.id);
-                }
+                // An earlier adoption's audit reads these kinds only through
+                // IDs its own records name, and these IDs are new.
+                R::ImportReceipt(_)
+                | R::ObservationVersion(_)
+                | R::FinancialEvent(_)
+                | R::FinancialLeg(_)
+                | R::FrozenAccountingManifest(_) => {}
+                // A parse product of a new observation version joins no
+                // earlier version's products.
+                R::AddressedParseProduct(p) if versions.contains(&p.product.source_version_id) => {}
+                // No audit reads these kinds. A policy revision changes no
+                // dataset policy, and an audit checks splits only when it
+                // admits a new opening. Their recognitions are checked below.
+                R::Trade(_)
+                | R::FxExchange(_)
+                | R::FxRates(_)
+                | R::ManualObservation(_)
+                | R::LoanPayment(_)
+                | R::DatasetPolicyRevision(_)
+                | R::Security(_)
+                | R::Reinvestment(_)
+                | R::CorporateAction(_)
+                | R::DisposalBasis(_)
+                | R::LotTransfer(_)
+                | R::Organization(_)
+                | R::OrganizationAssignment(_)
+                | R::OrganizationProposal(_)
+                | R::RuleDefinition(_)
+                | R::RuleGrant(_)
+                | R::ReconciliationClaim(_)
+                | R::ReconciliationDisposition(_) => {}
+                // An audit reads a catalog's origin, which a revision keeps;
+                // the lifecycle matters only to a new adoption.
+                R::AccountCatalogRevision(_) => {}
+                // An earlier quantity opening's audit reads the one position
+                // on its account and the one snapshot that lists its
+                // evidence. Replay refuses a second position on a quantity
+                // account, and a snapshot lists only observations new in its
+                // commit.
+                R::Position(_) | R::HoldingsSnapshot(_) => {}
+                // Replay admits a unit catalog only when the native index
+                // holds each of its units as the catalog defines it, so every
+                // catalog defines a unit as an earlier adoption's audit reads it.
+                R::UnitCatalog(_) => {}
+                R::Recognition(r) => recognitions.push(r),
+                R::ActivityAdoption(a) => adoptions.push(a),
+                R::PendingExpiry(e) => expiries.push(e),
+                // An earlier opening's audit reads its component's segments,
+                // and a new opening's audit reads the same chain.
+                R::AccountingSegment(s) if s.prior_segment.is_none() => segments.push(s.id),
                 _ => return false,
             }
         }
