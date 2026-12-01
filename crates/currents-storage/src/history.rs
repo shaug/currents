@@ -753,6 +753,18 @@ impl HistoryReader {
             next: 0,
         })
     }
+    /// Whether a commit through `through` retains the content `digest` names.
+    /// `stream_content` still verifies the bytes.
+    pub async fn retains(&self, through: CommitSeq, digest: Digest) -> Result<bool, EngineError> {
+        let found: Option<i64> =
+            sqlx::query_scalar("SELECT 1 FROM currents_blobs WHERE digest=? AND first_seq<=?")
+                .bind(digest.0.as_slice())
+                .bind(seq(through)?)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|error| schema::pool_failure(&self.rejection, error))?;
+        Ok(found.is_some())
+    }
     pub async fn content_count(&self, through: CommitSeq) -> Result<u64, EngineError> {
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM currents_blobs WHERE first_seq<=?")
             .bind(seq(through)?)

@@ -1098,6 +1098,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_025_service_durable_revisions_and_no_recognition",
             "cur_025_replay_derives_each_commitment_again",
             "cur_025_replay_refuses_occurrence_matches_scenarios_and_forecast_runs",
+            "cur_025_service_restores_calendars_from_retained_bytes",
         ],
     ),
     Suite::exact(
