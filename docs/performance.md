@@ -1,4 +1,4 @@
-# Startup replay cost
+# Replay and command cost
 
 Full replay costs about the same per commit at every position in a household
 history, so its total grows linearly with the history. In the benchmark's
@@ -15,6 +15,12 @@ A correction revision, an association revision or a segment re-emission makes
 every later commit run the full recognition or identity audit, so a history
 that holds one replays in time that grows faster than the history
 ([complete frozen replay](replay.md)). The benchmark writes none of them.
+
+After startup, a preview or a submit of an import or an adoption costs at most
+1.3 times as much at 50,000 records as at 5,000, and a position query takes
+about 2 ms at 50,000 records. The query still grows with the history, because
+it collects every live leg and reads every observation version
+([commands measured on 2026-12-01](#commands-measured-on-2026-12-01)).
 
 ## The benchmark
 
@@ -70,11 +76,23 @@ process's user CPU time at each tenth of the history. `measure` runs each
 mode in its own process under `/usr/bin/time` for peak memory and CPU time.
 The benchmark is a release-mode example, not a test, so CI never runs it:
 
+`commands` replays a copy of a store into a service with `DomainPlanner`, an
+owner host that approves every command, and a fixed clock. It then times what
+an owner's client calls, round by round: `Service::preview` and
+`Service::submit` of an import of one card purchase into the first checking
+account, the same two calls for its adoption, and `Service::query` of that
+account's position. Even rounds adopt the purchase as a pending hold, and odd
+rounds post it against a spending category and consume the hold. It prints the
+median of each call in milliseconds. Each round adds about ten records to the
+history.
+
 ```text
 cargo run --release --locked -p currents-service --example replay_benchmark -- \
     generate --out DIR --sizes 5000,20000,50000 [--statements KIB]
 cargo run --release --locked -p currents-service --example replay_benchmark -- \
     measure --source DIR/source-50000.db --runs 1 [--modes phases,replay]
+cargo run --release --locked -p currents-service --example replay_benchmark -- \
+    commands --source DIR/source-50000.db [--rounds 40]
 ```
 
 ## Measured at 0af6e60
@@ -269,3 +287,30 @@ per commit in the first tenth to between 1.4 and 2.5 ms in the last two. At
 3c89ecc they stay between 0.01 and 0.04 ms, and the replay loop takes about
 4.5 s less user CPU: 58.1 s instead of 62.6 s in the first pair, and 56.0 s
 instead of 60.5 s in the second.
+
+## Commands measured on 2026-12-01
+
+These runs compared main at 298523b, with the `commands` mode added, and
+commit 75eb7f7, whose service keeps its audit trail, never copies its
+projection, and plans adoptions and expiries and answers position queries
+through the trail. Both were built in release mode on the same machine and
+ran 40 rounds on the 5,038- and 50,059-record stores of the history above.
+The first pair of runs put both commits side by side with the load average
+between 15 and 38. Three more runs of 75eb7f7 had the load average between 6
+and 30; the table gives the median of their three medians.
+
+| Median, ms | 298523b, 5,038 | 298523b, 50,059 | 75eb7f7, 5,038 | 75eb7f7, 50,059 | 75eb7f7, 50,059 / 5,038 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Import preview | 0.33 | 0.40 | 0.29 | 0.35 | 1.21 |
+| Import submit | 16.67 | 84.71 | 8.43 | 9.55 | 1.13 |
+| Adoption preview | 6.11 | 77.76 | 0.38 | 0.49 | 1.29 |
+| Adoption submit | 17.50 | 90.15 | 11.02 | 11.67 | 1.06 |
+| Position query | 4.29 | 60.49 | 0.19 | 2.15 | 11.3 |
+
+At 298523b, every adoption preview and every position query audited every
+adoption, and every submit copied the projection and audited every adoption
+again before it moved the projection over its commit. Their cost grew five to
+fourteen times with the history. At 75eb7f7, storage takes nearly all of a
+submit. The position query still collects every live leg and reads every
+observation version: in a sampled run at 50,059 records, `live_legs` took
+about 60% of the query and `balances` about 20%.

@@ -40,9 +40,11 @@ direct accounting, SQLx or native dependency. The service's `DomainPlanner`
 its domain engine, whose owner defines its financial meaning. Signed-host
 authority and production activation remain with their named owners.
 
-`CommandPlanner::prepare(body:&CommandBodyV1,state:&DomainState,import:Option<&ImportEvidence>)->Result<CommandPlan,EngineError>`
-and `CommandPlanner::query(query:&QueryV1,state:&DomainState)->Result<QueryResponseV1,EngineError>`
-receive the service's verified projection, so one planner serves every commit.
+`CommandPlanner::prepare(body:&CommandBodyV1,state:&DomainState,trail:&AuditTrail,import:Option<&ImportEvidence>)->Result<CommandPlan,EngineError>`
+and `CommandPlanner::query(query:&QueryV1,state:&DomainState,trail:&AuditTrail)->Result<QueryResponseV1,EngineError>`
+receive the service's verified projection and its audit trail (C06), so one
+planner serves every commit. `DomainPlanner` plans adoptions and expiries and
+answers position queries and explanations through the trail.
 `Service::preview_import` passes the trusted host's import evidence to the
 planner; `Service::preview` passes none, and the service refuses evidence
 offered with any command other than the import it describes.
@@ -87,7 +89,9 @@ Files: `crates/currents-domain/src/{replay,recognition_replay,audit_trail}.rs`, 
 
 `ReplayEngine::apply_traced(state:&mut DomainState,commit:&DomainCommitV1,trail:&mut AuditTrail)->Result<(),EngineError>` is `apply` with an `AuditTrail`, which records what the last recognition and identity audits established for `state`; an adoption's plan then checks its legs, recognition and facts against the trail instead of auditing every earlier adoption. `AuditTrail::verified(state:&DomainState)->Result<AuditTrail,EngineError>` runs `RecognitionEngine::audit` and `IdentityEngine::audit` in full and records the result. After `apply_traced` and `FrozenCommit::advance`, `AuditTrail::audit(state:&DomainState,commit:&DomainCommitV1)->Result<(),EngineError>` runs the trail's private `extend` step, which checks the commit's new records against the trail; when `extend` cannot clear them, `audit` rebuilds the trail with `AuditTrail::verified`. Every audit and traced plan therefore gives the result of the full audits, error included. `ReplayCoordinator::rebuild` and the service's incremental replay both take these steps for each commit.
 
-Incremental replay keeps the service's verified projection current without a full replay. After each of its own commits, the service reads the new commits with `HistoryReader::stream_after` and moves the projection over them with the same per-commit checks as `ReplayCoordinator::rebuild`: retained relationship content, `apply_traced`, `FrozenCommit::advance` and `AuditTrail::audit`. The result must equal the committed prefix. This step writes no destination and rebuilds no second native ledger. When a check fails, the commit stays in history and replay health becomes `IntegrityFailed`. [Complete frozen replay](../replay.md) describes the trail and the service's step in full.
+The traced plans and reads take `trail:Option<&AuditTrail>` (`&AuditTrail` for an expiry) and give the untraced result. `RecognitionEngine::adopt_traced(state,request,trail)` checks the draft against the trail. `PendingExpiryEngine::expire_traced(state,expiry,trail)`, `RecognitionEngine::pending_traced(state,trail)->Result<Vec<ActivityAdoptionV1>,EngineError>`, `PositionEngine::query_traced(state,basis,scope,trail)` and `PositionEngine::explain_traced(state,basis,component,trail)` read the trail's unconsumed pending adoptions instead of auditing every adoption. Each runs the full audit when the trail does not describe `state`, and an adoption also when the prefix holds a correction revision.
+
+Incremental replay keeps the service's verified projection and its audit trail current without a full replay or a full audit. Recovery installs the trail its replay built. After each of its own commits, the service reads the new commits with `HistoryReader::stream_after` and moves the projection and trail in place over them with the same per-commit checks as `ReplayCoordinator::rebuild`: retained relationship content, `apply_traced`, `FrozenCommit::advance` and `AuditTrail::audit`. The result must equal the committed prefix. This step writes no destination and rebuilds no second native ledger. When a check fails, the commit stays in history and replay health becomes `IntegrityFailed`. [Complete frozen replay](../replay.md) describes the trail and the service's step in full.
 
 `SnapshotV1 { dataset_id, through, prefix_digest, schema_version, projector_version, replay_state, state_hash, basis }`; `SnapshotManager::select(prefix:&HistoryReader,candidate:SnapshotV1)->Result<Option<DomainState>,EngineError>` discards incompatible caches but never masks corrupt authority. Native ledger always full replay until a separately proven restoration API exists. Create at 10,000 records/clean close 1,000 tail; monthly unlocked full comparison; restore/upgrades full replay.
 
