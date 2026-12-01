@@ -29,7 +29,7 @@ basis or processed head rather than returning silently stale results.
 This is not active-generation switching. Rebuilding another file does not make a
 damaged original writable. C13/CUR-032 owns subsequent file/key activation.
 
-[Startup replay cost](performance.md) records how long a full `recover_into`
+[Replay and command cost](performance.md) records how long a full `recover_into`
 takes at household scale.
 
 ## Damage and evidence inspection

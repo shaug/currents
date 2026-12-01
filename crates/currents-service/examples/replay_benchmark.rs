@@ -11,7 +11,7 @@
 //! cargo run --release --locked -p currents-service --example replay_benchmark -- \
 //!     measure --source DIR/source-5000.db --runs 2 [--modes replay,phases]
 //! cargo run --release --locked -p currents-service --example replay_benchmark -- \
-//!     commands --source DIR/source-5000.db
+//!     commands --source DIR/source-5000.db [--rounds N]
 //! ```
 //!
 //! `generate` writes one history and copies the store each time its record
@@ -1913,9 +1913,6 @@ async fn replay(source: &Path) -> Fallible<()> {
     Ok(())
 }
 
-/// Rounds `commands` times. Each round is two commands and a query.
-const ROUNDS: usize = 40;
-
 /// The account and component of the account `name` names in its first
 /// catalog revision, which a later rename keeps.
 fn named(state: &DomainState, name: &str) -> Fallible<(AccountId, ComponentId)> {
@@ -1989,13 +1986,13 @@ fn median_ms(times: &mut [Duration]) -> String {
     format!("{:.2}", times[times.len() / 2].as_secs_f64() * 1000.0)
 }
 
-/// Replay a copy of the source into a service, then time `ROUNDS` rounds of
+/// Replay a copy of the source into a service, then time `rounds` rounds of
 /// an owner's client. Each round imports one card purchase into checking 0
 /// and adopts it, each through `Service::preview` and `Service::submit`,
 /// then queries checking 0's position. Even rounds adopt the purchase as a
 /// pending hold, and odd rounds post it against a spending category and
 /// settle the hold.
-async fn commands(source: &Path) -> Fallible<()> {
+async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
     let working = source.with_extension(format!("commands-{}.db", std::process::id()));
     remove_store(&working);
     std::fs::copy(source, &working).map_err(fail("copy"))?;
@@ -2036,7 +2033,7 @@ async fn commands(source: &Path) -> Fallible<()> {
     let connection: ConnectionId = ids.next();
     let mut times: [Vec<Duration>; 5] = Default::default();
     let mut hold = None;
-    for round in 0..ROUNDS {
+    for round in 0..rounds {
         let csv = format!(
             "original_id,amount,unit,effective,description\nbench-{round},-12.34,USD,{},synthetic benchmark row\n",
             day.text()
@@ -2208,7 +2205,7 @@ async fn commands(source: &Path) -> Fallible<()> {
         query,
     ] = &mut times;
     println!(
-        "commands commits={commits} rounds={ROUNDS} import_preview_ms={} import_submit_ms={} \
+        "commands commits={commits} rounds={rounds} import_preview_ms={} import_submit_ms={} \
          adopt_preview_ms={} adopt_submit_ms={} query_ms={}",
         median_ms(import_preview),
         median_ms(import_submit),
@@ -2487,7 +2484,16 @@ fn main() -> Fallible<()> {
         Some("replay") => runtime.block_on(replay(&source()?)),
         Some("phases") => runtime.block_on(phases(&source()?)),
         Some("read") => runtime.block_on(read(&source()?)),
-        Some("commands") => runtime.block_on(commands(&source()?)),
+        Some("commands") => {
+            let rounds: usize = flag(&args, "--rounds")
+                .unwrap_or_else(|| "40".into())
+                .parse()
+                .map_err(fail("rounds"))?;
+            if rounds == 0 {
+                return Err("--rounds must be at least 1".into());
+            }
+            runtime.block_on(commands(&source()?, rounds))
+        }
         Some("measure") => {
             let runs = flag(&args, "--runs")
                 .unwrap_or_else(|| "2".into())
