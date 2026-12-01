@@ -88,10 +88,10 @@ and new openings' first segments, the audits check the new records against
 that trail. An adoption's or expiry's plan checks its legs, recognition, facts
 and any pending adoption it consumes against the trail instead of auditing
 every earlier adoption. Any other commit, and any new record the trail cannot
-clear, gets the full audit. Once the projection holds a correction revision, every later commit
-gets the full recognition audit, and once it holds an association revision or
-a segment re-emission, every later commit gets the full identity audit; those
-histories still replay in time that grows faster than the history. The domain
+clear, gets the full audit. Once the projection holds a correction revision,
+every later commit gets the full recognition audit, and once it holds an
+association revision or a segment re-emission, every later commit gets the
+full identity audit; those histories still replay in time that grows faster than the history. The domain
 equivalence tests replay every admitted commit both ways and require the same
 state, the same error and the same trail.
 
