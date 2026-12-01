@@ -32,10 +32,10 @@ index 50e4b1b..386eead 100644
  mod currents;
 diff --git a/src/store/sql/write/authority.rs b/src/store/sql/write/authority.rs
 new file mode 100644
-index 0000000..a8244ad
+index 0000000..48862aa
 --- /dev/null
 +++ b/src/store/sql/write/authority.rs
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,368 @@
 +//! Currents-only named authority composition. Never exposes SQL or a transaction.
 +use super::*;
 +use crate::store::Sqlite;
@@ -379,7 +379,7 @@ index 0000000..a8244ad
 +            .map_err(StoreError::outcome_unknown)
 +    }
 +}
-+/// Append `value` as a JSON string: quote, backslash and control characters escaped.
++/// `values` as a JSON array of strings, each escaped by `json_string`.
 +fn json_strings(values: &[&str]) -> String {
 +    let mut json = String::from("[");
 +    for (index, value) in values.iter().enumerate() {
@@ -391,6 +391,7 @@ index 0000000..a8244ad
 +    json.push(']');
 +    json
 +}
++/// Append `value` as a JSON string: quote, backslash and control characters escaped.
 +fn json_string(out: &mut String, value: &str) {
 +    out.push('"');
 +    for c in value.chars() {

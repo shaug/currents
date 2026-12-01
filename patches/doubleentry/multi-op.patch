@@ -1,5 +1,5 @@
 diff --git a/src/store/sql/write/authority.rs b/src/store/sql/write/authority.rs
-index a8244ad..b2cad8e 100644
+index 48862aa..2e9b20b 100644
 --- a/src/store/sql/write/authority.rs
 +++ b/src/store/sql/write/authority.rs
 @@ -10,6 +10,8 @@

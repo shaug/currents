@@ -2004,11 +2004,11 @@
     },
     "src/store/sql/write/authority.rs": {
       "upstream_sha256": null,
-      "patched_sha256": "a0ea7472e7d570295274dd5ef2ee0720c416ef1766e547d31a4a1b4fa1eb8aa9"
+      "patched_sha256": "9270c4385428288ce1e62b8b4de008b8433a90e860afcccacc46f45c030c054c"
     }
   },
   "initialization_patch_sha256": "a18e357c5b74ef67daa7a25bf962141d6d0a9851a9825c864f9783845bf8f544",
-  "authority_patch_sha256": "1e7de73d08e7f41945eda6b4b5c6f8753cb121c378419e978b23631799694ce1",
-  "multi_operation_patch_sha256": "9c9c2b8e05db39d416a6cf70e0f07da36bf64763727b358e0c7d4ba2bb6ba34e",
+  "authority_patch_sha256": "d2c6162b9077e46f00fdce495716cb3b42a22d72d11d0640089fd494a209785b",
+  "multi_operation_patch_sha256": "3a393e74c96dc5c10d8ebbae1d8fbd5702833e76e1b49e4bd30508271c94ea6f",
   "qualification_worker_patch_sha256": "9746091455853f64c4741f5739b999403871a3c74e5f5c82c055e8932ad06ad5"
 }

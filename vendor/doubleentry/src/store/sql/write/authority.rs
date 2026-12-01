@@ -412,7 +412,7 @@ impl CurrentsAuthorityTransaction<'_> {
             .map_err(StoreError::outcome_unknown)
     }
 }
-/// Append `value` as a JSON string: quote, backslash and control characters escaped.
+/// `values` as a JSON array of strings, each escaped by `json_string`.
 fn json_strings(values: &[&str]) -> String {
     let mut json = String::from("[");
     for (index, value) in values.iter().enumerate() {
@@ -424,6 +424,7 @@ fn json_strings(values: &[&str]) -> String {
     json.push(']');
     json
 }
+/// Append `value` as a JSON string: quote, backslash and control characters escaped.
 fn json_string(out: &mut String, value: &str) {
     out.push('"');
     for c in value.chars() {
