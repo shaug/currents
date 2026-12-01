@@ -246,9 +246,7 @@ impl InvestmentEngine {
         let [received] = dividend.legs.as_slice() else {
             return Err(EngineError::refused("dividend.legs"));
         };
-        let (SourceValue::Known(paid), SourceValue::Known(quantity)) =
-            (&purchase.cash, &purchase.quantity)
-        else {
+        let (Some(paid), Some(quantity)) = (&purchase.cash, &purchase.quantity) else {
             return Err(EngineError::refused("purchase.cash"));
         };
         let movement = received.leg.movement;

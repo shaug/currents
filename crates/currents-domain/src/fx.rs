@@ -18,7 +18,7 @@ use currents_types::{
     evidence::{ObservationKind, SyntheticRateRowV1},
     fx::{
         FxBasisV1, FxExchangeV1, FxFeeV1, FxQuoteV1, FxRateTermsV1, FxRateV1, FxRatesV1,
-        FxRequestV1, FxSideV1, FxStatedQuoteV1, FxStatusV1, FxUnresolvedTermsV1, FxUnresolvedV1,
+        FxRequestV1, FxStatedQuoteV1, FxStatusV1, FxUnresolvedTermsV1, FxUnresolvedV1,
         FxValidatedV1,
     },
     ids::{AccountId, CommitSeq, RecordId, UnitId},
@@ -105,23 +105,16 @@ fn check_role(
     }
 }
 
-/// The fee `fees` charges on `side`, whose leg moves `row`: at most one, a
+/// The amount of `fee`, the fee on the side whose leg moves `row`: a
 /// positive amount in the row's unit and smaller than the row, posted to an
-/// expense-flow account in that unit. `fees` lists the source fee first.
+/// expense-flow account in that unit.
 fn fee(
     state: &DomainState,
-    fees: &[FxFeeV1],
-    side: FxSideV1,
+    fee: Option<&FxFeeV1>,
     row: Money,
 ) -> Result<Option<Money>, EngineError> {
-    if fees.len() > 2 || (fees.len() == 2 && fees[0].side != FxSideV1::Source) {
-        return Err(EngineError::refused("fees"));
-    }
-    let mut found = fees.iter().filter(|f| f.side == side);
-    let fee = match (found.next(), found.next()) {
-        (None, _) => return Ok(None),
-        (Some(fee), None) => fee,
-        (Some(_), Some(_)) => return Err(EngineError::refused("fees")),
+    let Some(fee) = fee else {
+        return Ok(None);
     };
     let size = if row.signum() < 0 {
         row.checked_neg()?
@@ -142,6 +135,11 @@ fn fee(
         row.unit_id(),
     )?;
     Ok(Some(fee.amount))
+}
+
+/// Whether `fee` exists and posts to `account`.
+fn charged(fee: &Option<FxFeeV1>, account: AccountId) -> bool {
+    fee.as_ref().is_some_and(|f| f.account == account)
 }
 
 /// The owner's explanation of an unresolved exchange: not blank, and at
@@ -184,7 +182,8 @@ pub(crate) fn request(
             .filter(|p| {
                 p.account_id != leg.account_id
                     && p.amount.unit_id == leg.movement.unit_id
-                    && exchange.fees.iter().all(|f| f.account != p.account_id)
+                    && !charged(&exchange.fees.source, p.account_id)
+                    && !charged(&exchange.fees.destination, p.account_id)
             })
             .map(|p| p.account_id);
         match (found.next(), found.next()) {
@@ -305,8 +304,8 @@ impl FxEngine {
             control,
             received.unit_id(),
         )?;
-        let source_fee = fee(state, &request.fees, FxSideV1::Source, paid)?;
-        let destination_fee = fee(state, &request.fees, FxSideV1::Destination, received)?;
+        let source_fee = fee(state, request.fees.source.as_ref(), paid)?;
+        let destination_fee = fee(state, request.fees.destination.as_ref(), received)?;
         // The converted amounts: the source movement less its fee, and the
         // destination movement plus its fee, each in its own currency.
         let outflow = source_fee.map_or(Ok(paid), |f| paid.checked_add(&f, "fees"))?;
@@ -406,11 +405,9 @@ impl FxEngine {
             a if a == request.source_control => Ok(Slot::SourceControl),
             a if a == destination.leg.account_id => Ok(Slot::Destination),
             a if a == request.destination_control => Ok(Slot::DestinationControl),
-            a => match request.fees.iter().find(|f| f.account == a).map(|f| f.side) {
-                Some(FxSideV1::Source) => Ok(Slot::SourceFee),
-                Some(FxSideV1::Destination) => Ok(Slot::DestinationFee),
-                None => Err(EngineError::refused("fees")),
-            },
+            a if charged(&request.fees.source, a) => Ok(Slot::SourceFee),
+            a if charged(&request.fees.destination, a) => Ok(Slot::DestinationFee),
+            _ => Err(EngineError::refused("fees")),
         };
         let recognition = slotted_entry(
             state,

@@ -218,9 +218,9 @@ struct Taken {
 /// The leg a known side names.
 fn leg<'a>(
     state: &'a DomainState,
-    side: &SourceValue<AdoptedFacetV1>,
+    side: &Option<AdoptedFacetV1>,
 ) -> Result<Option<&'a FinancialLegV1>, EngineError> {
-    let SourceValue::Known(facet) = side else {
+    let Some(facet) = side else {
         return Ok(None);
     };
     state
@@ -867,7 +867,7 @@ fn target(state: &DomainState, disposal: LegId) -> Result<Target<'_>, EngineErro
     let trade = state
         .records()
         .of::<TradeV1>()
-        .find(|t| matches!(&t.quantity, SourceValue::Known(f) if f.leg_id == disposal));
+        .find(|t| t.quantity.as_ref().is_some_and(|f| f.leg_id == disposal));
     let found = if let Some(trade) = trade {
         sale_target(state, trade)?
     } else {
@@ -1062,8 +1062,8 @@ fn disposal_leg(state: &DomainState, disposal: &DisposalV1) -> Result<LegId, Eng
         DisposalV1::Sale(trade) => {
             let trade = state.records().find(*trade).ok_or_else(incomplete)?;
             match &trade.quantity {
-                SourceValue::Known(quantity) => Ok(quantity.leg_id),
-                _ => Err(EngineError::refused("disposal").naming(trade.id)),
+                Some(quantity) => Ok(quantity.leg_id),
+                None => Err(EngineError::refused("disposal").naming(trade.id)),
             }
         }
         DisposalV1::CashInLieu(event) => {

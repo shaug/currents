@@ -517,18 +517,6 @@ pub(crate) enum Slot {
 /// The amount and dates each slot must post.
 pub(crate) type Expected<'a> = BTreeMap<Slot, (Amount, &'a TemporalValue, &'a TemporalValue)>;
 
-/// A side's leg when it is known; refused unless known or missing.
-fn side<'a>(
-    field: &'static str,
-    value: &'a SourceValue<AdoptedLegV1>,
-) -> Result<Option<&'a AdoptedLegV1>, EngineError> {
-    match value {
-        SourceValue::Known(leg) => Ok(Some(leg)),
-        SourceValue::Missing => Ok(None),
-        _ => Err(EngineError::refused(field)),
-    }
-}
-
 /// The unit of `amount`, which must fit the unit's exponent. The engine
 /// never rounds.
 pub(crate) fn exact(state: &DomainState, amount: &Amount) -> Result<UnitDefinition, EngineError> {
@@ -935,8 +923,7 @@ impl InvestmentEngine {
             return Err(EngineError::refused("event.interpretation"));
         }
 
-        let cash = side("cash", &request.cash)?;
-        let quantity = side("quantity", &request.quantity)?;
+        let (cash, quantity) = (request.cash.as_ref(), request.quantity.as_ref());
         let known: Vec<&AdoptedLegV1> = cash.iter().chain(&quantity).copied().collect();
         if known.is_empty() {
             return Err(EngineError::refused("cash"));
@@ -988,12 +975,11 @@ impl InvestmentEngine {
             &required,
             &mut ids,
         )?;
-        let bound = |leg: Option<&AdoptedLegV1>| match leg {
-            Some(item) => SourceValue::Known(AdoptedFacetV1 {
+        let bound = |leg: Option<&AdoptedLegV1>| {
+            leg.map(|item| AdoptedFacetV1 {
                 leg_id: item.leg.id,
                 source: item.sources[0].clone(),
-            }),
-            None => SourceValue::Missing,
+            })
         };
         let trade = TradeV1 {
             id: request.id,
@@ -1096,10 +1082,10 @@ impl InvestmentEngine {
             if !by_then {
                 continue;
             }
-            if trade.quantity == SourceValue::Missing {
+            if trade.quantity.is_none() {
                 missing_quantity.push(trade.id);
             }
-            if trade.cash == SourceValue::Missing {
+            if trade.cash.is_none() {
                 missing_cash.push(trade.id);
             }
         }
