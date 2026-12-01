@@ -790,15 +790,9 @@ fn untraced(
     traced.extend(inventory.adjustments.iter().copied());
     traced.extend(inventory.moves.iter().copied());
     traced.extend(moving);
-    for (id, entries) in &index.recognitions {
-        if index.reversed.contains(id) || traced.contains(id) {
-            continue;
-        }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
-            let posting = &posting.original;
-            if posting.account_id == p.quantity_account && day(&posting.effective)? <= through {
-                return Ok(true);
-            }
+    for (id, posting) in index.live_postings(p.quantity_account) {
+        if !traced.contains(&id) && day(&posting.effective)? <= through {
+            return Ok(true);
         }
     }
     Ok(false)
