@@ -8,7 +8,10 @@ use data::{KindMut, TermsMut};
 mod support;
 use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
-use currents_domain::{catalog::CatalogEngine, recognition::RecognitionEngine};
+use currents_domain::{
+    audit_trail::AuditTrail, catalog::CatalogEngine, recognition::RecognitionEngine,
+};
+use currents_planning::calendar::CalendarEngine;
 use currents_protocol::OperationV1;
 use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
@@ -19,7 +22,7 @@ use currents_types::{
         AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
         NativeHead,
     },
-    errors::ErrorClass,
+    errors::{EngineError, ErrorClass},
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, ContentReferenceV1, EvidenceAllocationV1,
         ImportReceiptV1, ImportResult, ObservationKind, ObservationVersionV1, SourceAliasV1,
@@ -33,14 +36,20 @@ use currents_types::{
     policy::DatePolicyReferenceV1,
     recognition::{
         AccountOriginV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1,
-        OpeningBasisV1, SourceFacetBindingV1,
+        OpeningBasisV1, PendingExpiryV1, SourceFacetBindingV1,
     },
     records::AuthoritativeRecordV1,
     state::DomainState,
     time::{SourceValue, TemporalValue},
 };
 use service_api::*;
-use std::{path::Path, sync::Arc};
+use std::{
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
+};
 use support::Fixture;
 async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x10; 32]), CipherProfileV1)
@@ -142,7 +151,10 @@ fn synthetic_receipt(n: u32, observation: &ObservationVersionV1) -> Authoritativ
     })
 }
 async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
-    let f = Fixture::at_path_with_planner(path.to_path_buf(), Arc::new(DomainPlanner)).await;
+    bootstrap_with(path, Arc::new(DomainPlanner)).await
+}
+async fn bootstrap_with(path: &Path, planner: Arc<dyn CommandPlanner>) -> (Fixture, NativeHead) {
+    let f = Fixture::at_path_with_planner(path.to_path_buf(), planner).await;
     let empty = f.prefix().await.native_head;
     f.service.close().await.unwrap();
     let store = open(path).await;
@@ -472,6 +484,71 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
         assert!(reopened.records().contains_key(&data::id(record)));
     }
     f.service.close().await.unwrap();
+}
+
+/// The domain planner, checking that each trail the service passes is the
+/// one a full audit of the same state records.
+#[derive(Default)]
+struct Audited {
+    prepared: AtomicUsize,
+}
+impl CommandPlanner for Audited {
+    fn prepare(
+        &self,
+        body: &currents_protocol::CommandBodyV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+        import: Option<&ImportEvidence>,
+        calendar: Option<CalendarEngine>,
+    ) -> Result<CommandPlan, EngineError> {
+        assert_eq!(Some(trail), AuditTrail::verified(state).ok().as_ref());
+        self.prepared.fetch_add(1, Ordering::SeqCst);
+        DomainPlanner.prepare(body, state, trail, import, calendar)
+    }
+    fn query(
+        &self,
+        query: &currents_protocol::QueryV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+    ) -> Result<currents_protocol::QueryResponseV1, EngineError> {
+        assert_eq!(Some(trail), AuditTrail::verified(state).ok().as_ref());
+        DomainPlanner.query(query, state, trail)
+    }
+}
+
+/// The service extends its audit trail over each of its own commits: a
+/// hold, the purchase that settles it, and a second hold the owner expires.
+#[tokio::test]
+async fn the_service_keeps_the_trail_a_full_audit_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("trail.db");
+    let audited = Arc::new(Audited::default());
+    let (mut f, _) = bootstrap_with(&path, audited.clone()).await;
+    declare_activity_accounts(&mut f).await;
+    let planned = audited.prepared.load(Ordering::SeqCst);
+    submit(
+        &mut f,
+        201,
+        OperationV1::AdoptActivity(data::pending(binding(200, -80), 300)),
+    )
+    .await;
+    let mut posted = data::posted(binding(210, -96), 400, 30);
+    posted.movement_mut().prior_pending = Some(data::id(300));
+    submit(&mut f, 202, OperationV1::AdoptActivity(posted)).await;
+    let hold = data::pending(binding(230, -96), 500);
+    submit(&mut f, 203, OperationV1::AdoptActivity(hold.clone())).await;
+    assert_eq!(RecognitionEngine::pending(&f.state()).unwrap().len(), 1);
+    let expiry = PendingExpiryV1 {
+        id: data::id(600),
+        schema_version: 1,
+        pending_adoption: hold.adoption_id,
+        interpretation: data::interpretation(),
+        governing_policy: hold.governing_policy,
+    };
+    let result = submit(&mut f, 204, OperationV1::ExpirePending(expiry)).await;
+    assert_eq!(result.state, CommandState::Committed);
+    assert!(RecognitionEngine::pending(&f.state()).unwrap().is_empty());
+    assert_eq!(audited.prepared.load(Ordering::SeqCst), planned + 4);
 }
 
 #[tokio::test]

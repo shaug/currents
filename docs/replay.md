@@ -31,7 +31,7 @@ basis or processed head rather than returning silently stale results.
 This is not active-generation switching. Rebuilding another file does not make a
 damaged original writable. C13/CUR-032 owns subsequent file/key activation.
 
-[Startup replay cost](performance.md) records how long a full `recover_into`
+[Replay and command cost](performance.md) records how long a full `recover_into`
 takes at household scale.
 
 ## Damage and evidence inspection
@@ -107,10 +107,15 @@ adoptions all fail their audits, which shows that the trail audited no earlier
 adoption again.
 
 Recovery retains the verified latest-record domain projection with its exact
-prefix. After each of its own commits, the service moves that projection forward
-over the new commit with the same per-commit checks as replay: retained content,
-domain records and the accounting index, which must match the committed prefix.
-It does not rebuild a second native ledger for that commit. If the step fails,
+prefix and the audit trail its replay built. After each of its own commits, the
+service moves that projection and its trail forward in place over the new commit
+with the same per-commit checks as replay: retained content, domain records, the
+accounting index, which must match the committed prefix, and the trail's
+audits. It does not rebuild a second native ledger for that commit, and it
+copies neither the projection nor the trail. The planner reads both, so an
+adoption or an expiry plans against the trail, and a position query takes its
+pending adoptions from it, without auditing every earlier adoption. A preview
+that arrives during that step waits for it and then sees the new head. If the step fails,
 the commit stays in history but the service stops: the command result reports
 `IntegrityFailed` health, replay health becomes `IntegrityFailed`, and later
 previews, submissions and queries return `IntegrityFailure` until a complete
