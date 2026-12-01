@@ -22,6 +22,7 @@ pub mod reconciliation;
 pub mod records;
 pub mod rounding;
 pub mod schema;
+pub mod segments;
 pub mod state;
 pub mod time;
 pub mod walk;
