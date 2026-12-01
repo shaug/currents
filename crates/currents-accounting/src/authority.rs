@@ -255,7 +255,7 @@ impl AuthorityTransaction<'_> {
         self.inner
             .definition_kind_counts(ids, kinds, through)
             .await
-            .map_err(|_| EngineError::invalid())
+            .map_err(sorted)
     }
     pub async fn dataset_commit(
         &mut self,
