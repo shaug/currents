@@ -89,8 +89,10 @@ impl CommandPlanner for DomainPlanner {
             OperationV1::RecordCorporateAction(request) => InvestmentEngine::act(state, request)?,
             OperationV1::CorrectSplit(request) => InvestmentEngine::correct_split(state, request)?,
             OperationV1::SetCommitment(commitment) => {
-                CommitmentEngine::new(calendar.ok_or_else(EngineError::invalid)?)
-                    .set(state, commitment)?
+                // The service restores the calendar `calendar_data` names.
+                let calendar = calendar
+                    .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
+                CommitmentEngine::new(calendar).set(state, commitment)?
             }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
