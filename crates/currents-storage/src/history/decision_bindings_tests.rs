@@ -82,7 +82,7 @@ fn decisions_input() -> HistoryAppend {
         AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(502),
             targets: vec![],
-            disposition: ReviewDisposition::Accepted,
+            disposition: ReviewDisposition::Reviewed,
             reason: "synthetic".into(),
         }),
     ];

@@ -126,7 +126,7 @@ fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
         0 => AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(n),
             targets: vec![],
-            disposition: ReviewDisposition::Accepted,
+            disposition: ReviewDisposition::Reviewed,
             reason: "synthetic".into(),
         }),
         1 => AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {

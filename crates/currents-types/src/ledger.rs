@@ -6,9 +6,9 @@ use crate::{
     errors::EngineError,
     evidence::{CoverageV1, EvidenceAllocationV1, SourceAliasV1},
     ids::{
-        AccountAliasId, AccountId, AdoptionId, ComponentId, CorrectionRevisionId, EventId, LegId,
-        LineageId, LoanPaymentId, PostingId, RecognitionId, RecordId, ReemissionId, SegmentId,
-        TradeId, UnitCatalogId, UnitId,
+        AccountAliasId, AccountId, AdoptionId, ComponentId, CorrectionRevisionId, DisposalBasisId,
+        EventId, LegId, LineageId, LoanPaymentId, LotTransferId, PostingId, RecognitionId,
+        RecordId, ReemissionId, SegmentId, TradeId, UnitCatalogId, UnitId,
     },
     organization::OrganizationRemapV1,
     policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
@@ -152,8 +152,8 @@ dto!(RecognitionCorrectionRevisionV1 {
 /// that owns the legs and names the fresh one of the same kind that replaces
 /// them for the same source facts. A version-4 revision retires a trade,
 /// names the fresh trade of the same position and side that replaces it, and
-/// lists the recognition of each disposal basis the correction reverses, in
-/// disposal order.
+/// lists each disposal basis the correction reverses, in disposal order, and
+/// each lot transfer, by departure.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub enum RecognitionCorrectionRemapV1 {
@@ -163,7 +163,8 @@ pub enum RecognitionCorrectionRemapV1 {
     ReplacedTrade {
         retired_trade: TradeId,
         replacement_trade: TradeId,
-        retired_allocations: Vec<RecognitionId>,
+        retired_disposal_bases: Vec<DisposalBasisId>,
+        retired_lot_transfers: Vec<LotTransferId>,
     },
 }
 // The adoption a leg correction retires and the fresh one that replaces it.
@@ -218,11 +219,17 @@ impl Schema for RecognitionCorrectionRemapV1 {
                     "ReplacedTrade": {
                         "type": "object",
                         "additionalProperties": false,
-                        "required": ["retired_trade", "replacement_trade", "retired_allocations"],
+                        "required": [
+                            "retired_trade",
+                            "replacement_trade",
+                            "retired_disposal_bases",
+                            "retired_lot_transfers"
+                        ],
                         "properties": {
                             "retired_trade": TradeId::schema(),
                             "replacement_trade": TradeId::schema(),
-                            "retired_allocations": Vec::<RecognitionId>::schema()
+                            "retired_disposal_bases": Vec::<DisposalBasisId>::schema(),
+                            "retired_lot_transfers": Vec::<LotTransferId>::schema()
                         }
                     }
                 }
