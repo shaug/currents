@@ -4,82 +4,17 @@ use crate::{
     investments::{InvestmentEngine, quantity::declaration_in},
     policy::{PolicyEngine, request_of},
     recognition::{RecognitionEngine, restore},
+    replay::Transition,
 };
 use currents_types::{
     associations::AssociationRequestV1,
     commands::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
     errors::EngineError,
     evidence::RelationshipKind,
-    ledger::{AccountComponentV1, AccountingSegmentV1, UnitKind},
+    ledger::{AccountComponentV1, UnitKind},
     recognition::CatalogRequestV1,
     records::AuthoritativeRecordV1,
-    state::DomainState,
 };
-
-/// The prior and next projections of one commit. `Separate` holds both.
-/// `Turning` holds one state that its `Delta` turns between them, so a
-/// commit is checked without copying the projection.
-pub(crate) enum Transition<'a> {
-    Separate {
-        prior: &'a DomainState,
-        next: &'a DomainState,
-    },
-    Turning {
-        state: &'a mut DomainState,
-        delta: &'a mut crate::replay::Delta,
-    },
-}
-impl Transition<'_> {
-    fn next(&mut self) -> &DomainState {
-        match self {
-            Self::Separate { next, .. } => next,
-            Self::Turning { state, delta } => {
-                delta.turn_to_next(state);
-                state
-            }
-        }
-    }
-    fn prior(&mut self) -> &DomainState {
-        match self {
-            Self::Separate { prior, .. } => prior,
-            Self::Turning { state, delta } => {
-                delta.turn_to_prior(state);
-                state
-            }
-        }
-    }
-    fn both(&self) -> Option<(&DomainState, &DomainState)> {
-        match self {
-            Self::Separate { prior, next } => Some((prior, next)),
-            Self::Turning { .. } => None,
-        }
-    }
-}
-
-/// A record whose check reads the prior and next projections together. A
-/// commit that holds one needs `Transition::Separate`.
-pub(crate) fn needs_both(record: &AuthoritativeRecordV1) -> bool {
-    matches!(
-        record,
-        AuthoritativeRecordV1::AccountingSegment(AccountingSegmentV1 {
-            prior_segment: Some(_),
-            ..
-        }) | AuthoritativeRecordV1::RecognitionCorrectionRevision(_)
-            | AuthoritativeRecordV1::SplitCorrection(_)
-            | AuthoritativeRecordV1::ReconciliationClaim(_)
-            | AuthoritativeRecordV1::ReconciliationDisposition(_)
-            | AuthoritativeRecordV1::AccountCatalogRevision(_)
-            | AuthoritativeRecordV1::HoldingsSnapshot(_)
-            | AuthoritativeRecordV1::FxRates(_)
-            | AuthoritativeRecordV1::Reinvestment(_)
-            | AuthoritativeRecordV1::ManualObservation(_)
-            | AuthoritativeRecordV1::Organization(_)
-            | AuthoritativeRecordV1::OrganizationAssignment(_)
-            | AuthoritativeRecordV1::OrganizationProposal(_)
-            | AuthoritativeRecordV1::RuleDefinition(_)
-            | AuthoritativeRecordV1::RuleGrant(_)
-    )
-}
 
 /// Check `commit` against the prior projection. A `trail` of the prior
 /// projection's audits lets an adoption's plan skip the audit of every
@@ -92,9 +27,7 @@ pub(crate) fn validate_transition(
     // A whole-commit kind owns its commit: the plan derived again from the
     // prior prefix is every record before the manifest, with the same
     // invalidations.
-    if let Some((prior, next)) = transition.both()
-        && let Some(plan) = whole_commit_plan(prior, next, commit)?
-    {
+    if let Some(plan) = whole_commit_plan(transition, commit)? {
         let [
             records @ ..,
             AuthoritativeRecordV1::FrozenAccountingManifest(_),
@@ -133,9 +66,7 @@ pub(crate) fn validate_transition(
         // value before it plans against the prior one.
         let plan = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(revision) => {
-                let (prior, next) = transition
-                    .both()
-                    .ok_or_else(|| EngineError::refused("records"))?;
+                let (prior, next) = transition.both();
                 let Some(root) = next.records().find(revision.component_id) else {
                     return Err(EngineError::refused("records").naming(revision.component_id));
                 };
@@ -144,7 +75,7 @@ pub(crate) fn validate_transition(
                 CatalogEngine::current(next, revision.component_id)?;
                 // Only a creation request declares overlaps, and no two
                 // totals in the combined projection list one part.
-                let overlaps = if prior.records().contains_key(&revision.component_id.into()) {
+                let overlaps = if prior.contains_key(&revision.component_id.into()) {
                     vec![]
                 } else {
                     root.overlapping_components.clone()
@@ -158,18 +89,16 @@ pub(crate) fn validate_transition(
                         return Err(EngineError::refused("records").naming(revision.component_id));
                     }
                 }
-                Some(CatalogEngine::set(
-                    prior,
-                    &CatalogRequestV1 {
-                        schema_version: 1,
-                        revision_id: revision.id,
-                        prior_revision: revision.prior_revision,
-                        catalog: revision.catalog.clone(),
-                        ownership: root.ownership.clone(),
-                        origin: revision.origin.clone(),
-                        overlaps,
-                    },
-                )?)
+                let request = CatalogRequestV1 {
+                    schema_version: 1,
+                    revision_id: revision.id,
+                    prior_revision: revision.prior_revision,
+                    catalog: revision.catalog.clone(),
+                    ownership: root.ownership.clone(),
+                    origin: revision.origin.clone(),
+                    overlaps,
+                };
+                Some(CatalogEngine::set(transition.prior(), &request)?)
             }
             AuthoritativeRecordV1::ActivityAdoption(adoption) => {
                 let request = restore(transition.next(), adoption)?;
@@ -232,37 +161,21 @@ pub(crate) fn validate_transition(
                 )?)
             }
             AuthoritativeRecordV1::HoldingsSnapshot(snapshot) => {
-                let (prior, next) = transition
-                    .both()
-                    .ok_or_else(|| EngineError::refused("records"))?;
-                Some(crate::investments::holdings::readmit(
-                    prior, next, snapshot,
-                )?)
+                Some(crate::investments::holdings::readmit(transition, snapshot)?)
             }
             AuthoritativeRecordV1::FxRates(rates) => {
-                let (prior, next) = transition
-                    .both()
-                    .ok_or_else(|| EngineError::refused("records"))?;
-                Some(crate::fx::readmit_rates(prior, next, rates)?)
+                Some(crate::fx::readmit_rates(transition, rates)?)
             }
-            AuthoritativeRecordV1::Reinvestment(link) => {
-                let (prior, next) = transition
-                    .both()
-                    .ok_or_else(|| EngineError::refused("records"))?;
-                Some(crate::investments::actions::readmit_reinvestment(
-                    prior, next, link,
-                )?)
-            }
+            AuthoritativeRecordV1::Reinvestment(link) => Some(
+                crate::investments::actions::readmit_reinvestment(transition, link)?,
+            ),
             AuthoritativeRecordV1::CorporateAction(action) => {
                 let request =
                     crate::investments::actions::action_request(transition.next(), action)?;
                 Some(InvestmentEngine::act(transition.prior(), &request)?)
             }
             AuthoritativeRecordV1::ManualObservation(observation) => {
-                let (prior, next) = transition
-                    .both()
-                    .ok_or_else(|| EngineError::refused("records"))?;
-                Some(crate::manual::readmit(prior, next, observation)?)
+                Some(crate::manual::readmit(transition, observation)?)
             }
             AuthoritativeRecordV1::LoanPayment(payment) => {
                 let request = crate::loans::request_of(transition.next(), payment)?;
@@ -429,24 +342,23 @@ pub(crate) fn validate_transition(
 /// successor segment, a recognition correction, a split correction, or a
 /// reconciliation claim, confirmation or dispute.
 fn whole_commit_plan(
-    prior: &DomainState,
-    next: &DomainState,
+    transition: &mut Transition,
     commit: &DomainCommitV1,
 ) -> Result<Option<DecisionPlan>, EngineError> {
     for record in &commit.records {
         let plan = match record {
             AuthoritativeRecordV1::AccountingSegment(s) if s.prior_segment.is_some() => {
-                crate::segments::replayed(prior, next, commit, s)?
+                crate::segments::replayed(transition, commit, s)?
             }
             AuthoritativeRecordV1::RecognitionCorrectionRevision(_) => {
-                crate::correction::replayed(prior, commit)?
+                crate::correction::replayed(transition.prior(), commit)?
             }
             AuthoritativeRecordV1::SplitCorrection(correction) => {
-                crate::investments::actions::replayed_correction(prior, next, correction)?
+                crate::investments::actions::replayed_correction(transition, correction)?
             }
             AuthoritativeRecordV1::ReconciliationClaim(_)
             | AuthoritativeRecordV1::ReconciliationDisposition(_) => {
-                crate::reconciliation::replayed(prior, commit)?
+                crate::reconciliation::replayed(transition.prior(), commit)?
             }
             _ => continue,
         };

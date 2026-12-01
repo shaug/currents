@@ -73,7 +73,12 @@ only status and safe correspondence hashes. A reconstructed destination with
 source damage is reported as a source trust failure, never a successful source
 activation.
 
-Replay moves one projection over each commit in place rather than copying it.
+Replay moves one projection over each commit in place. It writes the commit's
+records into the projection and keeps the values they replace, so a check turns
+the projection back to the prior prefix, or forward again, without copying it.
+A check that reads both prefixes at once reads the prior records through the
+values replay kept. Some of the plans that replay derives again copy the state
+or its records for their own checks.
 The recognition and identity audits after each commit give the same result as
 full audits of the whole projection, but they keep a trail of what the last
 audit established, including each pending adoption that nothing consumed,

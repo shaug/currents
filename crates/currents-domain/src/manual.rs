@@ -3,6 +3,7 @@
 //! posts nothing; the position query (C09) reads it.
 use crate::aggregation::{Governed, governing_share};
 use crate::catalog::{CatalogEngine, unit};
+use crate::replay::Transition;
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
@@ -155,13 +156,13 @@ impl ManualEngine {
 }
 
 /// Replay admits `observation` only as the plan `observe` derives again
-/// from the prior prefix. The projection must hold exactly this record, and
-/// no other observation in it may replace the same prior one.
+/// from the prior prefix. The next projection must hold exactly this record,
+/// and no other observation in it may replace the same prior one.
 pub(crate) fn readmit(
-    prior: &DomainState,
-    next: &DomainState,
+    transition: &mut Transition,
     observation: &ManualObservationV1,
 ) -> Result<DecisionPlan, EngineError> {
+    let next = transition.next();
     let held = next.records().find(observation.id) == Some(observation);
     let forks = observation.prior_observation.is_some_and(|replaced| {
         observations(next)
@@ -172,5 +173,5 @@ pub(crate) fn readmit(
     if !held || forks {
         return Err(EngineError::refused("id").naming(observation.id));
     }
-    ManualEngine::observe(prior, &request_of(observation))
+    ManualEngine::observe(transition.prior(), &request_of(observation))
 }

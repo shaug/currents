@@ -577,7 +577,18 @@ fn cur_024_manual_observation_refusals() {
     let mut observed = state.clone();
     observe(&mut observed, &valid);
     refuses(&observed, &valid);
-    refuses(&observed, &mutated(&|r| r.as_of = date("2026-07-31")));
+    let later = mutated(&|r| r.as_of = date("2026-07-31"));
+    refuses(&observed, &later);
+    // Replay refuses a commit that writes that ID over the earlier
+    // observation, or one ID twice, and keeps the prior head.
+    let plans = |requests: &[&ManualPositionV1]| -> Vec<AuthoritativeRecordV1> {
+        requests
+            .iter()
+            .flat_map(|r| ManualEngine::observe(&state, r).unwrap().records)
+            .collect()
+    };
+    refused(&observed, plans(&[&later]));
+    refused(&state, plans(&[&valid, &later]));
 }
 
 #[test]

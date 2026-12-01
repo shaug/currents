@@ -11,8 +11,8 @@ use crate::{
         AccountAliasId, AdoptionId, AssignmentId, AssociationId, CaptureId, CatalogRevisionId,
         ClaimDispositionId, ClaimId, CommitSeq, CommitmentId, ComponentId, CorporateActionId,
         CorrectionRevisionId, DatasetId, DatasetPolicyId, DatePolicyId, DecisionId, Digest,
-        DisposalBasisId, EventId, ExpiryId, ForecastRunId, FxExchangeId, FxRatesId, Id, LegId,
-        LoanPaymentId, LotTransferId, ManifestId, ManualObservationId, ObservationId,
+        DisposalBasisId, EventId, ExpiryId, FacetId, ForecastRunId, FxExchangeId, FxRatesId, Id,
+        LegId, LoanPaymentId, LotTransferId, ManifestId, ManualObservationId, ObservationId,
         OrganizationId, ParseProductId, PerimeterId, PolicyRevisionId, PositionId, ProposalId,
         ReceiptId, RecognitionId, RecordId, ReemissionId, ReinvestmentId, RelationshipParseId,
         ReviewId, RuleGrantId, RuleId, ScenarioId, SecurityId, SegmentId, SnapshotId,
@@ -124,8 +124,10 @@ kinds!(
 );
 
 /// Records by ID, with the IDs of each kind, the parse products of each
-/// observation version and the adoptions with an opening. Every read keeps ID order, so the records of one
-/// kind come in the order a scan of every record gives them.
+/// observation version, the adoptions with an opening, the records that bind
+/// each facet and the association revisions that replace each revision. Every
+/// read keeps ID order, so the records of one kind come in the order a scan
+/// of every record gives them.
 ///
 /// `insert` and `remove` keep the index current. A record borrowed for
 /// change may change its kind, so `get_mut` and `values_mut` drop the index
@@ -143,6 +145,8 @@ struct Index {
     kinds: BTreeMap<&'static str, BTreeSet<RecordId>>,
     parsed: BTreeMap<ObservationId, BTreeSet<RecordId>>,
     openings: BTreeSet<RecordId>,
+    bindings: BTreeMap<FacetId, BTreeSet<RecordId>>,
+    successors: BTreeMap<AssociationId, BTreeSet<RecordId>>,
 }
 fn parsed_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
     match record {
@@ -152,6 +156,40 @@ fn parsed_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
 }
 fn opens(record: &AuthoritativeRecordV1) -> bool {
     matches!(record, AuthoritativeRecordV1::ActivityAdoption(a) if a.opening().is_some())
+}
+/// The observation and facet of each source `record` binds, in record
+/// order: an adoption's facets and then its opening's inclusion map, a
+/// recognition's evidence allocations, or an association revision's
+/// allocations. Other kinds bind none.
+pub fn bound_sources(record: &AuthoritativeRecordV1) -> Vec<(ObservationId, FacetId)> {
+    match record {
+        AuthoritativeRecordV1::ActivityAdoption(a) => {
+            let opening = a.opening().into_iter().flat_map(|o| &o.included_activity);
+            a.facets
+                .iter()
+                .map(|f| &f.source)
+                .chain(opening)
+                .map(|source| (source.observation, source.facet))
+                .collect()
+        }
+        AuthoritativeRecordV1::Recognition(r) => r
+            .evidence_allocations
+            .iter()
+            .map(|a| (a.observation, a.facet))
+            .collect(),
+        AuthoritativeRecordV1::AssociationRevision(r) => r
+            .allocations
+            .iter()
+            .map(|edge| (edge.source.observation, edge.source.facet))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+fn prior_revision(record: &AuthoritativeRecordV1) -> Option<AssociationId> {
+    match record {
+        AuthoritativeRecordV1::AssociationRevision(r) => r.prior_revision,
+        _ => None,
+    }
 }
 fn drop_id<K: Ord>(index: &mut BTreeMap<K, BTreeSet<RecordId>>, key: K, id: RecordId) {
     if let btree_map::Entry::Occupied(mut ids) = index.entry(key) {
@@ -170,6 +208,12 @@ impl Index {
         if opens(record) {
             self.openings.insert(id);
         }
+        for (_, facet) in bound_sources(record) {
+            self.bindings.entry(facet).or_default().insert(id);
+        }
+        if let Some(prior) = prior_revision(record) {
+            self.successors.entry(prior).or_default().insert(id);
+        }
     }
     fn remove(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
         drop_id(&mut self.kinds, record.kind(), id);
@@ -177,6 +221,12 @@ impl Index {
             drop_id(&mut self.parsed, version, id);
         }
         self.openings.remove(&id);
+        for (_, facet) in bound_sources(record) {
+            drop_id(&mut self.bindings, facet, id);
+        }
+        if let Some(prior) = prior_revision(record) {
+            drop_id(&mut self.successors, prior, id);
+        }
     }
 }
 /// Two record sets are equal when they hold the same records; the indexes
@@ -271,6 +321,25 @@ impl Records {
             .openings
             .iter()
             .filter_map(|id| self.all.get(id).and_then(ActivityAdoptionV1::of))
+    }
+    /// Every record that binds `facet`, in ID order: an adoption through its
+    /// facets or its opening's inclusion map, a recognition through its
+    /// evidence allocations, or an association revision through its
+    /// allocations.
+    pub fn binding(
+        &self,
+        facet: FacetId,
+    ) -> impl DoubleEndedIterator<Item = &AuthoritativeRecordV1> + Clone {
+        self.index()
+            .bindings
+            .get(&facet)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.all.get(id))
+    }
+    /// Whether an association revision names `revision` as its prior.
+    pub fn superseded(&self, revision: AssociationId) -> bool {
+        self.index().successors.contains_key(&revision)
     }
     /// Store `record` under `id` and return the record it replaces.
     pub fn insert(
