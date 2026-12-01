@@ -2955,7 +2955,7 @@ Files: `crates/currents-planning/src/{commitments,calendar,matches,forecast,recu
 
 The service gathers a run's `ExpandedForecastInputsV1` from its verified state, and `run` takes no `DomainState`. `commitments` and `assumptions` hold the requested versions. `occurrences` holds their `CommitmentEngine::expand_history` over the request's horizon, with each commitment's calendar from the service's retained-calendar source. `starting_positions` comes from `PositionEngine` (design section 6). The service's domain engines also decide which actual and pending legs each starting amount includes and which occurrences those legs match, for `inclusion_map` and `matches`. Planning therefore computes no position, pending exposure or inclusion itself, and depends only on `currents-types`.
 
-The retained-calendar source is `Service::retained_calendar(data:&ForecastCalendarDataV1)->Result<CalendarEngine,EngineError>`. It reads the TZif bytes that `data.timezone_data` names from the history through the service's current prefix, and restores them with `CalendarEngine::from_saved`. A snapshot whose bytes the history does not retain fails with `InvalidReference` on `timezone_data`. Replay restores each stored commitment's calendar from the same retained bytes.
+The retained-calendar source is `async Service::retained_calendar(data:&ForecastCalendarDataV1)->Result<CalendarEngine,EngineError>`. It reads the TZif bytes that `data.timezone_data` names from the history through the service's current prefix, and restores them with `CalendarEngine::from_saved`. A snapshot whose bytes the history does not retain fails with `InvalidReference` on `timezone_data`. Replay restores each stored commitment's calendar from the same retained bytes.
 
 <a id="c13"></a>
 
