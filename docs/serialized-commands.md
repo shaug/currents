@@ -78,12 +78,13 @@ basis rather than labeling it current.
 Admitted work owns its inputs in a retained task. Dropping the submit future or
 losing its reply does not cancel the writer. Completed durable entries leave the
 in-memory ledger; history owns their retry identity and scope. Finished task
-handles are reaped. Uncommitted settled identities remain bounded tombstones for
-this owner lifetime so changing their digest cannot bypass failed admission.
-There are at most 1,024 previews and 1,024 non-durable admissions/tombstones, with
-128 MiB serialized retained-plan/request budgets for each collection. Capacity
-exhaustion rejects before admission; it never evicts an uncertain command. A
-closed/reopened audited owner may resolve absent work without retained tombstones.
+handles are reaped. Uncommitted settled identities remain tombstones so changing
+their digest cannot bypass failed admission. There are at most 1,024 previews and
+1,024 non-durable admissions/tombstones, with 128 MiB serialized
+retained-plan/request budgets for each collection. A full ledger drops its oldest
+tombstones to admit new work. It refuses before admission only when unfinished
+commands fill it, and it never drops an uncertain command. A closed/reopened
+audited owner may resolve absent work without retained tombstones.
 Message/depth limits remain C03's 1 MiB/depth64; frozen-plan limits do not enlarge
 the transport. Live authorization bytes never enter authoritative data.
 
@@ -103,7 +104,11 @@ checks. `recover_into` holds the writer lock, runs the full C06 replay of the
 source into a fresh destination, then checks that the source still holds exactly
 the replayed commits with the same tip and native checkpoint
 ([complete frozen replay](replay.md)). Only that completion can authorize
-absence. close stops admission, revokes host sessions, cancels queued and
+absence. Status and cancel read durable history in every health state, so a
+committed command returns its digest-checked result before recovery and after a
+failed check, while a missing command stays `ResultUnknown`. Both report the
+service's current health. A preview without a verified prefix returns
+`IncompleteBasis`. close stops admission, revokes host sessions, cancels queued and
 rollback-capable work, drains submitted COMMIT and awaits all encrypted connection
 shutdown before returning. Subsequent client calls are locked; a new owner needs
 fresh host authentication. Failure to drain does not claim a fully closed owner.
