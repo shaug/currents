@@ -845,7 +845,7 @@ fn ownership_effects(
                     continue;
                 };
                 // Equal shares may be written differently, such as 1/2 and
-                // 2/4. Each side comes from a `u64`, so the cross products
+                // 2/4. Each side comes from an `i64`, so the cross products
                 // fit in an `i128`.
                 let ((a, b), (c, d)) = (from.share, to.share);
                 let cross = a.checked_mul(d);
