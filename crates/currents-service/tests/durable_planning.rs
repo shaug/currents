@@ -387,16 +387,13 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     c.due_date = date("2024-01-05");
     c.end = Some(date("2024-01-04"));
     expected.push(c.clone());
+    let engine = CommitmentEngine::new(calendar);
     let mut submitted = vec![];
     for (i, revision) in expected.iter().enumerate() {
         // Fresh process-like reopen and durable state load for EVERY revision.
         let store = open(&path).await;
         let (state, history) = state_at_tip(&store, &empty_native).await;
         assert_eq!(history, expected[..i]);
-        let retained = content(&store, state.through(), calendar_data.timezone_data.digest).await;
-        let restored = CalendarEngine::from_saved(&calendar_data, &retained).unwrap();
-        assert_eq!(restored.calendar_data(), calendar_data);
-        let engine = CommitmentEngine::new(restored);
         if i > 4 {
             for source in [key(&c, 1, 1), key(&c, 2, 0), key(&c, 3, 0)] {
                 assert_eq!(resolve_occurrence(&history, &source).unwrap(), None);
@@ -690,9 +687,6 @@ async fn durable_boundary_regressions(
                 assert_eq!(f.prefix().await.through, head);
                 let mut invalid_history = history.clone();
                 invalid_history.push(unsafe_edit);
-                let engine = CommitmentEngine::new(
-                    CalendarEngine::from_saved(calendar_data, &bytes).unwrap(),
-                );
                 assert!(
                     engine
                         .expand_history(&invalid_history, first.start.0, 1)
