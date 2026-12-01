@@ -1161,7 +1161,8 @@ fn exact_split(
                     .iter()
                     .zip(&split.portions)
                     .all(|(r, p)| r.category == p.category)
-                && by_ratio(amount, exponent, split.ratios.clone(), "value")? == *split
+                && by_ratio(amount, exponent, split.ratios.clone(), "value")
+                    .is_ok_and(|exact| exact == *split)
         }
     })
 }

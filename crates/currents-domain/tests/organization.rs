@@ -1759,6 +1759,30 @@ fn cur_019_2_largest_remainder_is_deterministic() {
         .unwrap()
     );
 
+    // Replay refuses a ratio split whose shares do not sum to one, and names
+    // the assignment.
+    let mut uneven = expected.clone();
+    uneven.ratios = ratios(&[(g, 1, 2), (h, 1, 3), (p, 1, 3)]);
+    let forged = OrganizationAssignmentV1 {
+        id: id(722),
+        version: 2,
+        supersedes: Some(committed.id),
+        change: replacing(AssignedValueV1::Split(uneven)),
+        ..committed.clone()
+    };
+    let next = unposted(
+        &organized.state,
+        vec![AuthoritativeRecordV1::OrganizationAssignment(forged)],
+    );
+    let refused = admit(&organized.state, &next).unwrap_err();
+    assert_eq!(
+        (
+            refused.field.as_ref().map(|f| f.as_str()),
+            refused.affected_scope
+        ),
+        (Some("value"), vec![RecordId::from(id::<AssignmentId>(722))])
+    );
+
     // Replay refuses a ratio split whose remainder went to another category.
     let mut moved = expected;
     moved.portions[0].amount = usd(-3333);
