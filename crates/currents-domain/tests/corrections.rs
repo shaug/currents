@@ -7,7 +7,7 @@ use currents_domain::{
 use currents_types::{
     accounting::{AccountingBatchV1, FrozenEntryV1, FrozenNativeOperationV1},
     commands::DecisionPlan,
-    errors::EngineError,
+    errors::{EngineError, ErrorClass},
     evidence::{EvidenceAllocationV1, ObservationKind},
     ids::{LegId, RecordId},
     ledger::{
@@ -118,15 +118,25 @@ fn cur_016_unsupported_dependents_still_refuse() {
             inclusion_map: vec![],
         });
     for dependent in [
-        AuthoritativeRecordV1::Review(review),
+        AuthoritativeRecordV1::Review(review.clone()),
         AuthoritativeRecordV1::ForecastRun(run),
     ] {
+        let blocking = dependent.id().unwrap();
         let state = recorded(&state, vec![dependent]);
         let before = snapshot(&state);
-        assert!(SegmentEngine::replace(&state, &request).is_err());
+        // The refusal names the record that blocks the change.
+        let refused = SegmentEngine::replace(&state, &request).unwrap_err();
+        assert_eq!(refused.class, ErrorClass::UnsupportedVersion);
+        assert_eq!(refused.affected_scope, vec![blocking]);
         assert!(CorrectionEngine::correct_durable(&state, id(4300), &correction).is_err());
         assert_eq!(snapshot(&state), before);
     }
+    // A review whose text spells the account's ID names no record.
+    review.targets = vec![];
+    review.reason = account(10).to_string();
+    let state = recorded(&state, vec![AuthoritativeRecordV1::Review(review)]);
+    assert!(SegmentEngine::replace(&state, &request).is_ok());
+    CorrectionEngine::correct_durable(&state, id(4300), &correction).unwrap();
 }
 
 /// A pending card authorization `n` for `source` on `day`.
