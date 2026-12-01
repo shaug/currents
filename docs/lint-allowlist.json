@@ -19,7 +19,7 @@
   },
   {
     "path": "crates/currents-types/src/rounding.rs",
-    "function": "largest_remainder",
+    "function": "apportion",
     "attribute": "#[expect(clippy::arithmetic_side_effects, reason = \"Bounded nonnegative BigInt products and sums; C05 exact allocation\")]",
     "justification": "At most 20000 nonnegative i128 weights and one i128 total; bounded widened product, nonzero divisor, checked outputs and index-ordered ties."
   },

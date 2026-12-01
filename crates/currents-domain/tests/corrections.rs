@@ -425,7 +425,7 @@ fn cur_016_leg_split() {
             (facet.source.observation, facet.source.facet),
             (source.observation, source.facet)
         );
-        total = total.checked_add(&facet.source.amount).unwrap();
+        total = total.checked_add(&facet.source.amount, "amount").unwrap();
     }
     assert_eq!(total.normalized().unwrap(), amount(-96));
     old_purchase_kept(&state, &corrected);

@@ -13,8 +13,8 @@ use currents_types::{
     associations::{RelationshipCaptureBatchV1, RelationshipParseBatchV1},
     commands::{DomainCommitV1, NativeHead},
     errors::{EngineError, ErrorClass, SafeNextAction},
-    evidence::{ContentReferenceV1, EvidenceContentV1},
-    ids::{CommitSeq, Digest},
+    evidence::{ContentReferenceV1, EvidenceContentV1, ImportReceiptV1},
+    ids::{CommitSeq, Digest, ReceiptId},
     planning::CommitmentV1,
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -167,7 +167,7 @@ pub(crate) async fn empty_destination(
 ) -> Result<NativeHead, EngineError> {
     let empty = destination.writer().audited_prefix().await?;
     if empty.through != CommitSeq(0) {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("destination"));
     }
     Ok(empty.native_head)
 }
@@ -257,21 +257,23 @@ pub(crate) fn apply(
 }
 
 /// The bytes of `content`, retained through `seq`, when they are at most
-/// `limit` bytes long.
+/// `limit` bytes long. A refusal names `field`, the caller's path to
+/// `content`.
 pub(crate) async fn retained(
     source: &HistoryReader,
     seq: CommitSeq,
     content: &ContentReferenceV1,
     limit: usize,
+    field: &'static str,
 ) -> Result<Vec<u8>, EngineError> {
     if !usize::try_from(content.byte_count.0).is_ok_and(|n| n <= limit) {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused(field));
     }
     let mut stream = source.stream_content(seq, content.digest).await?;
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await? {
         if bytes.len().saturating_add(chunk.len()) > limit {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused(field));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -294,21 +296,27 @@ impl Retained {
         staged: &[EvidenceContentV1],
         records: &[AuthoritativeRecordV1],
     ) -> Result<Self, EngineError> {
-        let mut wanted: Vec<(&ContentReferenceV1, usize)> = records
+        let mut wanted: Vec<(&ContentReferenceV1, usize, &'static str)> = records
             .iter()
             .filter_map(|record| match record {
                 AuthoritativeRecordV1::RelationshipParseRevision(p) => {
-                    Some((&p.profile, RELATIONSHIP_BYTES))
+                    Some((&p.profile, RELATIONSHIP_BYTES, "profile"))
                 }
-                AuthoritativeRecordV1::RelationshipCapture(c) => Some((&c.raw, RELATIONSHIP_BYTES)),
+                AuthoritativeRecordV1::RelationshipCapture(c) => {
+                    Some((&c.raw, RELATIONSHIP_BYTES, "raw"))
+                }
                 _ => None,
             })
             .collect();
-        wanted.extend(
-            commitment(records).map(|c| (&c.calendar_data.timezone_data, MAX_TIMEZONE_BYTES)),
-        );
+        wanted.extend(commitment(records).map(|c| {
+            (
+                &c.calendar_data.timezone_data,
+                MAX_TIMEZONE_BYTES,
+                "timezone_data",
+            )
+        }));
         let mut read = BTreeMap::new();
-        for (content, limit) in wanted {
+        for (content, limit, field) in wanted {
             if read.contains_key(&content.digest) {
                 continue;
             }
@@ -319,18 +327,23 @@ impl Retained {
                 {
                     staged.bytes.clone()
                 }
-                Some(_) => return Err(EngineError::invalid()),
-                None => retained(source, through, content, limit).await?,
+                Some(_) => return Err(EngineError::refused(field)),
+                None => retained(source, through, content, limit, field).await?,
             };
             read.insert(content.digest, bytes);
         }
         Ok(Self(read))
     }
-    fn bytes(&self, content: &ContentReferenceV1) -> Result<&[u8], EngineError> {
+    /// The bytes of `content`, which `read` read under `field`.
+    fn bytes(
+        &self,
+        content: &ContentReferenceV1,
+        field: &'static str,
+    ) -> Result<&[u8], EngineError> {
         self.0
             .get(&content.digest)
             .map(Vec::as_slice)
-            .ok_or_else(EngineError::invalid)
+            .ok_or_else(|| EngineError::refused(field))
     }
 }
 
@@ -355,46 +368,48 @@ fn verify_commitment(
     };
     let calendar = CalendarEngine::from_saved(
         &commitment.calendar_data,
-        retained.bytes(&commitment.calendar_data.timezone_data)?,
+        retained.bytes(&commitment.calendar_data.timezone_data, "timezone_data")?,
     )?;
     let engine = CommitmentEngine::new(calendar);
     currents_domain::ReplayEngine::check_plan(commit, &engine.set(prior, commitment)?)
 }
 
+/// The commit's import receipt `id`.
+fn receipt(commit: &DomainCommitV1, id: ReceiptId) -> Option<&ImportReceiptV1> {
+    commit.records.iter().find_map(|r| match r {
+        AuthoritativeRecordV1::ImportReceipt(r) if r.id == id => Some(r),
+        _ => None,
+    })
+}
+
 /// Verify descriptive typed rows against the actual authenticated raw
 /// object before any destination publication or projection activation.
 fn verify_relationships(commit: &DomainCommitV1, retained: &Retained) -> Result<(), EngineError> {
-    let receipt = |id| {
-        commit
-            .records
-            .iter()
-            .find_map(|r| match r {
-                AuthoritativeRecordV1::ImportReceipt(r) if r.id == id => Some(r),
-                _ => None,
-            })
-            .ok_or_else(EngineError::invalid)
-    };
     for record in &commit.records {
         if let AuthoritativeRecordV1::RelationshipParseRevision(p) = record {
+            let receipt = receipt(commit, p.receipt_id)
+                .ok_or_else(|| EngineError::refused("receipt_id").naming(p.id))?;
             currents_domain::relationship_parse::ValidatedRelationshipParseV1::new(
                 RelationshipParseBatchV1 {
-                    receipt: receipt(p.receipt_id)?.clone(),
+                    receipt: receipt.clone(),
                     revision: p.clone(),
                     contents: vec![EvidenceContentV1 {
                         digest: p.profile.digest,
-                        bytes: retained.bytes(&p.profile)?.to_vec(),
+                        bytes: retained.bytes(&p.profile, "profile")?.to_vec(),
                     }],
                 },
             )?;
         }
         if let AuthoritativeRecordV1::RelationshipCapture(capture) = record {
+            let receipt = receipt(commit, capture.receipt_id)
+                .ok_or_else(|| EngineError::refused("receipt_id").naming(capture.id))?;
             currents_domain::relationship_evidence::ValidatedRelationshipCaptureV1::new(
                 RelationshipCaptureBatchV1 {
-                    receipt: receipt(capture.receipt_id)?.clone(),
+                    receipt: receipt.clone(),
                     capture: capture.clone(),
                     contents: vec![EvidenceContentV1 {
                         digest: capture.raw.digest,
-                        bytes: retained.bytes(&capture.raw)?.to_vec(),
+                        bytes: retained.bytes(&capture.raw, "raw")?.to_vec(),
                     }],
                 },
             )?;

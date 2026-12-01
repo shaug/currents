@@ -227,7 +227,7 @@ impl CommandPlanner for Planner {
     ) -> Result<CommandPlan, EngineError> {
         if let OperationV1::SetReviewDisposition(request) = &body.operation {
             if state.through() == CommitSeq(0) {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("targets"));
             }
             let accounting = AccountingIntent::NoEffect(NoEffectV1 {
                 reason: "synthetic review".into(),

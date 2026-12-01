@@ -11,7 +11,7 @@ use uuid::Uuid;
 /// An identifier over a UUID that is never nil.
 pub trait Id: Copy + Ord + std::hash::Hash + std::fmt::Debug {
     /// The identifier `uuid` names. The nil UUID names nothing.
-    fn new(uuid: Uuid) -> Result<Self, EngineError>;
+    fn new(uuid: Uuid) -> Option<Self>;
     fn uuid(self) -> Uuid;
 }
 macro_rules! ids {
@@ -21,15 +21,15 @@ macro_rules! ids {
     pub struct $name(Uuid);
     impl $name {
         /// The identifier `uuid` names. The nil UUID names nothing.
-        pub fn new(uuid: Uuid) -> Result<Self, EngineError> {
-            if uuid.is_nil() { Err(EngineError::invalid()) } else { Ok(Self(uuid)) }
+        pub fn new(uuid: Uuid) -> Option<Self> {
+            (!uuid.is_nil()).then_some(Self(uuid))
         }
         pub fn uuid(self) -> Uuid {
             self.0
         }
     }
     impl Id for $name {
-        fn new(uuid: Uuid) -> Result<Self, EngineError> {
+        fn new(uuid: Uuid) -> Option<Self> {
             Self::new(uuid)
         }
         fn uuid(self) -> Uuid {
@@ -49,7 +49,7 @@ macro_rules! ids {
     impl<'de> Deserialize<'de> for $name {
         fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
             Self::new(Uuid::deserialize(d)?)
-                .map_err(|_| serde::de::Error::custom("nil identifier"))
+                .ok_or_else(|| serde::de::Error::custom("nil identifier"))
         }
     }
     impl Schema for $name {
@@ -242,29 +242,39 @@ impl Fraction {
         numerator: 1,
         denominator: 1,
     };
-    /// `numerator / denominator`. A denominator below one is refused.
-    pub fn new(numerator: i64, denominator: i64) -> Result<Self, EngineError> {
-        if denominator < 1 {
-            return Err(EngineError::invalid());
-        }
-        Ok(Self {
+    /// `numerator / denominator`, or none when `denominator` is below one.
+    pub fn new(numerator: i64, denominator: i64) -> Option<Self> {
+        (denominator >= 1).then_some(Self {
             numerator,
             denominator,
         })
     }
     /// `numerator / denominator` in lowest terms, refused when `denominator`
     /// is not positive or a side of the result does not fit in an `i64`.
-    pub fn lowest(numerator: i128, denominator: i128) -> Result<Self, EngineError> {
+    /// An error names `field`, the caller's path to the fraction.
+    pub fn lowest(
+        numerator: i128,
+        denominator: i128,
+        field: &'static str,
+    ) -> Result<Self, EngineError> {
         if denominator < 1 {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused(field));
         }
+        Self::reduced(numerator, denominator).map_err(|e| e.at(field))
+    }
+    /// `numerator / denominator` in lowest terms, for a positive
+    /// `denominator`.
+    fn reduced(numerator: i128, denominator: i128) -> Result<Self, EngineError> {
         let common = gcd(numerator, denominator)?;
         let side = |n: i128| {
             n.checked_div(common)
                 .and_then(|n| i64::try_from(n).ok())
                 .ok_or_else(EngineError::precision)
         };
-        Self::new(side(numerator)?, side(denominator)?)
+        Ok(Self {
+            numerator: side(numerator)?,
+            denominator: side(denominator)?,
+        })
     }
     pub const fn numerator(self) -> i64 {
         self.numerator
@@ -291,7 +301,8 @@ impl Fraction {
             .zip(c.checked_mul(b))
             .and_then(|(x, y)| x.checked_add(y))
             .ok_or_else(EngineError::precision)?;
-        Self::lowest(
+        // Both denominators are positive, so their product is too.
+        Self::reduced(
             numerator,
             b.checked_mul(d).ok_or_else(EngineError::precision)?,
         )
@@ -309,16 +320,21 @@ impl Fraction {
         })
     }
     /// The numerator of `self` written over `denominator`, which must be a
-    /// multiple of its own denominator.
-    pub fn numerator_over(self, denominator: i128) -> Result<i128, EngineError> {
+    /// multiple of its own denominator. An error names `field`, the
+    /// caller's path to the fraction.
+    pub fn numerator_over(
+        self,
+        denominator: i128,
+        field: &'static str,
+    ) -> Result<i128, EngineError> {
         let own = i128::from(self.denominator);
         if denominator.checked_rem(own) != Some(0) {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused(field));
         }
         denominator
             .checked_div(own)
             .and_then(|m| m.checked_mul(i128::from(self.numerator)))
-            .ok_or_else(EngineError::precision)
+            .ok_or_else(|| EngineError::precision().at(field))
     }
 }
 fn gcd(mut a: i128, mut b: i128) -> Result<i128, EngineError> {
@@ -350,7 +366,7 @@ impl<'de> Deserialize<'de> for Fraction {
         let side = |text: &str| decimal(text).and_then(|n| i64::try_from(n).ok());
         side(&wire.numerator)
             .zip(side(&wire.denominator))
-            .and_then(|(n, d)| Self::new(n, d).ok())
+            .and_then(|(n, d)| Self::new(n, d))
             .ok_or_else(|| serde::de::Error::custom("invalid fraction"))
     }
 }

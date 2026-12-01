@@ -188,7 +188,9 @@ fn convert(
     let converted = match label.status {
         FreshnessStatus::Stale | FreshnessStatus::Unknown => None,
         // A product with no decimal form within 18 places converts nothing.
-        FreshnessStatus::Fresh | FreshnessStatus::NotAssessed => amount.convert(&rate.rate).ok(),
+        FreshnessStatus::Fresh | FreshnessStatus::NotAssessed => {
+            amount.convert(&rate.rate, "amount").ok()
+        }
     };
     Ok(Some(ConversionV1 {
         component,
@@ -793,7 +795,7 @@ fn transfers(
                 let Some(step) = step else {
                     return Ok(false);
                 };
-                *bound = bound.checked_add(&step)?;
+                *bound = bound.checked_add(&step, "movement")?;
                 Ok(true)
             };
             if !shift(least, &mut low)? || !shift(most, &mut high)? {
@@ -809,7 +811,7 @@ fn share_of(
     (numerator, denominator): (i128, i128),
 ) -> Result<Fraction, EngineError> {
     let side = |n: i128| i64::try_from(n).map_err(|_| EngineError::refused(field));
-    Fraction::new(side(numerator)?, side(denominator)?)
+    Fraction::new(side(numerator)?, side(denominator)?).ok_or_else(|| EngineError::refused(field))
 }
 
 /// Each current transfer that moves funds between two counted components at
@@ -869,9 +871,11 @@ fn ownership_effects(
                     .iter()
                     .all(|a| a.unit_id == currency);
                 let change = match (owned(amount, to.share), owned(amount, from.share)) {
-                    (Some(gained), Some(lost)) if in_currency => {
-                        SourceValue::Known(gained.checked_add(&lost.checked_neg()?)?.normalized()?)
-                    }
+                    (Some(gained), Some(lost)) if in_currency => SourceValue::Known(
+                        gained
+                            .checked_add(&lost.checked_neg()?, "movement")?
+                            .normalized()?,
+                    ),
                     _ => SourceValue::Unknown,
                 };
                 effects.push(OwnershipEffectV1 {
@@ -979,7 +983,7 @@ pub(crate) fn aggregate(
     for (c, (account, share, basis)) in components.iter().zip(&held) {
         match counts[&c.component] {
             Count::Adds(add) => {
-                known = known.map(|k| k.checked_add(&add)).transpose()?;
+                known = known.map(|k| k.checked_add(&add, "amount")).transpose()?;
                 if let (Some(share), Some(basis)) = (share, basis) {
                     counted.insert(
                         *account,
@@ -1045,8 +1049,8 @@ pub(crate) fn aggregate(
     let adjusted = transfers(state, day, currency, &counted)?;
     let aggregate = match adjusted {
         Some((low, high)) if omitted.is_empty() => {
-            let low = known.checked_add(&low)?.normalized()?;
-            let high = known.checked_add(&high)?.normalized()?;
+            let low = known.checked_add(&low, "amount")?.normalized()?;
+            let high = known.checked_add(&high, "amount")?.normalized()?;
             if low == high {
                 AggregateV1::Exact(low)
             } else {
@@ -1055,7 +1059,7 @@ pub(crate) fn aggregate(
         }
         Some((low, high)) if low == high && omitted.len() < components.len() => {
             AggregateV1::KnownSubtotal {
-                known: known.checked_add(&low)?.normalized()?,
+                known: known.checked_add(&low, "amount")?.normalized()?,
                 omitted,
                 obstructions,
             }

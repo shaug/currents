@@ -138,7 +138,7 @@ pub(crate) fn clearing_family(
                 version: 1,
             },
         });
-        total = total.checked_add(&movement).unwrap();
+        total = total.checked_add(&movement, "amount").unwrap();
         request.legs.push(leg);
     }
     request.revision.residuals = vec![total.normalized().unwrap()];
