@@ -32,8 +32,9 @@ use currents_types::{
         FreshnessSourceV1, FreshnessThresholdV1, OwnershipShareV1, OwnershipV1, PolicySettingV1,
     },
     queries::{
-        AggregateComponentV1, AggregateOmissionV1, AggregateV1, ConversionV1, FreshnessStatus,
-        HoldingQuantitySourceV1, HoldingValuationV1, OwnershipEffectV1,
+        AggregateComponentV1, AggregateObstructionV1, AggregateOmissionV1, AggregateV1,
+        ConversionV1, FreshnessStatus, HoldingQuantitySourceV1, HoldingValuationV1,
+        OmissionReasonV1, OwnershipEffectV1,
     },
     state::DomainState,
     time::{Date, DateBasis, SourceValue},
@@ -46,7 +47,7 @@ pub(crate) enum Found {
     /// what it counts.
     Known(Amount, Vec<RecordId>, Basis),
     /// Why the query found no amount.
-    Missing(&'static str),
+    Missing(OmissionReasonV1),
 }
 
 /// What a known amount counts.
@@ -232,12 +233,12 @@ fn holding<'s>(
     };
     let read = InvestmentEngine::holdings(state, position.id, day)?;
     let found = match (found, &read.opening) {
-        (Found::Missing("unknown_opening"), Some(opening)) => {
+        (Found::Missing(OmissionReasonV1::UnknownOpening), Some(opening)) => {
             if read.missing_quantity.is_empty() && read.unresolved.is_empty() {
                 let evidence = vec![opening.recognition.into()];
                 Found::Known(read.quantity.amount(), evidence, Basis::Recognized)
             } else {
-                Found::Missing("unknown_quantity")
+                Found::Missing(OmissionReasonV1::UnknownQuantity)
             }
         }
         (found, _) => found,
@@ -258,7 +259,7 @@ fn valued(
     quantity: Quantity,
     basis: &Basis,
     holding: &Holding<'_>,
-) -> Result<(HoldingValuationV1, Result<Money, &'static str>), EngineError> {
+) -> Result<(HoldingValuationV1, Result<Money, OmissionReasonV1>), EngineError> {
     let prices = prices(state, currency, day)?;
     let (compatible, any) = latest(&prices, holding.position.security, holding.read.basis);
     let mut valuation = HoldingValuationV1 {
@@ -276,9 +277,9 @@ fn valued(
     };
     let Some((_, price)) = compatible else {
         let reason = if any.is_some() {
-            "price_basis_mismatch"
+            OmissionReasonV1::PriceBasisMismatch
         } else {
-            "missing_value"
+            OmissionReasonV1::MissingValue
         };
         return Ok((valuation, Err(reason)));
     };
@@ -292,13 +293,13 @@ fn valued(
 /// What one component adds to the total, or why it is omitted, with the
 /// conversion and the holding valuation the aggregate reads for it.
 struct Contribution {
-    count: Result<Amount, &'static str>,
+    count: Result<Amount, OmissionReasonV1>,
     conversion: Option<ConversionV1>,
     valuation: Option<HoldingValuationV1>,
 }
 
 impl Contribution {
-    fn omitted(reason: &'static str) -> Self {
+    fn omitted(reason: OmissionReasonV1) -> Self {
         Self {
             count: Err(reason),
             conversion: None,
@@ -321,21 +322,23 @@ fn contribution(
     currency: Option<UnitId>,
 ) -> Result<Contribution, EngineError> {
     let Some(share) = share else {
-        return Ok(Contribution::omitted("unknown_ownership"));
+        return Ok(Contribution::omitted(OmissionReasonV1::UnknownOwnership));
     };
     let Some(currency) = currency else {
-        return Ok(Contribution::omitted("unknown_reporting_currency"));
+        return Ok(Contribution::omitted(
+            OmissionReasonV1::UnknownReportingCurrency,
+        ));
     };
     let negate = match root.account_class {
         AccountClass::Asset => false,
         AccountClass::Liability => true,
         AccountClass::Income | AccountClass::Expense | AccountClass::Equity => {
-            return Ok(Contribution::omitted("unsupported_class"));
+            return Ok(Contribution::omitted(OmissionReasonV1::UnsupportedClass));
         }
     };
     let (amount, basis) = match found {
         Found::Known(amount, _, basis) => (*amount, basis),
-        Found::Missing(reason) => return Ok(Contribution::omitted(reason)),
+        Found::Missing(reason) => return Ok(Contribution::omitted(*reason)),
     };
     let mut valuation = None;
     let money = match (unit(state, amount.unit_id)?.kind, holding) {
@@ -357,7 +360,7 @@ fn contribution(
             }
         }
         (UnitKind::Security | UnitKind::Analytical, _) => {
-            return Ok(Contribution::omitted("missing_value"));
+            return Ok(Contribution::omitted(OmissionReasonV1::MissingValue));
         }
     };
     let mut conversion = None;
@@ -366,15 +369,17 @@ fn contribution(
     } else {
         let Some(read) = convert(state, rates, root.id, money, currency)? else {
             return Ok(Contribution {
-                count: Err("missing_rate"),
+                count: Err(OmissionReasonV1::MissingRate),
                 conversion: None,
                 valuation,
             });
         };
         let Some(converted) = read.converted else {
             let reason = match read.status {
-                FreshnessStatus::Stale | FreshnessStatus::Unknown => "stale_rate",
-                FreshnessStatus::Fresh | FreshnessStatus::NotAssessed => "inexact_conversion",
+                FreshnessStatus::Stale | FreshnessStatus::Unknown => OmissionReasonV1::StaleRate,
+                FreshnessStatus::Fresh | FreshnessStatus::NotAssessed => {
+                    OmissionReasonV1::InexactConversion
+                }
             };
             return Ok(Contribution {
                 count: Err(reason),
@@ -388,7 +393,7 @@ fn contribution(
     let count = match owned(money.amount(), share) {
         Some(owned) if negate => Ok(owned.checked_neg()?),
         Some(owned) => Ok(owned),
-        None => Err("inexact_share"),
+        None => Err(OmissionReasonV1::InexactShare),
     };
     Ok(Contribution {
         count,
@@ -404,7 +409,7 @@ enum Count {
     /// Its total or its parts count in its place, so it adds nothing.
     Represented,
     /// It is omitted for this reason.
-    Omitted(&'static str),
+    Omitted(OmissionReasonV1),
 }
 
 /// Count each brokerage total or its parts, never both. A total that counts
@@ -434,7 +439,7 @@ fn resolve_overlaps(counts: &mut BTreeMap<ComponentId, Count>, roots: &[&Account
                 if let Some(count) = counts.get_mut(id)
                     && !matches!(count, Count::Adds(_))
                 {
-                    *count = Count::Omitted("overlap_unresolved");
+                    *count = Count::Omitted(OmissionReasonV1::OverlapUnresolved);
                 }
             }
         }
@@ -1019,13 +1024,13 @@ pub(crate) fn aggregate(
                 component: c.component,
                 amount: c.amount.clone(),
                 evidence: c.evidence.clone(),
-                reason: reason.into(),
+                reason,
             }),
         }
     }
-    let mut obstructions: Vec<String> = omitted
+    let mut obstructions: Vec<AggregateObstructionV1> = omitted
         .iter()
-        .map(|o| o.reason.clone())
+        .map(|o| o.reason.into())
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
@@ -1033,7 +1038,7 @@ pub(crate) fn aggregate(
         // Without a reporting currency, nothing counts, even when the
         // perimeter leaves out every component in scope.
         if components.is_empty() {
-            obstructions = vec!["unknown_reporting_currency".into()];
+            obstructions = vec![AggregateObstructionV1::UnknownReportingCurrency];
         }
         return Ok(Household {
             aggregate: AggregateV1::Indeterminate {
@@ -1072,7 +1077,7 @@ pub(crate) fn aggregate(
         // A transfer's alternatives are not one amount beside an omission,
         // or an amount they need is not known.
         _ => {
-            obstructions.push("transfer_membership".into());
+            obstructions.push(AggregateObstructionV1::TransferMembership);
             obstructions.sort();
             AggregateV1::Indeterminate {
                 components,

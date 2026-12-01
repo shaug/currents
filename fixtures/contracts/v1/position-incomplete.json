@@ -46,14 +46,14 @@
       "coverage": [],
       "discrepancies": [],
       "missing_inputs": [
-        "opening evidence"
+        "unknown_opening"
       ],
       "aggregate": {
         "kind": "Indeterminate",
         "value": {
           "components": [],
           "obstructions": [
-            "opening evidence"
+            "unknown_opening"
           ]
         }
       },

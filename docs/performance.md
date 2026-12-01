@@ -1,18 +1,16 @@
 # Startup replay cost
 
-Full startup replay of imports, adoptions, trades and exchanges now costs
-about the same per commit at every position in the history, so its total
-grows linearly. Corrections and associations still bring back the full audits;
-see the end of [After #303](#after-303). `recover_into` replays a
-50,000-record synthetic household in under 3 minutes of user CPU, down from
-about 18 minutes, and holds 140 MiB at its peak instead of 512 MiB. See
-[After #303](#after-303).
-
-Pending holds, loan payments, renames, estimates and policy revisions also
-bring back the full audits. A 50,000-record household that writes them
-replays in time that grows with the square of its history: a commit in the
-last tenth costs four times as much user CPU as one in the second. See
-[Holds, loans, estimates and policy](#holds-loans-estimates-and-policy).
+Full startup replay costs about the same per commit at every position in a
+household history, so its total grows linearly. In a 50,000-record history
+of imports, adoptions, pending holds, loan payments, renames, estimates,
+policy revisions, trades and exchanges, a commit in the last tenth costs at
+most 1.5 times as much user CPU as one in the second, and the recognition and
+identity audits after a commit take under 0.04 ms at any point in the history.
+See [Holds, loans, estimates and policy](#holds-loans-estimates-and-policy).
+Corrections and associations bring back the full audits; see the end of
+[After #303](#after-303). `recover_into` replays a 50,000-record synthetic
+household in under 3 minutes of user CPU, down from about 18 minutes, and
+holds 140 MiB at its peak instead of 512 MiB. See [After #303](#after-303).
 
 Before #303, full startup replay was too slow for a household history, and
 its cost grew faster than the history. A synthetic household needed 1 to 3
@@ -339,3 +337,33 @@ tenth to 14.6 ms in the last:
 Its evidence bytes move the cost into storage. The `phases` process took
 176 s of user CPU and 651 s of system CPU, and auditing the destination
 alone took 1,332 s of wall time with the load average between 30 and 90.
+
+### Measured on 2026-12-01
+
+These runs compared commit 6804bb6, whose audit trail does not cover renames,
+estimates, loan payments or policy revisions, with commit 3c89ecc, whose
+trail covers every kind the benchmark writes. Both were built in release
+mode and replayed the 50,059-record history above on the same machine. Each
+pair of `phases` runs ran side by side on separate copies of the store, so
+both commits saw the same load. The load average was 25 to 90 during the
+first pair and 17 to 104 during the second.
+
+At both commits, a commit in the last tenth costs at most 1.5 times as much
+user CPU as one in the second. User CPU per commit, in milliseconds:
+
+| Tenth | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | Last / second |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6804bb6, first pair | 5.2 | 5.7 | 5.8 | 8.2 | 6.3 | 7.2 | 8.2 | 8.9 | 9.2 | 8.6 | 1.50 |
+| 3c89ecc, first pair | 5.2 | 5.6 | 5.7 | 7.9 | 5.9 | 6.7 | 7.4 | 7.7 | 8.2 | 7.9 | 1.42 |
+| 6804bb6, second pair | 7.3 | 7.7 | 7.5 | 7.8 | 6.1 | 6.0 | 6.5 | 6.3 | 7.8 | 8.0 | 1.04 |
+| 3c89ecc, second pair | 7.3 | 7.5 | 7.3 | 7.4 | 5.9 | 5.7 | 5.9 | 5.4 | 6.3 | 6.8 | 0.91 |
+
+Reading the history and writing the destination take nearly all of that
+time, and both follow the machine's load. `ReplayEngine::apply` takes under
+0.12 ms per commit at both commits. The recognition and identity audits are
+the only phase that grows with the history at 6804bb6: each rename, estimate,
+loan payment and policy revision runs them in full, so they rise from 0.03 ms
+per commit in the first tenth to between 1.4 and 2.5 ms in the last two. At
+3c89ecc they stay between 0.01 and 0.04 ms, and the replay loop takes about
+4.5 s less user CPU: 58.1 s instead of 62.6 s in the first pair, and 56.0 s
+instead of 60.5 s in the second.
