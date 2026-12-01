@@ -10,10 +10,6 @@ use currents_domain::{
         InvestmentEngine, ValuationEngine,
         holdings::SnapshotUnmappedV1,
         quantity::{OpeningCohortV1, PositionHoldingsV1, PositionTransferV1},
-        valuation::{
-            AccountValuationV1, CashValueV1, HoldingValueV1, ReportedValueV1, ShareV1,
-            UnknownValueV1,
-        },
     },
     position::PositionEngine,
     recognition::RecognitionEngine,
@@ -40,16 +36,18 @@ use currents_types::{
         RecordId, UnitId,
     },
     investments::{
-        CashInLieuRequestV1, CorporateActionRequestTermsV1, CorporateActionRequestV1,
-        HoldingAbsenceV1, HoldingsSnapshotV1, ReinvestmentRequestV1, SecurityDeclarationV1,
-        SecurityMappingV1, SecuritySourceIdV1, SecurityV1, SplitAdjustmentRequestV1, SplitV1,
-        TradeRequestV1, TradeSideV1,
+        AccountValuationV1, CashInLieuRequestV1, CashValueV1, CorporateActionRequestTermsV1,
+        CorporateActionRequestV1, HoldingAbsenceV1, HoldingValueV1, HoldingsSnapshotV1,
+        ReinvestmentRequestV1, ReportedValueV1, SecurityDeclarationV1, SecurityMappingV1,
+        SecuritySourceIdV1, SecurityV1, ShareV1, SplitAdjustmentRequestV1, SplitV1, TradeRequestV1,
+        TradeSideV1, UnknownValueV1,
     },
     ledger::{
         CorrectionV1, DecisionKind, FinancialEventV1, FinancialLegV1, PostingV1, RecognitionKind,
         UnitKind,
     },
     measure::{Money, Quantity},
+    planning::CivilDateV1,
     policy::PolicyReferenceV1,
     queries::{AccountScope, MissingInputV1},
     recognition::{
@@ -1917,7 +1915,7 @@ fn cur_021_4_pre_split_price_rejected() {
     assert_eq!(p.value, pre_split);
     let reported = ReportedValueV1 {
         snapshot: snapshot.id,
-        as_of: civil("2026-11-21"),
+        as_of: CivilDateV1(civil("2026-11-21")),
         value: Money::from(usd_amount(66600, 2)),
     };
     assert_eq!(p.reported, Some(reported));
@@ -1947,7 +1945,7 @@ fn cur_021_4_compatible_price_values_holding() {
     assert_eq!(computed.remainder, Money::from(usd_amount(0, 0)));
     assert_eq!(
         (computed.price, computed.observed),
-        (id(7201), civil("2026-11-21"))
+        (id(7201), CivilDateV1(civil("2026-11-21")))
     );
 
     // 0.4 SECA at 55.555 USD is 22.222, rounded half to even to 22.22.
@@ -1966,7 +1964,7 @@ fn cur_021_4_source_total_never_double_counts() {
     let (snapshot, state) = published(&split_x(), "holdings-x-2026-11-21.json", 7100);
     let total = Some(ReportedValueV1 {
         snapshot: snapshot.id,
-        as_of: civil("2026-11-21"),
+        as_of: CivilDateV1(civil("2026-11-21")),
         value: Money::from(usd_amount(150_600, 2)),
     });
     let cash = vec![CashValueV1 {
@@ -2035,10 +2033,10 @@ fn cur_021_allocation_by_known_value() {
     let valuation = valued(&state, &[Q, QB, QC], "2026-11-30");
     assert_eq!(valuation.known, Money::from(balance(1000, 1)));
     let allocation = ValuationEngine::allocation(&valuation).unwrap();
-    let share = |security: u32, value: i128, share: i128| ShareV1 {
+    let share = |security: u32, value: i128, share: i64| ShareV1 {
         security: id(security),
         value: Money::from(usd_amount(value, 2)),
-        share,
+        share: Fraction::new(share, 10_000).unwrap(),
     };
     // In hundredths of a percent: SECA 60 percent and SECC 40 percent.
     assert_eq!(
@@ -2063,7 +2061,7 @@ fn cur_021_source_value_history() {
     .into_iter()
     .map(|(snapshot, day, value)| ReportedValueV1 {
         snapshot: snapshot.id,
-        as_of: civil(day),
+        as_of: CivilDateV1(civil(day)),
         value: Money::from(usd_amount(value, 2)),
     })
     .collect();
