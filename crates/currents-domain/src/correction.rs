@@ -16,7 +16,7 @@ use currents_types::{
     loans::{LoanPaymentRecordV1, LoanPaymentV1},
     organization::{
         AssignmentRemapV1, LegAssignedValueV1, OrganizationAssignmentV1, OrganizationRemapV1,
-        OrganizationSourceV1, OverrideActionV1,
+        OrganizationSourceV1, OverrideActionV1, ValueChangeV1,
     },
     planning::ForecastRunV1,
     policy::PolicyReferenceV1,
@@ -801,8 +801,7 @@ fn refuse_dependents(
 /// The organization records that answer `questions`, in request order, or
 /// `None` when the request gives no answer. Each question's record needs
 /// exactly one answer, on the `replacing` legs only. A record's answer is its
-/// successor version: the next version, with no allocations, that supersedes
-/// it. An assignment's answer gives the value each listed leg takes, in leg
+/// successor version: the next version, which supersedes it. An assignment's answer gives the value each listed leg takes, in leg
 /// order; the plan releases the assignment and writes a first version on
 /// each leg. `organization::validate` checks the rest.
 pub(crate) fn remapped(
@@ -824,15 +823,9 @@ pub(crate) fn remapped(
                 let old = next
                     .supersedes
                     .ok_or_else(|| EngineError::refused("remapping"))?;
-                let Some(prior) = state.records().find(old) else {
-                    return Err(EngineError::refused("remapping").naming(old));
-                };
-                if !prior.allocations.is_empty() || !next.allocations.is_empty() {
-                    return Err(EngineError::version());
-                }
                 if !affected.contains(&old.into())
                     || !answered.insert(RecordId::from(old))
-                    || !next.targets.iter().all(replaces)
+                    || !next.kind.targets().iter().all(replaces)
                 {
                     return Err(EngineError::refused("remapping").naming(old));
                 }
@@ -873,8 +866,7 @@ pub(crate) fn remapped(
                         supersedes: Some(prior.id),
                         field: prior.field,
                         legs: prior.legs.clone(),
-                        value: None,
-                        override_action: OverrideActionV1::Clear,
+                        change: ValueChangeV1::Clear,
                         source: OrganizationSourceV1::Owner,
                     },
                 ));
@@ -887,8 +879,10 @@ pub(crate) fn remapped(
                             supersedes: None,
                             field: prior.field,
                             legs: vec![value.leg],
-                            value: Some(value.value.clone()),
-                            override_action: OverrideActionV1::Replace,
+                            change: ValueChangeV1::Set {
+                                value: value.value.clone(),
+                                action: OverrideActionV1::Replace,
+                            },
                             source: OrganizationSourceV1::Owner,
                         },
                     ));
@@ -915,14 +909,14 @@ pub(crate) fn answers(
             AuthoritativeRecordV1::Organization(o) => {
                 answers.push(OrganizationRemapV1::Record(o.clone()));
             }
-            AuthoritativeRecordV1::OrganizationAssignment(a) => match (a.supersedes, &a.value) {
-                (Some(supersedes), None) => {
+            AuthoritativeRecordV1::OrganizationAssignment(a) => match (a.supersedes, &a.change) {
+                (Some(supersedes), ValueChangeV1::Clear) => {
                     answers.push(OrganizationRemapV1::Assignment(AssignmentRemapV1 {
                         supersedes,
                         values: vec![],
                     }));
                 }
-                (None, Some(value)) => {
+                (None, ValueChangeV1::Set { value, .. }) => {
                     let (Some(OrganizationRemapV1::Assignment(remap)), [leg]) =
                         (answers.last_mut(), a.legs.as_slice())
                     else {
