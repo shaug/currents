@@ -201,7 +201,7 @@ pub(crate) fn adopted(prior: &Records, a: &OrganizationAssignmentV1) -> Result<(
     let OrganizationSourceV1::Proposal(id) = a.source else {
         return Ok(());
     };
-    let (Some(p), Some(value)) = (prior.find(id), &a.value) else {
+    let (Some(p), Some(value)) = (prior.find(id), a.change.value()) else {
         return Err(EngineError::refused("source").naming(id));
     };
     let suggested = a.legs.iter().all(|&leg| {

@@ -3,22 +3,79 @@ use crate::schema::Schema;
 use crate::{
     amount::Amount,
     choices, dto,
-    evidence::{EvidenceAllocationV1, ReportedFieldV1},
+    evidence::ReportedFieldV1,
     ids::{
         AccountId, AssignmentId, GrantId, LegId, ObservationId, OrganizationId, ProposalId,
         RecordId, RuleGrantId, RuleId,
     },
     tagged,
 };
-choices!(OrganizationKind {
+/// What one organization record is, with the fields its kind holds: a party;
+/// an alias, whose text names `party`, a party's first version; a category
+/// or tag, under `parent`, the first version of another of its kind, or at
+/// the top; or a note on `targets`, one or more legs.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum OrganizationKindV1 {
     Party,
-    Alias,
-    Category,
-    Tag,
-    Note,
-    ReportingAllocation
-});
-dto!(OrganizationRecordV1 { id:OrganizationId, version:u32, kind:OrganizationKind, targets:Vec<LegId>, parent:Option<OrganizationId>, text:String, allocations:Vec<EvidenceAllocationV1>, supersedes:Option<OrganizationId> });
+    Alias {
+        party: OrganizationId,
+    },
+    Category {
+        #[serde(deserialize_with = "crate::schema::required")]
+        parent: Option<OrganizationId>,
+    },
+    Tag {
+        #[serde(deserialize_with = "crate::schema::required")]
+        parent: Option<OrganizationId>,
+    },
+    Note {
+        targets: Vec<LegId>,
+    },
+}
+impl Schema for OrganizationKindV1 {
+    fn schema() -> serde_json::Value {
+        let parent = serde_json::json!({"type":"object","additionalProperties":false,"required":["parent"],"properties":{"parent":Option::<OrganizationId>::schema()}});
+        serde_json::json!({"oneOf":[
+            {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"Party"}}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Alias"},"value":{"type":"object","additionalProperties":false,"required":["party"],"properties":{"party":OrganizationId::schema()}}}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Category"},"value":parent}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Tag"},"value":parent}},
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Note"},"value":{"type":"object","additionalProperties":false,"required":["targets"],"properties":{"targets":Vec::<LegId>::schema()}}}}
+        ]})
+    }
+}
+impl OrganizationKindV1 {
+    /// The field whose values name a definition of this kind: a party, a
+    /// category or a tag.
+    pub fn field(&self) -> Option<OrganizationFieldV1> {
+        match self {
+            Self::Party => Some(OrganizationFieldV1::Party),
+            Self::Category { .. } => Some(OrganizationFieldV1::Category),
+            Self::Tag { .. } => Some(OrganizationFieldV1::Tag),
+            Self::Alias { .. } | Self::Note { .. } => None,
+        }
+    }
+    /// The definition this one sits under: an alias's party, or a category's
+    /// or tag's parent.
+    pub fn parent(&self) -> Option<OrganizationId> {
+        match self {
+            Self::Alias { party } => Some(*party),
+            Self::Category { parent } | Self::Tag { parent } => *parent,
+            Self::Party | Self::Note { .. } => None,
+        }
+    }
+    /// The legs a note is on. Every other kind is on none.
+    pub fn targets(&self) -> &[LegId] {
+        match self {
+            Self::Note { targets } => targets,
+            _ => &[],
+        }
+    }
+}
+// One version of a party, alias, category, tag or note. `text` is the
+// definition's name, the alias's exact source text or the note.
+dto!(OrganizationRecordV1 { id:OrganizationId, version:u32, kind:OrganizationKindV1, text:String, supersedes:Option<OrganizationId> });
 // The field an organization assignment sets on legs.
 choices!(OrganizationFieldV1 {
     Party,
@@ -89,9 +146,33 @@ impl AssignedValueV1 {
         }
     }
 }
-// One version of a field's value on legs. `value` is null when the version
-// clears the value.
-dto!(OrganizationAssignmentV1 { id:AssignmentId, schema_version:u32, version:u32, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, value:Option<AssignedValueV1>, override_action:OverrideActionV1, source:OrganizationSourceV1 });
+/// What a value change does on its legs: set `value`, where `action` decides
+/// whether it replaces a value the leg holds, or clear the value.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", content = "value", deny_unknown_fields)]
+pub enum ValueChangeV1<T> {
+    Set { value: T, action: OverrideActionV1 },
+    Clear,
+}
+impl<T: Schema> Schema for ValueChangeV1<T> {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"oneOf":[
+            {"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":"Set"},"value":{"type":"object","additionalProperties":false,"required":["value","action"],"properties":{"value":T::schema(),"action":OverrideActionV1::schema()}}}},
+            {"type":"object","additionalProperties":false,"required":["kind"],"properties":{"kind":{"const":"Clear"}}}
+        ]})
+    }
+}
+impl<T> ValueChangeV1<T> {
+    /// The value a `Set` holds, or `None` for `Clear`.
+    pub fn value(&self) -> Option<&T> {
+        match self {
+            Self::Set { value, .. } => Some(value),
+            Self::Clear => None,
+        }
+    }
+}
+// One version of a field's value on legs: it sets a value or clears it.
+dto!(OrganizationAssignmentV1 { id:AssignmentId, schema_version:u32, version:u32, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<AssignedValueV1>, source:OrganizationSourceV1 });
 impl OrganizationSourceV1 {
     /// The owner set the value, directly or by adopting a proposal.
     pub fn is_owner(&self) -> bool {
@@ -140,13 +221,12 @@ impl Schema for RuleScopeV1 {
 // `priority` wins within the scope's tier.
 dto!(RuleDefinitionV1 { id:RuleId, version:u32, supersedes:Option<RuleId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:OrganizationId });
 // One version of an owner's standing grant for version `rule_version` of rule
-// `rule_id`. While its latest version is not `revoked`, the internal rule
-// evaluator may adopt that rule version's value on a leg of one of
-// `accounts`, for a field in `operation_kinds`, when one observation the leg
-// binds reports every `conditions` field exactly. `grant_id` is the first
-// version's record ID. A revision revokes the grant and changes nothing
-// else.
-dto!(RuleGrantV1 { id:RuleGrantId, version:u32, supersedes:Option<RuleGrantId>, grant_id:GrantId, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1>, revoked:bool });
+// `rule_id`. Until a revision supersedes it, the internal rule evaluator may
+// adopt that rule version's value on a leg of one of `accounts`, for a field
+// in `operation_kinds`, when one observation the leg binds reports every
+// `conditions` field exactly. `grant_id` is the first version's record ID. A
+// revision revokes the grant and changes nothing else.
+dto!(RuleGrantV1 { id:RuleGrantId, version:u32, supersedes:Option<RuleGrantId>, grant_id:GrantId, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1> });
 // The value one replacement leg takes when an owner value moves to it.
 dto!(LegAssignedValueV1 {
     leg: LegId,
@@ -172,9 +252,7 @@ pub struct OwnerValueV1 {
     pub version: u32,
     pub value: AssignedValueV1,
 }
-choices!(OverrideActionV1 {
-    Preserve,
-    Replace,
-    Clear
-});
+// Whether a set value replaces one the leg holds: `Preserve` sets only a leg
+// without one, and `Replace` supersedes it.
+choices!(OverrideActionV1 { Preserve, Replace });
 tagged!(OrganizationValueV1 { Reference(OrganizationId), Text(String) });

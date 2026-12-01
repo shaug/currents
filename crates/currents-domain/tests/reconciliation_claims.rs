@@ -27,7 +27,10 @@ use currents_types::{
         AuthorityKind, DecisionKind, FinancialLegV1, PostingV1, RecognitionKind, RecognitionV1,
     },
     measure::Quantity,
-    organization::{OrganizationFieldV1, OrganizationKind, OrganizationRecordV1, OverrideActionV1},
+    organization::{
+        OrganizationFieldV1, OrganizationKindV1, OrganizationRecordV1, OverrideActionV1,
+        ValueChangeV1,
+    },
     policy::DatePolicyReferenceV1,
     queries::AccountScope,
     recognition::{OpeningBasisV1, SourceFacetBindingV1},
@@ -1265,11 +1268,8 @@ fn cur_017_3_cosmetic_tag_keeps_claim() {
     let tag = OrganizationRecordV1 {
         id: id(3600),
         version: 1,
-        kind: OrganizationKind::Tag,
-        targets: vec![],
-        parent: None,
+        kind: OrganizationKindV1::Tag { parent: None },
         text: "groceries".into(),
-        allocations: vec![],
         supersedes: None,
     };
     let preview = OrganizationEngine::set(
@@ -1281,8 +1281,10 @@ fn cur_017_3_cosmetic_tag_keeps_claim() {
             values: vec![LegValueRequestV1 {
                 field: OrganizationFieldV1::Tag,
                 legs: vec![leg],
-                value: Some(LegValueV1::Tags(vec![id(3600)])),
-                action: OverrideActionV1::Replace,
+                change: ValueChangeV1::Set {
+                    value: LegValueV1::Tags(vec![id(3600)]),
+                    action: OverrideActionV1::Replace,
+                },
                 adopts: None,
             }],
         },
