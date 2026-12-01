@@ -2352,7 +2352,7 @@ fn cur_022_trade_correction_refusals() {
     // quantity it held.
     let later = retrade(&split, 8400, Buy, buy, Some("2026-04-02"));
     refused(&split, recognition(8200), &later);
-    // Only that case is unsupported; any other error is returned as it is.
+    // That correction is unsupported until #220 corrects splits.
     assert_eq!(
         replace_trade(&split, recognition(8200), &later).unwrap_err(),
         EngineError::version()

@@ -43,6 +43,12 @@ impl CalendarEngine {
     /// is deliberately irrelevant to reproducing its saved rules.
     pub fn from_saved(data: &ForecastCalendarDataV1, bytes: &[u8]) -> Result<Self, EngineError> {
         let engine = Self::parse(&data.timezone, &data.timezone_data_version, bytes)?;
+        if data.calendar_version != engine.data.calendar_version {
+            return Err(EngineError::refused("calendar_version"));
+        }
+        if data.holidays != engine.data.holidays {
+            return Err(EngineError::refused("holidays"));
+        }
         if engine.data != *data {
             return Err(EngineError::refused("timezone_data"));
         }

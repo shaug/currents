@@ -264,6 +264,13 @@ fn cur_025_2() {
     let mut historical = c.calendar_data.clone();
     historical.timezone_data_version = "previous-accepted-release".into();
     let older = CalendarEngine::from_saved(&historical, bytes).unwrap();
+    // A saved snapshot that the bytes do not rebuild names the field.
+    let mut unsupported = historical.clone();
+    unsupported.calendar_version = 2;
+    assert_eq!(
+        CalendarEngine::from_saved(&unsupported, bytes).err(),
+        Some(EngineError::refused("calendar_version"))
+    );
     let mut historical_commitment = c.clone();
     historical_commitment.calendar_data = historical;
     assert_eq!(

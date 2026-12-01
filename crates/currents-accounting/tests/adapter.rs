@@ -327,7 +327,9 @@ fn cur_009_1() {
     assert_eq!(rounding::half_even(7, 2).unwrap(), 4);
     assert_eq!(rounding::half_even(-5, 2).unwrap(), -2);
     assert_eq!(
-        rounding::largest_remainder(1, &[1, 1], "ratios").unwrap().shares,
+        rounding::largest_remainder(1, &[1, 1], "ratios")
+            .unwrap()
+            .shares,
         [1, 0]
     );
 }
