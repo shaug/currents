@@ -39,7 +39,10 @@ async fn held_recovery(
     f.service.hold_recovery(true);
     let service = f.service.clone();
     let recovery = tokio::spawn(async move { service.recover_into(destination).await });
-    wait_for(|| f.service.recovery_held() == 1).await;
+    wait_for(&f.service.inner.recovery.reached, || {
+        f.service.recovery_held() == 1
+    })
+    .await;
     (body, dir, recovery)
 }
 
@@ -185,7 +188,10 @@ async fn cancel_after_the_last_replayed_commit_still_cancels() {
     // before the commit, after the replay loop, and between the final audits.
     for reached in 2..=4 {
         f.service.step_recovery();
-        wait_for(|| f.service.recovery_held() == reached).await;
+        wait_for(&f.service.inner.recovery.reached, || {
+            f.service.recovery_held() == reached
+        })
+        .await;
     }
 
     assert!(f.service.cancel_recovery().unwrap());
@@ -224,19 +230,21 @@ async fn cancel_never_calls_a_missing_command_absent_while_recovery_publishes() 
     let f = Fixture::new().await;
     let (_body, _dir, recovery) = held_recovery(&f).await;
     let body = f.body(91);
+    let (finished, published) = std::sync::mpsc::channel();
+    let recovery = tokio::spawn(async move {
+        let report = recovery.await.unwrap();
+        let _ = finished.send(());
+        report
+    });
     // Neither history nor admission holds the command. While cancel asks the
     // host to show that result, the held recovery finishes and publishes.
     let service = f.service.clone();
     *f.host.on_missing.lock().unwrap() = Some(Box::new(move || {
         service.hold_recovery(false);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while service.replay_health().unwrap() != Health::Healthy {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "recovery did not publish"
-            );
-            std::thread::yield_now();
-        }
+        published
+            .recv_timeout(std::time::Duration::from_secs(20))
+            .expect("recovery did not publish");
+        assert_eq!(service.replay_health().unwrap(), Health::Healthy);
     }));
 
     let canceled = f.service.cancel(f.ctx(), body.command_id).await.unwrap();
@@ -415,7 +423,13 @@ async fn a_dropped_recovery_caller_leaves_no_recovery_behind() {
 
     // The service's own task finishes the recovery.
     f.service.hold_recovery(false);
-    wait_for(|| f.service.replay_health().unwrap() == Health::Healthy).await;
+    // The recovery holds the writer until it publishes.
+    drop(
+        tokio::time::timeout(Duration::from_secs(20), f.service.inner.serial.lock())
+            .await
+            .expect("the recovery did not finish"),
+    );
+    assert_eq!(f.service.replay_health().unwrap(), Health::Healthy);
     assert!(!f.service.cancel_recovery().unwrap());
     let next = after_first(&f, 91);
     f.service.preview(f.ctx(), next).await.unwrap();

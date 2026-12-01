@@ -31,6 +31,9 @@ pub(crate) struct RecoveryControl {
     hold: AtomicBool,
     #[cfg(feature = "synthetic-test-fixtures")]
     held: AtomicUsize,
+    /// Synthetic tests only: wakes waiters each time a held replay reaches a checkpoint.
+    #[cfg(feature = "synthetic-test-fixtures")]
+    pub(crate) reached: Notify,
 }
 impl RecoveryControl {
     pub(crate) fn reset(&self) {
@@ -48,6 +51,7 @@ impl RecoveryControl {
             notified.as_mut().enable();
             if self.hold.load(Ordering::SeqCst) && !self.cancelled.load(Ordering::SeqCst) {
                 self.held.fetch_add(1, Ordering::SeqCst);
+                self.reached.notify_waiters();
                 notified.await;
             }
         }

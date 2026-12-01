@@ -1,5 +1,5 @@
 use super::service_api::*;
-use currents_accounting::AccountingAdapter;
+use currents_accounting::{AccountingAdapter, ClosureControl, test_fixtures};
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_protocol::{
     ApprovalScopeV1, AuthorizationEnvelope, CommandBodyV1, OperationV1, PreviewV1, ProtocolVersion,
@@ -31,6 +31,7 @@ use std::{
         atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering},
     },
 };
+use tokio::sync::Notify;
 #[path = "../../../currents-storage/tests/support/closure.rs"]
 #[allow(dead_code)]
 mod closure;
@@ -58,6 +59,8 @@ impl TrustedClock for Clock {
 }
 pub struct Host {
     pub revoked: AtomicBool,
+    /// Wakes waiters when the service revokes sessions.
+    pub revocation: Notify,
     pub unrelated: AtomicBool,
     /// Every client that holds the grant reads its results, as two clients
     /// of one owner do. Otherwise only the client that submitted does.
@@ -71,6 +74,7 @@ impl Host {
     fn new() -> Self {
         Self {
             revoked: AtomicBool::new(false),
+            revocation: Notify::new(),
             unrelated: AtomicBool::new(false),
             shared_grant: AtomicBool::new(false),
             on_missing: Mutex::new(None),
@@ -105,6 +109,7 @@ impl Host {
 impl HostGrants for Host {
     fn revoke_sessions(&self, _: DatasetId, _: InstanceId) {
         self.revoked.store(true, Ordering::SeqCst);
+        self.revocation.notify_waiters();
     }
     fn authenticate(
         &self,
@@ -619,18 +624,38 @@ impl Fixture {
         store.close().await.unwrap();
     }
 }
-pub async fn wait_for(condition: impl Fn() -> bool) {
+/// Waits until `condition` holds, checking it again each time `signal` wakes.
+pub async fn wait_for(signal: &Notify, condition: impl Fn() -> bool) {
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        while !condition() {
-            tokio::task::yield_now().await;
+        loop {
+            let woken = signal.notified();
+            let mut woken = std::pin::pin!(woken);
+            woken.as_mut().enable();
+            if condition() {
+                return;
+            }
+            woken.await;
         }
     })
     .await
     .expect("expected lifecycle point not reached");
 }
+/// Waits until the writer reaches the control's pause point.
+pub async fn wait_paused(control: &ClosureControl) {
+    tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        test_fixtures::wait_paused(control),
+    )
+    .await
+    .expect("the writer did not reach its pause point");
+}
+/// Waits until the service has admitted the command, checking after each admission.
 pub async fn wait_pending(s: &Service, c: RequestContext, id: CommandId, digest: Digest) {
     tokio::time::timeout(std::time::Duration::from_secs(20), async {
         loop {
+            let admitted = s.admitted().notified();
+            let mut admitted = std::pin::pin!(admitted);
+            admitted.as_mut().enable();
             let c = RequestContext {
                 authenticated_client: c.authenticated_client,
                 session: c.session,
@@ -638,9 +663,9 @@ pub async fn wait_pending(s: &Service, c: RequestContext, id: CommandId, digest:
                 instance_id: c.instance_id,
             };
             if s.command_result(c, id, digest).await.unwrap().state == CommandState::Pending {
-                break;
+                return;
             }
-            tokio::task::yield_now().await;
+            admitted.await;
         }
     })
     .await

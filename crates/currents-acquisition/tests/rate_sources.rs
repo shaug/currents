@@ -5,8 +5,8 @@ use currents_domain::evidence::ValidatedEvidenceBatchV1;
 use currents_types::{
     amount::Amount,
     evidence::{
-        ImportContextV1, ImportFormatV1, ImportRowIdsV1, ObservationKind, ParserProfileV1,
-        RatesProfileV1, SourceIdentityV1,
+        CaptureFormatV1, ImportContextV1, ImportFormatV1, ImportRowIdsV1, ObservationKind,
+        ParserProfileV1, RatesProfileV1, SourceIdentityV1,
     },
     ids::Id,
     ledger::{UnitDefinition, UnitKind},
@@ -118,7 +118,9 @@ fn cur_023_rates_parse_rows() {
     );
 
     // The rates draft names each observation, its base and its rate.
-    let record = batch.rates.as_deref().unwrap();
+    let CaptureFormatV1::SyntheticRates(record) = &batch.format else {
+        panic!("a rates batch")
+    };
     assert_eq!((record.id, record.receipt), (id(8090), id(8000)));
     let drafted: Vec<_> = record
         .rates
@@ -143,7 +145,6 @@ fn cur_023_rates_parse_rows() {
             .iter()
             .all(|r| r.venue == "synthetic-bank" && r.precision == 4)
     );
-    assert!(batch.snapshot.is_none());
     assert!(ValidatedEvidenceBatchV1::new(batch).is_ok());
 
     // The ordinary CSV profile does not read rates.
