@@ -3,23 +3,25 @@
 //! `admission::admit`, which panics when the two disagree. The refused cases
 //! are the ones the trail must not clear on its own: a new record that an
 //! earlier adoption's audit reads, and an adoption or expiry that reuses owned
-//! evidence or an already consumed pending adoption. The admitted pending,
-//! consuming, opening and expiry cases also show that the trail clears them
-//! without auditing an earlier adoption again.
+//! evidence or an already consumed pending adoption. Each admitted case after
+//! an adoption that `admission::clears` names is one the trail clears, and
+//! `admit` then also shows that the trail audits no earlier adoption again.
 use currents_domain::{
-    audit_trail::AuditTrail, catalog::CatalogEngine, expiry::PendingExpiryEngine,
-    recognition::RecognitionEngine,
+    catalog::CatalogEngine, expiry::PendingExpiryEngine, investments::InvestmentEngine,
+    manual::ManualEngine, policy::PolicyEngine, recognition::RecognitionEngine,
 };
 use currents_types::{
     accounting::NativeAccountMappingV1,
     commands::{AccountingIntent, DecisionPlan},
     errors::ErrorClass,
     ids::{AccountId, RecordId},
-    ledger::AccountClass,
-    policy::PolicyReferenceV1,
-    recognition::{ActivityRequestV1, PendingExpiryV1},
+    ledger::{AccountClass, Lifecycle},
+    manual::ManualPositionV1,
+    policy::{PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1},
+    recognition::{AccountOriginV1, ActivityRequestV1, ControlRoleV1, PendingExpiryV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
+    time::SourceValue,
 };
 #[path = "support/recognition.rs"]
 #[allow(dead_code)]
@@ -28,7 +30,10 @@ use fixture::*;
 #[path = "support/admission.rs"]
 #[allow(dead_code)]
 mod admission;
-use admission::{Candidate, admit, admit_traced, admitted, planned, unposted};
+use admission::{Candidate, admit, admitted, clears, planned, unposted};
+#[path = "support/investments.rs"]
+#[allow(dead_code)]
+mod investments;
 
 /// The expense account the fixture's purchases debit.
 const EXPENSE: u32 = 30;
@@ -46,18 +51,15 @@ fn adopted() -> (DomainState, ActivityRequestV1) {
     (admitted(&state, &plan), request)
 }
 
-/// Replay with a trail of `state` clears `c` without auditing an earlier
-/// adoption again: it admits `c` over a copy of `state` whose adoptions all
-/// fail their audits.
-fn cleared(state: &DomainState, c: &Candidate) -> bool {
-    let mut trail = AuditTrail::verified(state).unwrap();
-    let mut forged = state.clone();
-    for record in forged.records_mut().values_mut() {
-        if let AuthoritativeRecordV1::ActivityAdoption(adoption) = record {
-            adoption.interpretation.reason.clear();
-        }
-    }
-    admit_traced(&forged, &mut trail, c).is_ok()
+/// Admit `c` after `state`, which holds an adoption, as a commit the trail
+/// clears.
+fn cleared(state: &DomainState, c: &Candidate) -> DomainState {
+    assert!(
+        clears(state, c),
+        "the trail does not clear {:?}",
+        c.commit.records
+    );
+    admit(state, c).unwrap()
 }
 
 /// A replayed state holding the purchase and the pending adoption 8150 of
@@ -100,10 +102,8 @@ fn a_second_adoption_is_admitted_both_ways() {
     let binding = evidence(&mut state, 8100, 4000, None);
     let request = posted(binding, 8150, EXPENSE);
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
-    let c = planned(&state, &plan);
-    let next = admit(&state, &c).unwrap();
+    let next = cleared(&state, &planned(&state, &plan));
     assert!(next.records().contains_key(&id(8150)));
-    assert!(cleared(&state, &c));
 }
 
 #[test]
@@ -202,10 +202,8 @@ fn a_pending_adoption_is_cleared_by_the_trail() {
     let (mut state, _) = adopted();
     let binding = evidence(&mut state, 8100, 4000, None);
     let plan = RecognitionEngine::adopt(&state, &pending(binding, 8150)).unwrap();
-    let c = planned(&state, &plan);
-    let next = admit(&state, &c).unwrap();
+    let next = cleared(&state, &planned(&state, &plan));
     assert_eq!(RecognitionEngine::pending(&next).unwrap().len(), 1);
-    assert!(cleared(&state, &c));
 }
 
 #[test]
@@ -213,10 +211,8 @@ fn a_posted_adoption_that_consumes_a_pending_one_is_cleared_by_the_trail() {
     let mut state = authorized();
     let request = settling(&mut state);
     let plan = RecognitionEngine::adopt(&state, &request).unwrap();
-    let c = planned(&state, &plan);
-    let next = admit(&state, &c).unwrap();
+    let next = cleared(&state, &planned(&state, &plan));
     assert!(RecognitionEngine::pending(&next).unwrap().is_empty());
-    assert!(cleared(&state, &c));
 }
 
 #[test]
@@ -278,10 +274,8 @@ fn an_opening_is_cleared_by_the_trail() {
     let mut state = admitted(&state, &plan);
     let opening = supported_opening(&mut state);
     let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
-    let c = planned(&state, &plan);
-    let next = admit(&state, &c).unwrap();
+    let next = cleared(&state, &planned(&state, &plan));
     assert!(next.records().contains_key(&id(707)));
-    assert!(cleared(&state, &c));
 }
 
 #[test]
@@ -315,10 +309,8 @@ fn an_opening_that_includes_an_adopted_fact_is_refused_both_ways() {
 fn a_pending_expiry_is_cleared_by_the_trail() {
     let state = authorized();
     let plan = PendingExpiryEngine::expire(&state, &expiry()).unwrap();
-    let c = planned(&state, &plan);
-    let next = admit(&state, &c).unwrap();
+    let next = cleared(&state, &planned(&state, &plan));
     assert!(RecognitionEngine::pending(&next).unwrap().is_empty());
-    assert!(cleared(&state, &c));
 }
 
 #[test]
@@ -350,4 +342,91 @@ fn an_expiry_and_a_posted_adoption_of_one_pending_adoption_in_one_commit_are_ref
     };
     let error = admit(&state, &planned(&state, &both)).unwrap_err();
     assert_eq!(error.class, ErrorClass::DuplicateRecognition);
+}
+
+#[test]
+fn a_catalog_revision_that_renames_and_closes_an_adopted_account_is_cleared_by_the_trail() {
+    let (state, _) = adopted();
+    let mut revision = catalog();
+    revision.revision_id = id(8500);
+    revision.prior_revision = Some(id(12));
+    revision.catalog.display_name = "Closed checking".into();
+    revision.catalog.lifecycle = Lifecycle::Closed;
+    let plan = CatalogEngine::set(&state, &revision).unwrap();
+    cleared(&state, &planned(&state, &plan));
+}
+
+#[test]
+fn a_policy_revision_is_cleared_by_the_trail() {
+    let (state, _) = adopted();
+    let basis = serde_json::from_value(serde_json::json!({
+        "dataset_id": id::<RecordId>(100),
+        "through_commit": state.through(),
+        "effective_scope": {"start": null, "end": "2026-11-28", "basis": "Effective"},
+        "evaluation_instant": "2026-11-28T12:00:00Z",
+        "query_semantics_version": 1,
+        "selection_policy_version": 1,
+        "unit_catalog_version": 1
+    }))
+    .unwrap();
+    let request = SetDatasetPolicyV1 {
+        policy_id: id(104),
+        prior_version: None,
+        effective_scope: serde_json::from_value(
+            serde_json::json!({"start": "2026-01-01", "end": null, "basis": "Effective"}),
+        )
+        .unwrap(),
+        ownership_perimeter: Some(PolicyChangeV1 {
+            value: SourceValue::Known(vec![catalog().ownership]),
+            basis,
+        }),
+        source_priority: None,
+        freshness_thresholds: None,
+        timezone: None,
+        reporting_currency: None,
+    };
+    let plan = PolicyEngine::set(&state, &request).unwrap();
+    cleared(&state, &planned(&state, &plan));
+}
+
+#[test]
+fn a_manual_observation_is_cleared_by_the_trail() {
+    let (state, _) = adopted();
+    let observation = ManualPositionV1 {
+        schema_version: 1,
+        id: id(8500),
+        prior_observation: None,
+        component: id(11),
+        amount: amount(250_000),
+        as_of: date("2026-11-15"),
+        method: "Owner estimate".into(),
+        evidence: vec![],
+        ownership_share: SourceValue::Unknown,
+    };
+    let plan = ManualEngine::observe(&state, &observation).unwrap();
+    cleared(&state, &planned(&state, &plan));
+}
+
+#[test]
+fn a_new_security_its_revision_and_a_position_are_cleared_by_the_trail() {
+    use investments::{K, P, Q, SECA, SECA_UNIT, account, control, position, seca, unit_id};
+    let (state, _) = adopted();
+    let declaration = seca();
+    let plan = InvestmentEngine::declare_security(&state, &declaration).unwrap();
+    let mut state = cleared(&state, &planned(&state, &plan));
+    let mut revision = declaration.security;
+    revision.id = id(8500);
+    revision.prior_revision = Some(revision.root);
+    revision.display_symbol = Some("SYNB".into());
+    let plan = InvestmentEngine::revise_security(&state, &revision).unwrap();
+    state = cleared(&state, &planned(&state, &plan));
+    // New accounts take the full audits.
+    for request in [
+        account(Q, unit_id(SECA_UNIT), AccountOriginV1::External),
+        account(K, unit_id(1), control(ControlRoleV1::InvestmentCarrying)),
+    ] {
+        state = admitted(&state, &CatalogEngine::set(&state, &request).unwrap());
+    }
+    let plan = InvestmentEngine::declare_position(&state, &position(P, SECA, Q, K)).unwrap();
+    cleared(&state, &planned(&state, &plan));
 }
