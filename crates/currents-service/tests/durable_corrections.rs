@@ -8,7 +8,7 @@ use currents_domain::segments::{
 };
 use currents_service as service_api;
 use currents_types::{
-    accounting::{AccountingBatchV1, FrozenEntryV1, FrozenNativeOperationV1},
+    accounting::{AccountingBatchV1, FrozenNativeOperationV1, RecognitionEntries},
     amount::Amount,
     associations::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
@@ -837,7 +837,7 @@ type Replayed = (
     CommitSeq,
     Digest,
     Records,
-    std::collections::BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,
+    RecognitionEntries,
     std::collections::BTreeSet<RecognitionId>,
 );
 fn replayed(state: &DomainState) -> Replayed {

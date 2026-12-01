@@ -17,6 +17,11 @@ use crate::{
 // C09 outputs preserve known movements, anchoring and uncertainty independently.
 dto!(AccountScope { accounts:Vec<AccountId>, components:Vec<ComponentId> });
 dto!(AccountMovementV1 { account:AccountId, component:ComponentId, amount:Amount, effective:TemporalValue, posting:TemporalValue, evidence:Vec<RecordId> });
+// The live legs a component's position reads from its account (C09): how
+// many there are and their sum in journal sign. The sum is a change from
+// the anchor's opening or from an unknown one, and never a balance. The
+// history query lists the legs.
+dto!(MovementSummaryV1 { account:AccountId, component:ComponentId, count:u32, net_movement:SourceValue<Amount> });
 dto!(PositionAssertionV1 {
     id: ObservationId,
     component: ComponentId,
@@ -99,7 +104,7 @@ choices!(HoldingQuantitySourceV1 {
 // `reported` is the market value the latest snapshot listing the position
 // reports. It is shown and never counted.
 dto!(HoldingValuationV1 { component:ComponentId, position:PositionId, quantity:Quantity, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Money>, remainder:Option<Money>, reported:Option<Money> });
-dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<AccountMovementV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<String>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
+dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<MovementSummaryV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<String>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
 dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });
 dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<String> });

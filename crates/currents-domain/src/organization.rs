@@ -8,6 +8,7 @@
 //! engine and replay both apply it, so replay accepts exactly what the engine
 //! can plan.
 use crate::reconciliation::derived_id;
+use crate::replay::{Overlay, Transition};
 use currents_types::rounding::largest_remainder;
 use currents_types::{
     amount::Amount,
@@ -801,9 +802,88 @@ pub(crate) fn validate(
     next: &Records,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
-    let prior = state.records();
-    let mut retired = None;
-    let mut before = None;
+    let before = Before::new(state, records);
+    checked(state.records().into(), &before, next, records)
+}
+
+/// `validate` on the projections `transition` turns between.
+pub(crate) fn replayed(
+    transition: &mut Transition,
+    records: &[AuthoritativeRecordV1],
+) -> Result<(), EngineError> {
+    let before = Before::new(transition.prior(), records);
+    let (prior, next) = transition.both();
+    checked(prior, &before, next.records(), records)
+}
+
+/// What `validate` reads from the prefix before a commit besides its
+/// records: the legs a correction retired, and whether a rule holds the
+/// field on each leg an owner `Preserve` assignment sets, or the error that
+/// question gives.
+#[derive(Default)]
+struct Before {
+    retired: BTreeSet<LegId>,
+    ruled: BTreeMap<(LegId, u8), Result<bool, EngineError>>,
+}
+impl Before {
+    /// Read them from `state` for the assignments in `records`.
+    fn new(state: &DomainState, records: &[AuthoritativeRecordV1]) -> Self {
+        let mut before = Self::default();
+        let mut assignments = records
+            .iter()
+            .filter_map(|record| match record {
+                AuthoritativeRecordV1::OrganizationAssignment(a) => Some(a),
+                _ => None,
+            })
+            .peekable();
+        if assignments.peek().is_none() {
+            return before;
+        }
+        before.retired = crate::dependents::retired_legs(state);
+        let mut resolver = None;
+        for a in assignments {
+            if !owner_preserve(a) {
+                continue;
+            }
+            let resolver = resolver.get_or_insert_with(|| Resolver::new(state.records()));
+            for leg in &a.legs {
+                let held = || {
+                    if is_leg(state.records(), (*leg).into()) {
+                        rule_held(resolver, *leg, a.field)
+                    } else {
+                        Ok(false)
+                    }
+                };
+                before
+                    .ruled
+                    .entry((*leg, a.field as u8))
+                    .or_insert_with(held);
+            }
+        }
+        before
+    }
+}
+
+/// Whether `a` is the owner's `Preserve` of a value.
+fn owner_preserve(a: &OrganizationAssignmentV1) -> bool {
+    a.source.is_owner()
+        && matches!(
+            a.change,
+            ValueChangeV1::Set {
+                action: OverrideActionV1::Preserve,
+                ..
+            }
+        )
+}
+
+/// `validate`, reading the prior records through `prior` and the rest of
+/// the prior prefix through `before`.
+fn checked(
+    prior: Overlay<'_>,
+    before: &Before,
+    next: &Records,
+    records: &[AuthoritativeRecordV1],
+) -> Result<(), EngineError> {
     let mut fresh = BTreeSet::new();
     let mut touched = BTreeSet::new();
     let mut organized = false;
@@ -822,21 +902,13 @@ pub(crate) fn validate(
             AuthoritativeRecordV1::OrganizationAssignment(a) => {
                 assignment(next, a)?;
                 crate::proposals::adopted(prior, a)?;
-                let retired = retired.get_or_insert_with(|| crate::dependents::retired_legs(state));
-                if a.legs.iter().any(|leg| retired.contains(leg)) {
+                if a.legs.iter().any(|leg| before.retired.contains(leg)) {
                     return Err(EngineError::refused("legs").naming(a.id));
                 }
-                let preserve = matches!(
-                    a.change,
-                    ValueChangeV1::Set {
-                        action: OverrideActionV1::Preserve,
-                        ..
-                    }
-                );
-                if a.source.is_owner() && preserve {
-                    let before = before.get_or_insert_with(|| Resolver::new(prior));
+                if owner_preserve(a) {
                     for leg in &a.legs {
-                        if is_leg(prior, (*leg).into()) && rule_held(before, *leg, a.field)? {
+                        let held = before.ruled.get(&(*leg, a.field as u8));
+                        if held.cloned().unwrap_or(Ok(false))? {
                             return Err(EngineError::refused("change").naming(a.id));
                         }
                     }

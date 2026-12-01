@@ -7,6 +7,7 @@
 use super::InvestmentEngine;
 use crate::catalog::unit;
 use crate::evidence::decimal;
+use crate::replay::Transition;
 use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
@@ -288,22 +289,21 @@ pub(crate) fn opening_evidence(
 }
 
 /// The plan replay derives again for `snapshot`: its receipt and each
-/// listed observation are new in `next`, and the record is the one `derive`
-/// gives from the prior prefix.
+/// listed observation are new in the next projection, and the record is the
+/// one `derive` gives from the prior prefix.
 pub(crate) fn readmit(
-    prior: &DomainState,
-    next: &DomainState,
+    transition: &mut Transition,
     snapshot: &HoldingsSnapshotV1,
 ) -> Result<DecisionPlan, EngineError> {
     let holdings = snapshot.holdings.iter().map(|h| h.observation);
     let wanted: BTreeSet<ObservationId> = holdings
         .chain(snapshot.prices.iter().map(|p| p.observation))
         .collect();
-    let rows = new_rows(prior, next, snapshot.receipt, &wanted)?;
+    let record = readmitted(transition, snapshot.receipt, &wanted, |prior, rows| {
+        derive(prior, rows, snapshot)
+    })?;
     Ok(DecisionPlan {
-        records: vec![AuthoritativeRecordV1::HoldingsSnapshot(derive(
-            prior, &rows, snapshot,
-        )?)],
+        records: vec![AuthoritativeRecordV1::HoldingsSnapshot(record)],
         invalidations: vec![],
         accounting: AccountingIntent::NoEffect(NoEffectV1 {
             reason: "Holdings snapshot evidence only; no quantity change.".into(),
@@ -311,37 +311,48 @@ pub(crate) fn readmit(
     })
 }
 
-/// Each observation in `wanted` and its one facet, as `next` holds them:
-/// the receipt `receipt` and every one of those observations are new since
-/// `prior`, and each observation has one addressed product.
-pub(crate) fn new_rows<'a>(
-    prior: &DomainState,
-    next: &'a DomainState,
+/// What `derive` gives on the prior projection from each observation in
+/// `wanted` and its one facet, as the next projection holds them. The
+/// receipt `receipt` and every one of those observations are new since the
+/// prior projection, and each observation has one addressed product.
+pub(crate) fn readmitted<T>(
+    transition: &mut Transition,
     receipt: ReceiptId,
     wanted: &BTreeSet<ObservationId>,
-) -> Result<Rows<'a>, EngineError> {
-    if prior.records().contains_key(&receipt.into()) || next.records().find(receipt).is_none() {
+    derive: impl FnOnce(&DomainState, &Rows) -> Result<T, EngineError>,
+) -> Result<T, EngineError> {
+    let (prior, next) = transition.both();
+    if prior.contains_key(&receipt.into()) || next.records().find(receipt).is_none() {
         return Err(EngineError::refused("receipt").naming(receipt));
     }
-    let mut rows = Rows::new();
-    for product in next.records().of::<AddressedParseProductV1>() {
+    // In product ID order, as a scan of every product gives them.
+    let mut products: Vec<&AddressedParseProductV1> = wanted
+        .iter()
+        .flat_map(|source| next.records().parse_products(*source))
+        .collect();
+    products.sort_by_key(|product| product.id);
+    let mut found = BTreeMap::new();
+    for product in products {
         let source = product.product.source_version_id;
-        if !wanted.contains(&source) {
-            continue;
-        }
         let Some(observation) = next.records().find(source) else {
             return Err(EngineError::refused("holdings").naming(source));
         };
         let [facet] = product.product.facets.as_slice() else {
             return Err(EngineError::refused("holdings").naming(source));
         };
-        if prior.records().contains_key(&source.into())
-            || rows.insert(source, (observation, facet)).is_some()
+        if prior.contains_key(&source.into())
+            || found
+                .insert(source, (observation.clone(), facet.clone()))
+                .is_some()
         {
             return Err(EngineError::refused("holdings").naming(source));
         }
     }
-    Ok(rows)
+    let rows: Rows = found
+        .iter()
+        .map(|(source, (observation, facet))| (*source, (observation, facet)))
+        .collect();
+    derive(transition.prior(), &rows)
 }
 
 /// The latest snapshot that lists a position's security: its quantity in

@@ -28,15 +28,17 @@ external callbacks can still prevent shutdown. See `patches/sqlx-sqlite/README.m
 awaits all connections and clears the callback's retained secret. Callers must
 release acquired connections and await close before runtime teardown.
 
-A failed open reports whether anything failed a check. A pool timeout or a
-locked file is `CipherError::Unavailable`, and `EncryptedStore::open` reports
-it as `StorageFailure` with `RetrySameCommand`. Every other failure, including
+A failed open reports whether anything failed a check. A pool timeout, a
+locked file, a full disk or an I/O error is `CipherError::Unavailable`, and
+`EncryptedStore::open` reports it as `StorageFailure` with `RetrySameCommand`. Every other failure, including
 a wrong key, a corrupt page and a failed schema or history check, is
 `CipherError::Rejected` and `IntegrityFailure`. After open, every query,
 transaction and native writer transaction sorts its errors the same way. A
-pool timeout or `SQLITE_BUSY`/`SQLITE_LOCKED` reports `StorageFailure` with
-`RetrySameCommand` on history reads, command lookups, staging, appends and
-replays. An append that fails this way has definitely rolled back. Content that fails verification, such as a changed chunk or a commit
+pool timeout, `SQLITE_BUSY`, `SQLITE_LOCKED`, `SQLITE_FULL` or `SQLITE_IOERR`
+reports `StorageFailure` with `RetrySameCommand` on history reads, command
+lookups, staging, appends and replays. An append that fails this way has
+definitely rolled back. Inside the writer transaction, a native operation that
+doubleentry refuses reports `InvalidReference`. Content that fails verification, such as a changed chunk or a commit
 whose digest does not match, stays `IntegrityFailure`. A timeout while `EncryptedStore::open` is creating a new dataset's schema
 can leave part of it, so it reports `StorageFailure` with `Recover`:
 the file must be recreated, and a retry would report the partial schema as

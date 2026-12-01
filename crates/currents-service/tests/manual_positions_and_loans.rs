@@ -4,7 +4,7 @@ use currents_protocol::{CommandBodyV1, OperationV1, RequestContext};
 // The lifecycle support names the service crate this way.
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner};
 use currents_types::{
-    accounting::FrozenEntryV1,
+    accounting::RecognitionEntries,
     commands::{CommandResultV1, CommandState, NativeHead},
     errors::ErrorClass,
     evidence::ObservationKind,
@@ -229,12 +229,7 @@ async fn commit_from_two_clients(
 }
 
 /// The head, domain records and frozen native entries of a state.
-type Replayed = (
-    CommitSeq,
-    Digest,
-    Records,
-    std::collections::BTreeMap<RecognitionId, Vec<FrozenEntryV1>>,
-);
+type Replayed = (CommitSeq, Digest, Records, RecognitionEntries);
 fn replayed(state: &DomainState) -> Replayed {
     let index = state.accounting().unwrap();
     (

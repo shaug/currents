@@ -1,5 +1,5 @@
 //! Local command receipts, not signed attestations. Never execute imported receipts.
-use crate::checks::sha;
+use crate::checks::{read_json, sha};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -12,18 +12,28 @@ type Result<T> = std::result::Result<T, String>;
 const ROLES: [&str; 5] = ["macos-minimum", "macos-current", "ios", "linux", "clt"];
 const STATUS_ARGS: &[&str] = &["status", "--porcelain", "--untracked-files=all"];
 const BUILD_ARGS: &[&str] = &["build", "--locked", "--workspace", "--all-targets"];
-const CLT_ARGS: &[&str] = &[
-    "test",
-    "--locked",
-    "-p",
-    "currents-ffi",
-    "--test",
-    "native_platform",
-    "cur_004_3",
-    "--",
-    "--exact",
-    "--nocapture",
-];
+
+/// The CLT role's one test, which the CUR-004 inventory names, and the
+/// `cargo test` arguments that run it alone.
+fn clt_test() -> Result<(&'static str, Vec<&'static str>)> {
+    let suite = crate::inventory::suite("CUR-004", "currents-ffi", "native_platform")?;
+    let &[test] = suite.tests else {
+        return Err("BLOCKED: the CUR-004 inventory must name one CLT test".into());
+    };
+    let args = vec![
+        "test",
+        "--locked",
+        "-p",
+        suite.package,
+        "--test",
+        suite.target,
+        test,
+        "--",
+        "--exact",
+        "--nocapture",
+    ];
+    Ok((test, args))
+}
 
 pub(super) fn linux_build_args(target: &str) -> Vec<&str> {
     let mut args = BUILD_ARGS.to_vec();
@@ -496,12 +506,11 @@ fn evaluate_entry(entry: &Value, candidate: &str, tree: &str, lock: &Value) -> R
             "/bin/test",
             &["-d", "/Library/Developer/CommandLineTools"],
         )?;
-        let out = receipt(&c["test"], "cargo", CLT_ARGS)?;
+        let (test, args) = clt_test()?;
+        let out = receipt(&c["test"], "cargo", &args)?;
+        let passed = format!("test {test} ... ok");
         require(
-            out.lines()
-                .filter(|line| *line == "test cur_004_3 ... ok")
-                .count()
-                == 1
+            out.lines().filter(|line| *line == passed).count() == 1
                 && out
                     .lines()
                     .filter(|line| {
@@ -514,7 +523,7 @@ fn evaluate_entry(entry: &Value, candidate: &str, tree: &str, lock: &Value) -> R
             "CLT counterexample missing, zero or unsuccessful",
         )?;
         return Ok(vec![
-            json!({"source":"native-evidence-receipt","role":role,"test":{"name":"cur_004_3","outcome":"Passed"}}),
+            json!({"source":"native-evidence-receipt","role":role,"test":{"name":test,"outcome":"Passed"}}),
         ]);
     }
     let mut command_keys = vec!["kernel", "os", "os_build", "arch", "xcode", "swift", "sdk"];
@@ -655,10 +664,6 @@ fn snapshot(root: &Path, linux: bool) -> Result<Value> {
     }
     Ok(value)
 }
-fn read_json(path: &Path) -> Result<Value> {
-    let bytes = fs::read(path).map_err(|e| format!("BLOCKED: {}: {e}", path.display()))?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("BLOCKED: {}: {e}", path.display()))
-}
 fn write_artifact(path: &Path, entry: &Value) -> Result<()> {
     fs::write(
         path,
@@ -668,7 +673,8 @@ fn write_artifact(path: &Path, entry: &Value) -> Result<()> {
 }
 pub(super) fn emit(root: &Path, role: &str) -> Result<PathBuf> {
     require(ROLES.contains(&role), "unknown emit role")?;
-    let lock = read_json(&root.join("tools/versions.lock.json"))?;
+    let lock =
+        read_json(&root.join("tools/versions.lock.json")).map_err(|e| format!("BLOCKED: {e}"))?;
     if role == "ios" && simulator_runtime(&lock)?.is_none() {
         destination(&lock, &Value::Null)?;
     }
@@ -712,7 +718,7 @@ pub(super) fn emit(root: &Path, role: &str) -> Result<PathBuf> {
                 "/bin/test",
                 &["-d", "/Library/Developer/CommandLineTools"],
             )?;
-            entry["commands"]["test"] = capture(root, "cargo", CLT_ARGS)?;
+            entry["commands"]["test"] = capture(root, "cargo", &clt_test()?.1)?;
         } else {
             let c = &mut entry["commands"];
             for (key, program, args) in [
@@ -802,7 +808,7 @@ pub(super) fn command(root: &Path, args: &[String]) -> Result<Value> {
             let candidate = receipt(&before["head"], "git", &["rev-parse", "HEAD"])?.trim();
             let tree = receipt(&before["tree"], "git", &["rev-parse", "HEAD^{tree}"])?.trim();
             snapshot_valid(&before, candidate, tree, false)?;
-            let lock = read_json(&root.join("tools/versions.lock.json"))?;
+            let lock = read_json(&root.join("tools/versions.lock.json")).map_err(|e| format!("BLOCKED: {e}"))?;
             let mut evidence = Vec::new();
             let mut inputs = Vec::new();
             for path in paths {

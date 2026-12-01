@@ -9,7 +9,9 @@ use currents_types::{
     commands::{AccountingIntent, DomainCommitV1},
     errors::EngineError,
     evidence::ContentReferenceV1,
-    ids::{AccountId, CommitSeq, DatePolicyId, Digest, ManifestId, RecognitionId, UnitId},
+    ids::{
+        AccountId, CommitSeq, DatePolicyId, Digest, LineageId, ManifestId, RecognitionId, UnitId,
+    },
     ledger::{CorrectionV1, PostingV1, RecognitionCorrectionRemapV1, RecognitionV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -881,34 +883,39 @@ impl AccountingAdapter {
                         undo.reversed.push(e.recognition_id);
                     } else {
                         let id = e.recognition_id;
-                        let std::collections::btree_map::Entry::Vacant(slot) =
-                            index.recognitions.entry(id)
-                        else {
+                        if !index.recognitions.record(e) {
                             return Err(EngineError::invalid());
-                        };
-                        slot.insert(vec![e]);
+                        }
                         undo.recognitions.push(id);
                     }
                 }
             }
         }
         for record in &commit.records {
-            if let AuthoritativeRecordV1::DateConversionPolicy(p) = record {
-                if p.version == 0
-                    || index
+            match record {
+                AuthoritativeRecordV1::DateConversionPolicy(p) => {
+                    if p.version == 0
+                        || index
+                            .date_policies
+                            .get(&(p.id, p.version))
+                            .is_some_and(|old| old != p)
+                    {
+                        return Err(EngineError::invalid());
+                    }
+                    if index
                         .date_policies
-                        .get(&(p.id, p.version))
-                        .is_some_and(|old| old != p)
-                {
-                    return Err(EngineError::invalid());
+                        .insert((p.id, p.version), p.clone())
+                        .is_none()
+                    {
+                        undo.date_policies.push((p.id, p.version));
+                    }
                 }
-                if index
-                    .date_policies
-                    .insert((p.id, p.version), p.clone())
-                    .is_none()
-                {
-                    undo.date_policies.push((p.id, p.version));
+                // A replacement keeps the lineage of the recognition it
+                // corrects, so a lineage may already be held.
+                AuthoritativeRecordV1::Recognition(r) if index.lineages.insert(r.lineage) => {
+                    undo.lineages.push(r.lineage);
                 }
+                _ => {}
             }
         }
         index.prefix = AccountingPrefixV1 {
@@ -929,6 +936,7 @@ struct IndexUndo {
     accounts: Vec<AccountId>,
     recognitions: Vec<RecognitionId>,
     reversed: Vec<RecognitionId>,
+    lineages: Vec<LineageId>,
     date_policies: Vec<(DatePolicyId, u32)>,
 }
 impl IndexUndo {
@@ -947,6 +955,9 @@ impl IndexUndo {
         }
         for id in self.reversed {
             index.reversed.remove(&id);
+        }
+        for lineage in self.lineages {
+            index.lineages.remove(&lineage);
         }
         for key in self.date_policies {
             index.date_policies.remove(&key);

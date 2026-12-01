@@ -12,6 +12,7 @@ use super::quantity::{
 use crate::catalog::{incomplete, version};
 use crate::dependents::{self, Change, Dependents};
 use crate::recognition::{RecognitionEngine, fact, restore};
+use crate::replay::Transition;
 use currents_types::{
     amount::Amount,
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
@@ -124,29 +125,20 @@ fn held_before(
 ) -> Result<Amount, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
     let mut held = Amount::new(0, 0, unit)?;
-    for (id, entries) in &index.recognitions {
-        if index.reversed.contains(id) {
+    for (id, posting) in index.live_postings(position.quantity_account) {
+        let on = day(&posting.effective)?;
+        if let Some(retired) = retired
+            && on >= retired
+        {
+            if on <= effective {
+                return Err(EngineError::refused("effective").naming(id));
+            }
             continue;
         }
-        for posting in entries.iter().flat_map(|e| &e.postings) {
-            let posting = &posting.original;
-            if posting.account_id != position.quantity_account {
-                continue;
-            }
-            let on = day(&posting.effective)?;
-            if let Some(retired) = retired
-                && on >= retired
-            {
-                if on <= effective {
-                    return Err(EngineError::refused("effective").naming(*id));
-                }
-                continue;
-            }
-            if on >= effective {
-                return Err(EngineError::refused("effective").naming(*id));
-            }
-            held = held.checked_add(&posting.amount)?;
+        if on >= effective {
+            return Err(EngineError::refused("effective").naming(id));
         }
+        held = held.checked_add(&posting.amount)?;
     }
     held.normalized()
 }
@@ -775,18 +767,18 @@ impl InvestmentEngine {
 }
 
 /// The plan replay derives again for `link`: the adoption and trade it
-/// names are new in `next` and form the pair the planner gives from the
-/// prior prefix. Their own records readmit themselves, so the plan holds
-/// only the link.
+/// names are new in the next projection and form the pair the planner gives
+/// from the prior prefix. Their own records readmit themselves, so the plan
+/// holds only the link.
 pub(crate) fn readmit_reinvestment(
-    prior: &DomainState,
-    next: &DomainState,
+    transition: &mut Transition,
     link: &ReinvestmentV1,
 ) -> Result<DecisionPlan, EngineError> {
-    if prior.records().contains_key(&link.adoption.into()) {
+    let (prior, next) = transition.both();
+    if prior.contains_key(&link.adoption.into()) {
         return Err(EngineError::refused("adoption").naming(link.adoption));
     }
-    if prior.records().contains_key(&link.trade.into()) {
+    if prior.contains_key(&link.trade.into()) {
         return Err(EngineError::refused("trade").naming(link.trade));
     }
     let (Some(adoption), Some(trade)) = (
@@ -801,7 +793,7 @@ pub(crate) fn readmit_reinvestment(
         dividend: restore(next, adoption)?,
         purchase: super::replay::trade_request(next, trade)?,
     };
-    let plan = InvestmentEngine::reinvest(prior, &request)?;
+    let plan = InvestmentEngine::reinvest(transition.prior(), &request)?;
     let record = AuthoritativeRecordV1::Reinvestment(link.clone());
     if plan.records.last() != Some(&record) {
         return Err(EngineError::refused("id").naming(link.id));
@@ -889,12 +881,12 @@ pub(crate) fn action_request(
 
 /// The plan a split correction's commit records, derived again from the
 /// prior prefix: the correction, then the corrected action's records,
-/// restored from `next`.
+/// restored from the next projection.
 pub(crate) fn replayed_correction(
-    prior: &DomainState,
-    next: &DomainState,
+    transition: &mut Transition,
     correction: &SplitCorrectionV1,
 ) -> Result<DecisionPlan, EngineError> {
+    let next = transition.next();
     let Some(action) = next.records().find(correction.replacement_action) else {
         return Err(
             EngineError::refused("replacement_action").naming(correction.replacement_action)
@@ -907,5 +899,5 @@ pub(crate) fn replayed_correction(
         corrected: action_request(next, action)?,
         reason: correction.reason.clone(),
     };
-    InvestmentEngine::correct_split(prior, &request)
+    InvestmentEngine::correct_split(transition.prior(), &request)
 }
