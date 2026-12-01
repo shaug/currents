@@ -44,10 +44,12 @@ fn locked_open_is_retryable_and_wrong_key_is_damage() {
         store.close().await.unwrap();
     });
 
-    // Another connection holds an exclusive lock past the 2 s acquisition
-    // deadline. It runs on its own thread: a timed-out opener waits on drop
-    // for its native initializer, which waits for this lock.
+    // Another connection holds an exclusive lock from the moment the opener
+    // starts for twice the 2 s acquisition deadline. It runs on its own
+    // thread: a timed-out opener waits on drop for its native initializer,
+    // which waits for this lock.
     let (ready, locked) = std::sync::mpsc::channel();
+    let (start, started) = std::sync::mpsc::channel();
     let holder_path = path.clone();
     let holder = std::thread::spawn(move || {
         runtime().block_on(async {
@@ -60,14 +62,17 @@ fn locked_open_is_retryable_and_wrong_key_is_damage() {
                 .await
                 .unwrap();
             ready.send(()).unwrap();
-            std::thread::sleep(Duration::from_secs(3));
+            started.recv().unwrap();
+            std::thread::sleep(Duration::from_secs(4));
             connection.execute("ROLLBACK").await.unwrap();
             drop(connection);
             pool.close().await;
         });
     });
     locked.recv_timeout(Duration::from_secs(10)).unwrap();
-    let error = runtime()
+    let opener = runtime();
+    start.send(()).unwrap();
+    let error = opener
         .block_on(EncryptedStore::open(&path, key(), CipherProfileV1))
         .err()
         .expect("the lock must outlast the acquisition deadline");
