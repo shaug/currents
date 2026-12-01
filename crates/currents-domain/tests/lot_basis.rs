@@ -1480,7 +1480,7 @@ fn p2_trade(state: &DomainState, rows: &Rows, n: u32, side: TradeSideV1, row: &s
 /// its cost K2.
 fn on_p2(mut request: TradeRequestV1) -> TradeRequestV1 {
     request.position = id(P2);
-    if let SourceValue::Known(quantity) = &mut request.quantity {
+    if let Some(quantity) = &mut request.quantity {
         quantity.leg.account_id = account_id(Q2);
     }
     for posting in &mut request.terms.postings {
@@ -1810,11 +1810,12 @@ fn retrade(
     let mut request = trade(state, n, side, Some(cash), Some(quantity), 0);
     if let Some(day) = day {
         let on = date(day);
-        for side in [&mut request.cash, &mut request.quantity] {
-            if let SourceValue::Known(adopted) = side {
-                adopted.leg.effective = on.clone();
-                adopted.leg.posting = on.clone();
-            }
+        for adopted in [&mut request.cash, &mut request.quantity]
+            .into_iter()
+            .flatten()
+        {
+            adopted.leg.effective = on.clone();
+            adopted.leg.posting = on.clone();
         }
         for posting in &mut request.terms.postings {
             posting.effective = on.clone();
@@ -1829,10 +1830,7 @@ fn retrade(
 fn recognition_of(request: &TradeRequestV1) -> RecognitionV1 {
     let legs: Vec<&AdoptedLegV1> = [&request.cash, &request.quantity]
         .into_iter()
-        .filter_map(|side| match side {
-            SourceValue::Known(adopted) => Some(adopted),
-            _ => None,
-        })
+        .flatten()
         .collect();
     let days: Vec<Date> = request
         .terms

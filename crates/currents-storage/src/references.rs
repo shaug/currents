@@ -611,10 +611,8 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             _ => return Err(EngineError::invalid()),
         },
         AuthoritativeRecordV1::Trade(trade) => {
-            for side in [&trade.cash, &trade.quantity] {
-                if let SourceValue::Known(facet) = side {
-                    m.adopted_leg(facet.leg_id, Some(&facet.source));
-                }
+            for facet in [&trade.cash, &trade.quantity].into_iter().flatten() {
+                m.adopted_leg(facet.leg_id, Some(&facet.source));
             }
             m.policy(&trade.governing_policy);
             m.interpretation(&trade.interpretation);
@@ -1033,7 +1031,7 @@ mod tests {
                 "event_id": id(7301),
                 "source": side(7302, 7100),
                 "destination": side(7303, 7200),
-                "fees": [{"side": "Destination", "amount": eur("1", 0), "account": id(7070)}],
+                "fees": {"source": null, "destination": {"amount": eur("1", 0), "account": id(7070)}},
                 "posted": eur("91", 0),
                 "status": status,
                 "recognition": id(7304),
