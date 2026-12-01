@@ -523,7 +523,7 @@ impl DomainState {
     /// Whether some record's ID is `uuid`. Record, lineage, posting and facet
     /// IDs share one UUID space, so a new ID of any kind names no record.
     pub fn names_record(&self, uuid: uuid::Uuid) -> bool {
-        RecordId::new(uuid).is_ok_and(|id| self.records.contains_key(&id))
+        RecordId::new(uuid).is_some_and(|id| self.records.contains_key(&id))
     }
     /// The lifecycle status a claim's record holds at this prefix.
     pub fn claim_status(&self, id: ClaimId) -> Option<ReconciliationStatus> {

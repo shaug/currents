@@ -385,7 +385,7 @@ impl Service {
         let mut projection = self.inner.projection.write().await;
         let advanced = match projection.as_mut() {
             Some(verified) => crate::verified_prefix::advance(writer, verified, &next).await,
-            None => Err(EngineError::invalid()),
+            None => Err(error(ErrorClass::IntegrityFailure)),
         };
         let mut meta = self
             .inner
@@ -501,6 +501,8 @@ impl Service {
                 self.plan(&body, verified, import.as_ref(), calendar)
             })
             .await??;
+        // The plan holds to the prefix it was made at, and the decision and
+        // manifest are the service's to add.
         if plan.frozen_batch.preconditions != prefix
             || plan.decision_plan.invalidations != plan.effects.invalidations
             || plan.decision_plan.records.iter().any(|r| {
@@ -511,7 +513,7 @@ impl Service {
                 )
             })
         {
-            return Err(EngineError::invalid());
+            return Err(error(ErrorClass::IntegrityFailure));
         }
         let bytes = canonical_bytes_with_limits(
             &PlanClosure {
@@ -557,7 +559,7 @@ impl Service {
                 .fold(retained_bytes, |n, entry| n.saturating_add(entry.bytes))
                 > MAX_RETAINED_BYTES
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::unavailable());
         }
         self.inner.host.publish_challenge(&challenge)?;
         previews.insert(
@@ -581,11 +583,11 @@ impl Service {
         calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError> {
         match (&body.operation, import) {
-            (OperationV1::PublishImport(request), Some(evidence))
-                if *request == evidence.request() => {}
-            (OperationV1::PublishImport(_), _) | (_, Some(_)) => {
-                return Err(EngineError::invalid());
+            (OperationV1::PublishImport(request), Some(evidence)) => evidence.check(request)?,
+            (OperationV1::PublishImport(_), None) => {
+                return Err(EngineError::refused("staged_batch_digest"));
             }
+            (_, Some(_)) => return Err(EngineError::refused("operation")),
             (_, None) => {}
         }
         let plan =
@@ -608,7 +610,7 @@ impl Service {
             .saturating_add(auth.approval.as_ref().map_or(0, String::len))
             > MAX_MESSAGE_BYTES
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("authorization"));
         }
         if auth.session != ctx.session || body.dataset_id != self.inner.dataset {
             return Err(error(ErrorClass::Unauthorized));
@@ -635,7 +637,7 @@ impl Service {
                 .host
                 .authorize_result(&ctx, ResultAccess::Committed(&commit))?;
             if commit.command_result.digest != digest {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("command_id"));
             }
             return Ok(commit.command_result);
         }
@@ -645,7 +647,7 @@ impl Service {
         if let Some(entry) = admissions.get(&body.command_id) {
             self.inner.host.authorize_result(&ctx, entry.access())?;
             if entry.digest != digest {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("command_id"));
             }
             return Ok(entry.status(body.command_id));
         }
@@ -799,16 +801,16 @@ impl Service {
                     .through
                     .0
                     .checked_add(1)
-                    .ok_or_else(EngineError::invalid)?,
+                    .ok_or_else(EngineError::precision)?,
             ),
             item_position: u32::try_from(
                 plan.decision_plan
                     .records
                     .len()
                     .checked_add(1)
-                    .ok_or_else(EngineError::invalid)?,
+                    .ok_or_else(EngineError::precision)?,
             )
-            .map_err(|_| EngineError::invalid())?,
+            .map_err(|_| EngineError::precision())?,
             decision_type: plan.approval_scope.operation,
             schema_version: 1,
             actor: job.ctx.authenticated_client,
@@ -902,14 +904,14 @@ impl Service {
         let audited = self.prefix().is_ok();
         if let Some(commit) = self.committed(&ctx, id).await? {
             if commit.command_result.digest != digest {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("digest"));
             }
             return self.reported(commit.command_result);
         }
         if let Some(entry) = admissions.get(&id) {
             self.inner.host.authorize_result(&ctx, entry.access())?;
             if entry.digest != digest {
-                return Err(EngineError::invalid());
+                return Err(EngineError::refused("digest"));
             }
             return self.reported(entry.status(id));
         }

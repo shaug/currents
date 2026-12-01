@@ -123,7 +123,7 @@ fn fee(
     };
     if fee.amount.unit_id() != row.unit_id()
         || fee.amount.signum() <= 0
-        || size.checked_sub(&fee.amount)?.signum() <= 0
+        || size.checked_sub(&fee.amount, "fees")?.signum() <= 0
     {
         return Err(EngineError::refused("fees"));
     }
@@ -308,9 +308,9 @@ impl FxEngine {
         let destination_fee = fee(state, request.fees.destination.as_ref(), received)?;
         // The converted amounts: the source movement less its fee, and the
         // destination movement plus its fee, each in its own currency.
-        let outflow = source_fee.map_or(Ok(paid), |f| paid.checked_add(&f))?;
+        let outflow = source_fee.map_or(Ok(paid), |f| paid.checked_add(&f, "fees"))?;
         let posted = destination_fee
-            .map_or(Ok(received), |f| received.checked_add(&f))?
+            .map_or(Ok(received), |f| received.checked_add(&f, "fees"))?
             .normalized()?;
 
         let status = match &request.basis {
@@ -324,13 +324,17 @@ impl FxEngine {
                     return Err(EngineError::refused("basis.increment"));
                 }
                 increment.checked_rescale(unit.exponent)?;
-                let exact = outflow.checked_neg()?.convert(&terms.quote.rate)?;
+                let exact = outflow
+                    .checked_neg()?
+                    .convert(&terms.quote.rate, "basis.quote.rate")?;
                 if quantize(exact, increment)? != posted {
                     return Err(
                         EngineError::refused("destination.leg.movement").naming(destination.leg.id)
                     );
                 }
-                let remainder = exact.checked_sub(&posted)?.normalized()?;
+                let remainder = exact
+                    .checked_sub(&posted, "destination.leg.movement")?
+                    .normalized()?;
                 FxStatusV1::Validated(FxValidatedV1 {
                     quote: terms.quote.clone(),
                     increment,
@@ -343,8 +347,12 @@ impl FxEngine {
                 let stated = match &terms.quote {
                     Some(quote) => {
                         check_quote(quote, paid.unit_id(), received.unit_id())?;
-                        let implied = outflow.checked_neg()?.convert(&quote.rate)?;
-                        let difference = posted.checked_sub(&implied)?.normalized()?;
+                        let implied = outflow
+                            .checked_neg()?
+                            .convert(&quote.rate, "basis.quote.rate")?;
+                        let difference = posted
+                            .checked_sub(&implied, "destination.leg.movement")?
+                            .normalized()?;
                         Some(FxStatedQuoteV1 {
                             quote: quote.clone(),
                             implied,

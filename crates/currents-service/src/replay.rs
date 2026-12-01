@@ -163,7 +163,7 @@ pub(crate) async fn empty_destination(
 ) -> Result<NativeHead, EngineError> {
     let empty = destination.writer().audited_prefix().await?;
     if empty.through != CommitSeq(0) {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("destination"));
     }
     Ok(empty.native_head)
 }
@@ -256,21 +256,23 @@ pub async fn synthetic_replay_commit(
 }
 
 /// The bytes of `content`, retained through `seq`, when they are at most
-/// `limit` bytes long.
+/// `limit` bytes long. A refusal names `field`, the caller's path to
+/// `content`.
 pub(crate) async fn retained(
     source: &HistoryReader,
     seq: CommitSeq,
     content: &ContentReferenceV1,
     limit: usize,
+    field: &'static str,
 ) -> Result<Vec<u8>, EngineError> {
     if !usize::try_from(content.byte_count.0).is_ok_and(|n| n <= limit) {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused(field));
     }
     let mut stream = source.stream_content(seq, content.digest).await?;
     let mut bytes = Vec::new();
     while let Some(chunk) = stream.next().await? {
         if bytes.len().saturating_add(chunk.len()) > limit {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused(field));
         }
         bytes.extend_from_slice(&chunk);
     }
@@ -314,8 +316,15 @@ pub(crate) async fn verify_retained_relationships(
                     AuthoritativeRecordV1::ImportReceipt(r) if r.id == p.receipt_id => Some(r),
                     _ => None,
                 })
-                .ok_or_else(EngineError::invalid)?;
-            let bytes = retained(source, commit.seq, &p.profile, RELATIONSHIP_BYTES).await?;
+                .ok_or_else(|| EngineError::refused("receipt_id").naming(p.id))?;
+            let bytes = retained(
+                source,
+                commit.seq,
+                &p.profile,
+                RELATIONSHIP_BYTES,
+                "profile",
+            )
+            .await?;
             currents_domain::relationship_parse::ValidatedRelationshipParseV1::new(
                 RelationshipParseBatchV1 {
                     receipt: receipt.clone(),
@@ -337,8 +346,9 @@ pub(crate) async fn verify_retained_relationships(
                     }
                     _ => None,
                 })
-                .ok_or_else(EngineError::invalid)?;
-            let bytes = retained(source, commit.seq, &capture.raw, RELATIONSHIP_BYTES).await?;
+                .ok_or_else(|| EngineError::refused("receipt_id").naming(capture.id))?;
+            let bytes =
+                retained(source, commit.seq, &capture.raw, RELATIONSHIP_BYTES, "raw").await?;
             currents_domain::relationship_evidence::ValidatedRelationshipCaptureV1::new(
                 RelationshipCaptureBatchV1 {
                     receipt: receipt.clone(),

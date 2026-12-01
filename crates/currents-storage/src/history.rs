@@ -223,8 +223,11 @@ impl Writer {
         input
             .records
             .push(AuthoritativeRecordV1::FrozenAccountingManifest(
-                AccountingAdapter::manifest(ManifestId::new(id).map_err(failed)?, &batch)
-                    .map_err(failed)?,
+                AccountingAdapter::manifest(
+                    ManifestId::new(id).ok_or_else(|| failed(EngineError::invalid()))?,
+                    &batch,
+                )
+                .map_err(failed)?,
             ));
         let closure = AccountingAdapter::prepare_closure(&batch).map_err(failed)?;
         Ok((input, closure))

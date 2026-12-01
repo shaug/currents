@@ -112,6 +112,21 @@ impl ImportEvidence {
         let capture = Capture::RelationshipParse(ValidatedRelationshipParseV1::new(batch)?);
         Ok(bound.evidence(receipt, SourceValue::Absent, capture))
     }
+    /// Refuse a `PublishImport` request that does not name this evidence,
+    /// naming the first field that differs.
+    pub(crate) fn check(&self, request: &PublishImportV1) -> Result<(), EngineError> {
+        let expected = self.request();
+        if request.staged_batch_digest != expected.staged_batch_digest {
+            return Err(EngineError::refused("staged_batch_digest"));
+        }
+        if request.receipt != expected.receipt {
+            return Err(EngineError::refused("receipt"));
+        }
+        if request.checkpoint != expected.checkpoint {
+            return Err(EngineError::refused("checkpoint"));
+        }
+        Ok(())
+    }
     pub fn request(&self) -> PublishImportV1 {
         PublishImportV1 {
             staged_batch_digest: self.identity,
@@ -168,7 +183,7 @@ impl Bound {
         encode: impl FnOnce(&[(Digest, Count)]) -> Result<Vec<u8>, EngineError>,
     ) -> Result<Self, EngineError> {
         if contents.len() > MAX_CONTENTS {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents"));
         }
         let descriptors: Vec<_> = contents
             .iter()
@@ -179,7 +194,7 @@ impl Bound {
             .iter()
             .fold(metadata.len(), |n, c| n.saturating_add(c.bytes.len()));
         if retained_bytes > crate::admission::MAX_RETAINED_BYTES {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents"));
         }
         Ok(Self {
             identity: Digest(Sha256::digest(&metadata).into()),

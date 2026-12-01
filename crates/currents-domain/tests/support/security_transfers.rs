@@ -46,7 +46,7 @@ pub(crate) fn security_family(
         }
         let zero = Amount::new(0, 0, unit).unwrap();
         let total = residuals.entry(unit).or_insert(zero);
-        *total = total.checked_add(&leg.movement).unwrap();
+        *total = total.checked_add(&leg.movement, "amount").unwrap();
     }
     family.revision.residuals = residuals
         .into_values()

@@ -916,7 +916,7 @@ fn total(postings: impl IntoIterator<Item = (String, Amount)>) -> Amount {
     postings
         .into_iter()
         .try_fold(fixture::amount(0), |sum, (_, amount)| {
-            sum.checked_add(&amount)
+            sum.checked_add(&amount, "amount")
         })
         .unwrap()
         .normalized()

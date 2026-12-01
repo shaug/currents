@@ -14,7 +14,7 @@ use currents_types::{
     accounting::RecognitionEntries,
     amount::Amount,
     commands::{CommandResultV1, CommandState, NativeHead},
-    errors::ErrorClass,
+    errors::{EngineError, ErrorClass},
     evidence::{
         CaptureBatchV1, HoldingsProfileV1, ImportContextV1, ImportFormatV1, ImportRowIdsV1,
         ObservationKind, ParserProfileV1, RatesProfileV1, SourceIdentityV1,
@@ -405,7 +405,7 @@ async fn cur_024_wire_commands_refused() {
     let mut changed_body = manual;
     changed_body.operation = OperationV1::RecordManualPosition(changed);
     let refused = f.service.submit(f.ctx(), changed_body, f.auth(None)).await;
-    assert_eq!(refused.unwrap_err().class, ErrorClass::InvalidReference);
+    assert_eq!(refused.unwrap_err(), EngineError::refused("command_id"));
     assert_eq!(f.prefix().await.through, CommitSeq(head.0 + 1));
 }
 
