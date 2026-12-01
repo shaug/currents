@@ -707,7 +707,10 @@ impl HistoryReader {
         stream.previous = previous;
         Ok(stream)
     }
-    /// Convenience reader bounded to 64 MiB total; archives use stream_prefix.
+    /// Test support: reads the prefix whole, bounded to 64 MiB in total.
+    /// Production readers use `stream_prefix`.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    #[doc(hidden)]
     pub async fn read_prefix(
         &self,
         through: CommitSeq,
@@ -726,6 +729,9 @@ impl HistoryReader {
         }
         Ok(result)
     }
+    /// Test support: checks that the commit at `through` has `digest`.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    #[doc(hidden)]
     pub async fn verify_checkpoint(
         &self,
         through: CommitSeq,
@@ -765,6 +771,9 @@ impl HistoryReader {
                 .map_err(|error| schema::pool_failure(&self.rejection, error))?;
         Ok(found.is_some())
     }
+    /// Test support: how many contents the commits through `through` retain.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    #[doc(hidden)]
     pub async fn content_count(&self, through: CommitSeq) -> Result<u64, EngineError> {
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM currents_blobs WHERE first_seq<=?")
             .bind(seq(through)?)
