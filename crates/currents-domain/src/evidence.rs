@@ -299,16 +299,33 @@ impl EvidenceEngine {
         }
         candidates
     }
+    /// Publish `batch` after `state`: its receipt, observations and
+    /// products, and for a holdings or rates batch the snapshot or rates
+    /// record its rows give.
     pub fn publish(
         state: &DomainState,
         batch: ValidatedEvidenceBatchV1,
     ) -> Result<DecisionPlan, EngineError> {
         let batch = batch.0;
-        if batch.snapshot.is_some() {
-            return Err(EngineError::refused("snapshot"));
+        // A snapshot changes no quantity, and rates convert nothing.
+        if let Some(draft) = batch.snapshot.clone() {
+            return derived(
+                state,
+                batch,
+                |rows| {
+                    crate::investments::holdings::derive(state, rows, &draft)
+                        .map(AuthoritativeRecordV1::HoldingsSnapshot)
+                },
+                "Holdings snapshot evidence only; no quantity change.",
+            );
         }
-        if batch.rates.is_some() {
-            return Err(EngineError::refused("rates"));
+        if let Some(draft) = batch.rates.clone() {
+            return derived(
+                state,
+                batch,
+                |rows| crate::fx::rates(state, rows, &draft).map(AuthoritativeRecordV1::FxRates),
+                crate::fx::RATES_ONLY,
+            );
         }
         let mut records = Vec::new();
         if state.records().contains_key(&batch.receipt.id.into()) {
@@ -359,50 +376,6 @@ impl EvidenceEngine {
                 reason: "Evidence import only; no recognition or provider precedence.".into(),
             }),
         })
-    }
-}
-
-impl EvidenceEngine {
-    /// Publish a holdings snapshot: its receipt, one new observation and
-    /// product for each position, and the snapshot record with the absences
-    /// a complete snapshot asserts. It changes no quantity.
-    pub fn publish_holdings(
-        state: &DomainState,
-        batch: ValidatedEvidenceBatchV1,
-    ) -> Result<DecisionPlan, EngineError> {
-        let draft = batch
-            .0
-            .snapshot
-            .clone()
-            .ok_or_else(|| EngineError::refused("snapshot"))?;
-        derived(
-            state,
-            batch.0,
-            |rows| {
-                crate::investments::holdings::derive(state, rows, &draft)
-                    .map(AuthoritativeRecordV1::HoldingsSnapshot)
-            },
-            "Holdings snapshot evidence only; no quantity change.",
-        )
-    }
-
-    /// Publish dated FX rates: their receipt, one new observation and
-    /// product for each rate, and the rates record. It converts nothing.
-    pub fn publish_rates(
-        state: &DomainState,
-        batch: ValidatedEvidenceBatchV1,
-    ) -> Result<DecisionPlan, EngineError> {
-        let draft = batch
-            .0
-            .rates
-            .clone()
-            .ok_or_else(|| EngineError::refused("rates"))?;
-        derived(
-            state,
-            batch.0,
-            |rows| crate::fx::rates(state, rows, &draft).map(AuthoritativeRecordV1::FxRates),
-            crate::fx::RATES_ONLY,
-        )
     }
 }
 
@@ -504,6 +477,15 @@ pub(crate) fn decimal(
         scale,
         unit.id,
     )
+}
+
+/// `value` with a known amount normalized, as history returns every amount.
+/// A record derived again from its rows compares its amounts this way.
+pub(crate) fn normalized(value: &SourceValue<Amount>) -> Result<SourceValue<Amount>, EngineError> {
+    Ok(match value {
+        SourceValue::Known(amount) => SourceValue::Known(amount.normalized()?),
+        other => other.clone(),
+    })
 }
 
 /// A holdings batch's snapshot draft states exactly what its file states:
