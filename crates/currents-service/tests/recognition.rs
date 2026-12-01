@@ -70,15 +70,6 @@ async fn snapshot(store: &EncryptedStore, empty: NativeHead) -> DomainState {
     }
     state
 }
-/// The service's verified state. The service keeps it current after its own
-/// commits, so only a reopened service replays.
-async fn refresh(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState {
-    match f.service.verified_projection() {
-        Ok(state) => state,
-        Err(error) if error.class == ErrorClass::ResultUnknown => reopen(f, path, empty).await,
-        Err(error) => panic!("verified projection did not follow the last commit: {error:?}"),
-    }
-}
 /// Reopens the service and checks its full replay against an independent fold
 /// of the retained history.
 async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState {
@@ -264,15 +255,14 @@ async fn bootstrap(path: &Path) -> (Fixture, NativeHead) {
     store.close().await.unwrap();
     let mut f = f;
     // The reopened service replays genesis.
-    f.service = f.reopen().await;
-    refresh(&mut f, path, empty.clone()).await;
+    reopen(&mut f, path, empty.clone()).await;
     (f, empty)
 }
 #[tokio::test]
 async fn cur_013_catalog_commands_service() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("catalog.db");
-    let (mut f, empty) = bootstrap(&path).await;
+    let (mut f, _) = bootstrap(&path).await;
     let before = f.prefix().await;
     let mut premature = f.body(100);
     premature.expected_head = before.through;
@@ -284,7 +274,7 @@ async fn cur_013_catalog_commands_service() {
     assert_eq!(result.state, CommandState::Committed);
     let declared = f.prefix().await;
     assert_ne!(before.native_head, declared.native_head);
-    let state = refresh(&mut f, &path, empty.clone()).await;
+    let state = f.state();
     let mapping = state.accounting().unwrap().accounts[&request.catalog.account_id].clone();
     assert!(state.accounting().unwrap().recognitions.is_empty());
     let mut update = request;
@@ -293,7 +283,7 @@ async fn cur_013_catalog_commands_service() {
     update.catalog.display_name = "Explicit renamed checking".into();
     submit(&mut f, 102, OperationV1::SetAccountCatalog(update)).await;
     assert_eq!(f.prefix().await.native_head, declared.native_head);
-    let state = refresh(&mut f, &path, empty).await;
+    let state = f.state();
     assert_eq!(
         state.accounting().unwrap().accounts[&mapping.account_id],
         mapping
@@ -411,7 +401,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     let (mut f, empty) = bootstrap(&path).await;
     declare_activity_accounts(&mut f).await;
     let before = f.prefix().await;
-    let original = refresh(&mut f, &path, empty.clone()).await;
+    let original = f.state();
     let original_receipts: Vec<_> = [202, 212]
         .into_iter()
         .map(|n| {
@@ -426,7 +416,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     let pending = data::pending(binding(200, -80), 300);
     submit(&mut f, 201, OperationV1::AdoptActivity(pending)).await;
     assert_eq!(f.prefix().await.native_head, before.native_head);
-    let state = refresh(&mut f, &path, empty.clone()).await;
+    let state = f.state();
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
     assert!(state.accounting().unwrap().recognitions.is_empty());
     let mut posted = data::posted(binding(210, -96), 400, 30);
@@ -440,7 +430,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
     submit(&mut f, 202, OperationV1::AdoptActivity(posted.clone())).await;
     let accepted = f.prefix().await;
     assert_ne!(accepted.native_head, before.native_head);
-    let state = refresh(&mut f, &path, empty.clone()).await;
+    let state = f.state();
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
     let entries = &state.accounting().unwrap().recognitions;
     assert_eq!(entries.len(), 1);
@@ -486,7 +476,7 @@ async fn cur_013_1_service_pending_posted_reopen_and_no_double_money() {
 async fn cur_013_2_service_corroboration_is_one_entry() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("corroboration.db");
-    let (mut f, empty) = bootstrap(&path).await;
+    let (mut f, _) = bootstrap(&path).await;
     declare_activity_accounts(&mut f).await;
     let mut request = data::posted(binding(210, -96), 400, 30);
     let corroboration = binding(230, -96);
@@ -497,7 +487,7 @@ async fn cur_013_2_service_corroboration_is_one_entry() {
         amount: corroboration.amount,
     });
     submit(&mut f, 301, OperationV1::AdoptActivity(request.clone())).await;
-    let state = refresh(&mut f, &path, empty).await;
+    let state = f.state();
     assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
     let entry = &state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0];
     assert_eq!(entry.postings[0].original.amount, data::amount(-96));
@@ -519,7 +509,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
     for supported in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("opening.db");
-        let (mut f, empty) = bootstrap(&path).await;
+        let (mut f, _) = bootstrap(&path).await;
         declare_activity_accounts(&mut f).await;
         let mut request = data::posted(
             binding(if supported { 260 } else { 250 }, 3300),
@@ -539,7 +529,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
             request.movement_mut().unresolved_account = Some(data::id::<AccountId>(40));
         }
         submit(&mut f, 401, OperationV1::AdoptActivity(request)).await;
-        let state = refresh(&mut f, &path, empty).await;
+        let state = f.state();
         let entries = &state.accounting().unwrap().recognitions;
         assert_eq!(entries.len(), 1);
         assert_eq!(
@@ -577,7 +567,7 @@ async fn cur_013_3_service_unknown_and_supported_openings_are_distinct() {
 async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("invalid-money.db");
-    let (mut f, empty) = bootstrap(&path).await;
+    let (mut f, _) = bootstrap(&path).await;
     declare_activity_accounts(&mut f).await;
     let before = f.prefix().await;
     let valid = data::posted(binding(210, -96), 400, 30);
@@ -621,7 +611,7 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     }
     // Positive control: the accepted shape still executes after every rejected request.
     submit(&mut f, 502, OperationV1::AdoptActivity(valid)).await;
-    let state = refresh(&mut f, &path, empty).await;
+    let state = f.state();
     assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
     f.service.close().await.unwrap();
 }
@@ -735,8 +725,7 @@ async fn append_later_enrichment(f: &mut Fixture, path: &Path, empty: NativeHead
         before.native_head
     );
     store.close().await.unwrap();
-    f.service = f.reopen().await;
-    refresh(f, path, empty).await;
+    reopen(f, path, empty).await;
 }
 
 #[tokio::test]
@@ -913,7 +902,7 @@ async fn reject_anchor_dates(f: &mut Fixture, request: ActivityRequestV1, n: u12
 async fn anchor_posting_date_service_opening_rejects_mismatch() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("anchor-opening-dates.db");
-    let (mut f, empty) = bootstrap(&path).await;
+    let (mut f, _) = bootstrap(&path).await;
     declare_activity_accounts(&mut f).await;
     let before = f.prefix().await;
     for (i, day) in ["2026-10-31", "2026-11-02"].into_iter().enumerate() {
@@ -931,7 +920,7 @@ async fn anchor_posting_date_service_opening_rejects_mismatch() {
     )
     .await;
     let accepted = f.prefix().await;
-    let state = refresh(&mut f, &path, empty).await;
+    let state = f.state();
     assert_eq!(f.prefix().await, accepted);
     assert_eq!(state.accounting().unwrap().recognitions.len(), 1);
     f.service.close().await.unwrap();
@@ -941,7 +930,7 @@ async fn anchor_posting_date_service_opening_rejects_mismatch() {
 async fn anchor_posting_date_service_activity_rejects_before_or_at_cutoff() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("anchor-activity-dates.db");
-    let (mut f, empty) = bootstrap(&path).await;
+    let (mut f, _) = bootstrap(&path).await;
     declare_activity_accounts(&mut f).await;
     submit(
         &mut f,
@@ -965,7 +954,7 @@ async fn anchor_posting_date_service_activity_rejects_before_or_at_cutoff() {
     assert_eq!(f.prefix().await, before);
     submit(&mut f, 450, OperationV1::AdoptActivity(valid)).await;
     let accepted = f.prefix().await;
-    let state = refresh(&mut f, &path, empty).await;
+    let state = f.state();
     assert_eq!(f.prefix().await, accepted);
     assert_eq!(state.accounting().unwrap().recognitions.len(), 2);
     f.service.close().await.unwrap();
