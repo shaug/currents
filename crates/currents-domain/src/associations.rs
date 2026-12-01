@@ -2,12 +2,11 @@
 use currents_types::{
     associations::{
         AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FactKeyV1,
-        RELATIONSHIP_SOURCE_PARSER, RelationshipCaptureV1, RelationshipSourceRowV1,
-        ResolvedCapturedFacetV1,
+        RelationshipCaptureV1, RelationshipSourceRowV1, ResolvedCapturedFacetV1,
     },
     commands::DecisionPlan,
     errors::{EngineError, ErrorClass},
-    evidence::{ImportResult, RelationshipKind},
+    evidence::RelationshipKind,
     ids::{AssociationId, RecordId, UnitId},
     ledger::{AuthorityKind, DecisionKind, SegmentReemissionV1},
     state::DomainState,
@@ -152,15 +151,8 @@ impl IdentityEngine {
             let Some(receipt) = state.records().find(candidate.receipt_id) else {
                 return Err(unresolved(binding).naming(candidate.receipt_id));
             };
-            if candidate.schema_version != 1
-                || receipt.source != candidate.source
-                || receipt.adapter_version != "synthetic-relationships/1"
-                || receipt.parser_version != RELATIONSHIP_SOURCE_PARSER
-                || receipt.contents != vec![candidate.raw.clone()]
-                || receipt.result != ImportResult::Complete
-            {
-                return Err(unresolved(binding).naming(candidate.receipt_id));
-            }
+            crate::relationship_evidence::validate_metadata(candidate, receipt)
+                .map_err(|_| unresolved(binding).naming(candidate.receipt_id))?;
             for row in &candidate.rows {
                 if row.source_record != binding.source_record {
                     continue;
