@@ -1,19 +1,24 @@
 //! Finished admissions make room for new work; unfinished ones never do.
 use super::*;
-use crate::test_support::{Fixture, id};
+use crate::test_support::{Fixture, id, wait_pending};
 
-/// An admission of `preview` in `phase`, as a submit leaves it.
-fn admitted(preview: &PreviewV1, phase: Phase, order: u64) -> Admission {
+/// An admission of `preview` waiting for the writer, or settled without a
+/// commit once its task finished.
+fn admitted(preview: &PreviewV1, finished: Option<u64>) -> Admission {
     Admission {
         digest: preview.digest,
         actor: id(800),
         grant_id: id(900),
         preview: preview.clone(),
         control: Arc::new(CommitControl::default()),
-        phase,
+        phase: if finished.is_some() {
+            Phase::Settled
+        } else {
+            Phase::Queued
+        },
         result: None,
         retained_bytes: 1,
-        order,
+        finished,
     }
 }
 
@@ -24,10 +29,7 @@ async fn finished_admissions_do_not_count_against_the_limit() {
     {
         let mut admissions = f.service.inner.admissions.lock().await;
         for n in 0..MAX_ADMISSIONS {
-            admissions.insert(
-                id(5000 + n as u128),
-                admitted(&preview, Phase::Queued, n as u64),
-            );
+            admissions.insert(id(5000 + n as u128), admitted(&preview, None));
         }
     }
     let body = f.body(90);
@@ -41,8 +43,17 @@ async fn finished_admissions_do_not_count_against_the_limit() {
         EngineError::invalid()
     );
 
-    for entry in f.service.inner.admissions.lock().await.values_mut() {
+    for (n, entry) in f
+        .service
+        .inner
+        .admissions
+        .lock()
+        .await
+        .values_mut()
+        .enumerate()
+    {
         entry.phase = Phase::Settled;
+        entry.finished = Some(n as u64);
     }
     let committed = f.service.submit(f.ctx(), body, auth).await.unwrap();
     assert_eq!(committed.commit, Some(CommitSeq(1)));
@@ -62,5 +73,39 @@ async fn finished_admissions_do_not_count_against_the_limit() {
             .unwrap_err(),
         EngineError::invalid()
     );
+    f.service.close().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_canceled_command_waiting_for_the_writer_keeps_its_entry() {
+    let f = Fixture::new().await;
+    let canceled = f.body(90);
+    let digest = command_digest(&canceled).unwrap();
+    // Cancel the command while its task waits for the writer.
+    let serial = f.service.inner.serial.lock().await;
+    let task = f.spawn(&canceled).await;
+    wait_pending(&f.service, f.ctx(), canceled.command_id, digest).await;
+    f.service
+        .cancel(f.ctx(), canceled.command_id)
+        .await
+        .unwrap();
+    let preview = f.service.preview(f.ctx(), f.body(92)).await.unwrap();
+    {
+        let mut admissions = f.service.inner.admissions.lock().await;
+        for n in 1..MAX_ADMISSIONS {
+            admissions.insert(id(5000 + n as u128), admitted(&preview, None));
+        }
+    }
+
+    // Its task has not run, so its entry makes no room.
+    let next = f.body(91);
+    let auth = f.approve(&next).await;
+    assert_eq!(
+        f.service.submit(f.ctx(), next, auth).await.unwrap_err(),
+        EngineError::invalid()
+    );
+    drop(serial);
+    let settled = task.await.unwrap().unwrap();
+    assert_eq!(settled.state, CommandState::DefinitelyNotCommitted);
     f.service.close().await.unwrap();
 }

@@ -285,7 +285,7 @@ impl Service {
         // prefix is cleared, submit refuses new work on its own. A finished
         // admission has nothing in flight.
         let admissions = self.inner.admissions.lock().await;
-        if !admissions.values().all(Admission::finished) {
+        if admissions.values().any(|entry| entry.finished.is_none()) {
             return Err(error(ErrorClass::ResultUnknown));
         }
         let mut meta = self
@@ -680,7 +680,6 @@ impl Service {
         for id in dropped {
             admissions.remove(&id);
         }
-        let order = next_order(&admissions);
         admissions.insert(
             body.command_id,
             Admission {
@@ -692,7 +691,7 @@ impl Service {
                 phase: Phase::Queued,
                 result: None,
                 retained_bytes: preview.bytes.saturating_add(request_bytes),
-                order,
+                finished: None,
             },
         );
         let id = body.command_id;
@@ -716,6 +715,7 @@ impl Service {
                 // Durable history now owns identity, scope and retry results.
                 admissions.remove(&id);
             }
+            let finished = next_finished(&admissions);
             if let Some(entry) = admissions.get_mut(&id) {
                 entry.phase = if result
                     .as_ref()
@@ -725,6 +725,7 @@ impl Service {
                 } else {
                     Phase::Settled
                 };
+                entry.finished = (entry.phase == Phase::Settled).then_some(finished);
                 entry.result = result.as_ref().ok().cloned();
                 entry.retained_bytes =
                     canonical_bytes(&entry.preview).map_or(MAX_MESSAGE_BYTES, |b| b.len());

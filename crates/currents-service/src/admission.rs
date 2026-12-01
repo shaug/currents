@@ -31,8 +31,10 @@ pub(crate) struct Admission {
     pub phase: Phase,
     pub result: Option<CommandResultV1>,
     pub retained_bytes: usize,
-    /// A later admission has a larger order.
-    pub order: u64,
+    /// Set when the command's own task records an outcome without a commit;
+    /// a later outcome has a larger value. Only such an entry makes room for
+    /// new work or lets recovery run.
+    pub finished: Option<u64>,
 }
 impl Admission {
     pub fn phase(&self) -> Phase {
@@ -41,10 +43,6 @@ impl Admission {
         } else {
             self.phase
         }
-    }
-    /// The command settled without a commit, and no writer can change that.
-    pub fn finished(&self) -> bool {
-        self.phase() == Phase::Settled
     }
     pub fn access(&self) -> ResultAccess<'_> {
         ResultAccess::Admitted {
@@ -68,11 +66,12 @@ impl Admission {
         )
     }
 }
-/// The order of an admission after every entry in `admissions`.
-pub(crate) fn next_order(admissions: &BTreeMap<CommandId, Admission>) -> u64 {
+/// The value of an outcome recorded after every finished entry's.
+pub(crate) fn next_finished(admissions: &BTreeMap<CommandId, Admission>) -> u64 {
     admissions
         .values()
-        .map(|entry| entry.order.saturating_add(1))
+        .filter_map(|entry| entry.finished)
+        .map(|finished| finished.saturating_add(1))
         .max()
         .unwrap_or(0)
 }
@@ -86,8 +85,7 @@ pub(crate) fn room(
 ) -> Result<Vec<CommandId>, EngineError> {
     let mut finished: Vec<_> = admissions
         .iter()
-        .filter(|(_, entry)| entry.finished())
-        .map(|(id, entry)| (entry.order, *id, entry.retained_bytes))
+        .filter_map(|(id, entry)| Some((entry.finished?, *id, entry.retained_bytes)))
         .collect();
     finished.sort_unstable();
     let mut entries = admissions.len();
