@@ -42,15 +42,24 @@ pub struct Apportioned {
 /// first takes the whole part of `total × weight ÷ Σweights`; the units left
 /// go one at a time to the largest fractional parts, and a tie goes to the
 /// earlier weight. `total` and every weight are nonnegative, and some weight
-/// is positive.
+/// is positive. An error names `field`, the caller's path to the total and
+/// weights.
+pub fn largest_remainder(
+    total: i128,
+    weights: &[i128],
+    field: &'static str,
+) -> Result<Apportioned, EngineError> {
+    if total < 0 || weights.iter().any(|w| *w < 0) {
+        return Err(EngineError::refused(field));
+    }
+    apportion(total, weights).map_err(|e| e.at(field))
+}
+
 #[expect(
     clippy::arithmetic_side_effects,
     reason = "Bounded nonnegative BigInt products and sums; C05 exact allocation"
 )]
-pub fn largest_remainder(total: i128, weights: &[i128]) -> Result<Apportioned, EngineError> {
-    if total < 0 || weights.iter().any(|w| *w < 0) {
-        return Err(EngineError::invalid());
-    }
+fn apportion(total: i128, weights: &[i128]) -> Result<Apportioned, EngineError> {
     if weights.len() > 20_000 {
         return Err(EngineError::precision());
     }

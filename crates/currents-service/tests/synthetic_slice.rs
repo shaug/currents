@@ -136,7 +136,7 @@ impl CommandPlanner for Planner {
                     let Some(AuthoritativeRecordV1::FinancialLeg(leg)) =
                         state.records().get(&RecordId::from(*leg_id))
                     else {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("leg_ids").naming(recognition.id));
                     };
                     if !filter.accounts.contains(&leg.account_id) {
                         continue;

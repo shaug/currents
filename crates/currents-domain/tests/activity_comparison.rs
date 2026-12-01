@@ -4,6 +4,7 @@ use currents_domain::reconciliation::{
 };
 use currents_types::{
     amount::Amount,
+    errors::EngineError,
     ids::{AccountId, Id, UnitId},
     time::{DateBasis, TemporalValue},
 };
@@ -90,4 +91,16 @@ fn exact_line_comparison_does_not_net_or_substitute() {
         )]
     );
     assert!(run(&[positive], &[line("1", 1_000, 1)]).is_empty());
+    // A comparison with no accounts, or one that ends before it starts, is
+    // bad input: the refusal names the field.
+    let previous = civil.previous_day().unwrap();
+    let refused = |accounts: &[AccountId], start| {
+        compare_activity_allocations(accounts, DateBasis::Posting, start, civil, &[], &[])
+            .unwrap_err()
+    };
+    assert_eq!(refused(&[], previous), EngineError::refused("accounts"));
+    assert_eq!(
+        refused(&[account], civil.next_day().unwrap()),
+        EngineError::refused("end")
+    );
 }

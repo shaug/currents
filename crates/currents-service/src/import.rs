@@ -37,7 +37,7 @@ impl ImportEvidence {
                 .fold(0usize, |n, c| n.saturating_add(c.bytes.len()))
                 > crate::admission::MAX_RETAINED_BYTES
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents"));
         }
         ValidatedEvidenceBatchV1::new(capture.clone())?;
         let descriptors: Vec<_> = capture
@@ -96,7 +96,7 @@ impl ImportEvidence {
             .fold(bytes.len(), |n, c| n.saturating_add(c.bytes.len()))
             > crate::admission::MAX_RETAINED_BYTES
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents"));
         }
         Ok(Self {
             identity: Digest(Sha256::digest(&bytes).into()),
@@ -131,7 +131,7 @@ impl ImportEvidence {
             .fold(bytes.len(), |n, c| n.saturating_add(c.bytes.len()))
             > crate::admission::MAX_RETAINED_BYTES
         {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("contents"));
         }
         Ok(Self {
             identity: Digest(Sha256::digest(&bytes).into()),
@@ -139,6 +139,21 @@ impl ImportEvidence {
             capture: RetainedInput::RelationshipParse(batch),
             metadata_bytes: bytes.len(),
         })
+    }
+    /// Refuse a `PublishImport` request that does not name this evidence,
+    /// naming the first field that differs.
+    pub(crate) fn check(&self, request: &PublishImportV1) -> Result<(), EngineError> {
+        let expected = self.request();
+        if request.staged_batch_digest != expected.staged_batch_digest {
+            return Err(EngineError::refused("staged_batch_digest"));
+        }
+        if request.receipt != expected.receipt {
+            return Err(EngineError::refused("receipt"));
+        }
+        if request.checkpoint != expected.checkpoint {
+            return Err(EngineError::refused("checkpoint"));
+        }
+        Ok(())
     }
     pub fn request(&self) -> PublishImportV1 {
         let (receipt, checkpoint) = match &self.capture {

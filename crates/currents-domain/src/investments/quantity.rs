@@ -439,7 +439,7 @@ pub(crate) fn posted(
     let mut total = Amount::new(0, 0, unit)?;
     for (_, posting) in index.live_postings(account) {
         if day(&posting.effective)? <= through {
-            total = total.checked_add(&posting.amount)?;
+            total = total.checked_add(&posting.amount, "quantity")?;
         }
     }
     total.normalized()
@@ -683,7 +683,7 @@ fn expected<'a>(
         let leg = &cash.leg;
         let dates = (&leg.effective, &leg.posting);
         let movement = leg.movement;
-        let gross = movement.checked_add(&fee)?;
+        let gross = movement.checked_add(&fee, "fee")?;
         if buy {
             // The cost, the cash paid less the fee, is positive.
             if movement.coefficient >= 0 || gross.coefficient >= 0 {
@@ -796,7 +796,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     let taken = index.lineages.contains(&terms.lineage)
         || index.recognitions.contains_key(&terms.recognition_id)
         || ids.iter().any(|id| {
-            PostingId::new(*id).is_ok_and(|posting| index.recognitions.holds_posting(posting))
+            PostingId::new(*id).is_some_and(|posting| index.recognitions.holds_posting(posting))
         });
     if taken {
         return Err(EngineError::refused("terms.recognition_id").naming(terms.recognition_id));
