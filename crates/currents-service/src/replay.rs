@@ -239,8 +239,7 @@ async fn retained(
 
 /// Derive a commitment again from the prior projection `prior`: restore its
 /// calendar from the bytes the history retains and run `CommitmentEngine`'s
-/// checks. A commitment's commit holds only that plan and its manifest, and
-/// records the plan's invalidations.
+/// checks. A commitment owns its whole commit.
 async fn verify_commitment(
     source: &HistoryReader,
     prior: &DomainState,
@@ -252,13 +251,6 @@ async fn verify_commitment(
     }) else {
         return Ok(());
     };
-    let [
-        records @ ..,
-        AuthoritativeRecordV1::FrozenAccountingManifest(_),
-    ] = commit.records.as_slice()
-    else {
-        return Err(EngineError::refused("records"));
-    };
     let calendar = &commitment.calendar_data;
     let bytes = retained(
         source,
@@ -268,14 +260,7 @@ async fn verify_commitment(
     )
     .await?;
     let engine = CommitmentEngine::new(CalendarEngine::from_saved(calendar, &bytes)?);
-    let plan = engine.set(prior, commitment)?;
-    if records != plan.records.as_slice() {
-        return Err(EngineError::refused("records"));
-    }
-    if commit.command_result.effects.invalidations != plan.invalidations {
-        return Err(EngineError::refused("command_result.effects.invalidations"));
-    }
-    Ok(())
+    currents_domain::ReplayEngine::check_plan(commit, &engine.set(prior, commitment)?)
 }
 
 /// The largest retained relationship source replay reads.

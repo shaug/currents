@@ -1,6 +1,6 @@
 //! Deterministic typed domain projection. No clocks, entropy, network or storage.
 use currents_types::{
-    commands::{CommandState, DomainCommitV1},
+    commands::{CommandState, DecisionPlan, DomainCommitV1},
     errors::EngineError,
     ids::{DatasetPolicyId, RecordId},
     policy::DatasetPolicyV1,
@@ -26,6 +26,25 @@ impl ReplayEngine {
     ) -> Result<(), EngineError> {
         let fresh = apply_with(state, commit, Some(trail))?;
         trail.applied(commit, fresh);
+        Ok(())
+    }
+    /// Check a commit that one record owns whole against `plan`, the plan
+    /// derived again from the prior prefix: the commit holds the plan's
+    /// records and then the manifest, and records the plan's invalidations.
+    pub fn check_plan(commit: &DomainCommitV1, plan: &DecisionPlan) -> Result<(), EngineError> {
+        let [
+            records @ ..,
+            AuthoritativeRecordV1::FrozenAccountingManifest(_),
+        ] = commit.records.as_slice()
+        else {
+            return Err(EngineError::refused("records"));
+        };
+        if records != plan.records.as_slice() {
+            return Err(EngineError::refused("records"));
+        }
+        if commit.command_result.effects.invalidations != plan.invalidations {
+            return Err(EngineError::refused("command_result.effects.invalidations"));
+        }
         Ok(())
     }
 }
