@@ -28,8 +28,9 @@ use currents_types::{
         OwnershipV1, PolicyChangeV1, PolicyReferenceV1, PolicySettingV1, SetDatasetPolicyV1,
     },
     queries::{
-        AccountMovementV1, AccountScope, AggregateComponentV1, AggregateV1, AnchoredBalanceV1,
-        ExplanationNodeKindV1, ExplanationV1, FreshnessStatus, FreshnessV1, MovementSummaryV1,
+        AccountMovementV1, AccountScope, AggregateComponentV1, AggregateObstructionV1, AggregateV1,
+        AnchoredBalanceV1, ExplanationNodeKindV1, ExplanationRelationshipV1, ExplanationV1,
+        FreshnessStatus, FreshnessV1, MissingInputV1, MovementSummaryV1, OmissionReasonV1,
         PositionAssertionV1, PositionResponseV1,
     },
     recognition::{
@@ -758,8 +759,8 @@ fn query(state: &DomainState, requested: &str) -> PositionResponseV1 {
     PositionEngine::query(state, &read_basis(state, requested), &only(CHECKING)).unwrap()
 }
 
-fn codes(response: &PositionResponseV1) -> Vec<&str> {
-    response.missing_inputs.iter().map(String::as_str).collect()
+fn codes(response: &PositionResponseV1) -> &[MissingInputV1] {
+    &response.missing_inputs
 }
 
 fn listed(response: &PositionResponseV1) -> Vec<RecordId> {
@@ -837,12 +838,12 @@ fn precedence_case(name: &str, reversed: bool) -> Vec<PositionResponseV1> {
         assert_eq!(listed(&response), named(&q["listed"]), "{name} {q}");
         assert_eq!(response.selected_basis, named(&q["selected"]), "{name} {q}");
         assert_eq!(
-            codes(&response).contains(&"conflict"),
+            codes(&response).contains(&MissingInputV1::Conflict),
             q["conflict"].as_bool().unwrap(),
             "{name} {q}"
         );
         // No anchor, so the journal reports movements only.
-        assert!(codes(&response).contains(&"unknown_opening"));
+        assert!(codes(&response).contains(&MissingInputV1::UnknownOpening));
         assert!(response.anchored_balance.is_empty());
         // A, owned 1/1, counts its selected amount. A conflict or no
         // selection leaves the aggregate without a total.
@@ -851,9 +852,9 @@ fn precedence_case(name: &str, reversed: bool) -> Vec<PositionResponseV1> {
             .iter()
             .find(|a| response.selected_basis.contains(&a.id.into()));
         let expected = match (q["conflict"].as_bool().unwrap(), selected) {
-            (true, _) => indeterminate(&response, "conflict"),
+            (true, _) => indeterminate(&response, OmissionReasonV1::Conflict),
             (false, Some(assertion)) => AggregateV1::Exact(assertion.amount),
-            (false, None) => indeterminate(&response, "unknown_opening"),
+            (false, None) => indeterminate(&response, OmissionReasonV1::UnknownOpening),
         };
         assert_eq!(response.aggregate, expected, "{name} {q}");
         responses.push(response);
@@ -863,7 +864,7 @@ fn precedence_case(name: &str, reversed: bool) -> Vec<PositionResponseV1> {
 
 /// The aggregate of a response whose only component, A, is omitted for
 /// `reason`, with its selected amount or `Unknown`.
-fn indeterminate(response: &PositionResponseV1, reason: &str) -> AggregateV1 {
+fn indeterminate(response: &PositionResponseV1, reason: OmissionReasonV1) -> AggregateV1 {
     let selected: Vec<&PositionAssertionV1> = response
         .assertions
         .iter()
@@ -1024,12 +1025,12 @@ fn cur_018_unknown_opening_returns_movements_only() {
     assert!(response.selected_basis.is_empty());
     assert!(response.assertions.is_empty());
     assert_eq!(response.movements, vec![moved(2, -25)]);
-    assert_eq!(codes(&response), vec!["unknown_opening"]);
+    assert_eq!(codes(&response), vec![MissingInputV1::UnknownOpening]);
     // Known movements are not a position: without an opening, A has no
     // amount to count.
     assert_eq!(
         response.aggregate,
-        indeterminate(&response, "unknown_opening")
+        indeterminate(&response, OmissionReasonV1::UnknownOpening)
     );
     // A movement after the requested date is not counted.
     movement(&mut state, 3200, -10, "2026-11-08");
@@ -1103,7 +1104,7 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
     // Before the anchor's cutoff, the opening is unknown.
     let before = query(&state, "2026-10-31");
     assert!(before.anchored_balance.is_empty());
-    assert_eq!(codes(&before), vec!["unknown_opening"]);
+    assert_eq!(codes(&before), vec![MissingInputV1::UnknownOpening]);
 
     // S1 reports 3,250 as of 2026-11-03, and a -50 leg follows.
     publish(
@@ -1130,17 +1131,21 @@ fn cur_018_anchored_balance_is_not_rolled_forward() {
 #[test]
 fn cur_018_incompatible_candidates_never_selected() {
     type Edit = fn(&mut Report);
-    let cases: [(&str, Edit); 5] = [
-        ("incompatible_balance_kind", |r| {
+    let cases: [(MissingInputV1, Edit); 5] = [
+        (MissingInputV1::IncompatibleBalanceKind, |r| {
             r.kind = BalanceKindV1::Available
         }),
-        ("unknown_balance_kind", |r| r.kind = BalanceKindV1::Unknown),
-        ("incompatible_unit", |r| r.unit = EUR),
-        ("unknown_as_of", |r| {
+        (MissingInputV1::UnknownBalanceKind, |r| {
+            r.kind = BalanceKindV1::Unknown
+        }),
+        (MissingInputV1::IncompatibleUnit, |r| r.unit = EUR),
+        (MissingInputV1::UnknownAsOf, |r| {
             r.as_of = serde_json::from_value(json!({"kind":"Unknown","original_text":"recently"}))
                 .unwrap()
         }),
-        ("ambiguous_alias", |r| r.original_ids = vec!["A-1", "B-1"]),
+        (MissingInputV1::AmbiguousAlias, |r| {
+            r.original_ids = vec!["A-1", "B-1"]
+        }),
     ];
     for (code, edit) in cases {
         // A posted 1,000 as of 2026-11-03, and a newer balance that cannot
@@ -1154,9 +1159,13 @@ fn cur_018_incompatible_candidates_never_selected() {
         edit(&mut newer);
         publish(&mut state, newer.records());
         let response = query(&state, "2026-11-06");
-        assert_eq!(listed(&response), vec![id(2000), id(2010)], "{code}");
-        assert_eq!(response.selected_basis, vec![id(2000)], "{code}");
-        assert_eq!(codes(&response), vec![code, "unknown_opening"], "{code}");
+        assert_eq!(listed(&response), vec![id(2000), id(2010)], "{code:?}");
+        assert_eq!(response.selected_basis, vec![id(2000)], "{code:?}");
+        assert_eq!(
+            codes(&response),
+            vec![code, MissingInputV1::UnknownOpening],
+            "{code:?}"
+        );
     }
 }
 
@@ -1290,7 +1299,7 @@ fn total(state: &DomainState, requested: &str, accounts: &[u32]) -> AggregateV1 
 
 /// The known amount and each omission's component and reason, after
 /// checking that the obstructions are the distinct reasons in order.
-fn subtotal(aggregate: &AggregateV1) -> (Amount, Vec<(ComponentId, &str)>) {
+fn subtotal(aggregate: &AggregateV1) -> (Amount, Vec<(ComponentId, OmissionReasonV1)>) {
     let AggregateV1::KnownSubtotal {
         known,
         omitted,
@@ -1299,16 +1308,14 @@ fn subtotal(aggregate: &AggregateV1) -> (Amount, Vec<(ComponentId, &str)>) {
     else {
         panic!("known subtotal, not {aggregate:?}")
     };
-    let mut reasons: Vec<&str> = omitted.iter().map(|o| o.reason.as_str()).collect();
+    let mut reasons: Vec<AggregateObstructionV1> =
+        omitted.iter().map(|o| o.reason.into()).collect();
     reasons.sort_unstable();
     reasons.dedup();
     assert_eq!(obstructions, &reasons);
     (
         *known,
-        omitted
-            .iter()
-            .map(|o| (o.component, o.reason.as_str()))
-            .collect(),
+        omitted.iter().map(|o| (o.component, o.reason)).collect(),
     )
 }
 
@@ -1354,7 +1361,10 @@ fn cur_018_3_missing_opening_is_not_zero() {
     let aggregate = total(&state, REQUESTED, &[CHECKING, SAVINGS, CASH]);
     assert_eq!(
         subtotal(&aggregate),
-        (amount(1250), vec![(id(CASH + 1), "unknown_opening")])
+        (
+            amount(1250),
+            vec![(id(CASH + 1), OmissionReasonV1::UnknownOpening)]
+        )
     );
     let AggregateV1::KnownSubtotal { omitted, .. } = &aggregate else {
         unreachable!()
@@ -1372,7 +1382,10 @@ fn cur_018_3_missing_rate_is_not_zero() {
     let aggregate = total(&state, REQUESTED, &all);
     assert_eq!(
         subtotal(&aggregate),
-        (amount(1250), vec![(id(EURO + 1), "missing_rate")])
+        (
+            amount(1250),
+            vec![(id(EURO + 1), OmissionReasonV1::MissingRate)]
+        )
     );
     let AggregateV1::KnownSubtotal { omitted, .. } = &aggregate else {
         unreachable!()
@@ -1389,8 +1402,8 @@ fn cur_018_3_missing_rate_is_not_zero() {
         (
             euros,
             vec![
-                (id(CHECKING + 1), "missing_rate"),
-                (id(SAVINGS + 1), "missing_rate"),
+                (id(CHECKING + 1), OmissionReasonV1::MissingRate),
+                (id(SAVINGS + 1), OmissionReasonV1::MissingRate),
             ]
         )
     );
@@ -1404,7 +1417,10 @@ fn cur_018_3_missing_rate_is_not_zero() {
         panic!("indeterminate")
     };
     assert_eq!(components.len(), 3);
-    assert_eq!(obstructions, vec!["unknown_reporting_currency"]);
+    assert_eq!(
+        obstructions,
+        vec![AggregateObstructionV1::UnknownReportingCurrency]
+    );
 }
 
 #[test]
@@ -1427,7 +1443,10 @@ fn cur_018_3_missing_value_is_not_zero() {
     publish(&mut state, report(2030, "H-1", 10, SHARES));
     assert_eq!(
         subtotal(&total(&state, REQUESTED, &[CHECKING, SAVINGS, HOLDINGS])),
-        (amount(1250), vec![(id(HOLDINGS + 1), "missing_value")])
+        (
+            amount(1250),
+            vec![(id(HOLDINGS + 1), OmissionReasonV1::MissingValue)]
+        )
     );
 }
 
@@ -1451,7 +1470,7 @@ fn cur_018_3_unknown_ownership_is_not_full() {
         total(&state, REQUESTED, &[CHECKING, SAVINGS]),
         AggregateV1::Indeterminate {
             components,
-            obstructions: vec!["unknown_ownership".into()],
+            obstructions: vec![AggregateObstructionV1::UnknownOwnership],
         }
     );
 }
@@ -1494,7 +1513,10 @@ fn cur_018_inexact_share_is_omitted() {
     let both = [CHECKING, SAVINGS];
     assert_eq!(
         subtotal(&total(&state, REQUESTED, &both)),
-        (amount(1000), vec![(id(SAVINGS + 1), "inexact_share")])
+        (
+            amount(1000),
+            vec![(id(SAVINGS + 1), OmissionReasonV1::InexactShare)]
+        )
     );
     // 1/8 of 100.00 is exactly 12.50.
     adopt_perimeter(
@@ -1741,8 +1763,8 @@ fn cur_018_brokerage_unresolved_overlap() {
         (
             amount(2000),
             vec![
-                (id(HOLDINGS + 1), "overlap_unresolved"),
-                (id(BROKERAGE + 1), "overlap_unresolved"),
+                (id(HOLDINGS + 1), OmissionReasonV1::OverlapUnresolved),
+                (id(BROKERAGE + 1), OmissionReasonV1::OverlapUnresolved),
             ]
         )
     );
@@ -2520,7 +2542,10 @@ fn cur_018_2_unknown_amount_is_indeterminate() {
     else {
         panic!("an indeterminate aggregate")
     };
-    assert_eq!(obstructions, vec!["transfer_membership"]);
+    assert_eq!(
+        obstructions,
+        vec![AggregateObstructionV1::TransferMembership]
+    );
     assert_eq!(
         components
             .iter()
@@ -2589,12 +2614,21 @@ fn cur_018_transfer_beside_an_omission() {
     let AggregateV1::Indeterminate { obstructions, .. } = total(&state, ASKED, &scoped) else {
         panic!("an indeterminate aggregate")
     };
-    assert_eq!(obstructions, vec!["transfer_membership", "unknown_opening"]);
+    assert_eq!(
+        obstructions,
+        vec![
+            AggregateObstructionV1::TransferMembership,
+            AggregateObstructionV1::UnknownOpening
+        ]
+    );
     // Once coverage shows that B excludes the receipt, the subtotal adds it.
     publish(&mut state, vec![complete_through_as_of(5310, S2)]);
     assert_eq!(
         subtotal(&total(&state, ASKED, &scoped)),
-        (amount(7000), vec![(id(CASH + 1), "unknown_opening")])
+        (
+            amount(7000),
+            vec![(id(CASH + 1), OmissionReasonV1::UnknownOpening)]
+        )
     );
 }
 
@@ -3027,7 +3061,10 @@ fn cur_018_senders_at_different_shares() {
     else {
         panic!("an indeterminate aggregate")
     };
-    assert_eq!(obstructions, vec!["transfer_membership"]);
+    assert_eq!(
+        obstructions,
+        vec![AggregateObstructionV1::TransferMembership]
+    );
 }
 
 #[test]
@@ -3039,7 +3076,10 @@ fn cur_018_uncounted_sender_leaves_amount_unknown() {
     else {
         panic!("an indeterminate aggregate")
     };
-    assert_eq!(obstructions, vec!["transfer_membership"]);
+    assert_eq!(
+        obstructions,
+        vec![AggregateObstructionV1::TransferMembership]
+    );
 }
 
 #[test]
@@ -3223,7 +3263,10 @@ fn facts(response: &PositionResponseV1, component: u32) -> Facts {
 }
 
 /// The explanation's edges with `relationship`, as (from, to) pairs.
-fn edges(explanation: &ExplanationV1, relationship: &str) -> Vec<(RecordId, RecordId)> {
+fn edges(
+    explanation: &ExplanationV1,
+    relationship: ExplanationRelationshipV1,
+) -> Vec<(RecordId, RecordId)> {
     explanation
         .edges
         .iter()
@@ -3280,7 +3323,7 @@ fn cur_018_4_pages_and_explanation_share_basis() {
     // The explanation names the same selection and labels.
     assert_eq!(explanation.roots, vec![id(CHECKING + 1)]);
     assert_eq!(
-        edges(&explanation, "selected"),
+        edges(&explanation, ExplanationRelationshipV1::Selected),
         vec![(id(CHECKING + 1), id(2000))]
     );
     let labels: Vec<(RecordId, RecordId)> = facts_a
@@ -3288,12 +3331,15 @@ fn cur_018_4_pages_and_explanation_share_basis() {
         .iter()
         .map(|f| (policy_revision(&state), f.source))
         .collect();
-    assert_eq!(edges(&explanation, "labels"), labels);
+    assert_eq!(
+        edges(&explanation, ExplanationRelationshipV1::Labels),
+        labels
+    );
     // S1 outranks S2 on the shared date, so S2's report is a candidate the
     // explanation lists without selecting it.
     let listed = explanation.nodes.iter().find(|n| n.id == id(2010)).unwrap();
     assert_eq!(listed.kind, ExplanationNodeKindV1::Evidence);
-    assert!(edges(&explanation, "conflicts_with").is_empty());
+    assert!(edges(&explanation, ExplanationRelationshipV1::ConflictsWith).is_empty());
 }
 
 #[test]
@@ -3304,7 +3350,7 @@ fn cur_018_4_explanation_names_selection_inputs() {
     let read = b0(&state);
     let a: RecordId = id(CHECKING + 1);
     let response = PositionEngine::query(&state, &read, &components_of(&[CHECKING])).unwrap();
-    assert!(codes(&response).contains(&"conflict"));
+    assert!(codes(&response).contains(&MissingInputV1::Conflict));
     let explanation = PositionEngine::explain(&state, &read, id(CHECKING + 1)).unwrap();
     let Some(AuthoritativeRecordV1::AccountingSegment(segment)) = state.records().get(&id(707))
     else {
@@ -3323,16 +3369,22 @@ fn cur_018_4_explanation_names_selection_inputs() {
     ]);
     assert_eq!(nodes, expected);
     assert_eq!(
-        edges(&explanation, "conflicts_with"),
+        edges(&explanation, ExplanationRelationshipV1::ConflictsWith),
         vec![(id(2000), id(2010))]
     );
     let mut anchors = vec![(id(707), a), (opening, id(707))];
     anchors.sort();
-    assert_eq!(edges(&explanation, "anchors"), anchors);
-    assert_eq!(edges(&explanation, "governs"), vec![(revision, a)]);
+    assert_eq!(
+        edges(&explanation, ExplanationRelationshipV1::Anchors),
+        anchors
+    );
+    assert_eq!(
+        edges(&explanation, ExplanationRelationshipV1::Governs),
+        vec![(revision, a)]
+    );
     // Nothing is selected, so nothing is labeled.
-    assert!(edges(&explanation, "selected").is_empty());
-    assert!(edges(&explanation, "labels").is_empty());
+    assert!(edges(&explanation, ExplanationRelationshipV1::Selected).is_empty());
+    assert!(edges(&explanation, ExplanationRelationshipV1::Labels).is_empty());
     // Each summary names a role and a date, never the source's text.
     for node in &explanation.nodes {
         assert!(!node.summary.contains("CANARY"), "{node:?}");

@@ -53,8 +53,9 @@ use currents_types::{
         SetDatasetPolicyV1,
     },
     queries::{
-        AccountScope, AggregateV1, ConversionV1, ExplanationNodeKindV1, ExplanationV1,
-        FreshnessStatus, HoldingQuantitySourceV1, HoldingValuationV1, PositionResponseV1,
+        AccountScope, AggregateObstructionV1, AggregateV1, ConversionV1, ExplanationNodeKindV1,
+        ExplanationRelationshipV1, ExplanationV1, FreshnessStatus, HoldingQuantitySourceV1,
+        HoldingValuationV1, MissingInputV1, OmissionReasonV1, PositionResponseV1,
     },
     recognition::{AccountOriginV1, ActivityRequestV1, ControlRoleV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
@@ -308,7 +309,10 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
 
 /// The USD aggregate over `accounts` on 2026-11-15: its known subtotal and
 /// each omitted component with its reason.
-fn aggregate(state: &DomainState, accounts: &[u32]) -> (Amount, Vec<(ComponentId, String)>) {
+fn aggregate(
+    state: &DomainState,
+    accounts: &[u32],
+) -> (Amount, Vec<(ComponentId, OmissionReasonV1)>) {
     let basis: ReadBasis = serde_json::from_value(json!({
         "dataset_id": id::<RecordId>(100),
         "through_commit": state.through(),
@@ -347,14 +351,14 @@ fn cur_023_1_exchange_control_excluded_from_wealth() {
 
     let (known, omitted) = aggregate(&state, &[A, E]);
     assert_eq!(known, usd);
-    assert_eq!(omitted, vec![(component(E), "missing_rate".into())]);
+    assert_eq!(omitted, vec![(component(E), OmissionReasonV1::MissingRate)]);
 
     let (known, omitted) = aggregate(&state, &[A, E, XU, XE]);
     assert_eq!(known, usd);
     let mut expected = vec![
-        (component(E), "missing_rate".to_string()),
-        (component(XU), "unsupported_class".into()),
-        (component(XE), "unsupported_class".into()),
+        (component(E), OmissionReasonV1::MissingRate),
+        (component(XU), OmissionReasonV1::UnsupportedClass),
+        (component(XE), OmissionReasonV1::UnsupportedClass),
     ];
     expected.sort();
     assert_eq!(omitted, expected);
@@ -1998,10 +2002,10 @@ fn position(state: &DomainState, accounts: &[u32]) -> PositionResponseV1 {
 const HOUSEHOLD: &[u32] = &[A, S, E];
 
 /// An omitted component, its reason and its amount in its own unit.
-type Omission<'a> = (ComponentId, &'a str, SourceValue<Amount>);
+type Omission = (ComponentId, OmissionReasonV1, SourceValue<Amount>);
 
 /// The known subtotal and each omission.
-fn omissions(aggregate: &AggregateV1) -> (Amount, Vec<Omission<'_>>) {
+fn omissions(aggregate: &AggregateV1) -> (Amount, Vec<Omission>) {
     let AggregateV1::KnownSubtotal {
         known,
         omitted,
@@ -2010,14 +2014,15 @@ fn omissions(aggregate: &AggregateV1) -> (Amount, Vec<Omission<'_>>) {
     else {
         panic!("a known subtotal, not {aggregate:?}")
     };
-    let mut reasons: Vec<&str> = omitted.iter().map(|o| o.reason.as_str()).collect();
+    let mut reasons: Vec<AggregateObstructionV1> =
+        omitted.iter().map(|o| o.reason.into()).collect();
     reasons.dedup();
     assert_eq!(obstructions, &reasons);
     (
         known.normalized().unwrap(),
         omitted
             .iter()
-            .map(|o| (o.component, o.reason.as_str(), o.amount.clone()))
+            .map(|o| (o.component, o.reason, o.amount.clone()))
             .collect(),
     )
 }
@@ -2093,7 +2098,7 @@ fn cur_023_4_missing_rate_stays_unconverted() {
             usd_cents(125_000).normalized().unwrap(),
             vec![(
                 component(E),
-                "missing_rate",
+                OmissionReasonV1::MissingRate,
                 SourceValue::Known(eur_cents(10_000).normalized().unwrap())
             )]
         )
@@ -2114,7 +2119,11 @@ fn cur_023_4_stale_rate_labeled_unconverted() {
         omissions(&response.aggregate),
         (
             usd_cents(125_000).normalized().unwrap(),
-            vec![(component(E), "stale_rate", SourceValue::Known(eu))]
+            vec![(
+                component(E),
+                OmissionReasonV1::StaleRate,
+                SourceValue::Known(eu)
+            )]
         )
     );
     let rate = money(110, 2, 1);
@@ -2159,7 +2168,10 @@ fn cur_023_4_stale_rate_labeled_unconverted() {
     });
     let unknown = eur_rate(&state, "1.10", "2026-11-29", 8000);
     let response = position(&unknown, HOUSEHOLD);
-    assert_eq!(omissions(&response.aggregate).1[0].1, "stale_rate");
+    assert_eq!(
+        omissions(&response.aggregate).1[0].1,
+        OmissionReasonV1::StaleRate
+    );
     assert_eq!(response.conversions[0].status, FreshnessStatus::Unknown);
     assert_eq!(response.conversions[0].converted, None);
 }
@@ -2171,7 +2183,10 @@ fn cur_023_4_future_rate_cannot_answer_old_basis() {
         let (known, omitted) = omissions(&response.aggregate);
         assert_eq!(known, usd_cents(125_000).normalized().unwrap());
         assert_eq!(omitted.len(), 1);
-        assert_eq!((omitted[0].0, omitted[0].1), (component(E), "missing_rate"));
+        assert_eq!(
+            (omitted[0].0, omitted[0].1),
+            (component(E), OmissionReasonV1::MissingRate)
+        );
         assert!(response.conversions.is_empty());
     };
     // A rate observed after the requested date never answers it.
@@ -2207,7 +2222,7 @@ fn cur_023_exchange_quote_never_converts() {
         omitted,
         vec![(
             component(E),
-            "missing_rate",
+            OmissionReasonV1::MissingRate,
             SourceValue::Known(eur_cents(10_000).normalized().unwrap())
         )]
     );
@@ -2243,7 +2258,11 @@ fn cur_023_converted_share_is_exact() {
         omissions(&response.aggregate),
         (
             usd_cents(125_000).normalized().unwrap(),
-            vec![(component(E), "inexact_conversion", SourceValue::Known(eu))]
+            vec![(
+                component(E),
+                OmissionReasonV1::InexactConversion,
+                SourceValue::Known(eu)
+            )]
         )
     );
     assert_eq!(response.conversions[0].status, FreshnessStatus::NotAssessed);
@@ -2333,7 +2352,10 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     let AggregateV1::Indeterminate { obstructions, .. } = &response.aggregate else {
         panic!("indeterminate, not {:?}", response.aggregate)
     };
-    assert_eq!(obstructions, &vec!["transfer_membership".to_string()]);
+    assert_eq!(
+        obstructions,
+        &vec![AggregateObstructionV1::TransferMembership]
+    );
     assert_eq!(response.conversions.len(), 1);
 
     // With EU owned one half, the transfer crosses the household boundary,
@@ -2365,8 +2387,12 @@ fn cur_023_explanation_names_the_rate() {
     };
     let converts = |explanation: &ExplanationV1, rate: RecordId| {
         explanation.edges.iter().any(|e| {
-            (e.from, e.to, e.relationship.as_str())
-                == (rate, RecordId::from(component(E)), "converts")
+            (e.from, e.to, e.relationship)
+                == (
+                    rate,
+                    RecordId::from(component(E)),
+                    ExplanationRelationshipV1::Converts,
+                )
         })
     };
     let mut fresh = eur_rate(&state, "1.10", "2026-11-29", 8000);
@@ -2386,7 +2412,12 @@ fn cur_023_explanation_names_the_rate() {
 
     // Without a rate, the explanation is as before.
     let before = explain(&state);
-    assert!(before.edges.iter().all(|e| e.relationship != "converts"));
+    assert!(
+        before
+            .edges
+            .iter()
+            .all(|e| e.relationship != ExplanationRelationshipV1::Converts)
+    );
 }
 
 // Holdings in the household (#213). Position P's quantity account Q opens
@@ -2504,7 +2535,7 @@ fn q_valued(
 
 /// The aggregate in `response` is a known subtotal of 1,250.00 USD that
 /// omits only Q, for `reason`, with `amount`.
-fn q_omitted(response: &PositionResponseV1, reason: &str, amount: SourceValue<Amount>) {
+fn q_omitted(response: &PositionResponseV1, reason: OmissionReasonV1, amount: SourceValue<Amount>) {
     assert_eq!(
         omissions(&response.aggregate),
         (
@@ -2530,21 +2561,29 @@ fn cur_023_holdings_valued_in_aggregate() {
     assert!(
         response
             .missing_inputs
-            .contains(&"unknown_opening".to_string())
+            .contains(&MissingInputV1::UnknownOpening)
     );
 }
 
 #[test]
 fn cur_023_holdings_without_opening_stay_unknown() {
     let response = position(&holding(false, &latest()), HOLDINGS);
-    q_omitted(&response, "unknown_opening", SourceValue::Unknown);
+    q_omitted(
+        &response,
+        OmissionReasonV1::UnknownOpening,
+        SourceValue::Unknown,
+    );
     assert!(response.valuations.is_empty());
 }
 
 #[test]
 fn cur_023_holdings_without_price_missing_value() {
     let response = position(&holding(true, &unpriced()), HOLDINGS);
-    q_omitted(&response, "missing_value", SourceValue::Known(whole(10)));
+    q_omitted(
+        &response,
+        OmissionReasonV1::MissingValue,
+        SourceValue::Known(whole(10)),
+    );
     assert_eq!(
         valuations(&response),
         vec![q_valued(10, None, None, 26_000)]
@@ -2561,7 +2600,7 @@ fn cur_023_holdings_price_basis_mismatch() {
     let response = position(&state, HOLDINGS);
     q_omitted(
         &response,
-        "price_basis_mismatch",
+        OmissionReasonV1::PriceBasisMismatch,
         SourceValue::Known(whole(20)),
     );
     assert_eq!(
@@ -2592,7 +2631,11 @@ fn cur_023_holdings_unknown_quantity() {
     let merged = admit(&state, &planned(&state, &plan)).unwrap();
     for state in [&bought, &merged] {
         let response = position(state, HOLDINGS);
-        q_omitted(&response, "unknown_quantity", SourceValue::Unknown);
+        q_omitted(
+            &response,
+            OmissionReasonV1::UnknownQuantity,
+            SourceValue::Unknown,
+        );
         assert!(response.valuations.is_empty());
     }
 }
@@ -2651,7 +2694,11 @@ fn cur_023_holdings_priced_in_other_currency() {
     let mut stale = eur_rate(&state, "1.10", "2026-11-01", 8000);
     weekly(&mut stale);
     let response = position(&stale, HOLDINGS);
-    q_omitted(&response, "stale_rate", SourceValue::Known(whole(10)));
+    q_omitted(
+        &response,
+        OmissionReasonV1::StaleRate,
+        SourceValue::Known(whole(10)),
+    );
     assert_eq!(
         norm_conversions(&response),
         vec![conversion("2026-11-01", FreshnessStatus::Stale, None)]

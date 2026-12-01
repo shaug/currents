@@ -1025,7 +1025,11 @@ PositionEngine::query(state:&DomainState,basis:&ReadBasis,scope:&AccountScope)->
 PositionAssertionV1 { id, component, amount, kind:BalanceKindV1, as_of, source, coverage }
 ManualAssertionV1 { id, component, amount:Amount, as_of:TemporalValue, method, ownership_share:SourceValue<OwnershipShareV1> }
 MovementSummaryV1 { account, component, count:u32, net_movement:SourceValue<Amount> }
+MissingInputV1 = ambiguous_alias | incompatible_balance_kind | unknown_balance_kind | incompatible_unit | unknown_as_of | unknown_amount | conflict | manual_conflict | unknown_opening | missing_date_mapping | unresolved_loan_payment
 ```
+
+Each value of a code enum such as `MissingInputV1` serializes as its
+snake-case code, and a sorted list orders the codes alphabetically.
 
 The query reports, for each component in scope, the source balances that
 assert its position, the one it selects, the count and net movement of the
@@ -1101,7 +1105,8 @@ movement. It names the opening recognition, the requested date as `through`,
 and the segment as its one dependency. Its amount is `Unknown` when the net
 movement is. A source balance is never rolled forward by later movements.
 
-`missing_inputs` lists each code that applies once, sorted:
+`missing_inputs:Vec<MissingInputV1>` lists each code that applies once,
+sorted:
 
 - `ambiguous_alias`: a balance's aliases bind two or more components.
 - `incompatible_balance_kind`: a balance is `Available`, `Statement`,
@@ -1123,6 +1128,8 @@ movement is. A source balance is never rolled forward by later movements.
   its amount, and a loan payment on it whose cash is dated after the anchor's
   cutoff and on or before the requested date, or has no civil date, has an
   unresolved portion that the owner has not resolved (C11).
+
+The incomplete buckets of a history response use the same codes.
 
 `aggregate` and `conversions` follow the household aggregate checkpoint
 below. `freshness`,
@@ -1188,11 +1195,13 @@ adjusts neither balance.
 
 ```text
 AggregateV1 = Exact(Amount)
-  | KnownSubtotal { known:Amount, omitted:Vec<AggregateOmissionV1>, obstructions:Vec<String> }
+  | KnownSubtotal { known:Amount, omitted:Vec<AggregateOmissionV1>, obstructions:Vec<AggregateObstructionV1> }
   | Range { low, high }
-  | Indeterminate { components:Vec<AggregateComponentV1>, obstructions:Vec<String> }
+  | Indeterminate { components:Vec<AggregateComponentV1>, obstructions:Vec<AggregateObstructionV1> }
 AggregateComponentV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId> }
-AggregateOmissionV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:String }
+AggregateOmissionV1 { component, amount:SourceValue<Amount>, evidence:Vec<RecordId>, reason:OmissionReasonV1 }
+OmissionReasonV1 = unknown_ownership | unknown_reporting_currency | unsupported_class | conflict | manual_conflict | unknown_opening | missing_date_mapping | unresolved_loan_payment | unknown_quantity | missing_value | price_basis_mismatch | missing_rate | stale_rate | inexact_conversion | inexact_share | overlap_unresolved
+AggregateObstructionV1 = each OmissionReasonV1 code | transfer_membership
 ConversionV1 { component, amount:Money, observation:ObservationId, rate:Rate, observed:TemporalValue, status:FreshnessStatus, threshold_seconds, converted:Option<Money> }
 HoldingQuantitySourceV1 = Selected | Recognized
 HoldingValuationV1 { component, position, quantity:Quantity, source:HoldingQuantitySourceV1, price:Option<ObservationId>, value:Option<Money>, remainder:Option<Money>, reported:Option<Money> }
@@ -1475,6 +1484,8 @@ empty.
 
 ```text
 PositionEngine::explain(state:&DomainState,basis:&ReadBasis,component:ComponentId)->Result<ExplanationV1,EngineError>
+ExplanationEdgeV1 { from:RecordId, to:RecordId, relationship:ExplanationRelationshipV1 }
+ExplanationRelationshipV1 = selected | conflicts_with | anchors | governs | labels | converts
 ```
 
 An explanation names the inputs behind one component's position at one
@@ -1507,7 +1518,7 @@ in ID order:
   date, and the one that sets the freshness thresholds when a balance or a
   manual observation is selected.
 
-`edges` lists, in (from, to, relationship) order:
+`edges` lists, in (from, to, relationship code) order:
 
 - `selected`: the component to each selected observation version or manual
   observation.

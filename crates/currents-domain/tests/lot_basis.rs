@@ -42,7 +42,7 @@ use currents_types::{
     },
     measure::{Money, Quantity},
     policy::{DatePolicyReferenceV1, PolicyReferenceV1},
-    queries::AccountScope,
+    queries::{AccountScope, MissingInputV1},
     recognition::{
         AccountOriginV1, ActivityRequestV1, AdoptedLegV1, CatalogRequestV1, ControlRoleV1,
         OpeningBasisV1, RecognitionTermsV1, SourceFacetBindingV1,
@@ -3400,7 +3400,7 @@ fn cur_022_backfill_rebuilds_cohorts() {
     assert!(
         position
             .missing_inputs
-            .contains(&"unknown_opening".to_string())
+            .contains(&MissingInputV1::UnknownOpening)
     );
 }
 

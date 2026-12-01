@@ -67,6 +67,21 @@ macro_rules! choices { ($name:ident { $($variant:ident),* $(,)? }) => {
   pub fn name(self) -> &'static str {match self {$( Self::$variant => stringify!($variant) ),*}}
  }
 }; }
+/// A closed set of snake-case codes, such as a query's reason codes. Each
+/// variant serializes as its code, and values order by code.
+#[macro_export]
+macro_rules! codes { ($name:ident { $($variant:ident = $code:literal),* $(,)? }) => {
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+ pub enum $name {$(#[serde(rename = $code)] $variant),*}
+ impl $crate::schema::Schema for $name {fn schema()->serde_json::Value{serde_json::json!({"type":"string","enum":[$($code),*]})}}
+ impl $crate::walk::Walk for $name {fn walk(&self, _: &mut dyn $crate::walk::Walker) {}}
+ impl $name {
+  /// The value's code, which is how it serializes.
+  pub fn code(self) -> &'static str {match self {$( Self::$variant => $code ),*}}
+ }
+ impl PartialOrd for $name {fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {Some(self.cmp(other))}}
+ impl Ord for $name {fn cmp(&self, other: &Self) -> std::cmp::Ordering {self.code().cmp(other.code())}}
+}; }
 #[macro_export]
 macro_rules! tagged { ($name:ident { $($variant:ident($ty:ty)),* $(,)? }) => {
  #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]

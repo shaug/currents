@@ -45,8 +45,10 @@ use currents_types::{
         OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
     },
     queries::{
-        AccountScope, AggregateOmissionV1, AggregateV1, ExplanationNodeKindV1, ExplanationNodeV1,
-        FreshnessStatus, FreshnessV1, ManualAssertionV1, OwnershipEffectV1, PositionResponseV1,
+        AccountScope, AggregateObstructionV1, AggregateOmissionV1, AggregateV1,
+        ExplanationNodeKindV1, ExplanationNodeV1, ExplanationRelationshipV1, FreshnessStatus,
+        FreshnessV1, ManualAssertionV1, MissingInputV1, OmissionReasonV1, OwnershipEffectV1,
+        PositionResponseV1,
     },
     recognition::{
         AccountOriginV1, ActivityRequestV1, AdoptedLegV1, CatalogRequestV1, ControlRoleV1,
@@ -684,12 +686,12 @@ fn listing(request: &ManualPositionV1) -> ManualAssertionV1 {
     }
 }
 
-fn codes(response: &PositionResponseV1) -> Vec<&str> {
-    response.missing_inputs.iter().map(String::as_str).collect()
+fn codes(response: &PositionResponseV1) -> &[MissingInputV1] {
+    &response.missing_inputs
 }
 
 /// The reasons an aggregate names for what it leaves out.
-fn obstructions(aggregate: &AggregateV1) -> Vec<String> {
+fn obstructions(aggregate: &AggregateV1) -> Vec<AggregateObstructionV1> {
     match aggregate {
         AggregateV1::Indeterminate { obstructions, .. }
         | AggregateV1::KnownSubtotal { obstructions, .. } => obstructions.clone(),
@@ -950,10 +952,18 @@ fn cur_024_2_manual_age_stays_at_as_of() {
     let edges: Vec<_> = explanation
         .edges
         .iter()
-        .map(|e| (e.from, e.to, e.relationship.as_str()))
+        .map(|e| (e.from, e.to, e.relationship))
         .collect();
-    assert!(edges.contains(&(RecordId::from(component(H)), house.id.into(), "selected")));
-    assert!(edges.contains(&(revision.into(), house.id.into(), "labels")));
+    assert!(edges.contains(&(
+        RecordId::from(component(H)),
+        house.id.into(),
+        ExplanationRelationshipV1::Selected
+    )));
+    assert!(edges.contains(&(
+        revision.into(),
+        house.id.into(),
+        ExplanationRelationshipV1::Labels
+    )));
 
     // Later, the same observation is stale: its amount and as-of stay put.
     let stale = at(&log.state, "2027-01-15T12:00:00Z");
@@ -1009,7 +1019,7 @@ fn cur_024_manual_selection_order() {
     assert_eq!(response.selected_basis, vec![id(2000)]);
     assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
     assert_eq!(response.aggregate, exact("10250.00"));
-    assert!(!codes(&response).contains(&"manual_conflict"));
+    assert!(!codes(&response).contains(&MissingInputV1::ManualConflict));
 
     // S2 reports another amount for the same date. The source conflict
     // stays a conflict, and the observation does not replace it.
@@ -1017,9 +1027,12 @@ fn cur_024_manual_selection_order() {
     let response = position(&state, &[C]);
     assert!(response.selected_basis.is_empty());
     assert_eq!(response.manual_assertions, vec![listing(&estimate)]);
-    assert!(codes(&response).contains(&"conflict"));
-    assert!(!codes(&response).contains(&"manual_conflict"));
-    assert_eq!(obstructions(&response.aggregate), vec!["conflict"]);
+    assert!(codes(&response).contains(&MissingInputV1::Conflict));
+    assert!(!codes(&response).contains(&MissingInputV1::ManualConflict));
+    assert_eq!(
+        obstructions(&response.aggregate),
+        vec![AggregateObstructionV1::Conflict]
+    );
 
     // A revised observation of H is not listed; its revision is.
     let first = selected(3010, "house_appraisal");
@@ -1056,8 +1069,11 @@ fn cur_024_manual_selection_order() {
     );
     assert!(response.selected_basis.is_empty());
     assert!(response.freshness.is_empty());
-    assert!(codes(&response).contains(&"manual_conflict"));
-    assert_eq!(obstructions(&response.aggregate), vec!["manual_conflict"]);
+    assert!(codes(&response).contains(&MissingInputV1::ManualConflict));
+    assert_eq!(
+        obstructions(&response.aggregate),
+        vec![AggregateObstructionV1::ManualConflict]
+    );
 }
 
 #[test]
@@ -1335,7 +1351,10 @@ fn cur_024_loan_balance_kinds_kept_apart() {
     // Every balance is listed with its kind; only the posted one is selected.
     assert_eq!(listed(&response), reported(&LENDER_REPORTS));
     assert_eq!(response.selected_basis, vec![id(POSTED)]);
-    assert_eq!(response.missing_inputs, vec!["incompatible_balance_kind"]);
+    assert_eq!(
+        response.missing_inputs,
+        vec![MissingInputV1::IncompatibleBalanceKind]
+    );
     // Only the posted balance is compared with the journal's 9,450.00 owed.
     let [discrepancy] = response.discrepancies.as_slice() else {
         panic!("one discrepancy")
@@ -1350,7 +1369,10 @@ fn cur_024_loan_balance_kinds_kept_apart() {
     let response = loan_position(&state);
     assert_eq!(listed(&response), reported(&LENDER_REPORTS[1..]));
     assert!(response.selected_basis.is_empty());
-    assert_eq!(response.missing_inputs, vec!["incompatible_balance_kind"]);
+    assert_eq!(
+        response.missing_inputs,
+        vec![MissingInputV1::IncompatibleBalanceKind]
+    );
     assert!(response.discrepancies.is_empty());
     let [anchored] = response.anchored_balance.as_slice() else {
         panic!("one anchored balance")
@@ -1590,9 +1612,13 @@ fn cur_024_3_half_owned_asset_counts_half() {
     let edges: Vec<_> = explanation
         .edges
         .iter()
-        .map(|e| (e.from, e.to, e.relationship.as_str()))
+        .map(|e| (e.from, e.to, e.relationship))
         .collect();
-    assert!(edges.contains(&(RecordId::from(component(H)), house.id.into(), "selected")));
+    assert!(edges.contains(&(
+        RecordId::from(component(H)),
+        house.id.into(),
+        ExplanationRelationshipV1::Selected
+    )));
     assert!(response.ownership_effects.is_empty());
 }
 
@@ -1608,9 +1634,9 @@ fn cur_024_3_unknown_ownership_not_counted() {
             component: component(H),
             amount: SourceValue::Known(usd("400000.00").normalized().unwrap()),
             evidence: vec![unknown.id.into()],
-            reason: "unknown_ownership".into(),
+            reason: OmissionReasonV1::UnknownOwnership,
         }],
-        obstructions: vec!["unknown_ownership".into()],
+        obstructions: vec![AggregateObstructionV1::UnknownOwnership],
     };
 
     // The owner does not know the share, so H is left out even though its
@@ -1632,7 +1658,10 @@ fn cur_024_3_unknown_ownership_not_counted() {
     adopt_perimeter(&mut perimeter_unknown, SourceValue::Unknown);
     let aggregate = position(&perimeter_unknown, &[C, H]).aggregate;
     assert!(matches!(aggregate, AggregateV1::Indeterminate { .. }));
-    assert_eq!(obstructions(&aggregate), vec!["unknown_ownership"]);
+    assert_eq!(
+        obstructions(&aggregate),
+        vec![AggregateObstructionV1::UnknownOwnership]
+    );
 }
 
 #[test]
@@ -2776,9 +2805,15 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     // On 2026-11-28 M's position says an unresolved payment affects it, and
     // the aggregate counts C alone.
     let response = payment_position(&state, &["M"]);
-    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        codes(&response),
+        vec![MissingInputV1::UnresolvedLoanPayment]
+    );
     let response = payment_position(&state, &["C", "M"]);
-    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        codes(&response),
+        vec![MissingInputV1::UnresolvedLoanPayment]
+    );
     let AggregateV1::KnownSubtotal {
         known,
         omitted,
@@ -2792,8 +2827,11 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
         panic!("one omission")
     };
     assert_eq!(omission.component, component(MORTGAGE));
-    assert_eq!(omission.reason, "unresolved_loan_payment");
-    assert_eq!(reasons, &vec!["unresolved_loan_payment".to_owned()]);
+    assert_eq!(omission.reason, OmissionReasonV1::UnresolvedLoanPayment);
+    assert_eq!(
+        reasons,
+        &vec![AggregateObstructionV1::UnresolvedLoanPayment]
+    );
 
     // Before the payment's date, M's anchored balance decides it as usual.
     let response = payment_position_on(&state, &["M"], "2026-11-14");
@@ -2837,10 +2875,13 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     }
     let state = admission::admitted(&state, &LoanEngine::recognize(&state, &request).unwrap());
     let response = payment_position(&state, &["M"]);
-    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        codes(&response),
+        vec![MissingInputV1::UnresolvedLoanPayment]
+    );
     assert_eq!(
         obstructions(&response.aggregate),
-        vec!["unresolved_loan_payment"]
+        vec![AggregateObstructionV1::UnresolvedLoanPayment]
     );
 
     // A known principal of the whole payment leaves nothing unknown, so an
@@ -2928,10 +2969,13 @@ fn cur_024_1_known_principal_unknown_interest() {
     let state = admission::admitted(&state, &plan);
     assert_eq!(anchored(&state, "M"), normal("-9300.00"));
     let response = payment_position(&state, &["M"]);
-    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        codes(&response),
+        vec![MissingInputV1::UnresolvedLoanPayment]
+    );
     assert_eq!(
         obstructions(&response.aggregate),
-        vec!["unresolved_loan_payment"]
+        vec![AggregateObstructionV1::UnresolvedLoanPayment]
     );
 }
 
@@ -2945,7 +2989,10 @@ fn cur_024_unresolved_payment_with_lender_balance() {
     let day = spec["as_of"].as_str().unwrap();
     // Without the lender's balance, M's anchored balance decides it.
     let response = payment_position_on(&state, &["M"], day);
-    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        codes(&response),
+        vec![MissingInputV1::UnresolvedLoanPayment]
+    );
 
     // S1 reports M's posted balance through M's alias.
     assert_eq!(day, LOAN_DAY);
@@ -2957,7 +3004,7 @@ fn cur_024_unresolved_payment_with_lender_balance() {
     );
     let response = payment_position_on(&state, &["M"], day);
     assert_eq!(response.selected_basis, vec![id(LENDER_BALANCE)]);
-    assert!(!codes(&response).contains(&"unresolved_loan_payment"));
+    assert!(!codes(&response).contains(&MissingInputV1::UnresolvedLoanPayment));
     assert_eq!(response.aggregate, exact("-9300.00"));
 }
 
@@ -3236,10 +3283,13 @@ fn cur_024_1_unresolved_portion_resolved() {
 
     // The second payment is still unresolved, so M's position still says so.
     let response = payment_position(&state, &["C", "M"]);
-    assert_eq!(codes(&response), vec!["unresolved_loan_payment"]);
+    assert_eq!(
+        codes(&response),
+        vec![MissingInputV1::UnresolvedLoanPayment]
+    );
     assert_eq!(
         obstructions(&response.aggregate),
-        vec!["unresolved_loan_payment"]
+        vec![AggregateObstructionV1::UnresolvedLoanPayment]
     );
 
     // Once the owner resolves the second payment too, the position lists no
