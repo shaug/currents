@@ -128,9 +128,8 @@ checkpoints. An attacker rewriting every local record and digest consistently
 cannot be detected without an independent checkpoint. Tests demonstrate both
 sides; no stronger claim is made. SQL triggers protect the supported engine, not
 a privileged attacker. Process exit tests do not prove physical power-loss safety.
-Schema attestation includes the exact authority migration. Pre-CUR008 files fail
-closed rather than receiving an in-place authoritative migration; the later
-migration owner must supply backup/staging/activation qualification.
+Schema attestation includes the exact authority migration, and a file whose
+schema differs fails closed; no in-place authoritative migration runs.
 
 Context-specific policies are not interchangeable. Decision governance pins an
 exact DatasetPolicy bundle; that is structural provenance, not an executable
@@ -142,11 +141,10 @@ identities to their commitment family; a matching UUID in another context is not
 sufficient. These structural checks do not supply the missing exact parser or
 occurrence-generation semantics.
 
-The following is a new coordinator-approved C02 structural clarification, not an
-inference from repeated IDs in old shape fixtures: DatasetPolicy opening_policy
-and withholding_policy are DatasetPolicy family links. A self-link permits
+DatasetPolicy opening_policy and withholding_policy are DatasetPolicy family
+links. A self-link permits
 structural bootstrap only; it does not prove usable adopted rules. Recognition
-`date_policy` now resolves only an exact C05 DateConversionPolicy ID/version.
+`date_policy` resolves only an exact C05 DateConversionPolicy ID/version.
 A governance DatasetPolicy is the wrong role and fails the reference check;
 HolidayCalendar remains UnsupportedVersion. Structural storage resolution does
 not execute conversion, adoption or calendar semantics. C05 frozen manifests
