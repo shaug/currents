@@ -241,6 +241,7 @@ pub(crate) async fn replay_step(
 /// `replay_step`'s per-commit checks, and writes it to `destination`, which
 /// holds the replay of every earlier commit.
 #[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
 pub async fn synthetic_replay_commit(
     source: &HistoryReader,
     state: &mut DomainState,
