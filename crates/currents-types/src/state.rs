@@ -55,7 +55,10 @@ pub trait RecordKind: 'static {
 pub trait KindId: Id + Into<RecordId> {
     type Record: RecordKind<Id = Self>;
 }
-macro_rules! kinds { ($($variant:ident($ty:ty, $id:ty)),+ $(,)?) => { $(
+macro_rules! kinds { ($($variant:ident($ty:ty, $id:ty)),+ $(,)?) => {
+/// Each kind's [`RecordKind::KIND`].
+pub const KINDS: &[&str] = &[$(stringify!($variant)),+];
+$(
     impl RecordKind for $ty {
         type Id = $id;
         const KIND: &'static str = stringify!($variant);
@@ -69,7 +72,13 @@ macro_rules! kinds { ($($variant:ident($ty:ty, $id:ty)),+ $(,)?) => { $(
     impl KindId for $id {
         type Record = $ty;
     }
-)+ }; }
+    impl crate::walk::Walk for $id {
+        fn walk(&self, walker: &mut dyn crate::walk::Walker) {
+            walker.record((*self).into(), Some(<$ty as RecordKind>::KIND));
+        }
+    }
+)+
+}; }
 // An occurrence match has no ID, so no state holds one.
 kinds!(
     DateConversionPolicy(DateConversionPolicyV1, DatePolicyId),

@@ -1117,6 +1117,8 @@ impl Service {
     }
 }
 
+pub(crate) mod calendar;
+
 #[cfg(test)]
 mod admission_tests;
 #[cfg(test)]
