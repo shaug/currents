@@ -83,6 +83,7 @@ impl CommandPlanner for PlanningFixture {
         &self,
         body: &CommandBodyV1,
         state: &DomainState,
+        _: &currents_domain::audit_trail::AuditTrail,
         _: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
         let OperationV1::SetCommitment(c) = &body.operation else {
@@ -122,7 +123,12 @@ impl CommandPlanner for PlanningFixture {
             },
         })
     }
-    fn query(&self, _: &QueryV1, _: &DomainState) -> Result<QueryResponseV1, EngineError> {
+    fn query(
+        &self,
+        _: &QueryV1,
+        _: &DomainState,
+        _: &currents_domain::audit_trail::AuditTrail,
+    ) -> Result<QueryResponseV1, EngineError> {
         Err(EngineError::version())
     }
 }

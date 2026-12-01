@@ -11,6 +11,7 @@
 //! at the same basis.
 use crate::activity_predicate::civil_date;
 use crate::aggregation::{self, Basis, Found};
+use crate::audit_trail::AuditTrail;
 use crate::catalog::{CatalogEngine, incomplete, journal_sign};
 use crate::dependencies::{self, Anchor};
 use crate::policy::PolicyEngine;
@@ -666,12 +667,23 @@ impl PositionEngine {
         basis: &ReadBasis,
         scope: &AccountScope,
     ) -> Result<PositionResponseV1, EngineError> {
+        Self::query_traced(state, basis, scope, None)
+    }
+
+    /// `query` for a prefix that `trail`, when given, describes. The trail's
+    /// unconsumed pending adoptions stand in for the audit of every adoption.
+    pub fn query_traced(
+        state: &DomainState,
+        basis: &ReadBasis,
+        scope: &AccountScope,
+        trail: Option<&AuditTrail>,
+    ) -> Result<PositionResponseV1, EngineError> {
         let (day, legs) = requested(state, basis)?;
         let components = components(state, scope)?;
         let policy = PolicyEngine::governing(state, day)?;
         let priority = priority(&policy);
         let evaluated = basis.evaluation_instant.unix_timestamp_nanos();
-        let held = RecognitionEngine::pending(state)?;
+        let held = RecognitionEngine::pending_traced(state, trail)?;
         let mut codes = BTreeSet::new();
         let mut readings = balances(state, &components, Boundary::Date(day), &mut codes)?;
         let mut observations = manual(state, &components, day)?;
@@ -821,6 +833,17 @@ impl PositionEngine {
         basis: &ReadBasis,
         component: ComponentId,
     ) -> Result<ExplanationV1, EngineError> {
+        Self::explain_traced(state, basis, component, None)
+    }
+
+    /// `explain` for a prefix that `trail`, when given, describes, as
+    /// `query_traced` reads it.
+    pub fn explain_traced(
+        state: &DomainState,
+        basis: &ReadBasis,
+        component: ComponentId,
+        trail: Option<&AuditTrail>,
+    ) -> Result<ExplanationV1, EngineError> {
         let (day, _) = requested(state, basis)?;
         let scope = AccountScope {
             accounts: vec![],
@@ -912,7 +935,7 @@ impl PositionEngine {
         // The rate the aggregate reads for the component, which converts its
         // amount only when it is fresh or not assessed and the product is
         // exact.
-        for conversion in Self::query(state, basis, &scope)?.conversions {
+        for conversion in Self::query_traced(state, basis, &scope, trail)?.conversions {
             let summary = format!("rate observed {}", date_of(&conversion.observed));
             graph.node(
                 conversion.observation,

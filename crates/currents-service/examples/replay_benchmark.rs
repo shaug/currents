@@ -10,6 +10,8 @@
 //!     generate --out DIR --sizes 5000,20000,50000 [--statements KIB]
 //! cargo run --release --locked -p currents-service --example replay_benchmark -- \
 //!     measure --source DIR/source-5000.db --runs 2 [--modes replay,phases]
+//! cargo run --release --locked -p currents-service --example replay_benchmark -- \
+//!     commands --source DIR/source-5000.db
 //! ```
 //!
 //! `generate` writes one history and copies the store each time its record
@@ -24,7 +26,9 @@
 //! CPU time by tenth of the history. `open` only opens the store, for sizes
 //! too large to replay. `read` opens the store and then reads and verifies
 //! the whole history five times, which isolates the cost of one
-//! whole-history pass.
+//! whole-history pass. `commands` replays a copy of the store into a service
+//! and then times `Service::preview`, `Service::submit` and a position query
+//! as an owner's client calls them.
 //!
 //! All data is synthetic and every store uses the public fixture key.
 use currents_accounting::AccountingAdapter;
@@ -36,10 +40,13 @@ use currents_domain::{
     investments::InvestmentEngine, loans::LoanEngine, manual::ManualEngine, policy::PolicyEngine,
     recognition::RecognitionEngine,
 };
-use currents_protocol::{CommandBodyV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock};
+use currents_protocol::{
+    AuthorizationEnvelope, CommandBodyV1, OperationV1, ProtocolVersion, QueryKindV1, QueryV1,
+    RequestContext, TrustedClock,
+};
 use currents_service::{
-    ApprovalChallenge, CommandPlan, CommandPlanner, HostGrants, ImportEvidence, ResultAccess,
-    Service, ServiceProfile,
+    ApprovalChallenge, DomainPlanner, HostGrants, ImportEvidence, ResultAccess, Service,
+    ServiceProfile,
 };
 use currents_storage::{CommitControl, EncryptedStore, EvidenceHashes, PreparedCommit};
 use currents_types::{
@@ -76,9 +83,10 @@ use currents_types::{
         OwnershipV1, PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
     },
     recognition::{
-        AccountOriginV1, ActivityKindV1, ActivityRequestV1, ActivityStatusV1, AdoptedLegV1,
-        CatalogRequestV1, ControlRoleV1, InternalAccountV1, MovementActivityV1, PendingExpiryV1,
-        PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
+        AccountCatalogRevisionV1, AccountOriginV1, ActivityKindV1, ActivityRequestV1,
+        ActivityStatusV1, AdoptedLegV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1,
+        MovementActivityV1, PendingExpiryV1, PostedActivityV1, RecognitionTermsV1,
+        SourceFacetBindingV1,
     },
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -1731,25 +1739,10 @@ async fn generate(out: &Path, sizes: &[usize], statement: Option<usize>) -> Fall
     Ok(())
 }
 
-/// The service never plans, authorizes or reads the clock during replay.
-struct Unused;
-fn unused() -> EngineError {
-    EngineError::invalid()
-}
-impl CommandPlanner for Unused {
-    fn prepare(
-        &self,
-        _: &CommandBodyV1,
-        _: &DomainState,
-        _: Option<&ImportEvidence>,
-    ) -> Result<CommandPlan, EngineError> {
-        Err(unused())
-    }
-    fn query(&self, _: &QueryV1, _: &DomainState) -> Result<QueryResponseV1, EngineError> {
-        Err(unused())
-    }
-}
-impl HostGrants for Unused {
+/// The owner's host: one session that holds every grant and approves each
+/// command it previews. Replay consults no host, planner or clock.
+struct Owner;
+impl HostGrants for Owner {
     fn revoke_sessions(&self, _: DatasetId, _: InstanceId) {}
     fn authenticate(
         &self,
@@ -1758,40 +1751,53 @@ impl HostGrants for Unused {
         _: Option<&str>,
         _: OffsetDateTime,
     ) -> Result<(), EngineError> {
-        Err(unused())
+        Ok(())
     }
     fn authorize_command(&self, _: &RequestContext, _: &CommandBodyV1) -> Result<(), EngineError> {
-        Err(unused())
+        Ok(())
     }
     fn authorize_effects(
         &self,
         _: &RequestContext,
         _: &currents_protocol::PreviewV1,
     ) -> Result<(), EngineError> {
-        Err(unused())
+        Ok(())
     }
     fn publish_challenge(&self, _: &ApprovalChallenge) -> Result<(), EngineError> {
-        Err(unused())
+        Ok(())
     }
     fn verify_approval(
         &self,
         _: &RequestContext,
-        _: &currents_protocol::AuthorizationEnvelope,
+        _: &AuthorizationEnvelope,
         _: &ApprovalChallenge,
         _: OffsetDateTime,
     ) -> Result<(), EngineError> {
-        Err(unused())
+        Ok(())
     }
     fn authorize_result(&self, _: &RequestContext, _: ResultAccess<'_>) -> Result<(), EngineError> {
-        Err(unused())
+        Ok(())
     }
     fn authorize_query(&self, _: &RequestContext, _: &QueryV1) -> Result<(), EngineError> {
-        Err(unused())
+        Ok(())
     }
 }
-impl TrustedClock for Unused {
+
+/// A trusted clock that reads one instant.
+struct At(OffsetDateTime);
+impl TrustedClock for At {
     fn now(&self) -> OffsetDateTime {
-        OffsetDateTime::UNIX_EPOCH
+        self.0
+    }
+}
+
+/// The owner's session.
+fn owner() -> RequestContext {
+    RequestContext {
+        authenticated_client: fresh(998),
+        session: fresh(996),
+        grant_id: fresh(997),
+        instance_id: fresh(999),
     }
 }
 
@@ -1875,9 +1881,9 @@ async fn replay(source: &Path) -> Fallible<()> {
         dataset(),
         fresh(999),
         ServiceProfile::Synthetic,
-        Arc::new(Unused),
-        Arc::new(Unused),
-        Arc::new(Unused),
+        Arc::new(Owner),
+        Arc::new(DomainPlanner),
+        Arc::new(At(OffsetDateTime::UNIX_EPOCH)),
     )
     .await
     .map_err(fail("service"))?;
@@ -1903,6 +1909,312 @@ async fn replay(source: &Path) -> Fallible<()> {
         seconds(open),
         seconds(create),
         seconds(recover)
+    );
+    Ok(())
+}
+
+/// Rounds `commands` times. Each round is two commands and a query.
+const ROUNDS: usize = 40;
+
+/// The account and component of the account `name` names in its first
+/// catalog revision, which a later rename keeps.
+fn named(state: &DomainState, name: &str) -> Fallible<(AccountId, ComponentId)> {
+    let name = format!("Synthetic {name}");
+    state
+        .records()
+        .of::<AccountCatalogRevisionV1>()
+        .find(|r| r.prior_revision.is_none() && r.catalog.display_name == name)
+        .map(|r| (r.account_id, r.component_id))
+        .ok_or_else(|| format!("no account {name}"))
+}
+
+/// Preview and submit `operation` as the owner at the service's head, with
+/// `evidence` for an import. Returns the time each call took.
+async fn command(
+    service: &Service,
+    id: CommandId,
+    operation: OperationV1,
+    evidence: Option<ImportEvidence>,
+) -> Fallible<[Duration; 2]> {
+    let body = CommandBodyV1 {
+        protocol_version: ProtocolVersion,
+        dataset_id: dataset(),
+        command_id: id,
+        expected_head: service
+            .verified_projection()
+            .map_err(fail("head"))?
+            .through(),
+        operation,
+    };
+    let started = Instant::now();
+    match evidence {
+        Some(evidence) => {
+            service
+                .preview_import(owner(), body.clone(), evidence)
+                .await
+        }
+        None => service.preview(owner(), body.clone()).await,
+    }
+    .map_err(fail("preview"))?;
+    let previewed = started.elapsed();
+    let approval = AuthorizationEnvelope {
+        session: owner().session,
+        capability: "owner".into(),
+        approval: Some("owner".into()),
+    };
+    let started = Instant::now();
+    let result = service
+        .submit(owner(), body, approval)
+        .await
+        .map_err(fail("submit"))?;
+    let submitted = started.elapsed();
+    if result.state != CommandState::Committed || result.health != vec![Health::Healthy] {
+        return Err(format!("not committed: {result:?}"));
+    }
+    Ok([previewed, submitted])
+}
+
+/// IDs counted up from a base.
+struct Ids(u128);
+impl Ids {
+    fn next<T: Id>(&mut self) -> T {
+        self.0 += 1;
+        fresh(self.0)
+    }
+}
+
+/// The median of `times` in milliseconds.
+fn median_ms(times: &mut [Duration]) -> String {
+    times.sort_unstable();
+    format!("{:.2}", times[times.len() / 2].as_secs_f64() * 1000.0)
+}
+
+/// Replay a copy of the source into a service, then time `ROUNDS` rounds of
+/// an owner's client. Each round imports one card purchase into checking 0
+/// and adopts it, each through `Service::preview` and `Service::submit`,
+/// then queries checking 0's position. Even rounds adopt the purchase as a
+/// pending hold, and odd rounds post it against a spending category and
+/// settle the hold.
+async fn commands(source: &Path) -> Fallible<()> {
+    let working = source.with_extension(format!("commands-{}.db", std::process::id()));
+    remove_store(&working);
+    std::fs::copy(source, &working).map_err(fail("copy"))?;
+    let store = EncryptedStore::open(&working, source_key(), CipherProfileV1)
+        .await
+        .map_err(fail("open copy"))?;
+    let day = Day {
+        date: Date::from_ordinal_date(2030, 15).map_err(fail("day"))?,
+        index: 0,
+    };
+    let now = day.instant("23:30:00")?.0;
+    let service = Service::new(
+        store,
+        dataset(),
+        fresh(999),
+        ServiceProfile::Synthetic,
+        Arc::new(Owner),
+        Arc::new(DomainPlanner),
+        Arc::new(At(now)),
+    )
+    .await
+    .map_err(fail("service"))?;
+    let target = destination_path(source);
+    remove_store(&target);
+    let destination = EncryptedStore::open(&target, DatasetKey::new([0x20; 32]), CipherProfileV1)
+        .await
+        .map_err(fail("open destination"))?;
+    let recovered = service.recover_into(destination).await;
+    remove_store(&target);
+    recovered.map_err(fail("recover_into"))?;
+    let state = service.verified_projection().map_err(fail("state"))?;
+    let commits = state.through().0;
+    let (checking, component) = named(&state, "checking 0")?;
+    let (spending, _) = named(&state, "spending 0")?;
+    drop(state);
+    // IDs no generated history uses.
+    let mut ids = Ids(0xc0de << 64);
+    let connection: ConnectionId = ids.next();
+    let mut times: [Vec<Duration>; 5] = Default::default();
+    let mut hold = None;
+    for round in 0..ROUNDS {
+        let csv = format!(
+            "original_id,amount,unit,effective,description\nbench-{round},-12.34,USD,{},synthetic benchmark row\n",
+            day.text()
+        );
+        let row = ImportRowIdsV1 {
+            observation: ids.next(),
+            product: ids.next(),
+            facet: ids.next(),
+        };
+        let context = ImportContextV1 {
+            receipt_id: ids.next(),
+            source: SourceIdentityV1 {
+                source: "synthetic".into(),
+                connection_id: connection,
+                device_id: None,
+            },
+            captured_at: day.instant("22:00:00")?,
+            received_at: day.instant("23:00:00")?,
+            coverage: vec![],
+            row_ids: vec![row],
+        };
+        let batch = FileParser::parse(
+            BoundedEvidence::new("bench.csv", csv.into_bytes(), context)
+                .map_err(fail("bounded evidence"))?,
+            ParserProfileV1 {
+                schema_version: 1,
+                format: ImportFormatV1::SyntheticCsv,
+                parser_version: "1".into(),
+                unit: usd(),
+            },
+        )
+        .map_err(fail("parse"))?;
+        let (Some(observation), Some(product)) =
+            (batch.observations.first(), batch.products.first())
+        else {
+            return Err("no row".into());
+        };
+        let facet = product.product.facets.first().ok_or("no facet")?;
+        let SourceValue::Known(amount) = facet.amount else {
+            return Err("unknown amount".into());
+        };
+        let binding = SourceFacetBindingV1 {
+            observation: observation.id,
+            parse_product: product.id,
+            facet: facet.lineage_key,
+            amount,
+        };
+        let evidence = ImportEvidence::new(batch).map_err(fail("evidence"))?;
+        let [previewed, submitted] = command(
+            &service,
+            ids.next(),
+            OperationV1::PublishImport(evidence.request()),
+            Some(evidence),
+        )
+        .await?;
+        times[0].push(previewed);
+        times[1].push(submitted);
+        let mut adopted = fixture::interpretation();
+        adopted.evidence = vec![binding.observation.into()];
+        let event = ids.next();
+        let leg = AdoptedLegV1 {
+            leg: FinancialLegV1 {
+                id: ids.next(),
+                event_id: event,
+                account_id: checking,
+                movement: amount,
+                allocations: vec![EvidenceAllocationV1 {
+                    observation: binding.observation,
+                    facet: binding.facet,
+                    amount,
+                }],
+                effective: fixture::date(&day.text()),
+                posting: fixture::date(&day.text()),
+                unresolved_residual: SourceValue::Absent,
+                interpretation: SourceValue::Known(adopted.clone()),
+            },
+            sources: vec![binding],
+        };
+        let adoption_id: AdoptionId = ids.next();
+        let status = match hold.take() {
+            None => {
+                hold = Some(adoption_id);
+                ActivityStatusV1::Pending
+            }
+            Some(prior_pending) => {
+                let mut posting = |account, amount| PostingV1 {
+                    id: ids.next(),
+                    account_id: account,
+                    amount,
+                    effective: fixture::date(&day.text()),
+                    posting: fixture::date(&day.text()),
+                };
+                let postings = vec![
+                    posting(checking, amount),
+                    posting(spending, amount.checked_neg().map_err(fail("negate"))?),
+                ];
+                ActivityStatusV1::Posted(PostedActivityV1 {
+                    terms: RecognitionTermsV1 {
+                        recognition_id: ids.next(),
+                        lineage: ids.next(),
+                        postings,
+                        bookkeeping_date: fixture::date(&day.text()),
+                        date_policy: DatePolicyReferenceV1 {
+                            id: fixture::id(103),
+                            version: 1,
+                        },
+                    },
+                    kind: ActivityKindV1::Movement(MovementActivityV1 {
+                        prior_pending: Some(prior_pending),
+                        unresolved_account: None,
+                    }),
+                })
+            }
+        };
+        let request = ActivityRequestV1 {
+            schema_version: 1,
+            adoption_id,
+            event: FinancialEventV1 {
+                id: event,
+                legs: vec![leg.leg.id],
+                interpretation: SourceValue::Known(adopted.clone()),
+            },
+            legs: vec![leg],
+            status,
+            interpretation: adopted,
+            governing_policy: governing(),
+        };
+        let [previewed, submitted] = command(
+            &service,
+            ids.next(),
+            OperationV1::AdoptActivity(request),
+            None,
+        )
+        .await?;
+        times[2].push(previewed);
+        times[3].push(submitted);
+        let query = QueryV1 {
+            kind: QueryKindV1::QueryPosition,
+            basis: ReadBasis {
+                dataset_id: dataset(),
+                through_commit: service
+                    .verified_projection()
+                    .map_err(fail("head"))?
+                    .through(),
+                effective_scope: DateScope {
+                    start: None,
+                    end: Some(day.date),
+                    basis: DateBasis::Effective,
+                },
+                evaluation_instant: now,
+                query_semantics_version: 1,
+                selection_policy_version: 1,
+                unit_catalog_version: 1,
+            },
+            accounts: vec![],
+            records: vec![component.into()],
+        };
+        let started = Instant::now();
+        service.query(owner(), query).await.map_err(fail("query"))?;
+        times[4].push(started.elapsed());
+    }
+    service.close().await.map_err(fail("close"))?;
+    remove_store(&working);
+    let [
+        import_preview,
+        import_submit,
+        adopt_preview,
+        adopt_submit,
+        query,
+    ] = &mut times;
+    println!(
+        "commands commits={commits} rounds={ROUNDS} import_preview_ms={} import_submit_ms={} \
+         adopt_preview_ms={} adopt_submit_ms={} query_ms={}",
+        median_ms(import_preview),
+        median_ms(import_submit),
+        median_ms(adopt_preview),
+        median_ms(adopt_submit),
+        median_ms(query)
     );
     Ok(())
 }
@@ -2175,6 +2487,7 @@ fn main() -> Fallible<()> {
         Some("replay") => runtime.block_on(replay(&source()?)),
         Some("phases") => runtime.block_on(phases(&source()?)),
         Some("read") => runtime.block_on(read(&source()?)),
+        Some("commands") => runtime.block_on(commands(&source()?)),
         Some("measure") => {
             let runs = flag(&args, "--runs")
                 .unwrap_or_else(|| "2".into())
@@ -2188,7 +2501,7 @@ fn main() -> Fallible<()> {
             measure(&source()?, runs, &modes)
         }
         _ => Err(
-            "usage: replay_benchmark generate|open|read|replay|phases|measure (see the file header)"
+            "usage: replay_benchmark generate|open|read|replay|phases|commands|measure (see the file header)"
                 .into(),
         ),
     }

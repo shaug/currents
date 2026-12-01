@@ -100,11 +100,17 @@ impl CommandPlanner for Planner {
         &self,
         body: &CommandBodyV1,
         state: &DomainState,
+        trail: &currents_domain::audit_trail::AuditTrail,
         import: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
-        DomainPlanner.prepare(body, state, import)
+        DomainPlanner.prepare(body, state, trail, import)
     }
-    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
+    fn query(
+        &self,
+        query: &QueryV1,
+        state: &DomainState,
+        _: &currents_domain::audit_trail::AuditTrail,
+    ) -> Result<QueryResponseV1, EngineError> {
         // Narrow synthetic current-history projection, not C09 position selection.
         if !matches!(query.kind, QueryKindV1::QueryHistory)
             || query.basis.through_commit != state.through()

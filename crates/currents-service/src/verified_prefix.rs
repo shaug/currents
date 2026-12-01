@@ -1,5 +1,6 @@
 //! Verified projections rebuilt from the same writer's retained history,
 //! without a replay destination.
+use currents_domain::audit_trail::AuditTrail;
 use currents_storage::Writer;
 #[cfg(feature = "synthetic-test-fixtures")]
 use currents_types::{
@@ -8,6 +9,14 @@ use currents_types::{
     records::AuthoritativeRecordV1,
 };
 use currents_types::{accounting::AccountingPrefixV1, errors::EngineError, state::DomainState};
+
+/// A verified projection and the trail of its recognition and identity
+/// audits.
+#[derive(Debug)]
+pub(crate) struct Verified {
+    pub(crate) state: DomainState,
+    pub(crate) trail: AuditTrail,
+}
 
 /// Bounded synthetic pre-write proof for corrections.
 /// Load only an authenticated existing prefix; caller-provided projections
@@ -44,13 +53,14 @@ async fn rehydrate(
         return Err(invalid());
     }
     let mut state = DomainState::new(AccountingIndexV1::empty(genesis.native_head.clone()));
-    let mut trail = currents_domain::audit_trail::AuditTrail::verified(&state)?;
+    let mut trail = AuditTrail::verified(&state)?;
     let mut next = Some(first);
     while let Some(commit) = next {
         crate::replay::replay_step(&source, &mut state, &mut trail, &commit).await?;
         next = stream.next().await?;
     }
-    exact(state, wanted)
+    exact(&state, wanted)?;
+    Ok(state)
 }
 
 /// The trusted prior for a synthetic host commit, rebuilt from this writer's
@@ -94,14 +104,17 @@ pub(crate) async fn trusted_prior(
     Ok((trusted_tip, prior))
 }
 
-/// Move a verified projection forward over the commits appended after it, with
-/// the same per-commit checks as `rehydrate`. The service uses this after its
-/// own commit so the next command does not need a full replay.
+/// Move a verified projection and its trail forward in place over the
+/// commits appended after it, with the same per-commit checks as
+/// `rehydrate`. The service uses this after its own commit so the next
+/// command does not need a full replay. A busy store leaves the pair at the
+/// last commit it finished; after any other error the pair is unusable.
 pub(crate) async fn advance(
     writer: &Writer,
-    mut state: DomainState,
+    verified: &mut Verified,
     wanted: &AccountingPrefixV1,
-) -> Result<DomainState, EngineError> {
+) -> Result<(), EngineError> {
+    let state = &mut verified.state;
     if wanted.through.0 <= state.through().0 {
         return Err(EngineError::invalid());
     }
@@ -110,21 +123,18 @@ pub(crate) async fn advance(
     let mut stream = source
         .stream_after(state.through(), state.domain_digest(), wanted.through)
         .await?;
-    // The projection passed its audits when it was verified, so a full
-    // audit of it starts the trail.
-    let mut trail = currents_domain::audit_trail::AuditTrail::verified(&state)?;
     while let Some(commit) = stream.next().await? {
-        crate::replay::replay_step(&source, &mut state, &mut trail, &commit).await?;
+        crate::replay::replay_step(&source, state, &mut verified.trail, &commit).await?;
     }
     exact(state, wanted)
 }
 
-fn exact(state: DomainState, wanted: &AccountingPrefixV1) -> Result<DomainState, EngineError> {
+fn exact(state: &DomainState, wanted: &AccountingPrefixV1) -> Result<(), EngineError> {
     if state.through() != wanted.through
         || state.domain_digest() != wanted.domain_digest
         || state.accounting().map(|index| &index.prefix) != Some(wanted)
     {
         return Err(EngineError::invalid());
     }
-    Ok(state)
+    Ok(())
 }

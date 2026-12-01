@@ -3,6 +3,7 @@
 #[allow(dead_code)]
 mod support;
 use currents_accounting::test_fixtures::{self, ClosureFault};
+use currents_domain::audit_trail::AuditTrail;
 use currents_protocol::{
     CommandBodyV1, MAX_COLLECTION_ITEMS, MAX_MESSAGE_BYTES, OperationV1, QueryOutputV1,
     QueryResponseV1, QueryV1, canonical_bytes, command_digest,
@@ -545,16 +546,22 @@ impl CommandPlanner for Altered {
         &self,
         body: &CommandBodyV1,
         state: &DomainState,
+        trail: &AuditTrail,
         import: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
-        let mut plan = Planner.prepare(body, state, import)?;
+        let mut plan = Planner.prepare(body, state, trail, import)?;
         if body.command_id == id(81) {
             (self.0)(&mut plan, state);
         }
         Ok(plan)
     }
-    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
-        Planner.query(query, state)
+    fn query(
+        &self,
+        query: &QueryV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+    ) -> Result<QueryResponseV1, EngineError> {
+        Planner.query(query, state, trail)
     }
 }
 
@@ -569,12 +576,18 @@ impl CommandPlanner for Padded {
         &self,
         body: &CommandBodyV1,
         state: &DomainState,
+        trail: &AuditTrail,
         import: Option<&ImportEvidence>,
     ) -> Result<CommandPlan, EngineError> {
-        Planner.prepare(body, state, import)
+        Planner.prepare(body, state, trail, import)
     }
-    fn query(&self, query: &QueryV1, state: &DomainState) -> Result<QueryResponseV1, EngineError> {
-        let mut response = Planner.query(query, state)?;
+    fn query(
+        &self,
+        query: &QueryV1,
+        state: &DomainState,
+        trail: &AuditTrail,
+    ) -> Result<QueryResponseV1, EngineError> {
+        let mut response = Planner.query(query, state, trail)?;
         if let QueryOutputV1::Review(rows) = &mut response.output {
             for row in rows {
                 row.targets = vec![row.targets[0]; self.targets];
@@ -595,7 +608,9 @@ async fn an_oversized_response_names_the_limit() {
     ] {
         let padded = Arc::new(Padded { targets, reason });
         let f = Fixture::with_planner(padded.clone()).await;
-        let answer = padded.query(&f.query(), &f.state()).unwrap();
+        let answer = padded
+            .query(&f.query(), &f.state(), &AuditTrail::default())
+            .unwrap();
         let bytes = serde_json::to_vec(&answer).unwrap().len();
         assert_eq!(bytes < MAX_MESSAGE_BYTES, under_byte_limit, "{bytes} bytes");
         let error = f.service.query(f.ctx(), f.query()).await.unwrap_err();
