@@ -3,9 +3,7 @@
 use crate::schema::Schema;
 use crate::{
     amount::Amount,
-    choices, codes,
-    commands::ReviewDisposition,
-    dto,
+    choices, codes, dto,
     evidence::{BalanceKindV1, CoverageV1, SourceIdentityV1},
     ids::{
         AccountId, AssociationId, ComponentId, Fraction, LegId, ManualObservationId, ObservationId,
@@ -13,6 +11,7 @@ use crate::{
     },
     measure::{Money, Quantity, Rate},
     reconciliation::ReconciliationClaimV1,
+    records::ReviewDisposition,
     time::{DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 

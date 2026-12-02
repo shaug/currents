@@ -8,7 +8,6 @@ use currents_types::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
         RelationshipFacetRoleV1, RelationshipSourceStatusV1,
     },
-    commands::{AccountingIntent, DecisionPlan},
     errors::EngineError,
     evidence::{ObservationKind, RelationshipKind},
     ids::{AccountId, AssociationId, LegId, RecordId, UnitId},
@@ -17,6 +16,7 @@ use currents_types::{
     },
     recognition::{AccountOriginV1, ControlRoleV1, RecognitionTermsV1},
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan},
     state::DomainState,
     time::{DateBasis, SourceValue, TemporalValue},
 };

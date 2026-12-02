@@ -1,8 +1,9 @@
-//! Versioned C05 instructions, with no storage or native-kernel types.
+//! C05 accounting values: the date conversion policy, the frozen native
+//! operations and accounting batch a commit applies, their manifest record,
+//! and the accounting index derived from them. No storage or native-kernel
+//! types.
 use crate::{
-    choices,
-    commands::NativeHead,
-    dto,
+    choices, dto,
     evidence::ContentReferenceV1,
     ids::{
         AccountId, CommitSeq, Count, DatePolicyId, Digest, LineageId, ManifestId, PostingId,
@@ -11,6 +12,7 @@ use crate::{
     ledger::{AccountClass, PostingV1, UnitDefinition},
     policy::DatePolicyReferenceV1,
     records::RevisionV1,
+    results::NativeHead,
     schema,
     state::Records,
     tagged,

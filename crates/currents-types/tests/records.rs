@@ -2,10 +2,6 @@
 //! gives, through any sequence of writes.
 use currents_types::{
     accounting::{AccountingIndexV1, IndexStep},
-    commands::{
-        CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead, ReviewDisposition,
-        ReviewRecordV1,
-    },
     evidence::{
         AddressedParseProductV1, ImportReceiptV1, ImportResult, ObservationKind,
         ObservationVersionV1, ParseProductV1, SourceIdentityV1,
@@ -16,7 +12,8 @@ use currents_types::{
     },
     ledger::{FinancialLegV1, RecognitionV1, UnitCatalogV1},
     recognition::ActivityAdoptionV1,
-    records::{AuthoritativeRecordV1, RevisionV1},
+    records::{AuthoritativeRecordV1, ReviewDisposition, ReviewRecordV1, RevisionV1},
+    results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
     state::{DomainState, KindId, RecordKind, Records, Revised},
     time::{SourceValue, TemporalValue},
 };

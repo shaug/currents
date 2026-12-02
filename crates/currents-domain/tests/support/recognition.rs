@@ -7,7 +7,6 @@ use currents_types::{
         NativeAccountMappingV1,
     },
     amount::Amount,
-    commands::{AccountingIntent, DecisionPlan, NativeHead, SetAccountCatalogV1},
     evidence::{
         AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, EvidenceAllocationV1,
         MovementFacetV1, ObservationKind, ObservationVersionV1, ParseProductV1, SourceIdentityV1,
@@ -29,6 +28,8 @@ use currents_types::{
         OpeningBasisV1, PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    requests::SetAccountCatalogV1,
+    results::{AccountingIntent, DecisionPlan, NativeHead},
     state::DomainState,
     time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
 };

@@ -4,8 +4,8 @@ use currents_domain::segments::{SegmentEngine, SegmentPreviewV1};
 use currents_storage::Writer;
 use currents_types::{
     accounting::{AccountingBatchV1, AccountingPrefixV1},
-    commands::DecisionPlan,
     errors::{EngineError, ErrorClass},
+    results::DecisionPlan,
     segments::SegmentReplacementV1,
     state::DomainState,
 };

@@ -2,10 +2,10 @@
 use currents_accounting::AtomicStore;
 use currents_types::{
     accounting::{AccountingBatchV1, FrozenNativeOperationV1},
-    commands::{DomainCommitV1, NativeHead},
     errors::EngineError,
     ids::{CommitSeq, Digest},
     records::AuthoritativeRecordV1,
+    results::{DomainCommitV1, NativeHead},
 };
 use sha2::{Digest as _, Sha256};
 #[derive(Clone, Debug, PartialEq, Eq)]

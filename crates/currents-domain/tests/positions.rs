@@ -11,7 +11,6 @@ use currents_types::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
         QuantifiedFacetAllocationV1,
     },
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::{EngineError, ErrorClass},
     evidence::{
         AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CoverageStatus, CoverageV1,
@@ -45,6 +44,7 @@ use currents_types::{
         ReconciliationStatus,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };

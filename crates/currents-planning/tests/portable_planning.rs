@@ -4,7 +4,6 @@ use currents_planning::{
     commitments::{CommitmentEngine, resolve_occurrence},
 };
 use currents_types::{
-    commands::AccountingIntent,
     errors::{EngineError, ErrorClass},
     ids::{Digest, Id, Ordinal, RecordId},
     ledger::{AuthorityKind, DecisionKind},
@@ -16,6 +15,7 @@ use currents_types::{
         PlanningRangeV1, RecurrenceDayV1, RecurrenceIntervalV1, RecurrenceV1, SettlementRuleV1,
     },
     records::AuthoritativeRecordV1,
+    results::AccountingIntent,
     state::DomainState,
     time::{Date, SourceValue},
 };

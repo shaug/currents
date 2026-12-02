@@ -20,7 +20,6 @@ use crate::replay::Overlay;
 use currents_types::{
     accounting::AccountingIndexV1,
     associations::AssociationRevisionV1,
-    commands::SetAccountCatalogV1,
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{CoverageStatus, CoverageV1, ObservationVersionV1},
     ids::{
@@ -34,6 +33,7 @@ use currents_types::{
     recognition::OpeningBasisV1,
     reconciliation::{ClaimReasonV1, EvidenceLineV1, ReconciliationClaimV1, ReconciliationKindV1},
     records::AuthoritativeRecordV1,
+    requests::SetAccountCatalogV1,
     state::DomainState,
     time::{Date, DateBasis, DateScope, TemporalValue},
 };

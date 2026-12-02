@@ -2,7 +2,6 @@
 use crate::investments::holdings::Rows;
 use currents_types::{
     amount::Amount,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::{
         CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, CaptureFormatV1, EvidenceContentV1,
@@ -16,6 +15,7 @@ use currents_types::{
     ledger::UnitDefinition,
     measure::Money,
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };

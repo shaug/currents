@@ -14,7 +14,6 @@ use currents_types::{
         AccountingBatchV1, AccountingExpectationsV1, FrozenEntryV1, FrozenNativeOperationV1,
     },
     associations::AssociationRequestV1,
-    commands::AccountingIntent,
     errors::ErrorClass,
     evidence::{EvidenceAllocationV1, ObservationKind},
     ids::{Count, LegId, RecordId, UnitId},
@@ -23,6 +22,7 @@ use currents_types::{
     planning::{CivilDateV1, ForecastStartingPositionV1},
     recognition::{ControlRoleV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::AccountingIntent,
     state::DomainState,
     time::{SourceValue, TemporalValue},
 };

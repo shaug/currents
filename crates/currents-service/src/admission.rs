@@ -4,9 +4,9 @@ use crate::{
 };
 use currents_storage::CommitControl;
 use currents_types::{
-    commands::{CommandResultV1, CommandState, EffectsV1},
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{ClientId, CommandId, Digest, GrantId},
+    results::{CommandResultV1, CommandState, EffectsV1},
     time::OffsetDateTime,
 };
 use std::{collections::BTreeMap, sync::Arc};

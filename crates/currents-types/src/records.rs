@@ -1,18 +1,22 @@
-//! Foundational record shapes. Domain validation and replay belong to their owners.
+//! Authoritative records: the union of every record kind, the revision chain
+//! that revised records share, and the decision and review records, which
+//! belong to no domain module. Domain validation and replay belong to their
+//! owners.
 use crate::{
     accounting::{DateConversionPolicyV1, FrozenAccountingManifestV1},
     associations::{AssociationRevisionV1, RelationshipCaptureV1, RelationshipParseRevisionV1},
-    commands::{DecisionEnvelopeV1, ReviewRecordV1},
+    choices, dto,
     evidence::{AddressedParseProductV1, ImportReceiptV1, ObservationVersionV1},
     fx::{FxExchangeV1, FxRatesV1},
-    ids::RecordId,
+    ids::{ClientId, CommandId, CommitSeq, DecisionId, Digest, GrantId, RecordId, ReviewId},
     investments::{
         CorporateActionV1, DisposalBasisV1, HoldingsSnapshotV1, LotTransferV1, PositionV1,
         ReinvestmentV1, SecurityV1, SplitCorrectionV1, TradeV1,
     },
     ledger::{
-        AccountAliasV1, AccountComponentV1, AccountingSegmentV1, FinancialEventV1, FinancialLegV1,
-        RecognitionCorrectionRevisionV1, RecognitionV1, SegmentReemissionV1, UnitCatalogV1,
+        AccountAliasV1, AccountComponentV1, AccountingSegmentV1, AuthorityKind, DecisionKind,
+        FinancialEventV1, FinancialLegV1, RecognitionCorrectionRevisionV1, RecognitionV1,
+        SegmentReemissionV1, UnitCatalogV1,
     },
     loans::LoanPaymentRecordV1,
     manual::ManualObservationV1,
@@ -21,11 +25,15 @@ use crate::{
         RuleGrantV1,
     },
     planning::{CommitmentV1, ForecastRunV1, OccurrenceMatchV1, ScenarioV1},
-    policy::{DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1, OwnershipPerimeterV1},
+    policy::{
+        DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1, OwnershipPerimeterV1,
+        PolicyReferenceV1,
+    },
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1, PendingExpiryV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationDispositionV1},
     schema::Schema,
     tagged,
+    time::RecordedInstant,
     walk::{Walk, Walker},
 };
 use serde::{Deserialize, Serialize};
@@ -198,3 +206,12 @@ impl AuthoritativeRecordV1 {
         })
     }
 }
+
+choices!(ReviewDisposition {
+    Unreviewed,
+    Reviewed,
+    Flagged,
+    Resolved
+});
+dto!(ReviewRecordV1 { id:ReviewId, targets:Vec<RecordId>, disposition:ReviewDisposition, reason:String });
+dto!(DecisionEnvelopeV1 { id:DecisionId, commit:CommitSeq, item_position:u32, decision_type:DecisionKind, schema_version:u32, actor:ClientId, authority:AuthorityKind, grant_id:Option<GrantId>, command_id:CommandId, command_digest:Digest, references:Vec<RecordId>, recorded_time:RecordedInstant, adopted_result:Vec<RecordId>, policy:PolicyReferenceV1, corrections:Vec<DecisionId>, supersedes:Vec<DecisionId> });

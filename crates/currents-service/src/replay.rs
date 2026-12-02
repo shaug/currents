@@ -11,12 +11,12 @@ use currents_storage::{
 use currents_types::{
     accounting::AccountingIndexV1,
     associations::{RelationshipCaptureBatchV1, RelationshipParseBatchV1},
-    commands::{DomainCommitV1, NativeHead},
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{ContentReferenceV1, EvidenceContentV1, ImportReceiptV1},
     ids::{CommitSeq, Digest, ReceiptId},
     planning::CommitmentV1,
     records::AuthoritativeRecordV1,
+    results::{DomainCommitV1, NativeHead},
     state::DomainState,
 };
 use std::collections::BTreeMap;

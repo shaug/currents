@@ -13,7 +13,6 @@ use currents_service::{self as service_api, CommandPlanner, DomainPlanner, Impor
 use currents_types::{
     accounting::RecognitionEntries,
     amount::Amount,
-    commands::{CommandResultV1, CommandState, NativeHead},
     errors::{EngineError, ErrorClass},
     evidence::{
         CaptureBatchV1, HoldingsProfileV1, ImportContextV1, ImportFormatV1, ImportRowIdsV1,
@@ -28,6 +27,7 @@ use currents_types::{
     queries::{AccountScope, AggregateObstructionV1, AggregateV1, PositionResponseV1},
     recognition::{AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1},
     records::AuthoritativeRecordV1,
+    results::{CommandResultV1, CommandState, NativeHead},
     state::{DomainState, Records},
     time::{SourceValue, TemporalValue},
 };

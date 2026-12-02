@@ -13,7 +13,6 @@ use crate::recognition::{RecognitionEngine, fact, owner_interpretation, restore}
 use crate::replay::Transition;
 use currents_types::{
     amount::Amount,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     ids::{CorporateActionId, PositionId, RecognitionId, RecordId, SecurityId, UnitId},
     investments::{
@@ -29,6 +28,7 @@ use currents_types::{
         AccountOriginV1, AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, RecognitionTermsV1,
     },
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     rounding::truncate,
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},

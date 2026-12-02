@@ -26,7 +26,6 @@ use currents_types::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
         QuantifiedFacetAllocationV1, RelationshipSourceRowV1,
     },
-    commands::{AccountingIntent, DecisionPlan},
     errors::{EngineError, ErrorClass},
     evidence::{
         CaptureBatchV1, CoverageStatus, EvidenceAllocationV1, ObservationKind, RelationshipKind,
@@ -58,6 +57,7 @@ use currents_types::{
         ReconciliationRequestV1, ReconciliationStatus,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };

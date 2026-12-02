@@ -1,5 +1,6 @@
-//! C11 security and position records, which CUR-021 validates, and the
-//! valuation and basis results that reads return.
+//! C11 investments: the security, position, trade, holdings, corporate action
+//! and lot records, the requests that produce them, and the valuation and
+//! basis results that reads return.
 use crate::{
     choices, dto,
     evidence::CoverageStatus,

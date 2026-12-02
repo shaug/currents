@@ -7,7 +7,6 @@ use crate::policy::governing_policy;
 use crate::recognition::owner_interpretation;
 use currents_types::{
     amount::Amount,
-    commands::{AccountingIntent, DecisionPlan, MetadataDeclarationV1, NoEffectV1},
     errors::{EngineError, ErrorClass},
     evidence::{EvidenceAllocationV1, ObservationKind, RelationshipKind},
     ids::{
@@ -29,6 +28,7 @@ use currents_types::{
         RecognitionTermsV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan, MetadataDeclarationV1, NoEffectV1},
     state::{DomainState, bound_sources},
     time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
 };

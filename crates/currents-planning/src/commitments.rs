@@ -1,7 +1,6 @@
 //! Pure commitment decisions and explicit series retirement, never journal writes.
 use crate::calendar::{CalendarEngine, nominal, validate};
 use currents_types::{
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     ids::RecordId,
     ledger::AccountComponentV1,
@@ -11,6 +10,7 @@ use currents_types::{
     },
     policy::DatasetDefinitionV1,
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, SourceValue},
 };

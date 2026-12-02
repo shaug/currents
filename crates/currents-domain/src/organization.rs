@@ -13,7 +13,6 @@ use crate::replay::{Overlay, Transition, written};
 use currents_types::rounding::largest_remainder;
 use currents_types::{
     amount::Amount,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::ObservationVersionV1,
     ids::{
@@ -27,6 +26,7 @@ use currents_types::{
         OwnerValueV1, SplitRuleV1, ValueChangeV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::{DomainState, KindId, Records, Revised},
     time::SourceValue,
 };

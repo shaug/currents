@@ -18,7 +18,6 @@ use crate::recognition::owner_interpretation;
 use currents_types::rounding::half_even;
 use currents_types::{
     accounting::AccountingIndexV1,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::RelationshipKind,
     ids::{AccountId, AssociationId, Fraction, LegId, PositionId, RecognitionId, RecordId, UnitId},
@@ -34,6 +33,7 @@ use currents_types::{
     planning::CivilDateV1,
     recognition::{AccountOriginV1, AdoptedFacetV1, ControlRoleV1, RecognitionTermsV1},
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, SourceValue},
 };

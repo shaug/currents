@@ -16,7 +16,6 @@ use currents_types::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
         QuantifiedFacetAllocationV1,
     },
-    commands::{AccountingIntent, DecisionPlan},
     errors::{EngineError, ErrorClass, SafeNextAction},
     evidence::{RelationshipKind, ReportedFieldV1},
     ids::{
@@ -34,6 +33,7 @@ use currents_types::{
     policy::PolicyReferenceV1,
     recognition::{ActivityRequestV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan},
     state::DomainState,
     time::SourceValue,
 };

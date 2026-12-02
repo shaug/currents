@@ -20,7 +20,6 @@ use currents_types::{
     accounting::{AccountingBatchV1, FrozenNativeOperationV1},
     amount::Amount,
     associations::AssociationRevisionV1,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::{EngineError, ErrorClass},
     evidence::{
         AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatchV1,
@@ -57,6 +56,7 @@ use currents_types::{
     },
     recognition::{AccountOriginV1, ActivityRequestV1, ControlRoleV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, ReadBasis, SourceValue, TemporalValue},
 };

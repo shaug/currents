@@ -18,10 +18,6 @@ use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::AccountingIndexV1,
-    commands::{
-        AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
-        NativeHead,
-    },
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     evidence::{
         CaptureBatchV1, ImportContextV1, ImportFormatV1, ImportRowIdsV1, ParserProfileV1,
@@ -34,6 +30,10 @@ use currents_types::{
     },
     recognition::{AccountOriginV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
+    results::{
+        AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
+        NativeHead,
+    },
     state::DomainState,
     time::{OffsetDateTime, SourceValue},
 };

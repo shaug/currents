@@ -3,10 +3,10 @@ use crate::{EncryptedStore, HistoryReader, history::HistoryAppend};
 use currents_accounting::{AccountingAdapter, ClosureControl};
 use currents_types::{
     accounting::{AccountingBatchV1, AccountingIndexV1, FrozenAccountingManifestV1},
-    commands::DomainCommitV1,
     errors::EngineError,
     ids::CommitSeq,
     records::AuthoritativeRecordV1,
+    results::DomainCommitV1,
     state::{DomainState, Records},
 };
 use std::collections::BTreeSet;

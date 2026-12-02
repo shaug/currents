@@ -14,7 +14,6 @@ use currents_types::{
         AssociationRevisionV1, CapturedFacetAllocationV1, FacetAllocationModeV1,
         RelationshipFacetRoleV1, RelationshipSourceStatusV1,
     },
-    commands::{AccountingIntent, DecisionPlan, DomainCommitV1},
     errors::EngineError,
     evidence::{ObservationKind, RelationshipKind},
     ids::{AccountId, CaptureId, ComponentId, RecognitionId, RecordId},
@@ -28,6 +27,7 @@ use currents_types::{
         OpeningBasisV1, PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, DomainCommitV1},
     segments::{
         MovementBackfillV1, ReemissionV1, SegmentBackfillV1, SegmentReplacementV1, TransferJoinV1,
     },

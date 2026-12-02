@@ -6,15 +6,15 @@ use currents_protocol::OperationV1;
 use currents_service as service_api;
 use currents_storage::{CommitControl, CommitFailure, PreparedCommit};
 use currents_types::{
-    commands::{
-        AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1, NoEffectV1,
-    },
     ids::{
         AccountId, CommandId, CommitSeq, DatasetId, DecisionId, Digest, RecognitionId, RecordId,
     },
     ledger::CorrectionV1,
     reconciliation::{ReconciliationClaimV1, ReconciliationKindV1, ReconciliationStatus},
     records::AuthoritativeRecordV1,
+    results::{
+        AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1, NoEffectV1,
+    },
     state::DomainState,
     time::{DateBasis, DateScope, TemporalValue},
 };
