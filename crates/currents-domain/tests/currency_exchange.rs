@@ -302,7 +302,7 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
     };
     apply(state, &plan);
     let through = state.through();
-    state.receipt_commits_mut().insert(id(n + 3), through);
+    state.first_commits_mut().insert(id(n + 3), through);
 }
 
 /// The USD aggregate over `accounts` on 2026-11-15: its known subtotal and

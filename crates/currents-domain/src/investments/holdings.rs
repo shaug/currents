@@ -415,10 +415,7 @@ pub(crate) fn latest(
         if civil > through || !snapshot.scope.contains(&position.quantity_account) {
             continue;
         }
-        let key = (
-            civil,
-            state.receipt_commits().get(&snapshot.receipt).copied(),
-        );
+        let key = (civil, state.first_commit(snapshot.receipt));
         if covering.as_ref().is_none_or(|(old, _)| key > *old) {
             covering = Some((key, (snapshot, civil)));
         }

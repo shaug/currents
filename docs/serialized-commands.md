@@ -76,9 +76,10 @@ serializes duplicate detection and queued/running state. Fresh host time, sessio
 capability, grant, effects and approval checks run after admission waits and again
 when work reaches the single writer. Stale queued plans fail without effects.
 Queries authorize before planning/output construction, recheck after writer waits,
-and require matching dataset, processed head and full ReadBasis. Historical
-projection semantics remain with the query owner; this boundary refuses a stale
-basis rather than labeling it current.
+and require a matching dataset and a basis at or before the processed head. An
+earlier basis reads the state at that commit, and the response names the newer
+processed head, which labels the answer historical. A basis past the head is
+refused.
 
 Admitted work owns its inputs in a retained task. Dropping the submit future or
 losing its reply does not cancel the writer. Completed durable entries leave the

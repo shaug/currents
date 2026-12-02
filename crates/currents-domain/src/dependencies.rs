@@ -342,7 +342,7 @@ fn coverage<'a>(
 
 /// The commit that recorded receipt `id`, if replay recorded it.
 fn committed(state: &DomainState, id: ReceiptId) -> Option<CommitSeq> {
-    state.receipt_commits().get(&id).copied()
+    state.first_commit(id)
 }
 
 /// The receipts that contradict receipt `named`: each comes from the same
@@ -359,11 +359,11 @@ fn contradictions(
     };
     let after = committed(state, named);
     let mut found = Vec::new();
-    for (id, commit) in state.receipt_commits() {
-        let Some(receipt) = state.records().find(*id) else {
+    for receipt in state.records().receipts_from(&named_receipt.source) {
+        let Some(commit) = committed(state, receipt.id) else {
             continue;
         };
-        if Some(*commit) <= after || receipt.source != named_receipt.source {
+        if Some(commit) <= after {
             continue;
         }
         let entries: Vec<_> = receipt
@@ -380,7 +380,7 @@ fn contradictions(
             .cloned()
             .collect();
         if !entries.is_empty() {
-            found.push((*id, entries));
+            found.push((receipt.id, entries));
         }
     }
     found

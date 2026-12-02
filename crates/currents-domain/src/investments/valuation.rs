@@ -154,7 +154,7 @@ fn ordered(state: &DomainState, on: Option<Date>) -> Result<Keyed<'_>, EngineErr
     for snapshot in snapshots(state) {
         let as_of = day(&snapshot.as_of)?;
         if on.is_none_or(|on| as_of <= on) {
-            let commit = state.receipt_commits().get(&snapshot.receipt).copied();
+            let commit = state.first_commit(snapshot.receipt);
             found.push(((as_of, commit), snapshot));
         }
     }

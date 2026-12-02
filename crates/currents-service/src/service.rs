@@ -1028,7 +1028,9 @@ impl Service {
         self.authenticate(&ctx, None)?;
         self.inner.host.authorize_query(&ctx, &query)?;
         let prefix = self.prefix()?;
-        if query.basis().through_commit != prefix.through {
+        let basis = query.basis().through_commit;
+        // A basis past the head names a commit the service has not processed.
+        if basis.0 > prefix.through.0 {
             return Err(error(ErrorClass::StaleBasis));
         }
         // A detached planner head label cannot activate an unverified shadow.
@@ -1040,16 +1042,28 @@ impl Service {
                 .writer();
             self.finish_step(writer).await?;
         }
-        let response = self
+        let mut response = self
             .with_verified_projection(|verified| {
-                self.inner
-                    .planner
-                    .query(&query, &verified.state, &verified.trail)
+                let planner = &self.inner.planner;
+                if basis == verified.state.through() {
+                    return planner.query(&query, &verified.state, &verified.trail);
+                }
+                // An earlier basis reads the state as it was at that commit.
+                // The trail describes the head, so the engines run their full
+                // audits instead.
+                let earlier = verified
+                    .state
+                    .at(basis)
+                    .ok_or_else(|| error(ErrorClass::IntegrityFailure))?;
+                planner.query(&query, &earlier, &verified.trail)
             })
             .await??;
-        if response.processed_head != prefix.through || response.basis != *query.basis() {
+        if response.processed_head != basis || response.basis != *query.basis() {
             return Err(error(ErrorClass::IntegrityFailure));
         }
+        // The response names the head it was answered at, so an earlier
+        // basis marks the answer as historical.
+        response.processed_head = prefix.through;
         // A typed response fails to encode only past the message limits.
         canonical_bytes(&response).map_err(|_| EngineError::too_large())?;
         Ok(response)

@@ -25,8 +25,9 @@ it withholds anything, and a busy store returns `StorageFailure` with the prior
 prefix and health.
 Unknown COMMIT outcomes still require close/reopen before this recovery step;
 replay does not reopen a poisoned live writer. Local replay health is distinct
-from source staleness, coverage and freshness. Current queries reject a different
-basis or processed head rather than returning silently stale results.
+from source staleness, coverage and freshness. A query answers at the commit its
+basis names and labels an earlier one historical, so it never returns a stale
+result as current.
 
 This is not active-generation switching. Rebuilding another file does not make a
 damaged original writable. C13/CUR-032 owns subsequent file/key activation.

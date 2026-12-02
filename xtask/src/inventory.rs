@@ -805,6 +805,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "",
         &[
             "cur_018_4_service_query_uses_one_basis",
+            "a_commit_between_pages_leaves_the_second_page_at_their_basis",
             "one_planner_serves_every_commit",
             "cur_018_policy_commands_authorized_and_versioned",
             "cur_018_policy_freshness_edit_affects_only_its_source",

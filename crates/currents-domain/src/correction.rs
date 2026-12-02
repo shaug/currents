@@ -1470,7 +1470,7 @@ fn trade_chain<'s>(
         }
         for &id in retired_lot_transfers {
             let transfer = state.records().find(id).ok_or_else(|| refused(id.into()))?;
-            if !state.invalidated().contains(&id.into())
+            if !state.invalidated().contains_key(&id.into())
                 || transfer
                     .recognition
                     .is_some_and(|r| !index.reversed.contains(&r))

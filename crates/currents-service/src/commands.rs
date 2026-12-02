@@ -78,6 +78,8 @@ pub trait CommandPlanner: Send + Sync {
         calendar: Option<CalendarEngine>,
     ) -> Result<CommandPlan, EngineError>;
     /// Apply the authorized query's scope before constructing any result/count.
+    /// `state` is the state at the query's basis, which may be a commit before
+    /// the head that `trail` describes.
     fn query(
         &self,
         query: &QueryV1,

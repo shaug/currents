@@ -1,7 +1,7 @@
 //! Every typed read of a record set gives what a scan of every record
 //! gives, through any sequence of writes.
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::{AccountingIndexV1, IndexStep},
     associations::AssociationRevisionV1,
     commands::{
         CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead, ReviewDisposition,
@@ -22,6 +22,7 @@ use currents_types::{
     time::{SourceValue, TemporalValue},
 };
 use proptest::prelude::*;
+use std::collections::BTreeMap;
 
 fn uuid(n: u128) -> uuid::Uuid {
     uuid::Uuid::from_u128(n)
@@ -481,20 +482,96 @@ fn a_state_starts_at_its_index_and_advances_past_each_commit() {
     };
     let recorded = vec![AuthoritativeRecordV1::ImportReceipt(receipt.clone())];
     let invalidated: RecordId = id(30);
-    state.advance(&commit(5, recorded.clone(), vec![invalidated]));
+    replay(&mut state, 5, recorded.clone(), vec![invalidated]);
     assert_eq!(
         (state.through(), state.domain_digest()),
         (CommitSeq(5), Digest([5; 32]))
     );
-    assert!(state.invalidated().contains(&invalidated));
-    assert_eq!(
-        state.receipt_commits().get(&receipt.id),
-        Some(&CommitSeq(5))
-    );
+    assert_eq!(state.invalidated().get(&invalidated), Some(&CommitSeq(5)));
+    assert_eq!(state.first_commit(receipt.id), Some(CommitSeq(5)));
     // A later commit that records the same receipt keeps the first.
-    state.advance(&commit(6, recorded, vec![]));
-    assert_eq!(
-        state.receipt_commits().get(&receipt.id),
-        Some(&CommitSeq(5))
-    );
+    replay(&mut state, 6, recorded, vec![]);
+    assert_eq!(state.first_commit(receipt.id), Some(CommitSeq(5)));
+}
+
+/// Move `state` past commit `seq` as replay does: write `records`, keeping
+/// the value each ID held before the commit, move the head past the commit,
+/// and then step the accounting index, which here adds no keys.
+fn replay(
+    state: &mut DomainState,
+    seq: u64,
+    records: Vec<AuthoritativeRecordV1>,
+    invalidations: Vec<RecordId>,
+) {
+    let mut written = BTreeMap::new();
+    for record in &records {
+        let prior = state.records_mut().insert(record.id(), record.clone());
+        written.entry(record.id()).or_insert(prior);
+    }
+    let commit = commit(seq, records, invalidations);
+    state.advance(&commit, written);
+    state
+        .advance_accounting(|index, _| {
+            let index = index.unwrap();
+            index.steps.push(IndexStep::new(index.prefix.clone()));
+            index.prefix.through = commit.seq;
+            index.prefix.domain_digest = commit.digest;
+            Ok(())
+        })
+        .unwrap();
+}
+
+/// One commit's writes of records `(n, kind, version)` and the records `n`
+/// it invalidates.
+type Commit = (Vec<(u128, u8, u128)>, Vec<u128>);
+
+/// A history of commits. A later commit may write an ID again.
+fn history() -> impl Strategy<Value = Vec<Commit>> {
+    let writes = prop::collection::vec((1..8u128, 0..10u8, 0..3u128), 0..4);
+    let invalidations = prop::collection::vec(1..8u128, 0..2);
+    prop::collection::vec((writes, invalidations), 0..6)
+}
+
+fn empty_state() -> DomainState {
+    DomainState::new(AccountingIndexV1::empty(NativeHead {
+        semantics_version: 1,
+        checkpoint: Digest([0; 32]),
+    }))
+}
+
+proptest! {
+    #[test]
+    fn a_state_reads_as_it_was_at_each_earlier_commit(commits in history()) {
+        let mut states = vec![empty_state()];
+        for (seq, (writes, invalidations)) in commits.iter().enumerate() {
+            let mut state = states.last().unwrap().clone();
+            let records = writes.iter().map(|&(n, kind, version)| record(n, kind, version));
+            let invalidations = invalidations.iter().map(|&n| id(n)).collect();
+            replay(&mut state, seq as u64 + 1, records.collect(), invalidations);
+            states.push(state);
+        }
+        let head = states.last().unwrap();
+        prop_assert!(head.at(CommitSeq(head.through().0 + 1)).is_none());
+        for (through, expected) in states.iter().enumerate() {
+            let at = head.at(CommitSeq(through as u64)).unwrap();
+            prop_assert_eq!(at.through(), expected.through());
+            prop_assert_eq!(at.domain_digest(), expected.domain_digest());
+            prop_assert_eq!(at.records(), expected.records());
+            prop_assert_eq!(at.invalidated(), expected.invalidated());
+            prop_assert_eq!(
+                at.accounting().map(|index| &index.prefix),
+                expected.accounting().map(|index| &index.prefix)
+            );
+            for n in 1..8 {
+                let record: RecordId = id(n);
+                // Each record's first commit is the first that wrote it.
+                let first = commits[..through]
+                    .iter()
+                    .position(|(writes, _)| writes.iter().any(|w| w.0 == n))
+                    .map(|seq| CommitSeq(seq as u64 + 1));
+                prop_assert_eq!(expected.first_commit(record), first);
+                prop_assert_eq!(at.first_commit(record), first);
+            }
+        }
+    }
 }

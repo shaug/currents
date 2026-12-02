@@ -235,6 +235,39 @@ pub struct AccountingIndexV1 {
     pub reversed: BTreeSet<RecognitionId>,
     /// The lineage of each recognition record the prefix's commits hold.
     pub lineages: BTreeSet<LineageId>,
+    /// The step of each commit the index advanced over since it was empty,
+    /// in commit order.
+    pub steps: Vec<IndexStep>,
+}
+/// The keys one commit added to an accounting index, and the index's prefix
+/// before that commit. An advance changes nothing else: every other write
+/// replaces a value with an equal one. Removing these keys and restoring the
+/// prefix therefore undoes the commit.
+#[derive(Clone, Debug)]
+pub struct IndexStep {
+    pub prior: AccountingPrefixV1,
+    pub calendar: bool,
+    pub units: Vec<UnitId>,
+    pub accounts: Vec<AccountId>,
+    pub recognitions: Vec<RecognitionId>,
+    pub reversed: Vec<RecognitionId>,
+    pub lineages: Vec<LineageId>,
+    pub date_policies: Vec<(DatePolicyId, u32)>,
+}
+impl IndexStep {
+    /// A step that has added nothing yet to an index at `prior`.
+    pub fn new(prior: AccountingPrefixV1) -> Self {
+        Self {
+            prior,
+            calendar: false,
+            units: Vec::new(),
+            accounts: Vec::new(),
+            recognitions: Vec::new(),
+            reversed: Vec::new(),
+            lineages: Vec::new(),
+            date_policies: Vec::new(),
+        }
+    }
 }
 impl AccountingIndexV1 {
     pub fn empty(native_head: NativeHead) -> Self {
@@ -251,7 +284,47 @@ impl AccountingIndexV1 {
             recognitions: RecognitionEntries::default(),
             reversed: BTreeSet::new(),
             lineages: BTreeSet::new(),
+            steps: Vec::new(),
         }
+    }
+    /// Remove the keys `step` added and restore the prefix before it.
+    pub fn revert(&mut self, step: IndexStep) {
+        if step.calendar {
+            self.calendar_declared = false;
+        }
+        for id in step.units {
+            self.units.remove(&id);
+        }
+        for id in step.accounts {
+            self.accounts.remove(&id);
+        }
+        for id in step.recognitions {
+            self.recognitions.remove(&id);
+        }
+        for id in step.reversed {
+            self.reversed.remove(&id);
+        }
+        for lineage in step.lineages {
+            self.lineages.remove(&lineage);
+        }
+        for key in step.date_policies {
+            self.date_policies.remove(&key);
+        }
+        self.prefix = step.prior;
+    }
+    /// The index as it was at commit `through`, with each later commit's
+    /// step undone. `None` when `through` is past the prefix or the index
+    /// lacks a later commit's step.
+    pub fn at(&self, through: CommitSeq) -> Option<Self> {
+        if through.0 > self.prefix.through.0 {
+            return None;
+        }
+        let mut index = self.clone();
+        while index.prefix.through != through {
+            let step = index.steps.pop()?;
+            index.revert(step);
+        }
+        Some(index)
     }
     /// The postings to `account` of each recognition not reversed, in
     /// recognition ID order.

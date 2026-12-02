@@ -277,7 +277,7 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
                     && named(record).any(|id| change.retired.contains(&id))
             }
             AuthoritativeRecordV1::LotTransfer(moved) => {
-                !state.invalidated().contains(&moved.id.into())
+                !state.invalidated().contains_key(&moved.id.into())
                     && !change.retired.contains(&moved.id.uuid())
                     && named(record).any(|id| change.retired.contains(&id))
             }

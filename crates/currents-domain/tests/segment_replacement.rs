@@ -878,7 +878,7 @@ fn cur_016_organization_on_stable_leg_survives() {
     let plan = ready(&state, &request);
     assert!(!plan.invalidations.contains(&id(N1)));
     let replaced = admit(&state, &planned(&state, &plan)).unwrap();
-    assert!(!replaced.invalidated().contains(&id(N1)));
+    assert!(!replaced.invalidated().contains_key(&id(N1)));
     assert_eq!(
         serde_json::to_vec(&replaced.records()[&id(N1)]).unwrap(),
         serde_json::to_vec(&state.records()[&id(N1)]).unwrap()

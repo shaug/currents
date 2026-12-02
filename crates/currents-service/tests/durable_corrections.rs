@@ -1714,7 +1714,7 @@ async fn cur_016_replay_checks_invalidations() {
     let again = replay_through(&rebuilt.history(), history.replaced, &witness).await;
     witness.close().await.unwrap();
     rebuilt.close().await.unwrap();
-    assert!(source.invalidated().contains(&history.k1.into()));
+    assert!(source.invalidated().contains_key(&history.k1.into()));
     assert_eq!(again.invalidated(), source.invalidated());
     for key in [history.k1, history.k2] {
         assert_eq!(again.claim_status(key), source.claim_status(key));
