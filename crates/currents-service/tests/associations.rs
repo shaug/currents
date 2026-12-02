@@ -368,7 +368,7 @@ async fn real_service_transfer_mode(
                 currents_domain::associations::IdentityEngine::captured_facet(
                     &current,
                     &stale,
-                    fixture::amount(1).unit_id
+                    fixture::amount(1).unit_id()
                 )
                 .is_err()
             );
@@ -428,7 +428,7 @@ async fn real_service_transfer_mode(
                 .map(|r| index.recognitions[&r.id][0].postings[0]
                     .original
                     .amount
-                    .coefficient)
+                    .coefficient())
                 .collect::<Vec<_>>(),
             vec![-1100, 700, 400, -10]
         );
@@ -569,7 +569,7 @@ async fn cur_015_2_real_service_payroll_retains_five_facets_and_owner_tax_choice
                 .map(|r| index.recognitions[&r.id][0].postings[0]
                     .original
                     .amount
-                    .coefficient)
+                    .coefficient())
                 .collect::<Vec<_>>(),
             vec![-5000, 1000, 500, 200, 3300]
         );

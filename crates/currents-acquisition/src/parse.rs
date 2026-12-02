@@ -663,7 +663,7 @@ impl FileParser {
             };
             let rate = amount(row.rate.clone(), &quoted)?;
             let on = day(&row.observed)?;
-            if rate.coefficient <= 0 || !pairs.insert((base.id, quote.id, &row.observed)) {
+            if rate.coefficient() <= 0 || !pairs.insert((base.id, quote.id, &row.observed)) {
                 return Err(EngineError::invalid());
             }
             rates.push(FxRateV1 {

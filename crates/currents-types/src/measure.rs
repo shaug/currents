@@ -30,18 +30,18 @@ macro_rules! measure { ($(#[$doc:meta])* $name:ident) => {
         }
         /// Zero in `unit_id`.
         pub const fn zero(unit_id: UnitId) -> Self {
-            Self(Amount { coefficient: 0, scale: 0, unit_id })
+            Self(Amount::zero(unit_id))
         }
         /// The amount this value holds.
         pub const fn amount(&self) -> Amount {
             self.0
         }
         pub const fn unit_id(&self) -> UnitId {
-            self.0.unit_id
+            self.0.unit_id()
         }
         /// -1, 0 or 1, as the value is negative, zero or positive.
         pub const fn signum(&self) -> i128 {
-            self.0.coefficient.signum()
+            self.0.coefficient().signum()
         }
         pub fn normalized(self) -> Result<Self, EngineError> {
             self.0.normalized().map(Self)
@@ -118,8 +118,8 @@ fn product(a: &Amount, b: &Amount, unit_id: UnitId) -> Result<Amount, EngineErro
     a.validate()?;
     b.validate()?;
     let ten = BigInt::from(10);
-    let mut n = BigInt::from(a.coefficient) * BigInt::from(b.coefficient);
-    let mut scale = u32::from(a.scale) + u32::from(b.scale);
+    let mut n = BigInt::from(a.coefficient()) * BigInt::from(b.coefficient());
+    let mut scale = u32::from(a.scale()) + u32::from(b.scale());
     while scale > 0 && (&n % &ten).is_zero() {
         n /= &ten;
         scale -= 1;
@@ -152,14 +152,14 @@ impl Money {
     }
     /// This money at scale `exponent`, rounded half to even.
     pub fn round_half_even(&self, exponent: u8) -> Result<Self, EngineError> {
-        let Some(extra) = self.0.scale.checked_sub(exponent) else {
+        let Some(extra) = self.0.scale().checked_sub(exponent) else {
             return self.checked_rescale(exponent);
         };
         let divisor = 10i128
             .checked_pow(extra.into())
             .ok_or_else(EngineError::precision)?;
         Self::new(
-            rounding::half_even(self.0.coefficient, divisor)?,
+            rounding::half_even(self.0.coefficient(), divisor)?,
             exponent,
             self.unit_id(),
         )

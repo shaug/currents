@@ -65,8 +65,8 @@ fn role_is(origin: &AccountOriginV1, roles: &[ControlRoleV1]) -> bool {
 }
 fn add(map: &mut BTreeMap<UnitId, Amount>, amount: Amount) -> Result<(), EngineError> {
     let current = map
-        .entry(amount.unit_id)
-        .or_insert(Amount::new(0, 0, amount.unit_id)?);
+        .entry(amount.unit_id())
+        .or_insert(Amount::new(0, 0, amount.unit_id())?);
     *current = current.checked_add(&amount, "legs.movement")?;
     Ok(())
 }
@@ -102,7 +102,7 @@ fn bank_lines(
         {
             return Err(EngineError::refused("revision.allocations").naming(edge.leg));
         }
-        if crate::catalog::unit(state, movement.unit_id)?.kind == UnitKind::Security
+        if crate::catalog::unit(state, movement.unit_id())?.kind == UnitKind::Security
             && crate::investments::quantity::bound(state, line)?
         {
             return Err(EngineError::refused("revision.allocations").naming(edge.leg));
@@ -126,7 +126,7 @@ fn bank_lines(
 /// where a split would not restate it. Like a trade's quantity, each leg is
 /// dated on or after the security's latest split.
 fn security_family(state: &DomainState, request: &AssociationRequestV1) -> Result<(), EngineError> {
-    let units: BTreeSet<UnitId> = request.legs.iter().map(|l| l.movement.unit_id).collect();
+    let units: BTreeSet<UnitId> = request.legs.iter().map(|l| l.movement.unit_id()).collect();
     for unit in &units {
         if crate::catalog::unit(state, *unit)?.kind != UnitKind::Security {
             continue;
@@ -145,7 +145,7 @@ fn security_family(state: &DomainState, request: &AssociationRequestV1) -> Resul
             }
             sent = sent.checked_add(&leg.movement, "legs.movement")?;
         }
-        if sent.coefficient != 0 {
+        if sent.coefficient() != 0 {
             return Err(EngineError::refused("legs.movement"));
         }
     }
@@ -322,13 +322,13 @@ pub(crate) fn initial(
         if leg.unresolved_residual != SourceValue::Absent {
             return Err(EngineError::refused("legs.unresolved_residual").naming(leg.id));
         }
-        if leg.movement.coefficient == 0 {
+        if leg.movement.coefficient() == 0 {
             return Err(EngineError::refused("legs.movement").naming(leg.id));
         }
         if !matches!(leg.posting, TemporalValue::Date { .. }) {
             return Err(EngineError::refused("legs.posting").naming(leg.id));
         }
-        let mut additive = Amount::new(0, 0, leg.movement.unit_id)?;
+        let mut additive = Amount::new(0, 0, leg.movement.unit_id())?;
         let mut has_additive = false;
         let mut corroborated = false;
         let mut role = None;
@@ -337,7 +337,7 @@ pub(crate) fn initial(
             .iter()
             .filter(|e| e.leg == leg.id)
         {
-            let fact = IdentityEngine::captured_facet(state, &edge.source, leg.movement.unit_id)?;
+            let fact = IdentityEngine::captured_facet(state, &edge.source, leg.movement.unit_id())?;
             if fact.status != RelationshipSourceStatusV1::Posted {
                 return Err(
                     EngineError::refused("revision.captured_allocations.source").naming(leg.id)
@@ -363,10 +363,10 @@ pub(crate) fn initial(
                 fact.amount
             };
             let amount = edge.allocated.normalized()?;
-            if amount.unit_id != oriented.unit_id
-                || amount.coefficient == 0
-                || amount.coefficient.signum() != oriented.coefficient.signum()
-                || amount.coefficient.signum() != leg.movement.coefficient.signum()
+            if amount.unit_id() != oriented.unit_id()
+                || amount.coefficient() == 0
+                || amount.coefficient().signum() != oriented.coefficient().signum()
+                || amount.coefficient().signum() != leg.movement.coefficient().signum()
             {
                 return Err(
                     EngineError::refused("revision.captured_allocations.allocated").naming(leg.id),
@@ -374,7 +374,7 @@ pub(crate) fn initial(
             }
             let entry = capacity
                 .entry(fact.fact_key)
-                .or_insert((oriented, Amount::new(0, 0, oriented.unit_id)?));
+                .or_insert((oriented, Amount::new(0, 0, oriented.unit_id())?));
             if entry.0 != oriented {
                 return Err(
                     EngineError::refused("revision.captured_allocations.source").naming(leg.id)
@@ -410,7 +410,7 @@ pub(crate) fn initial(
         let account = origin(
             state,
             leg.account_id,
-            leg.movement.unit_id,
+            leg.movement.unit_id(),
             &leg.effective,
             ("legs.account_id", "legs.effective"),
         )?;
@@ -419,23 +419,23 @@ pub(crate) fn initial(
                 account == AccountOriginV1::External
             }
             (RelationshipKind::Transfer, RelationshipFacetRoleV1::Fee) => {
-                account == AccountOriginV1::External && leg.movement.coefficient < 0
+                account == AccountOriginV1::External && leg.movement.coefficient() < 0
             }
             (RelationshipKind::Payroll, RelationshipFacetRoleV1::GrossPay) => {
-                role_is(&account, &[ControlRoleV1::IncomeFlow]) && leg.movement.coefficient < 0
+                role_is(&account, &[ControlRoleV1::IncomeFlow]) && leg.movement.coefficient() < 0
             }
             (RelationshipKind::Payroll, RelationshipFacetRoleV1::Withholding) => {
                 role_is(
                     &account,
                     &[ControlRoleV1::ExpenseFlow, ControlRoleV1::TaxPrepayment],
-                ) && leg.movement.coefficient > 0
+                ) && leg.movement.coefficient() > 0
             }
             (
                 RelationshipKind::Payroll,
                 RelationshipFacetRoleV1::Retirement
                 | RelationshipFacetRoleV1::HealthSavings
                 | RelationshipFacetRoleV1::NetPay,
-            ) => account == AccountOriginV1::External && leg.movement.coefficient > 0,
+            ) => account == AccountOriginV1::External && leg.movement.coefficient() > 0,
             _ => false,
         };
         if !allowed {
@@ -455,8 +455,8 @@ pub(crate) fn initial(
             &used.checked_neg()?,
             "revision.captured_allocations.allocated",
         )?;
-        if remaining.coefficient != 0
-            && remaining.coefficient.signum() != limit.coefficient.signum()
+        if remaining.coefficient() != 0
+            && remaining.coefficient().signum() != limit.coefficient().signum()
         {
             return Err(EngineError::refused(
                 "revision.captured_allocations.allocated",
@@ -471,7 +471,7 @@ pub(crate) fn initial(
         return Err(EngineError::refused("revision.residuals"));
     }
     if revision.kind == RelationshipKind::Payroll {
-        if residuals.iter().any(|a| a.coefficient != 0) {
+        if residuals.iter().any(|a| a.coefficient() != 0) {
             return Err(EngineError::refused("revision.residuals"));
         }
         if [
@@ -567,19 +567,19 @@ pub(crate) fn initial(
             origin(
                 state,
                 posting.account_id,
-                posting.amount.unit_id,
+                posting.amount.unit_id(),
                 &posting.effective,
                 (
                     "recognitions.postings.account_id",
                     "recognitions.postings.effective",
                 ),
             )?;
-            crate::catalog::unit(state, posting.amount.unit_id)?.validate()?;
+            crate::catalog::unit(state, posting.amount.unit_id())?.validate()?;
         }
         let counter_origin = origin(
             state,
             counter.account_id,
-            counter.amount.unit_id,
+            counter.amount.unit_id(),
             &counter.effective,
             (
                 "recognitions.postings.account_id",

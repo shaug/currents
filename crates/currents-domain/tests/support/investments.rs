@@ -659,7 +659,7 @@ pub fn trade(
         match side {
             TradeSideV1::Buy => post(K, movement.checked_neg().unwrap(), date),
             TradeSideV1::Sell => {
-                if fee.coefficient != 0 {
+                if fee.coefficient() != 0 {
                     post(FEE_EXPENSE, fee, date);
                 }
                 let gross = movement.checked_add(&fee, "amount").unwrap();
@@ -737,7 +737,7 @@ pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
         }
         for posting in entries.iter().flat_map(|e| &e.postings) {
             let posting = &posting.original;
-            let zero = Amount::new(0, 0, posting.amount.unit_id).unwrap();
+            let zero = Amount::new(0, 0, posting.amount.unit_id()).unwrap();
             let total = totals.entry(posting.account_id).or_insert(zero);
             *total = total
                 .checked_add(&posting.amount, "amount")

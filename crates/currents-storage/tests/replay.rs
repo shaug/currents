@@ -435,7 +435,7 @@ async fn cur_011_1() {
             recognition
                 .postings
                 .iter()
-                .map(|p| p.amount.coefficient)
+                .map(|p| p.amount.coefficient())
                 .sum::<i128>(),
             0
         );

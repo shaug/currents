@@ -1747,8 +1747,8 @@ fn in_journal_terms(balances: &BTreeMap<AccountId, Amount>) -> Ledger {
             .find(|(n, _, _)| account_id(*n) == *account)
             .expect("a journal account");
         let expected_unit = if *unit == "USD" { 1 } else { EUR };
-        assert_eq!(amount.unit_id, unit_id(expected_unit));
-        let cents = amount.checked_rescale(2).unwrap().coefficient;
+        assert_eq!(amount.unit_id(), unit_id(expected_unit));
+        let cents = amount.checked_rescale(2).unwrap().coefficient();
         found
             .entry((*name).to_string())
             .or_default()
@@ -2044,7 +2044,7 @@ fn conversion(
         amount: Money::from(eu),
         observation: id(n + 1),
         rate: Rate {
-            per: eu.unit_id,
+            per: eu.unit_id(),
             price: Money::from(rate),
         },
         observed: date(day),
@@ -2520,7 +2520,7 @@ fn q_valued(
         source: HoldingQuantitySourceV1::Recognized,
         price: price.map(id),
         value: value.map(norm).map(Money::from),
-        remainder: value.map(|v| Money::zero(v.unit_id)),
+        remainder: value.map(|v| Money::zero(v.unit_id())),
         reported: Some(Money::from(norm(usd_cents(reported)))),
     }
 }

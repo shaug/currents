@@ -490,33 +490,6 @@ async fn command_effects_cannot_resolve_another_dataset() {
     );
 }
 
-#[tokio::test]
-async fn command_effect_amount_validation_is_preserved() {
-    let directory = tempfile::tempdir().unwrap();
-    let store = open(&directory.path().join("amount.db")).await;
-    for amount in [
-        Amount {
-            coefficient: 1,
-            scale: 19,
-            unit_id: id::<UnitId>(1002),
-        },
-        Amount {
-            coefficient: i128::MIN,
-            scale: 0,
-            unit_id: id::<UnitId>(1002),
-        },
-    ] {
-        let mut input = append_input(0, definitions(1000));
-        input.result.effects.amounts.push(amount);
-        assert!(matches!(
-            store.writer().synthetic_append_records(input).await,
-            Err(CommitFailure::DefinitelyRolledBack(_))
-        ));
-    }
-    assert!(store.history().stream_prefix(CommitSeq(1)).await.is_err());
-    store.close().await.unwrap();
-}
-
 // More item probes and more effect IDs than one lookup statement holds. A bad
 // effect in the last chunk still rejects on both paths.
 #[tokio::test]
