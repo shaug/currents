@@ -22,7 +22,7 @@ use currents_types::{
     planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, SettlementRuleV1},
     policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1},
     recognition::{ActivityStatusV1, SourceFacetBindingV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::{KINDS, RecordKind},
     time::{ReadBasis, SourceValue},
     walk::{Walk, Walker},
@@ -254,20 +254,40 @@ impl Metadata {
         }
         Ok(())
     }
-    fn commitment(&mut self, c: &CommitmentV1) -> Result<(), EngineError> {
-        self.content(&c.calendar_data.timezone_data)?;
-        if let Some(supersession) = &c.supersession {
-            self.reference(
-                &[CommitmentV1::KIND],
-                c.id,
-                Some(supersession.prior_version),
-            );
+    /// Record `id` of `kind`, one revision on the shared shape. The first
+    /// revision is its own identity at version 1; each later one refers to its
+    /// prior among the identity's revisions, at the version before its own.
+    /// An identity defines each version once, so its revisions never fork or
+    /// skip a version, and another record can name one by identity and version.
+    fn revision<I: Display + PartialEq + Copy>(
+        &mut self,
+        kind: &str,
+        id: I,
+        revision: &RevisionV1<I>,
+    ) -> Result<(), EngineError> {
+        let (identity, version) = (revision.identity, revision.version);
+        let revisions = format!("{kind}Revision");
+        match (revision.prior, version.checked_sub(1)) {
+            (None, Some(0)) if identity == id => {}
+            (Some(prior), Some(before)) if before > 0 && prior != id && identity != id => {
+                self.reference(&[&revisions], scoped(identity, prior), Some(before));
+            }
+            _ => return Err(EngineError::invalid()),
         }
-        self.planned_legs(&c.legs, c.id)?;
+        self.define(&revisions, scoped(identity, id), version, false);
+        self.define(&format!("{kind}Version"), identity, version, false);
+        Ok(())
+    }
+    /// A commitment defines its planned legs under its identity, so every
+    /// revision may plan the same leg.
+    fn commitment(&mut self, c: &CommitmentV1) -> Result<(), EngineError> {
+        let identity = c.revision.identity;
+        self.content(&c.calendar_data.timezone_data)?;
+        self.planned_legs(&c.legs, identity)?;
         settlement(&c.settlement)?;
         self.interpretation(&c.provenance);
         for exception in &c.exceptions {
-            self.planned_legs(&exception.legs, c.id)?;
+            self.planned_legs(&exception.legs, identity)?;
         }
         Ok(())
     }
@@ -688,12 +708,19 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
             _ => return Err(EngineError::invalid()),
         },
-        AuthoritativeRecordV1::Commitment(commitment) => m.commitment(commitment)?,
+        AuthoritativeRecordV1::Commitment(commitment) => {
+            m.revision(CommitmentV1::KIND, commitment.id, &commitment.revision)?;
+            m.commitment(commitment)?;
+        }
         AuthoritativeRecordV1::OccurrenceMatch(matched) => m.occurrence_match(matched),
         AuthoritativeRecordV1::ForecastRun(run) => {
             let request = &run.request;
             for version in &request.commitment_versions {
-                m.reference(&[CommitmentV1::KIND], version.id, Some(version.version));
+                m.reference(
+                    &["CommitmentVersion"],
+                    version.identity,
+                    Some(version.version),
+                );
             }
             for version in &request.assumption_versions {
                 m.reference(
@@ -707,7 +734,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 m.reference(
                     &[CommitmentV1::KIND],
                     commitment.id,
-                    Some(commitment.version),
+                    Some(commitment.revision.version),
                 );
                 m.commitment(commitment)?;
             }
@@ -840,6 +867,92 @@ mod tests {
         assert!(m.references.iter().any(
             |r| r.kinds == ["DatasetPolicy"] && r.id == "00000000-0000-0000-0000-000000000700"
         ));
+    }
+
+    /// The fixture commitment as revision `version` of commitment
+    /// `identity`, under `id`, after `prior`.
+    fn commitment(
+        id: u32,
+        identity: u32,
+        version: u32,
+        prior: Option<u32>,
+    ) -> AuthoritativeRecordV1 {
+        let uuid = |n: u32| serde_json::json!(format!("00000000-0000-0000-0000-{n:012}"));
+        let records: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json"))
+                .unwrap();
+        let mut record = records
+            .into_iter()
+            .find(|r| r["kind"] == "Commitment")
+            .unwrap();
+        record["value"]["id"] = uuid(id);
+        record["value"]["revision"] = serde_json::json!({
+            "identity": uuid(identity),
+            "version": version,
+            "prior": prior.map(uuid),
+        });
+        serde_json::from_value(record).unwrap()
+    }
+
+    #[test]
+    fn commitment_revisions_form_one_chain_per_identity() {
+        let identity = "00000000-0000-0000-0000-000000000950";
+        let defines = |m: &Metadata, kind: &str, id: &str, version: i64| {
+            m.definitions
+                .iter()
+                .any(|d| d.kind == kind && d.id == id && d.version == version)
+        };
+        // The first revision is its own identity at version 1.
+        let first = describe(&commitment(950, 950, 1, None)).unwrap();
+        assert!(defines(&first, "CommitmentVersion", identity, 1));
+        let own = scoped(identity, identity);
+        assert!(defines(&first, "CommitmentRevision", &own, 1));
+        assert!(
+            first
+                .references
+                .iter()
+                .all(|r| r.kinds != ["CommitmentRevision"])
+        );
+        // A later revision refers to its prior among the identity's revisions,
+        // one version before its own, and to the identity's first revision.
+        let later = describe(&commitment(952, 950, 3, Some(951))).unwrap();
+        let revision = scoped(identity, "00000000-0000-0000-0000-000000000952");
+        assert!(defines(&later, "CommitmentVersion", identity, 3));
+        assert!(defines(&later, "CommitmentRevision", &revision, 3));
+        let prior = scoped(identity, "00000000-0000-0000-0000-000000000951");
+        assert!(
+            later
+                .references
+                .iter()
+                .any(|r| r.kinds == ["CommitmentRevision"]
+                    && r.id == prior
+                    && r.version == Some(2))
+        );
+        assert!(
+            later
+                .references
+                .iter()
+                .any(|r| r.kinds == ["Commitment"] && r.id == identity)
+        );
+        for (id, identity, version, prior) in [
+            // A first revision that is not its identity, or not version 1.
+            (951, 950, 1, None),
+            (950, 950, 2, None),
+            (950, 950, 0, None),
+            // A first revision with a prior.
+            (950, 950, 1, Some(949)),
+            // A later revision without a prior, at version 1, that names
+            // itself, or that is its identity.
+            (951, 950, 2, None),
+            (951, 950, 1, Some(950)),
+            (951, 950, 2, Some(951)),
+            (950, 950, 2, Some(949)),
+        ] {
+            assert!(
+                describe(&commitment(id, identity, version, prior)).is_err(),
+                "{id} {identity} {version} {prior:?}"
+            );
+        }
     }
 
     fn observation(prior: Option<&str>) -> ManualObservationV1 {

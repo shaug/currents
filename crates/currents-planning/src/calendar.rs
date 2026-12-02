@@ -193,11 +193,11 @@ impl CalendarEngine {
             }
             result.push(OccurrenceV1 {
                 key: OccurrenceKeyV1 {
-                    commitment_id: c.id,
+                    commitment_id: c.revision.identity,
                     series_generation: c.series_generation,
                     ordinal: Ordinal(n),
                 },
-                version: c.version,
+                version: c.revision.version,
                 legs,
                 due_date: CivilDateV1(due),
                 settlement_range: range,
@@ -346,7 +346,7 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
         RecurrenceV1::Annual(r) => (Some(r.interval), r.month, r.day.as_ref()),
     };
     let checks = [
-        (c.version == 0, "version"),
+        (c.revision.version == 0, "revision.version"),
         (c.series_generation == 0, "series_generation"),
         (interval == Some(0), "recurrence.interval"),
         (c.legs.is_empty() || c.legs.len() > 1000, "legs"),

@@ -30,7 +30,11 @@
         "value": {}
       },
       "start": "2026-11-09",
-      "version": 1,
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "version": 1,
+        "prior": null
+      },
       "series_generation": 1,
       "supersession": null,
       "calendar_data": {
@@ -1465,7 +1469,11 @@
         "value": {}
       },
       "start": "2026-11-09",
-      "version": 1,
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "version": 1,
+        "prior": null
+      },
       "series_generation": 1,
       "supersession": null,
       "calendar_data": {

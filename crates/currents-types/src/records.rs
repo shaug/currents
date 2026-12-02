@@ -24,8 +24,41 @@ use crate::{
     policy::{DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1, OwnershipPerimeterV1},
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1, PendingExpiryV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationDispositionV1},
+    schema::Schema,
     tagged,
+    walk::{Walk, Walker},
 };
+use serde::{Deserialize, Serialize};
+
+/// One revision of a record that keeps every revision. The first revision's
+/// ID is the record's identity, which every revision names; the first has
+/// version 1 and no prior, and each later one names the revision one version
+/// before it as its prior.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, bound(deserialize = "I: Deserialize<'de>"))]
+pub struct RevisionV1<I> {
+    #[serde(deserialize_with = "crate::schema::required")]
+    pub identity: I,
+    #[serde(deserialize_with = "crate::schema::required")]
+    pub version: u32,
+    #[serde(deserialize_with = "crate::schema::required")]
+    pub prior: Option<I>,
+}
+impl<I: Schema> Schema for RevisionV1<I> {
+    fn schema() -> serde_json::Value {
+        crate::schema::fields(&[
+            ("identity", I::schema()),
+            ("version", u32::schema()),
+            ("prior", Option::<I>::schema()),
+        ])
+    }
+}
+impl<I: Walk> Walk for RevisionV1<I> {
+    fn walk(&self, walker: &mut dyn Walker) {
+        self.identity.walk(walker);
+        self.prior.walk(walker);
+    }
+}
 
 tagged!(AuthoritativeRecordV1 {
  DateConversionPolicy(DateConversionPolicyV1), FrozenAccountingManifest(FrozenAccountingManifestV1), Dataset(DatasetDefinitionV1), DatasetPolicy(DatasetPolicyV1), UnitCatalog(UnitCatalogV1), AccountComponent(AccountComponentV1), AccountAlias(AccountAliasV1), OwnershipPerimeter(OwnershipPerimeterV1), ImportReceipt(ImportReceiptV1), ObservationVersion(ObservationVersionV1), AddressedParseProduct(AddressedParseProductV1), FinancialEvent(FinancialEventV1), FinancialLeg(FinancialLegV1), Decision(DecisionEnvelopeV1), Recognition(RecognitionV1), RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1), AccountingSegment(AccountingSegmentV1), SegmentReemission(SegmentReemissionV1), ReconciliationClaim(ReconciliationClaimV1), ReconciliationDisposition(ReconciliationDispositionV1), Organization(OrganizationRecordV1), Review(ReviewRecordV1), Commitment(CommitmentV1), OccurrenceMatch(OccurrenceMatchV1), Scenario(ScenarioV1), ForecastRun(ForecastRunV1), AccountCatalogRevision(AccountCatalogRevisionV1), ActivityAdoption(ActivityAdoptionV1), PendingExpiry(PendingExpiryV1), AssociationRevision(AssociationRevisionV1), RelationshipCapture(RelationshipCaptureV1), RelationshipParseRevision(RelationshipParseRevisionV1), Security(SecurityV1), Position(PositionV1), Trade(TradeV1), DatasetPolicyRevision(DatasetPolicyRevisionV1), HoldingsSnapshot(HoldingsSnapshotV1), OrganizationAssignment(OrganizationAssignmentV1), Reinvestment(ReinvestmentV1), CorporateAction(CorporateActionV1), OrganizationProposal(OrganizationProposalV1), RuleDefinition(RuleDefinitionV1), ManualObservation(ManualObservationV1), FxExchange(FxExchangeV1), RuleGrant(RuleGrantV1), FxRates(FxRatesV1), DisposalBasis(DisposalBasisV1), LoanPayment(LoanPaymentRecordV1), LotTransfer(LotTransferV1), SplitCorrection(SplitCorrectionV1)
@@ -96,7 +129,7 @@ impl AuthoritativeRecordV1 {
             R::UnitCatalog(v) => v.version,
             R::OwnershipPerimeter(v) => v.version,
             R::Organization(v) => v.version,
-            R::Commitment(v) => v.version,
+            R::Commitment(v) => v.revision.version,
             R::Scenario(v) => v.version,
             R::DatasetPolicyRevision(v) => v.version,
             R::OrganizationAssignment(v) => v.version,

@@ -31,6 +31,7 @@ fn commitment() -> (AuthoritativeRecordV1, CommitmentV1) {
         unreachable!()
     };
     commitment.id = id(90_000);
+    commitment.revision.identity = commitment.id;
     let PlanningAmountsV1::Nominal(amount) = &commitment.amounts else {
         unreachable!()
     };
