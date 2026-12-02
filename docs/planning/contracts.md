@@ -78,7 +78,7 @@ equals `length`.
 
 Files: `crates/currents-cipher/src/lib.rs`, `crates/currents-storage/src/{cipher,writer,schema,history,staging}.rs`, `crates/currents-storage/migrations/*.sql`, `vendor/doubleentry/`, `patches/doubleentry/{manifest.json,*.patch}`.
 
-`DatasetKey` is a non-Debug, zeroizing secret newtype acquired by the host. `CipherProfileV1` fixes SQLCipher 4/page4096/HMAC-SHA512/encrypted-header/raw256 and crypto-provider identity. `async EncryptedStore::open(path:&Path,key:DatasetKey,profile:CipherProfileV1)->Result<EncryptedStore,EngineError>` is private host/storage API; before all pool schema access it sets profile/key and proves cipher identity. `async EncryptedStore::close(self)->Result<(),EngineError>` awaits every connection. `EncryptedStore::history()->HistoryReader` reads the store's history and `EncryptedStore::writer()->&Writer` is its one writer. `async EncryptedStore::stage(bytes:&[u8])->Result<StagedBatchHandle,EngineError>` stores up to 100 MiB of content in the same encrypted database; `StagedBatchHandle` is an opaque private token whose only accessor is `digest()`. `Writer::commit` stages a commit's content itself from `PreparedCommit.evidence`, so its callers pass content bytes, never handles; C07 defines the validated evidence batch that supplies those bytes. `async HistoryReader::read_prefix(through:CommitSeq)->Result<Vec<DomainCommitV1>,EngineError>` reads at most 64 MiB. Larger histories stream: `async HistoryReader::stream_prefix(through:CommitSeq)->Result<HistoryStream,EngineError>` and `async HistoryReader::stream_after(after:CommitSeq,previous:Digest,through:CommitSeq)->Result<HistoryStream,EngineError>` read one fixed database snapshot, and `async HistoryStream::next()->Result<Option<DomainCommitV1>,EngineError>` verifies each commit's chain link and holds one bounded commit at a time.
+`DatasetKey` is a non-Debug, zeroizing secret newtype acquired by the host. `CipherProfileV1` fixes SQLCipher 4/page4096/HMAC-SHA512/encrypted-header/raw256 and crypto-provider identity. `async EncryptedStore::open(path:&Path,key:DatasetKey,profile:CipherProfileV1)->Result<EncryptedStore,EngineError>` is private host/storage API; before all pool schema access it sets profile/key and proves cipher identity. `async EncryptedStore::close(self)->Result<(),EngineError>` awaits every connection. `EncryptedStore::history()->HistoryReader` reads the store's history and `EncryptedStore::writer()->&Writer` is its one writer. `async EncryptedStore::stage(bytes:&[u8])->Result<StagedBatchHandle,EngineError>` stores up to 100 MiB of content in the same encrypted database; `StagedBatchHandle` is an opaque private token whose only accessor is `digest()`. `Writer::commit` stages a commit's content itself from `PreparedCommit.evidence`, so its callers pass content bytes, never handles; C07 defines the validated evidence batch that supplies those bytes. `async HistoryReader::stream_prefix(through:CommitSeq)->Result<HistoryStream,EngineError>` and `async HistoryReader::stream_after(after:CommitSeq,previous:Digest,through:CommitSeq)->Result<HistoryStream,EngineError>` read history from one fixed database snapshot, and `async HistoryStream::next()->Result<Option<DomainCommitV1>,EngineError>` verifies each commit's chain link and holds one bounded commit at a time.
 
 CUR-006 implementation details and qualification limits are in [encrypted storage](../encrypted-storage.md). `DatasetKey` and the immutable `CipherProfileV1` live in private currents-cipher; its `CipherPool` is trusted adapter plumbing with consuming awaited close. Storage owns `EncryptedStore` and schema attestation; accounting alone constructs the native store from the initialized pool. These private adapters may import the workspace's exact SQLx dependency for C04, but only cipher imports sys or initializes keys/profiles. No raw native handle, SQL or callback is exported to clients. Aggregate history/batch and production-host activation remain with their named owners.
 
@@ -151,7 +151,7 @@ rate.
 service's `PublishImport` route publishes it too; see
 [CUR-023 FX rates](#cur-023-fx-rates).
 
-`BoundedEvidence::new(name:&str,bytes:Vec<u8>,context:ImportContextV1)->Result<BoundedEvidence,EngineError>` bounds the input; `FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `EvidenceEngine::similarity_candidates(state:&DomainState,batch:&ValidatedEvidenceBatchV1)->Vec<ImportSimilarityCandidateV1>` lists review-only matches with no merge authority; `IdentityEngine::associate(state:&DomainState,request:&AssociationRequestV1)->Result<DecisionPlan,EngineError>` and `IdentityEngine::audit(state:&DomainState)->Result<(),EngineError>`; the CUR015 relationship route below defines the request. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:ReceiptId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
+`BoundedEvidence::new(name:&str,bytes:Vec<u8>,context:ImportContextV1)->Result<BoundedEvidence,EngineError>` bounds the input; `FileParser::parse(input:BoundedEvidence,profile:ParserProfileV1)->Result<CaptureBatchV1,EngineError>`; `EvidenceEngine::publish(state:&DomainState,batch:&ValidatedEvidenceBatchV1)->Result<DecisionPlan,EngineError>`; `EvidenceEngine::similarity_candidates(state:&DomainState,batch:&ValidatedEvidenceBatchV1)->Vec<ImportSimilarityCandidateV1>` lists review-only matches with no merge authority; `IdentityEngine::associate(state:&DomainState,request:&AssociationRequestV1)->Result<DecisionPlan,EngineError>` and `IdentityEngine::audit(state:&DomainState)->Result<(),EngineError>`; the CUR015 relationship route below defines the request. `ReadOnlyAdapter` methods `describe_capabilities()->AdapterCapabilitiesV1`, `async fetch_changes(cursor:Option<String>)->Result<CaptureBatchV1,EngineError>`, `async fetch_snapshot(scope:SourceScopeV1)->Result<CaptureBatchV1,EngineError>`, `async resume_import(receipt:ReceiptId)->Result<CaptureBatchV1,EngineError>`; source scope is explicit accounts/time/type. No write institution methods. `RefreshCoordinator::next_attempt(state:&ConnectionState,now:OffsetDateTime)->RefreshDecision` is deterministic; 24 hours schedule opt-in,1/5/30 minutes retry then next scheduled, Retry-After, lock/auth failures suppress attempts.
 
 ### CUR015 relationship route
 
@@ -166,7 +166,7 @@ returns it with its receipt and raw content.
 C03's opaque `ImportEvidence::new_relationship(capture:RelationshipCaptureBatchV1)`
 uses the same encrypted staged content closure as ordinary imports; no wire
 bytes or provider authority leak through this trusted in-process path.
-`RelationshipEvidenceEngine::publish(state:&DomainState,batch:ValidatedRelationshipCaptureV1)->Result<DecisionPlan,EngineError>`
+`RelationshipEvidenceEngine::publish(state:&DomainState,batch:&ValidatedRelationshipCaptureV1)->Result<DecisionPlan,EngineError>`
 publishes the capture. C06 checks original bytes before projection activation.
 
 `RelationshipParseRevisionV1 { id, schema_version, receipt_id, capture, prior_parse, profile, correction, row }`
@@ -178,7 +178,7 @@ facet, expected prior amount and explicit new amount. It never invents
 provider revisions or alters source identity, units, roles or dates.
 `ImportEvidence::new_relationship_parse(batch:RelationshipParseBatchV1)` binds
 this separate input, and
-`RelationshipParseEngine::publish(state:&DomainState,batch:ValidatedRelationshipParseV1)->Result<DecisionPlan,EngineError>`
+`RelationshipParseEngine::publish(state:&DomainState,batch:&ValidatedRelationshipParseV1)->Result<DecisionPlan,EngineError>`
 publishes it; domain and authenticated replay verify its deterministic derivation.
 Publication has no financial effect. `CapturedFacetBindingV1.parse_revision` is
 null for a binding to the original interpretation.
@@ -2001,7 +2001,7 @@ A holdings snapshot is evidence of what a source reports an account scope
 held on one day. It never changes a recognized quantity. The C07
 `SyntheticHoldings` profile parses one snapshot into a receipt, one `Holding`
 observation and product per position, and a snapshot draft.
-`EvidenceEngine::publish(state,ValidatedEvidenceBatchV1)` publishes them with a
+`EvidenceEngine::publish(state,&ValidatedEvidenceBatchV1)` publishes them with a
 version 1 `HoldingsSnapshotV1` and `NoEffect` accounting, through the service's
 `PublishImport` route.
 `AuthoritativeRecordV1` adds `HoldingsSnapshot(HoldingsSnapshotV1)`.
@@ -2754,7 +2754,7 @@ FxRatesV1 { id, schema_version, receipt, rates:Vec<FxRateV1> }
 A dated FX rate is evidence, apart from any exchange (ruling G2 on #32). The
 C07 `SyntheticRates` profile parses one rates file into a receipt and one
 `Valuation` observation and product per row.
-`EvidenceEngine::publish(state,ValidatedEvidenceBatchV1)` publishes them with
+`EvidenceEngine::publish(state,&ValidatedEvidenceBatchV1)` publishes them with
 a version 1 `FxRatesV1` and `NoEffect` accounting, through the service's
 `PublishImport` route.
 `AuthoritativeRecordV1` adds `FxRates(FxRatesV1)`, and C04 checks its

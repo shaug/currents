@@ -4,9 +4,8 @@ use currents_domain::correction::CorrectionEngine;
 use currents_domain::reconciliation::{ClaimApplicabilityV1, ReconciliationEngine};
 use currents_protocol::OperationV1;
 use currents_service as service_api;
-use currents_storage::{CommitControl, CommitFailure, EvidenceHashes, PreparedCommit};
+use currents_storage::{CommitControl, CommitFailure, PreparedCommit};
 use currents_types::{
-    accounting::AccountingIndexV1,
     commands::{
         AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1, NoEffectV1,
     },
@@ -28,12 +27,16 @@ mod claims;
 #[allow(dead_code)]
 mod fixture;
 use fixture::TermsMut;
+#[path = "support/replay.rs"]
+#[allow(dead_code)]
+mod replay;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
 #[path = "support/financial_service.rs"]
 #[allow(dead_code)]
 mod support_financial;
+use replay::replay_through;
 use support_financial::*;
 
 const ACCOUNT_A: u32 = 10;
@@ -189,30 +192,6 @@ async fn cur_017_storage_checks_dependency_kinds() {
     let after = store.writer().audited_prefix().await.unwrap();
     assert_eq!(after.through, CommitSeq(state.through().0 + 1));
     store.close().await.unwrap();
-}
-
-/// Replays `source` through `through` into the empty `destination`.
-async fn replay_through(
-    source: &currents_storage::HistoryReader,
-    through: CommitSeq,
-    destination: &currents_storage::EncryptedStore,
-) -> DomainState {
-    let empty = destination.writer().audited_prefix().await.unwrap();
-    let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
-    let mut stream = source.stream_prefix(through).await.unwrap();
-    while let Some(commit) = stream.next().await.unwrap() {
-        let mut next = state.clone();
-        currents_domain::ReplayEngine::apply(&mut next, &commit).unwrap();
-        next.set_accounting(
-            source
-                .rebuild_commit(destination, &state, &commit, &mut EvidenceHashes::new())
-                .await
-                .unwrap(),
-        );
-        state = next;
-    }
-    assert_eq!(state.through(), through);
-    state
 }
 
 #[tokio::test]

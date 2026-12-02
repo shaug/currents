@@ -256,7 +256,7 @@ fn cur_012_3() {
         EvidenceEngine::similarity_candidates(&existing, &validated).len(),
         1
     );
-    let plan = EvidenceEngine::publish(&existing, validated).unwrap();
+    let plan = EvidenceEngine::publish(&existing, &validated).unwrap();
     assert!(plan.records.iter().any(|r|matches!(r,AuthoritativeRecordV1::ObservationVersion(o) if o.id==id(11000) && o.prior_version.is_none())));
     assert!(plan.invalidations.is_empty());
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
@@ -299,7 +299,7 @@ fn cur_012_3() {
     );
     let original = state.records().clone();
     let plan =
-        EvidenceEngine::publish(&state, ValidatedEvidenceBatchV1::new(second).unwrap()).unwrap();
+        EvidenceEngine::publish(&state, &ValidatedEvidenceBatchV1::new(second).unwrap()).unwrap();
     assert_eq!(state.records(), &original);
     assert!(plan.records.iter().any(|r|matches!(r,AuthoritativeRecordV1::AddressedParseProduct(p) if p.product.parser_version=="2")));
     assert!(
@@ -383,7 +383,7 @@ fn cur_012_4() {
     let batch = parse(CSV.as_bytes().to_vec(), 1).unwrap();
     let plan = EvidenceEngine::publish(
         &DomainState::default(),
-        ValidatedEvidenceBatchV1::new(batch).unwrap(),
+        &ValidatedEvidenceBatchV1::new(batch).unwrap(),
     )
     .unwrap();
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
@@ -497,7 +497,7 @@ async fn persisted_reparse() {
         for content in validated.contents() {
             staged.push(store.stage(&content.bytes).await.unwrap());
         }
-        let plan = EvidenceEngine::publish(&state, validated).unwrap();
+        let plan = EvidenceEngine::publish(&state, &validated).unwrap();
         assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
         let r = result(generation + 800);
         let seq = if generation == 100 { 2 } else { 3 };
@@ -665,7 +665,7 @@ async fn persisted_attachment() {
     for content in validated.contents() {
         staged.push(store.stage(&content.bytes).await.unwrap());
     }
-    let plan = EvidenceEngine::publish(&DomainState::default(), validated).unwrap();
+    let plan = EvidenceEngine::publish(&DomainState::default(), &validated).unwrap();
     assert_eq!(plan.records.len(), 1);
     let result = CommandResultV1 {
         command_id: id(800),

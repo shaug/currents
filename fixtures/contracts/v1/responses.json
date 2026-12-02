@@ -4,7 +4,6 @@
     "value": {
       "approval_scope": {
         "accounts": [],
-        "fields": [],
         "operation": "Interpretation"
       },
       "closure_digest": "0000000000000000000000000000000000000000000000000000000000000000",

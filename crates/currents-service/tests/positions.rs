@@ -6,8 +6,7 @@ use currents_protocol::{
 };
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner};
 use currents_types::{
-    accounting::AccountingIndexV1,
-    commands::{CommandResultV1, CommandState, NativeHead},
+    commands::{CommandResultV1, CommandState},
     errors::ErrorClass,
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, ObservationKind, SourceAliasV1, SourceIdentityV1,
@@ -22,7 +21,6 @@ use currents_types::{
         MissingInputV1, PositionResponseV1,
     },
     records::AuthoritativeRecordV1,
-    state::DomainState,
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
 
@@ -31,6 +29,9 @@ mod counting;
 #[path = "../../currents-domain/tests/support/recognition.rs"]
 #[allow(dead_code)]
 mod fixture;
+#[path = "support/replay.rs"]
+#[allow(dead_code)]
+mod replay;
 #[path = "support/lifecycle.rs"]
 #[allow(dead_code)]
 mod support;
@@ -38,6 +39,7 @@ mod support;
 #[allow(dead_code)]
 mod support_financial;
 use counting::Counting;
+use replay::replay_through;
 use std::sync::Arc;
 use support_financial::*;
 
@@ -203,39 +205,6 @@ fn alias(connection: u32, original_id: &str) -> SourceAliasV1 {
     }
 }
 
-/// The state that stored history replays to through `through`, with its
-/// accounting index. `empty` is the native head before the genesis commit.
-async fn replay_through(
-    path: &std::path::Path,
-    empty: NativeHead,
-    through: CommitSeq,
-) -> DomainState {
-    let store = open(path).await;
-    let mut state = DomainState::new(AccountingIndexV1::empty(empty));
-    for commit in store.history().read_prefix(through).await.unwrap() {
-        let mut bytes = vec![];
-        for record in &commit.records {
-            if let AuthoritativeRecordV1::FrozenAccountingManifest(m) = record {
-                let mut stream = store
-                    .history()
-                    .stream_content(commit.seq, m.instructions.digest)
-                    .await
-                    .unwrap();
-                while let Some(chunk) = stream.next().await.unwrap() {
-                    bytes.extend(chunk);
-                }
-            }
-        }
-        let mut projection = state.clone();
-        currents_domain::ReplayEngine::apply(&mut projection, &commit).unwrap();
-        currents_accounting::AccountingAdapter::advance_index(&mut state, &commit, &bytes).unwrap();
-        projection.set_accounting(state.accounting().cloned().unwrap());
-        state = projection;
-    }
-    store.close().await.unwrap();
-    state
-}
-
 /// A position read at `head` for 15 November.
 fn read_basis(head: CommitSeq) -> ReadBasis {
     serde_json::from_value(serde_json::json!({
@@ -256,7 +225,6 @@ fn read_basis(head: CommitSeq) -> ReadBasis {
 struct World {
     dir: tempfile::TempDir,
     f: support::Fixture,
-    empty: NativeHead,
     focus: Name,
 }
 
@@ -287,7 +255,7 @@ impl World {
             })
             .collect();
         // Trusted synthetic history: no parser emits balance kinds yet.
-        let (mut f, empty) = bootstrap_genesis(
+        let (mut f, _) = bootstrap_genesis(
             &dir.path().join("policy.db"),
             &evidence,
             |n, observation, product| {
@@ -322,12 +290,7 @@ impl World {
             )
             .await;
         }
-        Self {
-            dir,
-            f,
-            empty,
-            focus,
-        }
+        Self { dir, f, focus }
     }
 
     async fn head(&self) -> CommitSeq {
@@ -404,12 +367,11 @@ impl World {
         ));
         let after = self.query(&read_basis(state.through())).await;
         // A query replayed through the prior commit reads as before.
-        let replayed = replay_through(
-            &self.dir.path().join("policy.db"),
-            self.empty.clone(),
-            prior,
-        )
-        .await;
+        let store = open(&self.dir.path().join("policy.db")).await;
+        let witness = open(&self.dir.path().join(format!("witness-{}.db", prior.0))).await;
+        let replayed = replay_through(&store.history(), prior, &witness).await;
+        witness.close().await.unwrap();
+        store.close().await.unwrap();
         let scope = AccountScope {
             accounts: vec![],
             components: vec![self.focus.component(self.focus)],

@@ -903,7 +903,7 @@ impl Generator {
         let contents = batch.contents.clone();
         let plan = EvidenceEngine::publish(
             &self.state,
-            ValidatedEvidenceBatchV1::new(batch).map_err(fail("validate batch"))?,
+            &ValidatedEvidenceBatchV1::new(batch).map_err(fail("validate batch"))?,
         )
         .map_err(fail("publish import"))?;
         // Stage only the content this publication references, as the

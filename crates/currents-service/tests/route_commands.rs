@@ -41,6 +41,7 @@ mod counting;
 #[allow(dead_code)]
 mod fixture;
 #[path = "support/replay.rs"]
+#[allow(dead_code)]
 mod replay;
 #[path = "../../currents-domain/tests/support/security_transfers.rs"]
 mod security_transfers;

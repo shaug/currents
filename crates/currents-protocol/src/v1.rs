@@ -129,7 +129,7 @@ impl QueryV1 {
         }
     }
 }
-dto!(ApprovalScopeV1 { accounts:Vec<AccountId>, operation:DecisionKind, fields:Vec<String> });
+dto!(ApprovalScopeV1 { accounts:Vec<AccountId>, operation:DecisionKind });
 dto!(PreviewV1 { digest:Digest, expected_head:CommitSeq, effects:EffectsV1, warnings:Vec<ErrorClass>, approval_scope:ApprovalScopeV1, closure_digest:Digest });
 tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(Vec<ReviewRecordV1>), Forecast(ForecastRunV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
