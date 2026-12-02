@@ -437,7 +437,7 @@ impl<'a> Statement<'a> {
                 Some(AuthoritativeRecordV1::ObservationVersion(o)) => {
                     // A claim compares current evidence only, so a later
                     // revision always means the evidence changed after it.
-                    if RecordId::from(dependencies::current_version(state, o.id)?) != *id {
+                    if RecordId::from(dependencies::current_version(state, o)) != *id {
                         return Err(dependencies::stale());
                     }
                     for (facet, kind) in facets(state, o.id)? {
@@ -897,7 +897,7 @@ fn holdings(
         match state.records().get(id) {
             Some(AuthoritativeRecordV1::ImportReceipt(_)) => {}
             Some(AuthoritativeRecordV1::ObservationVersion(o)) => {
-                if RecordId::from(dependencies::current_version(state, o.id)?) != *id {
+                if RecordId::from(dependencies::current_version(state, o)) != *id {
                     return Err(dependencies::stale());
                 }
                 for (facet, _) in facets(state, o.id)? {

@@ -497,7 +497,7 @@ fn revision(
     };
     let mut revised = prior.clone();
     revised.id = id(n);
-    revised.prior_version = Some(prior.id);
+    revised.revision = prior.revision.after(prior.id).unwrap();
     revised
         .reported_fields
         .retain(|field| field.name != "category");

@@ -15,7 +15,7 @@ use currents_types::{
     investments::HoldingsSnapshotV1,
     ledger::UnitDefinition,
     measure::Money,
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };
@@ -170,7 +170,7 @@ impl ValidatedEvidenceBatchV1 {
                 return Err(EngineError::refused("products").naming(product.id));
             }
             if observation.source != batch.source_identity
-                || observation.prior_version.is_some()
+                || observation.revision != RevisionV1::first(observation.id)
                 || observation.tombstone_of.is_some()
                 || observation.semantic_kind != kind(position)
                 || observation.sanitized_representation.len() > 1_048_576

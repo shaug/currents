@@ -256,7 +256,7 @@ fn cur_012_3() {
         1
     );
     let plan = EvidenceEngine::publish(&existing, &validated).unwrap();
-    assert!(plan.records.iter().any(|r|matches!(r,AuthoritativeRecordV1::ObservationVersion(o) if o.id==id(11000) && o.prior_version.is_none())));
+    assert!(plan.records.iter().any(|r|matches!(r,AuthoritativeRecordV1::ObservationVersion(o) if o.id==id(11000) && o.revision.prior.is_none())));
     assert!(plan.invalidations.is_empty());
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
     assert_eq!(existing.records().len(), 1);

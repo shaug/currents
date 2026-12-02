@@ -111,21 +111,10 @@ pub(crate) fn next_revision<I: Copy>(
     id: I,
     prior: Option<(I, &RevisionV1<I>)>,
 ) -> Result<RevisionV1<I>, EngineError> {
-    Ok(match prior {
-        None => RevisionV1 {
-            identity: id,
-            version: 1,
-            prior: None,
-        },
-        Some((prior, revision)) => RevisionV1 {
-            identity: revision.identity,
-            version: revision
-                .version
-                .checked_add(1)
-                .ok_or_else(EngineError::precision)?,
-            prior: Some(prior),
-        },
-    })
+    match prior {
+        None => Ok(RevisionV1::first(id)),
+        Some((prior, revision)) => revision.after(prior).ok_or_else(EngineError::precision),
+    }
 }
 
 impl OrganizationEngine {
@@ -671,10 +660,8 @@ impl<'a> Resolver<'a> {
 
     /// The latest explicit revision of observation version `id`.
     fn latest(&self, id: ObservationId) -> Result<&'a ObservationVersionV1, EngineError> {
-        let current = crate::dependencies::latest_version(self.records, id, "prior_version")?;
-        self.records
-            .find(current)
-            .ok_or_else(|| EngineError::refused("prior_version").naming(current))
+        crate::dependencies::latest_version(self.records, id)
+            .ok_or_else(|| EngineError::refused("allocations").naming(id))
     }
 }
 

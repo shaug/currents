@@ -13,7 +13,7 @@ use currents_types::{
     },
     policy::{DatasetDefinitionV1, OwnershipPerimeterV1},
     recognition::{AccountCatalogRevisionV1, AccountOriginV1, CatalogRequestV1, ControlRoleV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::{DomainState, RecordKind},
     time::{SourceValue, TemporalValue},
 };
@@ -135,7 +135,10 @@ fn same_identity(root: &AccountComponentV1, catalog: &SetAccountCatalogV1) -> bo
         && root.unit_id == catalog.unit_id
         && root.normal_sign == catalog.normal_sign
 }
-fn validate_aliases(state: &DomainState, request: &SetAccountCatalogV1) -> Result<(), EngineError> {
+pub(crate) fn validate_aliases(
+    state: &DomainState,
+    request: &SetAccountCatalogV1,
+) -> Result<(), EngineError> {
     if request.aliases.len() > 256 {
         return Err(EngineError::refused("catalog.aliases"));
     }
@@ -221,71 +224,16 @@ impl CatalogEngine {
         state: &DomainState,
         component: ComponentId,
     ) -> Result<Option<AccountCatalogRevisionV1>, EngineError> {
-        let Some(root) = state.records().find(component) else {
+        let records = state.records();
+        if records.find(component).is_none() {
             return Err(EngineError::refused("component_id").naming(component));
-        };
-        let revisions: Vec<_> = state
-            .records()
-            .entries::<AccountCatalogRevisionV1>()
-            .filter(|(_, r)| r.component_id == component)
-            .collect();
-        if revisions.is_empty() {
-            return Ok(None);
         }
-        let mut prior = None;
-        let mut seen = BTreeSet::new();
-        let mut current: Option<&AccountCatalogRevisionV1> = None;
-        loop {
-            let mut next = revisions.iter().filter(|(_, r)| r.prior_revision == prior);
-            let Some((id, revision)) = next.next() else {
-                break;
-            };
-            if next.next().is_some() || !seen.insert(revision.id) {
-                return Err(EngineError::refused("prior_revision").naming(revision.id));
-            }
-            if *id != RecordId::from(revision.id) || RecordId::from(revision.id) == component.into()
-            {
-                return Err(EngineError::refused("id").naming(revision.id));
-            }
-            if revision.account_id != root.account_id {
-                return Err(EngineError::refused("account_id").naming(revision.id));
-            }
-            if !same_identity(root, &revision.catalog) {
-                return Err(EngineError::refused("catalog").naming(revision.id));
-            }
-            let boundary = origin(&revision.origin, root.account_class)?;
-            if matches!(revision.origin, AccountOriginV1::Internal(_))
-                && root.opening_boundary != boundary
-            {
-                return Err(EngineError::refused("origin").naming(revision.id));
-            }
-            if let Some(old) = current {
-                if old.origin != revision.origin {
-                    return Err(EngineError::refused("origin").naming(revision.id));
-                }
-                if old
-                    .catalog
-                    .aliases
-                    .iter()
-                    .any(|a| !revision.catalog.aliases.contains(a))
-                {
-                    return Err(EngineError::refused("catalog.aliases").naming(revision.id));
-                }
-            } else if root
-                .aliases
-                .iter()
-                .any(|a| !revision.catalog.aliases.contains(a))
-            {
-                return Err(EngineError::refused("catalog.aliases").naming(revision.id));
-            }
-            validate_aliases(state, &revision.catalog)?;
-            current = Some(revision);
-            prior = Some(revision.id);
-        }
-        if seen.len() != revisions.len() {
-            return Err(EngineError::refused("prior_revision").naming(component));
-        }
-        Ok(current.cloned())
+        let chain = records
+            .of::<AccountCatalogRevisionV1>()
+            .find(|r| r.component_id == component);
+        Ok(chain
+            .and_then(|r| records.current(r.revision.identity))
+            .cloned())
     }
     pub fn set(
         state: &DomainState,
@@ -318,6 +266,7 @@ impl CatalogEngine {
         role_unit(&request.origin, &u)?;
         validate_aliases(state, c)?;
         let mut records = vec![];
+        let mut revision = RevisionV1::first(request.revision_id);
         let accounting = if let Some(record) = state.records().get(&c.component_id.into()) {
             let AuthoritativeRecordV1::AccountComponent(root) = record else {
                 return Err(EngineError::refused("catalog.component_id").naming(c.component_id));
@@ -332,12 +281,7 @@ impl CatalogEngine {
             if !request.overlaps.is_empty() {
                 return Err(EngineError::refused("overlaps").naming(c.component_id));
             }
-            let has_revision = state
-                .records()
-                .of::<AccountCatalogRevisionV1>()
-                .any(|r| r.component_id == c.component_id);
-            if has_revision {
-                let current = Self::current(state, c.component_id)?;
+            if let Some(current) = Self::latest(state, c.component_id)? {
                 if request.prior_revision != Some(current.id) {
                     return Err(EngineError::refused("prior_revision").naming(current.id));
                 }
@@ -352,6 +296,10 @@ impl CatalogEngine {
                 {
                     return Err(EngineError::refused("catalog.aliases").naming(current.id));
                 }
+                revision = current
+                    .revision
+                    .after(current.id)
+                    .ok_or_else(|| EngineError::refused("prior_revision").naming(current.id))?;
             } else {
                 if request.prior_revision.is_some() {
                     return Err(EngineError::refused("prior_revision").naming(c.component_id));
@@ -428,9 +376,9 @@ impl CatalogEngine {
         records.push(AuthoritativeRecordV1::AccountCatalogRevision(
             AccountCatalogRevisionV1 {
                 id: request.revision_id,
+                revision,
                 component_id: c.component_id,
                 account_id: c.account_id,
-                prior_revision: request.prior_revision,
                 catalog: c.clone(),
                 origin: request.origin.clone(),
             },

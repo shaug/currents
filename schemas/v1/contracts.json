@@ -296,26 +296,49 @@
             }
           ]
         },
-        "prior_revision": {
-          "anyOf": [
-            {
+        "revision": {
+          "additionalProperties": false,
+          "properties": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
               },
               "type": "string"
             },
-            {
-              "type": "null"
+            "prior": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
             }
-          ]
+          },
+          "required": [
+            "identity",
+            "version",
+            "prior"
+          ],
+          "type": "object"
         }
       },
       "required": [
         "id",
+        "revision",
         "component_id",
         "account_id",
-        "prior_revision",
         "catalog",
         "origin"
       ],
@@ -9041,20 +9064,6 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
-                "prior_version": {
-                  "anyOf": [
-                    {
-                      "format": "uuid",
-                      "not": {
-                        "const": "00000000-0000-0000-0000-000000000000"
-                      },
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
                 "reported_fields": {
                   "items": {
                     "additionalProperties": false,
@@ -9153,6 +9162,43 @@
                   },
                   "maxItems": 16384,
                   "type": "array"
+                },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 },
                 "sanitized_representation": {
                   "maxLength": 1048576,
@@ -9319,13 +9365,13 @@
               },
               "required": [
                 "id",
+                "revision",
                 "source",
                 "original_ids",
                 "sanitized_representation",
                 "reported_fields",
                 "temporal",
                 "semantic_kind",
-                "prior_version",
                 "tombstone_of",
                 "content_digest"
               ],
@@ -18038,26 +18084,49 @@
                     }
                   ]
                 },
-                "prior_revision": {
-                  "anyOf": [
-                    {
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
                       },
                       "type": "string"
                     },
-                    {
-                      "type": "null"
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
                     }
-                  ]
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 }
               },
               "required": [
                 "id",
+                "revision",
                 "component_id",
                 "account_id",
-                "prior_revision",
                 "catalog",
                 "origin"
               ],
@@ -23472,24 +23541,47 @@
                     }
                   ]
                 },
-                "prior_observation": {
-                  "anyOf": [
-                    {
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
                       },
                       "type": "string"
                     },
-                    {
-                      "type": "null"
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
                     }
-                  ]
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 }
               },
               "required": [
                 "id",
-                "prior_observation",
+                "revision",
                 "component",
                 "amount",
                 "as_of",
@@ -54634,20 +54726,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "prior_version": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
                       "reported_fields": {
                         "items": {
                           "additionalProperties": false,
@@ -54746,6 +54824,43 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
+                      },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "sanitized_representation": {
                         "maxLength": 1048576,
@@ -54912,13 +55027,13 @@
                     },
                     "required": [
                       "id",
+                      "revision",
                       "source",
                       "original_ids",
                       "sanitized_representation",
                       "reported_fields",
                       "temporal",
                       "semantic_kind",
-                      "prior_version",
                       "tombstone_of",
                       "content_digest"
                     ],
@@ -63631,26 +63746,49 @@
                           }
                         ]
                       },
-                      "prior_revision": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
+                      "revision",
                       "component_id",
                       "account_id",
-                      "prior_revision",
                       "catalog",
                       "origin"
                     ],
@@ -69065,24 +69203,47 @@
                           }
                         ]
                       },
-                      "prior_observation": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
-                      "prior_observation",
+                      "revision",
                       "component",
                       "amount",
                       "as_of",
@@ -74216,20 +74377,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "prior_version": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
                       "reported_fields": {
                         "items": {
                           "additionalProperties": false,
@@ -74328,6 +74475,43 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
+                      },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "sanitized_representation": {
                         "maxLength": 1048576,
@@ -74494,13 +74678,13 @@
                     },
                     "required": [
                       "id",
+                      "revision",
                       "source",
                       "original_ids",
                       "sanitized_representation",
                       "reported_fields",
                       "temporal",
                       "semantic_kind",
-                      "prior_version",
                       "tombstone_of",
                       "content_digest"
                     ],
@@ -83213,26 +83397,49 @@
                           }
                         ]
                       },
-                      "prior_revision": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
+                      "revision",
                       "component_id",
                       "account_id",
-                      "prior_revision",
                       "catalog",
                       "origin"
                     ],
@@ -88647,24 +88854,47 @@
                           }
                         ]
                       },
-                      "prior_observation": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
-                      "prior_observation",
+                      "revision",
                       "component",
                       "amount",
                       "as_of",

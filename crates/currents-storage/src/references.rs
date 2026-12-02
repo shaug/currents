@@ -18,13 +18,14 @@ use currents_types::{
         AccountingSegmentV1, FinancialLegV1, InterpretationV1, RecognitionCorrectionRemapV1,
         RecognitionV1, ReplacedLegsV1, UnitCatalogV1,
     },
+    manual::ManualObservationV1,
     organization::{
         OrganizationAssignmentV1, OrganizationRecordV1, OrganizationSourceV1, RuleDefinitionV1,
         RuleGrantV1,
     },
     planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, ScenarioV1, SettlementRuleV1},
     policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1},
-    recognition::{ActivityStatusV1, SourceFacetBindingV1},
+    recognition::{AccountCatalogRevisionV1, ActivityStatusV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
     state::{KINDS, RecordKind},
     time::{ReadBasis, SourceValue},
@@ -368,24 +369,28 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
     match record {
         AuthoritativeRecordV1::AccountCatalogRevision(r) => {
             if RecordId::from(r.id) == r.component_id.into()
-                || r.prior_revision == Some(r.id)
                 || r.component_id != r.catalog.component_id
                 || r.account_id != r.catalog.account_id
             {
                 return Err(EngineError::invalid());
             }
+            m.revision(AccountCatalogRevisionV1::KIND, r.id, &r.revision)?;
+            // A component has one chain: its first revision defines the
+            // component's chain once, and each later revision's prior
+            // revises the same component.
             m.define(
                 "CatalogComponentRevision",
                 scoped(r.component_id, r.id),
                 0,
                 false,
             );
-            if let Some(prior) = r.prior_revision {
-                m.reference(
+            match r.revision.prior {
+                None => m.define("CatalogComponent", r.component_id, 0, false),
+                Some(prior) => m.reference(
                     &["CatalogComponentRevision"],
                     scoped(r.component_id, prior),
                     None,
-                );
+                ),
             }
         }
         AuthoritativeRecordV1::RelationshipParseRevision(p) => {
@@ -515,6 +520,11 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
         }
         AuthoritativeRecordV1::ObservationVersion(observation) => {
+            m.revision(
+                ObservationVersionV1::KIND,
+                observation.id,
+                &observation.revision,
+            )?;
             m.contents.push(Content {
                 digest: observation.content_digest,
                 size: None,
@@ -639,17 +649,15 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.interpretation(&action.interpretation);
         }
         AuthoritativeRecordV1::ManualObservation(observation) => {
-            if observation.prior_observation == Some(observation.id) {
-                return Err(EngineError::invalid());
-            }
+            m.revision(
+                ManualObservationV1::KIND,
+                observation.id,
+                &observation.revision,
+            )?;
             m.many(
                 &[ImportReceiptV1::KIND, ObservationVersionV1::KIND],
                 &observation.evidence,
             );
-            // One observation replaces each prior one, so a chain never forks.
-            if let Some(prior) = observation.prior_observation {
-                m.define("ManualObservationSuccessor", prior, 0, false);
-            }
         }
         AuthoritativeRecordV1::LoanPayment(payment) => {
             // A payment adopts its cash leg and its principal leg once each.
@@ -780,7 +788,6 @@ mod tests {
         investments::{DisposalBasisV1, DisposalV1, HoldingsSnapshotV1},
         ledger::RecognitionCorrectionRevisionV1,
         loans::LoanPaymentRecordV1,
-        manual::ManualObservationV1,
         policy::DatasetPolicyRevisionV1,
         recognition::PendingExpiryV1,
     };
@@ -879,14 +886,15 @@ mod tests {
         serde_json::from_value(record).unwrap()
     }
 
+    fn defines(m: &Metadata, kind: &str, id: &str, version: i64) -> bool {
+        m.definitions
+            .iter()
+            .any(|d| d.kind == kind && d.id == id && d.version == version)
+    }
+
     #[test]
     fn revisions_form_one_chain_per_identity() {
         let identity = "00000000-0000-0000-0000-000000000950";
-        let defines = |m: &Metadata, kind: &str, id: &str, version: i64| {
-            m.definitions
-                .iter()
-                .any(|d| d.kind == kind && d.id == id && d.version == version)
-        };
         for kind in [
             CommitmentV1::KIND,
             DatasetPolicyV1::KIND,
@@ -898,6 +906,9 @@ mod tests {
             RuleGrantV1::KIND,
             SecurityV1::KIND,
             AssociationRevisionV1::KIND,
+            ObservationVersionV1::KIND,
+            ManualObservationV1::KIND,
+            AccountCatalogRevisionV1::KIND,
         ] {
             let (versions, links) = (format!("{kind}Version"), format!("{kind}Link"));
             // The first revision is its own identity at version 1.
@@ -986,27 +997,36 @@ mod tests {
         }));
     }
 
-    fn observation(prior: Option<&str>) -> ManualObservationV1 {
-        serde_json::from_value(serde_json::json!({
-            "id": "00000000-0000-0000-0000-000000000902",
-            "prior_observation": prior,
-            "component": "00000000-0000-0000-0000-000000000811",
-            "amount": {"coefficient": "40000000", "scale": 2, "unit_id": "00000000-0000-0000-0000-000000000001"},
-            "as_of": {"kind": "Date", "civil": "2026-06-30", "original_text": "2026-06-30"},
-            "method": "synthetic appraisal",
-            "evidence": ["00000000-0000-0000-0000-000000000880"],
-            "ownership_share": {"state": "Known", "value": {"numerator": "1", "denominator": "2"}}
-        }))
-        .unwrap()
+    #[test]
+    fn a_component_has_one_catalog_chain() {
+        let component = "00000000-0000-0000-0000-000000000001";
+        let kind = AccountCatalogRevisionV1::KIND;
+        let first = describe(&revised(kind, 950, 950, 1, None)).unwrap();
+        assert!(defines(&first, "CatalogComponent", component, 0));
+        let later = describe(&revised(kind, 951, 950, 2, Some(950))).unwrap();
+        assert!(
+            later
+                .definitions
+                .iter()
+                .all(|d| d.kind != "CatalogComponent")
+        );
+        let prior = scoped(component, "00000000-0000-0000-0000-000000000950");
+        assert!(
+            later
+                .references
+                .iter()
+                .any(|r| r.kinds == ["CatalogComponentRevision"] && r.id == prior)
+        );
     }
 
     #[test]
-    fn manual_observation_references_component_evidence_and_prior() {
-        let prior = "00000000-0000-0000-0000-000000000900";
-        let m = describe(&AuthoritativeRecordV1::ManualObservation(observation(
-            Some(prior),
-        )))
-        .unwrap();
+    fn manual_observation_references_component_and_evidence() {
+        let mut observation: serde_json::Value =
+            serde_json::to_value(revised(ManualObservationV1::KIND, 902, 902, 1, None)).unwrap();
+        observation["value"]["component"] = "00000000-0000-0000-0000-000000000811".into();
+        observation["value"]["evidence"] =
+            serde_json::json!(["00000000-0000-0000-0000-000000000880"]);
+        let m = describe(&serde_json::from_value(observation).unwrap()).unwrap();
         let refers = |kinds: &[&str], id: &str| {
             m.references
                 .iter()
@@ -1014,23 +1034,7 @@ mod tests {
         };
         assert!(refers(&["AccountComponent"], "811"));
         assert!(refers(&["ImportReceipt", "ObservationVersion"], "880"));
-        assert!(refers(&["ManualObservation"], "900"));
         assert!(refers(&["Unit"], "001"));
-        assert!(
-            m.definitions
-                .iter()
-                .any(|d| d.kind == "ManualObservationSuccessor" && d.id == prior)
-        );
-        let first = describe(&AuthoritativeRecordV1::ManualObservation(observation(None))).unwrap();
-        assert!(
-            first
-                .definitions
-                .iter()
-                .all(|d| d.kind == "ManualObservation")
-        );
-        let mut own = observation(None);
-        own.prior_observation = Some(own.id);
-        assert!(describe(&AuthoritativeRecordV1::ManualObservation(own)).is_err());
     }
 
     fn payment(principal: serde_json::Value) -> LoanPaymentRecordV1 {

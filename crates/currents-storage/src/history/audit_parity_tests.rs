@@ -356,10 +356,12 @@ async fn count_boundary(bound: CountBound) {
             valid.records = (0..limit)
                 .map(|n| {
                     observation.id = id(10_000 + n as u128);
+                    observation.revision.identity = observation.id;
                     AuthoritativeRecordV1::ObservationVersion(observation.clone())
                 })
                 .collect();
             observation.id = id(90_000);
+            observation.revision.identity = observation.id;
             AuthoritativeRecordV1::ObservationVersion(observation)
         }
     };

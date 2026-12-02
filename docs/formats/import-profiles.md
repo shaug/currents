@@ -122,9 +122,9 @@ reparse time. Receipt time remains the separate ImportReceipt.received_time.
 The exact file and lossless normalized row representations are retained by digest.
 Row order and original identifiers are preserved, including file/row identities
 when no stable provider ID exists. A later file does not establish provider
-revision order. `prior_version` and `tombstone_of` are not inferred from receipt
-time. Similar observations from different files are returned as review candidates,
-never silently merged or recognized.
+revision order. An observation version's `revision` and `tombstone_of` are not
+inferred from receipt time. Similar observations from different files are
+returned as review candidates, never silently merged or recognized.
 
 `AddressedParseProductV1` adds an explicit accepted `ParseProductId` and
 the balance facets' kinds around `ParseProductV1`. Its authoritative record kind is

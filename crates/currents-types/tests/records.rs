@@ -144,11 +144,17 @@ fn source(n: u128) -> SourceIdentityV1 {
     }
 }
 
-/// An observation version under `n` from source `version` that revises
-/// version `1 + version`, with the original IDs `shared` and `id-{version}`.
+/// An observation version under `n` from source `version` that revises the
+/// observation whose identity is `1 + version`, with the original IDs
+/// `shared` and `id-{version}`. Its version falls as `n` rises.
 fn observation(n: u128, version: u128) -> AuthoritativeRecordV1 {
     AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
         id: id(n),
+        revision: RevisionV1 {
+            identity: id(1 + version),
+            version: 20 - u32::try_from(n).unwrap(),
+            prior: Some(id(1 + version)),
+        },
         source: source(version),
         original_ids: vec!["shared".into(), format!("id-{version}")],
         sanitized_representation: "synthetic".into(),
@@ -157,7 +163,6 @@ fn observation(n: u128, version: u128) -> AuthoritativeRecordV1 {
             original_text: "synthetic".into(),
         },
         semantic_kind: ObservationKind::Movement,
-        prior_version: Some(id(1 + version)),
         tombstone_of: None,
         content_digest: Digest([0; 32]),
     })
@@ -201,8 +206,9 @@ fn receipt(n: u128, version: u128) -> AuthoritativeRecordV1 {
 /// observation version `1000 + version`; an adoption, recognition or
 /// association revision binds facet `2000 + version`; an observation version
 /// or a receipt comes from source `version`; a leg is on account
-/// `3000 + version`; a commitment, unit catalog or association revision
-/// revises the record whose identity is `1 + version`, at version `20 - n`.
+/// `3000 + version`; a commitment, unit catalog, association revision or
+/// observation version revises the record whose identity is `1 + version`, at
+/// version `20 - n`.
 fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
     match kind {
         10 => commitment(n, version),
@@ -260,6 +266,30 @@ fn write() -> impl Strategy<Value = Write> {
 fn scan<K: RecordKind>(records: &Records) -> Vec<&K> {
     records.values().filter_map(K::of).collect()
 }
+/// The revisions of the record `identity` names come by version, each with
+/// the ID it is stored under, and its current revision is the latest one.
+fn assert_revisions_match_scan<I: KindId>(records: &Records, identity: I)
+where
+    I::Record: Revised + PartialEq + std::fmt::Debug,
+{
+    let mut scanned: Vec<(RecordId, &I::Record)> = records
+        .iter()
+        .filter_map(|(id, record)| Some((*id, I::Record::of(record)?)))
+        .filter(|(_, record)| record.revision().identity == identity)
+        .collect();
+    scanned.sort_by_key(|(_, record)| record.revision().version);
+    let revisions: Vec<&I::Record> = scanned.iter().map(|(_, record)| *record).collect();
+    assert_eq!(
+        records.revision_entries(identity).collect::<Vec<_>>(),
+        scanned
+    );
+    assert_eq!(records.revisions(identity).collect::<Vec<_>>(), revisions);
+    assert_eq!(
+        records.revisions(identity).rev().collect::<Vec<_>>(),
+        revisions.iter().rev().copied().collect::<Vec<_>>()
+    );
+    assert_eq!(records.current(identity), revisions.last().copied());
+}
 /// Whether `record` binds `facet`, read from the record itself.
 fn binds(record: &AuthoritativeRecordV1, facet: FacetId) -> bool {
     match record {
@@ -276,22 +306,6 @@ fn binds(record: &AuthoritativeRecordV1, facet: FacetId) -> bool {
         }
         _ => false,
     }
-}
-fn assert_revisions_match_scan<I: KindId>(records: &Records, identity: I)
-where
-    I::Record: Revised + PartialEq + std::fmt::Debug,
-{
-    let mut scanned: Vec<&I::Record> = scan::<I::Record>(records)
-        .into_iter()
-        .filter(|r| r.revision().identity == identity)
-        .collect();
-    scanned.sort_by_key(|r| r.revision().version);
-    assert_eq!(records.revisions(identity).collect::<Vec<_>>(), scanned);
-    assert_eq!(
-        records.revisions(identity).rev().collect::<Vec<_>>(),
-        scanned.iter().rev().copied().collect::<Vec<_>>()
-    );
-    assert_eq!(records.current(identity), scanned.last().copied());
 }
 fn assert_reads_match_scan(records: &Records) {
     assert_eq!(
@@ -353,22 +367,15 @@ fn assert_reads_match_scan(records: &Records) {
             records.get(&review.into()).and_then(ReviewRecordV1::of)
         );
     }
-    // A record's revisions come by version, and its current revision is the
-    // latest one. Records of several kinds may share an identity here.
+    // Records of several kinds may share an identity here.
     for n in 1..4 {
         assert_revisions_match_scan::<CommitmentId>(records, id(n));
         assert_revisions_match_scan::<UnitCatalogId>(records, id(n));
         assert_revisions_match_scan::<AssociationId>(records, id(n));
+        assert_revisions_match_scan::<ObservationId>(records, id(n));
     }
     for n in 1..12 {
         let version: ObservationId = id(n);
-        assert_eq!(
-            records.successors(version).collect::<Vec<_>>(),
-            scan::<ObservationVersionV1>(records)
-                .into_iter()
-                .filter(|o| o.prior_version == Some(version))
-                .collect::<Vec<_>>()
-        );
         let leg: LegId = id(n);
         assert_eq!(
             records.listing(leg).collect::<Vec<_>>(),

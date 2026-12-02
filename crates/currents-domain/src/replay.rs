@@ -2,10 +2,9 @@
 use currents_types::{
     commands::{CommandState, DecisionPlan, DomainCommitV1},
     errors::EngineError,
-    evidence::ObservationVersionV1,
-    ids::{ObservationId, RecordId},
+    ids::RecordId,
     records::AuthoritativeRecordV1,
-    state::{DomainState, KindId, RecordKind, Records},
+    state::{DomainState, KindId, RecordKind, Records, Revised},
 };
 use std::collections::BTreeMap;
 pub struct ReplayEngine;
@@ -345,25 +344,24 @@ impl<'a> Overlay<'a> {
     pub(crate) fn of<K: RecordKind>(self) -> impl Iterator<Item = &'a K> + Clone {
         self.entries::<K>().map(|(_, record)| record)
     }
-    /// The observation versions that name `version` as their prior: the
-    /// base's that the written records leave in place, then the written ones.
-    pub(crate) fn successors(
-        self,
-        version: ObservationId,
-    ) -> impl Iterator<Item = &'a ObservationVersionV1> {
+    /// The latest revision of the record `identity` names: the latest of
+    /// the base's revisions that the written records leave in place and the
+    /// written ones.
+    pub(crate) fn current<I: KindId>(self, identity: I) -> Option<&'a I::Record>
+    where
+        I::Record: Revised,
+    {
         let over = self.over;
-        let written = over.values().filter_map(move |record| match record {
-            Some(AuthoritativeRecordV1::ObservationVersion(o))
-                if o.prior_version == Some(version) =>
-            {
-                Some(o)
-            }
-            _ => None,
-        });
+        let written = over
+            .values()
+            .filter_map(|record| I::Record::of(record.as_ref()?))
+            .filter(|record| record.revision().identity == identity);
         self.base
-            .successors(version)
-            .filter(move |o| !over.contains_key(&o.id.into()))
+            .revision_entries(identity)
+            .filter(|(id, _)| !over.contains_key(id))
+            .map(|(_, record)| record)
             .chain(written)
+            .max_by_key(|record| record.revision().version)
     }
 }
 /// The records a plan writes, by ID, to read over the state's records with

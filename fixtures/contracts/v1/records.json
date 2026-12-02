@@ -172,8 +172,12 @@
       "content_digest": "0000000000000000000000000000000000000000000000000000000000000000",
       "id": "00000000-0000-0000-0000-000000000001",
       "original_ids": [],
-      "prior_version": null,
       "reported_fields": [],
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      },
       "sanitized_representation": "synthetic",
       "semantic_kind": "Movement",
       "source": {
@@ -558,7 +562,11 @@
       "origin": {
         "kind": "External"
       },
-      "prior_revision": null
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      }
     }
   },
   {
@@ -909,7 +917,11 @@
       "ownership_share": {
         "state": "Missing"
       },
-      "prior_observation": null
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      }
     }
   },
   {

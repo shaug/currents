@@ -1750,7 +1750,7 @@ fn revised(
     };
     let mut observation = prior.clone();
     observation.id = id(n);
-    observation.prior_version = Some(prior.id);
+    observation.revision = prior.revision.after(prior.id).unwrap();
     let Some(AuthoritativeRecordV1::AddressedParseProduct(product)) =
         state.records().get(&RecordId::from(binding.parse_product))
     else {

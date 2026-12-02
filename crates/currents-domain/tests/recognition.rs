@@ -825,7 +825,7 @@ fn catalog_batch_commit(
     let mut first = CatalogEngine::current(prior, id(11)).unwrap();
     let mut second = CatalogEngine::current(prior, second_component).unwrap();
     for (revision, new_id) in [(&mut first, id(98001)), (&mut second, id(98002))] {
-        revision.prior_revision = Some(revision.id);
+        revision.revision = revision.revision.after(revision.id).unwrap();
         revision.id = new_id;
         if collision {
             revision.catalog.aliases.push(SourceAliasV1 {
@@ -846,7 +846,7 @@ fn catalog_batch_commit(
             prior,
             &CatalogRequestV1 {
                 revision_id: revision.id,
-                prior_revision: revision.prior_revision,
+                prior_revision: revision.revision.prior,
                 catalog: revision.catalog.clone(),
                 ownership: root.ownership.clone(),
                 origin: revision.origin.clone(),
@@ -861,9 +861,10 @@ fn catalog_batch_commit(
     ];
     admission::unposted(prior, records)
 }
-fn assert_catalog_batch_rejected(component: ComponentId, collision: bool) {
+#[test]
+fn catalog_batch_alias_replay_is_atomic() {
     let prior = monetary_state();
-    let commit = catalog_batch_commit(&prior, component, collision).commit;
+    let commit = catalog_batch_commit(&prior, id(31), true).commit;
     for reverse in [false, true] {
         let mut candidate = commit.clone();
         if reverse {
@@ -879,14 +880,6 @@ fn assert_catalog_batch_rejected(component: ComponentId, collision: bool) {
             prior.accounting().unwrap().prefix
         );
     }
-}
-#[test]
-fn catalog_batch_fork_replay_is_atomic() {
-    assert_catalog_batch_rejected(id(11), false);
-}
-#[test]
-fn catalog_batch_alias_replay_is_atomic() {
-    assert_catalog_batch_rejected(id(31), true);
 }
 #[test]
 fn catalog_batch_independent_replay_and_single_prefixes_pass() {

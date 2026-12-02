@@ -58,8 +58,8 @@ pub(crate) fn validate_transition(
                     return Err(EngineError::refused("records").naming(revision.component_id));
                 };
                 // Independent plans share the prior prefix. Their combined
-                // projection must still have one chain and unambiguous aliases.
-                CatalogEngine::current(next, revision.component_id)?;
+                // projection must still have unambiguous aliases.
+                crate::catalog::validate_aliases(next, &revision.catalog)?;
                 // Only a creation request declares overlaps, and no two
                 // totals in the combined projection list one part.
                 let overlaps = if prior.contains_key(&revision.component_id.into()) {
@@ -78,7 +78,7 @@ pub(crate) fn validate_transition(
                 }
                 let request = CatalogRequestV1 {
                     revision_id: revision.id,
-                    prior_revision: revision.prior_revision,
+                    prior_revision: revision.revision.prior,
                     catalog: revision.catalog.clone(),
                     ownership: root.ownership.clone(),
                     origin: revision.origin.clone(),

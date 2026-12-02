@@ -616,6 +616,7 @@ async fn append_import_history(
         }),
         AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
             id: product.source_version_id,
+            revision: RevisionV1::first(product.source_version_id),
             source: identity,
             original_ids: vec!["synthetic-row".into()],
             sanitized_representation: "synthetic retained capture".into(),
@@ -625,7 +626,6 @@ async fn append_import_history(
                 original_text: "2024-06-29".into(),
             },
             semantic_kind: ObservationKind::Movement,
-            prior_version: None,
             tombstone_of: None,
             content_digest: raw.digest(),
         }),

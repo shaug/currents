@@ -250,13 +250,13 @@ impl World {
     ) -> EvidenceLineV1 {
         let observation = ObservationVersionV1 {
             id: id(n),
+            revision: RevisionV1::first(id(n)),
             source: source(),
             original_ids: vec![format!("row:{n}")],
             sanitized_representation: "synthetic".into(),
             reported_fields: vec![],
             temporal: temporal.clone(),
             semantic_kind: kind,
-            prior_version: None,
             tombstone_of: None,
             content_digest: Digest([0; 32]),
         };
@@ -743,12 +743,13 @@ fn cur_017_activity_digest_ignores_posting_ids() {
     let mut revised = World::complete();
     let deposit = revised.line("deposit").observation;
     revised.observe(7100, ObservationKind::Movement, 100, date("2026-11-12"));
+    let revision = revised.state.records().find(deposit).unwrap().revision;
     let Some(AuthoritativeRecordV1::ObservationVersion(next)) =
         revised.state.records_mut().get_mut(&id(7100))
     else {
         unreachable!()
     };
-    next.prior_version = Some(deposit);
+    next.revision = revision.after(deposit).unwrap();
     let error = ReconciliationEngine::evaluate(&revised.state, &revised.request()).unwrap_err();
     assert_eq!(error.class, ErrorClass::StaleBasis);
 }
@@ -1326,12 +1327,13 @@ fn cur_017_input_changes_invalidate() {
     let (mut world, k) = World::confirmed();
     let deposit = world.line("deposit").observation;
     world.observe(3700, ObservationKind::Movement, 100, date("2026-11-12"));
+    let prior = world.state.records().find(deposit).unwrap().revision;
     let Some(AuthoritativeRecordV1::ObservationVersion(revision)) =
         world.state.records_mut().get_mut(&id(3700))
     else {
         unreachable!()
     };
-    revision.prior_version = Some(deposit);
+    revision.revision = prior.after(deposit).unwrap();
     world.advance();
     assert_eq!(
         applicability(&world.state, k.id),

@@ -44,14 +44,25 @@ pub struct RevisionV1<I> {
     #[serde(deserialize_with = "crate::schema::required")]
     pub prior: Option<I>,
 }
-impl<I> RevisionV1<I> {
-    /// The first revision of the record `identity` names.
+impl<I: Copy> RevisionV1<I> {
+    /// The first revision of the record `identity` names: its own identity
+    /// at version 1, with no prior.
     pub fn first(identity: I) -> Self {
         Self {
             identity,
             version: 1,
             prior: None,
         }
+    }
+    /// The revision after this one, which names `prior`, the ID of this
+    /// revision's record, as its prior. `None` when the version would
+    /// overflow.
+    pub fn after(&self, prior: I) -> Option<Self> {
+        Some(Self {
+            identity: self.identity,
+            version: self.version.checked_add(1)?,
+            prior: Some(prior),
+        })
     }
 }
 impl<I: Schema> Schema for RevisionV1<I> {
@@ -139,6 +150,9 @@ impl AuthoritativeRecordV1 {
             R::UnitCatalog(v) => v.revision.version,
             R::Organization(v) => v.revision.version,
             R::Commitment(v) => v.revision.version,
+            R::ObservationVersion(v) => v.revision.version,
+            R::AccountCatalogRevision(v) => v.revision.version,
+            R::ManualObservation(v) => v.revision.version,
             R::Scenario(v) => v.revision.version,
             R::DatasetPolicyRevision(v) => v.version,
             R::OrganizationAssignment(v) => v.revision.version,
@@ -152,7 +166,6 @@ impl AuthoritativeRecordV1 {
             | R::AccountAlias(_)
             | R::OwnershipPerimeter(_)
             | R::ImportReceipt(_)
-            | R::ObservationVersion(_)
             | R::AddressedParseProduct(_)
             | R::FinancialEvent(_)
             | R::FinancialLeg(_)
@@ -166,7 +179,6 @@ impl AuthoritativeRecordV1 {
             | R::Review(_)
             | R::OccurrenceMatch(_)
             | R::ForecastRun(_)
-            | R::AccountCatalogRevision(_)
             | R::ActivityAdoption(_)
             | R::PendingExpiry(_)
             | R::RelationshipCapture(_)
@@ -177,7 +189,6 @@ impl AuthoritativeRecordV1 {
             | R::Reinvestment(_)
             | R::CorporateAction(_)
             | R::OrganizationProposal(_)
-            | R::ManualObservation(_)
             | R::FxExchange(_)
             | R::FxRates(_)
             | R::DisposalBasis(_)
