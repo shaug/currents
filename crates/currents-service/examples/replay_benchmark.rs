@@ -41,7 +41,7 @@ use currents_domain::{
     recognition::RecognitionEngine,
 };
 use currents_protocol::{
-    AuthorizationEnvelope, CommandBodyV1, OperationV1, ProtocolVersion, QueryKindV1, QueryV1,
+    AuthorizationEnvelope, CommandBodyV1, OperationV1, PositionQueryV1, ProtocolVersion, QueryV1,
     RequestContext, TrustedClock,
 };
 use currents_service::{
@@ -82,6 +82,7 @@ use currents_types::{
         DatePolicyReferenceV1, FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1,
         PolicyChangeV1, PolicyReferenceV1, SetDatasetPolicyV1,
     },
+    queries::AccountScope,
     recognition::{
         AccountCatalogRevisionV1, AccountOriginV1, ActivityKindV1, ActivityRequestV1,
         ActivityStatusV1, AdoptedLegV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1,
@@ -2133,8 +2134,7 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
             .map_err(fail("head"))?
             .through();
         for (slot, queried) in [(4, component), (5, idle)] {
-            let query = QueryV1 {
-                kind: QueryKindV1::QueryPosition,
+            let query = QueryV1::QueryPosition(PositionQueryV1 {
                 basis: ReadBasis {
                     dataset_id: dataset(),
                     through_commit: through,
@@ -2148,9 +2148,11 @@ async fn commands(source: &Path, rounds: usize) -> Fallible<()> {
                     selection_policy_version: 1,
                     unit_catalog_version: 1,
                 },
-                accounts: vec![],
-                records: vec![queried.into()],
-            };
+                scope: AccountScope {
+                    accounts: vec![],
+                    components: vec![queried],
+                },
+            });
             let started = Instant::now();
             service.query(owner(), query).await.map_err(fail("query"))?;
             times[slot].push(started.elapsed());

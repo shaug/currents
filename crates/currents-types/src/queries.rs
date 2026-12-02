@@ -1,8 +1,11 @@
-//! Position, history and explanation query outputs.
+//! Position, history and explanation query outputs, and the history and
+//! review filters.
 use crate::schema::Schema;
 use crate::{
     amount::Amount,
-    choices, codes, dto,
+    choices, codes,
+    commands::ReviewDisposition,
+    dto,
     evidence::{BalanceKindV1, CoverageV1, SourceIdentityV1},
     ids::{
         AccountId, AssociationId, ComponentId, Fraction, LegId, ManualObservationId, ObservationId,
@@ -149,6 +152,9 @@ codes!(MissingInputV1 {
 });
 dto!(PositionResponseV1 { basis:ReadBasis, scope:AccountScope, assertions:Vec<PositionAssertionV1>, manual_assertions:Vec<ManualAssertionV1>, movements:Vec<MovementSummaryV1>, anchored_balance:Vec<AnchoredBalanceV1>, selected_basis:Vec<RecordId>, pending:Vec<AccountMovementV1>, freshness:Vec<FreshnessV1>, coverage:Vec<CoverageV1>, discrepancies:Vec<ReconciliationClaimV1>, missing_inputs:Vec<MissingInputV1>, aggregate:AggregateV1, conversions:Vec<ConversionV1>, ownership_effects:Vec<OwnershipEffectV1>, valuations:Vec<HoldingValuationV1> });
 dto!(HistoryFilterV1 { accounts:Vec<AccountId>, parties:Vec<OrganizationId>, categories:Vec<OrganizationId>, tags:Vec<OrganizationId>, dates:DateScope, page_cursor:Option<String> });
+// The review records a review query selects: those naming one of `targets`
+// with one of `dispositions`. An empty list leaves its field open.
+dto!(ReviewFilterV1 { targets:Vec<RecordId>, dispositions:Vec<ReviewDisposition> });
 dto!(HistoryItemV1 { leg:LegId, account:AccountId, amount:SourceValue<Amount>, effective:TemporalValue, posting:TemporalValue, organization:Vec<RecordId>, evidence:Vec<RecordId> });
 dto!(IncompleteBucketV1 { accounts:Vec<AccountId>, scope:DateScope, missing_inputs:Vec<MissingInputV1> });
 dto!(HistoryResponseV1 { basis:ReadBasis, items:Vec<HistoryItemV1>, unknown_date_bucket:Vec<HistoryItemV1>, incomplete_buckets:Vec<IncompleteBucketV1>, next_cursor:Option<String> });

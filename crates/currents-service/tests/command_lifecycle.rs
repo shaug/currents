@@ -275,7 +275,7 @@ async fn cur_010_3() {
     assert!(f.production().await.is_err());
     let query = f.query();
     let response = f.service.query(f.ctx(), query.clone()).await.unwrap();
-    assert_eq!(response.basis, query.basis);
+    assert_eq!(response.basis, *query.basis());
     let bytes = canonical_bytes(&response).unwrap();
     assert!(
         !String::from_utf8(bytes)
@@ -286,8 +286,7 @@ async fn cur_010_3() {
         panic!("wrong output")
     };
     assert_eq!(rows.len(), 1);
-    let mut forbidden = query.clone();
-    forbidden.records.push(id(701));
+    let forbidden = f.review_query(CommitSeq(0), vec![id(700), id(701)]);
     assert_eq!(
         f.service.query(f.ctx(), forbidden).await.unwrap_err().class,
         ErrorClass::Unauthorized

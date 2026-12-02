@@ -19,7 +19,10 @@ def example(s):
  if s.get('format')=='date':return '2026-11-09'
  if s.get('format')=='date-time':return '2026-11-09T12:00:00Z'
  if 'pattern' in s:
-  return '0'*64 if '64' in s['pattern'] else '1'
+  p=s['pattern']
+  if p.startswith('^/'):return '/synthetic/archive'
+  if '{2}' in p:return '00'
+  return '0'*64 if '64' in p else '1'
  return 'synthetic'
 # Values the tests rely on that the schema's first examples do not give.
 curated=json.loads((f/'curated.json').read_text())
@@ -35,6 +38,9 @@ save('bounds.json',{'scale19':{'coefficient':'1','scale':19,'unit_id':u},'minimu
 save('temporal.json',{'kind':'Date','civil':'2026-11-09','original_text':'11/09/2026'})
 save('dtos.json',{name:curated['dtos'].get(name,example(s[name])) for name in ['ReadBasis','DomainCommitV1','CommandResultV1','PreviewV1','QueryV1','QueryResponseV1','DecisionPlan','SegmentReplacementV1','OrganizationChangeV1']})
 save('requests.json',[example(v) for v in s['RequestV1']['oneOf']])
+save('queries.json',[example(v) for v in s['QueryV1']['oneOf']])
+save('responses.json',[example(v) for v in s['ResponseV1']['oneOf']])
+save('maintenance.json',[example(v) for v in s['MaintenanceRequestV1']['oneOf']])
 
 import hashlib
 body=json.loads((f/'command.json').read_text())
