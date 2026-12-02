@@ -95,6 +95,7 @@ struct Ratio {
 struct Inventory<'a> {
     position: &'a PositionV1,
     currency: UnitDefinition,
+    shares: UnitDefinition,
     holdings: PositionHoldingsV1,
     lots: Vec<Held>,
     splits: Vec<Ratio>,
@@ -457,14 +458,14 @@ fn apply(lots: &mut [Held], shares: &[LotShareV1]) -> Result<(), EngineError> {
 /// Multiply the remaining quantity of each lot acquired before `split`'s
 /// day by its ratio, exactly. Whether every product has a decimal form
 /// within 18 places; the read never rounds.
-fn scale(lots: &mut [Held], split: &Ratio) -> Result<bool, EngineError> {
+fn scale(lots: &mut [Held], split: &Ratio, shares: &UnitDefinition) -> Result<bool, EngineError> {
     let (n, d) = (i128::from(split.numerator), i128::from(split.denominator));
     for held in lots.iter_mut().filter(|h| h.available < split.day) {
         let remaining = held.lot.remaining.amount();
         let Some(exact) = remaining.exact_ratio(n, d) else {
             return Ok(false);
         };
-        held.lot.remaining = Quantity::from(exact);
+        held.lot.remaining = Quantity::of(exact, shares, "split")?;
     }
     Ok(true)
 }
@@ -482,6 +483,7 @@ fn inventory(
         return Err(incomplete());
     };
     let currency = unit(state, account(state, p.carrying_account)?.0.unit_id)?;
+    let shares = unit(state, holdings.quantity.unit_id())?;
     let adopted = adoptions(state, index);
     let mut lots = Vec::new();
     if let Some(opening) = &holdings.opening
@@ -539,11 +541,14 @@ fn inventory(
         if on > through {
             continue;
         }
-        let movement = Quantity::from(quantity.movement);
+        let movement = Quantity::of(quantity.movement, &shares, "trades")?;
         match trade.side {
             TradeSideV1::Buy => {
                 let cost = match leg(state, &trade.cash)? {
-                    Some(cash) => SourceValue::Known(Money::from(cash.movement).checked_neg()?),
+                    Some(cash) => {
+                        let paid = Money::of(cash.movement, &currency, "trades")?;
+                        SourceValue::Known(paid.checked_neg()?)
+                    }
                     None => SourceValue::Unknown,
                 };
                 lots.push(Held {
@@ -619,6 +624,7 @@ fn inventory(
     Ok(Inventory {
         position: p,
         currency,
+        shares,
         holdings,
         lots,
         splits,
@@ -692,7 +698,7 @@ fn consume<'a>(
             each(disposal, taken)?;
         }
         if let Some(split) = split
-            && !scale(&mut lots, split)?
+            && !scale(&mut lots, split, &inventory.shares)?
         {
             return Ok(None);
         }
@@ -925,7 +931,8 @@ fn preview(
             unknown_quantity: taken.unknown,
         }
     } else {
-        let gross = Money::from(cash.movement).checked_add(&target.fee, "fee")?;
+        let gross = Money::of(cash.movement, &inventory.currency, "disposal")?
+            .checked_add(&target.fee, "fee")?;
         let gross_gain = gross.checked_sub(&taken.cost, "cost")?;
         BasisResultV1::Known {
             carrying_cost: taken.cost,
@@ -1226,6 +1233,7 @@ impl BasisEngine {
             return Err(incomplete());
         };
         let (carrying, _) = account(state, position.carrying_account)?;
+        let currency = unit(state, carrying.unit_id)?;
         let (gain, gain_catalog) = account(state, request.gain_account)?;
         let gain_role = matches!(gain_catalog.origin,
             AccountOriginV1::Internal(c) if c.role == ControlRoleV1::RealizedGain);
@@ -1265,7 +1273,8 @@ impl BasisEngine {
             } => {
                 post(
                     Slot::Disposal,
-                    Money::from(cash.movement).checked_add(&disposed.fee, "fee")?,
+                    Money::of(cash.movement, &currency, "disposal")?
+                        .checked_add(&disposed.fee, "fee")?,
                 )?;
                 post(Slot::Carrying, carrying_cost.checked_neg()?)?;
                 post(Slot::Gain, gross_gain.checked_neg()?)?;
@@ -1417,7 +1426,7 @@ impl BasisEngine {
             kind: Kind::Departure,
             id: request.id.into(),
             day: departure,
-            sold: Quantity::from(out.leg.movement).checked_neg()?,
+            sold: Quantity::of(out.leg.movement, &stock.shares, "family")?.checked_neg()?,
             shares: None,
         });
         stock.disposals.sort_by_key(Disposal::order);

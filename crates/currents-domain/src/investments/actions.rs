@@ -400,7 +400,7 @@ impl InvestmentEngine {
         {
             return Err(EngineError::refused("terms"));
         }
-        let exponent = crate::catalog::unit(state, security.unit_id)?.exponent;
+        let shares = crate::catalog::unit(state, security.unit_id)?;
         let adjustments = by_position("terms.adjustments", &requested.adjustments, |a| a.position)?;
         let cash_in_lieu = by_position("terms.cash_in_lieu", &requested.cash_in_lieu, |c| {
             c.position
@@ -421,7 +421,7 @@ impl InvestmentEngine {
             if held.coefficient() < 0 {
                 return Err(EngineError::refused("effective").naming(position.id));
             }
-            let (exact, kept) = ratio(held, split, exponent)?;
+            let (exact, kept) = ratio(held, split, shares.exponent)?;
             let change = kept.checked_add(&held.checked_neg()?, "terms")?;
             let fraction = exact.checked_add(&kept.checked_neg()?, "terms")?;
             if change.coefficient() != 0 {
@@ -455,7 +455,7 @@ impl InvestmentEngine {
                 let (carrying, _) = account(state, position.carrying_account)?;
                 let leg = &paid.cash.leg;
                 let event = &paid.event;
-                if paid.fraction != Quantity::from(fraction)
+                if paid.fraction.amount() != fraction
                     || event.interpretation != SourceValue::Known(interpretation.clone())
                     || event.legs != [leg.id]
                     || leg.movement.unit_id() != carrying.unit_id
@@ -501,7 +501,7 @@ impl InvestmentEngine {
                         leg_id: leg.id,
                         source: paid.cash.sources[0].clone(),
                     },
-                    fraction: fraction.into(),
+                    fraction: Quantity::of(fraction, &shares, "terms.cash_in_lieu")?,
                     recognition: r.id,
                 });
                 records.push(AuthoritativeRecordV1::FinancialEvent(event.clone()));

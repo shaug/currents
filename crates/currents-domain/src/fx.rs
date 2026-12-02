@@ -256,8 +256,13 @@ impl FxEngine {
             UnitKind::Currency,
         )?;
         // Both legs move currency accounts.
-        let paid = Money::from(source.leg.movement);
-        let received = Money::from(destination.leg.movement);
+        let (paid, received) = (source.leg.movement, destination.leg.movement);
+        let paid = Money::of(paid, &unit(state, paid.unit_id())?, "source.leg.movement")?;
+        let received = Money::of(
+            received,
+            &unit(state, received.unit_id())?,
+            "destination.leg.movement",
+        )?;
         if from == to {
             return Err(EngineError::refused("destination").naming(destination.leg.id));
         }
@@ -491,7 +496,7 @@ pub(crate) fn rates(
             observation: observation.id,
             rate: Rate {
                 per: base.id,
-                price: price.into(),
+                price: Money::of(price, &quote, "rates.rate.price")?,
             },
             observed: observation.temporal.clone(),
             venue: row.venue.clone(),

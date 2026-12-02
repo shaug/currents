@@ -1027,7 +1027,7 @@ impl Generator {
             },
             cash: Some(cash_leg),
             quantity: Some(quantity_leg),
-            fee: Money::from(fixture::amount(0)),
+            fee: Money::zero(fixture::id(1)),
             terms,
             interpretation: adopted,
             governing_policy: governing(),

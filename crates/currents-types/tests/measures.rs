@@ -4,6 +4,7 @@ use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
     ids::UnitId,
+    ledger::{UnitDefinition, UnitKind},
     measure::{Money, Price, Quantity, Rate},
 };
 use serde_json::json;
@@ -15,13 +16,59 @@ fn unit(n: u128) -> UnitId {
 const USD: u128 = 1;
 const EUR: u128 = 2;
 const SECA: u128 = 3;
+const SECB: u128 = 4;
+
+/// The catalog's definition of unit `n`, of `kind`.
+fn defined(n: u128, kind: UnitKind) -> UnitDefinition {
+    UnitDefinition {
+        id: unit(n),
+        exponent: 4,
+        native_code: "SYN".into(),
+        kind,
+    }
+}
+
+#[test]
+fn a_measure_takes_only_an_amount_in_a_unit_of_its_kind() {
+    let dollars = Amount::new(1234, 2, unit(USD)).unwrap();
+    let shares = Amount::new(25, 1, unit(SECA)).unwrap();
+    let usd = defined(USD, UnitKind::Currency);
+    let seca = defined(SECA, UnitKind::Security);
+    assert_eq!(Money::of(dollars, &usd, "cash").unwrap().amount(), dollars);
+    assert_eq!(
+        Quantity::of(shares, &seca, "shares").unwrap().amount(),
+        shares
+    );
+    // A security's amount is not money, and a currency's is not a quantity.
+    let (cash, held) = (EngineError::refused("cash"), EngineError::refused("shares"));
+    assert_eq!(Money::of(shares, &seca, "cash").unwrap_err(), cash);
+    assert_eq!(Quantity::of(dollars, &usd, "shares").unwrap_err(), held);
+    let points = defined(SECA, UnitKind::Analytical);
+    assert_eq!(Quantity::of(shares, &points, "shares").unwrap_err(), held);
+    // The definition is of the amount's own unit.
+    let eur = defined(EUR, UnitKind::Currency);
+    assert_eq!(Money::of(dollars, &eur, "cash").unwrap_err(), cash);
+}
 
 #[test]
 fn quantity_times_price_is_money_in_the_price_currency() {
     let shares = Quantity::new(25, 1, unit(SECA)).unwrap();
-    let price = Price::new(1234, 2, unit(USD)).unwrap();
-    let value: Money = shares.times(&price).unwrap();
+    let dollars = Money::new(1234, 2, unit(USD)).unwrap();
+    let price = Price::of(dollars, &defined(SECA, UnitKind::Security), "price").unwrap();
+    assert_eq!((price.per(), price.money()), (unit(SECA), dollars));
+    let value: Money = shares.times(&price, "value").unwrap();
     assert_eq!(value, Money::new(3085, 2, unit(USD)).unwrap());
+    // A price is for a security, and it values only that security's quantity.
+    let eur = defined(EUR, UnitKind::Currency);
+    assert_eq!(
+        Price::of(dollars, &eur, "price"),
+        Err(EngineError::refused("price"))
+    );
+    let other = Price::of(dollars, &defined(SECB, UnitKind::Security), "price").unwrap();
+    assert_eq!(
+        shares.times(&other, "value"),
+        Err(EngineError::refused("value"))
+    );
 }
 
 #[test]
@@ -109,7 +156,7 @@ fn rounding_rules() {
 #[test]
 fn measures_serialize_as_amounts_and_a_rate_names_its_currency() {
     let amount = Amount::new(11, 1, unit(USD)).unwrap();
-    let money = Money::from(amount);
+    let money = Money::new(11, 1, unit(USD)).unwrap();
     assert_eq!(
         serde_json::to_value(money).unwrap(),
         serde_json::to_value(amount).unwrap()

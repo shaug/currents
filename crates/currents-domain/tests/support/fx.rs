@@ -59,6 +59,16 @@ pub fn money(coefficient: i128, scale: u8, unit: u32) -> Amount {
     Amount::new(coefficient, scale, unit_id(unit)).unwrap()
 }
 
+/// `amount` as money, checked against USD or EUR as the fixtures declare
+/// them.
+pub fn money_in(amount: Amount) -> Money {
+    let unit = [usd(), eur()]
+        .into_iter()
+        .find(|u| u.id == amount.unit_id())
+        .unwrap();
+    Money::of(amount, &unit, "amount").unwrap()
+}
+
 /// `cents` hundredths of USD.
 pub fn usd_cents(cents: i128) -> Amount {
     money(cents, 2, 1)
@@ -130,7 +140,7 @@ pub fn quote() -> FxQuoteV1 {
     FxQuoteV1 {
         rate: Rate {
             per: unit_id(1),
-            price: Money::from(money(9, 1, EUR)),
+            price: money_in(money(9, 1, EUR)),
         },
         quoted_at: serde_json::from_value(serde_json::json!({
             "kind": "Instant",
@@ -224,7 +234,7 @@ pub fn charged(
         posting(9, XE, &destination, offset(&destination, destination_fee)),
     ];
     let fee = |amount: Amount, account: u32| FxFeeV1 {
-        amount: Money::from(amount),
+        amount: money_in(amount),
         account: account_id(account),
     };
     if let Some(amount) = source_fee {
@@ -259,7 +269,7 @@ pub fn charged(
         fees,
         basis: FxBasisV1::Validated(FxRateTermsV1 {
             quote: quote(),
-            increment: Money::from(eur_cents(1)),
+            increment: money_in(eur_cents(1)),
         }),
         source_control: account_id(XU),
         destination_control: account_id(XE),
