@@ -1779,7 +1779,7 @@ fn named(state: &DomainState, name: &str) -> Fallible<(AccountId, ComponentId)> 
     state
         .records()
         .of::<AccountCatalogRevisionV1>()
-        .find(|r| r.prior_revision.is_none() && r.catalog.display_name == name)
+        .find(|r| r.revision.prior.is_none() && r.catalog.display_name == name)
         .map(|r| (r.account_id, r.component_id))
         .ok_or_else(|| format!("no account {name}"))
 }

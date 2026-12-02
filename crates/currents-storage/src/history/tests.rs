@@ -5,7 +5,8 @@ use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use currents_types::{
     commands::EffectsV1, evidence::ContentReferenceV1, evidence::ImportReceiptV1,
     evidence::ImportResult, evidence::ObservationKind, evidence::ObservationVersionV1,
-    evidence::SourceIdentityV1, ids::Count, ids::Id, time::SourceValue, time::TemporalValue,
+    evidence::SourceIdentityV1, ids::Count, ids::Id, records::RevisionV1, time::SourceValue,
+    time::TemporalValue,
 };
 use std::{cell::Cell, path::Path};
 
@@ -49,6 +50,7 @@ async fn append_shared(store: &EncryptedStore, prior: u64) -> DomainCommitV1 {
         .map(|n| {
             AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
                 id: id(base + n + 1),
+                revision: RevisionV1::first(id(base + n + 1)),
                 source: source.clone(),
                 original_ids: vec![],
                 sanitized_representation: "shared synthetic content".into(),
@@ -57,7 +59,6 @@ async fn append_shared(store: &EncryptedStore, prior: u64) -> DomainCommitV1 {
                     original_text: String::new(),
                 },
                 semantic_kind: ObservationKind::Movement,
-                prior_version: None,
                 tombstone_of: None,
                 content_digest: first.digest(),
             })

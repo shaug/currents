@@ -57,7 +57,7 @@ use currents_types::{
     reconciliation::{
         ClaimReasonV1, ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{ReadBasis, SourceValue, TemporalValue},
 };
@@ -436,7 +436,7 @@ fn cur_024_manual_observation_recorded() {
         o,
         ManualObservationV1 {
             id: id(900),
-            prior_observation: None,
+            revision: RevisionV1::first(id(900)),
             component: component(H),
             amount: usd("400000.00"),
             as_of: date("2026-06-30"),
@@ -604,7 +604,14 @@ fn cur_024_manual_revision_replaces_prior() {
     second.prior_observation = Some(first.id);
     second.amount = usd("410000.00");
     let plan = ManualEngine::observe(&state, &second).unwrap();
-    assert_eq!(recorded(&plan).prior_observation, Some(first.id));
+    assert_eq!(
+        recorded(&plan).revision,
+        RevisionV1 {
+            identity: first.id,
+            version: 2,
+            prior: Some(first.id),
+        }
+    );
     let revised = recorded(&plan);
     state = admission::admitted(&state, &plan);
 
@@ -617,7 +624,7 @@ fn cur_024_manual_revision_replaces_prior() {
         ManualEngine::observe(&before_second, &third)
             .unwrap()
             .records,
-        "id",
+        "prior_observation",
     );
     // One that names an observation of L, and one that names no observation.
     third.prior_observation = Some(owed.id);
@@ -627,15 +634,6 @@ fn cur_024_manual_revision_replaces_prior() {
     // The current observation of H takes a revision.
     third.prior_observation = Some(revised.id);
     observe(&mut state, &third);
-
-    // Replay refuses a commit that holds two revisions of one prior.
-    let mut other = house(904);
-    other.prior_observation = Some(first.id);
-    let both: Vec<_> = [second, other]
-        .iter()
-        .flat_map(|r| ManualEngine::observe(&before_second, r).unwrap().records)
-        .collect();
-    refused(&before_second, both, "id");
 }
 
 /// A threshold revision of family P from 2026-01-01 that sets one freshness
@@ -726,13 +724,13 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
         ),
         AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
             id: id(n),
+            revision: RevisionV1::first(id(n)),
             source: source(connection),
             original_ids: vec![format!("C-{connection}")],
             sanitized_representation: "synthetic".into(),
             reported_fields: vec![],
             temporal: date(day),
             semantic_kind: ObservationKind::Balance,
-            prior_version: None,
             tombstone_of: None,
             content_digest: Digest([0; 32]),
         }),
@@ -1184,13 +1182,13 @@ fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeR
         AuthoritativeRecordV1::ImportReceipt(receipt),
         AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
             id: id(n),
+            revision: RevisionV1::first(id(n)),
             source: lender(),
             original_ids: vec!["M-1".into()],
             sanitized_representation: "synthetic".into(),
             reported_fields: vec![],
             temporal: as_of.clone(),
             semantic_kind: ObservationKind::Balance,
-            prior_version: None,
             tombstone_of: None,
             content_digest: Digest([0; 32]),
         }),
@@ -1490,13 +1488,13 @@ fn recognize(state: &mut DomainState, base: u32, n: u32, movement: Amount, day: 
         vec![
             AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
                 id: id(base),
+                revision: RevisionV1::first(id(base)),
                 source: source(102),
                 original_ids: vec![format!("row:{base}")],
                 sanitized_representation: "synthetic".into(),
                 reported_fields: vec![],
                 temporal: date(day),
                 semantic_kind: ObservationKind::Movement,
-                prior_version: None,
                 tombstone_of: None,
                 content_digest: Digest([0; 32]),
             }),
@@ -1828,6 +1826,7 @@ fn row(
         id(n),
         AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
             id: id(n),
+            revision: RevisionV1::first(id(n)),
             source: SourceIdentityV1 {
                 source: "synthetic".into(),
                 connection_id: id(102),
@@ -1838,7 +1837,6 @@ fn row(
             reported_fields: vec![],
             temporal: date(day),
             semantic_kind: kind,
-            prior_version: None,
             tombstone_of: None,
             content_digest: Digest([0; 32]),
         }),

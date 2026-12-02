@@ -26,8 +26,8 @@ use currents_types::{
         ObservationVersionV1, SourceAliasV1, SourceIdentityV1,
     },
     ids::{
-        AccountId, CommitSeq, ComponentId, ConnectionId, LegId, ManualObservationId, ObservationId,
-        ReceiptId, RecordId, Seconds,
+        AccountId, CommitSeq, ComponentId, ConnectionId, LegId, ObservationId, ReceiptId, RecordId,
+        Seconds,
     },
     ledger::{AccountComponentV1, AccountingSegmentV1, FinancialLegV1},
     loans::LoanPaymentRecordV1,
@@ -157,19 +157,19 @@ struct Manual<'s> {
 }
 
 /// Each component's current manual observations dated on or before `day`,
-/// in ID order. An observation is current when no other observation names
-/// it as its prior.
+/// in ID order. An observation is current when it is the latest revision of
+/// its record.
 fn manual<'s>(
     state: &'s DomainState,
     components: &BTreeMap<ComponentId, SetAccountCatalogV1>,
     day: Date,
 ) -> Result<BTreeMap<ComponentId, Vec<Manual<'s>>>, EngineError> {
-    let revised: BTreeSet<ManualObservationId> = crate::manual::observations(state)
-        .filter_map(|o| o.prior_observation)
-        .collect();
     let mut found: BTreeMap<ComponentId, Vec<Manual<'s>>> = BTreeMap::new();
     for observation in crate::manual::observations(state) {
-        if !components.contains_key(&observation.component) || revised.contains(&observation.id) {
+        let current = state.records().current(observation.revision.identity);
+        if !components.contains_key(&observation.component)
+            || current.is_none_or(|c| c.id != observation.id)
+        {
             continue;
         }
         // Admission accepts only a civil as-of date.
@@ -361,7 +361,7 @@ fn balances(
             .map(|(_, component)| *component)
             .collect();
         if observation.tombstone_of.is_some()
-            || dependencies::current_version(state, observation.id)? != observation.id
+            || dependencies::current_version(state, observation) != observation.id
         {
             continue;
         }

@@ -304,7 +304,7 @@ pub(super) fn template_catalog_commands(
             };
             Some(OperationV1::SetAccountCatalog(CatalogRequestV1 {
                 revision_id: r.id,
-                prior_revision: r.prior_revision,
+                prior_revision: r.revision.prior,
                 catalog: r.catalog.clone(),
                 ownership: root.ownership.clone(),
                 origin: r.origin.clone(),

@@ -44,7 +44,7 @@ use currents_types::{
         ClaimReasonV1, ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1,
         ReconciliationStatus,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
@@ -673,13 +673,17 @@ impl Report {
             receipt(self.n + 3, self.connection, self.coverage.clone()),
             AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
                 id: id(self.n),
+                // Each revision here revises a first version.
+                revision: match self.prior {
+                    Some(prior) => RevisionV1::first(id(prior)).after(id(prior)).unwrap(),
+                    None => RevisionV1::first(id(self.n)),
+                },
                 source,
                 original_ids: self.original_ids.iter().map(|s| s.to_string()).collect(),
                 sanitized_representation: "synthetic".into(),
                 reported_fields: vec![],
                 temporal: self.as_of.clone(),
                 semantic_kind: ObservationKind::Balance,
-                prior_version: self.prior.map(id),
                 tombstone_of: None,
                 content_digest: Digest([0; 32]),
             }),
@@ -976,13 +980,13 @@ fn activity(
     let evidence = vec![
         AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
             id: id(n),
+            revision: RevisionV1::first(id(n)),
             source: from(102),
             original_ids: vec![format!("row:{n}")],
             sanitized_representation: "synthetic".into(),
             reported_fields: vec![],
             temporal: date(day),
             semantic_kind: ObservationKind::Movement,
-            prior_version: None,
             tombstone_of: None,
             content_digest: Digest([0; 32]),
         }),
@@ -1184,16 +1188,6 @@ fn cur_018_revised_balance_gives_way_to_its_revision() {
     let response = query(&state, "2026-11-06");
     assert_eq!(listed(&response), vec![id(2010)]);
     assert_eq!(response.selected_basis, vec![id(2010)]);
-    // A second revision of the same balance leaves it no current version.
-    let mut fork = Report::posted(2020, S1, 1300, "2026-11-05");
-    fork.prior = Some(2000);
-    publish(&mut state, fork.records());
-    let read = read_basis(&state, "2026-11-06");
-    let error = PositionEngine::query(&state, &read, &only(CHECKING)).unwrap_err();
-    assert_eq!(
-        error.field.map(|f| f.as_str().to_owned()).as_deref(),
-        Some("evidence")
-    );
 }
 
 #[test]
@@ -2284,13 +2278,13 @@ fn line(
     let records = vec![
         AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
             id: id(n),
+            revision: RevisionV1::first(id(n)),
             source: from(connection),
             original_ids: vec![format!("line:{n}")],
             sanitized_representation: "synthetic".into(),
             reported_fields: vec![],
             temporal: date(day),
             semantic_kind: ObservationKind::Movement,
-            prior_version: None,
             tombstone_of: None,
             content_digest: Digest([0; 32]),
         }),

@@ -11,7 +11,7 @@ use currents_types::{
     ledger::{AccountComponentV1, Lifecycle, UnitKind},
     manual::{ManualObservationV1, ManualPositionV1},
     recognition::AccountOriginV1,
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };
@@ -28,7 +28,7 @@ pub(crate) fn observations(state: &DomainState) -> impl Iterator<Item = &ManualO
 fn request_of(observation: &ManualObservationV1) -> ManualPositionV1 {
     ManualPositionV1 {
         id: observation.id,
-        prior_observation: observation.prior_observation,
+        prior_observation: observation.revision.prior,
         component: observation.component,
         amount: observation.amount,
         as_of: observation.as_of.clone(),
@@ -112,22 +112,23 @@ impl ManualEngine {
         {
             return Err(EngineError::refused("ownership_share"));
         }
-        // A revision names the current observation of the same component, so
-        // a revision chain never forks.
-        if let Some(prior) = request.prior_observation {
-            let same = state
+        // A revision names the current observation of the same component.
+        let revision = match request.prior_observation {
+            None => RevisionV1::first(request.id),
+            Some(prior) => state
                 .records()
                 .find(prior)
-                .is_some_and(|o| o.component == request.component);
-            if !same || observations(state).any(|o| o.prior_observation == Some(prior)) {
-                return Err(EngineError::refused("prior_observation").naming(prior));
-            }
-        }
+                .filter(|o| o.component == request.component)
+                .and_then(|o| state.records().current(o.revision.identity))
+                .filter(|current| current.id == prior)
+                .and_then(|current| current.revision.after(prior))
+                .ok_or_else(|| EngineError::refused("prior_observation").naming(prior))?,
+        };
         Ok(DecisionPlan {
             records: vec![AuthoritativeRecordV1::ManualObservation(
                 ManualObservationV1 {
                     id: request.id,
-                    prior_observation: request.prior_observation,
+                    revision,
                     component: request.component,
                     amount: request.amount,
                     as_of: request.as_of.clone(),
@@ -145,21 +146,13 @@ impl ManualEngine {
 }
 
 /// Replay admits `observation` only as the plan `observe` derives again
-/// from the prior prefix. The next projection must hold exactly this record,
-/// and no other observation in it may replace the same prior one.
+/// from the prior prefix. The next projection must hold exactly this record.
 pub(crate) fn readmit(
     transition: &mut Transition,
     observation: &ManualObservationV1,
 ) -> Result<DecisionPlan, EngineError> {
     let next = transition.next();
-    let held = next.records().find(observation.id) == Some(observation);
-    let forks = observation.prior_observation.is_some_and(|replaced| {
-        observations(next)
-            .filter(|o| o.prior_observation == Some(replaced))
-            .count()
-            != 1
-    });
-    if !held || forks {
+    if next.records().find(observation.id) != Some(observation) {
         return Err(EngineError::refused("id").naming(observation.id));
     }
     ManualEngine::observe(transition.prior(), &request_of(observation))

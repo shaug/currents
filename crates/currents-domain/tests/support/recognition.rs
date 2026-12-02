@@ -27,7 +27,7 @@ use currents_types::{
         AdoptedLegV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, MovementActivityV1,
         OpeningBasisV1, PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
 };
@@ -155,15 +155,22 @@ pub fn evidence(
         connection_id: id(102),
         device_id: None,
     };
+    let revision = match prior {
+        Some(prior) => {
+            let prior = state.records().find(prior).expect("prior observation");
+            prior.revision.after(prior.id).unwrap()
+        }
+        None => RevisionV1::first(id(n)),
+    };
     let observation = ObservationVersionV1 {
         id: id(n),
+        revision,
         source,
         original_ids: vec!["fixture-only".into()],
         sanitized_representation: "synthetic".into(),
         reported_fields: vec![],
         temporal: date("2026-11-01"),
         semantic_kind: ObservationKind::Movement,
-        prior_version: prior,
         tombstone_of: None,
         content_digest: Digest([0; 32]),
     };

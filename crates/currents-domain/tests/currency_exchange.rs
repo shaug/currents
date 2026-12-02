@@ -56,7 +56,7 @@ use currents_types::{
         HoldingValuationV1, MissingInputV1, OmissionReasonV1, PositionResponseV1,
     },
     recognition::{AccountOriginV1, ActivityRequestV1, ControlRoleV1, SourceFacetBindingV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, ReadBasis, SourceValue, TemporalValue},
 };
@@ -258,13 +258,13 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
         AuthoritativeRecordV1::ImportReceipt(receipt),
         AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
             id: id(n),
+            revision: RevisionV1::first(id(n)),
             source: s1(),
             original_ids: vec![alias.into()],
             sanitized_representation: "synthetic".into(),
             reported_fields: vec![],
             temporal: as_of.clone(),
             semantic_kind: ObservationKind::Balance,
-            prior_version: None,
             tombstone_of: None,
             content_digest: Digest([0; 32]),
         }),

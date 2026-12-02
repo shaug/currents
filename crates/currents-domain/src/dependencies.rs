@@ -22,7 +22,7 @@ use currents_types::{
     associations::AssociationRevisionV1,
     commands::SetAccountCatalogV1,
     errors::{EngineError, ErrorClass, SafeNextAction},
-    evidence::{CoverageStatus, CoverageV1},
+    evidence::{CoverageStatus, CoverageV1, ObservationVersionV1},
     ids::{
         AccountId, CommitSeq, Digest, LegId, ObservationId, ReceiptId, RecognitionId, RecordId,
         SegmentId,
@@ -407,34 +407,22 @@ fn contradictions(
     found
 }
 
-/// The latest explicit revision of `observation`.
+/// The ID of the latest explicit revision of `observation`.
 pub(crate) fn current_version(
     state: &DomainState,
-    observation: ObservationId,
-) -> Result<ObservationId, EngineError> {
-    latest_version(state.records().into(), observation, "evidence")
+    observation: &ObservationVersionV1,
+) -> ObservationId {
+    let current = state.records().current(observation.revision.identity);
+    current.map_or(observation.id, |o| o.id)
 }
 
-/// The latest explicit revision of `observation` that `records` hold. A
-/// version with two revisions, or a cycle, has no latest revision and is
-/// refused at `field`.
+/// The latest explicit revision of the observation version `observation`
+/// names that `records` hold.
 pub(crate) fn latest_version(
     records: Overlay<'_>,
     observation: ObservationId,
-    field: &'static str,
-) -> Result<ObservationId, EngineError> {
-    let mut current = observation;
-    let mut seen = BTreeSet::from([current]);
-    loop {
-        let mut next = records.successors(current).map(|o| o.id);
-        let Some(successor) = next.next() else {
-            return Ok(current);
-        };
-        if next.next().is_some() || !seen.insert(successor) {
-            return Err(EngineError::refused(field).naming(current));
-        }
-        current = successor;
-    }
+) -> Option<&ObservationVersionV1> {
+    records.current(records.find(observation)?.revision.identity)
 }
 
 /// What a Holdings claim reads of the journal at its boundary: what the one
@@ -509,7 +497,7 @@ impl ClaimInputs {
         let mut observations = Vec::new();
         for id in scope.evidence {
             if let Some(AuthoritativeRecordV1::ObservationVersion(o)) = state.records().get(id) {
-                observations.push((o.id, current_version(state, o.id)?));
+                observations.push((o.id, current_version(state, o)));
             }
         }
         observations.sort();

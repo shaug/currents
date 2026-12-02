@@ -15,7 +15,7 @@ use currents_types::{
     ledger::{AuthorityKind, DecisionKind},
     planning::{CalendarReferenceV1, SettlementRuleV1},
     policy::{DatasetPolicyV1, DatePolicyReferenceV1, PolicyReferenceV1, PolicyVersionsV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     time::{SourceValue, TemporalValue},
 };
 use sha2::{Digest as _, Sha256};
@@ -103,8 +103,14 @@ async fn append_with_native(
         opening_policy: id(500),
         withholding_policy: id(500),
     });
+    // Each commit revises the observation the commit before it holds.
     let observation = AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
         id: id(n + 1000),
+        revision: RevisionV1 {
+            identity: id(1001),
+            version: n as u32,
+            prior: (prior > 0).then(|| id(u128::from(prior) + 1000)),
+        },
         source: SourceIdentityV1 {
             source: "synthetic".into(),
             connection_id: id(999),
@@ -117,11 +123,6 @@ async fn append_with_native(
             original_text: String::new(),
         },
         semantic_kind: ObservationKind::Movement,
-        prior_version: if prior == 0 {
-            None
-        } else {
-            Some(id(u128::from(prior) + 1000))
-        },
         tombstone_of: None,
         content_digest: staged.digest(),
     });
@@ -216,7 +217,7 @@ async fn prefix_visibility() {
         panic!("observation")
     };
     wrong.id = id(400);
-    wrong.prior_version = Some(id(1));
+    wrong.revision.prior = Some(id(1));
     assert!(
         store
             .writer()
@@ -358,7 +359,7 @@ async fn duplicate_bytes() {
     let AuthoritativeRecordV1::ObservationVersion(changed) = &commits[2].records[2] else {
         panic!("version")
     };
-    assert_eq!(changed.prior_version, Some(id(1002)));
+    assert_eq!(changed.revision.prior, Some(id(1002)));
     assert_ne!(commits[0].records[2], commits[2].records[2]);
     store.close().await.unwrap();
 }
@@ -555,7 +556,7 @@ async fn chain_tamper() {
         "DROP TRIGGER currents_chunks_no_delete; DELETE FROM currents_chunks",
         "DROP TRIGGER currents_references_no_delete; DELETE FROM currents_references",
         // The decision's first reference, to the receipt, now names the observation.
-        "DROP TRIGGER currents_references_no_update; UPDATE currents_references SET target_kind='ObservationVersion',target_id='00000000-0000-0000-0000-0000000003e9',target_version=0 WHERE rowid=(SELECT min(rowid) FROM currents_references WHERE position=4)",
+        "DROP TRIGGER currents_references_no_update; UPDATE currents_references SET target_kind='ObservationVersion',target_id='00000000-0000-0000-0000-0000000003e9',target_version=1 WHERE rowid=(SELECT min(rowid) FROM currents_references WHERE position=4)",
         "INSERT INTO currents_definitions(kind,id,version,seq,position) VALUES('Review','00000000-0000-0000-0000-000000000194',0,1,0)",
         "DROP TRIGGER currents_items_no_update; UPDATE currents_items SET kind=(SELECT kind FROM currents_items WHERE position=1) WHERE position=0",
         // Extra rows beside every expected one.

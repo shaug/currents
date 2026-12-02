@@ -10,6 +10,7 @@ use crate::{
     },
     ledger::{FinancialEventV1, FinancialLegV1, InterpretationV1, PostingV1, RecognitionV1},
     policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
+    records::RevisionV1,
     schema, tagged,
     time::TemporalValue,
 };
@@ -44,7 +45,7 @@ impl schema::Schema for AccountOriginV1 {
 // A catalog request. `overlaps` names the declared components that
 // a new total component, such as a brokerage total, contains.
 dto!(CatalogRequestV1 { revision_id:CatalogRevisionId, prior_revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, ownership:OwnershipV1, origin:AccountOriginV1, overlaps:Vec<ComponentId> });
-dto!(AccountCatalogRevisionV1 { id:CatalogRevisionId, component_id:ComponentId, account_id:AccountId, prior_revision:Option<CatalogRevisionId>, catalog:SetAccountCatalogV1, origin:AccountOriginV1 });
+dto!(AccountCatalogRevisionV1 { id:CatalogRevisionId, revision:RevisionV1<CatalogRevisionId>, component_id:ComponentId, account_id:AccountId, catalog:SetAccountCatalogV1, origin:AccountOriginV1 });
 dto!(SourceFacetBindingV1 {
     observation: ObservationId,
     parse_product: ParseProductId,

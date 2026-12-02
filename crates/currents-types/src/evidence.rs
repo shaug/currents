@@ -11,6 +11,7 @@ use crate::{
     },
     investments::{HoldingsSnapshotV1, SecuritySourceIdV1},
     ledger::UnitDefinition,
+    records::RevisionV1,
     time::{DateScope, RecordedInstant, SourceValue, TemporalValue},
 };
 
@@ -301,7 +302,7 @@ dto!(ContentReferenceV1 {
 });
 dto!(ImportReceiptV1 { id:ReceiptId, source:SourceIdentityV1, adapter_version:String, parser_version:String, requested_coverage:Vec<CoverageV1>, reported_coverage:Vec<CoverageV1>, received_time:RecordedInstant, result:ImportResult, cursor:SourceValue<String>, contents:Vec<ContentReferenceV1> });
 dto!(ReportedFieldV1 { name:String, value:SourceValue<String> });
-dto!(ObservationVersionV1 { id:ObservationId, source:SourceIdentityV1, original_ids:Vec<String>, sanitized_representation:String, reported_fields:Vec<ReportedFieldV1>, temporal:TemporalValue, semantic_kind:ObservationKind, prior_version:Option<ObservationId>, tombstone_of:Option<ObservationId>, content_digest:Digest });
+dto!(ObservationVersionV1 { id:ObservationId, revision:RevisionV1<ObservationId>, source:SourceIdentityV1, original_ids:Vec<String>, sanitized_representation:String, reported_fields:Vec<ReportedFieldV1>, temporal:TemporalValue, semantic_kind:ObservationKind, tombstone_of:Option<ObservationId>, content_digest:Digest });
 dto!(MovementFacetV1 { lineage_key:FacetId, kind:ObservationKind, amount:SourceValue<Amount>, temporal:TemporalValue });
 dto!(ParseProductV1 { source_version_id:ObservationId, parser_id:String, parser_version:String, facets:Vec<MovementFacetV1> });
 // What a source-reported balance measures (technical design section 6).

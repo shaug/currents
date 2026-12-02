@@ -16,6 +16,7 @@ use currents_types::{
     investments::{HoldingsSnapshotV1, SecuritySourceIdV1, SnapshotHoldingV1, SnapshotPriceV1},
     ledger::{UnitDefinition, UnitKind},
     measure::{Money, Quantity, Rate},
+    records::RevisionV1,
     time::{Date, SourceValue, TemporalValue},
 };
 use sha2::{Digest as _, Sha256};
@@ -316,13 +317,13 @@ fn observed(
     }
     let observation = ObservationVersionV1 {
         id: ids.observation,
+        revision: RevisionV1::first(ids.observation),
         source: ctx.source.clone(),
         original_ids: row.original_ids,
         sanitized_representation: String::from_utf8(row.bytes.clone()).map_err(invalid)?,
         reported_fields: row.fields,
         temporal: row.temporal.clone(),
         semantic_kind: row.kind,
-        prior_version: None,
         tombstone_of: None,
         content_digest: digest(&row.bytes),
     };

@@ -9,7 +9,7 @@ use currents_types::{
     commands::DecisionPlan,
     errors::{EngineError, ErrorClass},
     evidence::{EvidenceAllocationV1, ObservationKind},
-    ids::{LegId, RecordId},
+    ids::{LegId, ObservationId, RecordId},
     ledger::{
         PostingV1, RecognitionCorrectionRemapV1, RecognitionCorrectionRevisionV1,
         ReplacedAdoptionV1, ReplacedLegsV1,
@@ -279,12 +279,17 @@ fn cur_016_leg_provider_revision() {
         "2026-11-03",
         ObservationKind::Movement,
     );
+    let prior = state
+        .records()
+        .find::<ObservationId>(id(CARD_PURCHASE))
+        .unwrap()
+        .revision;
     let Some(AuthoritativeRecordV1::ObservationVersion(version)) =
         state.records_mut().get_mut(&id(8700))
     else {
         panic!("revised version missing")
     };
-    version.prior_version = Some(id(CARD_PURCHASE));
+    version.revision = prior.after(id(CARD_PURCHASE)).unwrap();
     let correction = leg_correction(NEW_ADOPTION, "2026-11-03", &[(&revised, -94, EXPENSE)]);
     let plan = legs_ready(&state, &correction);
     assert_eq!(

@@ -38,7 +38,7 @@ use currents_types::{
         AccountOriginV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1,
         OpeningBasisV1, PendingExpiryV1, SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{SourceValue, TemporalValue},
 };
@@ -711,7 +711,7 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
         panic!()
     };
     revision.id = data::id(33);
-    revision.prior_revision = Some(data::id(12)); // another component's revision
+    revision.revision = revision.revision.after(data::id(12)).unwrap(); // another component's revision
     let mut groups = vec![vec![AuthoritativeRecordV1::AccountCatalogRevision(
         revision,
     )]];
@@ -758,12 +758,18 @@ async fn append_later_enrichment(f: &mut Fixture, path: &Path, empty: NativeHead
     let store = open(path).await;
     let before = store.writer().audited_prefix().await.unwrap();
     let mut input = DomainState::default();
-    data::evidence(&mut input, 220, -96, Some(data::id(210)));
+    data::evidence(&mut input, 220, -96, None);
     let staged = store.stage(evidence_bytes(220).as_bytes()).await.unwrap();
     let Some(AuthoritativeRecordV1::ObservationVersion(o)) =
         input.records_mut().get_mut(&data::id(220))
     else {
         panic!()
+    };
+    // 220 revises 210, the stored second version of 200.
+    o.revision = RevisionV1 {
+        identity: data::id(200),
+        version: 3,
+        prior: Some(data::id(210)),
     };
     o.content_digest = staged.digest();
     o.sanitized_representation = evidence_bytes(220);
@@ -901,8 +907,8 @@ async fn coherent_catalog_corruption_cannot_activate_replay_projection() {
     let before = store.writer().audited_prefix().await.unwrap();
     let state = snapshot(&store, empty).await;
     let mut revision = CatalogEngine::current(&state, data::id(11)).unwrap();
+    revision.revision = revision.revision.after(revision.id).unwrap();
     revision.id = data::id(13);
-    revision.prior_revision = Some(data::id(12));
     revision.origin = AccountOriginV1::Internal(InternalAccountV1 {
         role: ControlRoleV1::ExpenseFlow,
         created_at: data::date("2026-01-01"),
@@ -1056,14 +1062,14 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
             .any(|r| matches!(r, AuthoritativeRecordV1::ActivityAdoption(_)))
     );
     let mut first = CatalogEngine::current(&state, data::id(11)).unwrap();
-    first.prior_revision = Some(first.id);
+    first.revision = first.revision.after(first.id).unwrap();
     first.id = data::id(98001);
     first.catalog.display_name = "first update".into();
     let mut second = if matches!(case, CatalogBatchCase::SiblingFork) {
         first.clone()
     } else {
         let mut r = CatalogEngine::current(&state, data::id(31)).unwrap();
-        r.prior_revision = Some(r.id);
+        r.revision = r.revision.after(r.id).unwrap();
         r
     };
     second.id = data::id(98002);
@@ -1098,7 +1104,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
             &state,
             &CatalogRequestV1 {
                 revision_id: revision.id,
-                prior_revision: revision.prior_revision,
+                prior_revision: revision.revision.prior,
                 catalog: revision.catalog.clone(),
                 ownership: root.ownership.clone(),
                 origin: revision.origin.clone(),
@@ -1107,7 +1113,7 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
         )
         .unwrap();
     }
-    store
+    let appended = store
         .writer()
         .synthetic_append_records(HistoryAppend {
             prior_head: before.through,
@@ -1131,8 +1137,16 @@ async fn catalog_batch_recovery(case: CatalogBatchCase) {
                 health: vec![],
             },
         })
-        .await
-        .unwrap();
+        .await;
+    // Storage defines each version of a catalog chain once, so a fork never
+    // commits.
+    if matches!(case, CatalogBatchCase::SiblingFork) {
+        assert!(appended.is_err());
+        assert_eq!(store.writer().audited_prefix().await.unwrap(), before);
+        store.close().await.unwrap();
+        return;
+    }
+    appended.unwrap();
     let tip = store.writer().audited_prefix().await.unwrap();
     assert_eq!(tip.native_head, before.native_head);
     assert!(store.history().read_prefix(tip.through).await.is_ok());

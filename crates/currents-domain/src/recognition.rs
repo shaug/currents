@@ -107,7 +107,7 @@ pub(crate) fn facet_of(
         let Some(observation) = state.records().find(current) else {
             return Err(incomplete());
         };
-        match observation.prior_version {
+        match observation.revision.prior {
             Some(prior) => current = prior,
             None => break,
         }
@@ -147,9 +147,9 @@ pub(crate) fn revises(
         let Some(observation) = state.records().find(current) else {
             return Err(incomplete());
         };
-        match observation.prior_version {
+        match observation.revision.prior {
             Some(prior) if seen.insert(current) => current = prior,
-            Some(_) => return Err(EngineError::refused("prior_version").naming(current)),
+            Some(_) => return Err(EngineError::refused("revision.prior").naming(current)),
             None => return Ok(false),
         }
     }
@@ -165,7 +165,7 @@ pub(crate) fn source_root(
     let mut kind = None;
     loop {
         if !seen.insert(current) {
-            return Err(EngineError::refused("prior_version").naming(current));
+            return Err(EngineError::refused("revision.prior").naming(current));
         }
         let Some(observation) = state.records().find(current) else {
             return Err(incomplete());
@@ -183,7 +183,7 @@ pub(crate) fn source_root(
         }
         identity = Some(observation.source.clone());
         kind = Some(observation.semantic_kind);
-        match observation.prior_version {
+        match observation.revision.prior {
             Some(prior) => current = prior,
             None => return Ok((current, observation.semantic_kind)),
         }
