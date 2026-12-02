@@ -260,7 +260,7 @@ fn a_held_write_lock_is_retryable_not_damage() {
         );
         match store
             .writer()
-            .append_closure(append, closure, &Default::default())
+            .append_closure(append, closure, &Default::default(), |_| Ok(()))
             .await
         {
             Err(crate::CommitFailure::DefinitelyRolledBack(error)) => assert_eq!(error, busy),

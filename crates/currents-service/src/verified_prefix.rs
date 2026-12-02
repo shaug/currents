@@ -3,15 +3,11 @@
 use crate::admission::error;
 use currents_domain::audit_trail::AuditTrail;
 use currents_storage::Writer;
-#[cfg(feature = "synthetic-test-fixtures")]
 use currents_types::{
-    accounting::AccountingIndexV1,
+    accounting::{AccountingIndexV1, AccountingPrefixV1},
+    errors::{EngineError, ErrorClass},
     ids::{CommitSeq, Digest},
     records::AuthoritativeRecordV1,
-};
-use currents_types::{
-    accounting::AccountingPrefixV1,
-    errors::{EngineError, ErrorClass},
     state::DomainState,
 };
 
@@ -21,6 +17,45 @@ use currents_types::{
 pub(crate) struct Verified {
     pub(crate) state: DomainState,
     pub(crate) trail: AuditTrail,
+}
+
+/// The verified empty projection the history of `wanted` starts from. An
+/// empty history starts at `wanted`'s own native head; otherwise the first
+/// commit's manifest names the native head it started from.
+pub(crate) async fn genesis(
+    writer: &Writer,
+    wanted: &AccountingPrefixV1,
+) -> Result<Verified, EngineError> {
+    let native_head = if wanted.through == CommitSeq(0) {
+        wanted.native_head.clone()
+    } else {
+        let mut stream = writer
+            .retained_history()
+            .stream_prefix(CommitSeq(1))
+            .await?;
+        let first = stream
+            .next()
+            .await?
+            .ok_or_else(|| error(ErrorClass::IntegrityFailure))?;
+        // A history starts with its retained C05 genesis declaration, not
+        // guessed metadata.
+        let Some(start) = first.records.iter().find_map(|record| match record {
+            AuthoritativeRecordV1::FrozenAccountingManifest(m) => Some(&m.preconditions),
+            _ => None,
+        }) else {
+            return Err(EngineError::version());
+        };
+        if start.through != CommitSeq(0)
+            || start.domain_digest != Digest::default()
+            || start.native_head.semantics_version != 1
+        {
+            return Err(error(ErrorClass::IntegrityFailure));
+        }
+        start.native_head.clone()
+    };
+    let state = DomainState::new(AccountingIndexV1::empty(native_head));
+    let trail = AuditTrail::verified(&state)?;
+    Ok(Verified { state, trail })
 }
 
 /// Bounded synthetic pre-write proof for corrections.
@@ -34,39 +69,15 @@ async fn rehydrate(
     wanted: &AccountingPrefixV1,
 ) -> Result<DomainState, EngineError> {
     // The trusted tip and the history it is read from must agree.
-    let integrity = || error(ErrorClass::IntegrityFailure);
     if wanted.through == CommitSeq(0)
         || wanted.through.0 > current.through.0
         || (wanted.through == current.through && wanted != current)
     {
-        return Err(integrity());
+        return Err(error(ErrorClass::IntegrityFailure));
     }
-    let source = writer.retained_history();
-    let mut stream = source.stream_prefix(wanted.through).await?;
-    let first = stream.next().await?.ok_or_else(integrity)?;
-    // Synthetic writer qualification intentionally supports a history that
-    // starts with its retained C05 genesis declaration, not guessed metadata.
-    let Some(genesis) = first.records.iter().find_map(|record| match record {
-        AuthoritativeRecordV1::FrozenAccountingManifest(m) => Some(&m.preconditions),
-        _ => None,
-    }) else {
-        return Err(EngineError::version());
-    };
-    if genesis.through != CommitSeq(0)
-        || genesis.domain_digest != Digest::default()
-        || genesis.native_head.semantics_version != 1
-    {
-        return Err(integrity());
-    }
-    let mut state = DomainState::new(AccountingIndexV1::empty(genesis.native_head.clone()));
-    let mut trail = AuditTrail::verified(&state)?;
-    let mut next = Some(first);
-    while let Some(commit) = next {
-        crate::replay::replay_step(&source, &mut state, &mut trail, &commit).await?;
-        next = stream.next().await?;
-    }
-    exact(&state, wanted)?;
-    Ok(state)
+    let mut verified = genesis(writer, wanted).await?;
+    advance(writer, &mut verified, wanted).await?;
+    Ok(verified.state)
 }
 
 /// The trusted prior for a synthetic host commit, rebuilt from this writer's
@@ -116,10 +127,10 @@ pub(crate) async fn trusted_prior(
 }
 
 /// Move a verified projection and its trail forward in place over the
-/// commits appended after it, with the same per-commit checks as
-/// `rehydrate`. The service uses this after its own commit so the next
-/// command does not need a full replay. A busy store leaves the pair at the
-/// last commit it finished; after any other error the pair is unusable.
+/// commits appended after it, with replay's per-commit checks. The service
+/// rebuilds its pair from `genesis` this way. A busy store leaves the pair
+/// at the last commit it finished; after any other error the pair is
+/// unusable.
 pub(crate) async fn advance(
     writer: &Writer,
     verified: &mut Verified,

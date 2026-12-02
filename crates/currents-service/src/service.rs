@@ -6,7 +6,9 @@ use currents_protocol::{
     PreviewV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock, canonical_bytes,
     canonical_bytes_with_limits, command_digest,
 };
-use currents_storage::{CommitControl, CommitFailure, EncryptedStore, PreparedCommit, Writer};
+use currents_storage::{
+    CommitBasis, CommitControl, CommitFailure, EncryptedStore, FrozenCommit, PreparedCommit, Writer,
+};
 use currents_types::{
     accounting::AccountingPrefixV1,
     commands::{CommandResultV1, CommandState, DecisionEnvelopeV1, DomainCommitV1, NativeHead},
@@ -56,9 +58,10 @@ struct Inner {
     store: RwLock<Option<EncryptedStore>>,
     serial: AsyncMutex<()>,
     meta: Mutex<Meta>,
-    /// The verified projection at `Meta::prefix`, or behind it while a step
-    /// a busy store interrupted is unfinished, with its audit trail. Only
-    /// the holder of `serial` writes it; take it before `meta`.
+    /// The verified projection at `Meta::prefix` with its audit trail. It
+    /// is behind the prefix while a step a busy store interrupted is
+    /// unfinished, and absent under a prefix after a refused commit dropped
+    /// it. Only the holder of `serial` writes it; take it before `meta`.
     projection: RwLock<Option<Verified>>,
     previews: Mutex<BTreeMap<(SessionId, CommandId), PreviewEntry>>,
     admissions: AsyncMutex<BTreeMap<CommandId, Admission>>,
@@ -69,10 +72,6 @@ struct Inner {
     /// Synthetic tests only: wakes waiters each time a command is admitted.
     #[cfg(feature = "synthetic-test-fixtures")]
     admitted: tokio::sync::Notify,
-    /// Unit tests only: the next commit signals the first channel, then waits
-    /// for the second before its projection step.
-    #[cfg(test)]
-    before_advance: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
 }
 #[derive(Clone)]
 pub struct Service {
@@ -140,8 +139,6 @@ impl Service {
                 controls: Mutex::new(BTreeMap::new()),
                 #[cfg(feature = "synthetic-test-fixtures")]
                 admitted: tokio::sync::Notify::new(),
-                #[cfg(test)]
-                before_advance: Mutex::new(None),
             }),
         })
     }
@@ -336,7 +333,8 @@ impl Service {
     /// Returns only an exact-current verified projection. A later append makes
     /// this snapshot unavailable until replay catches up; it never reads stale.
     pub fn verified_projection(&self) -> Result<DomainState, EngineError> {
-        // A step in progress holds the projection, which is not current yet.
+        // A commit or step in progress holds the projection, which is not
+        // current yet.
         let projection = self
             .inner
             .projection
@@ -345,7 +343,7 @@ impl Service {
         Ok(self.current(&projection)?.state.clone())
     }
     /// Runs `read` on the exact-current verified projection and its trail,
-    /// without copying them, after any step in progress.
+    /// without copying them, after any commit or step in progress.
     async fn with_verified_projection<T>(
         &self,
         read: impl FnOnce(&Verified) -> T,
@@ -377,16 +375,25 @@ impl Service {
     }
     /// Moves the projection and its trail in place over the commits through
     /// `next`, which history already holds, and makes `next` the prefix.
+    /// Without a projection, it rebuilds one from the history's start.
     /// Callers hold the writer lock. A busy store checked nothing, so the
     /// projection stays behind `next` until `finish_step` repeats the step.
     /// Any other failure is a failed check: no write is accepted until a
     /// complete replay succeeds.
     async fn step(&self, writer: &Writer, next: AccountingPrefixV1) -> Result<(), EngineError> {
         let mut projection = self.inner.projection.write().await;
-        let advanced = match projection.as_mut() {
-            Some(verified) => crate::verified_prefix::advance(writer, verified, &next).await,
-            None => Err(error(ErrorClass::IntegrityFailure)),
-        };
+        let advanced = async {
+            let verified = match projection.take() {
+                Some(verified) => verified,
+                None => crate::verified_prefix::genesis(writer, &next).await?,
+            };
+            let verified = projection.insert(verified);
+            if verified.state.through() == next.through {
+                return Ok(());
+            }
+            crate::verified_prefix::advance(writer, verified, &next).await
+        }
+        .await;
         let mut meta = self
             .inner
             .meta
@@ -409,8 +416,8 @@ impl Service {
             }
         }
     }
-    /// The prefix the projection is behind, while a step that a busy store
-    /// interrupted is unfinished.
+    /// The prefix the projection must reach: while a step that a busy store
+    /// interrupted is unfinished, or after a refused commit dropped it.
     async fn behind(&self) -> Result<Option<AccountingPrefixV1>, EngineError> {
         let projection = self.inner.projection.read().await;
         let meta = self
@@ -419,22 +426,21 @@ impl Service {
             .lock()
             .map_err(|_| error(ErrorClass::IntegrityFailure))?;
         Ok(match (&meta.prefix, projection.as_ref()) {
-            (Some(prefix), Some(verified)) if verified.state.through() != prefix.through => {
-                Some(prefix.clone())
-            }
-            _ => None,
+            (Some(prefix), Some(verified)) if verified.state.through() == prefix.through => None,
+            (Some(prefix), _) => Some(prefix.clone()),
+            (None, _) => None,
         })
     }
-    /// Finishes a step that a busy store interrupted. Callers hold the writer
-    /// lock.
+    /// Finishes a step that a busy store interrupted, or rebuilds a dropped
+    /// projection. Callers hold the writer lock.
     async fn finish_step(&self, writer: &Writer) -> Result<(), EngineError> {
         if let Some(next) = self.behind().await? {
             self.step(writer, next).await?;
         }
         Ok(())
     }
-    /// Finishes an interrupted step for a caller that does not hold the
-    /// writer lock. A current projection takes no lock.
+    /// Finishes an interrupted step or a rebuild for a caller that does not
+    /// hold the writer lock. A current projection takes no lock.
     async fn catch_up(&self) -> Result<(), EngineError> {
         if self.behind().await?.is_none() {
             return Ok(());
@@ -825,21 +831,38 @@ impl Service {
             corrections: vec![],
             supersedes: vec![],
         };
+        let evidence = import.map_or_else(Vec::new, |e| e.contents(&plan.decision_plan.records));
         let store = self.inner.store.read().await;
         let writer = store
             .as_ref()
             .ok_or_else(|| error(ErrorClass::Locked))?
             .writer();
-        // The writer freezes the plan again at this projection of `prefix`,
-        // which it reads in place.
         self.finish_step(writer).await?;
-        let projection = self.inner.projection.read().await;
+        let retained = crate::replay::Retained::read(
+            &writer.retained_history(),
+            prefix.through,
+            &evidence,
+            &plan.decision_plan.records,
+        )
+        .await
+        .map_err(refused)?;
+        // The writer freezes the plan again at the projection of `prefix`,
+        // and replay's checks move the projection over the commit before
+        // COMMIT, so previews wait for the outcome.
+        let mut projection = self.inner.projection.write().await;
+        self.current(&projection)?;
+        let mut basis = Basis {
+            verified: projection
+                .as_mut()
+                .ok_or_else(|| error(ErrorClass::IncompleteBasis))?,
+            retained,
+            checked: false,
+        };
         let outcome = writer
             .commit(
-                &self.current(&projection)?.state,
+                &mut basis,
                 PreparedCommit {
-                    evidence: import
-                        .map_or_else(Vec::new, |e| e.contents(&plan.decision_plan.records)),
+                    evidence,
                     decision_plan: plan.decision_plan,
                     frozen_batch: plan.frozen_batch,
                     prior_head: prefix.through,
@@ -850,35 +873,33 @@ impl Service {
                 },
             )
             .await;
-        drop(projection);
+        let checked = basis.checked;
+        let mut meta = self
+            .inner
+            .meta
+            .lock()
+            .map_err(|_| error(ErrorClass::IntegrityFailure))?;
         match outcome {
-            Ok(mut receipt) => {
-                let next = AccountingPrefixV1 {
+            Ok(receipt) => {
+                // The projection already stands at this commit, so the next
+                // command or query needs no replay.
+                meta.prefix = Some(AccountingPrefixV1 {
                     through: receipt.commit,
                     domain_digest: receipt.domain_digest,
                     native_head: receipt.native_head,
-                };
-                #[cfg(test)]
-                self.pause_before_advance().await;
-                // Move the verified projection past this commit so the next
-                // command or query needs no full replay.
-                if self
-                    .step(writer, next)
-                    .await
-                    .is_err_and(|e| e != EngineError::unavailable())
-                {
-                    receipt.result.health = vec![Health::IntegrityFailed];
-                }
+                });
                 Ok(receipt.result)
             }
-            Err(CommitFailure::DefinitelyRolledBack(e)) => Err(e),
+            Err(CommitFailure::DefinitelyRolledBack(e)) => {
+                // A check that ran may have moved the projection. History
+                // holds nothing new, so the prefix and health stay, and the
+                // next preview, command or query rebuilds the projection.
+                if checked {
+                    *projection = None;
+                }
+                Err(e)
+            }
             Err(CommitFailure::OutcomeUnknown(_)) => {
-                let mut projection = self.inner.projection.write().await;
-                let mut meta = self
-                    .inner
-                    .meta
-                    .lock()
-                    .map_err(|_| error(ErrorClass::IntegrityFailure))?;
                 meta.prefix = None;
                 *projection = None;
                 meta.poisoned = true;
@@ -1119,19 +1140,6 @@ impl Service {
     pub fn recovery_held(&self) -> usize {
         self.inner.recovery.held()
     }
-    #[cfg(test)]
-    async fn pause_before_advance(&self) {
-        let pause = self
-            .inner
-            .before_advance
-            .lock()
-            .ok()
-            .and_then(|mut pause| pause.take());
-        if let Some((reached, resume)) = pause {
-            let _ = reached.send(());
-            let _ = resume.await;
-        }
-    }
     /// Wakes its waiters each time a command is admitted.
     #[cfg(feature = "synthetic-test-fixtures")]
     #[doc(hidden)]
@@ -1154,13 +1162,42 @@ impl Service {
     }
 }
 
+/// The service's verified projection as a commit's basis. Its check runs
+/// replay's checks of the commit, which move the projection over it in place.
+struct Basis<'a> {
+    verified: &'a mut Verified,
+    retained: crate::replay::Retained,
+    /// The check ran, so the projection may have moved.
+    checked: bool,
+}
+impl CommitBasis for Basis<'_> {
+    fn prior(&self) -> &DomainState {
+        &self.verified.state
+    }
+    fn check(&mut self, commit: &DomainCommitV1, frozen: &FrozenCommit) -> Result<(), EngineError> {
+        self.checked = true;
+        let Verified { state, trail } = &mut *self.verified;
+        crate::replay::apply(state, trail, commit, Ok(frozen), &self.retained).map_err(refused)
+    }
+}
+
+/// A plan replay refuses is the planner's error, never the caller's input.
+/// A busy store refuses nothing.
+fn refused(e: EngineError) -> EngineError {
+    if e == EngineError::unavailable() {
+        e
+    } else {
+        error(ErrorClass::IntegrityFailure)
+    }
+}
+
 pub(crate) mod calendar;
 
 #[cfg(test)]
 mod admission_tests;
 #[cfg(test)]
-mod advance_tests;
-#[cfg(test)]
 mod lookup_tests;
+#[cfg(test)]
+mod rebuild_tests;
 #[cfg(test)]
 mod recovery_tests;

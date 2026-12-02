@@ -3,7 +3,8 @@ use crate::{EncryptedStore, HistoryReader, history::HistoryAppend};
 use currents_accounting::{AccountingAdapter, ClosureControl};
 use currents_types::{
     accounting::{
-        AccountingBatchV1, AccountingIndexV1, DateConversionPolicyV1, FrozenNativeOperationV1,
+        AccountingBatchV1, AccountingIndexV1, DateConversionPolicyV1, FrozenAccountingManifestV1,
+        FrozenNativeOperationV1,
     },
     commands::DomainCommitV1,
     errors::EngineError,
@@ -13,8 +14,8 @@ use currents_types::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One commit's retained frozen instructions, read against the prior
-/// prefix before replay moves the projection over the commit.
+/// One commit's frozen instructions, read against the prior prefix before
+/// the projection moves over the commit.
 pub struct FrozenCommit {
     prior_through: CommitSeq,
     instructions: Vec<u8>,
@@ -24,6 +25,40 @@ pub struct FrozenCommit {
     declared: BTreeMap<(DatePolicyId, u32), DateConversionPolicyV1>,
 }
 impl FrozenCommit {
+    /// The batch `manifest` freezes, read from its canonical
+    /// `instructions` as replay reads it, against the `prior` prefix.
+    pub(crate) fn parse(
+        prior: &DomainState,
+        manifest: &FrozenAccountingManifestV1,
+        instructions: Vec<u8>,
+    ) -> Result<Self, EngineError> {
+        let batch = AccountingAdapter::from_manifest(manifest, &instructions)?;
+        let mut declared = BTreeMap::new();
+        if let Some(index) = prior.accounting() {
+            for operation in &batch.operations {
+                let FrozenNativeOperationV1::Entry(entry) = operation else {
+                    continue;
+                };
+                let key = (entry.date_policy.id, entry.date_policy.version);
+                if index.date_policies.contains_key(&key) || declared.contains_key(&key) {
+                    continue;
+                }
+                if let Some(policy) = prior
+                    .records()
+                    .of::<DateConversionPolicyV1>()
+                    .find(|p| (p.id, p.version) == key)
+                {
+                    declared.insert(key, policy.clone());
+                }
+            }
+        }
+        Ok(Self {
+            prior_through: prior.through(),
+            instructions,
+            batch,
+            declared,
+        })
+    }
     /// Move the accounting index of `state`, which already holds the
     /// commit's domain records, over the commit in place, and check the
     /// batch's correspondence with the moved index. On error the index is
@@ -75,32 +110,7 @@ impl HistoryReader {
         let instructions = self
             .content_bytes(commit.seq, manifest.instructions.digest)
             .await?;
-        let batch = AccountingAdapter::from_manifest(manifest, &instructions)?;
-        let mut declared = BTreeMap::new();
-        if let Some(index) = prior.accounting() {
-            for operation in &batch.operations {
-                let FrozenNativeOperationV1::Entry(entry) = operation else {
-                    continue;
-                };
-                let key = (entry.date_policy.id, entry.date_policy.version);
-                if index.date_policies.contains_key(&key) || declared.contains_key(&key) {
-                    continue;
-                }
-                if let Some(policy) = prior
-                    .records()
-                    .of::<DateConversionPolicyV1>()
-                    .find(|p| (p.id, p.version) == key)
-                {
-                    declared.insert(key, policy.clone());
-                }
-            }
-        }
-        Ok(FrozenCommit {
-            prior_through: prior.through(),
-            instructions,
-            batch,
-            declared,
-        })
+        FrozenCommit::parse(prior, manifest, instructions)
     }
 
     /// Test support: replays exactly one already accepted commit, including
@@ -161,6 +171,7 @@ impl HistoryReader {
                 input,
                 AccountingAdapter::prepare_closure(&frozen.batch)?,
                 &ClosureControl::default(),
+                |_| Ok(()),
             )
             .await;
         // A busy destination is retryable; any other failed replay is damage.
