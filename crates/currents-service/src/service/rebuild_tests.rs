@@ -99,9 +99,7 @@ fn review_at(f: &Fixture, n: u128, head: u64) -> CommandBodyV1 {
 }
 
 fn query_at(f: &Fixture, head: u64) -> QueryV1 {
-    let mut query = f.query();
-    query.basis.through_commit = CommitSeq(head);
-    query
+    f.review_query(CommitSeq(head), vec![id(700)])
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

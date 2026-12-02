@@ -1,7 +1,9 @@
 //! CUR-018 position queries, explanations and dataset policy commands through
 //! the encrypted service.
 use currents_domain::position::PositionEngine;
-use currents_protocol::{CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, QueryV1};
+use currents_protocol::{
+    CommandBodyV1, ExplainQueryV1, OperationV1, PositionQueryV1, QueryOutputV1, QueryV1,
+};
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner};
 use currents_types::{
     commands::{CommandResultV1, CommandState},
@@ -73,31 +75,38 @@ async fn cur_018_4_service_query_uses_one_basis() {
         accounts: vec![],
         components: vec![component],
     };
-    let cases = [
-        (
-            QueryKindV1::QueryPosition,
-            QueryOutputV1::Position(PositionEngine::query(&state, &basis, &scope).unwrap()),
-        ),
-        (
-            QueryKindV1::Explain,
-            QueryOutputV1::Explanation(PositionEngine::explain(&state, &basis, component).unwrap()),
-        ),
+    // A position query and an explanation, each at `basis`.
+    let queries = |basis: &ReadBasis| {
+        [
+            QueryV1::QueryPosition(PositionQueryV1 {
+                basis: basis.clone(),
+                scope: scope.clone(),
+            }),
+            QueryV1::Explain(ExplainQueryV1 {
+                basis: basis.clone(),
+                component,
+            }),
+        ]
+    };
+    let expected = [
+        QueryOutputV1::Position(PositionEngine::query(&state, &basis, &scope).unwrap()),
+        QueryOutputV1::Explanation(PositionEngine::explain(&state, &basis, component).unwrap()),
     ];
-    for (kind, expected) in cases {
-        let query = QueryV1 {
-            kind,
-            basis: basis.clone(),
-            accounts: vec![],
-            records: vec![component.into()],
-        };
-        let response = f.service.query(f.ctx(), query.clone()).await.unwrap();
+    let previous = ReadBasis {
+        through_commit: CommitSeq(head.0 - 1),
+        ..basis.clone()
+    };
+    for ((query, stale), expected) in queries(&basis)
+        .into_iter()
+        .zip(queries(&previous))
+        .zip(expected)
+    {
+        let response = f.service.query(f.ctx(), query).await.unwrap();
         assert_eq!(response.basis, basis);
         assert_eq!(response.processed_head, head);
         assert_eq!(response.output, expected);
         // The same query naming the previous commit is refused.
-        let mut previous = query;
-        previous.basis.through_commit = CommitSeq(head.0 - 1);
-        let error = f.service.query(f.ctx(), previous).await.unwrap_err();
+        let error = f.service.query(f.ctx(), stale).await.unwrap_err();
         assert_eq!(error.class, ErrorClass::StaleBasis);
     }
 }
@@ -133,18 +142,16 @@ async fn answers_at(f: &support::Fixture, component: ComponentId, head: CommitSe
     let state = f.state();
     assert_eq!(state.through(), head);
     let basis = read_basis(head);
-    let query = QueryV1 {
-        kind: QueryKindV1::QueryPosition,
-        basis: basis.clone(),
-        accounts: vec![],
-        records: vec![component.into()],
-    };
-    let response = f.service.query(f.ctx(), query).await.unwrap();
-    assert_eq!(response.processed_head, head);
     let scope = AccountScope {
         accounts: vec![],
         components: vec![component],
     };
+    let query = QueryV1::QueryPosition(PositionQueryV1 {
+        basis: basis.clone(),
+        scope: scope.clone(),
+    });
+    let response = f.service.query(f.ctx(), query).await.unwrap();
+    assert_eq!(response.processed_head, head);
     let expected = PositionEngine::query(&state, &basis, &scope).unwrap();
     assert_eq!(response.output, QueryOutputV1::Position(expected));
 }
@@ -300,12 +307,13 @@ impl World {
 
     /// The focus component's position through the service at `basis`.
     async fn query(&self, basis: &ReadBasis) -> PositionResponseV1 {
-        let query = QueryV1 {
-            kind: QueryKindV1::QueryPosition,
+        let query = QueryV1::QueryPosition(PositionQueryV1 {
             basis: basis.clone(),
-            accounts: vec![],
-            records: vec![self.focus.component(self.focus).into()],
-        };
+            scope: AccountScope {
+                accounts: vec![],
+                components: vec![self.focus.component(self.focus)],
+            },
+        });
         let response = self.f.service.query(self.f.ctx(), query).await.unwrap();
         let QueryOutputV1::Position(position) = response.output else {
             panic!("a position response")

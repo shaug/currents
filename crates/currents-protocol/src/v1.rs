@@ -1,17 +1,16 @@
 //! Stable command bodies never contain live authorization or accepted identities/times.
 use currents_types::{
     associations::AssociationRequestV1,
-    choices,
     commands::{
-        AdoptInterpretationV1, EffectsV1, MaintenanceV1, PublishImportV1, ReviewDispositionV1,
+        AdoptInterpretationV1, CommandResultV1, EffectsV1, PublishImportV1, ReviewDispositionV1,
         ReviewRecordV1,
     },
     dto,
-    errors::{ErrorClass, Health},
+    errors::{EngineError, ErrorClass, Health},
     fx::FxRequestV1,
     ids::{
-        AccountId, ClientId, CommandId, CommitSeq, DatasetId, Digest, GrantId, InstanceId,
-        RecordId, SessionId,
+        AccountId, ClientId, CommandId, CommitSeq, ComponentId, Count, DatasetId, Digest, GrantId,
+        InstanceId, SessionId,
     },
     investments::{
         CorporateActionRequestV1, DisposalBasisRequestV1, LotTransferRequestV1, PositionV1,
@@ -20,9 +19,12 @@ use currents_types::{
     ledger::DecisionKind,
     loans::LoanPaymentV1,
     manual::ManualPositionV1,
-    planning::{CommitmentV1, ForecastRunV1, OccurrenceMatchV1},
+    planning::{CommitmentV1, ForecastRequestV1, ForecastRunV1, OccurrenceMatchV1},
     policy::SetDatasetPolicyV1,
-    queries::{ExplanationV1, HistoryResponseV1, PositionResponseV1},
+    queries::{
+        AccountScope, ExplanationV1, HistoryFilterV1, HistoryResponseV1, PositionResponseV1,
+        ReviewFilterV1,
+    },
     recognition::{ActivityRequestV1, CatalogRequestV1, PendingExpiryV1},
     reconciliation::{ConfirmReconciliationV1, ReconciliationRequestV1},
     schema::Schema,
@@ -55,7 +57,7 @@ impl Walk for ProtocolVersion {
     fn walk(&self, _: &mut dyn Walker) {}
 }
 tagged!(OperationV1 {
- SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), SetCommitment(CommitmentV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), Export(MaintenanceV1), Backup(MaintenanceV1), Verify(MaintenanceV1), Rebuild(MaintenanceV1), Migrate(MaintenanceV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1)
+ SetDatasetPolicy(SetDatasetPolicyV1), PublishImport(PublishImportV1), AdoptInterpretation(AdoptInterpretationV1), SetReviewDisposition(ReviewDispositionV1), EvaluateReconciliation(ReconciliationRequestV1), ConfirmReconciliation(ConfirmReconciliationV1), SetCommitment(CommitmentV1), SetOccurrenceMatch(OccurrenceMatchV1), SaveForecast(ForecastRunV1), SetAccountCatalog(CatalogRequestV1), AdoptActivity(ActivityRequestV1), ExpirePending(PendingExpiryV1), AssociateLegs(AssociationRequestV1), RecordManualPosition(ManualPositionV1), RecordLoanPayment(LoanPaymentV1), RecordFxExchange(FxRequestV1), DeclareSecurity(SecurityDeclarationV1), DeclarePosition(PositionV1), RecordTrade(TradeRequestV1), AdoptDisposalBasis(DisposalBasisRequestV1), TransferLots(LotTransferRequestV1), RecordCorporateAction(CorporateActionRequestV1), CorrectSplit(SplitCorrectionRequestV1)
 });
 dto!(CommandBodyV1 {
     protocol_version: ProtocolVersion,
@@ -94,19 +96,175 @@ pub enum RequestV1 {
     Cancel {
         command_id: CommandId,
     },
+    StageEvidence(EvidenceChunkV1),
 }
-choices!(QueryKindV1 {
-    QueryPosition,
-    QueryHistory,
-    Explain,
-    QueryReview,
-    RunForecast
+// Each query kind's payload holds the basis it reads at and the scope or
+// filter its owner defines.
+dto!(PositionQueryV1 {
+    basis: ReadBasis,
+    scope: AccountScope
 });
-dto!(QueryV1 { kind:QueryKindV1, basis:ReadBasis, accounts:Vec<AccountId>, records:Vec<RecordId> });
+dto!(HistoryQueryV1 {
+    basis: ReadBasis,
+    filter: HistoryFilterV1
+});
+dto!(ExplainQueryV1 {
+    basis: ReadBasis,
+    component: ComponentId
+});
+dto!(ReviewQueryV1 {
+    basis: ReadBasis,
+    filter: ReviewFilterV1
+});
+tagged!(QueryV1 { QueryPosition(PositionQueryV1), QueryHistory(HistoryQueryV1), Explain(ExplainQueryV1), QueryReview(ReviewQueryV1), RunForecast(ForecastRequestV1) });
+impl QueryV1 {
+    /// The basis the query reads at.
+    pub fn basis(&self) -> &ReadBasis {
+        match self {
+            Self::QueryPosition(query) => &query.basis,
+            Self::QueryHistory(query) => &query.basis,
+            Self::Explain(query) => &query.basis,
+            Self::QueryReview(query) => &query.basis,
+            Self::RunForecast(request) => &request.basis,
+        }
+    }
+}
 dto!(ApprovalScopeV1 { accounts:Vec<AccountId>, operation:DecisionKind });
 dto!(PreviewV1 { digest:Digest, expected_head:CommitSeq, effects:EffectsV1, warnings:Vec<ErrorClass>, approval_scope:ApprovalScopeV1, closure_digest:Digest });
 tagged!(QueryOutputV1 { Position(PositionResponseV1), History(HistoryResponseV1), Explanation(ExplanationV1), Review(Vec<ReviewRecordV1>), Forecast(ForecastRunV1) });
 dto!(QueryResponseV1 { processed_head:CommitSeq, basis:ReadBasis, health:Vec<Health>, output:QueryOutputV1 });
+// The answer to one `RequestV1`: `Preview` answers a preview, `Result` a
+// submit, result lookup or cancel, `Query` a query and `Staged` an evidence
+// chunk. `Error` answers any request the owner refused.
+tagged!(ResponseV1 { Preview(PreviewV1), Result(CommandResultV1), Query(QueryResponseV1), Staged(StagedEvidenceV1), Error(EngineError) });
+/// The most evidence bytes one chunk carries. Their hexadecimal text, twice
+/// as long, leaves room for the rest of a 1 MiB message.
+pub const MAX_EVIDENCE_CHUNK_BYTES: usize = 256 * 1024;
+const MAX_EVIDENCE_CHUNK_TEXT: usize = 2 * MAX_EVIDENCE_CHUNK_BYTES;
+/// One chunk's evidence bytes: at least one and at most
+/// [`MAX_EVIDENCE_CHUNK_BYTES`], written as lowercase hexadecimal. Debug
+/// shows only the length, so evidence never reaches a log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct EvidenceBytesV1(Vec<u8>);
+impl EvidenceBytesV1 {
+    /// `bytes`, or `None` when they are empty or too many for one chunk.
+    pub fn new(bytes: Vec<u8>) -> Option<Self> {
+        (!bytes.is_empty() && bytes.len() <= MAX_EVIDENCE_CHUNK_BYTES).then_some(Self(bytes))
+    }
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+}
+impl std::fmt::Debug for EvidenceBytesV1 {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "EvidenceBytesV1({} bytes)", self.0.len())
+    }
+}
+impl Serialize for EvidenceBytesV1 {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(
+            &self
+                .0
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>(),
+        )
+    }
+}
+impl<'de> Deserialize<'de> for EvidenceBytesV1 {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let invalid = || serde::de::Error::custom("invalid evidence bytes");
+        let text = String::deserialize(d)?;
+        if text.len() > MAX_EVIDENCE_CHUNK_TEXT
+            || !text
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        {
+            return Err(invalid());
+        }
+        let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
+            return Err(invalid());
+        };
+        let bytes = pairs
+            .iter()
+            .map(|pair| {
+                std::str::from_utf8(pair)
+                    .ok()
+                    .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+            })
+            .collect::<Option<Vec<u8>>>()
+            .ok_or_else(invalid)?;
+        Self::new(bytes).ok_or_else(invalid)
+    }
+}
+impl Schema for EvidenceBytesV1 {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"type":"string","pattern":"^(?:[0-9a-f]{2})+$","maxLength":MAX_EVIDENCE_CHUNK_TEXT})
+    }
+}
+impl Walk for EvidenceBytesV1 {
+    fn walk(&self, _: &mut dyn Walker) {}
+}
+// One chunk of an evidence file a client stages for import: the file's
+// SHA-256 digest and length in bytes, and this chunk's byte offset and bytes.
+dto!(EvidenceChunkV1 {
+    dataset_id: DatasetId,
+    file: Digest,
+    length: Count,
+    offset: Count,
+    bytes: EvidenceBytesV1
+});
+// How many bytes of a staged file the owner holds, counted from its start.
+dto!(StagedEvidenceV1 {
+    file: Digest,
+    received: Count
+});
+/// A file on the owner's machine that host maintenance reads or writes: an
+/// absolute path of at most 4,096 bytes with no NUL byte.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ArchivePathV1(String);
+impl ArchivePathV1 {
+    const MAX_BYTES: usize = 4096;
+    /// `path`, or `None` when it is relative, too long or holds a NUL byte.
+    pub fn new(path: String) -> Option<Self> {
+        (path.starts_with('/') && path.len() <= Self::MAX_BYTES && !path.contains('\0'))
+            .then_some(Self(path))
+    }
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+impl<'de> Deserialize<'de> for ArchivePathV1 {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Self::new(String::deserialize(d)?)
+            .ok_or_else(|| serde::de::Error::custom("invalid archive path"))
+    }
+}
+impl Schema for ArchivePathV1 {
+    fn schema() -> serde_json::Value {
+        serde_json::json!({"type":"string","pattern":"^/[^\\u0000]*$","maxLength":Self::MAX_BYTES})
+    }
+}
+impl Walk for ArchivePathV1 {
+    fn walk(&self, _: &mut dyn Walker) {}
+}
+// Host maintenance requests (C13). Only authorized host maintenance accepts
+// them. None is a command body, so none enters history.
+dto!(ArchiveRequestV1 {
+    basis: ReadBasis,
+    destination: ArchivePathV1
+});
+dto!(VerifyRequestV1 {
+    archive: ArchivePathV1
+});
+dto!(RebuildRequestV1 {
+    dataset_id: DatasetId
+});
+dto!(MigrateRequestV1 {
+    dataset_id: DatasetId,
+    target_version: u32
+});
+tagged!(MaintenanceRequestV1 { Export(ArchiveRequestV1), Backup(ArchiveRequestV1), Verify(VerifyRequestV1), Rebuild(RebuildRequestV1), Migrate(MigrateRequestV1) });
 /// Host-supplied context. There is intentionally no Deserialize implementation.
 pub struct RequestContext {
     pub authenticated_client: ClientId,
@@ -132,7 +290,8 @@ impl Schema for RequestV1 {
             variant("Submit",json!({"type":"object","additionalProperties":false,"required":["body","authorization"],"properties":{"body":CommandBodyV1::schema(),"authorization":AuthorizationEnvelope::schema()}})),
             variant("Query",QueryV1::schema()),
             variant("GetCommandResult",json!({"type":"object","additionalProperties":false,"required":["dataset_id","command_id","digest"],"properties":{"dataset_id":DatasetId::schema(),"command_id":CommandId::schema(),"digest":Digest::schema()}})),
-            variant("Cancel",json!({"type":"object","additionalProperties":false,"required":["command_id"],"properties":{"command_id":CommandId::schema()}}))
+            variant("Cancel",json!({"type":"object","additionalProperties":false,"required":["command_id"],"properties":{"command_id":CommandId::schema()}})),
+            variant("StageEvidence",EvidenceChunkV1::schema())
         ]})
     }
 }

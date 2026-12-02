@@ -11,7 +11,7 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_domain::recognition::RecognitionEngine;
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
-    AuthorizationEnvelope, CommandBodyV1, OperationV1, PreviewV1, QueryKindV1, QueryOutputV1,
+    AuthorizationEnvelope, CommandBodyV1, HistoryQueryV1, OperationV1, PreviewV1, QueryOutputV1,
     QueryResponseV1, QueryV1, RequestContext, canonical_bytes, command_digest,
 };
 use currents_service as service_api;
@@ -29,7 +29,9 @@ use currents_types::{
     },
     ids::{AccountId, CommandId, CommitSeq, DatasetId, Digest, InstanceId, RecordId, UnitId},
     ledger::{AccountClass, NormalSign, UnitDefinition, UnitKind},
-    queries::{HistoryItemV1, HistoryResponseV1, IncompleteBucketV1, MissingInputV1},
+    queries::{
+        HistoryFilterV1, HistoryItemV1, HistoryResponseV1, IncompleteBucketV1, MissingInputV1,
+    },
     recognition::{AccountOriginV1, ControlRoleV1, InternalAccountV1, SourceFacetBindingV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -76,12 +78,12 @@ impl HostGrants for ScopedHost {
     }
     fn authorize_query(&self, c: &RequestContext, q: &QueryV1) -> Result<(), EngineError> {
         let mut guard = q.clone();
-        guard.accounts.clear();
-        guard.records.clear();
+        if let QueryV1::QueryHistory(history) = &mut guard {
+            history.filter.accounts.clear();
+        }
         self.0.authorize_query(c, &guard)?;
-        if !matches!(q.kind, QueryKindV1::QueryHistory)
-            || q.accounts != vec![data::id::<AccountId>(10)]
-            || !q.records.is_empty()
+        if !matches!(q, QueryV1::QueryHistory(history)
+            if history.filter.accounts == vec![data::id::<AccountId>(10)])
         {
             return Err(EngineError {
                 class: ErrorClass::Unauthorized,
@@ -114,14 +116,15 @@ impl CommandPlanner for Planner {
         _: &currents_domain::audit_trail::AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {
         // Narrow synthetic current-history projection, not C09 position selection.
-        if !matches!(query.kind, QueryKindV1::QueryHistory)
-            || query.basis.through_commit != state.through()
-            || query.basis.effective_scope.start.is_some()
-            || query.basis.effective_scope.end.is_some()
-            || !query.records.is_empty()
-            || query.basis.query_semantics_version != 1
-            || query.basis.selection_policy_version != 1
-            || query.basis.unit_catalog_version != 1
+        let QueryV1::QueryHistory(HistoryQueryV1 { basis, filter }) = query else {
+            return Err(EngineError::version());
+        };
+        if basis.through_commit != state.through()
+            || basis.effective_scope.start.is_some()
+            || basis.effective_scope.end.is_some()
+            || basis.query_semantics_version != 1
+            || basis.selection_policy_version != 1
+            || basis.unit_catalog_version != 1
         {
             return Err(EngineError::version());
         }
@@ -135,7 +138,7 @@ impl CommandPlanner for Planner {
                     else {
                         return Err(EngineError::refused("leg_ids").naming(recognition.id));
                     };
-                    if !query.accounts.contains(&leg.account_id) {
+                    if !filter.accounts.contains(&leg.account_id) {
                         continue;
                     }
                     items.push(HistoryItemV1 {
@@ -156,15 +159,15 @@ impl CommandPlanner for Planner {
         }
         Ok(QueryResponseV1 {
             processed_head: state.through(),
-            basis: query.basis.clone(),
+            basis: basis.clone(),
             health: vec![Health::SourcePartial],
             output: QueryOutputV1::History(HistoryResponseV1 {
-                basis: query.basis.clone(),
+                basis: basis.clone(),
                 items,
                 unknown_date_bucket: vec![],
                 incomplete_buckets: vec![IncompleteBucketV1 {
-                    accounts: query.accounts.clone(),
-                    scope: query.basis.effective_scope.clone(),
+                    accounts: filter.accounts.clone(),
+                    scope: basis.effective_scope.clone(),
                     missing_inputs: vec![MissingInputV1::UnknownOpening],
                 }],
                 next_cursor: None,
@@ -456,12 +459,18 @@ fn binding(n: u32) -> SourceFacetBindingV1 {
     }
 }
 fn history_query(f: &Fixture, through: CommitSeq) -> QueryV1 {
-    let mut q = f.query();
-    q.kind = QueryKindV1::QueryHistory;
-    q.accounts = vec![data::id::<AccountId>(10)];
-    q.records.clear();
-    q.basis.through_commit = through;
-    q
+    let basis = f.basis(through);
+    QueryV1::QueryHistory(HistoryQueryV1 {
+        filter: HistoryFilterV1 {
+            accounts: vec![data::id::<AccountId>(10)],
+            parties: vec![],
+            categories: vec![],
+            tags: vec![],
+            dates: basis.effective_scope.clone(),
+            page_cursor: None,
+        },
+        basis,
+    })
 }
 #[tokio::test]
 async fn cur_014_1_slice_end_to_end() {
@@ -517,7 +526,9 @@ async fn cur_014_1_slice_end_to_end() {
     assert_eq!(h.items[0].amount, SourceValue::Known(data::amount(-96)));
     assert!(!h.incomplete_buckets.is_empty());
     let mut unauthorized = q;
-    unauthorized.accounts.push(data::id::<AccountId>(30));
+    if let QueryV1::QueryHistory(history) = &mut unauthorized {
+        history.filter.accounts.push(data::id::<AccountId>(30));
+    }
     assert!(f.service.query(f.ctx(), unauthorized).await.is_err());
     import_stage(&mut f, &path, &empty, 220).await;
     let state = f.state();
