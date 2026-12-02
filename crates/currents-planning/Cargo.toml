@@ -14,4 +14,6 @@ jiff-tzdb.workspace = true
 sha2.workspace = true
 
 [dev-dependencies]
+# Hand-built states write and remove records directly.
+currents-types = { workspace = true, features = ["synthetic-test-fixtures"] }
 serde_json.workspace = true

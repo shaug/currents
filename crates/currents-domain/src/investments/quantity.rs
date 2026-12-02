@@ -23,9 +23,8 @@ use currents_types::{
     },
     measure::{Money, Quantity},
     recognition::{
-        AccountCatalogRevisionV1, AccountOriginV1, ActivityAdoptionV1, ActivityKindV1,
-        ActivityStatusV1, AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, MovementActivityV1,
-        RecognitionTermsV1,
+        AccountCatalogRevisionV1, AccountOriginV1, ActivityKindV1, ActivityStatusV1,
+        AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, MovementActivityV1, RecognitionTermsV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{AccountingIntent, DecisionPlan, MetadataDeclarationV1, NoEffectV1},
@@ -452,18 +451,16 @@ pub(crate) fn holds_quantity(
 /// Every other opening still bounds them, and each trade is otherwise
 /// planned as `InvestmentEngine::recognize` plans a new one.
 pub(crate) fn released(state: &DomainState, retired: AdoptionId) -> DomainState {
-    let mut released = state.clone();
-    if let Some(AuthoritativeRecordV1::ActivityAdoption(ActivityAdoptionV1 {
-        status: ActivityStatusV1::Posted(posted),
-        ..
-    })) = released.records_mut().get_mut(&retired.into())
-    {
-        posted.kind = ActivityKindV1::Movement(MovementActivityV1 {
-            prior_pending: None,
-            unresolved_account: None,
-        });
-    }
-    released
+    let adoption = state.records().find(retired).cloned().map(|mut adoption| {
+        if let ActivityStatusV1::Posted(posted) = &mut adoption.status {
+            posted.kind = ActivityKindV1::Movement(MovementActivityV1 {
+                prior_pending: None,
+                unresolved_account: None,
+            });
+        }
+        AuthoritativeRecordV1::ActivityAdoption(adoption)
+    });
+    state.assuming(adoption)
 }
 
 /// Where an investment posting goes.

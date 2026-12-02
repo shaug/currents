@@ -9,7 +9,7 @@
 //! engine and replay both apply it, so replay accepts exactly what the engine
 //! can plan.
 use crate::reconciliation::derived_id;
-use crate::replay::{Overlay, Transition, written};
+use crate::replay::{Overlay, both, written};
 use currents_types::rounding::largest_remainder;
 use currents_types::{
     amount::Amount,
@@ -27,7 +27,7 @@ use currents_types::{
     },
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
-    state::{DomainState, KindId, Records, Revised},
+    state::{DomainState, KindId, Records, Revised, Transition},
     time::SourceValue,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -835,7 +835,7 @@ pub(crate) fn replayed(
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
     let before = Before::new(transition.prior(), records);
-    let (prior, next) = transition.both();
+    let (prior, next) = both(transition);
     checked(prior, &before, next.records().into(), records)
 }
 

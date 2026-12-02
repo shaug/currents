@@ -2,9 +2,9 @@
 use currents_types::{
     errors::EngineError,
     ids::RecordId,
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     results::{CommandState, DecisionPlan, DomainCommitV1},
-    state::{DomainState, KindId, RecordKind, Records, Revised},
+    state::{DomainState, KindId, RecordKind, Records, Revised, Transition},
 };
 use std::collections::BTreeMap;
 pub struct ReplayEngine;
@@ -75,16 +75,9 @@ fn apply_with(
     {
         return Err(EngineError::refused("command_result"));
     }
-    let mut written = Vec::new();
     let mut organized = false;
-    for record in commit.records.iter().cloned().chain(
-        commit
-            .decisions
-            .iter()
-            .cloned()
-            .map(AuthoritativeRecordV1::Decision),
-    ) {
-        match &record {
+    for record in &commit.records {
+        match record {
             AuthoritativeRecordV1::Dataset(v) => {
                 if v.format_versions.records != 1
                     || v.format_versions.canonical != 1
@@ -98,19 +91,7 @@ fn apply_with(
                     return Err(EngineError::version());
                 }
             }
-            AuthoritativeRecordV1::Decision(v) => {
-                if v.schema_version != 1 {
-                    return Err(EngineError::version());
-                }
-                if v.commit != commit.seq {
-                    return Err(EngineError::refused("decisions").naming(v.id));
-                }
-                if v.command_id != commit.command_result.command_id
-                    || v.command_digest != commit.command_result.digest
-                {
-                    return Err(EngineError::refused("decisions").naming(v.id));
-                }
-            }
+            AuthoritativeRecordV1::Decision(v) => decision(commit, v)?,
             // These owners have not delivered semantic validation yet. Full
             // structural closure alone must never certify financial trust.
             AuthoritativeRecordV1::OccurrenceMatch(_)
@@ -167,16 +148,28 @@ fn apply_with(
             | AuthoritativeRecordV1::ManualObservation(_)
             | AuthoritativeRecordV1::LoanPayment(_) => {}
         }
-        written.push(record);
     }
-    let mut transition = Transition::write(state, written);
-    let checked = validate(&mut transition, commit, organized, trail);
-    let fresh = transition.fresh;
-    transition.turn(checked.is_ok());
-    checked?;
-    let written: Vec<RecordId> = transition.other.keys().copied().collect();
-    state.advance(commit, written);
-    Ok(fresh)
+    for v in &commit.decisions {
+        decision(commit, v)?;
+    }
+    state.apply(commit, |transition| {
+        validate(transition, commit, organized, trail)?;
+        Ok(transition.fresh())
+    })
+}
+
+/// Check that decision `v` belongs to `commit`.
+fn decision(commit: &DomainCommitV1, v: &DecisionEnvelopeV1) -> Result<(), EngineError> {
+    if v.schema_version != 1 {
+        return Err(EngineError::version());
+    }
+    if v.commit != commit.seq
+        || v.command_id != commit.command_result.command_id
+        || v.command_digest != commit.command_result.digest
+    {
+        return Err(EngineError::refused("decisions").naming(v.id));
+    }
+    Ok(())
 }
 
 /// Check `commit` against the prior projection. Organization, proposal and
@@ -190,101 +183,24 @@ fn validate(
 ) -> Result<(), EngineError> {
     if organized {
         crate::organization::replayed(transition, &commit.records)?;
-        let (prior, next) = transition.both();
+        let (prior, next) = both(transition);
         crate::proposals::validate(prior, next.records().into(), &commit.records)?;
         crate::rules::validate(transition, &commit.records)?;
     }
     crate::recognition_replay::validate_transition(transition, commit, trail)
 }
 
-/// One commit's prior and next projections in one state. The commit's
-/// records are written into the state and the values they replace are kept,
-/// so the state turns back to the prior projection and forward again
-/// without a copy. While the state holds the next projection, those values
-/// also read as the prior records: see `both`.
-pub(crate) struct Transition<'a> {
-    state: &'a mut DomainState,
-    /// The value the other projection holds under each ID the commit wrote,
-    /// or `None` when it holds none.
-    other: BTreeMap<RecordId, Option<AuthoritativeRecordV1>>,
-    at_next: bool,
-    /// The commit wrote only IDs the prior projection lacked, each once.
-    fresh: bool,
-}
-impl<'a> Transition<'a> {
-    /// Write `records` in order.
-    fn write(state: &'a mut DomainState, records: Vec<AuthoritativeRecordV1>) -> Self {
-        let mut other = BTreeMap::new();
-        let mut fresh = true;
-        for record in records {
-            let id = record.id();
-            // A second write of one ID replaces the first write's value,
-            // which neither projection holds, so the entry keeps the value
-            // from before the first.
-            let prior = state.records_mut().insert(record);
-            fresh &= prior.is_none();
-            other.entry(id).or_insert(prior);
-        }
-        Self {
-            state,
-            other,
-            at_next: true,
-            fresh,
-        }
-    }
-    /// Hold the next projection when `next` is true, and the prior one
-    /// otherwise.
-    fn turn(&mut self, next: bool) {
-        if self.at_next != next {
-            for (id, slot) in &mut self.other {
-                let records = self.state.records_mut();
-                *slot = match slot.take() {
-                    Some(record) => records.insert(record),
-                    None => records.remove(id),
-                };
-            }
-            self.at_next = next;
-        }
-    }
-    /// The next projection.
-    pub(crate) fn next(&mut self) -> &DomainState {
-        self.turn(true);
-        &*self.state
-    }
-    /// The prior projection.
-    pub(crate) fn prior(&mut self) -> &DomainState {
-        self.turn(false);
-        &*self.state
-    }
-    /// The prior records and the next projection, read together. Each
-    /// record the commit wrote reads in the prior records as the value it
-    /// replaced.
-    pub(crate) fn both(&mut self) -> (Overlay<'_>, &DomainState) {
-        self.turn(true);
-        (
-            Overlay::new(self.state.records(), &self.other),
-            &*self.state,
-        )
-    }
-    /// What `read` gives on the next projection without the records
-    /// `hidden` names.
-    pub(crate) fn without<T>(
-        &mut self,
-        hidden: &[RecordId],
-        read: impl FnOnce(&DomainState) -> T,
-    ) -> T {
-        self.turn(true);
-        let records = self.state.records_mut();
-        let removed: Vec<_> = hidden.iter().filter_map(|id| records.remove(id)).collect();
-        let read = read(&*self.state);
-        self.state.records_mut().extend(removed);
-        read
-    }
+/// The prior records and the next projection of `transition`, read
+/// together. Each record the commit wrote reads in the prior records as the
+/// value it replaced.
+pub(crate) fn both<'t>(transition: &'t mut Transition<'_>) -> (Overlay<'t>, &'t DomainState) {
+    let (replaced, next) = transition.replaced();
+    (Overlay::new(next.records(), replaced), next)
 }
 
 /// One set of records read through another. An ID `over` holds reads as its
 /// value there, which is absent when it is `None`, and every other ID as
-/// `base` holds it. `Transition::both` reads the prior records this way: the
+/// `base` holds it. `both` reads a transition's prior records this way: the
 /// next records under the values the commit replaced. A planner reads the
 /// records after its plan this way: the state's records under `written`.
 #[derive(Clone, Copy)]

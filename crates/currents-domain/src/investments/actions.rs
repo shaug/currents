@@ -8,9 +8,10 @@
 use super::InvestmentEngine;
 use super::quantity::{Expected, Slot, account, day, entry, fresh_id, known_leg};
 use crate::catalog::incomplete;
+use crate::correction::without_allocations;
 use crate::dependents::{self, Change, Dependents};
 use crate::recognition::{RecognitionEngine, fact, owner_interpretation, restore};
-use crate::replay::Transition;
+use crate::replay::both;
 use currents_types::{
     amount::Amount,
     errors::EngineError,
@@ -30,7 +31,7 @@ use currents_types::{
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
     rounding::truncate,
-    state::DomainState,
+    state::{DomainState, Transition},
     time::{Date, SourceValue, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -632,30 +633,19 @@ impl InvestmentEngine {
         // A marker under the correction's ID retires the old action, so the
         // split days and basis numbers ignore it, while the freshness checks
         // still refuse a new record that reuses either ID.
-        let mut released = state.clone();
-        released
-            .records_mut()
-            .insert(AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
-                id: request.id,
-                retired_action: old.id,
-                replacement_action: corrected.id,
-                retired_recognitions: vec![],
-                retired_disposal_bases: vec![],
-                retired_lot_transfers: vec![],
-                reason: request.reason.clone(),
-            }));
-        for id in paid {
-            if let Some(AuthoritativeRecordV1::Recognition(r)) =
-                released.records_mut().get_mut(&id.into())
-            {
-                r.evidence_allocations.clear();
-            }
-        }
-        released
-            .accounting_mut()
-            .ok_or_else(incomplete)?
-            .reversed
-            .extend(retired.iter().copied());
+        let marker = AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
+            id: request.id,
+            retired_action: old.id,
+            replacement_action: corrected.id,
+            retired_recognitions: vec![],
+            retired_disposal_bases: vec![],
+            retired_lot_transfers: vec![],
+            reason: request.reason.clone(),
+        });
+        let released = state
+            .assuming(std::iter::once(marker).chain(without_allocations(state, &paid)))
+            .reversing(retired.iter().copied())
+            .ok_or_else(incomplete)?;
         let planned = Self::split_plan(&released, corrected, Some(old_day))?;
         let added = match planned.accounting {
             AccountingIntent::Recognitions(added) => added,
@@ -771,7 +761,7 @@ pub(crate) fn readmit_reinvestment(
     link: &ReinvestmentV1,
     trail: Option<&crate::audit_trail::AuditTrail>,
 ) -> Result<DecisionPlan, EngineError> {
-    let (prior, next) = transition.both();
+    let (prior, next) = both(transition);
     if prior.contains_key(&link.adoption.into()) {
         return Err(EngineError::refused("adoption").naming(link.adoption));
     }
@@ -874,7 +864,7 @@ pub(crate) fn replayed_correction(
     transition: &mut Transition,
     correction: &SplitCorrectionV1,
 ) -> Result<DecisionPlan, EngineError> {
-    let next = transition.next();
+    let next = transition.after();
     let Some(action) = next.records().find(correction.replacement_action) else {
         return Err(
             EngineError::refused("replacement_action").naming(correction.replacement_action)

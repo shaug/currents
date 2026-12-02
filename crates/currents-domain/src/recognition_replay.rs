@@ -4,7 +4,7 @@ use crate::{
     investments::{InvestmentEngine, quantity::declaration_in},
     policy::{PolicyEngine, request_of},
     recognition::{RecognitionEngine, restore},
-    replay::Transition,
+    replay::both,
 };
 use currents_types::{
     associations::AssociationRequestV1,
@@ -14,6 +14,7 @@ use currents_types::{
     recognition::CatalogRequestV1,
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
+    state::Transition,
 };
 
 /// Check `commit` against the prior projection. A `trail` of the prior
@@ -40,7 +41,7 @@ pub(crate) fn validate_transition(
         .iter()
         .any(|id| {
             matches!(
-                transition.next().records().get(id),
+                transition.after().records().get(id),
                 Some(AuthoritativeRecordV1::ReconciliationClaim(_))
             )
         })
@@ -53,7 +54,7 @@ pub(crate) fn validate_transition(
         // value before it plans against the prior one.
         let plan = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(revision) => {
-                let (prior, next) = transition.both();
+                let (prior, next) = both(transition);
                 let Some(root) = next.records().find(revision.component_id) else {
                     return Err(EngineError::refused("records").naming(revision.component_id));
                 };
@@ -87,7 +88,7 @@ pub(crate) fn validate_transition(
                 Some(CatalogEngine::set(transition.prior(), &request)?)
             }
             AuthoritativeRecordV1::ActivityAdoption(adoption) => {
-                let request = restore(transition.next(), adoption)?;
+                let request = restore(transition.after(), adoption)?;
                 Some(RecognitionEngine::adopt_traced(
                     transition.prior(),
                     &request,
@@ -106,7 +107,7 @@ pub(crate) fn validate_transition(
             // A new security's commit also declares its unit; a revision
             // declares nothing.
             AuthoritativeRecordV1::Security(security) if security.revision.prior.is_none() => {
-                let declaration = declaration_in(transition.next(), security)?;
+                let declaration = declaration_in(transition.after(), security)?;
                 Some(InvestmentEngine::declare_security(
                     transition.prior(),
                     &declaration,
@@ -121,18 +122,18 @@ pub(crate) fn validate_transition(
                 position,
             )?),
             AuthoritativeRecordV1::Trade(trade) => {
-                let request = crate::investments::replay::trade_request(transition.next(), trade)?;
+                let request = crate::investments::replay::trade_request(transition.after(), trade)?;
                 Some(InvestmentEngine::recognize(transition.prior(), &request)?)
             }
             AuthoritativeRecordV1::FxExchange(exchange) => {
-                let request = crate::fx::request(transition.next(), exchange)?;
+                let request = crate::fx::request(transition.after(), exchange)?;
                 Some(crate::fx::FxEngine::recognize(
                     transition.prior(),
                     &request,
                 )?)
             }
             AuthoritativeRecordV1::DisposalBasis(basis) => {
-                let request = crate::investments::basis::request(transition.next(), basis)?;
+                let request = crate::investments::basis::request(transition.after(), basis)?;
                 Some(crate::investments::BasisEngine::adopt(
                     transition.prior(),
                     &request,
@@ -140,7 +141,7 @@ pub(crate) fn validate_transition(
             }
             AuthoritativeRecordV1::LotTransfer(moved) => {
                 let request =
-                    crate::investments::basis::transfer_request(transition.next(), moved)?;
+                    crate::investments::basis::transfer_request(transition.after(), moved)?;
                 Some(crate::investments::BasisEngine::transfer(
                     transition.prior(),
                     &request,
@@ -157,14 +158,14 @@ pub(crate) fn validate_transition(
             ),
             AuthoritativeRecordV1::CorporateAction(action) => {
                 let request =
-                    crate::investments::actions::action_request(transition.next(), action)?;
+                    crate::investments::actions::action_request(transition.after(), action)?;
                 Some(InvestmentEngine::act(transition.prior(), &request)?)
             }
             AuthoritativeRecordV1::ManualObservation(observation) => {
                 Some(crate::manual::readmit(transition, observation)?)
             }
             AuthoritativeRecordV1::LoanPayment(payment) => {
-                let request = crate::loans::request_of(transition.next(), payment)?;
+                let request = crate::loans::request_of(transition.after(), payment)?;
                 Some(crate::loans::LoanEngine::recognize(
                     transition.prior(),
                     &request,
@@ -174,7 +175,7 @@ pub(crate) fn validate_transition(
             // prefix. Two revisions of one family version share an ID, so the
             // projection must keep exactly this one.
             AuthoritativeRecordV1::DatasetPolicyRevision(revision) => {
-                if transition.next().records().get(&revision.id.into()) != Some(record) {
+                if transition.after().records().get(&revision.id.into()) != Some(record) {
                     return Err(EngineError::refused("records").naming(revision.id));
                 }
                 Some(PolicyEngine::set(
@@ -183,14 +184,14 @@ pub(crate) fn validate_transition(
                 )?)
             }
             AuthoritativeRecordV1::RelationshipParseRevision(p) => {
-                let Some(r) = transition.next().records().find(p.receipt_id).cloned() else {
+                let Some(r) = transition.after().records().find(p.receipt_id).cloned() else {
                     return Err(EngineError::refused("records").naming(p.receipt_id));
                 };
                 Some(crate::relationship_parse::plan(transition.prior(), p, &r)?)
             }
             AuthoritativeRecordV1::RelationshipCapture(capture) => {
                 let Some(receipt) = transition
-                    .next()
+                    .after()
                     .records()
                     .find(capture.receipt_id)
                     .cloned()
@@ -230,7 +231,7 @@ pub(crate) fn validate_transition(
                 )?)
             }
             AuthoritativeRecordV1::AssociationRevision(revision) => {
-                let next = transition.next();
+                let next = transition.after();
                 let mut legs = Vec::new();
                 let mut events = Vec::new();
                 for id in &revision.legs {
@@ -276,7 +277,7 @@ pub(crate) fn validate_transition(
             }
         }
     }
-    let next = transition.next();
+    let next = transition.after();
     for record in &commit.records {
         let requires_owner = match record {
             AuthoritativeRecordV1::AccountCatalogRevision(_)

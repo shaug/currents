@@ -5,7 +5,6 @@ use crate::{
     dependents::{self, Change, Dependents, OrganizationQuestionV1},
     investments::replay::trade_request,
     recognition::{Admission, adopt_drafts, fact, restore},
-    replay::Transition,
 };
 use currents_types::{
     accounting::{AccountingIndexV1, MAX_CLOSURE_OPERATIONS, MAX_COMMIT_ITEMS},
@@ -31,7 +30,7 @@ use currents_types::{
     segments::{
         MovementBackfillV1, ReemissionV1, SegmentBackfillV1, SegmentReplacementV1, TransferJoinV1,
     },
-    state::DomainState,
+    state::{DomainState, Transition},
     time::{Date, SourceValue, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -1109,7 +1108,7 @@ pub(crate) fn replayed(
     commit: &DomainCommitV1,
     successor: &AccountingSegmentV1,
 ) -> Result<DecisionPlan, EngineError> {
-    let next = transition.next();
+    let next = transition.after();
     let mut owners = BTreeMap::<RecognitionId, Vec<&ActivityAdoptionV1>>::new();
     let mut traded = BTreeMap::<RecognitionId, Vec<&TradeV1>>::new();
     for a in next.records().of::<ActivityAdoptionV1>() {
