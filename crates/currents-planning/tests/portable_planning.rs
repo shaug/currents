@@ -13,7 +13,7 @@ use currents_types::{
         AnnualRecurrenceV1, CivilDateV1, CommitmentSupersessionV1, CommitmentV1,
         MonthlyRecurrenceV1, OccurrenceKeyV1, OccurrenceRemapV1, OccurrenceV1, PlannedLegV1,
         PlanningAmountsV1, PlanningEmptyV1, PlanningExceptionActionV1, PlanningExceptionV1,
-        RecurrenceDayV1, RecurrenceIntervalV1, RecurrenceV1, SettlementRuleV1,
+        PlanningRangeV1, RecurrenceDayV1, RecurrenceIntervalV1, RecurrenceV1, SettlementRuleV1,
     },
     records::AuthoritativeRecordV1,
     state::DomainState,
@@ -124,6 +124,7 @@ fn pattern(prior: &CommitmentV1, from: u64, day: u8, not_before: &str) -> Commit
 }
 #[test]
 fn cur_025_1() {
+    amount_and_recurrence_rules();
     let edges: serde_json::Value = serde_json::from_str(include_str!(
         "../../../fixtures/planning/calendar/edges.json"
     ))
@@ -232,6 +233,70 @@ fn cur_025_1() {
         engine.expand(&c, c.start.0, 1).unwrap_err().class,
         ErrorClass::UnsupportedVersion
     );
+}
+/// The engines accept a whole range in the account's unit, and refuse the
+/// amounts and recurrence values that their shapes allow and their rules do
+/// not.
+fn amount_and_recurrence_rules() {
+    let engine = calendar();
+    let planner = CommitmentEngine::new(calendar());
+    let amount = |coefficient: i128, unit: u32| Amount {
+        coefficient,
+        scale: 2,
+        unit_id: id(unit),
+    };
+    let range = |low, base, high| PlanningAmountsV1::Range(PlanningRangeV1 { low, base, high });
+    let s = state(&commitment());
+    let with = |amounts: PlanningAmountsV1| {
+        let mut c = commitment();
+        c.amounts = amounts.clone();
+        c.legs[0].amounts = amounts;
+        c
+    };
+    let ranged = with(range(amount(9000, 1), amount(10001, 1), amount(12000, 1)));
+    assert_eq!(engine.expand(&ranged, ranged.start.0, 1).unwrap().len(), 2);
+    assert!(planner.set(&s, &ranged).is_ok());
+    // Each leg plans in its account's unit, whichever form its amounts take.
+    for other in [
+        PlanningAmountsV1::Nominal(amount(10001, 2)),
+        range(amount(9000, 2), amount(10001, 2), amount(12000, 2)),
+    ] {
+        let c = with(other);
+        assert!(engine.expand(&c, c.start.0, 1).is_ok());
+        assert!(planner.set(&s, &c).is_err());
+    }
+    // A range keeps one unit and orders low, base and high.
+    for amounts in [
+        range(amount(9000, 2), amount(10001, 1), amount(12000, 1)),
+        range(amount(9000, 1), amount(10001, 1), amount(12000, 2)),
+        range(amount(10002, 1), amount(10001, 1), amount(12000, 1)),
+        range(amount(9000, 1), amount(12001, 1), amount(12000, 1)),
+    ] {
+        let c = with(amounts);
+        assert!(engine.expand(&c, c.start.0, 1).is_err());
+    }
+    let mut c = commitment();
+    for recurrence in [
+        monthly(RecurrenceDayV1::Day(0)),
+        monthly(RecurrenceDayV1::Day(32)),
+        RecurrenceV1::Annual(AnnualRecurrenceV1 {
+            interval: 1,
+            month: Some(13),
+            day: None,
+        }),
+        RecurrenceV1::Annual(AnnualRecurrenceV1 {
+            interval: 1,
+            month: Some(0),
+            day: None,
+        }),
+        RecurrenceV1::Monthly(MonthlyRecurrenceV1 {
+            interval: 0,
+            day: None,
+        }),
+    ] {
+        c.recurrence = recurrence;
+        assert!(engine.expand(&c, c.start.0, 1).is_err());
+    }
 }
 #[test]
 fn cur_025_2() {
