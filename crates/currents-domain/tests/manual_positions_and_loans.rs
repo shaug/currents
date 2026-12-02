@@ -372,9 +372,9 @@ fn wider_world() -> DomainState {
         state = admission::admitted(&state, &plan);
     }
     evidence(&mut state, SOURCE, 1, None);
-    state.records_mut().insert(
-        id(LEG),
-        AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::FinancialLeg(FinancialLegV1 {
             id: id::<LegId>(LEG),
             event_id: id(LEG + 1),
             account_id: account(H),
@@ -384,8 +384,7 @@ fn wider_world() -> DomainState {
             posting: date("2026-06-30"),
             unresolved_residual: SourceValue::Unknown,
             interpretation: SourceValue::Unknown,
-        }),
-    );
+        }));
     state
 }
 
@@ -1829,50 +1828,52 @@ fn row(
         facet: id(n + 2),
         amount,
     };
-    state.records_mut().insert(
-        id(n),
-        AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
-            id: id(n),
-            revision: RevisionV1::first(id(n)),
-            source: SourceIdentityV1 {
-                source: "synthetic".into(),
-                connection_id: id(102),
-                device_id: None,
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ObservationVersion(
+            ObservationVersionV1 {
+                id: id(n),
+                revision: RevisionV1::first(id(n)),
+                source: SourceIdentityV1 {
+                    source: "synthetic".into(),
+                    connection_id: id(102),
+                    device_id: None,
+                },
+                original_ids: vec![format!("row:{n}")],
+                sanitized_representation: "synthetic".into(),
+                reported_fields: vec![],
+                temporal: date(day),
+                semantic_kind: kind,
+                tombstone_of: None,
+                content_digest: Digest([0; 32]),
             },
-            original_ids: vec![format!("row:{n}")],
-            sanitized_representation: "synthetic".into(),
-            reported_fields: vec![],
-            temporal: date(day),
-            semantic_kind: kind,
-            tombstone_of: None,
-            content_digest: Digest([0; 32]),
-        }),
-    );
-    state.records_mut().insert(
-        id(n + 1),
-        AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
-            id: id(n + 1),
-            product: ParseProductV1 {
-                source_version_id: id(n),
-                parser_id: "synthetic".into(),
-                parser_version: "1".into(),
-                facets: vec![MovementFacetV1 {
-                    lineage_key: binding.facet,
-                    kind,
-                    amount: SourceValue::Known(amount),
-                    temporal: date(day),
-                }],
+        ));
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::AddressedParseProduct(
+            AddressedParseProductV1 {
+                id: id(n + 1),
+                product: ParseProductV1 {
+                    source_version_id: id(n),
+                    parser_id: "synthetic".into(),
+                    parser_version: "1".into(),
+                    facets: vec![MovementFacetV1 {
+                        lineage_key: binding.facet,
+                        kind,
+                        amount: SourceValue::Known(amount),
+                        temporal: date(day),
+                    }],
+                },
+                balance_kinds: if kind == ObservationKind::Balance {
+                    vec![BalanceFacetKindV1 {
+                        facet: binding.facet,
+                        kind: BalanceKindV1::Unknown,
+                    }]
+                } else {
+                    vec![]
+                },
             },
-            balance_kinds: if kind == ObservationKind::Balance {
-                vec![BalanceFacetKindV1 {
-                    facet: binding.facet,
-                    kind: BalanceKindV1::Unknown,
-                }]
-            } else {
-                vec![]
-            },
-        }),
-    );
+        ));
     binding
 }
 
@@ -1905,14 +1906,13 @@ fn payment_world() -> DomainState {
         native_code: "EUR".into(),
         kind: UnitKind::Currency,
     };
-    state.records_mut().insert(
-        id(730),
-        AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(730),
             revision: RevisionV1::first(id(730)),
             units: vec![euros.clone()],
-        }),
-    );
+        }));
     let index = state.accounting_mut().unwrap();
     index.units.insert(euros.id, euros);
     let mut requests = Vec::new();

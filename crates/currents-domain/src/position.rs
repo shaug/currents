@@ -45,7 +45,7 @@ use currents_types::{
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1},
     records::AuthoritativeRecordV1,
-    state::{DomainState, RecordKind},
+    state::{DomainState, Kind},
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -300,10 +300,10 @@ fn components(
 /// revisions only add aliases, so the union is each component's current set.
 fn aliases(state: &DomainState) -> Vec<(&SourceAliasV1, ComponentId)> {
     let mut found = Vec::new();
-    for (_, record) in state
-        .records()
-        .of_kinds(&[AccountComponentV1::KIND, AccountCatalogRevisionV1::KIND])
-    {
+    for (_, record) in state.records().of_kinds(&[
+        Kind::of::<AccountComponentV1>(),
+        Kind::of::<AccountCatalogRevisionV1>(),
+    ]) {
         match record {
             AuthoritativeRecordV1::AccountComponent(c) => {
                 found.extend(c.aliases.iter().map(|a| (a, c.id)));

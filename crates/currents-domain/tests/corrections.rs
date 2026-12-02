@@ -122,7 +122,7 @@ fn cur_016_unsupported_dependents_still_refuse() {
     let mut forecast = state.clone();
     forecast
         .records_mut()
-        .insert(blocking_run, AuthoritativeRecordV1::ForecastRun(run));
+        .insert(AuthoritativeRecordV1::ForecastRun(run));
     for (state, blocking) in [
         (
             recorded(&state, vec![AuthoritativeRecordV1::Review(review.clone())]),

@@ -13,7 +13,7 @@ use currents_types::{
     planning::ForecastRunV1,
     reconciliation::ReconciliationClaimV1,
     records::AuthoritativeRecordV1,
-    state::{DomainState, RecordKind},
+    state::{DomainState, Kind},
     time::{Date, DateBasis, ReadBasis, TemporalValue},
     walk::{Walk, Walker},
 };
@@ -36,9 +36,10 @@ pub(crate) fn organization_on(
     legs: &BTreeSet<LegId>,
 ) -> Vec<OrganizationQuestionV1> {
     let organized = || {
-        state
-            .records()
-            .of_kinds(&[OrganizationRecordV1::KIND, OrganizationAssignmentV1::KIND])
+        state.records().of_kinds(&[
+            Kind::of::<OrganizationRecordV1>(),
+            Kind::of::<OrganizationAssignmentV1>(),
+        ])
     };
     let superseded: BTreeSet<RecordId> = organized()
         .filter_map(|(_, record)| match record {
@@ -259,12 +260,12 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
     let mut claims = Vec::new();
     // The kinds that can name a changed record.
     for (key, record) in state.records().of_kinds(&[
-        ReviewRecordV1::KIND,
-        ForecastRunV1::KIND,
-        OrganizationRecordV1::KIND,
-        DisposalBasisV1::KIND,
-        LotTransferV1::KIND,
-        ReconciliationClaimV1::KIND,
+        Kind::of::<ReviewRecordV1>(),
+        Kind::of::<ForecastRunV1>(),
+        Kind::of::<OrganizationRecordV1>(),
+        Kind::of::<DisposalBasisV1>(),
+        Kind::of::<LotTransferV1>(),
+        Kind::of::<ReconciliationClaimV1>(),
     ]) {
         let blocks = match record {
             AuthoritativeRecordV1::Review(_) | AuthoritativeRecordV1::ForecastRun(_) => {
@@ -284,9 +285,6 @@ pub(crate) fn assess(state: &DomainState, change: &Change) -> Result<Dependents,
                     && named(record).any(|id| change.retired.contains(&id))
             }
             AuthoritativeRecordV1::ReconciliationClaim(claim) => {
-                if key != RecordId::from(claim.id) {
-                    return Err(EngineError::refused("id").naming(claim.id));
-                }
                 if !state.claim_invalidated(claim.id)
                     && (change.named(claim) || change.in_scope(claim)?)
                 {

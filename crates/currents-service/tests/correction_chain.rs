@@ -279,15 +279,16 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     };
     let mut forged = current.clone();
     let key: CorrectionRevisionId = fixture::id(55_050);
-    forged.records_mut().insert(
-        key.into(),
-        AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
-            id: key,
-            prior_recognition: tip,
-            replacement_recognition: root,
-            ..last.clone()
-        }),
-    );
+    forged
+        .records_mut()
+        .insert(AuthoritativeRecordV1::RecognitionCorrectionRevision(
+            RecognitionCorrectionRevisionV1 {
+                id: key,
+                prior_recognition: tip,
+                replacement_recognition: root,
+                ..last.clone()
+            },
+        ));
     assert!(RecognitionEngine::audit(&forged).is_err());
 }
 
@@ -581,16 +582,17 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
         // fail graph audit independently of the fresh-ID preview guard.
         let mut forged = current.clone();
         let key: CorrectionRevisionId = fixture::id(53_050);
-        forged.records_mut().insert(
-            key.into(),
-            AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
-                id: key,
-                prior_recognition: from,
-                replacement_recognition: into,
-                reason: "synthetic attempted cycle or fork".into(),
-                remap_disposition: RecognitionCorrectionRemapV1::UnchangedStableLegs,
-            }),
-        );
+        forged
+            .records_mut()
+            .insert(AuthoritativeRecordV1::RecognitionCorrectionRevision(
+                RecognitionCorrectionRevisionV1 {
+                    id: key,
+                    prior_recognition: from,
+                    replacement_recognition: into,
+                    reason: "synthetic attempted cycle or fork".into(),
+                    remap_disposition: RecognitionCorrectionRemapV1::UnchangedStableLegs,
+                },
+            ));
         assert!(RecognitionEngine::audit(&forged).is_err());
     }
     let mut orphaned = current.clone();
@@ -620,15 +622,14 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     assert!(RecognitionEngine::audit(&no_live_tip).is_err());
 
     let mut historical_dependency = current.clone();
-    historical_dependency.records_mut().insert(
-        fixture::id(53_060),
-        AuthoritativeRecordV1::Review(ReviewRecordV1 {
+    historical_dependency
+        .records_mut()
+        .insert(AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: fixture::id(53_060),
             targets: vec![RecordId::from(root)],
             disposition: ReviewDisposition::Flagged,
             reason: "archived dependency cannot be silently remapped".into(),
-        }),
-    );
+        }));
     let late = fresh_correction(&historical_dependency, tip, 9700);
     assert!(prepare(&historical_dependency, &late, 53_070).is_err());
 }

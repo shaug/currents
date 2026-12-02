@@ -167,7 +167,7 @@ fn apply_with(
             | AuthoritativeRecordV1::ManualObservation(_)
             | AuthoritativeRecordV1::LoanPayment(_) => {}
         }
-        written.push((record.id(), record));
+        written.push(record);
     }
     let mut transition = Transition::write(state, written);
     let checked = validate(&mut transition, commit, organized, trail);
@@ -213,14 +213,15 @@ pub(crate) struct Transition<'a> {
 }
 impl<'a> Transition<'a> {
     /// Write `records` in order.
-    fn write(state: &'a mut DomainState, records: Vec<(RecordId, AuthoritativeRecordV1)>) -> Self {
+    fn write(state: &'a mut DomainState, records: Vec<AuthoritativeRecordV1>) -> Self {
         let mut other = BTreeMap::new();
         let mut fresh = true;
-        for (id, record) in records {
+        for record in records {
+            let id = record.id();
             // A second write of one ID replaces the first write's value,
             // which neither projection holds, so the entry keeps the value
             // from before the first.
-            let prior = state.records_mut().insert(id, record);
+            let prior = state.records_mut().insert(record);
             fresh &= prior.is_none();
             other.entry(id).or_insert(prior);
         }
@@ -238,7 +239,7 @@ impl<'a> Transition<'a> {
             for (id, slot) in &mut self.other {
                 let records = self.state.records_mut();
                 *slot = match slot.take() {
-                    Some(record) => records.insert(*id, record),
+                    Some(record) => records.insert(record),
                     None => records.remove(id),
                 };
             }
@@ -274,10 +275,7 @@ impl<'a> Transition<'a> {
     ) -> T {
         self.turn(true);
         let records = self.state.records_mut();
-        let removed: Vec<_> = hidden
-            .iter()
-            .filter_map(|id| Some((*id, records.remove(id)?)))
-            .collect();
+        let removed: Vec<_> = hidden.iter().filter_map(|id| records.remove(id)).collect();
         let read = read(&*self.state);
         self.state.records_mut().extend(removed);
         read

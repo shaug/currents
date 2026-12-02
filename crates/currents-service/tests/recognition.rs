@@ -773,7 +773,7 @@ async fn append_later_enrichment(f: &mut Fixture, path: &Path, empty: NativeHead
     o.content_digest = staged.digest();
     o.sanitized_representation = evidence_bytes(220);
     let receipt = synthetic_receipt(220, o);
-    input.records_mut().insert(data::id(222), receipt);
+    input.records_mut().insert(receipt);
     store
         .writer()
         .synthetic_append_records(HistoryAppend {

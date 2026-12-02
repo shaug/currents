@@ -237,8 +237,7 @@ pub(crate) fn initial(
             .recognitions
             .get(id)
             .ok_or_else(|| EngineError::refused("revision.retired_recognitions").naming(*id))?;
-        if original.id != *id
-            || entries.is_empty()
+        if entries.is_empty()
             || index.reversed.contains(id)
             || entries
                 .iter()

@@ -17,7 +17,7 @@ use currents_types::{
     ledger::{FinancialLegV1, RecognitionV1, UnitCatalogV1},
     recognition::ActivityAdoptionV1,
     records::{AuthoritativeRecordV1, RevisionV1},
-    state::{DomainState, KindId, RecordKind, Records, Revised},
+    state::{DomainState, Kind, KindId, RecordKind, Records, Revised},
     time::{SourceValue, TemporalValue},
 };
 use proptest::prelude::*;
@@ -334,12 +334,18 @@ fn assert_reads_match_scan(records: &Records) {
             .filter(|a| a.opening().is_some())
             .collect::<Vec<_>>()
     );
-    let kinds = [ReviewRecordV1::KIND, AddressedParseProductV1::KIND];
+    let kinds = [
+        Kind::of::<ReviewRecordV1>(),
+        Kind::of::<AddressedParseProductV1>(),
+    ];
     assert_eq!(
         records.of_kinds(&kinds).collect::<Vec<_>>(),
         records
             .iter()
-            .filter(|(_, record)| kinds.contains(&record.kind()))
+            .filter(|(_, record)| {
+                ReviewRecordV1::of(record).is_some()
+                    || AddressedParseProductV1::of(record).is_some()
+            })
             .map(|(key, record)| (*key, record))
             .collect::<Vec<_>>()
     );
@@ -387,9 +393,9 @@ fn assert_reads_match_scan(records: &Records) {
         let allocated = |l: &FinancialLegV1| l.allocations.iter().any(|a| a.observation == version);
         assert_eq!(
             records.allocating(version).collect::<Vec<_>>(),
-            records
-                .entries::<FinancialLegV1>()
-                .filter(|(_, l)| allocated(l))
+            scan::<FinancialLegV1>(records)
+                .into_iter()
+                .filter(|l| allocated(l))
                 .collect::<Vec<_>>()
         );
     }
@@ -397,9 +403,9 @@ fn assert_reads_match_scan(records: &Records) {
         let account: AccountId = id(3000 + n);
         assert_eq!(
             records.legs_on(account).collect::<Vec<_>>(),
-            records
-                .entries::<FinancialLegV1>()
-                .filter(|(_, l)| l.account_id == account)
+            scan::<FinancialLegV1>(records)
+                .into_iter()
+                .filter(|l| l.account_id == account)
                 .collect::<Vec<_>>()
         );
         for original_id in ["shared", "id-0", "id-1", "id-2"] {
@@ -440,7 +446,7 @@ proptest! {
         for write in writes {
             match write {
                 Write::Insert(n, kind, version) => {
-                    records.insert(id(n), record(n, kind, version));
+                    records.insert(record(n, kind, version));
                 }
                 Write::Remove(n) => {
                     records.remove(&id(n));
@@ -457,6 +463,25 @@ proptest! {
             assert_reads_match_scan(&copy);
             assert_eq!(copy, records);
         }
+    }
+
+    #[test]
+    fn each_record_is_keyed_by_its_own_id(
+        writes in prop::collection::vec((1..12u128, 0..11u8, 0..3u128), 0..40),
+    ) {
+        let written: Vec<AuthoritativeRecordV1> = writes
+            .iter()
+            .map(|&(n, kind, version)| record(n, kind, version))
+            .collect();
+        let mut inserted = Records::default();
+        for record in written.clone() {
+            inserted.insert(record);
+        }
+        for (key, record) in &inserted {
+            prop_assert_eq!(*key, record.id());
+        }
+        let collected: Records = written.into_iter().collect();
+        prop_assert_eq!(collected, inserted);
     }
 }
 
@@ -547,7 +572,7 @@ fn replay(
     invalidations: Vec<RecordId>,
 ) {
     for record in &records {
-        state.records_mut().insert(record.id(), record.clone());
+        state.records_mut().insert(record.clone());
     }
     let commit = commit(seq, records, invalidations);
     let written: Vec<RecordId> = commit.records.iter().map(|r| r.id()).collect();

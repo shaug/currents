@@ -218,10 +218,11 @@ fn cur_012_3() {
     .unwrap();
     let original = parse(CSV.as_bytes().to_vec(), 1).unwrap();
     let mut existing = DomainState::default();
-    existing.records_mut().insert(
-        original.observations[0].id.into(),
-        AuthoritativeRecordV1::ObservationVersion(original.observations[0].clone()),
-    );
+    existing
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ObservationVersion(
+            original.observations[0].clone(),
+        ));
     // Source identifiers differ, but matching economic evidence is review-only.
     assert_ne!(
         candidate.observations[0].original_ids,
@@ -284,14 +285,16 @@ fn cur_012_3() {
         second.products[0].product.facets[0].lineage_key
     );
     let mut state = DomainState::default();
-    state.records_mut().insert(
-        first.observations[0].id.into(),
-        AuthoritativeRecordV1::ObservationVersion(first.observations[0].clone()),
-    );
-    state.records_mut().insert(
-        first.products[0].id.into(),
-        AuthoritativeRecordV1::AddressedParseProduct(first.products[0].clone()),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ObservationVersion(
+            first.observations[0].clone(),
+        ));
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::AddressedParseProduct(
+            first.products[0].clone(),
+        ));
     let original = state.records().clone();
     let plan =
         EvidenceEngine::publish(&state, &ValidatedEvidenceBatchV1::new(second).unwrap()).unwrap();
@@ -518,14 +521,12 @@ async fn persisted_reparse() {
             .unwrap();
         assert_eq!(commit.native_head_after, bootstrap.native_head_after);
         for record in &commit.records {
-            match record {
-                AuthoritativeRecordV1::ObservationVersion(o) => {
-                    state.records_mut().insert(o.id.into(), record.clone());
-                }
-                AuthoritativeRecordV1::AddressedParseProduct(p) => {
-                    state.records_mut().insert(p.id.into(), record.clone());
-                }
-                _ => {}
+            if matches!(
+                record,
+                AuthoritativeRecordV1::ObservationVersion(_)
+                    | AuthoritativeRecordV1::AddressedParseProduct(_)
+            ) {
+                state.records_mut().insert(record.clone());
             }
         }
         if generation == 100 {

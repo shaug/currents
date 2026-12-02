@@ -258,7 +258,7 @@ pub fn advance(state: &mut DomainState, committed: &DomainCommitV1, batch: &Acco
 /// finds the date policy the metadata commit declares.
 pub fn hold(state: &mut DomainState, committed: &DomainCommitV1) {
     for record in &committed.records {
-        state.records_mut().insert(record.id(), record.clone());
+        state.records_mut().insert(record.clone());
     }
 }
 

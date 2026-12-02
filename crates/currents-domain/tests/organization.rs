@@ -2043,7 +2043,7 @@ fn cur_019_4_injected_source_text_stays_data() {
     // The commit added the proposal and its manifest and changed no other
     // record, O5 included.
     let mut expected = before;
-    expected.insert(suggested.id.into(), plan.records[0].clone());
+    expected.insert(plan.records[0].clone());
     let manifest = organized
         .history
         .last()
@@ -2052,10 +2052,11 @@ fn cur_019_4_injected_source_text_stays_data() {
         .records
         .last()
         .unwrap();
-    let AuthoritativeRecordV1::FrozenAccountingManifest(m) = manifest else {
-        panic!("the commit ends with its manifest")
-    };
-    expected.insert(m.id.into(), manifest.clone());
+    assert!(
+        matches!(manifest, AuthoritativeRecordV1::FrozenAccountingManifest(_)),
+        "the commit ends with its manifest"
+    );
+    expected.insert(manifest.clone());
     assert_eq!(organized.state.records(), &expected);
 }
 

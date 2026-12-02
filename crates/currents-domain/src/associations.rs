@@ -8,7 +8,7 @@ use currents_types::{
     commands::DecisionPlan,
     errors::{EngineError, ErrorClass},
     evidence::RelationshipKind,
-    ids::{AssociationId, RecordId, UnitId},
+    ids::{AssociationId, UnitId},
     ledger::SegmentReemissionV1,
     state::DomainState,
 };
@@ -237,11 +237,6 @@ impl IdentityEngine {
     /// Each historical transition is separately admitted against its own prefix;
     /// this final audit must not reinterpret old evidence using the latest parser.
     pub fn audit(state: &DomainState) -> Result<(), EngineError> {
-        for (id, revision) in state.records().entries::<AssociationRevisionV1>() {
-            if id != RecordId::from(revision.id) {
-                return Err(conflict("id").naming(revision.id));
-            }
-        }
         let families: Vec<Vec<&AssociationRevisionV1>> = identities(state)
             .map(|identity| state.records().revisions(identity).collect())
             .collect();
@@ -305,7 +300,7 @@ impl IdentityEngine {
                 if !active.insert(*id)
                     || index.reversed.contains(id)
                     || index.recognitions.get(id).is_none_or(Vec::is_empty)
-                    || state.records().find(*id).is_none_or(|r| r.id != *id)
+                    || state.records().find(*id).is_none()
                 {
                     return Err(conflict("revision.recognitions").naming(*id));
                 }

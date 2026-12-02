@@ -37,9 +37,9 @@ pub(crate) fn retained_relationships(
         connection_id: id(900),
         device_id: None,
     };
-    projection.records_mut().insert(
-        id(n),
-        AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
+    projection
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
             id: id(n),
             source: source.clone(),
             adapter_version: "synthetic-relationships/1".into(),
@@ -50,8 +50,7 @@ pub(crate) fn retained_relationships(
             result: ImportResult::Complete,
             cursor: SourceValue::Absent,
             contents: vec![raw.clone()],
-        }),
-    );
+        }));
     let capture = RelationshipCaptureV1 {
         id: id(n + 1),
         receipt_id: id(n),
@@ -60,10 +59,9 @@ pub(crate) fn retained_relationships(
         raw,
         rows,
     };
-    projection.records_mut().insert(
-        capture.id.into(),
-        AuthoritativeRecordV1::RelationshipCapture(capture),
-    );
+    projection
+        .records_mut()
+        .insert(AuthoritativeRecordV1::RelationshipCapture(capture));
     id(n + 1)
 }
 

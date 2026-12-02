@@ -407,11 +407,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
         let mut state = anchored();
         let request = replacement(&mut state, 3400, "2026-10-30", &[(-100, "2026-10-31")]);
         ready(&state, &request);
-        let key = serde_json::from_value(
-            serde_json::to_value(&dependent).unwrap()["value"]["id"].clone(),
-        )
-        .unwrap();
-        state.records_mut().insert(key, dependent);
+        state.records_mut().insert(dependent);
         let before = snapshot(&state);
         assert!(SegmentEngine::replace(&state, &request).is_err());
         assert_eq!(snapshot(&state), before);
