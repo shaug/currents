@@ -54,8 +54,7 @@ pub(crate) fn facet_of(
         return Err(incomplete());
     };
     product.validate()?;
-    if product.id != source.parse_product || product.product.source_version_id != source.observation
-    {
+    if product.product.source_version_id != source.observation {
         return Err(EngineError::refused("parse_product").naming(source.parse_product));
     }
     let mut facets = product
@@ -662,9 +661,6 @@ pub(crate) fn restore(
     let Some(event) = state.records().find(adoption.event_id) else {
         return Err(incomplete());
     };
-    if event.id != adoption.event_id {
-        return Err(EngineError::refused("event_id").naming(adoption.event_id));
-    }
     if event.legs != adoption.legs {
         return Err(EngineError::refused("legs").naming(adoption.event_id));
     }

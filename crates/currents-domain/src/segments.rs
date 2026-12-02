@@ -89,9 +89,6 @@ fn opening_basis<'s, 'r>(
     let Some(c) = state.records().find(opening.component_id) else {
         return Err(incomplete());
     };
-    if c.id != opening.component_id {
-        return Err(EngineError::refused("status.kind.component_id").naming(c.id));
-    }
     if c.account_id != leg.leg.account_id {
         return Err(EngineError::refused("legs").naming(leg.leg.id));
     }

@@ -679,8 +679,7 @@ fn live<'a>(
     let Some(original) = state.records().find(request.active_recognition) else {
         return Err(EngineError::refused("active_recognition").naming(request.active_recognition));
     };
-    if original.id != request.active_recognition
-        || index.prefix.through != state.through()
+    if index.prefix.through != state.through()
         || index.prefix.domain_digest != state.domain_digest()
         || index.prefix.native_head.semantics_version != 1
         || index.reversed.contains(&original.id)

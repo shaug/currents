@@ -91,9 +91,6 @@ impl IdentityEngine {
         let Some(capture) = state.records().find(binding.capture) else {
             return Err(unresolved(binding));
         };
-        if capture.id != binding.capture {
-            return Err(unresolved(binding));
-        }
         let mut versions = BTreeMap::<String, RelationshipSourceRowV1>::new();
         for candidate in state.records().of::<RelationshipCaptureV1>() {
             if candidate.source != capture.source {
@@ -165,9 +162,6 @@ impl IdentityEngine {
         let Some(receipt) = state.records().find(capture.receipt_id) else {
             return Err(unresolved(binding).naming(capture.receipt_id));
         };
-        if capture.id != binding.capture {
-            return Err(unresolved(binding));
-        }
         crate::relationship_evidence::validate_metadata(capture, receipt)?;
         let row = crate::relationship_parse::retained_row(state, binding)?;
         let facet = row
