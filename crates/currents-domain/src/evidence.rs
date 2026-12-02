@@ -17,7 +17,7 @@ use currents_types::{
     measure::Money,
     records::AuthoritativeRecordV1,
     state::DomainState,
-    time::{SourceValue, TemporalValue},
+    time::{Date, SourceValue, TemporalValue},
 };
 use sha2::{Digest as _, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -302,17 +302,17 @@ impl EvidenceEngine {
     /// record its rows give.
     pub fn publish(
         state: &DomainState,
-        batch: ValidatedEvidenceBatchV1,
+        batch: &ValidatedEvidenceBatchV1,
     ) -> Result<DecisionPlan, EngineError> {
-        let batch = batch.0;
+        let batch = &batch.0;
         // A snapshot changes no quantity, and rates convert nothing.
-        match batch.format.clone() {
+        match &batch.format {
             CaptureFormatV1::SyntheticHoldings(draft) => {
                 return derived(
                     state,
                     batch,
                     |rows| {
-                        crate::investments::holdings::derive(state, rows, &draft)
+                        crate::investments::holdings::derive(state, rows, draft)
                             .map(AuthoritativeRecordV1::HoldingsSnapshot)
                     },
                     "Holdings snapshot evidence only; no quantity change.",
@@ -322,9 +322,7 @@ impl EvidenceEngine {
                 return derived(
                     state,
                     batch,
-                    |rows| {
-                        crate::fx::rates(state, rows, &draft).map(AuthoritativeRecordV1::FxRates)
-                    },
+                    |rows| crate::fx::rates(state, rows, draft).map(AuthoritativeRecordV1::FxRates),
                     crate::fx::RATES_ONLY,
                 );
             }
@@ -334,8 +332,8 @@ impl EvidenceEngine {
         if state.records().contains_key(&batch.receipt.id.into()) {
             return Err(EngineError::refused("receipt.id").naming(batch.receipt.id));
         }
-        records.push(AuthoritativeRecordV1::ImportReceipt(batch.receipt));
-        for observation in batch.observations {
+        records.push(AuthoritativeRecordV1::ImportReceipt(batch.receipt.clone()));
+        for observation in &batch.observations {
             let incoming = AuthoritativeRecordV1::ObservationVersion(observation.clone());
             match state.records().get(&observation.id.into()) {
                 Some(prior) if prior != &incoming => {
@@ -345,7 +343,7 @@ impl EvidenceEngine {
                 None => records.push(incoming),
             }
         }
-        for product in batch.products {
+        for product in &batch.products {
             if state.records().contains_key(&product.id.into()) {
                 return Err(EngineError::refused("products").naming(product.id));
             }
@@ -370,7 +368,9 @@ impl EvidenceEngine {
                     return Err(EngineError::refused("products").naming(product.id));
                 }
             }
-            records.push(AuthoritativeRecordV1::AddressedParseProduct(product));
+            records.push(AuthoritativeRecordV1::AddressedParseProduct(
+                product.clone(),
+            ));
         }
         Ok(DecisionPlan {
             records,
@@ -387,7 +387,7 @@ impl EvidenceEngine {
 /// from those rows, with `NoEffect` accounting for `reason`.
 fn derived(
     state: &DomainState,
-    batch: CaptureBatchV1,
+    batch: &CaptureBatchV1,
     derive: impl FnOnce(&Rows) -> Result<AuthoritativeRecordV1, EngineError>,
     reason: &str,
 ) -> Result<DecisionPlan, EngineError> {
@@ -410,7 +410,7 @@ fn derived(
         rows.insert(observation.id, (observation, facet));
     }
     let record = derive(&rows)?;
-    let mut records = vec![AuthoritativeRecordV1::ImportReceipt(batch.receipt)];
+    let mut records = vec![AuthoritativeRecordV1::ImportReceipt(batch.receipt.clone())];
     records.extend(
         batch
             .observations
@@ -421,7 +421,8 @@ fn derived(
     records.extend(
         batch
             .products
-            .into_iter()
+            .iter()
+            .cloned()
             .map(AuthoritativeRecordV1::AddressedParseProduct),
     );
     records.push(record);
@@ -480,6 +481,62 @@ pub(crate) fn decimal(
         scale,
         unit.id,
     )
+}
+
+/// A dated valuation row, as a price or rate profile reports it.
+pub(crate) struct ValuationRow<'r> {
+    /// The quoted value's text.
+    pub(crate) value: &'r str,
+    /// The observed day's text.
+    pub(crate) observed: &'r str,
+    pub(crate) venue: &'r str,
+    pub(crate) precision: u8,
+    pub(crate) fields: Vec<ReportedFieldV1>,
+}
+
+/// The value and day of a dated valuation row whose observation and facet
+/// are `parsed`. The row names its venue and quotes at most 18 places, and
+/// its value reads as an amount of `unit` at that precision. The
+/// observation reports the row's fields, and it and its facet are
+/// valuations dated the civil day the row states as text. The facet's
+/// amount is the value. Any other row is refused as `field`, naming the
+/// observation; a value with more places than its precision is a precision
+/// error.
+pub(crate) fn valuation_row(
+    (observation, facet): (&ObservationVersionV1, &MovementFacetV1),
+    row: &ValuationRow<'_>,
+    unit: &UnitDefinition,
+    field: &'static str,
+) -> Result<(Amount, Date), EngineError> {
+    let refused = || EngineError::refused(field).naming(observation.id);
+    if row.venue.trim().is_empty() || row.precision > 18 {
+        return Err(refused());
+    }
+    let TemporalValue::Date {
+        civil,
+        original_text,
+    } = &observation.temporal
+    else {
+        return Err(refused());
+    };
+    let quoted = UnitDefinition {
+        exponent: row.precision,
+        ..unit.clone()
+    };
+    let value = decimal(field, row.value, &quoted)
+        .map_err(|e| e.naming(observation.id))?
+        .normalized()?;
+    if *original_text != row.observed
+        || civil.to_string() != row.observed
+        || observation.semantic_kind != ObservationKind::Valuation
+        || observation.reported_fields != row.fields
+        || facet.kind != ObservationKind::Valuation
+        || facet.temporal != observation.temporal
+        || normalized(&facet.amount)? != SourceValue::Known(value)
+    {
+        return Err(refused());
+    }
+    Ok((value, *civil))
 }
 
 /// `value` with a known amount normalized, as history returns every amount.

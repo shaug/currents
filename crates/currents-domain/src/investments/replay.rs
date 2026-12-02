@@ -41,13 +41,7 @@ pub(crate) fn trade_request(
         cash: side(&trade.cash)?,
         quantity: side(&trade.quantity)?,
         fee: trade.fee,
-        terms: RecognitionTermsV1 {
-            recognition_id: trade.recognition,
-            lineage: recognition.lineage,
-            postings: recognition.postings.clone(),
-            bookkeeping_date: recognition.bookkeeping_date.clone(),
-            date_policy: recognition.date_policy.clone(),
-        },
+        terms: RecognitionTermsV1::from(recognition),
         interpretation: trade.interpretation.clone(),
         governing_policy: trade.governing_policy.clone(),
     })

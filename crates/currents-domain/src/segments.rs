@@ -4,7 +4,7 @@ use crate::{
     catalog::{incomplete, journal_sign},
     dependents::{self, Change, Dependents, OrganizationQuestionV1},
     investments::replay::trade_request,
-    recognition::{adopt_drafts, fact, restore},
+    recognition::{Admission, adopt_drafts, fact, restore},
     replay::Transition,
 };
 use currents_types::{
@@ -151,15 +151,18 @@ fn opening_basis<'s, 'r>(
     }
     Ok(Some((c, terms, opening, cutoff)))
 }
+/// The segment an opening adoption anchors: a new one when `mode` admits
+/// the adoption, which then is its component's first activity, or the one
+/// retained history already holds when `mode` audits it.
 pub(crate) fn initial(
     state: &DomainState,
     request: &ActivityRequestV1,
-    admission: bool,
+    mode: Admission,
 ) -> Result<Option<AccountingSegmentV1>, EngineError> {
     let Some((c, terms, opening, _)) = opening_basis(state, request)? else {
         return Ok(None);
     };
-    if admission
+    if mode != Admission::Audit
         && (state
             .records()
             .of::<AccountingSegmentV1>()
@@ -174,11 +177,13 @@ pub(crate) fn initial(
     // Like a trade's quantity, a new quantity opening dated before the
     // security's latest split is refused. A split after a retained opening
     // already counted its quantity.
-    if admission && crate::catalog::unit(state, c.unit_id)?.kind == UnitKind::Security {
+    if mode != Admission::Audit
+        && crate::catalog::unit(state, c.unit_id)?.kind == UnitKind::Security
+    {
         let position = crate::investments::holdings::position_of(state, c.account_id)?;
         crate::investments::actions::after_splits(state, position.security, &opening.cutoff)?;
     }
-    if !admission {
+    if mode == Admission::Audit {
         // Retained history must still hold one linear chain per component.
         active(state, c.id)?;
         let Some(anchor) = state.records().find(opening.segment_id) else {
@@ -395,7 +400,7 @@ fn joined_revision(
     }
     let unit = leg.movement.unit_id;
     let residual = residuals.entry(unit).or_insert(Amount::new(0, 0, unit)?);
-    *residual = residual.checked_add(&leg.movement)?;
+    *residual = residual.checked_add(&leg.movement, "backfill.transfers")?;
     let again = |id: &RecognitionId| {
         reemissions
             .iter()
@@ -510,17 +515,17 @@ impl SegmentEngine {
         {
             return Err(EngineError::refused("prior_segment").naming(prior.id));
         }
+        let retired = Retired {
+            prior,
+            component: c,
+            adoption: old,
+            basis: old_basis,
+            cutoff: old_cutoff,
+            opening: old_opening,
+        };
         // A quantity account's backfill is trades, and it reorders the lots
         // that disposal bases and lot transfers read.
         if crate::catalog::unit(state, c.unit_id)?.kind == UnitKind::Security {
-            let retired = Retired {
-                prior,
-                component: c,
-                adoption: old,
-                basis: old_basis,
-                cutoff: old_cutoff,
-                opening: old_opening,
-            };
             return replace_quantity(state, request, &retired);
         }
         let SegmentBackfillV1::Movements(backfill) = &request.backfill else {
@@ -542,23 +547,7 @@ impl SegmentEngine {
                 limit: MAX_CLOSURE_OPERATIONS,
             });
         }
-        let Some((component, _, basis, new_cutoff)) = opening_basis(state, &request.opening)?
-        else {
-            return Err(EngineError::refused("opening"));
-        };
-        if component.id != c.id {
-            return Err(
-                EngineError::refused("opening.status.kind.component_id").naming(component.id)
-            );
-        }
-        if new_cutoff > old_cutoff {
-            return Err(EngineError::refused("opening.status.kind.cutoff"));
-        }
-        if state.records().contains_key(&basis.segment_id.into()) {
-            return Err(
-                EngineError::refused("opening.status.kind.segment_id").naming(basis.segment_id)
-            );
-        }
+        let (basis, new_cutoff) = new_opening(state, request, &retired)?;
         let within = |day: Date| {
             if day <= new_cutoff || day > old_cutoff {
                 Err(EngineError::refused("backfill.movements"))
@@ -659,24 +648,11 @@ impl SegmentEngine {
             originals.push(original);
             reissues.push(reissue);
         }
-        // Each fact the old opening included moves exactly once: to a
-        // backfill's sources or to the new opening's inclusion map.
-        let mut moved = BTreeMap::<_, usize>::new();
-        for source in basis.included_activity.iter().chain(
-            backfill
-                .movements
-                .iter()
-                .flat_map(|d| d.legs.iter().flat_map(|l| &l.sources)),
-        ) {
-            let count = moved.entry(fact(state, source)?).or_default();
-            *count = count.saturating_add(1);
-        }
-        for source in &old_basis.included_activity {
-            let key = fact(state, source)?;
-            if moved.get(&key) != Some(&1) {
-                return Err(EngineError::refused("backfill.movements"));
-            }
-        }
+        let sources = backfill
+            .movements
+            .iter()
+            .flat_map(|d| d.legs.iter().flat_map(|l| &l.sources));
+        moved_once(state, &retired, basis, sources, "backfill.movements")?;
         // Every identity the plan adds beyond the drafts is fresh.
         let added: Vec<uuid::Uuid> = backfill
             .transfers
@@ -745,92 +721,89 @@ impl SegmentEngine {
                 _ => return Err(EngineError::refused("backfill.movements")),
             }
         }
-        let mut touched: BTreeSet<_> = old_opening.postings.iter().map(|p| p.account_id).collect();
-        touched.extend(
-            drafts
-                .iter()
-                .map(|(_, r)| r)
-                .chain(backfill.reemissions.iter().map(|r| &r.replacement))
-                .flat_map(|r| &r.postings)
-                .map(|p| p.account_id),
-        );
-        let approved: BTreeSet<_> = request.approved_accounts.iter().copied().collect();
-        if approved.len() != request.approved_accounts.len() || approved != touched {
-            return Err(EngineError::refused("approved_accounts"));
-        }
-        let residual = residual(c, old_opening, drafts.iter().map(|(_, r)| r))?;
-        if residual.coefficient != 0 {
-            return Ok(SegmentPreviewV1::UnresolvedResidual(residual));
-        }
-        let (records, replacement): (Vec<_>, Vec<_>) = drafts.into_iter().unzip();
-        let Some((opening, included)) = replacement.split_first() else {
-            return Err(EngineError::refused("opening"));
-        };
-        let successor = AccountingSegmentV1 {
-            id: basis.segment_id,
-            component: c.id,
-            prior_segment: Some(prior.id),
-            opening: opening.id,
-            included_activity: included.iter().map(|r| r.id).collect(),
-            replacement_closure: std::iter::once(prior.opening)
-                .chain(backfill.reemissions.iter().map(|r| r.original))
-                .collect(),
-            approved_accounts: request.approved_accounts.clone(),
-            residual_disposition: SourceValue::Absent,
-        };
-        let retire = CorrectionV1 {
-            active_recognition: prior.opening,
-            replacement,
-            remapping: vec![],
-            reason: "Replace the segment opening at an earlier proven boundary".into(),
-        };
-        let corrections: Vec<_> = std::iter::once(retire).chain(reissues).collect();
-        // Claims in the changed scope are invalidated in this commit.
-        // Organization on the old opening's legs needs the owner's decision.
-        let retired_revisions = joined.iter().map(|(join, _, _)| join.prior_revision);
-        let change = Change::new(
-            state,
-            &corrections,
-            old.legs.iter().copied(),
-            [prior.id.into(), old.id.into(), old.event_id.into()]
-                .into_iter()
-                .chain(retired_revisions.clone().map(RecordId::from)),
-        )?;
-        let Dependents { claims, questions } = dependents::assess(state, &change)?;
-        if !questions.is_empty() {
-            return Ok(SegmentPreviewV1::NeedsOrganizationDecision(questions));
-        }
-        let invalidations = [prior.id.into(), prior.opening.into()]
-            .into_iter()
-            .chain(old.legs.iter().map(|l| RecordId::from(*l)))
-            .chain(retired_revisions.map(RecordId::from))
-            .chain(backfill.reemissions.iter().map(|r| r.original.into()))
-            .chain(claims)
+        // Each joined family's prior revision retires.
+        let retired_revisions: Vec<RecordId> = joined
+            .iter()
+            .map(|(join, _, _)| join.prior_revision.into())
             .collect();
-        let mut records: Vec<_> = records.into_iter().flatten().collect();
-        records.extend(
-            backfill
+        let closure = Closure {
+            corrections: reissues,
+            retired: retired_revisions.clone(),
+            invalidated: retired_revisions
+                .into_iter()
+                .chain(backfill.reemissions.iter().map(|r| r.original.into()))
+                .collect(),
+            records: backfill
                 .reemissions
                 .iter()
-                .map(|r| AuthoritativeRecordV1::Recognition(r.replacement.clone())),
-        );
-        records.extend(
-            revisions
-                .into_iter()
-                .map(AuthoritativeRecordV1::AssociationRevision),
-        );
-        records.push(AuthoritativeRecordV1::AccountingSegment(successor));
-        records.extend(backfill.reemissions.iter().map(|r| {
-            AuthoritativeRecordV1::SegmentReemission(SegmentReemissionV1 {
-                id: r.id,
-                schema_version: 1,
-                segment: basis.segment_id,
-                original: r.original,
-                replacement: r.replacement.id,
-            })
-        }));
-        Ok(ready(records, invalidations, corrections))
+                .map(|r| AuthoritativeRecordV1::Recognition(r.replacement.clone()))
+                .chain(
+                    revisions
+                        .into_iter()
+                        .map(AuthoritativeRecordV1::AssociationRevision),
+                )
+                .collect(),
+            links: backfill
+                .reemissions
+                .iter()
+                .map(|r| {
+                    AuthoritativeRecordV1::SegmentReemission(SegmentReemissionV1 {
+                        id: r.id,
+                        schema_version: 1,
+                        segment: basis.segment_id,
+                        original: r.original,
+                        replacement: r.replacement.id,
+                    })
+                })
+                .collect(),
+        };
+        successor_plan(state, request, &retired, basis, drafts, closure)
     }
+}
+/// The new opening of a replacement and its cutoff: an opening of the
+/// retired segment's component, at a cutoff no later than the old one,
+/// under a segment ID no record holds.
+fn new_opening<'r>(
+    state: &DomainState,
+    request: &'r SegmentReplacementV1,
+    old: &Retired,
+) -> Result<(&'r OpeningBasisV1, Date), EngineError> {
+    let Some((component, _, basis, cutoff)) = opening_basis(state, &request.opening)? else {
+        return Err(EngineError::refused("opening"));
+    };
+    if component.id != old.component.id {
+        return Err(EngineError::refused("opening.status.kind.component_id").naming(component.id));
+    }
+    if cutoff > old.cutoff {
+        return Err(EngineError::refused("opening.status.kind.cutoff"));
+    }
+    if state.records().contains_key(&basis.segment_id.into()) {
+        return Err(EngineError::refused("opening.status.kind.segment_id").naming(basis.segment_id));
+    }
+    Ok((basis, cutoff))
+}
+/// Each fact the old opening included moves exactly once: to the
+/// backfill's `sources` or to the new opening's inclusion map. No fact
+/// moves twice. A refusal names `field`, the backfill.
+fn moved_once<'a>(
+    state: &DomainState,
+    old: &Retired,
+    new: &'a OpeningBasisV1,
+    sources: impl Iterator<Item = &'a SourceFacetBindingV1>,
+    field: &'static str,
+) -> Result<(), EngineError> {
+    let mut moved = BTreeSet::new();
+    for source in new.included_activity.iter().chain(sources) {
+        if !moved.insert(fact(state, source)?) {
+            return Err(EngineError::refused(field));
+        }
+    }
+    for source in &old.basis.included_activity {
+        if !moved.contains(&fact(state, source)?) {
+            return Err(EngineError::refused(field));
+        }
+    }
+    Ok(())
 }
 /// Ordinary adoption refuses activity at or before an opening's cutoff, so
 /// the old opening is the only recognition through it that the closure takes.
@@ -867,12 +840,12 @@ fn residual<'r>(
             .iter()
             .filter(|p| p.account_id == c.account_id)
             .try_fold(Amount::new(0, 0, c.unit_id)?, |total, p| {
-                total.checked_add(&p.amount)
+                total.checked_add(&p.amount, "opening")
             })
     };
     let mut residual = on_account(old)?.checked_neg()?;
     for r in added {
-        residual = residual.checked_add(&on_account(r)?)?;
+        residual = residual.checked_add(&on_account(r)?, "opening")?;
     }
     residual.normalized()
 }
@@ -926,18 +899,7 @@ fn replace_quantity(
     if requested.len() > 4096 {
         return Err(EngineError::refused("backfill"));
     }
-    let Some((component, _, basis, new_cutoff)) = opening_basis(state, &request.opening)? else {
-        return Err(EngineError::refused("opening"));
-    };
-    if component.id != c.id {
-        return Err(EngineError::refused("opening.status.kind.component_id").naming(component.id));
-    }
-    if new_cutoff > old.cutoff {
-        return Err(EngineError::refused("opening.status.kind.cutoff"));
-    }
-    if state.records().contains_key(&basis.segment_id.into()) {
-        return Err(EngineError::refused("opening.status.kind.segment_id").naming(basis.segment_id));
-    }
+    let (basis, new_cutoff) = new_opening(state, request, old)?;
     // Like an initial opening, a new cutoff before the security's latest
     // split is refused: that split already posted the quantity held then.
     let position = crate::investments::holdings::position_of(state, c.account_id)?;
@@ -1001,25 +963,11 @@ fn replace_quantity(
         added.extend(recognition.postings.iter().map(|p| p.id.uuid()));
         trades.push((plan.records, recognition));
     }
-    // Each fact the old opening included moves exactly once: to a trade's
-    // sources or to the new opening's inclusion map. No fact moves twice.
-    let mut moved = BTreeMap::<_, usize>::new();
     let sources = requested
         .iter()
         .flat_map(|t| [&t.cash, &t.quantity].into_iter().flatten())
-        .map(|leg| &leg.sources);
-    for source in basis.included_activity.iter().chain(sources.flatten()) {
-        let count = moved.entry(fact(state, source)?).or_default();
-        *count = count.saturating_add(1);
-    }
-    for source in &old.basis.included_activity {
-        if !moved.contains_key(&fact(state, source)?) {
-            return Err(EngineError::refused("backfill"));
-        }
-    }
-    if moved.values().any(|count| *count != 1) {
-        return Err(EngineError::refused("backfill"));
-    }
+        .flat_map(|leg| &leg.sources);
+    moved_once(state, old, basis, sources, "backfill")?;
     let [(opening_records, opening)] = adopt_drafts(
         state,
         std::iter::once(&request.opening),
@@ -1028,93 +976,138 @@ fn replace_quantity(
     )?
     .try_into()
     .map_err(|_| EngineError::refused("opening"))?;
+    // Each reversed allocation's record retires with its recognition. A
+    // reversed lot transfer is invalidated, so it no longer moves lots even
+    // when it posted nothing.
+    let closure = Closure {
+        corrections: allocations
+            .iter()
+            .map(|&active_recognition| CorrectionV1 {
+                active_recognition,
+                replacement: vec![],
+                remapping: vec![],
+                reason: "Reverse an allocation that read the replaced opening's lots".into(),
+            })
+            .collect(),
+        retired: reached
+            .bases
+            .iter()
+            .map(|b| RecordId::from(b.id))
+            .chain(reached.transfers.iter().map(|t| RecordId::from(t.id)))
+            .collect(),
+        invalidated: allocations
+            .iter()
+            .map(|id| RecordId::from(*id))
+            .chain(reached.transfers.iter().map(|t| RecordId::from(t.id)))
+            .collect(),
+        ..Closure::default()
+    };
+    let adopted = std::iter::once((opening_records, opening))
+        .chain(trades)
+        .collect();
+    successor_plan(state, request, old, basis, adopted, closure)
+}
+/// What a replacement reverses and adds besides its old opening, new
+/// opening and backfill.
+#[derive(Default)]
+struct Closure {
+    /// One correction per other recognition the closure reverses: a
+    /// transfer recognition issued again, or a reversed allocation.
+    corrections: Vec<CorrectionV1>,
+    /// The records that retire besides the old segment and its adoption.
+    retired: Vec<RecordId>,
+    /// The records the plan invalidates besides the old segment, its
+    /// opening and its legs.
+    invalidated: Vec<RecordId>,
+    /// The records the plan adds before the successor segment, then after it.
+    records: Vec<AuthoritativeRecordV1>,
+    links: Vec<AuthoritativeRecordV1>,
+}
+/// The plan that replaces `old` with a successor segment. `adopted` holds
+/// the new opening, then each backfilled recognition, each with the records
+/// it adds. The approved accounts are exactly the accounts the plan posts
+/// to, and the new recognitions leave no residual on the anchored account.
+/// One correction retires the old opening for the new recognitions, before
+/// `closure`'s corrections. Claims in the changed scope are invalidated in
+/// this commit; organization on the old opening's legs needs the owner's
+/// decision.
+fn successor_plan(
+    state: &DomainState,
+    request: &SegmentReplacementV1,
+    old: &Retired,
+    basis: &OpeningBasisV1,
+    adopted: Vec<(Vec<AuthoritativeRecordV1>, RecognitionV1)>,
+    closure: Closure,
+) -> Result<SegmentPreviewV1, EngineError> {
     let mut touched: BTreeSet<_> = old.opening.postings.iter().map(|p| p.account_id).collect();
-    for r in std::iter::once(&opening).chain(trades.iter().map(|(_, r)| r)) {
+    for (_, r) in &adopted {
         touched.extend(r.postings.iter().map(|p| p.account_id));
     }
-    for id in &allocations {
-        let Some(r) = state.records().find(*id) else {
+    for correction in &closure.corrections {
+        let Some(reversed) = state.records().find(correction.active_recognition) else {
             return Err(incomplete());
         };
-        touched.extend(r.postings.iter().map(|p| p.account_id));
+        for r in std::iter::once(reversed).chain(&correction.replacement) {
+            touched.extend(r.postings.iter().map(|p| p.account_id));
+        }
     }
     let approved: BTreeSet<_> = request.approved_accounts.iter().copied().collect();
     if approved.len() != request.approved_accounts.len() || approved != touched {
         return Err(EngineError::refused("approved_accounts"));
     }
-    let residual = residual(
-        c,
-        old.opening,
-        std::iter::once(&opening).chain(trades.iter().map(|(_, r)| r)),
-    )?;
+    let residual = residual(old.component, old.opening, adopted.iter().map(|(_, r)| r))?;
     if residual.coefficient != 0 {
         return Ok(SegmentPreviewV1::UnresolvedResidual(residual));
     }
+    let (records, recognitions): (Vec<_>, Vec<_>) = adopted.into_iter().unzip();
+    let Some((opening, backfill)) = recognitions.split_first() else {
+        return Err(EngineError::refused("opening"));
+    };
     let successor = AccountingSegmentV1 {
         id: basis.segment_id,
-        component: c.id,
-        prior_segment: Some(prior.id),
+        component: old.component.id,
+        prior_segment: Some(old.prior.id),
         opening: opening.id,
-        included_activity: trades.iter().map(|(_, r)| r.id).collect(),
-        replacement_closure: std::iter::once(prior.opening)
-            .chain(allocations.iter().copied())
+        included_activity: backfill.iter().map(|r| r.id).collect(),
+        replacement_closure: std::iter::once(old.prior.opening)
+            .chain(closure.corrections.iter().map(|c| c.active_recognition))
             .collect(),
         approved_accounts: request.approved_accounts.clone(),
         residual_disposition: SourceValue::Absent,
     };
-    let (records, recognitions): (Vec<_>, Vec<_>) = std::iter::once((opening_records, opening))
-        .chain(trades)
-        .unzip();
     let retire = CorrectionV1 {
-        active_recognition: prior.opening,
+        active_recognition: old.prior.opening,
         replacement: recognitions,
         remapping: vec![],
         reason: "Replace the segment opening at an earlier proven boundary".into(),
     };
-    let corrections: Vec<_> = std::iter::once(retire)
-        .chain(allocations.iter().map(|&active_recognition| CorrectionV1 {
-            active_recognition,
-            replacement: vec![],
-            remapping: vec![],
-            reason: "Reverse an allocation that read the replaced opening's lots".into(),
-        }))
-        .collect();
-    // The old opening's records and each reversed allocation retire with the
-    // reversed recognitions. Claims in the changed scope are invalidated in
-    // this commit; organization on the old opening's legs needs the owner's
-    // decision.
-    let retired_allocations = reached
-        .bases
-        .iter()
-        .map(|b| RecordId::from(b.id))
-        .chain(reached.transfers.iter().map(|t| RecordId::from(t.id)));
+    let corrections: Vec<_> = std::iter::once(retire).chain(closure.corrections).collect();
     let change = Change::new(
         state,
         &corrections,
         old.adoption.legs.iter().copied(),
         [
-            prior.id.into(),
+            old.prior.id.into(),
             old.adoption.id.into(),
             old.adoption.event_id.into(),
         ]
         .into_iter()
-        .chain(retired_allocations),
+        .chain(closure.retired),
     )?;
     let Dependents { claims, questions } = dependents::assess(state, &change)?;
     if !questions.is_empty() {
         return Ok(SegmentPreviewV1::NeedsOrganizationDecision(questions));
     }
-    // A reversed lot transfer is invalidated, so it no longer moves lots
-    // even when it posted nothing.
-    let invalidations = [prior.id.into(), prior.opening.into()]
+    let invalidations = [old.prior.id.into(), old.prior.opening.into()]
         .into_iter()
         .chain(old.adoption.legs.iter().map(|l| RecordId::from(*l)))
-        .chain(allocations.iter().map(|id| RecordId::from(*id)))
-        .chain(reached.transfers.iter().map(|t| RecordId::from(t.id)))
+        .chain(closure.invalidated)
         .chain(claims)
         .collect();
     let mut records: Vec<_> = records.into_iter().flatten().collect();
+    records.extend(closure.records);
     records.push(AuthoritativeRecordV1::AccountingSegment(successor));
+    records.extend(closure.links);
     Ok(ready(records, invalidations, corrections))
 }
 /// The plan a successor segment's commit records, derived again from the

@@ -170,7 +170,7 @@ impl Change {
             day("posting", &posting.posting)?,
         );
         let total = match self.net.get(&key) {
-            Some(total) => total.checked_add(&amount)?,
+            Some(total) => total.checked_add(&amount, "amount")?,
             None => amount,
         };
         self.net.insert(key, total);
@@ -207,7 +207,7 @@ impl Change {
             }
             let key = (*account, *unit, day.clone());
             let total = match totals.get(&key) {
-                Some(total) => total.checked_add(amount)?,
+                Some(total) => total.checked_add(amount, "amount")?,
                 None => *amount,
             };
             totals.insert(key, total);

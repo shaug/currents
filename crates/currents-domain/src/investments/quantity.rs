@@ -2,6 +2,8 @@
 //! identifiers and explicit local mappings identify a security; a display
 //! symbol never does.
 use crate::catalog::{CatalogEngine, incomplete, known_time, version};
+use crate::policy::governing_policy;
+use crate::recognition::owner_interpretation;
 use currents_types::{
     amount::Amount,
     commands::{AccountingIntent, DecisionPlan, MetadataDeclarationV1, NoEffectV1},
@@ -16,8 +18,8 @@ use currents_types::{
         TradeSideV1, TradeV1,
     },
     ledger::{
-        AccountComponentV1, AuthorityKind, DecisionKind, InterpretationV1, Lifecycle, PostingV1,
-        RecognitionKind, RecognitionV1, UnitCatalogV1, UnitDefinition, UnitKind,
+        AccountComponentV1, InterpretationV1, Lifecycle, PostingV1, RecognitionKind, RecognitionV1,
+        UnitCatalogV1, UnitDefinition, UnitKind,
     },
     measure::{Money, Quantity},
     recognition::{
@@ -439,7 +441,7 @@ pub(crate) fn posted(
     let mut total = Amount::new(0, 0, unit)?;
     for (_, posting) in index.live_postings(account) {
         if day(&posting.effective)? <= through {
-            total = total.checked_add(&posting.amount)?;
+            total = total.checked_add(&posting.amount, "quantity")?;
         }
     }
     total.normalized()
@@ -683,7 +685,7 @@ fn expected<'a>(
         let leg = &cash.leg;
         let dates = (&leg.effective, &leg.posting);
         let movement = leg.movement;
-        let gross = movement.checked_add(&fee)?;
+        let gross = movement.checked_add(&fee, "fee")?;
         if buy {
             // The cost, the cash paid less the fee, is positive.
             if movement.coefficient >= 0 || gross.coefficient >= 0 {
@@ -771,7 +773,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     crate::recognition::entry(
         state,
         terms,
-        true,
+        crate::recognition::Admission::Ordinary,
         ("terms.postings", "terms.postings.account_id"),
     )?;
     let index = state.accounting().ok_or_else(incomplete)?;
@@ -796,7 +798,7 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     let taken = index.lineages.contains(&terms.lineage)
         || index.recognitions.contains_key(&terms.recognition_id)
         || ids.iter().any(|id| {
-            PostingId::new(*id).is_ok_and(|posting| index.recognitions.holds_posting(posting))
+            PostingId::new(*id).is_some_and(|posting| index.recognitions.holds_posting(posting))
         });
     if taken {
         return Err(EngineError::refused("terms.recognition_id").naming(terms.recognition_id));
@@ -857,36 +859,6 @@ pub(crate) fn slotted_entry<K: Copy + Ord>(
     })
 }
 
-/// Check an owner's interpretation: an owner decision with a reason, whose
-/// evidence is retained source evidence.
-pub(crate) fn owner_interpretation(
-    state: &DomainState,
-    interpretation: &InterpretationV1,
-) -> Result<(), EngineError> {
-    if interpretation.authority != AuthorityKind::Owner {
-        return Err(EngineError::refused("authority"));
-    }
-    if interpretation.kind != DecisionKind::Interpretation {
-        return Err(EngineError::refused("kind"));
-    }
-    if interpretation.reason.trim().is_empty() || interpretation.reason.len() > 4096 {
-        return Err(EngineError::refused("reason"));
-    }
-    for id in &interpretation.evidence {
-        if !matches!(
-            state.records().get(id),
-            Some(
-                AuthoritativeRecordV1::ObservationVersion(_)
-                    | AuthoritativeRecordV1::ImportReceipt(_)
-                    | AuthoritativeRecordV1::AddressedParseProduct(_)
-            )
-        ) {
-            return Err(incomplete());
-        }
-    }
-    Ok(())
-}
-
 impl InvestmentEngine {
     /// Plan a buy or sale of a position's security. The known sides post in
     /// one recognition, so they freeze as one native entry and commit
@@ -905,20 +877,9 @@ impl InvestmentEngine {
         };
         let security = Self::current(state, position.security)?;
         let (carrying, _) = account(state, position.carrying_account)?;
-        let policy = state
-            .dataset_policies()
-            .get(&(
-                request.governing_policy.id,
-                request.governing_policy.version,
-            ))
-            .ok_or_else(incomplete)?;
-        if policy.id != request.governing_policy.id
-            || policy.version != request.governing_policy.version
-        {
-            return Err(incomplete());
-        }
+        governing_policy(state, &request.governing_policy).ok_or_else(incomplete)?;
         let interpretation = &request.interpretation;
-        owner_interpretation(state, interpretation)?;
+        owner_interpretation(state, interpretation, "interpretation")?;
         if request.event.interpretation != SourceValue::Known(interpretation.clone()) {
             return Err(EngineError::refused("event.interpretation"));
         }

@@ -519,7 +519,7 @@ pub fn publish_snapshot(
 ) -> (HoldingsSnapshotV1, DomainState) {
     let batch = holdings_batch(path, n, n, &[(SECA, "SYN-0001", seca().unit)]);
     let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
-    let plan = EvidenceEngine::publish(state, batch).unwrap();
+    let plan = EvidenceEngine::publish(state, &batch).unwrap();
     let next = admit(state, &planned(state, &plan)).unwrap();
     (snapshot_of(&plan).clone(), next)
 }
@@ -662,7 +662,7 @@ pub fn trade(
                 if fee.coefficient != 0 {
                     post(FEE_EXPENSE, fee, date);
                 }
-                let gross = movement.checked_add(&fee).unwrap();
+                let gross = movement.checked_add(&fee, "amount").unwrap();
                 post(DISPOSAL_CLEARING, gross.checked_neg().unwrap(), date);
             }
         }
@@ -740,7 +740,7 @@ pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
             let zero = Amount::new(0, 0, posting.amount.unit_id).unwrap();
             let total = totals.entry(posting.account_id).or_insert(zero);
             *total = total
-                .checked_add(&posting.amount)
+                .checked_add(&posting.amount, "amount")
                 .unwrap()
                 .normalized()
                 .unwrap();

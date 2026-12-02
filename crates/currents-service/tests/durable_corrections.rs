@@ -916,7 +916,7 @@ fn total(postings: impl IntoIterator<Item = (String, Amount)>) -> Amount {
     postings
         .into_iter()
         .try_fold(fixture::amount(0), |sum, (_, amount)| {
-            sum.checked_add(&amount)
+            sum.checked_add(&amount, "amount")
         })
         .unwrap()
         .normalized()
@@ -1615,7 +1615,7 @@ async fn invalidated_a(dir: &std::path::Path) -> Invalidated {
             .unwrap()
             .pop()
             .unwrap();
-        claimed = replay_commit(&store.history(), &claimed, &commit, &witness).await;
+        replay_commit(&store.history(), &mut claimed, &commit, &witness).await;
         ids.push(claim.id);
     }
     assert_eq!(

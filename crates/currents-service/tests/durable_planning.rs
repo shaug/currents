@@ -778,7 +778,7 @@ async fn cur_025_replay_derives_each_commitment_again() {
     let revised = vec![RecordId::from(first.id)];
     for (case, forged, invalidations, field) in [
         // The engine refuses a revision that skips a version.
-        ("version", vec![skipped], revised.clone(), None),
+        ("version", vec![skipped], revised.clone(), Some("version")),
         // A revision invalidates the revision it replaces.
         (
             "invalidations",
@@ -991,7 +991,6 @@ async fn cur_025_set_commitment_route() {
             ApprovalScopeV1 {
                 accounts,
                 operation: DecisionKind::Planning,
-                fields: vec!["commitment".into()],
             }
         );
         let result = f

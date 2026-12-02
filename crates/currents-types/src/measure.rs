@@ -52,17 +52,21 @@ macro_rules! measure { ($(#[$doc:meta])* $name:ident) => {
         pub fn checked_neg(&self) -> Result<Self, EngineError> {
             self.0.checked_neg().map(Self)
         }
-        /// The sum of two values in the same unit.
-        pub fn checked_add(&self, other: &Self) -> Result<Self, EngineError> {
-            self.0.checked_add(&other.0).map(Self)
+        /// The sum of two values in the same unit. An error names `field`,
+        /// the caller's path to the values.
+        pub fn checked_add(&self, other: &Self, field: &'static str) -> Result<Self, EngineError> {
+            self.0.checked_add(&other.0, field).map(Self)
         }
-        /// The difference of two values in the same unit.
-        pub fn checked_sub(&self, other: &Self) -> Result<Self, EngineError> {
-            self.0.checked_add(&other.0.checked_neg()?).map(Self)
+        /// The difference of two values in the same unit. An error names
+        /// `field`.
+        pub fn checked_sub(&self, other: &Self, field: &'static str) -> Result<Self, EngineError> {
+            let negated = other.0.checked_neg().map_err(|e| e.at(field))?;
+            self.0.checked_add(&negated, field).map(Self)
         }
-        /// How this value compares with `other`, in the same unit.
-        pub fn checked_cmp(&self, other: &Self) -> Result<Ordering, EngineError> {
-            Ok(self.checked_sub(other)?.signum().cmp(&0))
+        /// How this value compares with `other`, in the same unit. An error
+        /// names `field`.
+        pub fn checked_cmp(&self, other: &Self, field: &'static str) -> Result<Ordering, EngineError> {
+            Ok(self.checked_sub(other, field)?.signum().cmp(&0))
         }
         pub fn decimal_string(&self) -> Result<String, EngineError> {
             self.0.decimal_string()
@@ -137,12 +141,14 @@ impl Quantity {
 impl Money {
     /// This money in the rate's currency, exactly: a new value, never this
     /// one relabelled. Money in any currency but the rate's `per` is
-    /// refused.
-    pub fn convert(&self, rate: &Rate) -> Result<Self, EngineError> {
+    /// refused. An error names `field`, the caller's path to the money.
+    pub fn convert(&self, rate: &Rate, field: &'static str) -> Result<Self, EngineError> {
         if self.unit_id() != rate.per {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused(field));
         }
-        product(&self.0, &rate.price.0, rate.price.unit_id()).map(Self)
+        product(&self.0, &rate.price.0, rate.price.unit_id())
+            .map(Self)
+            .map_err(|e| e.at(field))
     }
     /// This money at scale `exponent`, rounded half to even.
     pub fn round_half_even(&self, exponent: u8) -> Result<Self, EngineError> {

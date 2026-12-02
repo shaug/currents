@@ -7,9 +7,9 @@
 //! reduction. The owner resolves an unresolved portion later through the
 //! leg correction route (`CorrectionEngine::resolve_loan_payment`).
 use crate::catalog::{CatalogEngine, incomplete, known_time, version};
-use crate::investments::quantity::{
-    account, exact, fresh_id, known_leg, owner_interpretation, slotted_entry,
-};
+use crate::investments::quantity::{account, exact, fresh_id, known_leg, slotted_entry};
+use crate::policy::governing_policy;
+use crate::recognition::owner_interpretation;
 use currents_types::{
     amount::Amount,
     commands::{AccountingIntent, DecisionPlan},
@@ -125,20 +125,9 @@ impl LoanEngine {
         {
             return Err(EngineError::refused("loan").naming(request.loan));
         }
-        let policy = state
-            .dataset_policies()
-            .get(&(
-                request.governing_policy.id,
-                request.governing_policy.version,
-            ))
-            .ok_or_else(incomplete)?;
-        if policy.id != request.governing_policy.id
-            || policy.version != request.governing_policy.version
-        {
-            return Err(incomplete());
-        }
+        governing_policy(state, &request.governing_policy).ok_or_else(incomplete)?;
         let interpretation = &request.interpretation;
-        owner_interpretation(state, interpretation)?;
+        owner_interpretation(state, interpretation, "interpretation")?;
         let event = &request.event;
         if event.interpretation != SourceValue::Known(interpretation.clone()) {
             return Err(EngineError::refused("event.interpretation").naming(event.id));
@@ -188,7 +177,7 @@ impl LoanEngine {
             .chain(charges.iter().map(|charge| charge.2))
             .flatten()
         {
-            total = total.checked_add(&amount)?;
+            total = total.checked_add(&amount, "portions")?;
         }
         // The rest of the payment posts to the named unresolved account
         // (ruling G7 on #33), never to the loan.
@@ -261,7 +250,7 @@ impl LoanEngine {
                 cash_dates.0,
                 cash_dates.1,
             ));
-            slot.0 = slot.0.checked_add(&amount)?;
+            slot.0 = slot.0.checked_add(&amount, "portions")?;
         }
         if let Some(rest) = &unresolved {
             required.insert(rest.account, (rest.amount, cash_dates.0, cash_dates.1));
@@ -446,13 +435,7 @@ pub(crate) fn request_of(
             .transpose()?,
         portions: payment.portions.clone(),
         unresolved_account: payment.unresolved.as_ref().map(|u| u.account),
-        terms: RecognitionTermsV1 {
-            recognition_id: payment.recognition,
-            lineage: recognition.lineage,
-            postings: recognition.postings.clone(),
-            bookkeeping_date: recognition.bookkeeping_date.clone(),
-            date_policy: recognition.date_policy.clone(),
-        },
+        terms: RecognitionTermsV1::from(recognition),
         interpretation: payment.interpretation.clone(),
         governing_policy: payment.governing_policy.clone(),
     })

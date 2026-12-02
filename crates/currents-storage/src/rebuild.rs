@@ -103,25 +103,11 @@ impl HistoryReader {
         })
     }
 
-    /// Validate frozen semantics against an authenticated commit without
-    /// staging content, opening a destination, or applying native writes.
-    pub async fn verify_retained_accounting(
-        &self,
-        state: &DomainState,
-        commit: &DomainCommitV1,
-    ) -> Result<AccountingIndexV1, EngineError> {
-        let frozen = self.frozen(state, commit).await?;
-        let mut index = state
-            .accounting()
-            .cloned()
-            .ok_or_else(EngineError::invalid)?;
-        frozen.advance_index(&mut index, commit, state.records())?;
-        Ok(index)
-    }
-
-    /// Replay exactly one already accepted commit, including every retained blob.
-    /// Returns the accounting index only after the destination commit is
-    /// identical, and adds the commit to `hashes`.
+    /// Test support: replays exactly one already accepted commit, including
+    /// every retained blob. Returns the accounting index only after the
+    /// destination commit is identical, and adds the commit to `hashes`.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    #[doc(hidden)]
     pub async fn rebuild_commit(
         &self,
         destination: &EncryptedStore,

@@ -284,7 +284,7 @@ async fn real_service_transfer_mode(
         );
         for p in &entries[0].postings {
             if p.original.account_id == fixture::id::<AccountId>(30) {
-                expense = expense.checked_add(&p.original.amount).unwrap();
+                expense = expense.checked_add(&p.original.amount, "amount").unwrap();
             }
         }
     }
