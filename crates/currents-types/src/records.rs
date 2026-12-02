@@ -137,13 +137,13 @@ impl AuthoritativeRecordV1 {
             R::DateConversionPolicy(v) => v.revision.version,
             R::DatasetPolicy(v) => v.revision.version,
             R::UnitCatalog(v) => v.revision.version,
-            R::Organization(v) => v.version,
+            R::Organization(v) => v.revision.version,
             R::Commitment(v) => v.revision.version,
             R::Scenario(v) => v.revision.version,
             R::DatasetPolicyRevision(v) => v.version,
-            R::OrganizationAssignment(v) => v.version,
-            R::RuleDefinition(v) => v.version,
-            R::RuleGrant(v) => v.version,
+            R::OrganizationAssignment(v) => v.revision.version,
+            R::RuleDefinition(v) => v.revision.version,
+            R::RuleGrant(v) => v.revision.version,
             R::FrozenAccountingManifest(_)
             | R::Dataset(_)
             | R::AccountComponent(_)

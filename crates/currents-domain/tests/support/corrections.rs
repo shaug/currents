@@ -120,6 +120,7 @@ pub fn note(n: u32, target: LegId) -> AuthoritativeRecordV1 {
         panic!("organization fixture")
     };
     note.id = id(n);
+    note.revision.identity = note.id;
     note.kind = OrganizationKindV1::Note {
         targets: vec![target],
     };
