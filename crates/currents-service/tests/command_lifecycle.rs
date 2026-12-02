@@ -11,14 +11,12 @@ use currents_protocol::{
 };
 use currents_service::{self as service_api, CommandPlan, CommandPlanner, ImportEvidence};
 use currents_types::{
-    commands::{
-        AccountingIntent, CommandState, MetadataDeclarationV1, ReviewDisposition,
-        ReviewDispositionV1,
-    },
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{CommitSeq, Digest, SessionId, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
-    records::{AuthoritativeRecordV1, RevisionV1},
+    records::{AuthoritativeRecordV1, ReviewDisposition, RevisionV1},
+    requests::ReviewDispositionV1,
+    results::{AccountingIntent, CommandState, MetadataDeclarationV1},
     state::DomainState,
 };
 use std::sync::Arc;

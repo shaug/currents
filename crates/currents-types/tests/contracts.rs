@@ -44,11 +44,10 @@ use currents_protocol::{
 };
 use currents_types::{
     amount::Amount,
-    commands::DecisionEnvelopeV1,
     errors::ErrorClass,
     ids::{CommitSeq, Count, Fraction, Ordinal, Seconds, UnitId},
     queries::{AggregateObstructionV1, AggregateV1, MissingInputV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
     time::{SourceValue, TemporalValue},
 };
 use serde_json::{Value, json};
@@ -209,12 +208,12 @@ fn strict_bounds() {
         };
     }
     roundtrip!(currents_types::time::ReadBasis, "ReadBasis");
-    roundtrip!(currents_types::commands::DomainCommitV1, "DomainCommitV1");
-    roundtrip!(currents_types::commands::CommandResultV1, "CommandResultV1");
+    roundtrip!(currents_types::results::DomainCommitV1, "DomainCommitV1");
+    roundtrip!(currents_types::results::CommandResultV1, "CommandResultV1");
     roundtrip!(currents_protocol::PreviewV1, "PreviewV1");
     roundtrip!(currents_protocol::QueryV1, "QueryV1");
     roundtrip!(currents_protocol::QueryResponseV1, "QueryResponseV1");
-    roundtrip!(currents_types::commands::DecisionPlan, "DecisionPlan");
+    roundtrip!(currents_types::results::DecisionPlan, "DecisionPlan");
     roundtrip!(
         currents_types::segments::SegmentReplacementV1,
         "SegmentReplacementV1"
@@ -229,7 +228,7 @@ fn strict_bounds() {
     let mut missing = dtos["CommandResultV1"].clone();
     missing.as_object_mut().unwrap().remove("commit");
     assert!(
-        decode::<currents_types::commands::CommandResultV1>(&serde_json::to_vec(&missing).unwrap())
+        decode::<currents_types::results::CommandResultV1>(&serde_json::to_vec(&missing).unwrap())
             .is_err()
     );
 
@@ -425,7 +424,7 @@ fn temporal_precision() {
 }
 fn digest_auth() {
     let dtos: Value = serde_json::from_str(&fixture("dtos.json")).unwrap();
-    let mut commit: currents_types::commands::DomainCommitV1 =
+    let mut commit: currents_types::results::DomainCommitV1 =
         decode(&serde_json::to_vec(&dtos["DomainCommitV1"]).unwrap()).unwrap();
     let digest = currents_protocol::commit_digest(&commit).unwrap();
     commit.digest = currents_types::ids::Digest([7; 32]);
@@ -643,7 +642,7 @@ fn schema_versions() {
 /// states the technical design names, and a review disposition command
 /// carries each one.
 fn review_states() {
-    use currents_types::{commands::ReviewDisposition, schema::Schema};
+    use currents_types::{records::ReviewDisposition, schema::Schema};
     let states = ["Unreviewed", "Reviewed", "Flagged", "Resolved"];
     assert_eq!(
         ReviewDisposition::schema(),
@@ -668,7 +667,7 @@ fn history_preimage_budget() {
         CanonicalLimits, canonical_bytes_with_limits, commit_digest_with_limits,
     };
     let dtos: Value = serde_json::from_str(&fixture("dtos.json")).unwrap();
-    let mut commit: currents_types::commands::DomainCommitV1 =
+    let mut commit: currents_types::results::DomainCommitV1 =
         decode(&serde_json::to_vec(&dtos["DomainCommitV1"]).unwrap()).unwrap();
     // Synthetic history larger than a transport message, not a production history policy.
     let records: Vec<AuthoritativeRecordV1> = decode(fixture("records.json").as_bytes()).unwrap();
@@ -682,7 +681,7 @@ fn history_preimage_budget() {
     commit.records.push(record);
     let wire = serde_json::to_vec(&commit).unwrap();
     assert!(wire.len() > MAX_MESSAGE_BYTES);
-    assert!(decode::<currents_types::commands::DomainCommitV1>(&wire).is_err());
+    assert!(decode::<currents_types::results::DomainCommitV1>(&wire).is_err());
     assert!(canonical_bytes(&commit).is_err());
     assert!(currents_protocol::commit_digest(&commit).is_err());
     let limits = CanonicalLimits {

@@ -3,7 +3,7 @@ use crate::{
     AtomicStore,
     atomic::{failure, unavailable_or},
 };
-use currents_types::{commands::NativeHead, errors::EngineError, ids::Digest};
+use currents_types::{errors::EngineError, ids::Digest, results::NativeHead};
 use doubleentry::store::Store;
 use doubleentry::{
     Ledger, LedgerId,

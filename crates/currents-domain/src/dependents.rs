@@ -4,7 +4,6 @@
 //! still refuse the change.
 use currents_types::{
     amount::Amount,
-    commands::ReviewRecordV1,
     errors::EngineError,
     ids::{AccountId, LegId, RecordId, UnitId},
     investments::{DisposalBasisV1, LotTransferV1},
@@ -12,7 +11,7 @@ use currents_types::{
     organization::{OrganizationAssignmentV1, OrganizationRecordV1},
     planning::ForecastRunV1,
     reconciliation::ReconciliationClaimV1,
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, ReviewRecordV1},
     state::{DomainState, RecordKind},
     time::{Date, DateBasis, ReadBasis, TemporalValue},
     walk::{Walk, Walker},

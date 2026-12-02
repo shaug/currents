@@ -9,7 +9,6 @@ use currents_types::{
         DateConversionPolicyV1, DateConversionV1, FrozenNativeOperationV1,
     },
     amount::Amount,
-    commands::{AccountingIntent, DomainCommitV1, MetadataDeclarationV1, NativeHead, NoEffectV1},
     ids::{AccountId, Count, Fraction, Id, RecognitionId, UnitId},
     ledger::{
         AccountClass, AccountComponentV1, CorrectionV1, Lifecycle, NormalSign, PostingV1,
@@ -17,6 +16,7 @@ use currents_types::{
     },
     policy::{DatePolicyReferenceV1, OwnershipV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DomainCommitV1, MetadataDeclarationV1, NativeHead, NoEffectV1},
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue, TemporalValue},
 };

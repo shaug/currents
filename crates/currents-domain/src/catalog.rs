@@ -2,9 +2,6 @@
 use crate::replay::Overlay;
 use currents_types::{
     amount::Amount,
-    commands::{
-        AccountingIntent, DecisionPlan, MetadataDeclarationV1, NoEffectV1, SetAccountCatalogV1,
-    },
     errors::{EngineError, ErrorClass, SafeNextAction},
     ids::{AccountId, ComponentId, RecordId, UnitId},
     ledger::{
@@ -14,6 +11,8 @@ use currents_types::{
     policy::{DatasetDefinitionV1, OwnershipPerimeterV1},
     recognition::{AccountCatalogRevisionV1, AccountOriginV1, CatalogRequestV1, ControlRoleV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    requests::SetAccountCatalogV1,
+    results::{AccountingIntent, DecisionPlan, MetadataDeclarationV1, NoEffectV1},
     state::{DomainState, RecordKind},
     time::{SourceValue, TemporalValue},
 };

@@ -14,7 +14,6 @@ use currents_types::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
         QuantifiedFacetAllocationV1,
     },
-    commands::{AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1},
     errors::{EngineError, ErrorClass},
     evidence::{ObservationKind, RelationshipKind},
     ids::{
@@ -31,6 +30,7 @@ use currents_types::{
         SourceFacetBindingV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1},
     state::{DomainState, Records},
     time::{RecordedInstant, TemporalValue},
 };

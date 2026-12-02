@@ -12,7 +12,6 @@ use crate::policy::governing_policy;
 use crate::recognition::owner_interpretation;
 use currents_types::{
     amount::Amount,
-    commands::{AccountingIntent, DecisionPlan},
     errors::EngineError,
     ids::{AccountId, EventId, FacetId, LegId, ObservationId, RecognitionId, RecordId, UnitId},
     ledger::{AccountClass, InterpretationV1, Lifecycle, RecognitionV1, UnitKind},
@@ -26,6 +25,7 @@ use currents_types::{
         RecognitionTermsV1, SourceFacetBindingV1,
     },
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan},
     state::DomainState,
     time::SourceValue,
 };

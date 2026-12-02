@@ -2,11 +2,11 @@
 use crate::policy::governing_policy;
 use crate::recognition::{RecognitionEngine, owner_interpretation};
 use currents_types::{
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     ids::RecordId,
     recognition::PendingExpiryV1,
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
 };
 

@@ -1,10 +1,6 @@
 //! Stable command bodies never contain live authorization or accepted identities/times.
 use currents_types::{
     associations::AssociationRequestV1,
-    commands::{
-        AdoptInterpretationV1, CommandResultV1, EffectsV1, PublishImportV1, ReviewDispositionV1,
-        ReviewRecordV1,
-    },
     dto,
     errors::{EngineError, ErrorClass, Health},
     fx::FxRequestV1,
@@ -27,6 +23,9 @@ use currents_types::{
     },
     recognition::{ActivityRequestV1, CatalogRequestV1, PendingExpiryV1},
     reconciliation::{ConfirmReconciliationV1, ReconciliationRequestV1},
+    records::ReviewRecordV1,
+    requests::{AdoptInterpretationV1, PublishImportV1, ReviewDispositionV1},
+    results::{CommandResultV1, EffectsV1},
     schema::Schema,
     tagged,
     time::ReadBasis,

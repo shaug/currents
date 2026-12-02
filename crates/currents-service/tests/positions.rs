@@ -6,7 +6,6 @@ use currents_protocol::{
 };
 use currents_service::{self as service_api, CommandPlanner, DomainPlanner};
 use currents_types::{
-    commands::{CommandResultV1, CommandState},
     errors::ErrorClass,
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, ObservationKind, SourceAliasV1, SourceIdentityV1,
@@ -21,6 +20,7 @@ use currents_types::{
         MissingInputV1, PositionResponseV1,
     },
     records::AuthoritativeRecordV1,
+    results::{CommandResultV1, CommandState},
     time::{DateBasis, DateScope, ReadBasis, SourceValue},
 };
 

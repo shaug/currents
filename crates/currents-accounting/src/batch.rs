@@ -7,7 +7,6 @@ use currents_types::{
         FrozenPostingV1, IndexStep, MAX_CLOSURE_OPERATIONS, MAX_POSTINGS, NativeCalendarV1,
         NativePolicyV1,
     },
-    commands::{AccountingIntent, DomainCommitV1},
     errors::EngineError,
     evidence::ContentReferenceV1,
     ids::{
@@ -15,6 +14,7 @@ use currents_types::{
     },
     ledger::{CorrectionV1, PostingV1, RecognitionCorrectionRemapV1, RecognitionV1},
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DomainCommitV1},
     state::{DomainState, RecordKind, Records},
     time::TemporalValue,
 };

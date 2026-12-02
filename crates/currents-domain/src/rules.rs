@@ -21,7 +21,6 @@ use crate::organization::{
 use crate::reconciliation::derived_id;
 use crate::replay::{Overlay, Transition, written};
 use currents_types::{
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::{ObservationVersionV1, ReportedFieldV1},
     ids::{AssignmentId, GrantId, LegId, RecordId, RuleId},
@@ -31,6 +30,7 @@ use currents_types::{
         OverrideActionV1, RuleDefinitionV1, RuleGrantV1, RuleScopeV1, RuleSourceV1, ValueChangeV1,
     },
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::{DomainState, Records},
     time::SourceValue,
 };

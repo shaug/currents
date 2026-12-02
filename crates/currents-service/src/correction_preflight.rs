@@ -3,9 +3,9 @@ use currents_domain::correction::CorrectionEngine;
 use currents_storage::Writer;
 use currents_types::{
     accounting::{AccountingBatchV1, AccountingPrefixV1},
-    commands::{AccountingIntent, DecisionPlan},
     errors::{EngineError, ErrorClass},
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan},
     state::DomainState,
 };
 

@@ -7,9 +7,6 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::AccountingBatchV1,
-    commands::{
-        AccountingIntent, CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NoEffectV1,
-    },
     errors::ErrorClass,
     evidence::{
         AddressedParseProductV1, CAPTURE_METADATA_MEDIA_TYPE, ContentReferenceV1,
@@ -20,6 +17,9 @@ use currents_types::{
     ledger::{UnitDefinition, UnitKind},
     organization::{OrganizationKindV1, OrganizationRecordV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{
+        AccountingIntent, CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NoEffectV1,
+    },
     state::DomainState,
     time::{Date, RecordedInstant, SourceValue, TemporalValue},
 };

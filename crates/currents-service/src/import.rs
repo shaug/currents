@@ -7,11 +7,12 @@ use currents_domain::{
 use currents_protocol::{CanonicalLimits, canonical_bytes_with_limits};
 use currents_types::{
     associations::{RelationshipCaptureBatchV1, RelationshipParseBatchV1},
-    commands::{DecisionPlan, PublishImportV1},
     errors::EngineError,
     evidence::{CaptureBatchV1, EvidenceContentV1},
     ids::{Count, Digest, ReceiptId},
     records::AuthoritativeRecordV1,
+    requests::PublishImportV1,
+    results::DecisionPlan,
     state::DomainState,
     time::SourceValue,
 };

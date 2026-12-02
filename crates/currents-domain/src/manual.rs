@@ -5,13 +5,13 @@ use crate::aggregation::{Governed, governing_share};
 use crate::catalog::{CatalogEngine, unit};
 use crate::replay::Transition;
 use currents_types::{
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     ids::Fraction,
     ledger::{AccountComponentV1, Lifecycle, UnitKind},
     manual::{ManualObservationV1, ManualPositionV1},
     recognition::AccountOriginV1,
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };

@@ -7,13 +7,13 @@ use currents_protocol::{
 };
 use currents_types::{
     accounting::{AccountingBatchV1, FrozenNativeOperationV1},
-    commands::{DecisionPlan, DomainCommitV1, EffectsV1},
     errors::{EngineError, ErrorClass},
     ids::{
         AccountId, ClientId, CommandId, DatasetId, DecisionId, GrantId, InstanceId, ManifestId,
         SessionId,
     },
     policy::PolicyReferenceV1,
+    results::{DecisionPlan, DomainCommitV1, EffectsV1},
     state::DomainState,
     time::OffsetDateTime,
 };

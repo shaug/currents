@@ -2,9 +2,9 @@
 use crate::{AtomicFailure, AtomicStore, PreparedNativeOperation, atomic::failure, cipher_failure};
 use currents_cipher::CipherError;
 use currents_types::{
-    commands::NativeHead,
     errors::EngineError,
     ids::{CommandId, Digest},
+    results::NativeHead,
 };
 use doubleentry::{
     LedgerId,

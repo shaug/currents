@@ -12,7 +12,6 @@ use crate::recognition::{
     Fact, Ownership, Pending, RecognitionEngine, audit_adoption, facet_of, fact,
 };
 use currents_types::{
-    commands::DomainCommitV1,
     errors::EngineError,
     ids::{
         AccountId, AdoptionId, CommitSeq, Digest, LegId, LineageId, ObservationId, PostingId,
@@ -21,6 +20,7 @@ use currents_types::{
     ledger::RecognitionV1,
     recognition::{ActivityAdoptionV1, ActivityRequestV1, AdoptedFacetV1},
     records::AuthoritativeRecordV1,
+    results::DomainCommitV1,
     state::DomainState,
 };
 use std::collections::BTreeSet;

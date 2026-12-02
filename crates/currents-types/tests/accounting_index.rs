@@ -6,10 +6,10 @@ use currents_types::{
         FrozenEntryV1, FrozenPostingV1,
     },
     amount::Amount,
-    commands::NativeHead,
     ids::{AccountId, Digest, Id, PostingId, RecognitionId},
     ledger::{PostingV1, UnitDefinition, UnitKind},
     records::RevisionV1,
+    results::NativeHead,
     time::TemporalValue,
 };
 use proptest::prelude::*;

@@ -5,15 +5,15 @@ use currents_accounting::AccountingAdapter;
 use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_types::{
     accounting::AccountingIndexV1,
-    commands::{
-        AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1, NoEffectV1,
-    },
     errors::ErrorClass,
     evidence::{
         ContentReferenceV1, EvidenceContentV1, ImportReceiptV1, ImportResult, SourceIdentityV1,
     },
     ids::{CommandId, CommitSeq, Count, Digest, Id},
     records::AuthoritativeRecordV1,
+    results::{
+        AccountingIntent, CommandResultV1, CommandState, DecisionPlan, EffectsV1, NoEffectV1,
+    },
     state::DomainState,
     time::SourceValue,
 };
