@@ -378,6 +378,7 @@ fn cur_016_replacement_refuses_cross_account_and_dependents() {
     let mut dependents = vec![];
     if let AuthoritativeRecordV1::Organization(mut organization) = fixture_record("Organization") {
         organization.id = id(3402);
+        organization.revision.identity = organization.id;
         organization.kind = OrganizationKindV1::Note {
             targets: vec![id(OLD_OPENING)],
         };

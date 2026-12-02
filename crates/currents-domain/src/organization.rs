@@ -1,10 +1,11 @@
 //! C10 owner organization: versioned definitions, notes and leg values.
 //!
 //! Definitions (party, alias, category, tag) and notes are
-//! `OrganizationRecordV1` versions. A party, category or tag value on a leg is
-//! an `OrganizationAssignmentV1` version: one definition, a set of tags, or a
-//! split of the leg's amount among categories. An edit appends the next
-//! version and never changes an earlier one. `validate` holds every rule; the
+//! `OrganizationRecordV1` revisions. A party, category or tag value on a leg
+//! is an `OrganizationAssignmentV1` revision: one definition, a set of tags, or
+//! a split of the leg's amount among categories. Both are on the shared
+//! revision shape. An edit appends the next revision and never changes an
+//! earlier one. `validate` holds every rule; the
 //! engine and replay both apply it, so replay accepts exactly what the engine
 //! can plan.
 use crate::reconciliation::derived_id;
@@ -25,8 +26,8 @@ use currents_types::{
         OrganizationRecordV1, OrganizationSourceV1, OrganizationValueV1, OverrideActionV1,
         OwnerValueV1, SplitRuleV1, ValueChangeV1,
     },
-    records::AuthoritativeRecordV1,
-    state::{DomainState, Records},
+    records::{AuthoritativeRecordV1, RevisionV1},
+    state::{DomainState, KindId, Records, Revised},
     time::SourceValue,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -92,23 +93,46 @@ pub enum ResolvedFieldV1 {
     Unknown,
 }
 
-/// An assignment's ID derives from its field, leg and the version it
-/// supersedes, so a planned version names one record.
+/// An assignment's ID derives from its field, leg and its prior revision, so
+/// a planned revision names one record.
 pub(crate) fn assignment_id(
     field: OrganizationFieldV1,
     leg: LegId,
-    supersedes: Option<AssignmentId>,
+    prior: Option<AssignmentId>,
 ) -> Result<AssignmentId, EngineError> {
-    let bytes = serde_json::to_vec(&(field, leg, supersedes))
+    let bytes = serde_json::to_vec(&(field, leg, prior))
         .map_err(|_| EngineError::refused("field").naming(leg))?;
     derived_id(b"currents/organization-assignment/v1\0", &bytes)
+}
+
+/// The revision of record `id`: the first, whose identity is `id`, or the
+/// one after `prior`, a record and its revision.
+pub(crate) fn next_revision<I: Copy>(
+    id: I,
+    prior: Option<(I, &RevisionV1<I>)>,
+) -> Result<RevisionV1<I>, EngineError> {
+    Ok(match prior {
+        None => RevisionV1 {
+            identity: id,
+            version: 1,
+            prior: None,
+        },
+        Some((prior, revision)) => RevisionV1 {
+            identity: revision.identity,
+            version: revision
+                .version
+                .checked_add(1)
+                .ok_or_else(EngineError::precision)?,
+            prior: Some(prior),
+        },
+    })
 }
 
 impl OrganizationEngine {
     /// Preview one owner change. The plan holds the change's records, in
     /// request order, and changes no accounting. Each value on a leg is its
-    /// own assignment: the next version of the leg's current one for that
-    /// field, or a first version.
+    /// own assignment: the next revision of the leg's current one for that
+    /// field, or a first revision.
     ///
     /// The change names no authority or grant. The command route passes
     /// `authority`, the authority of its authenticated session, and `grant`,
@@ -163,14 +187,8 @@ impl OrganizationEngine {
                     }
                     _ => {}
                 }
-                let supersedes = prior.map(|a| a.id);
-                let version = match prior {
-                    None => 1,
-                    Some(a) => a
-                        .version
-                        .checked_add(1)
-                        .ok_or_else(|| EngineError::refused("values.legs").naming(leg))?,
-                };
+                let id = assignment_id(request.field, leg, prior.map(|a| a.id))?;
+                let revision = next_revision(id, prior.map(|a| (a.id, &a.revision)))?;
                 let change = match &request.change {
                     ValueChangeV1::Set { value, action } => ValueChangeV1::Set {
                         value: assigned(state.records().into(), leg, value)?,
@@ -180,9 +198,8 @@ impl OrganizationEngine {
                 };
                 records.push(AuthoritativeRecordV1::OrganizationAssignment(
                     OrganizationAssignmentV1 {
-                        id: assignment_id(request.field, leg, supersedes)?,
-                        version,
-                        supersedes,
+                        id,
+                        revision,
                         field: request.field,
                         legs: vec![leg],
                         change,
@@ -258,7 +275,7 @@ impl OrganizationEngine {
         let current = resolver.owner(leg, field)?;
         Some(OwnerValueV1 {
             record: current.id,
-            version: current.version,
+            version: current.revision.version,
             value: current.change.value()?.clone(),
         })
     }
@@ -272,7 +289,10 @@ impl OrganizationEngine {
         definition: OrganizationId,
     ) -> Result<SelectionV1, EngineError> {
         let records = state.records();
-        let field = match records.find(definition).map(|o| (o.supersedes, &o.kind)) {
+        let field = match records
+            .find(definition)
+            .map(|o| (o.revision.prior, &o.kind))
+        {
             Some((None, OrganizationKindV1::Category { .. })) => OrganizationFieldV1::Category,
             Some((None, OrganizationKindV1::Tag { .. })) => OrganizationFieldV1::Tag,
             _ => return Err(EngineError::refused("definition").naming(definition)),
@@ -419,25 +439,14 @@ fn weights(ratios: &[CategoryRatioV1], field: &'static str) -> Result<Vec<i128>,
 }
 
 /// `root` and every definition whose parent chain, read through each
-/// definition's latest version, reaches it, by first version.
+/// definition's current revision, reaches it, by identity.
 fn descendants(records: &Records, root: OrganizationId) -> BTreeSet<OrganizationId> {
-    let definitions: Vec<&OrganizationRecordV1> = records.of::<OrganizationRecordV1>().collect();
-    let superseded: BTreeSet<OrganizationId> =
-        definitions.iter().filter_map(|o| o.supersedes).collect();
-    // Each definition's latest parent, keyed by its first version.
-    let mut parents = BTreeMap::new();
-    for latest in definitions.iter().filter(|o| !superseded.contains(&o.id)) {
-        let mut first = *latest;
-        for _ in 0..definitions.len() {
-            match first.supersedes.and_then(|prior| records.find(prior)) {
-                Some(prior) => first = prior,
-                None => break,
-            }
-        }
-        if let Some(parent) = latest.kind.parent() {
-            parents.insert(first.id, parent);
-        }
-    }
+    // Each definition's current parent, by identity.
+    let parents: BTreeMap<OrganizationId, OrganizationId> = records
+        .of::<OrganizationRecordV1>()
+        .filter(|o| o.revision.prior.is_none())
+        .filter_map(|o| Some((o.id, records.current(o.id)?.kind.parent()?)))
+        .collect();
     let mut under = BTreeSet::from([root]);
     loop {
         let found = under.len();
@@ -505,11 +514,11 @@ impl<'a> Resolver<'a> {
         let organizations = records.of::<OrganizationRecordV1>();
         let superseded: BTreeSet<RecordId> = organizations
             .clone()
-            .filter_map(|o| o.supersedes.map(RecordId::from))
+            .filter_map(|o| o.revision.prior.map(RecordId::from))
             .chain(
                 records
                     .of::<OrganizationAssignmentV1>()
-                    .filter_map(|a| a.supersedes.map(RecordId::from)),
+                    .filter_map(|a| a.revision.prior.map(RecordId::from)),
             )
             .collect();
         let mut owner = BTreeMap::new();
@@ -748,7 +757,7 @@ pub(crate) fn resolved(
     }
 }
 
-/// Whether `id` is the first version of a definition whose values `field`
+/// Whether `id` is the first revision of a definition whose values `field`
 /// holds, which values and parents name.
 pub(crate) fn first_version(
     records: Overlay<'_>,
@@ -757,19 +766,48 @@ pub(crate) fn first_version(
 ) -> bool {
     records
         .find(id)
-        .is_some_and(|o| o.supersedes.is_none() && o.kind.field() == Some(field))
+        .is_some_and(|o| o.revision.prior.is_none() && o.kind.field() == Some(field))
 }
 
-/// Each version's one successor. A second successor of one version is a fork.
+/// The revision record `id` follows in `next`, or `None` for a first
+/// revision. A first revision is its own identity at version 1; a later one
+/// names another revision of its identity, one version before its own.
+pub(crate) fn revised<'a, I: KindId>(
+    next: Overlay<'a>,
+    id: I,
+    revision: &RevisionV1<I>,
+) -> Result<Option<&'a I::Record>, EngineError>
+where
+    I::Record: Revised,
+{
+    let refused = || EngineError::refused("revision").naming(id);
+    let Some(prior) = revision.prior else {
+        return match (revision.identity == id, revision.version) {
+            (true, 1) => Ok(None),
+            _ => Err(refused()),
+        };
+    };
+    let follows = |p: &&I::Record| {
+        p.revision().identity == revision.identity
+            && p.revision().version.checked_add(1) == Some(revision.version)
+    };
+    match next.find(prior).filter(follows) {
+        Some(p) if prior != id && revision.identity != id => Ok(Some(p)),
+        _ => Err(refused()),
+    }
+}
+
+/// Each revision's one successor, the revision that names it as its prior.
+/// A second successor of one revision is a fork.
 fn successors<T: Id + Into<RecordId>>(
-    versions: impl Iterator<Item = (T, Option<T>)>,
+    revisions: impl Iterator<Item = (T, Option<T>)>,
 ) -> Result<BTreeMap<T, T>, EngineError> {
     let mut found = BTreeMap::new();
-    for (id, supersedes) in versions {
-        if let Some(prior) = supersedes
+    for (id, prior) in revisions {
+        if let Some(prior) = prior
             && found.insert(prior, id).is_some()
         {
-            return Err(EngineError::refused("supersedes").naming(id));
+            return Err(EngineError::refused("revision").naming(id));
         }
     }
     Ok(found)
@@ -780,17 +818,17 @@ fn successors<T: Id + Into<RecordId>>(
 /// `state` is the prefix before it.
 ///
 /// - Every new record has a fresh, distinct ID.
-/// - A first version is version 1 and supersedes nothing. A revision is the
-///   next version of the version it supersedes, which no other record
-///   supersedes, and keeps its kind or field.
+/// - Each record is on the shared revision shape, as `revised` checks. No
+///   two revisions name one prior, and a revision keeps its prior's kind or
+///   field.
 /// - A category's or tag's parent is the first version of another of its
 ///   kind; an alias's party is a party's first version. No parent chain
 ///   returns to where it started. A note targets existing legs.
 /// - An assignment holds the owner's value on existing legs, set directly or
 ///   by adopting a proposal that an earlier commit recorded and that
 ///   suggests the value on each of its legs, or a rule's value. `Clear`
-///   supersedes a version that holds a value; `Set` holds a value `holdable`
-///   accepts, and a `Preserve` set never supersedes a value. An owner
+///   follows a revision that holds a value; `Set` holds a value `holdable`
+///   accepts, and a `Preserve` set never follows a value. An owner
 ///   `Preserve` never sets a leg where `state` holds a rule value. A
 ///   revision keeps its predecessor's legs. No assignment holds a leg that
 ///   `state` retired: one a reversed recognition names and no live one does.
@@ -920,13 +958,13 @@ fn checked(
         return Ok(());
     }
     let definitions: Vec<&OrganizationRecordV1> = next.of::<OrganizationRecordV1>().collect();
-    let next_definition = successors(definitions.iter().map(|o| (o.id, o.supersedes)))?;
+    let next_definition = successors(definitions.iter().map(|o| (o.id, o.revision.prior)))?;
     let next_assignment = successors(
         next.of::<OrganizationAssignmentV1>()
-            .map(|a| (a.id, a.supersedes)),
+            .map(|a| (a.id, a.revision.prior)),
     )?;
     if organized {
-        acyclic(next, &definitions, &next_definition)?;
+        acyclic(&definitions, &next_definition)?;
     }
     // At most one latest owner assignment per leg and field.
     let mut current = BTreeSet::new();
@@ -944,21 +982,12 @@ fn checked(
     Ok(())
 }
 
-/// The rules one definition or note version must meet on its own.
+/// The rules one definition or note revision must meet on its own.
 fn definition(next: Overlay<'_>, o: &OrganizationRecordV1) -> Result<(), EngineError> {
-    match o.supersedes {
-        None if o.version == 1 => {}
-        Some(prior) if prior != o.id => {
-            let prior = next
-                .find(prior)
-                .ok_or_else(|| EngineError::refused("supersedes").naming(o.id))?;
-            if std::mem::discriminant(&prior.kind) != std::mem::discriminant(&o.kind)
-                || prior.version.checked_add(1) != Some(o.version)
-            {
-                return Err(EngineError::refused("supersedes").naming(o.id));
-            }
-        }
-        _ => return Err(EngineError::refused("supersedes").naming(o.id)),
+    if let Some(prior) = revised(next, o.id, &o.revision)?
+        && std::mem::discriminant(&prior.kind) != std::mem::discriminant(&o.kind)
+    {
+        return Err(EngineError::refused("revision").naming(o.id));
     }
     let refused = |field| Err(EngineError::refused(field).naming(o.id));
     let under = |parent, field| first_version(next, parent, field);
@@ -986,7 +1015,7 @@ fn definition(next: Overlay<'_>, o: &OrganizationRecordV1) -> Result<(), EngineE
     }
 }
 
-/// The rules one assignment version must meet on its own.
+/// The rules one assignment revision must meet on its own.
 fn assignment(next: Overlay<'_>, a: &OrganizationAssignmentV1) -> Result<(), EngineError> {
     // `rules::validate` holds a rule source to the plan of its rule version
     // or adoption.
@@ -1002,21 +1031,10 @@ fn assignment(next: Overlay<'_>, a: &OrganizationAssignmentV1) -> Result<(), Eng
     if let ValueChangeV1::Set { value, .. } = &a.change {
         holdable(next, a, value)?;
     }
-    let prior = match a.supersedes {
-        None if a.version == 1 => None,
-        Some(prior) if prior != a.id => match next.find(prior) {
-            Some(p)
-                if p.field == a.field
-                    && p.source.is_owner()
-                    && p.legs == a.legs
-                    && p.version.checked_add(1) == Some(a.version) =>
-            {
-                Some(p)
-            }
-            _ => return Err(EngineError::refused("supersedes").naming(a.id)),
-        },
-        _ => return Err(EngineError::refused("supersedes").naming(a.id)),
-    };
+    let prior = revised(next, a.id, &a.revision)?;
+    if prior.is_some_and(|p| p.field != a.field || !p.source.is_owner() || p.legs != a.legs) {
+        return Err(EngineError::refused("revision").naming(a.id));
+    }
     let held = prior.is_some_and(|p| p.change.value().is_some());
     match a.change {
         ValueChangeV1::Set {
@@ -1106,33 +1124,27 @@ fn exact_split(
 }
 
 /// No category, tag or alias parent chain, read through each definition's
-/// latest version, returns to where it started.
-fn acyclic<'a>(
-    next: Overlay<'a>,
+/// current revision, returns to where it started. `successor` holds each
+/// revision's successor.
+fn acyclic(
     definitions: &[&OrganizationRecordV1],
     successor: &BTreeMap<OrganizationId, OrganizationId>,
 ) -> Result<(), EngineError> {
-    let latest = |first: OrganizationId| -> Result<&'a OrganizationRecordV1, EngineError> {
-        let mut id = first;
-        for _ in 0..=definitions.len() {
-            match successor.get(&id) {
-                Some(next_id) => id = *next_id,
-                None => {
-                    return next
-                        .find(id)
-                        .ok_or_else(|| EngineError::refused("parent").naming(id));
-                }
-            }
-        }
-        Err(EngineError::refused("parent").naming(first))
-    };
-    for start in definitions.iter().filter(|o| o.supersedes.is_none()) {
-        let mut at = start.id;
-        for _ in 0..=definitions.len() {
-            match latest(at)?.kind.parent() {
+    let current: BTreeMap<OrganizationId, &OrganizationRecordV1> = definitions
+        .iter()
+        .filter(|o| !successor.contains_key(&o.id))
+        .map(|o| (o.revision.identity, *o))
+        .collect();
+    for &start in current.keys() {
+        let mut at = start;
+        for _ in 0..=current.len() {
+            let o = current
+                .get(&at)
+                .ok_or_else(|| EngineError::refused("parent").naming(at))?;
+            match o.kind.parent() {
                 None => break,
-                Some(parent) if parent == start.id => {
-                    return Err(EngineError::refused("parent").naming(start.id));
+                Some(parent) if parent == start => {
+                    return Err(EngineError::refused("parent").naming(start));
                 }
                 Some(parent) => at = parent,
             }

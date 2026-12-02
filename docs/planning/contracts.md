@@ -22,7 +22,7 @@ ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `Acco
 
 `TemporalValue = Date { civil, original_text } | Instant { utc, original_offset, original_zone, precision, original_text } | Unknown { original_text }`; `DateScope { start:Option<Date>, end:Option<Date>, basis:Effective|Posting }`; `ReadBasis { dataset_id, through_commit, effective_scope, evaluation_instant, query_semantics_version, selection_policy_version, unit_catalog_version }`. Dates use `time::Date`; instants use `time::OffsetDateTime`; source unknown/null/absent values are distinct enums. IANA timezone data and calendar definitions are explicit versioned input, not an ambient conversion.
 
-`AuthoritativeRecordV1` is a tagged enum for dataset/policy/catalog definitions, account components/aliases/perimeter, import receipts, observation versions, parse products, economic events/legs, associations/allocations, decisions/recognitions/segments, reconciliation claims, organization records and assignments/rules/review, commitments/matches/scenarios/forecast runs. Every kind has its own ID type, and `AuthoritativeRecordV1::id()` returns any record's ID as a `RecordId`. C10 gives the exact `OrganizationAssignmentV1` schema. CUR-002 creates schemas for every required field in design section 3 and the owning subsystem extends its variant before use. A semantic version change never silently ignores unknown variants. `DomainCommitV1 { seq, previous_digest, records:Vec<AuthoritativeRecordV1>, decisions:Vec<DecisionEnvelopeV1>, native_head_after, command_result, digest }`; decision envelopes carry actor/grant identity, recorded time, policy, command/digest and supersession, never bearer authorization. `DomainState` is the replayed typed state indexed by stable IDs; it is not authoritative by itself. Its fields are private: `records().of::<K>()` reads every record of one kind through a per-kind index, and `records().find(id)` reads one record by its kind's own ID type. It keeps the commit that first wrote each record (`first_commit(id)`), the commit of each invalidation and dataset policy version, each value a later commit's write replaced, and its accounting index's step for each commit: the keys that commit added and the prefix before it. `at(commit)` uses them to give the state as it was at an earlier commit of its prefix. A kind that keeps every revision of a record gives each revision its own ID and a `revision:RevisionV1<Id> { identity, version:u32, prior:Option<Id> }`: the identity is the first revision's ID, the first revision has version 1 and no prior, and each later revision names the revision one version before it. `records().revisions(identity)` reads every revision of one record, oldest first, and `records().current(identity)` reads the latest. Commitments and date conversion policies use this shape. Storage checks each chain once: it defines each identity's versions once, so a chain never forks or skips a version, and each later revision refers to its prior among the identity's revisions at the version before its own. `DecisionPlan { records, invalidations:Vec<RecordId>, accounting:AccountingIntent }` is a proposed effect, never writes by itself. `AccountingIntent` is a typed enum of metadata declaration, recognition, correction and no-effect; the frozen native form is C05.
+`AuthoritativeRecordV1` is a tagged enum for dataset/policy/catalog definitions, account components/aliases/perimeter, import receipts, observation versions, parse products, economic events/legs, associations/allocations, decisions/recognitions/segments, reconciliation claims, organization records and assignments/rules/review, commitments/matches/scenarios/forecast runs. Every kind has its own ID type, and `AuthoritativeRecordV1::id()` returns any record's ID as a `RecordId`. C10 gives the exact `OrganizationAssignmentV1` schema. CUR-002 creates schemas for every required field in design section 3 and the owning subsystem extends its variant before use. A semantic version change never silently ignores unknown variants. `DomainCommitV1 { seq, previous_digest, records:Vec<AuthoritativeRecordV1>, decisions:Vec<DecisionEnvelopeV1>, native_head_after, command_result, digest }`; decision envelopes carry actor/grant identity, recorded time, policy, command/digest and supersession, never bearer authorization. `DomainState` is the replayed typed state indexed by stable IDs; it is not authoritative by itself. Its fields are private: `records().of::<K>()` reads every record of one kind through a per-kind index, and `records().find(id)` reads one record by its kind's own ID type. It keeps the commit that first wrote each record (`first_commit(id)`), the commit of each invalidation and dataset policy version, each value a later commit's write replaced, and its accounting index's step for each commit: the keys that commit added and the prefix before it. `at(commit)` uses them to give the state as it was at an earlier commit of its prefix. A kind that keeps every revision of a record gives each revision its own ID and a `revision:RevisionV1<Id> { identity, version:u32, prior:Option<Id> }`: the identity is the first revision's ID, the first revision has version 1 and no prior, and each later revision names the revision one version before it. `records().revisions(identity)` reads every revision of one record, oldest first, and `records().current(identity)` reads the latest. Commitments, date conversion policies, organization records and assignments, rule definitions and rule grants use this shape. Storage checks each chain once: it defines each identity's versions once, so a chain never forks or skips a version, and each later revision refers to its prior among the identity's revisions at the version before its own. `DecisionPlan { records, invalidations:Vec<RecordId>, accounting:AccountingIntent }` is a proposed effect, never writes by itself. `AccountingIntent` is a typed enum of metadata declaration, recognition, correction and no-effect; the frozen native form is C05.
 
 `EngineError` has the stable classes listed in design section 10, affected scope, field and safe next action. A refusal names the field it rejected, as struct field names joined by dots such as `basis.quote`; an enum adds no segment, so a tagged enum's `kind` and `value` keys never appear. Its affected scope names the record when the refusal concerns one; `EngineError::refused(field)` and `.naming(record)` build it. Arithmetic that can refuse its input takes the caller's path and names it on each error it returns. A message refused as a whole, for its size, depth, a repeated key or its shape, names no field; `EngineError::malformed()` builds that refusal. External errors never contain raw SQL, secrets, paths or private excluded fields. `Health = Healthy | SourcePartial | SourceStale | Locked | ProjectionLagging | IntegrityFailed | MigrationRequired | RecoveryInProgress`; independent source conditions may coexist.
 
@@ -320,8 +320,8 @@ evidence.
 `NeedsOrganizationDecision`, which lists, with no plan, each question on a
 retired leg in record order: the current version of each organization record
 that targets the leg, and each current owner assignment (C10) that holds a
-value on it. A version that a later one supersedes, and a version that clears
-its value, ask nothing. The owner answers through
+value on it. A revision that a later one follows, and one that clears its
+value, ask nothing. The owner answers through
 `CorrectionV1.remapping`:
 
 ```text
@@ -332,8 +332,8 @@ CorrectionV1 { active_recognition, replacement, remapping:Vec<OrganizationRemapV
 ```
 
 Each question's record needs exactly one answer. A record's answer is its
-successor version: the next version of the same kind, `supersedes` naming
-the asked version and only replacement legs as targets. An
+next revision: the same kind, the asked record as its `revision.prior`, and
+only replacement legs as targets. An
 assignment's answer names the asked version and gives the value each listed
 replacement leg takes, at least one leg, in ascending leg order. The plan
 releases the asked assignment with its next version, which clears the value
@@ -1586,18 +1586,18 @@ earlier basis marks the answer as historical.
 
 Files: `crates/currents-domain/src/{organization,proposals,rules}.rs`. `OrganizationChangeV1`, `LegValueRequestV1` and `LegValueV1` are `currents-types` DTOs with schema entries in `crates/currents-types/src/organization.rs`. `OrganizationPreviewV1` stays in the domain.
 
-`RuleDefinitionV1 { id,version,supersedes,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,version,supersedes,grant_id,rule_id,rule_version,accounts,conditions,operation_kinds }`. `OrganizationEngine::set(state,&OrganizationChangeV1,authority:AuthorityKind,grant:Option<GrantId>)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule,legs)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
+`RuleDefinitionV1 { id,revision,scope,priority,predicate,field,adopted_value }`; `RuleGrantV1 { id,revision,rule_id,rule_version,accounts,conditions,operation_kinds }`. `OrganizationEngine::set(state,&OrganizationChangeV1,authority:AuthorityKind,grant:Option<GrantId>)->Result<OrganizationPreviewV1,EngineError>`; `RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>`; `RuleEvaluator::adopt(state,rule,legs)->Result<RuleAdoptionV1,EngineError>`. Only service-internal authorized evaluator can adopt with an active exact grant. AI proposals contain input field/model/version provenance and never a grant; no remote AI adapter in v1. Categories partition signed amounts; tags nonadditive; hierarchy deduplicates stable leg IDs; conflicting equal-priority rules remain conflicts.
 
 ### CUR-019 owner organization records
 
 ```text
-OrganizationRecordV1 { id, version, kind:OrganizationKindV1, text, supersedes }
+OrganizationRecordV1 { id, revision:RevisionV1<OrganizationId>, kind:OrganizationKindV1, text }
 OrganizationKindV1 = Party | Alias { party:OrganizationId } | Category { parent:Option<OrganizationId> } | Tag { parent:Option<OrganizationId> } | Note { targets:Vec<LegId> }
 OrganizationFieldV1 = Party | Category | Tag
 OrganizationSourceV1 = Owner | Rule(RuleSourceV1 { rule, version, grant:Option<GrantId> }) | Proposal(ProposalId)
 ValueChangeV1<T> = Set { value:T, action:OverrideActionV1 } | Clear
 OverrideActionV1 = Preserve | Replace
-OrganizationAssignmentV1 { id, version, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<AssignedValueV1>, source:OrganizationSourceV1 }
+OrganizationAssignmentV1 { id, revision:RevisionV1<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<AssignedValueV1>, source:OrganizationSourceV1 }
 AssignedValueV1 = Definition(OrganizationId) | Tags(Vec<OrganizationId>) | Split(CategorySplitV1)
 CategorySplitV1 { portions:Vec<CategoryPortionV1>, ratios:Vec<CategoryRatioV1>, remainder:Amount, rule:SplitRuleV1 }
 CategoryPortionV1 { category:OrganizationId, amount:Amount }
@@ -1617,34 +1617,37 @@ OrganizationEngine::provider(&Resolver,leg,field)->Result<ResolvedFieldV1,Engine
 SelectionV1 { legs:Vec<LegId>, totals:Vec<Amount> }
 OrganizationEngine::select(state,definition)->Result<SelectionV1,EngineError>
 RuleScopeV1 = Account(AccountId) | Dataset
-RuleDefinitionV1 { id, version, supersedes:Option<RuleId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:OrganizationId }
+RuleDefinitionV1 { id, revision:RevisionV1<RuleId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:OrganizationId }
 RulePreviewV1 { plan:DecisionPlan, changed:Vec<LegId>, skipped:Vec<HeldLegV1>, conflicts:Vec<HeldLegV1> }
 HeldLegV1 { leg:LegId, held:ResolvedFieldV1 }
 RuleEvaluator::propose(state,&RuleDefinitionV1)->Result<RulePreviewV1,EngineError>
-RuleGrantV1 { id, version, supersedes:Option<RuleGrantId>, grant_id:GrantId, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1> }
+RuleGrantV1 { id, revision:RevisionV1<RuleGrantId>, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1> }
 RuleEvaluator::grant(state,&RuleGrantV1)->Result<DecisionPlan,EngineError>
 RuleAdoptionV1 { plan:DecisionPlan, adopted:Vec<LegId>, skipped:Vec<HeldLegV1>, proposals:Vec<HeldLegV1> }
 RuleEvaluator::adopt(state,rule:RuleId,legs:&[LegId])->Result<RuleAdoptionV1,EngineError>
 ```
 
 Parties, aliases, categories, tags and notes are `OrganizationRecordV1`
-versions. Each `kind` holds the fields of that kind: an alias's party, a
+revisions. Each `kind` holds the fields of that kind: an alias's party, a
 category's or tag's parent and a note's target legs. A party, category or
 tag value on legs is an
-`OrganizationAssignmentV1` version. `AuthoritativeRecordV1`
-adds `OrganizationAssignment(OrganizationAssignmentV1)`. An edit appends the
-next version and never changes an earlier one.
+`OrganizationAssignmentV1` revision. `AuthoritativeRecordV1`
+adds `OrganizationAssignment(OrganizationAssignmentV1)`. Both kinds, rule
+definitions and rule grants are on the shared revision shape (C02): a
+definition's, assignment's, rule's or grant's identity is its first
+revision's ID, and values, parents and rule sources name that identity. An
+edit appends the next revision and never changes an earlier one.
 
 `OrganizationEngine::set` previews one owner change: the change's records
 first, then one assignment per changed leg. Its plan has no invalidations and
 `AccountingIntent::NoEffect`. A leg's assignment for a field is the next
-version of its latest one, including a version that cleared the value, or a
-first version; its ID derives from the field, the leg and the version it
-supersedes. `Preserve` sets a value only on legs without one and lists the
-others in `skipped`: a leg holds a value when the owner set one, or when a
-rule tier resolves to one, adopted or matched. `Replace` supersedes the current value. `Clear` releases
-it with a `Clear` version; a leg with no value has nothing to clear and is
-refused.
+revision of its latest one, including one that cleared the value, or a first
+revision; its ID derives from the field, the leg and its prior revision.
+`Preserve` sets a value only on legs without one and lists the others in
+`skipped`: a leg holds a value when the owner set one, or when a rule tier
+resolves to one, adopted or matched. `Replace` follows the current value
+with the next revision. `Clear` releases it with a `Clear` revision; a leg
+with no value has nothing to clear and is refused.
 
 `set` refuses, with no plan, an empty change and a value request with no
 legs or a leg twice. The change names no authority or grant. The command
@@ -1657,9 +1660,12 @@ authority.
 It and replay both refuse:
 
 - a record whose ID is already recorded or used twice in the commit;
-- a first version other than version 1, or a revision that is not the next
-  version of the version it supersedes, changes its kind or field, or forks a
-  version another record already supersedes;
+- a record off the revision shape: a first revision that is not its own
+  identity at version 1, or a later one whose prior is missing, is under
+  another identity or is not one version before it; a revision that changes
+  its prior's kind, or an assignment revision that changes its prior's field
+  or legs or follows a rule's value; and a second revision that names one
+  prior;
 - a category or tag whose parent is not the first version of another of its
   kind; an alias whose party is not a party's first version; and a parent
   chain, read through each definition's latest version, that returns to where
@@ -1667,11 +1673,11 @@ It and replay both refuse:
 - a note with no targets or a target twice, or with a target that is not a
   `FinancialLeg` record, such as a recognition or posting ID;
 - an assignment on no legs, a leg twice or a missing leg; a `Clear` that
-  supersedes a version without a value; a `Set` whose value does not fit its
-  field, as the next paragraph says; a `Preserve` set that supersedes a
-  value, or an owner `Preserve` on a leg where a rule tier held a value at
-  the prior commit; a revision whose legs differ from its predecessor's;
-  and an assignment, set directly or by adopting a proposal, on a leg that
+  follows a revision without a value; a `Set` whose value does not fit its
+  field, as the next paragraph says; a `Preserve` set that follows a value,
+  or an owner `Preserve` on a leg where a rule tier held a value at the
+  prior commit; and an assignment, set directly or by adopting a proposal,
+  on a leg that
   a reversed recognition names and no unreversed recognition holds;
 - two latest owner assignments for one leg and field.
 
@@ -1693,10 +1699,10 @@ ratio split's portions and remainder from each leg's own amount, so every
 request order gives the same record.
 
 Storage checks that an assignment's legs are `FinancialLeg` records,
-every definition its value names an `Organization` record, its predecessor an
-`OrganizationAssignment`, its proposal source an `OrganizationProposal` and
-its rule source a `RuleDefinition` and any grant it names a `RuleGrant`.
-It also refuses a second successor of one assignment version.
+every definition its value names an `Organization` record, its proposal
+source an `OrganizationProposal` and its rule source a `RuleDefinition` and
+any grant it names a `RuleGrant`. It checks each organization record's,
+assignment's, rule's and grant's revision chain as C02 says.
 
 `resolver` indexes a state's organization records, rules, owner assignments
 by leg and field, and observation revisions once. `owner_assignment`,
@@ -1746,12 +1752,11 @@ so a leg tagged with both a tag and its child, or split between two
 categories under one parent, appears once. `legs` is in leg ID order and
 `totals` holds one exact total per unit, in unit ID order.
 
-A rule version is a `RuleDefinitionV1` record, and
+A rule version is a `RuleDefinitionV1` revision, and
 `AuthoritativeRecordV1` adds `RuleDefinition(RuleDefinitionV1)`. A rule's ID
-is its first version's ID. Versions follow the organization version rules: a
-fresh ID, version 1 for a first version, and a revision that is the next
-version of its rule's latest version and changes only `adopted_value`: it
-keeps the scope, priority, predicate and field. A rule with another predicate
+is its identity. A version has a fresh ID and is on the revision shape; a
+later revision follows its rule's current revision and changes only
+`adopted_value`: it keeps the scope, priority, predicate and field. A rule with another predicate
 or priority is a new rule, so a revision changes only legs its preview
 visits. Its `adopted_value` is the first version of a definition of the
 field's kind, and its predicate names each reported field once with a `Known`
@@ -1790,15 +1795,15 @@ from that plan, more than one rule version, a rule assignment without its
 version, and a rule record whose ID an earlier commit recorded.
 
 A standing grant is a `RuleGrantV1` record, and `AuthoritativeRecordV1` adds
-`RuleGrant(RuleGrantV1)`. It names one exact rule version by the rule's ID
-and `rule_version`, the accounts and fields (`operation_kinds`) it covers,
-and conditions: reported fields that one observation the leg binds must
-report exactly. Its `grant_id` is its first version's record ID. A first
-version is version 1; it names a recorded version, at least one account and
-field, each once, and each condition field once with a `Known` value. A
-revision revokes the grant: it is version 2, supersedes the first version,
-which no other record supersedes, and changes nothing else, so a revoked
-grant stays revoked and a rule change needs a new grant.
+`RuleGrant(RuleGrantV1)`. It names one exact rule version by the rule's
+identity and `rule_version`, the accounts and fields (`operation_kinds`) it
+covers, and conditions: reported fields that one observation the leg binds
+must report exactly. A rule source names a grant by its identity. A first
+revision names a recorded version, at least one account and field, each
+once, and each condition field once with a `Known` value. The second
+revision revokes the grant: it follows the first, which no other revision
+follows, and changes nothing else, so a revoked grant stays revoked and a
+rule change needs a new grant.
 `RuleEvaluator::grant` plans one version with `AccountingIntent::NoEffect`,
 and replay applies the same rules. A grant is active until a revision
 revokes it.
@@ -1882,7 +1887,7 @@ values `Organization` records.
 The owner adopts a proposal through `OrganizationEngine::set` with `adopts`
 naming it; each assignment's source is then `Proposal(id)`. An adopted value
 is an owner value: `owner_assignment` and `owner_value` report it, `resolve`
-gives it at the owner tier, and owner versions with either source supersede
+gives it at the owner tier, and owner revisions with either source follow
 each other. A stored proposal is not the provider tier and changes no
 resolved value. The engine and replay
 refuse an assignment whose source names a record that an earlier commit did

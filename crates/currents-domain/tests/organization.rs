@@ -33,7 +33,7 @@ use currents_types::{
     },
     policy::PolicyReferenceV1,
     recognition::{ActivityRequestV1, SourceFacetBindingV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::SourceValue,
 };
@@ -254,10 +254,27 @@ fn replacing<T>(value: T) -> ValueChangeV1<T> {
 fn define(n: u32, kind: OrganizationKindV1, text: &str) -> OrganizationRecordV1 {
     OrganizationRecordV1 {
         id: id(n),
-        version: 1,
+        revision: first_revision(id(n)),
         kind,
         text: text.into(),
-        supersedes: None,
+    }
+}
+
+/// The first revision of the record `identity` names.
+fn first_revision<I>(identity: I) -> RevisionV1<I> {
+    RevisionV1 {
+        identity,
+        version: 1,
+        prior: None,
+    }
+}
+
+/// The revision after `revision`, which is record `prior`'s.
+fn next_revision<I: Copy>(prior: I, revision: &RevisionV1<I>) -> RevisionV1<I> {
+    RevisionV1 {
+        identity: revision.identity,
+        version: revision.version + 1,
+        prior: Some(prior),
     }
 }
 
@@ -275,12 +292,11 @@ fn tag_kind(parent: Option<u32>) -> OrganizationKindV1 {
     }
 }
 
-/// Version `prior.version + 1` of `prior`, with ID `n`.
+/// The revision after `prior`, with ID `n`.
 fn revise(prior: &OrganizationRecordV1, n: u32) -> OrganizationRecordV1 {
     OrganizationRecordV1 {
         id: id(n),
-        version: prior.version + 1,
-        supersedes: Some(prior.id),
+        revision: next_revision(prior.id, &prior.revision),
         ..prior.clone()
     }
 }
@@ -662,8 +678,7 @@ fn cur_019_revisions_keep_prior_meaning() {
     let earlier = organized.history.len();
     let (groceries, _) = organized.change(&category(&[L1], GROCERIES, OverrideActionV1::Replace));
     let v2 = assignment(&groceries);
-    assert_eq!(v2.version, 2);
-    assert_eq!(v2.supersedes, Some(v1.id));
+    assert_eq!(v2.revision, next_revision(v1.id, &v1.revision));
     assert_eq!(v2.legs, vec![leg(L1)]);
 
     let field = OrganizationFieldV1::Category;
@@ -702,7 +717,7 @@ fn cur_019_revision_guards() {
     });
 
     // A second successor of version 1.
-    organized.refuses_records(vec![revise(&coffee_v1, 701)], "supersedes");
+    organized.refuses_records(vec![revise(&coffee_v1, 701)], "revision");
     // Replay refuses a commit that restates version 1 beside a version 0
     // policy for the definition, which it checks before the policy.
     let mut policy = organized
@@ -724,22 +739,37 @@ fn cur_019_revision_guards() {
         admit(&organized.state, &both).unwrap_err(),
         EngineError::refused("id").naming(coffee_v1.id)
     );
-    // Version 3 after version 1.
+    // Version 3 after version 1, another identity, a first revision that is
+    // not its own identity, and a missing prior.
     let travel = organized.definition(TRAVEL);
-    organized.refuses_records(
-        vec![OrganizationRecordV1 {
+    let revised = |revision: RevisionV1<OrganizationId>| OrganizationRecordV1 {
+        revision,
+        ..revise(&travel, 702)
+    };
+    for revision in [
+        RevisionV1 {
             version: 3,
-            ..revise(&travel, 702)
-        }],
-        "supersedes",
-    );
+            ..next_revision(travel.id, &travel.revision)
+        },
+        RevisionV1 {
+            identity: id(FOOD),
+            ..next_revision(travel.id, &travel.revision)
+        },
+        first_revision(travel.id),
+        RevisionV1 {
+            prior: Some(id(9999)),
+            ..next_revision(travel.id, &travel.revision)
+        },
+    ] {
+        organized.refuses_records(vec![revised(revision)], "revision");
+    }
     // A change of kind.
     organized.refuses_records(
         vec![OrganizationRecordV1 {
             kind: category_kind(None),
             ..revise(&travel, 703)
         }],
-        "supersedes",
+        "revision",
     );
     // A category whose parent chain returns to itself: Food under Coffee,
     // which is under Food.
@@ -798,15 +828,15 @@ fn cur_019_revision_guards() {
         (
             OrganizationAssignmentV1 {
                 id: id(710),
-                version: 2,
-                supersedes: Some(v1.id),
+                revision: next_revision(v1.id, &v1.revision),
                 ..v1.clone()
             },
-            "supersedes",
+            "revision",
         ),
         (
             OrganizationAssignmentV1 {
                 id: id(711),
+                revision: first_revision(id(711)),
                 ..v1.clone()
             },
             "legs",
@@ -814,8 +844,7 @@ fn cur_019_revision_guards() {
         (
             OrganizationAssignmentV1 {
                 id: id(712),
-                version: 3,
-                supersedes: Some(v2.id),
+                revision: next_revision(v2.id, &v2.revision),
                 change: ValueChangeV1::Set {
                     value: AssignedValueV1::Definition(id(COFFEE)),
                     action: OverrideActionV1::Preserve,
@@ -845,34 +874,33 @@ fn cur_019_override_actions() {
     assert_eq!(skipped, vec![leg(L1)]);
     let preserved = assignment(&preserved);
     assert_eq!(
-        (
-            preserved.legs.clone(),
-            preserved.version,
-            preserved.supersedes
-        ),
-        (vec![leg(L2)], 1, None)
+        (preserved.legs.clone(), preserved.revision),
+        (vec![leg(L2)], first_revision(preserved.id))
     );
     assert_eq!(current(&organized.state, L1, field), Some(id(COFFEE)));
     assert_eq!(current(&organized.state, L2, field), Some(id(GROCERIES)));
 
-    // Replace supersedes the current value.
+    // Replace follows the current value with the next revision.
     let (replaced, skipped) =
         organized.change(&category(&[L1], GROCERIES, OverrideActionV1::Replace));
     assert!(skipped.is_empty());
     let replaced = assignment(&replaced);
     assert_eq!(
-        (replaced.version, replaced.supersedes),
-        (2, Some(coffee.id))
+        replaced.revision,
+        next_revision(coffee.id, &coffee.revision)
     );
     assert_eq!(current(&organized.state, L1, field), Some(id(GROCERIES)));
     let before_clear = organized.history.len();
 
-    // Clear releases the value with a new version.
+    // Clear releases the value with a new revision.
     let (cleared, _) = organized.change(&uncategorized(&[L1]));
     let cleared = assignment(&cleared);
     assert_eq!(
-        (cleared.version, cleared.supersedes, cleared.change),
-        (3, Some(replaced.id), ValueChangeV1::Clear)
+        (cleared.revision, cleared.change),
+        (
+            next_revision(replaced.id, &replaced.revision),
+            ValueChangeV1::Clear
+        )
     );
     assert_eq!(current(&organized.state, L1, field), None);
     assert_eq!(current(&organized.state, L2, field), Some(id(GROCERIES)));
@@ -884,11 +912,11 @@ fn cur_019_override_actions() {
     );
 
     // Clearing a leg with no value has nothing to release. A value set after
-    // a clear is the next version.
+    // a clear is the next revision.
     organized.refuses(&uncategorized(&[L1]));
     let (again, skipped) = organized.change(&category(&[L1], COFFEE, OverrideActionV1::Preserve));
     assert!(skipped.is_empty());
-    assert_eq!(assignment(&again).supersedes, Some(cleared.id));
+    assert_eq!(assignment(&again).revision.prior, Some(cleared.id));
     assert_eq!(current(&organized.state, L1, field), Some(id(COFFEE)));
 }
 
@@ -1186,8 +1214,7 @@ fn rule(
 ) -> RuleDefinitionV1 {
     RuleDefinitionV1 {
         id: id(n),
-        version: 1,
-        supersedes: None,
+        revision: first_revision(id(n)),
         scope,
         priority,
         predicate: description
@@ -1309,26 +1336,68 @@ fn cur_019_1_category_exception_survives_rule_version() {
     // Version 2 lists L3's adopted value as a conflict and leaves it.
     let v2 = RuleDefinitionV1 {
         id: id(R_V2),
-        version: 2,
-        supersedes: Some(id(R)),
+        revision: next_revision(v1.id, &v1.revision),
         adopted_value: id(DINING),
         ..v1
     };
     // A revision changes only the value. Another priority or predicate is a
-    // new rule.
-    for changed in [
-        RuleDefinitionV1 {
-            priority: 2,
-            ..v2.clone()
-        },
-        RuleDefinitionV1 {
-            predicate: vec![],
-            ..v2.clone()
-        },
+    // new rule. A revision follows the rule's current version, at the next
+    // version, under the rule's identity.
+    let refusal = |state: &DomainState, rule: &RuleDefinitionV1| {
+        let refused = RuleEvaluator::propose(state, rule).unwrap_err();
+        refused.field.map(|f| f.as_str().to_owned())
+    };
+    let revised = |revision| RuleDefinitionV1 {
+        revision,
+        ..v2.clone()
+    };
+    for (changed, field) in [
+        (
+            RuleDefinitionV1 {
+                priority: 2,
+                ..v2.clone()
+            },
+            "priority",
+        ),
+        (
+            RuleDefinitionV1 {
+                predicate: vec![],
+                ..v2.clone()
+            },
+            "predicate",
+        ),
+        (
+            revised(RevisionV1 {
+                version: 3,
+                ..v2.revision
+            }),
+            "revision",
+        ),
+        (
+            revised(RevisionV1 {
+                identity: id(R_V2),
+                ..v2.revision
+            }),
+            "revision",
+        ),
+        (revised(first_revision(id(R))), "revision"),
     ] {
-        assert!(RuleEvaluator::propose(&organized.state, &changed).is_err());
+        assert_eq!(
+            refusal(&organized.state, &changed).as_deref(),
+            Some(field),
+            "{changed:?}"
+        );
     }
     let preview = organized.apply(&v2);
+    // A second version 2 forks the rule.
+    let fork = RuleDefinitionV1 {
+        id: id(R_V2 + 100),
+        ..v2.clone()
+    };
+    assert_eq!(
+        refusal(&organized.state, &fork).as_deref(),
+        Some("revision")
+    );
     assert!(preview.changed.is_empty());
     assert_eq!(preview.plan.records.len(), 1);
     assert_eq!(preview.skipped, vec![owner_held]);
@@ -1512,6 +1581,7 @@ fn cur_019_bulk_preview_lists_exact_identities() {
     added.push(AuthoritativeRecordV1::OrganizationAssignment(
         OrganizationAssignmentV1 {
             id: id(7000),
+            revision: first_revision(id(7000)),
             legs: vec![leg(L1)],
             ..rule_assignment(&preview.plan, L3)
         },
@@ -1526,6 +1596,7 @@ fn cur_019_bulk_preview_lists_exact_identities() {
     // even with the plan it would have without that record.
     let reused = RuleDefinitionV1 {
         id: id(HOUSEHOLD),
+        revision: first_revision(id(HOUSEHOLD)),
         ..every.clone()
     };
     let mut without = organized.state.clone();
@@ -1640,8 +1711,7 @@ fn cur_019_2_split_sums_exactly() {
     // Replay refuses the same split forged a cent short.
     let forged = OrganizationAssignmentV1 {
         id: id(720),
-        version: 2,
-        supersedes: Some(committed.id),
+        revision: next_revision(committed.id, &committed.revision),
         change: replacing(AssignedValueV1::Split(CategorySplitV1 {
             portions: vec![groceries, portion(HOUSEHOLD, -3599)],
             ..exact
@@ -1746,8 +1816,7 @@ fn cur_019_2_largest_remainder_is_deterministic() {
     uneven.ratios = ratios(&[(g, 1, 2), (h, 1, 3), (p, 1, 3)]);
     let forged = OrganizationAssignmentV1 {
         id: id(722),
-        version: 2,
-        supersedes: Some(committed.id),
+        revision: next_revision(committed.id, &committed.revision),
         change: replacing(AssignedValueV1::Split(uneven)),
         ..committed.clone()
     };
@@ -1770,8 +1839,7 @@ fn cur_019_2_largest_remainder_is_deterministic() {
     moved.portions[1].amount = usd(-3334);
     let forged = OrganizationAssignmentV1 {
         id: id(721),
-        version: 2,
-        supersedes: Some(committed.id),
+        revision: next_revision(committed.id, &committed.revision),
         change: replacing(AssignedValueV1::Split(moved)),
         ..committed
     };
@@ -2056,8 +2124,7 @@ fn cur_019_4_proposal_cannot_adopt_or_run_commands() {
     let again = proposal(&plan);
     let claim = |source, to| OrganizationAssignmentV1 {
         id: id(660),
-        version: 1,
-        supersedes: None,
+        revision: first_revision(id(660)),
         field: category,
         legs: vec![leg(L5)],
         change: replacing(AssignedValueV1::Definition(id(to))),
@@ -2512,8 +2579,11 @@ fn cur_019_edited_note_needs_one_successor() {
         panic!("N's third version missing")
     };
     assert_eq!(
-        (third.version, third.supersedes, third.text.as_str()),
-        (3, Some(id(N2)), "Shared with two roommates")
+        (third.revision, third.text.as_str()),
+        (
+            next_revision(edited.id, &edited.revision),
+            "Shared with two roommates"
+        )
     );
 }
 
@@ -2795,7 +2865,7 @@ fn cur_019_2_family_remap_asks_remap() {
             panic!("N's second version missing")
         };
         assert_eq!(
-            (n2.supersedes, n2.kind.targets().to_vec()),
+            (n2.revision.prior, n2.kind.targets().to_vec()),
             (Some(id(N)), vec![remapped_leg(0), remapped_leg(1)])
         );
 
@@ -2887,12 +2957,12 @@ fn r_v1() -> RuleDefinitionV1 {
 
 /// R version 2, which moves to Dining.
 fn r_v2() -> RuleDefinitionV1 {
+    let v1 = r_v1();
     RuleDefinitionV1 {
         id: id(R_V2),
-        version: 2,
-        supersedes: Some(id(R)),
+        revision: next_revision(v1.id, &v1.revision),
         adopted_value: id(DINING),
-        ..r_v1()
+        ..v1
     }
 }
 
@@ -2900,9 +2970,7 @@ fn r_v2() -> RuleDefinitionV1 {
 fn g1() -> RuleGrantV1 {
     RuleGrantV1 {
         id: id(G1),
-        version: 1,
-        supersedes: None,
-        grant_id: id::<GrantId>(G1),
+        revision: first_revision(id(G1)),
         rule_id: id(R),
         rule_version: 1,
         accounts: vec![k()],
@@ -2913,11 +2981,11 @@ fn g1() -> RuleGrantV1 {
 
 /// G1 version 2, which revokes it.
 fn g1_revoked() -> RuleGrantV1 {
+    let g1 = g1();
     RuleGrantV1 {
         id: id(G1_V2),
-        version: 2,
-        supersedes: Some(id(G1)),
-        ..g1()
+        revision: next_revision(g1.id, &g1.revision),
+        ..g1
     }
 }
 
@@ -3179,25 +3247,39 @@ fn cur_019_3_revoked_or_changed_version_grant_cannot_adopt() {
     // revoked, and a revision changes nothing else.
     let revoked = Organized::granted(&g1(), |organized| organized.grant(&g1_revoked()));
     revoked.proposes_only(&restaurants);
+    let revocation = g1_revoked();
     let restored = RuleGrantV1 {
         id: id(G1_V3),
-        version: 3,
-        supersedes: Some(id(G1_V2)),
+        revision: next_revision(revocation.id, &revocation.revision),
         ..g1()
     };
     let widened = RuleGrantV1 {
         accounts: vec![k(), id::<AccountId>(E1)],
         ..g1_revoked()
     };
-    for grant in [restored, widened] {
-        assert!(RuleEvaluator::grant(&revoked.state, &grant).is_err());
+    let active = Organized::granted(&g1(), |_| {});
+    for (state, grant) in [(&revoked.state, restored), (&active.state, widened)] {
+        let refused = RuleEvaluator::grant(state, &grant).unwrap_err();
+        assert_eq!(refused, EngineError::refused("revision").naming(grant.id));
     }
 
-    // With G1 active and R at version 2, G1 does not cover version 2.
+    // With G1 active and R at version 2, G1 does not cover version 2. A grant
+    // names a rule by its identity, never by a later version's ID.
     let moved = Organized::granted(&g1(), |organized| {
         organized.apply(&r_v2());
     });
     moved.proposes_only(&ruled(OrganizationTierV1::DatasetRule, DINING, &[id(R_V2)]));
+    let by_version = RuleGrantV1 {
+        id: id(G3),
+        revision: first_revision(id(G3)),
+        rule_id: id(R_V2),
+        rule_version: 2,
+        ..g1()
+    };
+    assert_eq!(
+        RuleEvaluator::grant(&moved.state, &by_version).unwrap_err(),
+        EngineError::refused("rule_id").naming(by_version.id)
+    );
 
     // A grant whose accounts omit K, or whose fields omit the category,
     // adopts nothing on K.
@@ -3261,7 +3343,7 @@ fn cur_019_3_replay_rejects_forged_rule_authority() {
     );
     let mut beside = vec![AuthoritativeRecordV1::RuleGrant(RuleGrantV1 {
         id: id(G3),
-        grant_id: id::<GrantId>(G3),
+        revision: first_revision(id(G3)),
         ..g1()
     })];
     beside.extend(forged(1, G3, RESTAURANTS));

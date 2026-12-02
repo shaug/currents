@@ -18,7 +18,10 @@ use currents_types::{
         AccountingSegmentV1, FinancialLegV1, InterpretationV1, RecognitionCorrectionRemapV1,
         RecognitionV1, ReplacedLegsV1,
     },
-    organization::{OrganizationSourceV1, RuleGrantV1},
+    organization::{
+        OrganizationAssignmentV1, OrganizationRecordV1, OrganizationSourceV1, RuleDefinitionV1,
+        RuleGrantV1,
+    },
     planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, SettlementRuleV1},
     policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1},
     recognition::{ActivityStatusV1, SourceFacetBindingV1},
@@ -678,34 +681,21 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
                 false,
             );
         }
+        AuthoritativeRecordV1::Organization(o) => {
+            m.revision(OrganizationRecordV1::KIND, o.id, &o.revision)?;
+        }
         AuthoritativeRecordV1::OrganizationAssignment(a) => {
-            // A rule source names its grant by the grant's first version, an
-            // ID the walk does not treat as a record.
+            // A rule source names its grant by the grant's identity, an ID
+            // the walk does not treat as a record.
             if let OrganizationSourceV1::Rule(rule) = &a.source {
                 m.optional(&[RuleGrantV1::KIND], rule.grant);
             }
-            match (a.version, a.supersedes) {
-                (1, None) => {}
-                (version, Some(prior)) if version > 1 && prior != a.id => {
-                    m.define("OrganizationAssignmentSuccessor", prior, 0, false);
-                }
-                _ => return Err(EngineError::invalid()),
-            }
+            m.revision(OrganizationAssignmentV1::KIND, a.id, &a.revision)?;
         }
-        AuthoritativeRecordV1::RuleDefinition(r) => match (r.version, r.supersedes) {
-            (1, None) => {}
-            (version, Some(prior)) if version > 1 && prior != r.id => {
-                m.define("RuleDefinitionSuccessor", prior, 0, false);
-            }
-            _ => return Err(EngineError::invalid()),
-        },
-        AuthoritativeRecordV1::RuleGrant(g) => match (g.version, g.supersedes) {
-            (1, None) => {}
-            (version, Some(prior)) if version > 1 && prior != g.id => {
-                m.define("RuleGrantSuccessor", prior, 0, false);
-            }
-            _ => return Err(EngineError::invalid()),
-        },
+        AuthoritativeRecordV1::RuleDefinition(r) => {
+            m.revision(RuleDefinitionV1::KIND, r.id, &r.revision)?;
+        }
+        AuthoritativeRecordV1::RuleGrant(g) => m.revision(RuleGrantV1::KIND, g.id, &g.revision)?,
         AuthoritativeRecordV1::Commitment(commitment) => {
             m.revision(CommitmentV1::KIND, commitment.id, &commitment.revision)?;
             m.commitment(commitment)?;
@@ -774,7 +764,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         | AuthoritativeRecordV1::FxRates(_)
         | AuthoritativeRecordV1::HoldingsSnapshot(_)
         | AuthoritativeRecordV1::ReconciliationDisposition(_)
-        | AuthoritativeRecordV1::Organization(_)
         | AuthoritativeRecordV1::OrganizationProposal(_)
         | AuthoritativeRecordV1::Review(_)
         | AuthoritativeRecordV1::Scenario(_) => {}
@@ -867,9 +856,10 @@ mod tests {
         ));
     }
 
-    /// The fixture commitment as revision `version` of commitment
-    /// `identity`, under `id`, after `prior`.
-    fn commitment(
+    /// The fixture record of `kind` as revision `version` of the record
+    /// `identity` names, under `id`, after `prior`.
+    fn revised(
+        kind: &str,
         id: u32,
         identity: u32,
         version: u32,
@@ -879,10 +869,7 @@ mod tests {
         let records: Vec<serde_json::Value> =
             serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json"))
                 .unwrap();
-        let mut record = records
-            .into_iter()
-            .find(|r| r["kind"] == "Commitment")
-            .unwrap();
+        let mut record = records.into_iter().find(|r| r["kind"] == kind).unwrap();
         record["value"]["id"] = uuid(id);
         record["value"]["revision"] = serde_json::json!({
             "identity": uuid(identity),
@@ -893,63 +880,75 @@ mod tests {
     }
 
     #[test]
-    fn commitment_revisions_form_one_chain_per_identity() {
+    fn revisions_form_one_chain_per_identity() {
         let identity = "00000000-0000-0000-0000-000000000950";
         let defines = |m: &Metadata, kind: &str, id: &str, version: i64| {
             m.definitions
                 .iter()
                 .any(|d| d.kind == kind && d.id == id && d.version == version)
         };
-        // The first revision is its own identity at version 1.
-        let first = describe(&commitment(950, 950, 1, None)).unwrap();
-        assert!(defines(&first, "CommitmentVersion", identity, 1));
-        let own = scoped(identity, identity);
-        assert!(defines(&first, "CommitmentRevision", &own, 1));
-        assert!(
-            first
-                .references
-                .iter()
-                .all(|r| r.kinds != ["CommitmentRevision"])
-        );
-        // A later revision refers to its prior among the identity's revisions,
-        // one version before its own, and to the identity's first revision.
-        let later = describe(&commitment(952, 950, 3, Some(951))).unwrap();
-        let revision = scoped(identity, "00000000-0000-0000-0000-000000000952");
-        assert!(defines(&later, "CommitmentVersion", identity, 3));
-        assert!(defines(&later, "CommitmentRevision", &revision, 3));
-        let prior = scoped(identity, "00000000-0000-0000-0000-000000000951");
-        assert!(
-            later
-                .references
-                .iter()
-                .any(|r| r.kinds == ["CommitmentRevision"]
-                    && r.id == prior
-                    && r.version == Some(2))
-        );
-        assert!(
-            later
-                .references
-                .iter()
-                .any(|r| r.kinds == ["Commitment"] && r.id == identity)
-        );
-        for (id, identity, version, prior) in [
-            // A first revision that is not its identity, or not version 1.
-            (951, 950, 1, None),
-            (950, 950, 2, None),
-            (950, 950, 0, None),
-            // A first revision with a prior.
-            (950, 950, 1, Some(949)),
-            // A later revision without a prior, at version 1, that names
-            // itself, or that is its identity.
-            (951, 950, 2, None),
-            (951, 950, 1, Some(950)),
-            (951, 950, 2, Some(951)),
-            (950, 950, 2, Some(949)),
+        for kind in [
+            CommitmentV1::KIND,
+            OrganizationRecordV1::KIND,
+            OrganizationAssignmentV1::KIND,
+            RuleDefinitionV1::KIND,
+            RuleGrantV1::KIND,
         ] {
+            let (versions, revisions) = (format!("{kind}Version"), format!("{kind}Revision"));
+            // The first revision is its own identity at version 1.
+            let first = describe(&revised(kind, 950, 950, 1, None)).unwrap();
+            assert!(defines(&first, &versions, identity, 1), "{kind}");
+            let own = scoped(identity, identity);
+            assert!(defines(&first, &revisions, &own, 1), "{kind}");
             assert!(
-                describe(&commitment(id, identity, version, prior)).is_err(),
-                "{id} {identity} {version} {prior:?}"
+                first
+                    .references
+                    .iter()
+                    .all(|r| r.kinds != [revisions.as_str()])
             );
+            // A later revision refers to its prior among the identity's
+            // revisions, one version before its own, and to the identity's
+            // first revision.
+            let later = describe(&revised(kind, 952, 950, 3, Some(951))).unwrap();
+            let revision = scoped(identity, "00000000-0000-0000-0000-000000000952");
+            assert!(defines(&later, &versions, identity, 3), "{kind}");
+            assert!(defines(&later, &revisions, &revision, 3), "{kind}");
+            let prior = scoped(identity, "00000000-0000-0000-0000-000000000951");
+            assert!(
+                later
+                    .references
+                    .iter()
+                    .any(|r| r.kinds == [revisions.as_str()]
+                        && r.id == prior
+                        && r.version == Some(2)),
+                "{kind}"
+            );
+            assert!(
+                later
+                    .references
+                    .iter()
+                    .any(|r| r.kinds == [kind] && r.id == identity),
+                "{kind}"
+            );
+            for (id, identity, version, prior) in [
+                // A first revision that is not its identity, or not version 1.
+                (951, 950, 1, None),
+                (950, 950, 2, None),
+                (950, 950, 0, None),
+                // A first revision with a prior.
+                (950, 950, 1, Some(949)),
+                // A later revision without a prior, at version 1, that names
+                // itself, or that is its identity.
+                (951, 950, 2, None),
+                (951, 950, 1, Some(950)),
+                (951, 950, 2, Some(951)),
+                (950, 950, 2, Some(949)),
+            ] {
+                assert!(
+                    describe(&revised(kind, id, identity, version, prior)).is_err(),
+                    "{kind} {id} {identity} {version} {prior:?}"
+                );
+            }
         }
     }
 

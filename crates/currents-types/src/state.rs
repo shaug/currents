@@ -70,6 +70,26 @@ impl Revised for DateConversionPolicyV1 {
         &self.revision
     }
 }
+impl Revised for OrganizationRecordV1 {
+    fn revision(&self) -> &RevisionV1<OrganizationId> {
+        &self.revision
+    }
+}
+impl Revised for OrganizationAssignmentV1 {
+    fn revision(&self) -> &RevisionV1<AssignmentId> {
+        &self.revision
+    }
+}
+impl Revised for RuleDefinitionV1 {
+    fn revision(&self) -> &RevisionV1<RuleId> {
+        &self.revision
+    }
+}
+impl Revised for RuleGrantV1 {
+    fn revision(&self) -> &RevisionV1<RuleGrantId> {
+        &self.revision
+    }
+}
 macro_rules! kinds { ($($variant:ident($ty:ty, $id:ty)),+ $(,)?) => {
 /// Each kind's [`RecordKind::KIND`].
 pub const KINDS: &[&str] = &[$(stringify!($variant)),+];
@@ -191,7 +211,12 @@ fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
         let revision = K::of(record)?.revision();
         Some((revision.identity.into(), revision.version))
     }
-    of::<CommitmentV1>(record).or_else(|| of::<DateConversionPolicyV1>(record))
+    of::<CommitmentV1>(record)
+        .or_else(|| of::<DateConversionPolicyV1>(record))
+        .or_else(|| of::<OrganizationRecordV1>(record))
+        .or_else(|| of::<OrganizationAssignmentV1>(record))
+        .or_else(|| of::<RuleDefinitionV1>(record))
+        .or_else(|| of::<RuleGrantV1>(record))
 }
 fn parsed_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
     match record {

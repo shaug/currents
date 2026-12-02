@@ -17,7 +17,7 @@ use currents_types::{
     organization::{OrganizationKindV1, OrganizationRecordV1, OrganizationRemapV1},
     planning::{CivilDateV1, ForecastStartingPositionV1},
     recognition::{ActivityRequestV1, SourceFacetBindingV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::SourceValue,
 };
@@ -484,11 +484,14 @@ fn cur_016_leg_split_asks_organization_remap() {
     };
     let successor = OrganizationRecordV1 {
         id: id(8602),
-        version: prior.version + 1,
+        revision: RevisionV1 {
+            identity: prior.revision.identity,
+            version: prior.revision.version + 1,
+            prior: Some(id(NOTE)),
+        },
         kind: OrganizationKindV1::Note {
             targets: vec![id(NEW_ADOPTION + 1)],
         },
-        supersedes: Some(id(NOTE)),
         ..prior.clone()
     };
     correction.0.remapping = vec![OrganizationRemapV1::Record(successor.clone())];
@@ -518,7 +521,10 @@ fn cur_016_leg_split_asks_organization_remap() {
     // A remap that drops or duplicates the note, or targets a retired leg, is
     // refused. One successor may organize both replacement legs.
     let unrelated = OrganizationRecordV1 {
-        supersedes: Some(id(8699)),
+        revision: RevisionV1 {
+            prior: Some(id(8699)),
+            ..successor.revision
+        },
         ..successor.clone()
     };
     let twice = OrganizationRecordV1 {
