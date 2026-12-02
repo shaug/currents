@@ -9,7 +9,7 @@ use crate::{
         ReinvestmentId, SecurityId, SnapshotId, SplitCorrectionId, TradeId, UnitCatalogId, UnitId,
     },
     ledger::{FinancialEventV1, InterpretationV1, UnitDefinition},
-    measure::{Money, Price, Quantity},
+    measure::{Money, Quantity},
     planning::CivilDateV1,
     policy::PolicyReferenceV1,
     recognition::{ActivityRequestV1, AdoptedFacetV1, AdoptedLegV1, RecognitionTermsV1},
@@ -69,9 +69,10 @@ dto!(SnapshotHoldingV1 { observation:ObservationId, security:Option<SecurityId>,
 dto!(HoldingAbsenceV1 { position:PositionId, security:SecurityId, version:u32, prior:Option<SnapshotId> });
 // A price a holdings file reports: its observation, the security its
 // identifier names or none, the venue that quotes it, the price of one unit
-// of quantity on quantity basis `basis` in the snapshot's currency, the day
-// observed and the decimal places the source quotes it to.
-dto!(SnapshotPriceV1 { observation:ObservationId, security:Option<SecurityId>, venue:String, price:Price, observed:TemporalValue, precision:u8, basis:u32 });
+// of quantity on quantity basis `basis` in the snapshot's currency as money,
+// the day observed and the decimal places the source quotes it to. The
+// domain builds a `Price` from it once the security resolves.
+dto!(SnapshotPriceV1 { observation:ObservationId, security:Option<SecurityId>, venue:String, price:Money, observed:TemporalValue, precision:u8, basis:u32 });
 // A source's holdings for an account scope as of one day, and the prices it
 // reports. It records no quantity change.
 dto!(HoldingsSnapshotV1 { id:SnapshotId, receipt:ReceiptId, as_of:TemporalValue, scope:Vec<AccountId>, completeness:CoverageStatus, currency:UnitId, holdings:Vec<SnapshotHoldingV1>, market_value:Option<Money>, absences:Vec<HoldingAbsenceV1>, prices:Vec<SnapshotPriceV1> });

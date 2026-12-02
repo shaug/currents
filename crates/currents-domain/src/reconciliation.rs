@@ -2,7 +2,7 @@
 //! caller-selected Activity lines it uses. The holdings comparison is in
 //! `crate::holdings`.
 use crate::activity_predicate::ActivityPredicateV1;
-use crate::catalog::{incomplete, journal_sign};
+use crate::catalog::{incomplete, journal_sign, unit};
 use crate::dependencies::{self, ClaimInputs, ClaimScope};
 use crate::holdings::{HoldingDifferenceV1, HoldingPositionV1, compare_holdings};
 use crate::investments::{actions, quantity::security_of};
@@ -943,8 +943,9 @@ fn holdings(
         let mut source = Vec::new();
         for (_, quantity, day) in &lines {
             let security = security_of(state, quantity.unit_id())?;
+            let defined = unit(state, quantity.unit_id())?;
             source.push(HoldingPositionV1 {
-                quantity: Quantity::from(*quantity),
+                quantity: Quantity::of(*quantity, &defined, "evidence")?,
                 basis: actions::basis(state, security, *day)?,
                 boundary: *day,
             });

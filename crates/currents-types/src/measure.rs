@@ -1,17 +1,22 @@
 //! Amounts with one fixed meaning: money in a currency, a quantity of a
 //! security, the price of one unit of a security and the rate of one
-//! currency in another. Each wraps an [`Amount`] and serializes as one, so a
-//! quantity passed where money belongs fails to compile. A quantity times a
-//! price is money, and money converts to another currency only through a
-//! rate. [`Amount`] itself stays the unit-generic ledger amount: an account
-//! can hold a currency or a security.
+//! currency in another. Money and a quantity each wrap an [`Amount`] and
+//! serialize as one, so a quantity passed where money belongs fails to
+//! compile. [`Money::of`] and [`Quantity::of`] check an amount's unit
+//! against the catalog's definition and refuse a unit of another kind.
+//! `new`, `zero` and deserialization take a bare unit ID and check no kind,
+//! since they have no catalog. A price names its security's unit, and a
+//! quantity times a price for its own unit is money. Money converts to
+//! another currency only through a rate. [`Amount`] itself stays the
+//! unit-generic ledger amount: an account can hold a currency or a security.
 //!
-//! ```compile_fail
-//! use currents_types::{Money, Quantity};
+//! ```compile_fail,E0308
+//! use currents_types::measure::{Money, Quantity};
 //! fn mix(cash: Money, shares: Quantity) -> Money {
-//!     cash.checked_add(&shares).unwrap()
+//!     cash.checked_add(&shares, "cash").unwrap()
 //! }
 //! ```
+use crate::ledger::{UnitDefinition, UnitKind};
 use crate::schema::Schema;
 use crate::walk::{Walk, Walker};
 use crate::{amount::Amount, dto, errors::EngineError, ids::UnitId, rounding};
@@ -19,7 +24,7 @@ use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use std::cmp::Ordering;
 
-macro_rules! measure { ($(#[$doc:meta])* $name:ident) => {
+macro_rules! measure { ($(#[$doc:meta])* $name:ident, $kind:expr) => {
     $(#[$doc])*
     #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
     #[serde(transparent)]
@@ -27,6 +32,19 @@ macro_rules! measure { ($(#[$doc:meta])* $name:ident) => {
     impl $name {
         pub fn new(coefficient: i128, scale: u8, unit_id: UnitId) -> Result<Self, EngineError> {
             Amount::new(coefficient, scale, unit_id).map(Self)
+        }
+        /// `amount` as this measure. `unit` is the catalog's definition of
+        /// the amount's unit; a definition of another unit, or a unit of
+        /// another kind, is refused, naming `field`.
+        pub fn of(
+            amount: Amount,
+            unit: &UnitDefinition,
+            field: &'static str,
+        ) -> Result<Self, EngineError> {
+            if unit.id != amount.unit_id() || unit.kind != $kind {
+                return Err(EngineError::refused(field));
+            }
+            Ok(Self(amount))
         }
         /// Zero in `unit_id`.
         pub const fn zero(unit_id: UnitId) -> Self {
@@ -66,11 +84,6 @@ macro_rules! measure { ($(#[$doc:meta])* $name:ident) => {
             self.0.decimal_string()
         }
     }
-    impl From<Amount> for $name {
-        fn from(amount: Amount) -> Self {
-            Self(amount)
-        }
-    }
     impl Schema for $name {
         fn schema() -> serde_json::Value {
             Amount::schema()
@@ -85,17 +98,48 @@ macro_rules! measure { ($(#[$doc:meta])* $name:ident) => {
 
 measure!(
     /// An amount of a currency.
-    Money
+    Money,
+    UnitKind::Currency
 );
 measure!(
     /// An amount of a security, in the security's unit.
-    Quantity
+    Quantity,
+    UnitKind::Security
 );
-measure!(
-    /// The price of one unit of a security, as money in a currency. What it
-    /// prices is recorded beside it.
-    Price
-);
+
+/// The price of one unit of a security, as money in a currency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Price {
+    per: UnitId,
+    money: Money,
+}
+
+impl Price {
+    /// `money` as the price of one unit of `security`, the catalog's
+    /// definition of a security unit. A unit of another kind is refused,
+    /// naming `field`.
+    pub fn of(
+        money: Money,
+        security: &UnitDefinition,
+        field: &'static str,
+    ) -> Result<Self, EngineError> {
+        if security.kind != UnitKind::Security {
+            return Err(EngineError::refused(field));
+        }
+        Ok(Self {
+            per: security.id,
+            money,
+        })
+    }
+    /// The unit of the priced security.
+    pub const fn per(&self) -> UnitId {
+        self.per
+    }
+    /// The price as money in a currency.
+    pub const fn money(&self) -> Money {
+        self.money
+    }
+}
 
 // The price of one unit of currency `per`, as money in another currency.
 dto!(Rate {
@@ -124,9 +168,16 @@ fn product(a: &Amount, b: &Amount, unit_id: UnitId) -> Result<Amount, EngineErro
 }
 
 impl Quantity {
-    /// This quantity times `price`: exact money in the price's currency.
-    pub fn times(&self, price: &Price) -> Result<Money, EngineError> {
-        product(&self.0, &price.0, price.unit_id()).map(Money)
+    /// This quantity times `price`: exact money in the price's currency. A
+    /// price for any unit but this quantity's is refused. An error names
+    /// `field`, the caller's path to the price.
+    pub fn times(&self, price: &Price, field: &'static str) -> Result<Money, EngineError> {
+        if self.unit_id() != price.per {
+            return Err(EngineError::refused(field));
+        }
+        product(&self.0, &price.money.0, price.money.unit_id())
+            .map(Money)
+            .map_err(|e| e.at(field))
     }
 }
 

@@ -39,7 +39,7 @@ use currents_types::{
         AccountClass, FinancialEventV1, FinancialLegV1, InterpretationV1, NormalSign, PostingV1,
         UnitDefinition, UnitKind,
     },
-    measure::Money,
+    measure::{Money, Quantity},
     policy::{DatePolicyReferenceV1, PolicyReferenceV1},
     recognition::{
         AccountOriginV1, ActivityRequestV1, AdoptedLegV1, CatalogRequestV1, ControlRoleV1,
@@ -264,6 +264,25 @@ pub fn usd() -> UnitDefinition {
         native_code: "USD".into(),
         kind: UnitKind::Currency,
     }
+}
+
+/// The fixture definition of `unit`: USD, SECA or SECB.
+fn defined(unit: UnitId) -> UnitDefinition {
+    [usd(), seca().unit, secb().unit]
+        .into_iter()
+        .find(|u| u.id == unit)
+        .unwrap()
+}
+
+/// `amount` as money, checked against the fixture definition of its unit.
+pub fn money_of(amount: Amount) -> Money {
+    Money::of(amount, &defined(amount.unit_id()), "amount").unwrap()
+}
+
+/// `amount` as a quantity, checked against the fixture definition of its
+/// unit.
+pub fn quantity_of(amount: Amount) -> Quantity {
+    Quantity::of(amount, &defined(amount.unit_id()), "quantity").unwrap()
 }
 
 /// Each row of `csv`, imported through the `SyntheticCsv` profile in `unit`
@@ -685,7 +704,7 @@ pub fn trade(
         },
         cash,
         quantity,
-        fee: Money::from(fee),
+        fee: money_of(fee),
         terms: RecognitionTermsV1 {
             recognition_id: id::<RecognitionId>(n + 4),
             lineage: id(n + 5),

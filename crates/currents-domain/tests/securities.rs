@@ -46,7 +46,7 @@ use currents_types::{
         CorrectionV1, DecisionKind, FinancialEventV1, FinancialLegV1, PostingV1, RecognitionKind,
         UnitKind,
     },
-    measure::{Money, Quantity},
+    measure::Quantity,
     planning::CivilDateV1,
     policy::PolicyReferenceV1,
     queries::{AccountScope, MissingInputV1},
@@ -511,8 +511,8 @@ fn cur_021_1_buy_commits_cash_and_quantity() {
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(changes(&state, &next), posted);
     let holdings = InvestmentEngine::holdings(&next, id(P), civil("2026-11-30")).unwrap();
-    assert_eq!(holdings.quantity, Quantity::from(balance(10, SECA_UNIT)));
-    assert_eq!(holdings.carrying, Money::from(balance(1000, 1)));
+    assert_eq!(holdings.quantity, quantity_of(balance(10, SECA_UNIT)));
+    assert_eq!(holdings.carrying, money_of(balance(1000, 1)));
     assert!(holdings.missing_quantity.is_empty() && holdings.missing_cash.is_empty());
 
     // Replay refuses frozen operations that hold only one side's postings.
@@ -554,11 +554,11 @@ fn cur_021_1_sale_holds_proceeds_in_disposal_clearing() {
     );
     assert_eq!(balances(&sold)[&account_id(K)], balance(1000, 1));
     let holdings = InvestmentEngine::holdings(&sold, id(P), civil("2026-11-30")).unwrap();
-    assert_eq!(holdings.quantity, Quantity::from(balance(6, SECA_UNIT)));
-    assert_eq!(holdings.carrying, Money::from(balance(1000, 1)));
+    assert_eq!(holdings.quantity, quantity_of(balance(6, SECA_UNIT)));
+    assert_eq!(holdings.carrying, money_of(balance(1000, 1)));
     // Through the day before the sale, only the buy counts.
     let holdings = InvestmentEngine::holdings(&sold, id(P), civil("2026-11-09")).unwrap();
-    assert_eq!(holdings.quantity, Quantity::from(balance(10, SECA_UNIT)));
+    assert_eq!(holdings.quantity, quantity_of(balance(10, SECA_UNIT)));
 }
 
 #[test]
@@ -611,8 +611,8 @@ fn cur_021_1_missing_side_stays_explicit() {
     let holdings = InvestmentEngine::holdings(&next, id(P), through).unwrap();
     assert_eq!(holdings.missing_quantity, vec![id(8200)]);
     assert!(holdings.missing_cash.is_empty());
-    assert_eq!(holdings.quantity, Quantity::from(balance(0, SECA_UNIT)));
-    assert_eq!(holdings.carrying, Money::from(balance(1000, 1)));
+    assert_eq!(holdings.quantity, quantity_of(balance(0, SECA_UNIT)));
+    assert_eq!(holdings.carrying, money_of(balance(1000, 1)));
 
     let quantity = &rows.quantity["buy"];
     let quantity_only = trade(&state, 8200, TradeSideV1::Buy, None, Some(quantity), 0);
@@ -625,8 +625,8 @@ fn cur_021_1_missing_side_stays_explicit() {
     let holdings = InvestmentEngine::holdings(&next, id(P), through).unwrap();
     assert_eq!(holdings.missing_cash, vec![id(8200)]);
     assert!(holdings.missing_quantity.is_empty());
-    assert_eq!(holdings.quantity, Quantity::from(balance(10, SECA_UNIT)));
-    assert_eq!(holdings.carrying, Money::from(balance(0, 1)));
+    assert_eq!(holdings.quantity, quantity_of(balance(10, SECA_UNIT)));
+    assert_eq!(holdings.carrying, money_of(balance(0, 1)));
 
     let neither = trade(&state, 8200, TradeSideV1::Buy, None, None, 0);
     assert!(InvestmentEngine::recognize(&state, &neither).is_err());
@@ -846,16 +846,16 @@ fn cur_021_3_incomplete_snapshot_keeps_missing_security() {
     assert_eq!(snapshot.completeness, CoverageStatus::Partial);
     assert!(snapshot.absences.is_empty());
     let b = holdings_of(&next, PB, "2026-11-30");
-    assert_eq!(b.quantity, Quantity::from(balance(3, SECB_UNIT)));
+    assert_eq!(b.quantity, quantity_of(balance(3, SECB_UNIT)));
     assert_eq!((b.snapshot, b.absence), (None, None));
     let a = holdings_of(&next, P, "2026-11-30");
-    assert_eq!(a.quantity, Quantity::from(balance(6, SECA_UNIT)));
+    assert_eq!(a.quantity, quantity_of(balance(6, SECA_UNIT)));
     let listed = a.snapshot.unwrap();
     assert_eq!(listed.snapshot, id(7090));
-    assert_eq!(listed.quantity, Quantity::from(units(6, SECA_UNIT)));
+    assert_eq!(listed.quantity, quantity_of(units(6, SECA_UNIT)));
     assert_eq!(
         listed.market_value,
-        Some(Money::from(Amount::new(60000, 2, unit_id(1)).unwrap()))
+        Some(money_of(Amount::new(60000, 2, unit_id(1)).unwrap()))
     );
 }
 
@@ -873,10 +873,10 @@ fn cur_021_3_complete_snapshot_records_absence_assertion() {
     assert_eq!(first.scope, vec![account_id(Q), account_id(QB)]);
     assert_eq!(
         first.market_value,
-        Some(Money::from(Amount::new(60000, 2, unit_id(1)).unwrap()))
+        Some(money_of(Amount::new(60000, 2, unit_id(1)).unwrap()))
     );
     let b = holdings_of(&next, PB, "2026-11-30");
-    assert_eq!(b.quantity, Quantity::from(balance(3, SECB_UNIT)));
+    assert_eq!(b.quantity, quantity_of(balance(3, SECB_UNIT)));
     assert_eq!(b.snapshot, None);
     assert_eq!(b.absence.unwrap().snapshot, first.id);
     // A later complete snapshot that again omits SECB adds version 2.
@@ -889,7 +889,7 @@ fn cur_021_3_complete_snapshot_records_absence_assertion() {
     };
     assert_eq!(second.absences, vec![v2]);
     let b = holdings_of(&last, PB, "2026-12-31");
-    assert_eq!(b.quantity, Quantity::from(balance(3, SECB_UNIT)));
+    assert_eq!(b.quantity, quantity_of(balance(3, SECB_UNIT)));
     assert_eq!(b.absence.unwrap().version, 2);
     // Through the earlier day, version 1 is the current assertion.
     assert_eq!(
@@ -901,7 +901,7 @@ fn cur_021_3_complete_snapshot_records_absence_assertion() {
     );
     // SECA is listed, so it has no absence.
     let a = holdings_of(&last, P, "2026-12-31");
-    assert_eq!(a.quantity, Quantity::from(balance(6, SECA_UNIT)));
+    assert_eq!(a.quantity, quantity_of(balance(6, SECA_UNIT)));
     assert_eq!(a.snapshot.unwrap().snapshot, second.id);
     assert_eq!(a.absence, None);
 }
@@ -915,10 +915,10 @@ fn cur_021_3_absence_follows_scope() {
     assert_eq!(holdings_of(&next, PB, "2026-11-30").absence, None);
     // Only Y's position reads the snapshot.
     let y = holdings_of(&next, PY, "2026-11-30");
-    assert_eq!(y.quantity, Quantity::from(balance(2, SECA_UNIT)));
+    assert_eq!(y.quantity, quantity_of(balance(2, SECA_UNIT)));
     assert_eq!(
         y.snapshot.unwrap().quantity,
-        Quantity::from(units(2, SECA_UNIT))
+        quantity_of(units(2, SECA_UNIT))
     );
     assert_eq!(holdings_of(&next, P, "2026-11-30").snapshot, None);
 }
@@ -945,9 +945,9 @@ fn cur_021_snapshot_keeps_unmapped_positions() {
     let a = holdings_of(&next, P, "2026-11-30");
     assert_eq!(
         a.snapshot.unwrap().quantity,
-        Quantity::from(units(6, SECA_UNIT))
+        quantity_of(units(6, SECA_UNIT))
     );
-    assert_eq!(a.quantity, Quantity::from(balance(6, SECA_UNIT)));
+    assert_eq!(a.quantity, quantity_of(balance(6, SECA_UNIT)));
 }
 
 #[test]
@@ -964,7 +964,7 @@ fn cur_021_3_unmapped_position_withholds_absences() {
     // SYN-9999 could be SECB, so the snapshot asserts no absence for PB.
     assert!(snapshot.absences.is_empty());
     let b = holdings_of(&next, PB, "2026-11-30");
-    assert_eq!(b.quantity, Quantity::from(balance(3, SECB_UNIT)));
+    assert_eq!(b.quantity, quantity_of(balance(3, SECB_UNIT)));
     assert_eq!((b.snapshot, b.absence), (None, None));
     // The read shows the unmapped position instead.
     let shown = SnapshotUnmappedV1 {
@@ -1097,6 +1097,11 @@ struct ActionRows {
 
 fn secw() -> SecurityDeclarationV1 {
     declaration(SECW, "SCW", "SYN-0003", 0)
+}
+
+/// `amount` as a quantity of SECW.
+fn secw_quantity(amount: Amount) -> Quantity {
+    Quantity::of(amount, &secw().unit, "quantity").unwrap()
 }
 
 /// Position P holds 6 SECA with carrying amount 600 USD, from trade 8200.
@@ -1251,7 +1256,7 @@ fn secw_split(state: &DomainState, rows: &ActionRows) -> CorporateActionRequestV
             leg,
             sources: vec![binding.clone()],
         },
-        fraction: Quantity::from(Amount::new(5, 1, unit_id(SECW_UNIT)).unwrap()),
+        fraction: secw_quantity(Amount::new(5, 1, unit_id(SECW_UNIT)).unwrap()),
         terms,
     });
     request
@@ -1308,8 +1313,8 @@ fn cur_021_2_reinvested_dividend_is_one_pair() {
     changed.insert(account_id(QUANTITY_CONTROL), tenths(-4));
     assert_eq!(changes(&state, &next), changed);
     let holdings = holdings_of(&next, P, "2026-11-30");
-    assert_eq!(holdings.quantity, Quantity::from(tenths(64)));
-    assert_eq!(holdings.carrying, Money::from(balance(650, 1)));
+    assert_eq!(holdings.quantity, quantity_of(tenths(64)));
+    assert_eq!(holdings.carrying, money_of(balance(650, 1)));
 
     // The pair owns the dividend row, so it is not separate income again.
     let again = posted(rows.cash["dividend"].clone(), 8800, INCOME);
@@ -1614,14 +1619,14 @@ fn cur_021_2_split_keeps_carrying_amount() {
     let before = holdings_of(&next, P, "2026-11-19");
     assert_eq!(
         (before.quantity, before.basis),
-        (Quantity::from(balance(6, SECA_UNIT)), 1)
+        (quantity_of(balance(6, SECA_UNIT)), 1)
     );
     let after = holdings_of(&next, P, "2026-11-20");
     assert_eq!(
         (after.quantity, after.basis),
-        (Quantity::from(balance(12, SECA_UNIT)), 2)
+        (quantity_of(balance(12, SECA_UNIT)), 2)
     );
-    assert_eq!(after.carrying, Money::from(balance(600, 1)));
+    assert_eq!(after.carrying, money_of(balance(600, 1)));
 
     // The split posts the exact ratio and names the security's bases.
     let wrong = seca_split(units(5, SECA_UNIT));
@@ -1677,13 +1682,13 @@ fn cur_021_2_fractional_cash_in_lieu_is_distinct() {
     };
     assert_eq!(
         paid.fraction,
-        Quantity::from(Amount::new(5, 1, unit_id(SECW_UNIT)).unwrap())
+        secw_quantity(Amount::new(5, 1, unit_id(SECW_UNIT)).unwrap())
     );
     let next = committed(&state, &plan);
     let holdings = holdings_of(&next, PW, "2026-11-20");
     assert_eq!(
         (holdings.quantity, holdings.basis),
-        (Quantity::from(balance(7, SECW_UNIT)), 2)
+        (secw_quantity(balance(7, SECW_UNIT)), 2)
     );
     assert_eq!(
         changes(&state, &next),
@@ -1720,7 +1725,7 @@ fn cur_021_2_fractional_cash_in_lieu_is_distinct() {
     // Nor cash in lieu of another fraction.
     let mut fraction = request.clone();
     fraction.split_mut().cash_in_lieu[0].fraction =
-        Quantity::from(Amount::new(25, 2, unit_id(SECW_UNIT)).unwrap());
+        secw_quantity(Amount::new(25, 2, unit_id(SECW_UNIT)).unwrap());
     assert!(InvestmentEngine::act(&state, &fraction).is_err());
 }
 
@@ -1742,7 +1747,7 @@ fn cur_021_unsupported_corporate_action_stays_unresolved() {
     assert_eq!(holdings.unresolved, vec![id(8700)]);
     assert_eq!(
         (holdings.quantity, holdings.basis),
-        (Quantity::from(balance(6, SECA_UNIT)), 1)
+        (quantity_of(balance(6, SECA_UNIT)), 1)
     );
     assert!(holdings_of(&next, P, "2026-11-24").unresolved.is_empty());
     assert!(holdings_of(&next, PW, "2026-11-30").unresolved.is_empty());
@@ -1771,11 +1776,11 @@ fn cur_021_actions_replay() {
     assert_eq!(next.through().0, state.through().0 + 4);
     assert_eq!(
         holdings_of(&next, P, "2026-11-30").quantity,
-        Quantity::from(tenths(128))
+        quantity_of(tenths(128))
     );
     assert_eq!(
         holdings_of(&next, PW, "2026-11-30").quantity,
-        Quantity::from(balance(7, SECW_UNIT))
+        secw_quantity(balance(7, SECW_UNIT))
     );
 
     // Frozen operations whose split entry also posts the carrying amount.
@@ -1887,18 +1892,18 @@ fn cur_021_4_pre_split_price_rejected() {
     };
     assert_eq!(
         (p.quantity, p.basis),
-        (Quantity::from(balance(12, SECA_UNIT)), 2)
+        (quantity_of(balance(12, SECA_UNIT)), 2)
     );
     assert_eq!((&p.value, &p.reported), (&pre_split, &None));
     assert_eq!(after.unknown, vec![id(P)]);
-    assert_eq!(after.known, Money::from(balance(840, 1)));
+    assert_eq!(after.known, money_of(balance(840, 1)));
     assert!(!figures(&after).contains(&balance(1332, 1)));
     // Before the split the same price is on P's basis: 6 at 111 is 666.
     let before = valued(&state, &X, "2026-11-19");
     let HoldingValueV1::Computed(computed) = &before.positions[0].value else {
         panic!("a computed value on basis 1")
     };
-    assert_eq!(computed.value, Money::from(usd_amount(66600, 2)));
+    assert_eq!(computed.value, money_of(usd_amount(66600, 2)));
 
     // The source's 666 USD for SECA shows as an assertion; no value is computed.
     let (snapshot, state) = published(&state, "holdings-x-2026-11-21.json", 7100);
@@ -1908,10 +1913,10 @@ fn cur_021_4_pre_split_price_rejected() {
     let reported = ReportedValueV1 {
         snapshot: snapshot.id,
         as_of: CivilDateV1(civil("2026-11-21")),
-        value: Money::from(usd_amount(66600, 2)),
+        value: money_of(usd_amount(66600, 2)),
     };
     assert_eq!(p.reported, Some(reported));
-    assert_eq!(after.known, Money::from(balance(840, 1)));
+    assert_eq!(after.known, money_of(balance(840, 1)));
     assert!(!figures(&after).contains(&balance(1332, 1)));
 }
 
@@ -1933,8 +1938,8 @@ fn cur_021_4_compatible_price_values_holding() {
     let HoldingValueV1::Computed(computed) = &after.positions[0].value else {
         panic!("the post-split price values P")
     };
-    assert_eq!(computed.value, Money::from(usd_amount(66600, 2)));
-    assert_eq!(computed.remainder, Money::from(usd_amount(0, 0)));
+    assert_eq!(computed.value, money_of(usd_amount(66600, 2)));
+    assert_eq!(computed.remainder, money_of(usd_amount(0, 0)));
     assert_eq!(
         (computed.price, computed.observed),
         (id(7201), CivilDateV1(civil("2026-11-21")))
@@ -1943,12 +1948,12 @@ fn cur_021_4_compatible_price_values_holding() {
     // 0.4 SECA at 55.555 USD is 22.222, rounded half to even to 22.22.
     let (_, state) = published(&fractional(), "prices-fractional.json", 7300);
     let after = valued(&state, &[Q], "2026-11-21");
-    assert_eq!(after.positions[0].quantity, Quantity::from(tenths(4)));
+    assert_eq!(after.positions[0].quantity, quantity_of(tenths(4)));
     let HoldingValueV1::Computed(computed) = &after.positions[0].value else {
         panic!("a computed value")
     };
-    assert_eq!(computed.value, Money::from(usd_amount(2222, 2)));
-    assert_eq!(computed.remainder, Money::from(usd_amount(2, 3)));
+    assert_eq!(computed.value, money_of(usd_amount(2222, 2)));
+    assert_eq!(computed.remainder, money_of(usd_amount(2, 3)));
 }
 
 #[test]
@@ -1957,18 +1962,18 @@ fn cur_021_4_source_total_never_double_counts() {
     let total = Some(ReportedValueV1 {
         snapshot: snapshot.id,
         as_of: CivilDateV1(civil("2026-11-21")),
-        value: Money::from(usd_amount(150_600, 2)),
+        value: money_of(usd_amount(150_600, 2)),
     });
     let cash = vec![CashValueV1 {
         account: account_id(B),
-        balance: Money::from(balance(840, 1)),
+        balance: money_of(balance(840, 1)),
         converted: None,
     }];
     let doubled = [balance(3012, 1), balance(2346, 1)];
     // SECA has no price: the known subtotal is the cash alone.
     let unpriced = valued(&state, &X, "2026-11-21");
     assert_eq!(unpriced.cash, cash);
-    assert_eq!(unpriced.known, Money::from(balance(840, 1)));
+    assert_eq!(unpriced.known, money_of(balance(840, 1)));
     assert_eq!(unpriced.unknown, vec![id(P)]);
     assert_eq!(unpriced.source_total, total);
     // With the post-split price: cash 840, SECA 666 and 1,506 known.
@@ -1978,8 +1983,8 @@ fn cur_021_4_source_total_never_double_counts() {
     let HoldingValueV1::Computed(seca) = &priced.positions[0].value else {
         panic!("SECA is valued")
     };
-    assert_eq!(seca.value, Money::from(usd_amount(66600, 2)));
-    assert_eq!(priced.known, Money::from(balance(1506, 1)));
+    assert_eq!(seca.value, money_of(usd_amount(66600, 2)));
+    assert_eq!(priced.known, money_of(balance(1506, 1)));
     assert!(priced.unknown.is_empty());
     assert_eq!(priced.source_total, total);
     for valuation in [&unpriced, &priced] {
@@ -2023,11 +2028,11 @@ fn held_with_secc() -> DomainState {
 fn cur_021_allocation_by_known_value() {
     let (_, state) = published(&held_with_secc(), "prices-2026-11-30.json", 7200);
     let valuation = valued(&state, &[Q, QB, QC], "2026-11-30");
-    assert_eq!(valuation.known, Money::from(balance(1000, 1)));
+    assert_eq!(valuation.known, money_of(balance(1000, 1)));
     let allocation = ValuationEngine::allocation(&valuation).unwrap();
     let share = |security: u32, value: i128, share: i64| ShareV1 {
         security: id(security),
-        value: Money::from(usd_amount(value, 2)),
+        value: money_of(usd_amount(value, 2)),
         share: Fraction::new(share, 10_000).unwrap(),
     };
     // In hundredths of a percent: SECA 60 percent and SECC 40 percent.
@@ -2054,7 +2059,7 @@ fn cur_021_source_value_history() {
     .map(|(snapshot, day, value)| ReportedValueV1 {
         snapshot: snapshot.id,
         as_of: CivilDateV1(civil(day)),
-        value: Money::from(usd_amount(value, 2)),
+        value: money_of(usd_amount(value, 2)),
     })
     .collect();
     let x = [account_id(Q), account_id(QB)];
@@ -2072,7 +2077,7 @@ fn cur_021_source_value_history() {
     let HoldingValueV1::Computed(computed) = &valuation.positions[0].value else {
         panic!("a computed value")
     };
-    assert_eq!(computed.value, Money::from(usd_amount(66600, 2)));
+    assert_eq!(computed.value, money_of(usd_amount(66600, 2)));
     assert!(expected.iter().all(|r| r.value != computed.value));
 }
 
@@ -2155,12 +2160,12 @@ fn cur_021_quantity_opening_from_holdings() {
     let next = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(changes(&state, &next), posted);
     let read = holdings_of(&next, PY, "2026-10-31");
-    assert_eq!(read.quantity, Quantity::from(balance(25, SECA_UNIT)));
-    assert_eq!(read.carrying, Money::from(balance(0, 1)));
+    assert_eq!(read.quantity, quantity_of(balance(25, SECA_UNIT)));
+    assert_eq!(read.carrying, money_of(balance(0, 1)));
     let cohort = OpeningCohortV1 {
         recognition: opening.id,
         cutoff: civil("2026-10-31"),
-        quantity: Quantity::from(balance(25, SECA_UNIT)),
+        quantity: quantity_of(balance(25, SECA_UNIT)),
         cost: SourceValue::Unknown,
         acquired: SourceValue::Unknown,
     };
@@ -2169,7 +2174,7 @@ fn cur_021_quantity_opening_from_holdings() {
     let before = holdings_of(&next, PY, "2026-10-30");
     assert_eq!(
         (before.quantity, before.opening),
-        (Quantity::from(balance(0, SECA_UNIT)), None)
+        (quantity_of(balance(0, SECA_UNIT)), None)
     );
     // The opening is not a purchase.
     let trades = next
@@ -2197,10 +2202,10 @@ fn cur_021_quantity_opening_boundary() {
     assert!(InvestmentEngine::recognize(&state, &buy(&state, 7700, "on-cutoff")).is_err());
     let state = traded(&state, &buy(&state, 7720, "after"));
     let read = holdings_of(&state, PY, "2026-11-30");
-    assert_eq!(read.quantity, Quantity::from(balance(30, SECA_UNIT)));
+    assert_eq!(read.quantity, quantity_of(balance(30, SECA_UNIT)));
     assert_eq!(
         read.opening.unwrap().quantity,
-        Quantity::from(balance(25, SECA_UNIT))
+        quantity_of(balance(25, SECA_UNIT))
     );
 }
 
@@ -2233,7 +2238,7 @@ fn cur_021_quantity_opening_refusals() {
     assert!(adopt(&state, &evidence, 7540, "2026-10-31").is_err());
     assert_eq!(
         holdings_of(&state, PY, "2026-11-30").quantity,
-        Quantity::from(balance(25, SECA_UNIT))
+        quantity_of(balance(25, SECA_UNIT))
     );
     // A split after the opening doubles it, and the history still audits.
     let mut request = action(7800, SECA, split(2, 1));
@@ -2248,7 +2253,7 @@ fn cur_021_quantity_opening_refusals() {
     let state = admit(&state, &planned(&state, &plan)).unwrap();
     assert_eq!(
         holdings_of(&state, PY, "2026-11-30").quantity,
-        Quantity::from(balance(50, SECA_UNIT))
+        quantity_of(balance(50, SECA_UNIT))
     );
     // The opening anchors no position balance for QY, whose split moved
     // the quantity with no leg; the holdings read reports it instead.
@@ -2298,7 +2303,7 @@ fn cur_021_quantity_segment_replacement_refused() {
     assert!(SegmentEngine::replace(&state, &replacement).is_err());
     assert_eq!(
         holdings_of(&state, PY, "2026-10-31").quantity,
-        Quantity::from(balance(25, SECA_UNIT))
+        quantity_of(balance(25, SECA_UNIT))
     );
 }
 
@@ -2342,7 +2347,7 @@ fn cur_021_quantity_opening_replay() {
     let next = admit(&state, &candidate(&state, plan.records, batch)).unwrap();
     assert_eq!(
         holdings_of(&next, PY, "2026-10-31").quantity,
-        Quantity::from(balance(25, SECA_UNIT))
+        quantity_of(balance(25, SECA_UNIT))
     );
 }
 
@@ -2487,28 +2492,25 @@ fn cur_021_transfer_keeps_security_identity() {
 
     // The carrying amount stays in K, and Y holds 10 SECA of unknown cost.
     let x = holdings_of(&after, P, "2026-11-05");
-    assert_eq!(x.quantity, Quantity::from(balance(0, SECA_UNIT)));
-    assert_eq!(x.carrying, Money::from(balance(1000, 1)));
+    assert_eq!(x.quantity, quantity_of(balance(0, SECA_UNIT)));
+    assert_eq!(x.carrying, money_of(balance(1000, 1)));
     let y = holdings_of(&after, PY, "2026-11-05");
     assert_eq!(
         (y.quantity, y.carrying),
-        (
-            Quantity::from(balance(10, SECA_UNIT)),
-            Money::from(balance(0, 1))
-        )
+        (quantity_of(balance(10, SECA_UNIT)), money_of(balance(0, 1)))
     );
     let moved = |recognition: u32, day: &str, value: i128| PositionTransferV1 {
         family: id(7150),
         recognition: id::<RecognitionId>(recognition),
         effective: civil(day),
-        quantity: Quantity::from(balance(value, SECA_UNIT)),
+        quantity: quantity_of(balance(value, SECA_UNIT)),
         cost: SourceValue::Unknown,
     };
     assert_eq!(y.transfers, vec![moved(7111, "2026-11-05", 10)]);
     assert_eq!(x.transfers, vec![moved(7110, "2026-11-03", -10)]);
     // Before the arrival, Y holds nothing and lists no transfer.
     let early = holdings_of(&after, PY, "2026-11-04");
-    assert_eq!(early.quantity, Quantity::from(balance(0, SECA_UNIT)));
+    assert_eq!(early.quantity, quantity_of(balance(0, SECA_UNIT)));
     assert!(early.transfers.is_empty());
 
     // A split dated while the shares are in transit has no plan: the
@@ -2568,7 +2570,7 @@ fn cur_021_transfer_partial_arrivals() {
         );
         assert_eq!(
             holdings_of(&after, PY, day).quantity,
-            Quantity::from(balance(qy, SECA_UNIT)),
+            quantity_of(balance(qy, SECA_UNIT)),
             "{day}"
         );
     }
@@ -2674,7 +2676,7 @@ fn cur_021_transfer_owns_arrival_row() {
     let after = associated(&state, &family);
     assert_eq!(
         holdings_of(&after, PY, "2026-11-05").quantity,
-        Quantity::from(balance(10, SECA_UNIT))
+        quantity_of(balance(10, SECA_UNIT))
     );
     // The family owns the row, so the buy has no plan.
     assert!(InvestmentEngine::recognize(&after, &buy).is_err());
@@ -2888,8 +2890,8 @@ fn cur_021_holdings_claim_quantity_mismatch() {
     assert_eq!(
         claim.reasons,
         vec![ClaimReasonV1::QuantityMismatch(QuantityMismatchV1 {
-            source: Quantity::from(units(12, SECA_UNIT)),
-            journal: Quantity::from(units(30, SECA_UNIT)),
+            source: quantity_of(units(12, SECA_UNIT)),
+            journal: quantity_of(units(30, SECA_UNIT)),
         })]
     );
     assert_eq!(claim.differences, vec![units(-18, SECA_UNIT)]);
@@ -2932,8 +2934,8 @@ fn cur_021_holdings_claim_security_without_journal_quantity() {
     assert_eq!(
         claim.reasons,
         vec![ClaimReasonV1::QuantityMismatch(QuantityMismatchV1 {
-            source: Quantity::from(units(3, SECB_UNIT)),
-            journal: Quantity::from(units(0, SECB_UNIT)),
+            source: quantity_of(units(3, SECB_UNIT)),
+            journal: quantity_of(units(0, SECB_UNIT)),
         })]
     );
     assert_eq!(claim.differences, vec![units(3, SECB_UNIT)]);

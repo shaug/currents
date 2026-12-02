@@ -976,18 +976,12 @@ impl InvestmentEngine {
         };
         let security = Self::current(state, p.security)?;
         let (carrying, _) = account(state, p.carrying_account)?;
-        let quantity = Quantity::from(posted(
-            state,
-            p.quantity_account,
-            security.unit_id,
-            through,
-        )?);
-        let carried = Money::from(posted(
-            state,
-            p.carrying_account,
-            carrying.unit_id,
-            through,
-        )?);
+        let shares = crate::catalog::unit(state, security.unit_id)?;
+        let currency = crate::catalog::unit(state, carrying.unit_id)?;
+        let quantity = posted(state, p.quantity_account, shares.id, through)?;
+        let quantity = Quantity::of(quantity, &shares, "position")?;
+        let carried = posted(state, p.carrying_account, currency.id, through)?;
+        let carried = Money::of(carried, &currency, "position")?;
         // The active segment of the quantity account names its live opening.
         let (component, _) = account(state, p.quantity_account)?;
         let mut opening = None;
@@ -1008,7 +1002,7 @@ impl InvestmentEngine {
                 opening = Some(OpeningCohortV1 {
                     recognition: segment.opening,
                     cutoff: day(&posting.effective)?,
-                    quantity: Quantity::from(posting.amount),
+                    quantity: Quantity::of(posting.amount, &shares, "position")?,
                     cost: SourceValue::Unknown,
                     acquired: SourceValue::Unknown,
                 });
@@ -1060,7 +1054,7 @@ impl InvestmentEngine {
                             family: head.root,
                             recognition: *id,
                             effective,
-                            quantity: Quantity::from(posting.amount),
+                            quantity: Quantity::of(posting.amount, &shares, "position")?,
                             cost: SourceValue::Unknown,
                         });
                     }

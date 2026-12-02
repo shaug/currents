@@ -20,7 +20,7 @@ use currents_types::{
         SnapshotPriceV1, UnknownValueV1,
     },
     ledger::{UnitDefinition, UnitKind},
-    measure::{Money, Quantity},
+    measure::{Money, Price, Quantity},
     planning::CivilDateV1,
     recognition::AccountOriginV1,
     state::DomainState,
@@ -37,14 +37,20 @@ fn rounded(exact: Money, exponent: u8) -> Result<(Money, Money), EngineError> {
 }
 
 /// `quantity` times `price` in the price's currency, rounded half to even to
-/// its exponent, and the exact product minus that value.
+/// its exponent, and the exact product minus that value. A price that names
+/// no security, or a security in another unit, is refused.
 pub(crate) fn priced(
     state: &DomainState,
     quantity: Quantity,
     price: &SnapshotPriceV1,
 ) -> Result<(Money, Money), EngineError> {
+    let named = price
+        .security
+        .ok_or_else(|| EngineError::refused("prices"))?;
+    let security = InvestmentEngine::current(state, named)?;
+    let quoted = Price::of(price.price, &unit(state, security.unit_id)?, "prices")?;
     let currency = unit(state, price.price.unit_id())?;
-    rounded(quantity.times(&price.price)?, currency.exponent)
+    rounded(quantity.times(&quoted, "prices")?, currency.exponent)
 }
 
 /// A price and the day it was observed.
@@ -234,12 +240,12 @@ impl ValuationEngine {
                 continue;
             }
             let (component, current) = account(state, id)?;
-            if unit(state, component.unit_id)?.kind != UnitKind::Currency
-                || current.origin != AccountOriginV1::External
-            {
+            let defined = unit(state, component.unit_id)?;
+            if defined.kind != UnitKind::Currency || current.origin != AccountOriginV1::External {
                 return Err(EngineError::refused("accounts").naming(component.id));
             }
-            let balance = Money::from(posted(state, id, component.unit_id, on)?);
+            let balance = posted(state, id, component.unit_id, on)?;
+            let balance = Money::of(balance, &defined, "accounts")?;
             let converted = if balance.unit_id() == currency.id {
                 known = known.checked_add(&balance, "accounts")?;
                 None
