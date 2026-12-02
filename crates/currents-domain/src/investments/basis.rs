@@ -290,9 +290,9 @@ fn share(
     let precision = EngineError::precision;
     let (part, whole) = (part.amount(), whole.amount());
     let scale = part.scale().max(whole.scale());
-    let part = part.checked_rescale(scale)?.coefficient();
-    let whole = whole.checked_rescale(scale)?.coefficient();
-    let minor = cost.amount().checked_rescale(exponent)?.coefficient();
+    let part = part.coefficient_at(scale)?;
+    let whole = whole.coefficient_at(scale)?;
+    let minor = cost.amount().coefficient_at(exponent)?;
     let product = minor.checked_mul(part).ok_or_else(precision)?;
     let rounded = half_even(product, whole)?;
     let rest = rounded
@@ -300,7 +300,7 @@ fn share(
         .and_then(|r| product.checked_sub(r))
         .ok_or_else(precision)?;
     Ok((
-        Money::new(rounded, exponent, cost.unit_id())?.normalized()?,
+        Money::new(rounded, exponent, cost.unit_id())?,
         Fraction::lowest(rest, whole, "remaining")?,
     ))
 }
@@ -338,16 +338,13 @@ fn take_part(
             remainder = rest;
             cost
         };
-        lot.remaining_cost = SourceValue::Known(
-            remaining_cost
-                .checked_sub(&cost, "remaining_cost")?
-                .normalized()?,
-        );
-        taken.cost = taken.cost.checked_add(&cost, "cost")?.normalized()?;
-        taken.known = taken.known.checked_add(&part, "quantity")?.normalized()?;
+        lot.remaining_cost =
+            SourceValue::Known(remaining_cost.checked_sub(&cost, "remaining_cost")?);
+        taken.cost = taken.cost.checked_add(&cost, "cost")?;
+        taken.known = taken.known.checked_add(&part, "quantity")?;
         SourceValue::Known(cost)
     } else {
-        taken.unknown = taken.unknown.checked_add(&part, "quantity")?.normalized()?;
+        taken.unknown = taken.unknown.checked_add(&part, "quantity")?;
         SourceValue::Unknown
     };
     taken.shares.push(LotShareV1 {
@@ -356,10 +353,7 @@ fn take_part(
         cost,
         remainder,
     });
-    lot.remaining = lot
-        .remaining
-        .checked_sub(&part, "remaining")?
-        .normalized()?;
+    lot.remaining = lot.remaining.checked_sub(&part, "remaining")?;
     Ok(())
 }
 
@@ -372,7 +366,7 @@ fn take(
     currency: &UnitDefinition,
 ) -> Result<Taken, EngineError> {
     let mut taken = nothing(&sold, currency);
-    let mut need = sold.normalized()?;
+    let mut need = sold;
     for held in lots.iter_mut().filter(|h| h.available <= on) {
         if need.signum() == 0 {
             break;
@@ -387,7 +381,7 @@ fn take(
             lot.remaining
         };
         take_part(lot, part, &mut taken, currency)?;
-        need = need.checked_sub(&part, "remaining")?.normalized()?;
+        need = need.checked_sub(&part, "remaining")?;
     }
     taken.short = need.signum() != 0;
     Ok(taken)
@@ -425,7 +419,7 @@ fn pick(
         {
             return Err(EngineError::refused("selection.acquisitions").naming(choice.lot));
         }
-        let part = choice.quantity.normalized()?;
+        let part = choice.quantity;
         take_part(lot, part, &mut taken, currency)?;
         total = total.checked_add(&part, "selection.acquisitions")?;
     }
@@ -450,15 +444,12 @@ fn apply(lots: &mut [Held], shares: &[LotShareV1]) -> Result<(), EngineError> {
         }
         lot.remaining_cost = match (&lot.remaining_cost, &share.cost) {
             (SourceValue::Known(left), SourceValue::Known(cost)) => {
-                SourceValue::Known(left.checked_sub(cost, "shares")?.normalized()?)
+                SourceValue::Known(left.checked_sub(cost, "shares")?)
             }
             (SourceValue::Unknown, SourceValue::Unknown) => SourceValue::Unknown,
             _ => return Err(EngineError::refused("shares").naming(share.lot)),
         };
-        lot.remaining = lot
-            .remaining
-            .checked_sub(&share.quantity, "shares")?
-            .normalized()?;
+        lot.remaining = lot.remaining.checked_sub(&share.quantity, "shares")?;
     }
     Ok(())
 }
@@ -470,10 +461,10 @@ fn scale(lots: &mut [Held], split: &Ratio) -> Result<bool, EngineError> {
     let (n, d) = (i128::from(split.numerator), i128::from(split.denominator));
     for held in lots.iter_mut().filter(|h| h.available < split.day) {
         let remaining = held.lot.remaining.amount();
-        let Some(exact) = remaining.exact_ratio(n, d, 0) else {
+        let Some(exact) = remaining.exact_ratio(n, d) else {
             return Ok(false);
         };
-        held.lot.remaining = Quantity::from(exact).normalized()?;
+        held.lot.remaining = Quantity::from(exact);
     }
     Ok(true)
 }
@@ -533,7 +524,7 @@ fn inventory(
                 kind: Kind::CashInLieu,
                 id: paid.event_id.into(),
                 day: on,
-                sold: paid.fraction.normalized()?,
+                sold: paid.fraction,
                 shares: adopted
                     .get(&DisposalV1::CashInLieu(paid.event_id))
                     .map(|b| b.shares.as_slice()),
@@ -548,13 +539,11 @@ fn inventory(
         if on > through {
             continue;
         }
-        let movement = Quantity::from(quantity.movement).normalized()?;
+        let movement = Quantity::from(quantity.movement);
         match trade.side {
             TradeSideV1::Buy => {
                 let cost = match leg(state, &trade.cash)? {
-                    Some(cash) => {
-                        SourceValue::Known(Money::from(cash.movement).checked_neg()?.normalized()?)
-                    }
+                    Some(cash) => SourceValue::Known(Money::from(cash.movement).checked_neg()?),
                     None => SourceValue::Unknown,
                 };
                 lots.push(Held {
@@ -600,7 +589,7 @@ fn inventory(
                 kind: Kind::Departure,
                 id: moved.id.into(),
                 day: departure,
-                sold: sold.normalized()?,
+                sold,
                 shares: Some(&moved.shares),
             });
         }
@@ -937,12 +926,12 @@ fn preview(
         }
     } else {
         let gross = Money::from(cash.movement).checked_add(&target.fee, "fee")?;
-        let gross_gain = gross.checked_sub(&taken.cost, "cost")?.normalized()?;
+        let gross_gain = gross.checked_sub(&taken.cost, "cost")?;
         BasisResultV1::Known {
             carrying_cost: taken.cost,
             gross_gain,
-            fees: target.fee.normalized()?,
-            net_result: gross_gain.checked_sub(&target.fee, "fee")?.normalized()?,
+            fees: target.fee,
+            net_result: gross_gain.checked_sub(&target.fee, "fee")?,
             remainder: taken.remainder,
         }
     };
@@ -1265,7 +1254,7 @@ impl BasisEngine {
         let mut required = BTreeMap::new();
         let mut post = |slot: Slot, amount: Money| -> Result<(), EngineError> {
             if amount.signum() != 0 {
-                required.insert(slot, (amount.normalized()?.amount(), dates.0, dates.1));
+                required.insert(slot, (amount.amount(), dates.0, dates.1));
             }
             Ok(())
         };
@@ -1433,9 +1422,7 @@ impl BasisEngine {
             kind: Kind::Departure,
             id: request.id.into(),
             day: departure,
-            sold: Quantity::from(out.leg.movement)
-                .checked_neg()?
-                .normalized()?,
+            sold: Quantity::from(out.leg.movement).checked_neg()?,
             shares: None,
         });
         stock.disposals.sort_by_key(Disposal::order);
@@ -1464,7 +1451,7 @@ impl BasisEngine {
         let recognition = match &request.terms {
             Some(terms) if taken.cost.signum() != 0 => {
                 let dates = (&out.leg.effective, &out.leg.posting);
-                let cost = taken.cost.normalized()?.amount();
+                let cost = taken.cost.amount();
                 let required = BTreeMap::from([
                     (Side::Destination, (cost, dates.0, dates.1)),
                     (Side::Source, (cost.checked_neg()?, dates.0, dates.1)),
@@ -1532,7 +1519,7 @@ impl BasisEngine {
         };
         let unavailable = |reason| Ok(UnrealizedV1::Unavailable { reason });
         let value = match &valued.value {
-            HoldingValueV1::Computed(computed) => computed.valued().normalized()?,
+            HoldingValueV1::Computed(computed) => computed.valued(),
             HoldingValueV1::Unknown(why) => {
                 return unavailable(UnrealizedGapV1::NoValue(why.clone()));
             }
@@ -1565,8 +1552,8 @@ impl BasisEngine {
         }
         Ok(UnrealizedV1::Known {
             value,
-            remaining_cost: cost.normalized()?,
-            difference: value.checked_sub(&cost, "remaining_cost")?.normalized()?,
+            remaining_cost: cost,
+            difference: value.checked_sub(&cost, "remaining_cost")?,
         })
     }
 }

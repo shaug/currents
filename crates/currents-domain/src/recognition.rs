@@ -33,9 +33,6 @@ fn duplicate(field: &'static str) -> EngineError {
         ..EngineError::refused(field)
     }
 }
-fn equal(a: Amount, b: Amount) -> Result<bool, EngineError> {
-    Ok(a.normalized()? == b.normalized()?)
-}
 /// One source fact: its observation's first version and its facet.
 pub(crate) type Fact = (ObservationId, FacetId);
 /// An explicit source revision preserves fact identity. Similar provider strings
@@ -78,7 +75,7 @@ pub(crate) fn facet_of(
     let SourceValue::Known(value) = facet.amount else {
         return Err(incomplete());
     };
-    if whole && !equal(value, source.amount)? {
+    if whole && value != source.amount {
         return Err(EngineError::refused("amount").naming(source.parse_product));
     }
     let (root, kind) = crate::recognition::source_root(state, source.observation)?;
@@ -129,7 +126,7 @@ pub(crate) fn portions<'a>(
     let mut portions = Portions::new();
     for source in sources {
         let (key, value) = facet_of(state, source, false)?;
-        let zero = Amount::new(0, 0, value.unit_id())?;
+        let zero = Amount::zero(value.unit_id());
         let (first, _, total) = portions.entry(key).or_insert((source, value, zero));
         if (first.observation, first.parse_product) != (source.observation, source.parse_product) {
             return Err(EngineError::refused("parse_product").naming(source.parse_product));
@@ -291,7 +288,7 @@ fn validate(
         if !quantity {
             crate::investments::quantity::ordinary_unit(&definition)?;
         }
-        leg.movement.checked_rescale(definition.exponent)?;
+        leg.movement.check_scale(definition.exponent)?;
         if leg.movement.coefficient() == 0 {
             return Err(EngineError::refused("legs.leg.movement").naming(leg.id));
         }
@@ -330,7 +327,7 @@ fn validate(
             } else {
                 source.amount
             };
-            if !equal(posted, leg.movement)? {
+            if posted != leg.movement {
                 return Err(duplicate("legs.sources.amount"));
             }
             if split {
@@ -349,7 +346,7 @@ fn validate(
     }
     if split {
         for (_, value, total) in portions(state, adopted.iter().map(|a| &a.source))?.values() {
-            if !equal(*value, *total)? {
+            if value != total {
                 return Err(EngineError::refused("legs.sources.amount"));
             }
         }
@@ -438,8 +435,8 @@ pub(crate) fn entry(
         {
             return Err(EngineError::refused(paths.1));
         }
-        posting.amount.checked_rescale(unit.exponent)?;
-        let sum = sums.entry(unit.id).or_insert(Amount::new(0, 0, unit.id)?);
+        posting.amount.check_scale(unit.exponent)?;
+        let sum = sums.entry(unit.id).or_insert(Amount::zero(unit.id));
         *sum = sum.checked_add(&posting.amount, paths.0)?;
     }
     if sums.values().any(|a| a.coefficient() != 0) {
@@ -517,7 +514,7 @@ fn monetary(
             AccountOriginV1::External => {
                 let sum = external
                     .entry(c.account_id)
-                    .or_insert(Amount::new(0, 0, c.unit_id)?);
+                    .or_insert(Amount::zero(c.unit_id));
                 *sum = sum.checked_add(&posting.amount, "status.terms.postings.amount")?;
             }
             AccountOriginV1::Internal(control) => match control.role {
@@ -562,25 +559,13 @@ fn monetary(
     }
     let mut legs = BTreeMap::<AccountId, Amount>::new();
     for item in &request.legs {
-        let sum = legs.entry(item.leg.account_id).or_insert(Amount::new(
-            0,
-            0,
-            item.leg.movement.unit_id(),
-        )?);
+        let sum = legs
+            .entry(item.leg.account_id)
+            .or_insert(Amount::zero(item.leg.movement.unit_id()));
         *sum = sum.checked_add(&item.leg.movement, "legs.leg.movement")?;
     }
-    if legs.len() != external.len() {
+    if legs != external {
         return Err(EngineError::refused("legs"));
-    }
-    for (account, value) in legs {
-        if !equal(
-            value,
-            *external
-                .get(&account)
-                .ok_or_else(|| EngineError::refused("legs"))?,
-        )? {
-            return Err(EngineError::refused("legs"));
-        }
     }
     let dates = terms
         .postings
@@ -641,7 +626,7 @@ pub(crate) fn postings_are_legs(
     let mut unmatched = Vec::new();
     for item in legs {
         let leg = &item.leg;
-        let movement = leg.movement.normalized()?;
+        let movement = leg.movement;
         unmatched.push((leg.account_id, movement, &leg.effective, &leg.posting));
     }
     for posting in postings {
@@ -650,7 +635,7 @@ pub(crate) fn postings_are_legs(
         {
             continue;
         }
-        let amount = posting.amount.normalized()?;
+        let amount = posting.amount;
         let key = (
             posting.account_id,
             amount,

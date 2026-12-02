@@ -1033,7 +1033,7 @@ fn same_facts<'a>(
     for (key, (first, _, total)) in &old {
         let (revised, _, now) = new[key];
         let kept = if revised.observation == first.observation {
-            now.normalized()? == total.normalized()?
+            now == *total
         } else {
             crate::recognition::revises(state, revised.observation, first.observation)?
         };
@@ -1207,7 +1207,7 @@ fn retained_recognition<'a>(
     }
     for (typed, native) in r.postings.iter().zip(&frozen.postings) {
         let mut canonical = typed.clone();
-        canonical.amount = typed.amount.normalized()?;
+        canonical.amount = typed.amount;
         if canonical != native.original {
             return Err(EngineError::refused(field).naming(id));
         }

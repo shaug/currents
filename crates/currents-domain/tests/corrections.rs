@@ -427,7 +427,7 @@ fn cur_016_leg_split() {
         );
         total = total.checked_add(&facet.source.amount, "amount").unwrap();
     }
-    assert_eq!(total.normalized().unwrap(), amount(-96));
+    assert_eq!(total, amount(-96));
     old_purchase_kept(&state, &corrected);
 
     // The split recognition is the live tip: its legs stay while a

@@ -78,16 +78,13 @@ fn oracle(scenario: &str) -> Value {
     all[scenario].clone()
 }
 
-/// The decimal string `value` in `unit`, normalized.
+/// The decimal string `value` in `unit`.
 fn decimal(value: &Value, unit: u32) -> Amount {
     let text = value.as_str().unwrap();
     let (whole, fraction) = text.split_once('.').unwrap_or((text, ""));
     let coefficient = format!("{whole}{fraction}").parse().unwrap();
     let scale = u8::try_from(fraction.len()).unwrap();
-    Amount::new(coefficient, scale, unit_id(unit))
-        .unwrap()
-        .normalized()
-        .unwrap()
+    Amount::new(coefficient, scale, unit_id(unit)).unwrap()
 }
 
 fn usd(value: &Value) -> Amount {
@@ -210,10 +207,7 @@ fn cur_022_1_fractional_fifo_basis() {
         };
         total = total.checked_add(&cost, "amount").unwrap();
     }
-    assert_eq!(
-        total.normalized().unwrap(),
-        Money::from(usd(&o["original_cost"]))
-    );
+    assert_eq!(total, Money::from(usd(&o["original_cost"])));
     // The day before the sale nothing is consumed.
     let before = lots_on(&state, "2026-03-01");
     assert_eq!(before[1].remaining, Quantity::from(shares(&"0.20".into())));
@@ -258,11 +252,7 @@ fn cur_022_1_fractional_fifo_basis() {
     let between = lots_on(&state, "2026-07-02");
     assert_eq!(between[0].remaining_cost, known(usd(&o["remaining_cost"])));
     assert_eq!(
-        first
-            .checked_add(&second, "amount")
-            .unwrap()
-            .normalized()
-            .unwrap(),
+        first.checked_add(&second, "amount").unwrap(),
         Money::from(usd(&o["original_cost"]))
     );
     assert_eq!(
@@ -646,13 +636,7 @@ fn cur_022_1_sale_posts_basis_and_gain() {
     let posted: Vec<(AccountId, Amount, TemporalValue)> = recognition
         .postings
         .iter()
-        .map(|p| {
-            (
-                p.account_id,
-                p.amount.normalized().unwrap(),
-                p.effective.clone(),
-            )
-        })
+        .map(|p| (p.account_id, p.amount, p.effective.clone()))
         .collect();
     let expected: Vec<(AccountId, Amount, TemporalValue)> = postings
         .iter()
@@ -776,10 +760,7 @@ fn cur_022_3_gross_and_net_gain_once() {
         let zero = usd(&"0".into());
         let a = balance_of(after, n).unwrap_or(zero);
         let b = balance_of(before, n).unwrap_or(zero);
-        a.checked_add(&b.checked_neg().unwrap(), "amount")
-            .unwrap()
-            .normalized()
-            .unwrap()
+        a.checked_add(&b.checked_neg().unwrap(), "amount").unwrap()
     };
     // The trade posts the cash received to B and the fee to E once.
     assert_eq!(change(&sold, &state, B), usd(&o["cash"]));
@@ -924,11 +905,7 @@ fn cur_022_4_partial_cents_sum_to_cost() {
                 remainder(&o["remainders"][k])
             )]
         );
-        credits = credits
-            .checked_add(&cost, "amount")
-            .unwrap()
-            .normalized()
-            .unwrap();
+        credits = credits.checked_add(&cost, "amount").unwrap();
     }
     assert_eq!(credits, usd(&o["original_cost"]));
     assert_eq!(balance_of(&state, K), Some(usd(&"0".into())));
@@ -1256,11 +1233,7 @@ fn cur_022_split_keeps_aggregate_cost() {
         let SourceValue::Known(remaining) = lot.remaining_cost else {
             panic!("a known cost")
         };
-        cost = cost
-            .checked_add(&remaining, "amount")
-            .unwrap()
-            .normalized()
-            .unwrap();
+        cost = cost.checked_add(&remaining, "amount").unwrap();
     }
     assert_eq!(Some(cost.amount()), balance_of(&state, K));
     assert_eq!(balance_of(&state, Q), Some(balance(4, SECA_UNIT)));
@@ -1606,7 +1579,7 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
     let posted: Vec<(AccountId, Amount)> = recognition
         .postings
         .iter()
-        .map(|p| (p.account_id, p.amount.normalized().unwrap()))
+        .map(|p| (p.account_id, p.amount))
         .collect();
     assert_eq!(
         posted,
@@ -2562,7 +2535,7 @@ fn cur_022_transfer_keeps_acquisition_dates() {
     let posted: Vec<(AccountId, Amount, &TemporalValue)> = recognition
         .postings
         .iter()
-        .map(|p| (p.account_id, p.amount.normalized().unwrap(), &p.effective))
+        .map(|p| (p.account_id, p.amount, &p.effective))
         .collect();
     let departure = date("2026-11-03");
     assert_eq!(
@@ -3202,10 +3175,7 @@ fn cur_022_split_correction_keeps_basis_number() {
     let HoldingValueV1::Computed(computed) = &position.value else {
         panic!("a basis-2 price values P")
     };
-    assert_eq!(
-        computed.value.normalized().unwrap(),
-        Money::from(usd(&o["value"]))
-    );
+    assert_eq!(computed.value, Money::from(usd(&o["value"])));
     assert_eq!(computed.observed, CivilDateV1(civil("2026-04-30")));
 }
 
@@ -3563,7 +3533,7 @@ fn cur_022_backfill_reverses_dependent_basis() {
     let left = usd(&o["carrying"])
         .checked_add(&cost.checked_neg().unwrap(), "amount")
         .unwrap();
-    assert_eq!(balance_of(&readopted, K), Some(left.normalized().unwrap()));
+    assert_eq!(balance_of(&readopted, K), Some(left));
 }
 
 #[test]

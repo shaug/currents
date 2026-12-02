@@ -66,10 +66,10 @@ pub(crate) fn exchanges(state: &DomainState, recognition: &RecognitionV1) -> boo
 fn quantize(exact: Money, increment: Money) -> Result<Money, EngineError> {
     let (exact, increment) = (exact.amount(), increment.amount());
     let scale = exact.scale().max(increment.scale());
-    let step = increment.checked_rescale(scale)?.coefficient();
-    let steps = half_even(exact.checked_rescale(scale)?.coefficient(), step)?;
+    let step = increment.coefficient_at(scale)?;
+    let steps = half_even(exact.coefficient_at(scale)?, step)?;
     let coefficient = steps.checked_mul(step).ok_or_else(EngineError::precision)?;
-    Money::new(coefficient, scale, exact.unit_id())?.normalized()
+    Money::new(coefficient, scale, exact.unit_id())
 }
 
 /// The quoting source and quote time are known, the price is positive and
@@ -292,9 +292,7 @@ impl FxEngine {
         // The converted amounts: the source movement less its fee, and the
         // destination movement plus its fee, each in its own currency.
         let outflow = source_fee.map_or(Ok(paid), |f| paid.checked_add(&f, "fees"))?;
-        let posted = destination_fee
-            .map_or(Ok(received), |f| received.checked_add(&f, "fees"))?
-            .normalized()?;
+        let posted = destination_fee.map_or(Ok(received), |f| received.checked_add(&f, "fees"))?;
 
         let status = match &request.basis {
             FxBasisV1::Validated(terms) => {
@@ -306,7 +304,7 @@ impl FxEngine {
                 if increment.unit_id() != received.unit_id() || increment.signum() <= 0 {
                     return Err(EngineError::refused("basis.increment"));
                 }
-                increment.checked_rescale(unit.exponent)?;
+                increment.amount().check_scale(unit.exponent)?;
                 let exact = outflow
                     .checked_neg()?
                     .convert(&terms.quote.rate, "basis.quote.rate")?;
@@ -315,9 +313,7 @@ impl FxEngine {
                         EngineError::refused("destination.leg.movement").naming(destination.leg.id)
                     );
                 }
-                let remainder = exact
-                    .checked_sub(&posted, "destination.leg.movement")?
-                    .normalized()?;
+                let remainder = exact.checked_sub(&posted, "destination.leg.movement")?;
                 FxStatusV1::Validated(FxValidatedV1 {
                     quote: terms.quote.clone(),
                     increment,
@@ -333,9 +329,8 @@ impl FxEngine {
                         let implied = outflow
                             .checked_neg()?
                             .convert(&quote.rate, "basis.quote.rate")?;
-                        let difference = posted
-                            .checked_sub(&implied, "destination.leg.movement")?
-                            .normalized()?;
+                        let difference =
+                            posted.checked_sub(&implied, "destination.leg.movement")?;
                         Some(FxStatedQuoteV1 {
                             quote: quote.clone(),
                             implied,
@@ -509,7 +504,7 @@ pub(crate) fn rates(
         let stated = FxRateV1 {
             rate: Rate {
                 per: rate.rate.per,
-                price: rate.rate.price.normalized()?,
+                price: rate.rate.price,
             },
             ..rate.clone()
         };

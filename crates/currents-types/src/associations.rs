@@ -235,8 +235,8 @@ impl RelationshipSourceFacetV1 {
             .parse::<i128>()
             .map_err(|_| EngineError::precision())?;
         let amount = Amount::new(coefficient, scale, unit.id)?;
-        amount.checked_rescale(unit.exponent)?;
-        amount.normalized()
+        amount.check_scale(unit.exponent)?;
+        Ok(amount)
     }
 }
 

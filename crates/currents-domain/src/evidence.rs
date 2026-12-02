@@ -227,9 +227,6 @@ impl ValidatedEvidenceBatchV1 {
             } else if observation.original_ids != file_ids(file.digest, position)? {
                 return Err(EngineError::refused("observations").naming(observation.id));
             }
-            if let SourceValue::Known(amount) = &facet.amount {
-                amount.validate()?;
-            }
         }
         let source = || {
             bytes
@@ -523,29 +520,18 @@ pub(crate) fn valuation_row(
         exponent: row.precision,
         ..unit.clone()
     };
-    let value = decimal(field, row.value, &quoted)
-        .map_err(|e| e.naming(observation.id))?
-        .normalized()?;
+    let value = decimal(field, row.value, &quoted).map_err(|e| e.naming(observation.id))?;
     if *original_text != row.observed
         || civil.to_string() != row.observed
         || observation.semantic_kind != ObservationKind::Valuation
         || observation.reported_fields != row.fields
         || facet.kind != ObservationKind::Valuation
         || facet.temporal != observation.temporal
-        || normalized(&facet.amount)? != SourceValue::Known(value)
+        || facet.amount != SourceValue::Known(value)
     {
         return Err(refused());
     }
     Ok((value, *civil))
-}
-
-/// `value` with a known amount normalized, as history returns every amount.
-/// A record derived again from its rows compares its amounts this way.
-pub(crate) fn normalized(value: &SourceValue<Amount>) -> Result<SourceValue<Amount>, EngineError> {
-    Ok(match value {
-        SourceValue::Known(amount) => SourceValue::Known(amount.normalized()?),
-        other => other.clone(),
-    })
 }
 
 /// A holdings batch's snapshot draft states exactly what its file states:

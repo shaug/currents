@@ -53,7 +53,7 @@ pub fn compare_holdings(
                 continue;
             }
         }
-        let (source, journal) = (quantity(s).normalized()?, quantity(j).normalized()?);
+        let (source, journal) = (quantity(s), quantity(j));
         if source.checked_sub(&journal, "quantity")?.signum() != 0 {
             differences.push(HoldingDifferenceV1::Quantity(QuantityMismatchV1 {
                 source,

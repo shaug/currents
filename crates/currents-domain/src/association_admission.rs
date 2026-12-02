@@ -66,7 +66,7 @@ fn role_is(origin: &AccountOriginV1, roles: &[ControlRoleV1]) -> bool {
 fn add(map: &mut BTreeMap<UnitId, Amount>, amount: Amount) -> Result<(), EngineError> {
     let current = map
         .entry(amount.unit_id())
-        .or_insert(Amount::new(0, 0, amount.unit_id())?);
+        .or_insert(Amount::zero(amount.unit_id()));
     *current = current.checked_add(&amount, "legs.movement")?;
     Ok(())
 }
@@ -91,13 +91,13 @@ fn bank_lines(
             .iter()
             .find(|l| l.id == edge.leg)
             .ok_or_else(|| EngineError::refused("revision.allocations.leg"))?;
-        let movement = leg.movement.normalized()?;
+        let movement = leg.movement;
         let (line, value) = facet_of(state, &edge.source, true)?;
         if edge.mode != FacetAllocationModeV1::Corroborating
             || crate::recognition::source_root(state, edge.source.observation)?.1
                 != ObservationKind::Movement
-            || value.normalized()? != movement
-            || edge.allocated.normalized()? != movement
+            || value != movement
+            || edge.allocated != movement
             || !lines.insert(line)
         {
             return Err(EngineError::refused("revision.allocations").naming(edge.leg));
@@ -135,7 +135,7 @@ fn security_family(state: &DomainState, request: &AssociationRequestV1) -> Resul
             return Err(EngineError::refused("legs.movement"));
         }
         let security = crate::investments::quantity::security_of(state, *unit)?;
-        let mut sent = Amount::new(0, 0, *unit)?;
+        let mut sent = Amount::zero(*unit);
         for leg in &request.legs {
             crate::investments::actions::after_splits(state, security, &leg.effective)?;
             if crate::investments::holdings::position_of(state, leg.account_id)?.security
@@ -328,7 +328,7 @@ pub(crate) fn initial(
         if !matches!(leg.posting, TemporalValue::Date { .. }) {
             return Err(EngineError::refused("legs.posting").naming(leg.id));
         }
-        let mut additive = Amount::new(0, 0, leg.movement.unit_id())?;
+        let mut additive = Amount::zero(leg.movement.unit_id());
         let mut has_additive = false;
         let mut corroborated = false;
         let mut role = None;
@@ -362,7 +362,7 @@ pub(crate) fn initial(
             } else {
                 fact.amount
             };
-            let amount = edge.allocated.normalized()?;
+            let amount = edge.allocated;
             if amount.unit_id() != oriented.unit_id()
                 || amount.coefficient() == 0
                 || amount.coefficient().signum() != oriented.coefficient().signum()
@@ -374,7 +374,7 @@ pub(crate) fn initial(
             }
             let entry = capacity
                 .entry(fact.fact_key)
-                .or_insert((oriented, Amount::new(0, 0, oriented.unit_id())?));
+                .or_insert((oriented, Amount::zero(oriented.unit_id())));
             if entry.0 != oriented {
                 return Err(
                     EngineError::refused("revision.captured_allocations.source").naming(leg.id)
@@ -390,7 +390,7 @@ pub(crate) fn initial(
                         additive.checked_add(&amount, "revision.captured_allocations.allocated")?;
                 }
                 FacetAllocationModeV1::Corroborating => {
-                    if amount != leg.movement.normalized()? {
+                    if amount != leg.movement {
                         return Err(EngineError::refused(
                             "revision.captured_allocations.allocated",
                         )
@@ -400,9 +400,7 @@ pub(crate) fn initial(
                 }
             }
         }
-        if (has_additive && additive.normalized() != leg.movement.normalized())
-            || (!has_additive && !corroborated)
-        {
+        if (has_additive && additive != leg.movement) || (!has_additive && !corroborated) {
             return Err(EngineError::refused("revision.captured_allocations").naming(leg.id));
         }
         let role = role
@@ -463,10 +461,7 @@ pub(crate) fn initial(
             ));
         }
     }
-    let residuals: Vec<_> = total
-        .values()
-        .map(|a| a.normalized())
-        .collect::<Result<_, _>>()?;
+    let residuals: Vec<_> = total.values().copied().collect();
     if residuals != revision.residuals {
         return Err(EngineError::refused("revision.residuals"));
     }
@@ -547,13 +542,13 @@ pub(crate) fn initial(
         if anchor.account_id != leg.account_id {
             return Err(named("recognitions.postings.account_id"));
         }
-        if anchor.amount.normalized()? != leg.movement.normalized()? {
+        if anchor.amount != leg.movement {
             return Err(named("recognitions.postings.amount"));
         }
         if counter.account_id == leg.account_id {
             return Err(named("recognitions.postings.account_id"));
         }
-        if counter.amount.normalized()? != leg.movement.checked_neg()?.normalized()? {
+        if counter.amount != leg.movement.checked_neg()? {
             return Err(named("recognitions.postings.amount"));
         }
         for posting in &recognition.postings {

@@ -314,10 +314,7 @@ impl OrganizationEngine {
         }
         Ok(SelectionV1 {
             legs,
-            totals: totals
-                .into_values()
-                .map(Amount::normalized)
-                .collect::<Result<_, _>>()?,
+            totals: totals.into_values().collect(),
         })
     }
 }
@@ -343,7 +340,7 @@ fn assigned(
                 .map(|p| {
                     Ok(CategoryPortionV1 {
                         category: p.category,
-                        amount: p.amount.normalized()?,
+                        amount: p.amount,
                     })
                 })
                 .collect::<Result<Vec<_>, EngineError>>()?;
@@ -351,7 +348,7 @@ fn assigned(
             AssignedValueV1::Split(CategorySplitV1 {
                 portions,
                 ratios: vec![],
-                remainder: Amount::new(0, 0, amount.unit_id())?,
+                remainder: Amount::zero(amount.unit_id()),
                 rule: SplitRuleV1::ExactAmounts,
             })
         }
@@ -385,10 +382,9 @@ fn by_ratio(
     ratios: Vec<CategoryRatioV1>,
     field: &'static str,
 ) -> Result<CategorySplitV1, EngineError> {
-    let total = amount.checked_rescale(exponent)?;
-    let sign = total.coefficient().signum();
+    let total = amount.coefficient_at(exponent)?;
+    let sign = total.signum();
     let magnitude = total
-        .coefficient()
         .checked_abs()
         .ok_or_else(|| EngineError::refused(field))?;
     let split = largest_remainder(magnitude, &weights(&ratios, field)?, field)
@@ -397,7 +393,7 @@ fn by_ratio(
         let coefficient = units
             .checked_mul(sign)
             .ok_or_else(|| EngineError::refused(field))?;
-        Amount::new(coefficient, exponent, amount.unit_id())?.normalized()
+        Amount::new(coefficient, exponent, amount.unit_id())
     };
     let mut portions = Vec::with_capacity(ratios.len());
     for (ratio, units) in ratios.iter().zip(split.shares) {
@@ -1090,23 +1086,23 @@ fn exact_split(
     if split.portions.len() < 2 {
         return Ok(false);
     }
-    let mut sum = Amount::new(0, 0, amount.unit_id())?;
+    let mut sum = Amount::zero(amount.unit_id());
     for portion in &split.portions {
         let sign = portion.amount.coefficient().signum();
         if portion.amount.unit_id() != amount.unit_id()
-            || portion.amount.checked_rescale(exponent).is_err()
+            || portion.amount.check_scale(exponent).is_err()
             || (sign != 0 && sign != amount.coefficient().signum())
         {
             return Ok(false);
         }
         sum = sum.checked_add(&portion.amount, "value.portions")?;
     }
-    if sum.normalized()? != amount.normalized()? {
+    if sum != amount {
         return Ok(false);
     }
     Ok(match split.rule {
         SplitRuleV1::ExactAmounts => {
-            split.ratios.is_empty() && split.remainder == Amount::new(0, 0, amount.unit_id())?
+            split.ratios.is_empty() && split.remainder == Amount::zero(amount.unit_id())
         }
         SplitRuleV1::LargestRemainder => {
             split.ratios.len() == split.portions.len()

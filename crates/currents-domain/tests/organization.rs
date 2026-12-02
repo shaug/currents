@@ -173,12 +173,9 @@ fn world() -> DomainState {
     state
 }
 
-/// `cents` hundredths of the fixture's USD, normalized as records store it.
+/// `cents` hundredths of the fixture's USD.
 fn usd(cents: i128) -> Amount {
-    Amount::new(cents, 2, id::<UnitId>(1))
-        .unwrap()
-        .normalized()
-        .unwrap()
+    Amount::new(cents, 2, id::<UnitId>(1)).unwrap()
 }
 
 /// A fixture amount in USD hundredths, such as `/split/portions/0/cents`.
@@ -2459,7 +2456,7 @@ fn cur_019_2_remap_refuses_dropping_or_duplicating() {
     let short = AssignedValueV1::Split(CategorySplitV1 {
         portions: vec![portion(GROCERIES, -100), portion(HOUSEHOLD, -3400)],
         ratios: vec![],
-        remainder: Amount::new(0, 0, id::<UnitId>(1)).unwrap(),
+        remainder: Amount::zero(id::<UnitId>(1)),
         rule: SplitRuleV1::ExactAmounts,
     });
     let groceries = held_value(OrganizationFieldV1::Category, GROCERIES);
@@ -2781,7 +2778,7 @@ fn cur_019_2_family_remap_asks_remap() {
         ] {
             assert_eq!(owner_value(&after, family_leg(n), field), None);
         }
-        let movement = |n: usize| family.legs[n].movement.normalized().unwrap();
+        let movement = |n: usize| family.legs[n].movement;
         assert_eq!(
             select(&after, TRAVEL),
             SelectionV1 {

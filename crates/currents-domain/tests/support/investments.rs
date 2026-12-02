@@ -726,8 +726,7 @@ pub fn rebound(mut batch: AccountingBatchV1) -> AccountingBatchV1 {
     batch
 }
 
-/// Native balances: every frozen posting of every recognition not reversed,
-/// normalized.
+/// Native balances: every frozen posting of every recognition not reversed.
 pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
     let index = state.accounting().unwrap();
     let mut totals = BTreeMap::new();
@@ -737,21 +736,17 @@ pub fn balances(state: &DomainState) -> BTreeMap<AccountId, Amount> {
         }
         for posting in entries.iter().flat_map(|e| &e.postings) {
             let posting = &posting.original;
-            let zero = Amount::new(0, 0, posting.amount.unit_id()).unwrap();
+            let zero = Amount::zero(posting.amount.unit_id());
             let total = totals.entry(posting.account_id).or_insert(zero);
-            *total = total
-                .checked_add(&posting.amount, "amount")
-                .unwrap()
-                .normalized()
-                .unwrap();
+            *total = total.checked_add(&posting.amount, "amount").unwrap();
         }
     }
     totals
 }
 
-/// `value` whole units of `unit`, normalized as `balances` reports it.
+/// `value` whole units of `unit`, as `balances` reports it.
 pub fn balance(value: i128, unit: u32) -> Amount {
-    units(value, unit).normalized().unwrap()
+    units(value, unit)
 }
 
 /// The effective day of the CUR-021 corporate action tests.

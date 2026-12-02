@@ -217,9 +217,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         .iter()
         .zip(&previously_active.replacement[0].postings)
     {
-        let mut expected = expected.clone();
-        expected.amount = expected.amount.normalized().unwrap();
-        assert_eq!(frozen.original, expected);
+        assert_eq!(frozen.original, *expected);
     }
 
     let retained_request = request_for(retained);
@@ -925,8 +923,6 @@ fn total(postings: impl IntoIterator<Item = (String, Amount)>) -> Amount {
         .try_fold(fixture::amount(0), |sum, (_, amount)| {
             sum.checked_add(&amount, "amount")
         })
-        .unwrap()
-        .normalized()
         .unwrap()
 }
 

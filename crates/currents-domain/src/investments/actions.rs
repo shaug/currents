@@ -29,6 +29,7 @@ use currents_types::{
         AccountOriginV1, AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, RecognitionTermsV1,
     },
     records::AuthoritativeRecordV1,
+    rounding::truncate,
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };
@@ -130,7 +131,7 @@ fn held_before(
     retired: Option<Date>,
 ) -> Result<Amount, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
-    let mut held = Amount::new(0, 0, unit)?;
+    let mut held = Amount::zero(unit);
     for (id, posting) in index.live_postings(position.quantity_account) {
         let on = day(&posting.effective)?;
         if let Some(retired) = retired
@@ -146,7 +147,7 @@ fn held_before(
         }
         held = held.checked_add(&posting.amount, "quantity")?;
     }
-    held.normalized()
+    Ok(held)
 }
 
 /// `held` times the split's ratio, exactly, and that quantity truncated to
@@ -154,22 +155,10 @@ fn held_before(
 /// places is refused; the engine never rounds it.
 fn ratio(held: Amount, split: &SplitV1, exponent: u8) -> Result<(Amount, Amount), EngineError> {
     let (n, d) = (split.ratio.numerator(), split.ratio.denominator());
-    let (n, d) = (i128::from(n), i128::from(d));
     let exact = held
-        .exact_ratio(n, d, exponent)
+        .exact_ratio(i128::from(n), i128::from(d))
         .ok_or_else(EngineError::precision)?;
-    let places = exact
-        .scale()
-        .checked_sub(exponent)
-        .ok_or_else(|| EngineError::refused("terms"))?;
-    let divisor = 10i128
-        .checked_pow(u32::from(places))
-        .ok_or_else(EngineError::precision)?;
-    let kept = exact
-        .coefficient()
-        .checked_div(divisor)
-        .ok_or_else(EngineError::precision)?;
-    Ok((exact, Amount::new(kept, exponent, held.unit_id())?))
+    Ok((exact, truncate(exact, exponent)?))
 }
 
 /// Each item of `items` by its position; a position named twice is refused.
@@ -255,7 +244,7 @@ impl InvestmentEngine {
             return Err(EngineError::refused("dividend.legs"));
         }
         if paid.leg.account_id != received.leg.account_id
-            || paid.leg.movement.normalized()? != movement.checked_neg()?.normalized()?
+            || paid.leg.movement != movement.checked_neg()?
             || paid.leg.effective != received.leg.effective
         {
             return Err(EngineError::refused("purchase.cash"));
@@ -266,10 +255,7 @@ impl InvestmentEngine {
         };
         let income_role = matches!(account(state, earned.account_id)?.1.origin,
             AccountOriginV1::Internal(control) if control.role == ControlRoleV1::IncomeFlow);
-        if cash.account_id != received.leg.account_id
-            || cash.amount.normalized()? != movement.normalized()?
-            || !income_role
-        {
+        if cash.account_id != received.leg.account_id || cash.amount != movement || !income_role {
             return Err(EngineError::refused("dividend.status.terms"));
         }
         // The pair binds three distinct facts and uses each identity once.
@@ -440,12 +426,8 @@ impl InvestmentEngine {
                 return Err(EngineError::refused("effective").naming(position.id));
             }
             let (exact, kept) = ratio(held, split, exponent)?;
-            let change = kept
-                .checked_add(&held.checked_neg()?, "terms")?
-                .normalized()?;
-            let fraction = exact
-                .checked_add(&kept.checked_neg()?, "terms")?
-                .normalized()?;
+            let change = kept.checked_add(&held.checked_neg()?, "terms")?;
+            let fraction = exact.checked_add(&kept.checked_neg()?, "terms")?;
             if change.coefficient() != 0 {
                 let adjustment = adjustments
                     .get(&position.id)
@@ -477,7 +459,7 @@ impl InvestmentEngine {
                 let (carrying, _) = account(state, position.carrying_account)?;
                 let leg = &paid.cash.leg;
                 let event = &paid.event;
-                if paid.fraction.normalized()? != Quantity::from(fraction)
+                if paid.fraction != Quantity::from(fraction)
                     || event.interpretation != SourceValue::Known(interpretation.clone())
                     || event.legs != [leg.id]
                     || leg.movement.unit_id() != carrying.unit_id

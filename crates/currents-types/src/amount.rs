@@ -3,8 +3,10 @@ use crate::{errors::EngineError, ids::UnitId};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-/// The exact decimal `coefficient × 10^-scale` in one unit. The fields are
-/// private, so every amount passes [`Amount::new`]'s checks.
+/// The exact decimal `coefficient × 10^-scale` in one unit, with the fewest
+/// decimal places that hold it. The fields are private, so every amount
+/// passes [`Amount::new`], and two amounts are equal exactly when their
+/// values and units are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Amount {
     coefficient: i128,
@@ -19,13 +21,21 @@ struct Wire {
     unit_id: UnitId,
 }
 impl Amount {
+    /// `coefficient × 10^-scale` in `unit_id`, without trailing zeros. A
+    /// scale above 18 or the coefficient `i128::MIN` is refused.
     pub fn new(coefficient: i128, scale: u8, unit_id: UnitId) -> Result<Self, EngineError> {
-        let v = Self {
+        if scale > 18 || coefficient == i128::MIN {
+            return Err(EngineError::precision());
+        }
+        let mut v = Self {
             coefficient,
             scale,
             unit_id,
         };
-        v.validate()?;
+        while v.scale > 0 && v.coefficient % 10 == 0 {
+            v.coefficient /= 10;
+            v.scale = v.scale.checked_sub(1).ok_or_else(EngineError::precision)?;
+        }
         Ok(v)
     }
     /// Zero in `unit_id`.
@@ -45,53 +55,24 @@ impl Amount {
     pub const fn unit_id(&self) -> UnitId {
         self.unit_id
     }
-    pub fn validate(&self) -> Result<(), EngineError> {
-        if self.scale > 18 || self.coefficient == i128::MIN {
-            Err(EngineError::precision())
-        } else {
-            Ok(())
-        }
+    /// The coefficient of this amount written with `scale` decimal places.
+    /// A scale too small to hold the amount, or a coefficient past `i128`,
+    /// is a precision error.
+    pub fn coefficient_at(&self, scale: u8) -> Result<i128, EngineError> {
+        let extra = scale
+            .checked_sub(self.scale)
+            .ok_or_else(EngineError::precision)?;
+        10i128
+            .checked_pow(extra.into())
+            .and_then(|factor| self.coefficient.checked_mul(factor))
+            .ok_or_else(EngineError::precision)
     }
-    pub fn normalized(self) -> Result<Self, EngineError> {
-        self.validate()?;
-        let mut v = self;
-        if v.coefficient == 0 {
-            v.scale = 0;
-        } else {
-            while v.scale > 0 && v.coefficient % 10 == 0 {
-                v.coefficient /= 10;
-                v.scale = v.scale.checked_sub(1).ok_or_else(EngineError::precision)?;
-            }
-        }
-        Ok(v)
-    }
-    #[expect(
-        clippy::arithmetic_side_effects,
-        reason = "CUR-003: bounded BigInt arithmetic; reviewed in docs/lint-allowlist.json"
-    )]
-    pub fn checked_rescale(&self, scale: u8) -> Result<Self, EngineError> {
-        self.validate()?;
-        if scale > 18 {
-            return Err(EngineError::precision());
-        }
-        let mut n = BigInt::from(self.coefficient);
-        if scale >= self.scale {
-            n *= BigInt::from(10).pow((scale - self.scale).into());
-        } else {
-            let d = BigInt::from(10).pow((self.scale - scale).into());
-            if !(&n % &d).is_zero() {
-                return Err(EngineError::precision());
-            }
-            n /= d;
-        }
-        Self::new(
-            n.to_i128().ok_or_else(EngineError::precision)?,
-            scale,
-            self.unit_id,
-        )
+    /// Refuses, with a precision error, an amount that `scale` decimal
+    /// places cannot hold.
+    pub fn check_scale(&self, scale: u8) -> Result<(), EngineError> {
+        self.coefficient_at(scale).map(drop)
     }
     pub fn checked_neg(&self) -> Result<Self, EngineError> {
-        self.validate()?;
         Self::new(
             self.coefficient
                 .checked_neg()
@@ -108,11 +89,9 @@ impl Amount {
         }
         let scale = self.scale.max(other.scale);
         let sum = || {
-            let a = self.checked_rescale(scale)?;
-            let b = other.checked_rescale(scale)?;
             Self::new(
-                a.coefficient
-                    .checked_add(b.coefficient)
+                self.coefficient_at(scale)?
+                    .checked_add(other.coefficient_at(scale)?)
                     .ok_or_else(EngineError::precision)?,
                 scale,
                 self.unit_id,
@@ -132,7 +111,6 @@ impl Amount {
         denominator: i128,
         scale: u8,
     ) -> Result<Self, EngineError> {
-        self.validate()?;
         if scale > 18 || numerator == i128::MIN || denominator == 0 || denominator == i128::MIN {
             return Err(EngineError::precision());
         }
@@ -149,34 +127,31 @@ impl Amount {
             self.unit_id,
         )
     }
-    /// `self` times `numerator / denominator`, exactly, at the smallest scale
-    /// from `min_scale` to 18 that holds the product, or `None` when no such
-    /// scale does.
-    pub fn exact_ratio(&self, numerator: i128, denominator: i128, min_scale: u8) -> Option<Self> {
-        (min_scale..=18).find_map(|scale| self.checked_ratio(numerator, denominator, scale).ok())
+    /// `self` times `numerator / denominator`, exactly, or `None` when no
+    /// scale up to 18 holds the product.
+    pub fn exact_ratio(&self, numerator: i128, denominator: i128) -> Option<Self> {
+        (0..=18).find_map(|scale| self.checked_ratio(numerator, denominator, scale).ok())
     }
     pub fn decimal_string(&self) -> Result<String, EngineError> {
-        let v = self.normalized()?;
-        let neg = if v.coefficient < 0 { "-" } else { "" };
-        let digits = v.coefficient.abs().to_string();
-        if v.scale == 0 {
+        let neg = if self.coefficient < 0 { "-" } else { "" };
+        let digits = self.coefficient.abs().to_string();
+        if self.scale == 0 {
             return Ok(format!("{neg}{digits}"));
         }
-        let padded = format!("{:0>width$}", digits, width = v.scale as usize + 1);
+        let padded = format!("{:0>width$}", digits, width = self.scale as usize + 1);
         let p = padded
             .len()
-            .checked_sub(v.scale as usize)
+            .checked_sub(self.scale as usize)
             .ok_or_else(EngineError::precision)?;
         Ok(format!("{neg}{}.{}", &padded[..p], &padded[p..]))
     }
 }
 impl Serialize for Amount {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let v = self.normalized().map_err(serde::ser::Error::custom)?;
         Wire {
-            coefficient: v.coefficient.to_string(),
-            scale: v.scale,
-            unit_id: v.unit_id,
+            coefficient: self.coefficient.to_string(),
+            scale: self.scale,
+            unit_id: self.unit_id,
         }
         .serialize(s)
     }
@@ -196,9 +171,7 @@ impl<'de> Deserialize<'de> for Amount {
             .coefficient
             .parse()
             .map_err(|_| serde::de::Error::custom("coefficient overflow"))?;
-        Self::new(c, w.scale, w.unit_id)
-            .and_then(Self::normalized)
-            .map_err(serde::de::Error::custom)
+        Self::new(c, w.scale, w.unit_id).map_err(serde::de::Error::custom)
     }
 }
 impl crate::schema::Schema for Amount {

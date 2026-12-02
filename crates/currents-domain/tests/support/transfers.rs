@@ -141,7 +141,7 @@ pub(crate) fn clearing_family(
         total = total.checked_add(&movement, "amount").unwrap();
         request.legs.push(leg);
     }
-    request.revision.residuals = vec![total.normalized().unwrap()];
+    request.revision.residuals = vec![total];
     request.events = vec![FinancialEventV1 {
         id: id(base),
         legs: request.revision.legs.clone(),

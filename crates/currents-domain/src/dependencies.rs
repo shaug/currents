@@ -678,7 +678,7 @@ fn row(leg: &FinancialLegV1) -> Result<serde_json::Value, EngineError> {
             Ok(EvidenceAllocationV1 {
                 observation: a.observation,
                 facet: a.facet,
-                amount: a.amount.normalized()?,
+                amount: a.amount,
             })
         })
         .collect::<Result<Vec<_>, EngineError>>()?;
@@ -696,7 +696,7 @@ fn row(leg: &FinancialLegV1) -> Result<serde_json::Value, EngineError> {
         "unit": leg.movement.unit_id(),
         "effective": leg.effective,
         "posting": leg.posting,
-        "amount": leg.movement.normalized()?,
+        "amount": leg.movement,
         "allocations": allocations,
     }))
 }

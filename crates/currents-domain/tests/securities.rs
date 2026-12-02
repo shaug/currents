@@ -413,13 +413,11 @@ fn changes(before: &DomainState, after: &DomainState) -> BTreeMap<AccountId, Amo
             .or(after.get(account))
             .unwrap()
             .unit_id();
-        let zero = Amount::new(0, 0, unit).unwrap();
+        let zero = Amount::zero(unit);
         let old = before.get(account).copied().unwrap_or(zero);
         let new = after.get(account).copied().unwrap_or(zero);
         let delta = new
             .checked_add(&old.checked_neg().unwrap(), "amount")
-            .unwrap()
-            .normalized()
             .unwrap();
         if delta.coefficient() != 0 {
             changed.insert(*account, delta);
@@ -486,12 +484,7 @@ fn cur_021_1_buy_commits_cash_and_quantity() {
     let posted: BTreeMap<_, _> = entry
         .postings
         .iter()
-        .map(|p| {
-            (
-                p.original.account_id,
-                p.original.amount.normalized().unwrap(),
-            )
-        })
+        .map(|p| (p.original.account_id, p.original.amount))
         .collect();
     assert_eq!(
         posted,
@@ -507,7 +500,7 @@ fn cur_021_1_buy_commits_cash_and_quantity() {
             .postings
             .iter()
             .filter(|p| p.unit.id == unit)
-            .try_fold(Amount::new(0, 0, unit).unwrap(), |sum, p| {
+            .try_fold(Amount::zero(unit), |sum, p| {
                 sum.checked_add(&p.original.amount, "amount")
             })
             .unwrap();
@@ -1284,7 +1277,7 @@ fn entries(plan: &DecisionPlan) -> Vec<BTreeMap<AccountId, Amount>> {
         .map(|r| {
             r.postings
                 .iter()
-                .map(|p| (p.account_id, p.amount.normalized().unwrap()))
+                .map(|p| (p.account_id, p.amount))
                 .collect()
         })
         .collect()
@@ -1854,7 +1847,7 @@ fn valued(state: &DomainState, accounts: &[u32], day: &str) -> AccountValuationV
     ValuationEngine::value(state, &accounts, unit_id(1), civil(day)).unwrap()
 }
 
-/// Every amount `valuation` reports, normalized.
+/// Every amount `valuation` reports.
 fn figures(valuation: &AccountValuationV1) -> Vec<Amount> {
     let mut found = vec![valuation.known];
     found.extend(valuation.cash.iter().map(|c| c.balance));
@@ -1865,10 +1858,7 @@ fn figures(valuation: &AccountValuationV1) -> Vec<Amount> {
             found.extend([computed.value, computed.remainder]);
         }
     }
-    found
-        .into_iter()
-        .map(|m| m.normalized().unwrap().amount())
-        .collect()
+    found.into_iter().map(|m| m.amount()).collect()
 }
 
 /// Brokerage account X: cash account B and P's quantity account Q.
@@ -2141,10 +2131,7 @@ fn qy_rows(
 #[test]
 fn cur_021_quantity_opening_from_holdings() {
     let (state, evidence) = y_snapshot();
-    assert_eq!(
-        evidence.amount.normalized().unwrap(),
-        balance(25, SECA_UNIT)
-    );
+    assert_eq!(evidence.amount, balance(25, SECA_UNIT));
     let plan =
         RecognitionEngine::adopt(&state, &quantity_opening(&evidence, 7500, "2026-10-31", QY))
             .unwrap();
@@ -2153,7 +2140,7 @@ fn cur_021_quantity_opening_from_holdings() {
     let posted: BTreeMap<_, _> = opening
         .postings
         .iter()
-        .map(|p| (p.account_id, p.amount.normalized().unwrap()))
+        .map(|p| (p.account_id, p.amount))
         .collect();
     assert_eq!(
         posted,
@@ -2343,11 +2330,7 @@ fn cur_021_quantity_opening_replay() {
                 effective: date("2026-10-31"),
                 posting: date("2026-10-31"),
             },
-            native_coefficient: amount(value)
-                .checked_rescale(18)
-                .unwrap()
-                .coefficient()
-                .to_string(),
+            native_coefficient: amount(value).coefficient_at(18).unwrap().to_string(),
             path: path(account),
             unit: usd(),
         });
@@ -2414,7 +2397,7 @@ fn moves(
 /// What live recognitions post to `account`, in `unit`, on or before `day`.
 fn balance_through(state: &DomainState, account: u32, day: &str, unit: u32) -> Amount {
     let index = state.accounting().unwrap();
-    let mut total = Amount::new(0, 0, unit_id(unit)).unwrap();
+    let mut total = Amount::zero(unit_id(unit));
     for (id, entries) in &index.recognitions {
         if index.reversed.contains(id) {
             continue;
@@ -2429,7 +2412,7 @@ fn balance_through(state: &DomainState, account: u32, day: &str, unit: u32) -> A
             }
         }
     }
-    total.normalized().unwrap()
+    total
 }
 
 fn trades(state: &DomainState) -> usize {

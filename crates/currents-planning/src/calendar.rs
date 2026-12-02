@@ -435,17 +435,15 @@ pub(crate) fn validate(c: &CommitmentV1) -> Result<(), EngineError> {
 /// path to them.
 fn validate_amounts(a: &PlanningAmountsV1, field: &'static str) -> Result<(), EngineError> {
     match a {
-        PlanningAmountsV1::Nominal(a) => {
-            a.checked_rescale(a.scale())?;
-        }
+        PlanningAmountsV1::Nominal(_) => {}
         PlanningAmountsV1::Range(r) => {
             let (l, b, h) = (&r.low, &r.base, &r.high);
             if l.unit_id() != b.unit_id() || b.unit_id() != h.unit_id() {
                 return Err(EngineError::refused(field));
             }
             let scale = l.scale().max(b.scale()).max(h.scale());
-            if l.checked_rescale(scale)?.coefficient() > b.checked_rescale(scale)?.coefficient()
-                || b.checked_rescale(scale)?.coefficient() > h.checked_rescale(scale)?.coefficient()
+            if l.coefficient_at(scale)? > b.coefficient_at(scale)?
+                || b.coefficient_at(scale)? > h.coefficient_at(scale)?
             {
                 return Err(EngineError::refused(field));
             }
