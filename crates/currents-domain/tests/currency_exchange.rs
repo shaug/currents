@@ -473,14 +473,13 @@ fn cur_023_exchange_role_rules() {
         native_code: "PTS".into(),
         kind: UnitKind::Analytical,
     };
-    state.records_mut().insert(
-        id(7051),
-        AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(7051),
             revision: RevisionV1::first(id(7051)),
             units: vec![points],
-        }),
-    );
+        }));
     let role = control(ControlRoleV1::ExchangeControl);
     for unit in [unit_id(investments::SECA_UNIT), unit_id(7050)] {
         let request = account(7040, unit, role.clone());

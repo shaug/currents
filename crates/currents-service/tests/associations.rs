@@ -1068,7 +1068,7 @@ fn cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire() {
             record,
             AuthoritativeRecordV1::ImportReceipt(_) | AuthoritativeRecordV1::RelationshipCapture(_)
         ));
-        state.records_mut().insert(record.id(), record);
+        state.records_mut().insert(record);
     }
     let context = ImportContextV1 {
         receipt_id: id(200),

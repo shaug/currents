@@ -89,9 +89,6 @@ fn opening_basis<'s, 'r>(
     let Some(c) = state.records().find(opening.component_id) else {
         return Err(incomplete());
     };
-    if c.id != opening.component_id {
-        return Err(EngineError::refused("status.kind.component_id").naming(c.id));
-    }
     if c.account_id != leg.leg.account_id {
         return Err(EngineError::refused("legs").naming(leg.leg.id));
     }
@@ -224,12 +221,9 @@ pub(crate) fn active(
 ) -> Result<Option<&AccountingSegmentV1>, EngineError> {
     let mut segments = BTreeMap::new();
     let mut named = BTreeSet::new();
-    for (id, s) in state.records().entries::<AccountingSegmentV1>() {
+    for s in state.records().of::<AccountingSegmentV1>() {
         if s.component != component {
             continue;
-        }
-        if RecordId::from(s.id) != id {
-            return Err(EngineError::refused("id").naming(s.id));
         }
         if s.prior_segment == Some(s.id)
             || s.prior_segment.is_some_and(|prior| !named.insert(prior))

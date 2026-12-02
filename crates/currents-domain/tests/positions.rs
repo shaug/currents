@@ -225,9 +225,9 @@ fn checking(n: u32, connection: u32, name: &str) -> CatalogRequestV1 {
 /// form, so the starting state holds it beside the dataset's USD.
 fn world() -> DomainState {
     let mut genesis = state();
-    genesis.records_mut().insert(
-        id(730),
-        AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+    genesis
+        .records_mut()
+        .insert(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(730),
             revision: RevisionV1::first(id(730)),
             units: vec![UnitDefinition {
@@ -236,8 +236,7 @@ fn world() -> DomainState {
                 native_code: "PTS".into(),
                 kind: UnitKind::Analytical,
             }],
-        }),
-    );
+        }));
     let genesis = indexed(genesis);
     let mut state = unfrozen(&genesis, vec![policy(P), policy(Q)]).unwrap();
     for request in [checking(A, S1, "A"), checking(B, S2, "B")] {

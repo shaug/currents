@@ -54,8 +54,7 @@ pub(crate) fn facet_of(
         return Err(incomplete());
     };
     product.validate()?;
-    if product.id != source.parse_product || product.product.source_version_id != source.observation
-    {
+    if product.product.source_version_id != source.observation {
         return Err(EngineError::refused("parse_product").naming(source.parse_product));
     }
     let mut facets = product
@@ -170,8 +169,7 @@ pub(crate) fn source_root(
         let Some(observation) = state.records().find(current) else {
             return Err(incomplete());
         };
-        if observation.id != current
-            || observation.tombstone_of.is_some()
+        if observation.tombstone_of.is_some()
             || !matches!(
                 observation.semantic_kind,
                 ObservationKind::Movement | ObservationKind::Balance | ObservationKind::Holding
@@ -663,9 +661,6 @@ pub(crate) fn restore(
     let Some(event) = state.records().find(adoption.event_id) else {
         return Err(incomplete());
     };
-    if event.id != adoption.event_id {
-        return Err(EngineError::refused("event_id").naming(adoption.event_id));
-    }
     if event.legs != adoption.legs {
         return Err(EngineError::refused("legs").naming(adoption.event_id));
     }
@@ -674,9 +669,6 @@ pub(crate) fn restore(
         let Some(leg) = state.records().find(*id) else {
             return Err(incomplete());
         };
-        if leg.id != *id {
-            return Err(EngineError::refused("legs").naming(*id));
-        }
         legs.push(AdoptedLegV1 {
             leg: leg.clone(),
             sources: adoption
@@ -694,9 +686,6 @@ pub(crate) fn restore(
             let Some(r) = state.records().find(id) else {
                 return Err(incomplete());
             };
-            if r.id != id {
-                return Err(EngineError::refused("status.recognition").naming(id));
-            }
             ActivityStatusV1::Posted(PostedActivityV1 {
                 terms: RecognitionTermsV1::from(r),
                 kind: posted.kind.clone(),
@@ -985,8 +974,8 @@ impl RecognitionEngine {
                 lineage_owners.entry(r.lineage).or_default().push(r.id);
             }
         }
-        for (key, a) in state.records().entries::<ActivityAdoptionV1>() {
-            audit_adoption(state, key, a, split.contains(&a.id), |r| {
+        for a in state.records().of::<ActivityAdoptionV1>() {
+            audit_adoption(state, a, split.contains(&a.id), |r| {
                 lineage_owners.get(&r.lineage).map(Vec::as_slice) == Some([r.id].as_slice())
             })?;
             adoptions.push(a.clone());
@@ -1036,19 +1025,15 @@ impl RecognitionEngine {
             .collect()
     }
 }
-/// Audit one retained adoption stored under `key` against `state`,
-/// except its ownership. `split` marks a correction's split replacement;
-/// `sole_owner` says whether a recognition is the only one of its lineage.
+/// Audit one retained adoption against `state`, except its ownership.
+/// `split` marks a correction's split replacement; `sole_owner` says whether
+/// a recognition is the only one of its lineage.
 pub(crate) fn audit_adoption(
     state: &DomainState,
-    key: RecordId,
     a: &ActivityAdoptionV1,
     split: bool,
     sole_owner: impl Fn(&RecognitionV1) -> bool,
 ) -> Result<(), EngineError> {
-    if key != RecordId::from(a.id) {
-        return Err(EngineError::refused("id").naming(a.id));
-    }
     let request = restore(state, a)?;
     if validate(state, &request, Admission::Audit, split)? != a.facets {
         return Err(EngineError::refused("facets").naming(a.id));
@@ -1098,13 +1083,10 @@ fn adoption_plan(
 /// Check prospective immutable ownership without mutating the caller state.
 fn prospective(state: &DomainState, records: &[AuthoritativeRecordV1]) -> DomainState {
     let mut prospective = state.clone();
-    for record in records {
-        if let AuthoritativeRecordV1::FinancialLeg(l) = record {
-            prospective
-                .records_mut()
-                .insert(RecordId::from(l.id), record.clone());
-        }
-    }
+    let legs = records
+        .iter()
+        .filter(|record| matches!(record, AuthoritativeRecordV1::FinancialLeg(_)));
+    prospective.records_mut().extend(legs.cloned());
     prospective
 }
 /// Plan the posted drafts of one segment replacement against the same prior

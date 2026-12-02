@@ -633,9 +633,9 @@ impl InvestmentEngine {
         // split days and basis numbers ignore it, while the freshness checks
         // still refuse a new record that reuses either ID.
         let mut released = state.clone();
-        released.records_mut().insert(
-            request.id.into(),
-            AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
+        released
+            .records_mut()
+            .insert(AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
                 id: request.id,
                 retired_action: old.id,
                 replacement_action: corrected.id,
@@ -643,8 +643,7 @@ impl InvestmentEngine {
                 retired_disposal_bases: vec![],
                 retired_lot_transfers: vec![],
                 reason: request.reason.clone(),
-            }),
-        );
+            }));
         for id in paid {
             if let Some(AuthoritativeRecordV1::Recognition(r)) =
                 released.records_mut().get_mut(&id.into())

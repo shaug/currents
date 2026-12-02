@@ -296,10 +296,10 @@ impl PolicyEngine {
     ) -> Result<Vec<ComponentId>, EngineError> {
         let mut after = state.clone();
         for record in Self::set(state, request)?.records {
-            let AuthoritativeRecordV1::DatasetPolicyRevision(revision) = &record else {
+            if !matches!(record, AuthoritativeRecordV1::DatasetPolicyRevision(_)) {
                 return Err(EngineError::refused("policy_id"));
-            };
-            after.records_mut().insert(revision.id.into(), record);
+            }
+            after.records_mut().insert(record);
         }
         let mut changed = Vec::new();
         for component in state.records().of::<AccountComponentV1>() {

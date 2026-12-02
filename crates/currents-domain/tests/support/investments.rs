@@ -319,10 +319,9 @@ pub fn import(
     };
     let input = BoundedEvidence::new("synthetic.csv", csv.as_bytes().to_vec(), context).unwrap();
     let batch = FileParser::parse(input, profile).unwrap();
-    state.records_mut().insert(
-        batch.receipt.id.into(),
-        AuthoritativeRecordV1::ImportReceipt(batch.receipt.clone()),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ImportReceipt(batch.receipt.clone()));
     let mut bindings = BTreeMap::new();
     for (observation, product) in batch.observations.into_iter().zip(batch.products) {
         let facet = &product.product.facets[0];
@@ -339,14 +338,12 @@ pub fn import(
                 amount,
             },
         );
-        state.records_mut().insert(
-            observation.id.into(),
-            AuthoritativeRecordV1::ObservationVersion(observation),
-        );
-        state.records_mut().insert(
-            product.id.into(),
-            AuthoritativeRecordV1::AddressedParseProduct(product),
-        );
+        state
+            .records_mut()
+            .insert(AuthoritativeRecordV1::ObservationVersion(observation));
+        state
+            .records_mut()
+            .insert(AuthoritativeRecordV1::AddressedParseProduct(product));
     }
     bindings
 }

@@ -105,7 +105,7 @@ fn cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry() {
         }
         assert!(currents_domain::expiry::PendingExpiryEngine::expire(&state, &bad).is_err());
     }
-    state.records_mut().insert(id(400), expiry.clone());
+    state.records_mut().insert(expiry.clone());
     assert!(currents_domain::expiry::PendingExpiryEngine::expire(&state, expiry_value).is_err());
     assert!(RecognitionEngine::pending(&state).unwrap().is_empty());
     assert!(
@@ -122,7 +122,7 @@ fn cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry() {
     bad["value"]["pending_adoption"] = serde_json::to_value(id::<RecordId>(999)).unwrap();
     state
         .records_mut()
-        .insert(id(400), serde_json::from_value(bad).unwrap());
+        .insert(serde_json::from_value(bad).unwrap());
     assert!(
         RecognitionEngine::pending(&state).is_err(),
         "projection cannot accept an unrelated expiry"
@@ -464,7 +464,7 @@ fn retain_association(projection: &mut DomainState, request: &AssociationRequest
             ),
             "unexpected association record"
         );
-        projection.records_mut().insert(record.id(), record);
+        projection.records_mut().insert(record);
     }
     let index = projection.accounting_mut().unwrap();
     for id in &request.revision.retired_recognitions {
@@ -849,10 +849,9 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
     receipt.id = id(18002);
     receipt.parser_version = "amount-correction/1".into();
     receipt.contents = vec![content.clone()];
-    state.records_mut().insert(
-        receipt.id.into(),
-        AuthoritativeRecordV1::ImportReceipt(receipt),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ImportReceipt(receipt));
     let wire = serde_json::json!({"kind":"RelationshipParseRevision","value":{
         "id":id::<RecordId>(18003),"receipt_id":id::<RecordId>(18002),"capture":capture,
         "prior_parse":null,"profile":content,"correction":profile,"row":row}});
@@ -861,7 +860,7 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
         parsed.is_ok(),
         "explicit retained correction must be supported: {parsed:?}"
     );
-    state.records_mut().insert(id(18003), parsed.unwrap());
+    state.records_mut().insert(parsed.unwrap());
     let corrected = CapturedFacetBindingV1 {
         parse_revision: Some(id(18003)),
         ..baseline.clone()
@@ -900,14 +899,14 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
     next.correction.corrections[0].amount = "5300".into();
     next.row.facets[0].amount = "5300".into();
     next_receipt.id = next.receipt_id;
-    state.records_mut().insert(
-        next_receipt.id.into(),
-        AuthoritativeRecordV1::ImportReceipt(next_receipt.clone()),
-    );
-    state.records_mut().insert(
-        next.id.into(),
-        AuthoritativeRecordV1::RelationshipParseRevision(next.clone()),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ImportReceipt(next_receipt.clone()));
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::RelationshipParseRevision(
+            next.clone(),
+        ));
     let latest = CapturedFacetBindingV1 {
         parse_revision: Some(next.id),
         ..corrected.clone()
@@ -930,14 +929,12 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
     next.id = id(18031);
     next.receipt_id = id(18030);
     next_receipt.id = next.receipt_id;
-    state.records_mut().insert(
-        next_receipt.id.into(),
-        AuthoritativeRecordV1::ImportReceipt(next_receipt),
-    );
-    state.records_mut().insert(
-        next.id.into(),
-        AuthoritativeRecordV1::RelationshipParseRevision(next),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ImportReceipt(next_receipt));
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::RelationshipParseRevision(next));
     assert!(IdentityEngine::captured_facet(&state, &latest, id::<UnitId>(1)).is_err());
     assert_eq!(
         IdentityEngine::retained_facet(&state, &corrected, id::<UnitId>(1))

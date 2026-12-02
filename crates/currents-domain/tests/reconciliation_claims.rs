@@ -232,10 +232,13 @@ impl World {
 
     /// Import receipt `n` reporting `coverage`, named as evidence.
     fn receipt(&mut self, n: u32, coverage: &Value) {
-        self.state.records_mut().insert(
-            id(n),
-            AuthoritativeRecordV1::ImportReceipt(import_receipt(n, source(), coverage)),
-        );
+        self.state
+            .records_mut()
+            .insert(AuthoritativeRecordV1::ImportReceipt(import_receipt(
+                n,
+                source(),
+                coverage,
+            )));
         if !self.evidence.contains(&id(n)) {
             self.evidence.push(id(n));
         }
@@ -261,39 +264,39 @@ impl World {
             tombstone_of: None,
             content_digest: Digest([0; 32]),
         };
-        self.state.records_mut().insert(
-            id(n),
-            AuthoritativeRecordV1::ObservationVersion(observation),
-        );
+        self.state
+            .records_mut()
+            .insert(AuthoritativeRecordV1::ObservationVersion(observation));
         let line = EvidenceLineV1 {
             observation: id(n),
             facet: id(n + 2),
         };
-        self.state.records_mut().insert(
-            id(n + 1),
-            AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
-                id: id(n + 1),
-                product: ParseProductV1 {
-                    source_version_id: id(n),
-                    parser_id: "synthetic".into(),
-                    parser_version: "1".into(),
-                    facets: vec![MovementFacetV1 {
-                        lineage_key: line.facet,
-                        kind,
-                        amount: SourceValue::Known(amount(value)),
-                        temporal,
-                    }],
+        self.state
+            .records_mut()
+            .insert(AuthoritativeRecordV1::AddressedParseProduct(
+                AddressedParseProductV1 {
+                    id: id(n + 1),
+                    product: ParseProductV1 {
+                        source_version_id: id(n),
+                        parser_id: "synthetic".into(),
+                        parser_version: "1".into(),
+                        facets: vec![MovementFacetV1 {
+                            lineage_key: line.facet,
+                            kind,
+                            amount: SourceValue::Known(amount(value)),
+                            temporal,
+                        }],
+                    },
+                    balance_kinds: if kind == ObservationKind::Balance {
+                        vec![BalanceFacetKindV1 {
+                            facet: line.facet,
+                            kind: BalanceKindV1::Unknown,
+                        }]
+                    } else {
+                        vec![]
+                    },
                 },
-                balance_kinds: if kind == ObservationKind::Balance {
-                    vec![BalanceFacetKindV1 {
-                        facet: line.facet,
-                        kind: BalanceKindV1::Unknown,
-                    }]
-                } else {
-                    vec![]
-                },
-            }),
-        );
+            ));
         line
     }
 
@@ -357,10 +360,10 @@ impl World {
         let ids = (leg.id, recognition.id);
         self.state
             .records_mut()
-            .insert(id(n), AuthoritativeRecordV1::FinancialLeg(leg));
+            .insert(AuthoritativeRecordV1::FinancialLeg(leg));
         self.state
             .records_mut()
-            .insert(id(n + 2), AuthoritativeRecordV1::Recognition(recognition));
+            .insert(AuthoritativeRecordV1::Recognition(recognition));
         ids
     }
 
@@ -703,7 +706,7 @@ fn cur_017_activity_digest_ignores_posting_ids() {
     world
         .state
         .records_mut()
-        .insert(id(7000), AuthoritativeRecordV1::Recognition(replacement));
+        .insert(AuthoritativeRecordV1::Recognition(replacement));
     world
         .state
         .accounting_mut()
@@ -1982,10 +1985,10 @@ fn cur_017_balance_kind_product() {
     let mut reparsed = product.clone();
     reparsed.id = id(S2 + 5);
     reparsed.balance_kinds[0].kind = BalanceKindV1::Posted;
-    world.state.records_mut().insert(
-        reparsed.id.into(),
-        AuthoritativeRecordV1::AddressedParseProduct(reparsed),
-    );
+    world
+        .state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::AddressedParseProduct(reparsed));
     assert!(
         ReconciliationEngine::evaluate(&world.state, &world.balance_request("2026-11-30", &[S2]))
             .is_err()
@@ -2215,10 +2218,12 @@ fn cur_017_relationship_settled() {
     // A later revision of the association changes the relationship.
     let (_, original) = association_fixtures::transfer_request();
     let revised = association_fixtures::revised_transfer(&original, id(1701));
-    world.state.records_mut().insert(
-        revised.revision.id.into(),
-        AuthoritativeRecordV1::AssociationRevision(revised.revision.clone()),
-    );
+    world
+        .state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::AssociationRevision(
+            revised.revision.clone(),
+        ));
     assert_eq!(
         applicability(&world.state, claim.id),
         invalidated(InvalidationReasonV1::Relationship)

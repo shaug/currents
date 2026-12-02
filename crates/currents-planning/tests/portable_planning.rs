@@ -79,13 +79,14 @@ fn state(c: &CommitmentV1) -> DomainState {
     for r in fixtures() {
         match r {
             AuthoritativeRecordV1::Dataset(mut d) => {
+                d.id = id(10);
                 d.household_timezone = SourceValue::Known(c.calendar_data.timezone.clone());
-                s.records_mut()
-                    .insert(id(10), AuthoritativeRecordV1::Dataset(d));
+                s.records_mut().insert(AuthoritativeRecordV1::Dataset(d));
             }
-            AuthoritativeRecordV1::AccountComponent(a) => {
+            AuthoritativeRecordV1::AccountComponent(mut a) => {
+                a.id = id(11);
                 s.records_mut()
-                    .insert(id(11), AuthoritativeRecordV1::AccountComponent(a));
+                    .insert(AuthoritativeRecordV1::AccountComponent(a));
             }
             _ => {}
         }
@@ -95,8 +96,7 @@ fn state(c: &CommitmentV1) -> DomainState {
 fn save(s: &mut DomainState, c: &CommitmentV1) {
     let plan = CommitmentEngine::new(calendar()).set(s, c).unwrap();
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
-    s.records_mut()
-        .insert(RecordId::from(c.id), plan.records[0].clone());
+    s.records_mut().insert(plan.records[0].clone());
 }
 /// The revision after `prior`: the same commitment one version later, under
 /// an ID of its own.

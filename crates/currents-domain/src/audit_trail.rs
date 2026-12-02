@@ -12,12 +12,13 @@ use crate::recognition::{
     Fact, Ownership, Pending, RecognitionEngine, audit_adoption, facet_of, fact,
 };
 use currents_types::{
+    associations::AssociationRevisionV1,
     errors::EngineError,
     ids::{
         AccountId, AdoptionId, CommitSeq, Digest, LegId, LineageId, ObservationId, PostingId,
-        RecognitionId, RecordId,
+        RecognitionId,
     },
-    ledger::RecognitionV1,
+    ledger::{RecognitionCorrectionRevisionV1, RecognitionV1, SegmentReemissionV1},
     recognition::{ActivityAdoptionV1, ActivityRequestV1, AdoptedFacetV1},
     records::AuthoritativeRecordV1,
     results::DomainCommitV1,
@@ -63,14 +64,15 @@ impl AuditTrail {
             owned,
             ..Self::default()
         };
-        for record in state.records().values() {
-            match record {
-                AuthoritativeRecordV1::RecognitionCorrectionRevision(_) => trail.corrected = true,
-                AuthoritativeRecordV1::AssociationRevision(_)
-                | AuthoritativeRecordV1::SegmentReemission(_) => trail.associated = true,
-                AuthoritativeRecordV1::Recognition(r) => trail.add_recognition(state, r),
-                _ => {}
-            }
+        let records = state.records();
+        trail.corrected = records
+            .of::<RecognitionCorrectionRevisionV1>()
+            .next()
+            .is_some();
+        trail.associated = records.of::<AssociationRevisionV1>().next().is_some()
+            || records.of::<SegmentReemissionV1>().next().is_some();
+        for r in records.of::<RecognitionV1>() {
+            trail.add_recognition(state, r);
         }
         for adoption in &adoptions {
             if let Some(id) = adoption.recognition()
@@ -386,7 +388,7 @@ impl AuditTrail {
                         .count()
                         == 1
             };
-            if audit_adoption(state, RecordId::from(a.id), a, false, sole).is_err() {
+            if audit_adoption(state, a, false, sole).is_err() {
                 return false;
             }
             let Ok(accounts) = crate::recognition::accounts(state, &a.legs) else {

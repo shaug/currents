@@ -7,7 +7,7 @@ use currents_types::{
     },
     errors::{EngineError, ErrorClass},
     evidence::RelationshipKind,
-    ids::{AssociationId, RecordId, UnitId},
+    ids::{AssociationId, UnitId},
     ledger::SegmentReemissionV1,
     results::DecisionPlan,
     state::DomainState,
@@ -91,9 +91,6 @@ impl IdentityEngine {
         let Some(capture) = state.records().find(binding.capture) else {
             return Err(unresolved(binding));
         };
-        if capture.id != binding.capture {
-            return Err(unresolved(binding));
-        }
         let mut versions = BTreeMap::<String, RelationshipSourceRowV1>::new();
         for candidate in state.records().of::<RelationshipCaptureV1>() {
             if candidate.source != capture.source {
@@ -165,9 +162,6 @@ impl IdentityEngine {
         let Some(receipt) = state.records().find(capture.receipt_id) else {
             return Err(unresolved(binding).naming(capture.receipt_id));
         };
-        if capture.id != binding.capture {
-            return Err(unresolved(binding));
-        }
         crate::relationship_evidence::validate_metadata(capture, receipt)?;
         let row = crate::relationship_parse::retained_row(state, binding)?;
         let facet = row
@@ -237,11 +231,6 @@ impl IdentityEngine {
     /// Each historical transition is separately admitted against its own prefix;
     /// this final audit must not reinterpret old evidence using the latest parser.
     pub fn audit(state: &DomainState) -> Result<(), EngineError> {
-        for (id, revision) in state.records().entries::<AssociationRevisionV1>() {
-            if id != RecordId::from(revision.id) {
-                return Err(conflict("id").naming(revision.id));
-            }
-        }
         let families: Vec<Vec<&AssociationRevisionV1>> = identities(state)
             .map(|identity| state.records().revisions(identity).collect())
             .collect();
@@ -305,7 +294,7 @@ impl IdentityEngine {
                 if !active.insert(*id)
                     || index.reversed.contains(id)
                     || index.recognitions.get(id).is_none_or(Vec::is_empty)
-                    || state.records().find(*id).is_none_or(|r| r.id != *id)
+                    || state.records().find(*id).is_none()
                 {
                     return Err(conflict("revision.recognitions").naming(*id));
                 }

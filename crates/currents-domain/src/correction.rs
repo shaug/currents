@@ -605,8 +605,8 @@ fn revised(
 fn holding(records: &[AuthoritativeRecordV1]) -> Result<DomainState, EngineError> {
     let mut held = DomainState::default();
     for record in records {
-        let id = record_id(record).ok_or_else(|| EngineError::refused("records"))?;
-        held.records_mut().insert(id, record.clone());
+        record_id(record).ok_or_else(|| EngineError::refused("records"))?;
+        held.records_mut().insert(record.clone());
     }
     Ok(held)
 }
@@ -679,8 +679,7 @@ fn live<'a>(
     let Some(original) = state.records().find(request.active_recognition) else {
         return Err(EngineError::refused("active_recognition").naming(request.active_recognition));
     };
-    if original.id != request.active_recognition
-        || index.prefix.through != state.through()
+    if index.prefix.through != state.through()
         || index.prefix.domain_digest != state.domain_digest()
         || index.prefix.native_head.semantics_version != 1
         || index.reversed.contains(&original.id)
@@ -1159,14 +1158,10 @@ fn original_adoption(
 ) -> Result<&ActivityAdoptionV1, EngineError> {
     let mut owners = state
         .records()
-        .entries::<ActivityAdoptionV1>()
-        .filter(|(_, a)| a.recognition() == Some(root));
-    let (key, owner) = owners.next().ok_or_else(EngineError::version)?;
-    if owners.next().is_some()
-        || key != RecordId::from(owner.id)
-        || owner.opening().is_some()
-        || owner.posted().is_none()
-    {
+        .of::<ActivityAdoptionV1>()
+        .filter(|a| a.recognition() == Some(root));
+    let owner = owners.next().ok_or_else(EngineError::version)?;
+    if owners.next().is_some() || owner.opening().is_some() || owner.posted().is_none() {
         return Err(EngineError::version());
     }
     Ok(owner)
@@ -1189,8 +1184,7 @@ fn retained_recognition<'a>(
     else {
         return Err(EngineError::refused(field).naming(id));
     };
-    if r.id != id
-        || r.kind != RecognitionKind::Activity
+    if r.kind != RecognitionKind::Activity
         || frozen.recognition_id != id
         || frozen.reverses.is_some()
         || r.postings.len() != frozen.postings.len()
@@ -1210,10 +1204,8 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
     // edge into its replacement.
     let mut edges = BTreeMap::new();
     let mut targets = BTreeSet::new();
-    for (id, revision) in state.records().entries::<RecognitionCorrectionRevisionV1>() {
-        if id != RecordId::from(revision.id) {
-            return Err(EngineError::refused("id").naming(id));
-        }
+    for revision in state.records().of::<RecognitionCorrectionRevisionV1>() {
+        let id = revision.id;
         if revision.prior_recognition == revision.replacement_recognition {
             return Err(EngineError::refused("replacement_recognition").naming(id));
         }

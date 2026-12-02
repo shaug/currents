@@ -70,10 +70,10 @@ pub fn state() -> DomainState {
     dataset.ownership_perimeter = vec![];
     state
         .records_mut()
-        .insert(id(100), AuthoritativeRecordV1::Dataset(dataset));
-    state.records_mut().insert(
-        id(101),
-        AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+        .insert(AuthoritativeRecordV1::Dataset(dataset));
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(101),
             revision: RevisionV1::first(id(101)),
             units: vec![UnitDefinition {
@@ -82,8 +82,7 @@ pub fn state() -> DomainState {
                 native_code: "USD".into(),
                 kind: UnitKind::Currency,
             }],
-        }),
-    );
+        }));
     state
 }
 
@@ -111,11 +110,7 @@ pub fn catalog() -> CatalogRequestV1 {
 }
 
 pub fn apply(state: &mut DomainState, plan: &DecisionPlan) {
-    for record in &plan.records {
-        let value = serde_json::to_value(record).unwrap();
-        let id = serde_json::from_value(value["value"]["id"].clone()).unwrap();
-        state.records_mut().insert(id, record.clone());
-    }
+    state.records_mut().extend(plan.records.iter().cloned());
     let through = CommitSeq(state.through().0 + 1);
     state.set_through(through);
     if let Some(index) = state.accounting_mut() {
@@ -186,34 +181,34 @@ pub fn evidence(
         tombstone_of: None,
         content_digest: Digest([0; 32]),
     };
-    state.records_mut().insert(
-        id(n),
-        AuthoritativeRecordV1::ObservationVersion(observation),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ObservationVersion(observation));
     let binding = SourceFacetBindingV1 {
         observation: id(n),
         parse_product: id(n + 1),
         facet: id(900),
         amount: amount(value),
     };
-    state.records_mut().insert(
-        id(n + 1),
-        AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
-            id: id(n + 1),
-            product: ParseProductV1 {
-                source_version_id: id(n),
-                parser_id: "synthetic".into(),
-                parser_version: "1".into(),
-                facets: vec![MovementFacetV1 {
-                    lineage_key: binding.facet,
-                    kind: ObservationKind::Movement,
-                    amount: SourceValue::Known(binding.amount),
-                    temporal: date("2026-11-01"),
-                }],
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::AddressedParseProduct(
+            AddressedParseProductV1 {
+                id: id(n + 1),
+                product: ParseProductV1 {
+                    source_version_id: id(n),
+                    parser_id: "synthetic".into(),
+                    parser_version: "1".into(),
+                    facets: vec![MovementFacetV1 {
+                        lineage_key: binding.facet,
+                        kind: ObservationKind::Movement,
+                        amount: SourceValue::Known(binding.amount),
+                        temporal: date("2026-11-01"),
+                    }],
+                },
+                balance_kinds: vec![],
             },
-            balance_kinds: vec![],
-        }),
-    );
+        ));
     binding
 }
 
@@ -235,7 +230,7 @@ pub fn activity_state() -> DomainState {
     policy.revision = RevisionV1::first(policy.id);
     state
         .records_mut()
-        .insert(id(104), AuthoritativeRecordV1::DatasetPolicy(policy));
+        .insert(AuthoritativeRecordV1::DatasetPolicy(policy));
     state
 }
 
@@ -325,7 +320,7 @@ pub fn monetary_state() -> DomainState {
     };
     state
         .records_mut()
-        .insert(id(103), AuthoritativeRecordV1::DateConversionPolicy(policy));
+        .insert(AuthoritativeRecordV1::DateConversionPolicy(policy));
     let mut index = AccountingIndexV1::empty(NativeHead {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),

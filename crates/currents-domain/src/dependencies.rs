@@ -254,32 +254,20 @@ pub(crate) fn live_legs(state: &DomainState) -> Result<Vec<&FinancialLegV1>, Eng
             let Some(leg) = state.records().find(*id) else {
                 return Err(incomplete());
             };
-            if leg.id != *id {
-                return Err(EngineError::refused("leg_ids").naming(*id));
-            }
             legs.insert(*id, leg);
         }
     }
     Ok(legs.into_values().collect())
 }
 
-/// Whether the leg stored under `id` is live: a live Activity recognition
-/// lists it, as `live_legs` reads it. `reversed` holds the recognitions the
-/// current index records as reversed.
-fn live(
-    state: &DomainState,
-    reversed: &BTreeSet<RecognitionId>,
-    id: RecordId,
-    leg: &FinancialLegV1,
-) -> Result<bool, EngineError> {
-    let listed = state
+/// Whether `leg` is live: a live Activity recognition lists it, as
+/// `live_legs` reads it. `reversed` holds the recognitions the current index
+/// records as reversed.
+fn live(state: &DomainState, reversed: &BTreeSet<RecognitionId>, leg: &FinancialLegV1) -> bool {
+    state
         .records()
         .listing(leg.id)
-        .any(|r| r.kind == RecognitionKind::Activity && !reversed.contains(&r.id));
-    if listed && RecordId::from(leg.id) != id {
-        return Err(EngineError::refused("leg_ids").naming(leg.id));
-    }
-    Ok(listed)
+        .any(|r| r.kind == RecognitionKind::Activity && !reversed.contains(&r.id))
 }
 
 /// The live legs on `account`, in leg order: what `live_legs` holds there,
@@ -290,8 +278,8 @@ pub(crate) fn live_legs_on(
 ) -> Result<Vec<&FinancialLegV1>, EngineError> {
     let reversed = &current_index(state)?.reversed;
     let mut legs = Vec::new();
-    for (id, leg) in state.records().legs_on(account) {
-        if live(state, reversed, id, leg)? {
+    for leg in state.records().legs_on(account) {
+        if live(state, reversed, leg) {
             legs.push(leg);
         }
     }
@@ -314,8 +302,8 @@ pub(crate) fn relevant_legs<'s>(
         .map(|leg| (leg.id, *leg))
         .collect();
     for named in scope.evidence {
-        for (id, leg) in state.records().allocating(*named) {
-            if live(state, reversed, id, leg)? {
+        for leg in state.records().allocating(*named) {
+            if live(state, reversed, leg) {
                 legs.insert(leg.id, leg);
             }
         }

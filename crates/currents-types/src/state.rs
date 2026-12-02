@@ -51,6 +51,14 @@ pub trait RecordKind: 'static {
     /// The record as this kind, or `None` when it is another kind.
     fn of(record: &AuthoritativeRecordV1) -> Option<&Self>;
 }
+/// A record kind, named by its type: `Kind::of::<RecognitionV1>()`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Kind(&'static str);
+impl Kind {
+    pub const fn of<K: RecordKind>() -> Self {
+        Self(K::KIND)
+    }
+}
 /// An identifier that names records of exactly one kind.
 pub trait KindId: Id + Into<RecordId> {
     type Record: RecordKind<Id = Self>;
@@ -207,8 +215,8 @@ kinds!(
     SplitCorrection(SplitCorrectionV1, SplitCorrectionId),
 );
 
-/// Records by ID, with the IDs of each kind, the revisions of each record on
-/// the shared revision shape, the parse products of each
+/// Records, each under its own ID, with the IDs of each kind, the revisions
+/// of each record on the shared revision shape, the parse products of each
 /// observation version, the adoptions with an opening, the records that bind
 /// each facet, the observation versions with each source and original ID,
 /// the import receipts from each source, the legs on each account, the legs
@@ -217,11 +225,11 @@ kinds!(
 /// scan of every record gives them.
 ///
 /// `insert` and `remove` keep the index current. A record borrowed for
-/// change may change its kind, so `get_mut` and `values_mut` drop the index
-/// and the next read builds it again, which costs one pass over the records.
-/// Replay writes only through `insert` and `remove`; the planners that edit a
-/// record in place do so on a copy of the whole state, which already costs a
-/// pass.
+/// change must keep its ID but may change its kind, so `get_mut` and
+/// `values_mut` drop the index and the next read builds it again, which
+/// costs one pass over the records. Replay writes only through `insert` and
+/// `remove`; the planners that edit a record in place do so on a copy of the
+/// whole state, which already costs a pass.
 #[derive(Clone, Debug, Default)]
 pub struct Records {
     all: BTreeMap<RecordId, AuthoritativeRecordV1>,
@@ -460,16 +468,15 @@ impl Records {
         self.listed(self.index().kinds.get(K::KIND))
             .filter_map(|(id, record)| Some((id, K::of(record)?)))
     }
-    /// Every record of the named kinds with its ID, in ID order across them.
-    /// Name each kind by its [`RecordKind::KIND`].
-    pub fn of_kinds(
-        &self,
-        kinds: &[&str],
-    ) -> impl Iterator<Item = (RecordId, &AuthoritativeRecordV1)> {
+    /// Every record of `kinds` with its ID, in ID order across them.
+    pub fn of_kinds<'a>(
+        &'a self,
+        kinds: &[Kind],
+    ) -> impl Iterator<Item = (RecordId, &'a AuthoritativeRecordV1)> + use<'a> {
         let index = self.index();
         let ids: BTreeSet<RecordId> = kinds
             .iter()
-            .filter_map(|kind| index.kinds.get(kind))
+            .filter_map(|kind| index.kinds.get(kind.0))
             .flatten()
             .copied()
             .collect();
@@ -561,34 +568,31 @@ impl Records {
         self.listed(self.index().receipts.get(source))
             .filter_map(|(_, record)| ImportReceiptV1::of(record))
     }
-    /// Every leg on `account` with the ID it is stored under, in ID order.
+    /// Every leg on `account`, in ID order.
     pub fn legs_on(
         &self,
         account: AccountId,
-    ) -> impl DoubleEndedIterator<Item = (RecordId, &FinancialLegV1)> + Clone {
+    ) -> impl DoubleEndedIterator<Item = &FinancialLegV1> + Clone {
         self.listed(self.index().legs.get(&account))
-            .filter_map(|(id, record)| Some((id, leg(record)?)))
+            .filter_map(|(_, record)| leg(record))
     }
-    /// Every leg that allocates the observation `observation` names, with
-    /// the ID it is stored under, in ID order.
+    /// Every leg that allocates the observation `observation` names, in ID
+    /// order.
     pub fn allocating(
         &self,
         observation: impl Into<RecordId>,
-    ) -> impl DoubleEndedIterator<Item = (RecordId, &FinancialLegV1)> + Clone {
+    ) -> impl DoubleEndedIterator<Item = &FinancialLegV1> + Clone {
         self.listed(self.index().allocating.get(&observation.into()))
-            .filter_map(|(id, record)| Some((id, leg(record)?)))
+            .filter_map(|(_, record)| leg(record))
     }
     /// Every recognition that lists `leg`, in ID order.
     pub fn listing(&self, leg: LegId) -> impl DoubleEndedIterator<Item = &RecognitionV1> + Clone {
         self.listed(self.index().listing.get(&leg))
             .filter_map(|(_, record)| RecognitionV1::of(record))
     }
-    /// Store `record` under `id` and return the record it replaces.
-    pub fn insert(
-        &mut self,
-        id: RecordId,
-        record: AuthoritativeRecordV1,
-    ) -> Option<AuthoritativeRecordV1> {
+    /// Store `record` under its own ID and return the record it replaces.
+    pub fn insert(&mut self, record: AuthoritativeRecordV1) -> Option<AuthoritativeRecordV1> {
+        let id = record.id();
         let prior = self.all.insert(id, record);
         if let Some(index) = self.index.get_mut() {
             if let Some(prior) = &prior {
@@ -634,15 +638,15 @@ impl std::ops::Index<&RecordId> for Records {
         &self.all[id]
     }
 }
-impl Extend<(RecordId, AuthoritativeRecordV1)> for Records {
-    fn extend<T: IntoIterator<Item = (RecordId, AuthoritativeRecordV1)>>(&mut self, records: T) {
-        for (id, record) in records {
-            self.insert(id, record);
+impl Extend<AuthoritativeRecordV1> for Records {
+    fn extend<T: IntoIterator<Item = AuthoritativeRecordV1>>(&mut self, records: T) {
+        for record in records {
+            self.insert(record);
         }
     }
 }
-impl FromIterator<(RecordId, AuthoritativeRecordV1)> for Records {
-    fn from_iter<T: IntoIterator<Item = (RecordId, AuthoritativeRecordV1)>>(records: T) -> Self {
+impl FromIterator<AuthoritativeRecordV1> for Records {
+    fn from_iter<T: IntoIterator<Item = AuthoritativeRecordV1>>(records: T) -> Self {
         let mut all = Self::default();
         all.extend(records);
         all
@@ -761,7 +765,7 @@ impl DomainState {
             .records
             .iter()
             .filter(|(id, _)| first_commits.contains_key(id))
-            .map(|(id, record)| (*id, record.clone()))
+            .map(|(_, record)| record.clone())
             .collect();
         Some(Self {
             domain_digest: accounting.prefix.domain_digest,

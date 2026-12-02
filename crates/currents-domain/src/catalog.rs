@@ -13,7 +13,7 @@ use currents_types::{
     records::{AuthoritativeRecordV1, RevisionV1},
     requests::SetAccountCatalogV1,
     results::{AccountingIntent, DecisionPlan, MetadataDeclarationV1, NoEffectV1},
-    state::{DomainState, RecordKind},
+    state::{DomainState, Kind},
     time::{SourceValue, TemporalValue},
 };
 use std::collections::BTreeSet;
@@ -151,9 +151,9 @@ pub(crate) fn validate_aliases(
             return Err(EngineError::refused("catalog.aliases"));
         }
         for (_, record) in state.records().of_kinds(&[
-            AccountComponentV1::KIND,
-            AccountCatalogRevisionV1::KIND,
-            AccountAliasV1::KIND,
+            Kind::of::<AccountComponentV1>(),
+            Kind::of::<AccountCatalogRevisionV1>(),
+            Kind::of::<AccountAliasV1>(),
         ]) {
             let binding = match record {
                 AuthoritativeRecordV1::AccountComponent(a) => {

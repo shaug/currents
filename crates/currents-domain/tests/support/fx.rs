@@ -83,14 +83,13 @@ pub fn eur_cents(cents: i128) -> Amount {
 /// XE, FU and FE committed.
 pub fn world() -> DomainState {
     let mut state = monetary_state();
-    state.records_mut().insert(
-        id(EUR + 1),
-        AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(EUR + 1),
             revision: RevisionV1::first(id(EUR + 1)),
             units: vec![eur()],
-        }),
-    );
+        }));
     let index = state.accounting_mut().unwrap();
     index.units.insert(unit_id(EUR), eur());
     for request in [

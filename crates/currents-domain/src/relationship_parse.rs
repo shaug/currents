@@ -97,9 +97,6 @@ fn capture(state: &DomainState, id: CaptureId) -> Result<&RelationshipCaptureV1,
         return Err(EngineError::refused("capture").naming(c.receipt_id));
     };
     crate::relationship_evidence::validate_metadata(c, r)?;
-    if c.id != id {
-        return Err(EngineError::refused("capture").naming(id));
-    }
     Ok(c)
 }
 /// Pure verification also used by domain replay. Authenticated replay separately
@@ -149,9 +146,6 @@ pub(crate) fn validate(
         let Some(r) = state.records().find(prior.receipt_id) else {
             return Err(EngineError::refused("receipt_id").naming(prior.receipt_id));
         };
-        if prior.id != id {
-            return Err(EngineError::refused("prior_parse").naming(id));
-        }
         current = prior;
         current_receipt = r;
     }
@@ -188,7 +182,7 @@ pub fn retained_row(
     let Some(r) = state.records().find(p.receipt_id) else {
         return Err(EngineError::refused("parse_revision").naming(p.receipt_id));
     };
-    if p.id != id || p.capture != c.id {
+    if p.capture != c.id {
         return Err(EngineError::refused("parse_revision").naming(id));
     }
     if p.row.source_record != binding.source_record {

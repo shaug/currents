@@ -98,10 +98,9 @@ fn state() -> DomainState {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     }));
-    state.records_mut().insert(
-        id(900),
-        AuthoritativeRecordV1::DateConversionPolicy(policy()),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::DateConversionPolicy(policy()));
     state
 }
 fn metadata(state: &DomainState) -> AccountingBatchV1 {
@@ -383,10 +382,10 @@ fn cur_009_2() {
             offset: "-07:00".into(),
         }],
     )));
-    s.records_mut().insert(
-        explicit.id.into(),
-        AuthoritativeRecordV1::DateConversionPolicy(explicit.clone()),
-    );
+    s.records_mut()
+        .insert(AuthoritativeRecordV1::DateConversionPolicy(
+            explicit.clone(),
+        ));
     instant_recognition.date_policy.version = 2;
     let frozen = AccountingAdapter::freeze(
         &AccountingIntent::Recognitions(vec![instant_recognition]),
@@ -1078,10 +1077,8 @@ fn an_entry_uses_a_date_policy_revision_an_earlier_commit_wrote() {
     r.date_policy.version = 2;
     let advanced = |written: Vec<AuthoritativeRecordV1>| {
         let mut s = declared();
-        s.records_mut().insert(
-            next.id.into(),
-            AuthoritativeRecordV1::DateConversionPolicy(next.clone()),
-        );
+        s.records_mut()
+            .insert(AuthoritativeRecordV1::DateConversionPolicy(next.clone()));
         let batch = AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![r.clone()]), &s)
             .unwrap();
         let mut records = vec![AuthoritativeRecordV1::Recognition(r.clone())];

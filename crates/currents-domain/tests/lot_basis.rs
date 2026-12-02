@@ -1760,14 +1760,12 @@ fn revised(
     product.id = id(n + 1);
     product.product.source_version_id = id(n);
     product.product.facets[0].amount = SourceValue::Known(amount);
-    state.records_mut().insert(
-        observation.id.into(),
-        AuthoritativeRecordV1::ObservationVersion(observation),
-    );
-    state.records_mut().insert(
-        product.id.into(),
-        AuthoritativeRecordV1::AddressedParseProduct(product),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ObservationVersion(observation));
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::AddressedParseProduct(product));
     SourceFacetBindingV1 {
         observation: id(n),
         parse_product: id(n + 1),
@@ -1910,10 +1908,9 @@ fn claimed_on(state: &DomainState, account: u32, end: &str) -> DomainState {
     };
     claim.status = ReconciliationStatus::Proposed;
     let mut state = state.clone();
-    state.records_mut().insert(
-        claim.id.into(),
-        AuthoritativeRecordV1::ReconciliationClaim(claim),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::ReconciliationClaim(claim));
     state
 }
 

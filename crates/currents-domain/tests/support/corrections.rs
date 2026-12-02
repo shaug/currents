@@ -132,10 +132,11 @@ pub fn note(n: u32, target: LegId) -> AuthoritativeRecordV1 {
 pub fn holding(state: &DomainState, claims: Vec<AuthoritativeRecordV1>) -> DomainState {
     let mut state = state.clone();
     for record in claims {
-        let AuthoritativeRecordV1::ReconciliationClaim(claim) = &record else {
-            panic!("claims only")
-        };
-        state.records_mut().insert(claim.id.into(), record);
+        assert!(
+            matches!(record, AuthoritativeRecordV1::ReconciliationClaim(_)),
+            "claims only"
+        );
+        state.records_mut().insert(record);
     }
     state
 }

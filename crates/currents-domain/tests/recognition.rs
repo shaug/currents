@@ -163,10 +163,9 @@ fn pending_reparse_and_source_revision_cannot_create_another_exposure() {
     };
     reparse.id = id(205);
     reparse.product.parser_version = "2".into();
-    state.records_mut().insert(
-        id(205),
-        AuthoritativeRecordV1::AddressedParseProduct(reparse),
-    );
+    state
+        .records_mut()
+        .insert(AuthoritativeRecordV1::AddressedParseProduct(reparse));
     let mut next = binding;
     next.parse_product = id(205);
     assert!(RecognitionEngine::adopt(&state, &pending(next, 400)).is_err());
@@ -551,7 +550,7 @@ fn retained_reparse_cannot_rename_an_owned_facet() {
     p.product.facets[0].lineage_key = id(901);
     state
         .records_mut()
-        .insert(id(205), AuthoritativeRecordV1::AddressedParseProduct(p));
+        .insert(AuthoritativeRecordV1::AddressedParseProduct(p));
     let renamed = SourceFacetBindingV1 {
         observation: id(200),
         parse_product: id(205),
@@ -610,7 +609,7 @@ fn an_adoption_names_a_policy_version_the_records_hold() {
     };
     state
         .records_mut()
-        .insert(id(105), AuthoritativeRecordV1::DatasetPolicy(second));
+        .insert(AuthoritativeRecordV1::DatasetPolicy(second));
     assert!(RecognitionEngine::adopt(&state, &later).is_ok());
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
     // A reference names the policy's identity, never a revision's own ID or
