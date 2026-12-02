@@ -59,6 +59,7 @@ fn commitment() -> CommitmentV1 {
         })
         .unwrap();
     c.id = id(25);
+    c.revision.identity = c.id;
     *c.calendar_data = calendar().calendar_data();
     c.provenance.kind = DecisionKind::Planning;
     c.amounts = nominal(10001);
@@ -97,20 +98,29 @@ fn save(s: &mut DomainState, c: &CommitmentV1) {
     s.records_mut()
         .insert(RecordId::from(c.id), plan.records[0].clone());
 }
+/// The revision after `prior`: the same commitment one version later, under
+/// an ID of its own.
+fn revise(prior: &CommitmentV1) -> CommitmentV1 {
+    let mut c = prior.clone();
+    c.revision.version += 1;
+    c.revision.prior = Some(prior.id);
+    let n = c.revision.identity.uuid().as_u128() + (u128::from(c.revision.version) << 64);
+    c.id = Id::new(format!("{n:032x}").parse().unwrap()).unwrap();
+    c
+}
 fn key(c: &CommitmentV1, n: u64) -> OccurrenceKeyV1 {
     OccurrenceKeyV1 {
-        commitment_id: c.id,
+        commitment_id: c.revision.identity,
         series_generation: c.series_generation,
         ordinal: Ordinal(n),
     }
 }
 fn pattern(prior: &CommitmentV1, from: u64, day: u8, not_before: &str) -> CommitmentV1 {
-    let mut c = prior.clone();
-    c.version += 1;
+    let mut c = revise(prior);
     c.series_generation += 1;
     c.recurrence = monthly(RecurrenceDayV1::Day(day));
     c.supersession = Some(CommitmentSupersessionV1 {
-        prior_version: prior.version,
+        prior_version: prior.revision.version,
         prior_generation: prior.series_generation,
         from_ordinal: Ordinal(from),
         not_before: CivilDateV1(date(not_before)),
@@ -379,7 +389,7 @@ fn cur_025_3() {
     save(&mut s, &c);
     let mut history = vec![c.clone()];
     let old = calendar().expand(&c, c.start.0, 1).unwrap();
-    c.version += 1;
+    c = revise(&c);
     c.amounts = nominal(20001);
     c.legs[0].amounts = c.amounts.clone();
     c.due_date = CivilDateV1(date("2024-02-01"));
@@ -408,7 +418,7 @@ fn cur_025_3() {
     );
     assert_eq!(resolve_occurrence(&history, &key(&c, 1)).unwrap(), None);
     // A later amount/date edit retains the generation's original transition.
-    next.version += 1;
+    next = revise(&next);
     next.legs[0].amounts = nominal(30001);
     save(&mut s, &next);
     history.push(next.clone());
@@ -458,8 +468,7 @@ fn cur_025_3() {
             .unwrap();
         assert!(saved.iter().any(|o| o.key == target));
         for removal in ["cancel", "skip", "end", "start"] {
-            let mut removed = latest.clone();
-            removed.version += 1;
+            let mut removed = revise(latest);
             match removal {
                 "cancel" | "skip" => removed.exceptions.push(PlanningExceptionV1 {
                     ordinal: Ordinal(0),
@@ -619,16 +628,32 @@ fn cur_025_3() {
             .set(&s, &absent_transition)
             .is_err()
     );
-    let mut invalid_version = third.clone();
-    invalid_version.version += 2;
-    assert!(
-        CommitmentEngine::new(calendar())
-            .set(&s, &invalid_version)
-            .is_err()
-    );
-    let mut stale = c.clone();
-    stale.version = 1;
-    assert!(CommitmentEngine::new(calendar()).set(&s, &stale).is_err());
+    // A revision names its prior, the current revision, and the version
+    // after it, under an ID no record has.
+    let mut invalid_version = revise(&third);
+    invalid_version.revision.version += 1;
+    let mut stale = revise(&c);
+    stale.id = id(77);
+    let mut reused = revise(&third);
+    reused.id = c.id;
+    let mut foreign = revise(&third);
+    foreign.revision.identity = id(99);
+    for (revision, field) in [
+        (invalid_version, "revision.version"),
+        (stale, "revision.prior"),
+        (reused, "id"),
+        (foreign, "revision.identity"),
+    ] {
+        assert_eq!(
+            CommitmentEngine::new(calendar())
+                .set(&s, &revision)
+                .unwrap_err()
+                .field
+                .as_ref()
+                .map(|f| f.as_str()),
+            Some(field)
+        );
+    }
 }
 #[test]
 fn cur_025_4() {
@@ -682,8 +707,7 @@ fn supersession_boundary_regressions() {
                 reason: "Synthetic surviving pre-cutoff date shift".into(),
             });
         }
-        let mut second = first.clone();
-        second.version = 2;
+        let mut second = revise(&first);
         second.series_generation = 2;
         second.recurrence = weekly(1);
         second.start = CivilDateV1(date("2024-01-20"));
@@ -723,8 +747,7 @@ fn supersession_boundary_regressions() {
         let saved = planner.expand_history(&history, first.start.0, 1).unwrap();
         let saved_wire = serde_json::to_string(&saved).unwrap();
         let lower = if shifted { "2024-01-16" } else { "2024-01-11" };
-        let mut safe = second.clone();
-        safe.version += 1;
+        let mut safe = revise(&second);
         safe.start = CivilDateV1(date(lower));
         safe.due_date = safe.start;
         safe.legs[0].amounts = nominal(42001);
@@ -750,8 +773,7 @@ fn supersession_boundary_regressions() {
             .unwrap(),
             saved_wire
         );
-        let mut unsafe_edit = safe.clone();
-        unsafe_edit.version += 1;
+        let mut unsafe_edit = revise(&safe);
         unsafe_edit.start = CivilDateV1(date(if shifted { "2024-01-15" } else { "2024-01-01" }));
         unsafe_edit.due_date = unsafe_edit.start;
         assert!(
@@ -769,17 +791,16 @@ fn supersession_boundary_regressions() {
 
         // A legal earlier anchor can leave ordinal zero inactive. The following
         // transition must inherit the earlier generation's boundary, not reopen it.
-        safe.version += 1;
+        safe = revise(&safe);
         safe.due_date = first.due_date;
         save(&mut accepted, &safe);
         history.push(safe.clone());
-        let mut third = safe.clone();
-        third.version += 1;
+        let mut third = revise(&safe);
         third.series_generation += 1;
         third.recurrence = daily(2);
         third.due_date = third.start;
         third.supersession = Some(CommitmentSupersessionV1 {
-            prior_version: safe.version,
+            prior_version: safe.revision.version,
             prior_generation: safe.series_generation,
             from_ordinal: Ordinal(0),
             not_before: CivilDateV1(date(lower)),
@@ -802,7 +823,7 @@ fn supersession_boundary_regressions() {
                 .filter(|o| o.key.series_generation == 3)
                 .all(|o| o.due_date.0 >= date(lower))
         );
-        third.version += 1;
+        third = revise(&third);
         third.start = CivilDateV1(date("2024-01-01"));
         third.due_date = third.start;
         assert!(
@@ -828,8 +849,7 @@ fn supersession_boundary_edge_controls() {
         legs: vec![],
         reason: "Synthetic final representable date".into(),
     }];
-    let mut next = first.clone();
-    next.version = 2;
+    let mut next = revise(&first);
     next.series_generation = 2;
     next.recurrence = weekly(1);
     next.start = CivilDateV1(date("9999-10-11"));

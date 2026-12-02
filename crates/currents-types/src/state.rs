@@ -36,7 +36,7 @@ use crate::{
     policy::{DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1, OwnershipPerimeterV1},
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1, PendingExpiryV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationStatus},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
 };
 use std::collections::{BTreeMap, BTreeSet, btree_map};
 use std::sync::OnceLock;
@@ -54,6 +54,16 @@ pub trait RecordKind: 'static {
 /// An identifier that names records of exactly one kind.
 pub trait KindId: Id + Into<RecordId> {
     type Record: RecordKind<Id = Self>;
+}
+/// A kind that keeps every revision of a record, each under its own ID, on
+/// the shared [`RevisionV1`] shape.
+pub trait Revised: RecordKind {
+    fn revision(&self) -> &RevisionV1<Self::Id>;
+}
+impl Revised for CommitmentV1 {
+    fn revision(&self) -> &RevisionV1<CommitmentId> {
+        &self.revision
+    }
 }
 macro_rules! kinds { ($($variant:ident($ty:ty, $id:ty)),+ $(,)?) => {
 /// Each kind's [`RecordKind::KIND`].
@@ -132,7 +142,8 @@ kinds!(
     SplitCorrection(SplitCorrectionV1, SplitCorrectionId),
 );
 
-/// Records by ID, with the IDs of each kind, the parse products of each
+/// Records by ID, with the IDs of each kind, the revisions of each record on
+/// the shared revision shape, the parse products of each
 /// observation version, the adoptions with an opening, the records that bind
 /// each facet, the association revisions that replace each revision, the
 /// observation versions that revise each version, the observation versions
@@ -156,16 +167,26 @@ pub struct Records {
 #[derive(Clone, Debug, Default)]
 struct Index {
     kinds: BTreeMap<&'static str, BTreeSet<RecordId>>,
+    /// Each revision's version and ID, by the identity it names.
+    revised: BTreeMap<RecordId, BTreeSet<(u32, RecordId)>>,
     parsed: BTreeMap<ObservationId, BTreeSet<RecordId>>,
     openings: BTreeSet<RecordId>,
     bindings: BTreeMap<FacetId, BTreeSet<RecordId>>,
-    successors: BTreeMap<AssociationId, BTreeSet<RecordId>>,
-    revisions: BTreeMap<ObservationId, BTreeSet<RecordId>>,
+    superseding: BTreeMap<AssociationId, BTreeSet<RecordId>>,
+    successors: BTreeMap<ObservationId, BTreeSet<RecordId>>,
     aliased: BTreeMap<(SourceIdentityV1, String), BTreeSet<RecordId>>,
     receipts: BTreeMap<SourceIdentityV1, BTreeSet<RecordId>>,
     legs: BTreeMap<AccountId, BTreeSet<RecordId>>,
     allocating: BTreeMap<RecordId, BTreeSet<RecordId>>,
     listing: BTreeMap<LegId, BTreeSet<RecordId>>,
+}
+/// The identity and version of a record on the shared revision shape.
+fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
+    fn of<K: Revised>(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
+        let revision = K::of(record)?.revision();
+        Some((revision.identity.into(), revision.version))
+    }
+    of::<CommitmentV1>(record)
 }
 fn parsed_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
     match record {
@@ -257,6 +278,12 @@ fn drop_id<K: Ord>(index: &mut BTreeMap<K, BTreeSet<RecordId>>, key: K, id: Reco
 impl Index {
     fn add(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
         self.kinds.entry(record.kind()).or_default().insert(id);
+        if let Some((identity, version)) = revision(record) {
+            self.revised
+                .entry(identity)
+                .or_default()
+                .insert((version, id));
+        }
         if let Some(version) = parsed_version(record) {
             self.parsed.entry(version).or_default().insert(id);
         }
@@ -267,10 +294,10 @@ impl Index {
             self.bindings.entry(facet).or_default().insert(id);
         }
         if let Some(prior) = prior_revision(record) {
-            self.successors.entry(prior).or_default().insert(id);
+            self.superseding.entry(prior).or_default().insert(id);
         }
         if let Some(prior) = prior_version(record) {
-            self.revisions.entry(prior).or_default().insert(id);
+            self.successors.entry(prior).or_default().insert(id);
         }
         for key in alias_keys(record) {
             self.aliased.entry(key).or_default().insert(id);
@@ -291,6 +318,14 @@ impl Index {
     }
     fn remove(&mut self, id: RecordId, record: &AuthoritativeRecordV1) {
         drop_id(&mut self.kinds, record.kind(), id);
+        if let Some((identity, version)) = revision(record)
+            && let btree_map::Entry::Occupied(mut revisions) = self.revised.entry(identity)
+        {
+            revisions.get_mut().remove(&(version, id));
+            if revisions.get().is_empty() {
+                revisions.remove();
+            }
+        }
         if let Some(version) = parsed_version(record) {
             drop_id(&mut self.parsed, version, id);
         }
@@ -299,10 +334,10 @@ impl Index {
             drop_id(&mut self.bindings, facet, id);
         }
         if let Some(prior) = prior_revision(record) {
-            drop_id(&mut self.successors, prior, id);
+            drop_id(&mut self.superseding, prior, id);
         }
         if let Some(prior) = prior_version(record) {
-            drop_id(&mut self.revisions, prior, id);
+            drop_id(&mut self.successors, prior, id);
         }
         for key in alias_keys(record) {
             drop_id(&mut self.aliased, key, id);
@@ -417,7 +452,28 @@ impl Records {
     }
     /// Whether an association revision names `revision` as its prior.
     pub fn superseded(&self, revision: AssociationId) -> bool {
-        self.index().successors.contains_key(&revision)
+        self.index().superseding.contains_key(&revision)
+    }
+    /// Every revision of the record `identity` names, oldest version first.
+    pub fn revisions<I: KindId>(
+        &self,
+        identity: I,
+    ) -> impl DoubleEndedIterator<Item = &I::Record> + Clone
+    where
+        I::Record: Revised,
+    {
+        let revisions = self.index().revised.get(&identity.into());
+        revisions
+            .into_iter()
+            .flatten()
+            .filter_map(|(_, id)| I::Record::of(self.all.get(id)?))
+    }
+    /// The latest revision of the record `identity` names.
+    pub fn current<I: KindId>(&self, identity: I) -> Option<&I::Record>
+    where
+        I::Record: Revised,
+    {
+        self.revisions(identity).next_back()
     }
     /// The records under `ids`, each with its ID, in ID order.
     fn listed(
@@ -430,11 +486,11 @@ impl Records {
     }
     /// The observation versions that name `version` as their prior, in ID
     /// order.
-    pub fn revisions(
+    pub fn successors(
         &self,
         version: ObservationId,
     ) -> impl DoubleEndedIterator<Item = &ObservationVersionV1> + Clone {
-        self.listed(self.index().revisions.get(&version))
+        self.listed(self.index().successors.get(&version))
             .filter_map(|(_, record)| ObservationVersionV1::of(record))
     }
     /// Every observation version from `source` whose original IDs include

@@ -13532,6 +13532,43 @@
                     }
                   ]
                 },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
+                },
                 "series_generation": {
                   "maximum": 4294967295,
                   "minimum": 0,
@@ -13783,16 +13820,11 @@
                       "type": "null"
                     }
                   ]
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "series_generation",
                 "calendar_data",
                 "supersession",
@@ -15638,6 +15670,43 @@
                               }
                             ]
                           },
+                          "revision": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "identity": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "prior": {
+                                "anyOf": [
+                                  {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "version": {
+                                "maximum": 4294967295,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "identity",
+                              "version",
+                              "prior"
+                            ],
+                            "type": "object"
+                          },
                           "series_generation": {
                             "maximum": 4294967295,
                             "minimum": 0,
@@ -15889,16 +15958,11 @@
                                 "type": "null"
                               }
                             ]
-                          },
-                          "version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
                           }
                         },
                         "required": [
                           "id",
-                          "version",
+                          "revision",
                           "series_generation",
                           "calendar_data",
                           "supersession",
@@ -17384,7 +17448,7 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -17398,7 +17462,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -29848,6 +29912,43 @@
                         }
                       ]
                     },
+                    "revision": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "identity": {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        "prior": {
+                          "anyOf": [
+                            {
+                              "format": "uuid",
+                              "not": {
+                                "const": "00000000-0000-0000-0000-000000000000"
+                              },
+                              "type": "string"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "version": {
+                          "maximum": 4294967295,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "identity",
+                        "version",
+                        "prior"
+                      ],
+                      "type": "object"
+                    },
                     "series_generation": {
                       "maximum": 4294967295,
                       "minimum": 0,
@@ -30099,16 +30200,11 @@
                           "type": "null"
                         }
                       ]
-                    },
-                    "version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
                     }
                   },
                   "required": [
                     "id",
-                    "version",
+                    "revision",
                     "series_generation",
                     "calendar_data",
                     "supersession",
@@ -31819,6 +31915,43 @@
                                   }
                                 ]
                               },
+                              "revision": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "identity": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "prior": {
+                                    "anyOf": [
+                                      {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "version": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "identity",
+                                  "version",
+                                  "prior"
+                                ],
+                                "type": "object"
+                              },
                               "series_generation": {
                                 "maximum": 4294967295,
                                 "minimum": 0,
@@ -32070,16 +32203,11 @@
                                     "type": "null"
                                   }
                                 ]
-                              },
-                              "version": {
-                                "maximum": 4294967295,
-                                "minimum": 0,
-                                "type": "integer"
                               }
                             },
                             "required": [
                               "id",
-                              "version",
+                              "revision",
                               "series_generation",
                               "calendar_data",
                               "supersession",
@@ -33565,7 +33693,7 @@
                           "items": {
                             "additionalProperties": false,
                             "properties": {
-                              "id": {
+                              "identity": {
                                 "format": "uuid",
                                 "not": {
                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -33579,7 +33707,7 @@
                               }
                             },
                             "required": [
-                              "id",
+                              "identity",
                               "version"
                             ],
                             "type": "object"
@@ -58689,6 +58817,43 @@
                           }
                         ]
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "series_generation": {
                         "maximum": 4294967295,
                         "minimum": 0,
@@ -58940,16 +59105,11 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "series_generation",
                       "calendar_data",
                       "supersession",
@@ -60795,6 +60955,43 @@
                                     }
                                   ]
                                 },
+                                "revision": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "identity": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "prior": {
+                                      "anyOf": [
+                                        {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "version": {
+                                      "maximum": 4294967295,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "identity",
+                                    "version",
+                                    "prior"
+                                  ],
+                                  "type": "object"
+                                },
                                 "series_generation": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
@@ -61046,16 +61243,11 @@
                                       "type": "null"
                                     }
                                   ]
-                                },
-                                "version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 }
                               },
                               "required": [
                                 "id",
-                                "version",
+                                "revision",
                                 "series_generation",
                                 "calendar_data",
                                 "supersession",
@@ -62541,7 +62733,7 @@
                             "items": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -62555,7 +62747,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -77995,6 +78187,43 @@
                           }
                         ]
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "series_generation": {
                         "maximum": 4294967295,
                         "minimum": 0,
@@ -78246,16 +78475,11 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "series_generation",
                       "calendar_data",
                       "supersession",
@@ -80101,6 +80325,43 @@
                                     }
                                   ]
                                 },
+                                "revision": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "identity": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "prior": {
+                                      "anyOf": [
+                                        {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "version": {
+                                      "maximum": 4294967295,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "identity",
+                                    "version",
+                                    "prior"
+                                  ],
+                                  "type": "object"
+                                },
                                 "series_generation": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
@@ -80352,16 +80613,11 @@
                                       "type": "null"
                                     }
                                   ]
-                                },
-                                "version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 }
                               },
                               "required": [
                                 "id",
-                                "version",
+                                "revision",
                                 "series_generation",
                                 "calendar_data",
                                 "supersession",
@@ -81847,7 +82103,7 @@
                             "items": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -81861,7 +82117,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -101843,6 +102099,43 @@
                                   }
                                 ]
                               },
+                              "revision": {
+                                "additionalProperties": false,
+                                "properties": {
+                                  "identity": {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  "prior": {
+                                    "anyOf": [
+                                      {
+                                        "format": "uuid",
+                                        "not": {
+                                          "const": "00000000-0000-0000-0000-000000000000"
+                                        },
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  },
+                                  "version": {
+                                    "maximum": 4294967295,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": [
+                                  "identity",
+                                  "version",
+                                  "prior"
+                                ],
+                                "type": "object"
+                              },
                               "series_generation": {
                                 "maximum": 4294967295,
                                 "minimum": 0,
@@ -102094,16 +102387,11 @@
                                     "type": "null"
                                   }
                                 ]
-                              },
-                              "version": {
-                                "maximum": 4294967295,
-                                "minimum": 0,
-                                "type": "integer"
                               }
                             },
                             "required": [
                               "id",
-                              "version",
+                              "revision",
                               "series_generation",
                               "calendar_data",
                               "supersession",
@@ -103589,7 +103877,7 @@
                           "items": {
                             "additionalProperties": false,
                             "properties": {
-                              "id": {
+                              "identity": {
                                 "format": "uuid",
                                 "not": {
                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -103603,7 +103891,7 @@
                               }
                             },
                             "required": [
-                              "id",
+                              "identity",
                               "version"
                             ],
                             "type": "object"
@@ -104372,7 +104660,7 @@
                   "items": {
                     "additionalProperties": false,
                     "properties": {
-                      "id": {
+                      "identity": {
                         "format": "uuid",
                         "not": {
                           "const": "00000000-0000-0000-0000-000000000000"
@@ -104386,7 +104674,7 @@
                       }
                     },
                     "required": [
-                      "id",
+                      "identity",
                       "version"
                     ],
                     "type": "object"
@@ -107884,6 +108172,43 @@
                                 }
                               ]
                             },
+                            "revision": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "identity": {
+                                  "format": "uuid",
+                                  "not": {
+                                    "const": "00000000-0000-0000-0000-000000000000"
+                                  },
+                                  "type": "string"
+                                },
+                                "prior": {
+                                  "anyOf": [
+                                    {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "version": {
+                                  "maximum": 4294967295,
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": [
+                                "identity",
+                                "version",
+                                "prior"
+                              ],
+                              "type": "object"
+                            },
                             "series_generation": {
                               "maximum": 4294967295,
                               "minimum": 0,
@@ -108135,16 +108460,11 @@
                                   "type": "null"
                                 }
                               ]
-                            },
-                            "version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
                             }
                           },
                           "required": [
                             "id",
-                            "version",
+                            "revision",
                             "series_generation",
                             "calendar_data",
                             "supersession",
@@ -109855,6 +110175,43 @@
                                           }
                                         ]
                                       },
+                                      "revision": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "identity": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "prior": {
+                                            "anyOf": [
+                                              {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "version": {
+                                            "maximum": 4294967295,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "required": [
+                                          "identity",
+                                          "version",
+                                          "prior"
+                                        ],
+                                        "type": "object"
+                                      },
                                       "series_generation": {
                                         "maximum": 4294967295,
                                         "minimum": 0,
@@ -110106,16 +110463,11 @@
                                             "type": "null"
                                           }
                                         ]
-                                      },
-                                      "version": {
-                                        "maximum": 4294967295,
-                                        "minimum": 0,
-                                        "type": "integer"
                                       }
                                     },
                                     "required": [
                                       "id",
-                                      "version",
+                                      "revision",
                                       "series_generation",
                                       "calendar_data",
                                       "supersession",
@@ -111601,7 +111953,7 @@
                                   "items": {
                                     "additionalProperties": false,
                                     "properties": {
-                                      "id": {
+                                      "identity": {
                                         "format": "uuid",
                                         "not": {
                                           "const": "00000000-0000-0000-0000-000000000000"
@@ -111615,7 +111967,7 @@
                                       }
                                     },
                                     "required": [
-                                      "id",
+                                      "identity",
                                       "version"
                                     ],
                                     "type": "object"
@@ -131028,6 +131380,43 @@
                                     }
                                   ]
                                 },
+                                "revision": {
+                                  "additionalProperties": false,
+                                  "properties": {
+                                    "identity": {
+                                      "format": "uuid",
+                                      "not": {
+                                        "const": "00000000-0000-0000-0000-000000000000"
+                                      },
+                                      "type": "string"
+                                    },
+                                    "prior": {
+                                      "anyOf": [
+                                        {
+                                          "format": "uuid",
+                                          "not": {
+                                            "const": "00000000-0000-0000-0000-000000000000"
+                                          },
+                                          "type": "string"
+                                        },
+                                        {
+                                          "type": "null"
+                                        }
+                                      ]
+                                    },
+                                    "version": {
+                                      "maximum": 4294967295,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": [
+                                    "identity",
+                                    "version",
+                                    "prior"
+                                  ],
+                                  "type": "object"
+                                },
                                 "series_generation": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
@@ -131279,16 +131668,11 @@
                                       "type": "null"
                                     }
                                   ]
-                                },
-                                "version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 }
                               },
                               "required": [
                                 "id",
-                                "version",
+                                "revision",
                                 "series_generation",
                                 "calendar_data",
                                 "supersession",
@@ -132999,6 +133383,43 @@
                                               }
                                             ]
                                           },
+                                          "revision": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "identity": {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              },
+                                              "prior": {
+                                                "anyOf": [
+                                                  {
+                                                    "format": "uuid",
+                                                    "not": {
+                                                      "const": "00000000-0000-0000-0000-000000000000"
+                                                    },
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "version": {
+                                                "maximum": 4294967295,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              }
+                                            },
+                                            "required": [
+                                              "identity",
+                                              "version",
+                                              "prior"
+                                            ],
+                                            "type": "object"
+                                          },
                                           "series_generation": {
                                             "maximum": 4294967295,
                                             "minimum": 0,
@@ -133250,16 +133671,11 @@
                                                 "type": "null"
                                               }
                                             ]
-                                          },
-                                          "version": {
-                                            "maximum": 4294967295,
-                                            "minimum": 0,
-                                            "type": "integer"
                                           }
                                         },
                                         "required": [
                                           "id",
-                                          "version",
+                                          "revision",
                                           "series_generation",
                                           "calendar_data",
                                           "supersession",
@@ -134745,7 +135161,7 @@
                                       "items": {
                                         "additionalProperties": false,
                                         "properties": {
-                                          "id": {
+                                          "identity": {
                                             "format": "uuid",
                                             "not": {
                                               "const": "00000000-0000-0000-0000-000000000000"
@@ -134759,7 +135175,7 @@
                                           }
                                         },
                                         "required": [
-                                          "id",
+                                          "identity",
                                           "version"
                                         ],
                                         "type": "object"
@@ -151970,7 +152386,7 @@
                           "items": {
                             "additionalProperties": false,
                             "properties": {
-                              "id": {
+                              "identity": {
                                 "format": "uuid",
                                 "not": {
                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -151984,7 +152400,7 @@
                               }
                             },
                             "required": [
-                              "id",
+                              "identity",
                               "version"
                             ],
                             "type": "object"
@@ -158615,6 +159031,43 @@
                                           }
                                         ]
                                       },
+                                      "revision": {
+                                        "additionalProperties": false,
+                                        "properties": {
+                                          "identity": {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          "prior": {
+                                            "anyOf": [
+                                              {
+                                                "format": "uuid",
+                                                "not": {
+                                                  "const": "00000000-0000-0000-0000-000000000000"
+                                                },
+                                                "type": "string"
+                                              },
+                                              {
+                                                "type": "null"
+                                              }
+                                            ]
+                                          },
+                                          "version": {
+                                            "maximum": 4294967295,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "required": [
+                                          "identity",
+                                          "version",
+                                          "prior"
+                                        ],
+                                        "type": "object"
+                                      },
                                       "series_generation": {
                                         "maximum": 4294967295,
                                         "minimum": 0,
@@ -158866,16 +159319,11 @@
                                             "type": "null"
                                           }
                                         ]
-                                      },
-                                      "version": {
-                                        "maximum": 4294967295,
-                                        "minimum": 0,
-                                        "type": "integer"
                                       }
                                     },
                                     "required": [
                                       "id",
-                                      "version",
+                                      "revision",
                                       "series_generation",
                                       "calendar_data",
                                       "supersession",
@@ -160361,7 +160809,7 @@
                                   "items": {
                                     "additionalProperties": false,
                                     "properties": {
-                                      "id": {
+                                      "identity": {
                                         "format": "uuid",
                                         "not": {
                                           "const": "00000000-0000-0000-0000-000000000000"
@@ -160375,7 +160823,7 @@
                                       }
                                     },
                                     "required": [
-                                      "id",
+                                      "identity",
                                       "version"
                                     ],
                                     "type": "object"

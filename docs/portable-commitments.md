@@ -54,9 +54,14 @@ yet supported by C02 and fail UnsupportedVersion; no bank calendar is inferred.
 CommitmentV1 adds series_generation, calendar_data and optional supersession.
 The calendar_data field is boxed in Rust to keep the authoritative record enum
 bounded; its JSON representation is the existing unwrapped calendar snapshot.
-New commitments start at commitment version 1 and generation 1.
-Each edit advances commitment version exactly once. Amount/date edits retain the
-same generation and occurrence keys; occurrence.version follows commitment.version.
+Each revision is a record with its own ID. Its revision field
+(RevisionV1, C02) names the commitment's identity, which is the first revision's
+ID, the revision's version, and the revision it replaces. A new commitment is its
+own identity at version 1 and generation 1. Each edit is a new revision one
+version later that names the current revision as its prior, and the command
+invalidates that prior revision. Occurrence keys, CommitmentVersionV1 and
+ScenarioV1.commitments name the identity. Amount/date edits retain the same
+generation and occurrence keys; occurrence.version follows the revision's version.
 
 A changed recurrence pattern must advance generation exactly once and name the
 exact prior commitment version and generation in CommitmentSupersessionV1. Its
@@ -85,12 +90,15 @@ the entire supersession unchanged. Safe backward start/date edits within the
 boundary preserve keys, and earlier anchors can leave out-of-bounds ordinals
 inactive. A subsequent transition inherits the bound even in that case.
 
-Old revisions are retained, not overwritten in authoritative history. Later
-same-generation revisions preserve their generation transition unchanged.
+State keeps every revision: Records::revisions(identity) gives them oldest
+first, and Records::current(identity) gives the latest. Storage checks the chain:
+each identity defines each version once, and each later revision refers to its
+prior at the version before its own. Later same-generation revisions preserve
+their generation transition unchanged.
 
-resolve_occurrence consumes ordered, contiguous accepted revisions and resolves
-old keys through every successive transition. A retired key and its attached
-matches are inactive. A remapped key identifies the single target expectation;
+resolve_occurrence takes one commitment's revisions in order, as
+Records::revisions gives them, and resolves old keys through every successive
+transition. A retired key and its attached matches are inactive. A remapped key identifies the single target expectation;
 it never contributes a second expectation. Resolution checks the final target
 against its generation's latest revision: a later Skip, Cancel, or date/bounds
 edit that removes it makes both direct and remapped keys inactive (None). A key
@@ -105,7 +113,8 @@ algorithms. Saved snapshots and results retain their original interpretation.
 cargo test --locked -p currents-planning --test portable_planning covers the four named
 portable assertions. cargo test --locked -p currents-service --test durable_planning
 covers synthetic C03 persistence through `DomainPlanner`, retained TZif content
-and reopen without financial postings. The occurrence-identity assertion and the existing single
+and reopen without financial postings; it reads every revision from each
+reopened service's state. The occurrence-identity assertion and the existing single
 service assertion also cover unsafe backdate rejection, safe backwards edits,
 surviving shifted exceptions, inherited boundaries over successive transitions,
 immutable saved expansions and upper civil-date bounds. The non-null

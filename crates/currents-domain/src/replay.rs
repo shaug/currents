@@ -369,7 +369,7 @@ impl<'a> Overlay<'a> {
     }
     /// The observation versions that name `version` as their prior: the
     /// base's that the written records leave in place, then the written ones.
-    pub(crate) fn revisions(
+    pub(crate) fn successors(
         self,
         version: ObservationId,
     ) -> impl Iterator<Item = &'a ObservationVersionV1> {
@@ -383,7 +383,7 @@ impl<'a> Overlay<'a> {
             _ => None,
         });
         self.base
-            .revisions(version)
+            .successors(version)
             .filter(move |o| !over.contains_key(&o.id.into()))
             .chain(written)
     }

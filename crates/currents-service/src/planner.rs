@@ -145,7 +145,7 @@ impl CommandPlanner for DomainPlanner {
                 // A revision also retires the expectations of the revision
                 // it replaces, so it names that revision's accounts too.
                 AuthoritativeRecordV1::Commitment(commitment) => {
-                    let prior = state.records().find(commitment.id);
+                    let prior = state.records().current(commitment.revision.identity);
                     for c in std::iter::once(commitment).chain(prior) {
                         accounts.extend(
                             c.legs
