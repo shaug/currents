@@ -642,13 +642,10 @@ impl InvestmentEngine {
             retired_lot_transfers: vec![],
             reason: request.reason.clone(),
         });
-        let mut released =
-            state.assuming(std::iter::once(marker).chain(without_allocations(state, &paid)));
-        released.advance_accounting(|index, _| {
-            let index = index.ok_or_else(incomplete)?;
-            index.reversed.extend(retired.iter().copied());
-            Ok(())
-        })?;
+        let released = state
+            .assuming(std::iter::once(marker).chain(without_allocations(state, &paid)))
+            .reversing(retired.iter().copied())
+            .ok_or_else(incomplete)?;
         let planned = Self::split_plan(&released, corrected, Some(old_day))?;
         let added = match planned.accounting {
             AccountingIntent::Recognitions(added) => added,

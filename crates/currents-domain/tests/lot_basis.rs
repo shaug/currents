@@ -18,7 +18,10 @@ use currents_types::{
     associations::AssociationRequestV1,
     errors::{EngineError, ErrorClass},
     evidence::EvidenceAllocationV1,
-    ids::{AccountId, DisposalBasisId, Fraction, LegId, LotTransferId, RecognitionId, RecordId},
+    ids::{
+        AccountId, CommitSeq, DisposalBasisId, Fraction, LegId, LotTransferId, RecognitionId,
+        RecordId,
+    },
     investments::{
         BasisResultV1, CashInLieuRequestV1, CorporateActionRequestTermsV1,
         CorporateActionRequestV1, DisposalBasisRequestV1, DisposalBasisV1, DisposalResultV1,
@@ -3030,6 +3033,11 @@ fn cur_022_split_correction_refusals() {
     refused(&state, 8500, two_for_one("2026-04-01"));
     // A corrected day before the second buy, which the old split followed.
     refused(&state, 8500, two_for_one("2026-02-05"));
+    // A state whose accounting index lags it.
+    let mut lagging = state.clone();
+    lagging.accounting_mut().unwrap().prefix.through = CommitSeq(state.through().0 - 1);
+    let error = correct_split(&lagging, 8500, two_for_one("2026-03-02")).unwrap_err();
+    assert_eq!(error.class, ErrorClass::IncompleteBasis);
     // A new adjustment that reuses the correction's ID 8790.
     let mut reused = two_for_one("2026-03-02");
     reused.split_mut().adjustments[0].terms = action_terms_on(

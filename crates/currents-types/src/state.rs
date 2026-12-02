@@ -761,6 +761,13 @@ impl DomainState {
         copy.records.extend(records);
         copy
     }
+    /// This state with `reversed` added to its accounting index's
+    /// reversals, or `None` when it has no index: the index a plan reads as
+    /// though those recognitions were reversed. The head stays where it is.
+    pub fn reversing(mut self, reversed: impl IntoIterator<Item = RecognitionId>) -> Option<Self> {
+        self.accounting.as_mut()?.reversed.extend(reversed);
+        Some(self)
+    }
     /// Move the head past `commit`, whose records this state already holds:
     /// take its sequence and digest, and record the commit of its
     /// invalidations and of each record it writes first. `written` names
