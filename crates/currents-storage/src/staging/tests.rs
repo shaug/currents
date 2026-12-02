@@ -213,12 +213,8 @@ async fn advance(store: &EncryptedStore, mut prior: DomainState, seq: CommitSeq)
         .unwrap()
         .pop()
         .unwrap();
-    let index = store
-        .history()
-        .verify_retained_accounting(&prior, &commit)
-        .await
-        .unwrap();
-    prior.set_accounting(index);
+    let frozen = store.history().frozen(&prior, &commit).await.unwrap();
+    frozen.advance(&mut prior, &commit).unwrap();
     prior
 }
 

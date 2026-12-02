@@ -991,7 +991,6 @@ async fn cur_025_set_commitment_route() {
             ApprovalScopeV1 {
                 accounts,
                 operation: DecisionKind::Planning,
-                fields: vec!["commitment".into()],
             }
         );
         let result = f

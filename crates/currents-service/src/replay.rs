@@ -256,6 +256,24 @@ pub(crate) fn apply(
     trail.audit(state, commit)
 }
 
+/// Synthetic tests only: replays `commit` onto `state` and `trail` with
+/// `replay_step`'s per-commit checks, and writes it to `destination`, which
+/// holds the replay of every earlier commit.
+#[cfg(feature = "synthetic-test-fixtures")]
+#[doc(hidden)]
+pub async fn synthetic_replay_commit(
+    source: &HistoryReader,
+    state: &mut DomainState,
+    trail: &mut AuditTrail,
+    commit: &DomainCommitV1,
+    destination: &EncryptedStore,
+) -> Result<(), EngineError> {
+    let frozen = replay_step(source, state, trail, commit).await?;
+    source
+        .write_frozen(destination, &frozen, commit, &mut EvidenceHashes::new())
+        .await
+}
+
 /// The bytes of `content`, retained through `seq`, when they are at most
 /// `limit` bytes long. A refusal names `field`, the caller's path to
 /// `content`.

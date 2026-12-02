@@ -782,7 +782,7 @@ fn rates_plan(
     extra: &[UnitDefinition],
 ) -> Result<DecisionPlan, EngineError> {
     let batch = ValidatedEvidenceBatchV1::new(rates_batch(bytes, n, extra)?)?;
-    EvidenceEngine::publish(state, batch)
+    EvidenceEngine::publish(state, &batch)
 }
 
 /// `bytes` published after `state` as receipt `n` and admitted by replay.
@@ -1381,7 +1381,7 @@ fn priced(state: &DomainState, name: &str, currency: UnitDefinition, n: u32) -> 
     let securities = [(SECA, "SYN-0001", seca().unit)];
     let batch = holdings_batch_in(&format!("fx/{name}"), n, n, currency, &securities);
     let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
-    let plan = EvidenceEngine::publish(state, batch).unwrap();
+    let plan = EvidenceEngine::publish(state, &batch).unwrap();
     admit(state, &planned(state, &plan)).unwrap()
 }
 
@@ -2429,7 +2429,7 @@ fn snapshot(state: &DomainState, bytes: Vec<u8>, n: u32) -> (HoldingsSnapshotV1,
     let securities = [(SECA, "SYN-0001", seca().unit)];
     let batch = holdings_batch_of(bytes, n, n, investments::usd(), &securities);
     let batch = ValidatedEvidenceBatchV1::new(batch).unwrap();
-    let plan = EvidenceEngine::publish(state, batch).unwrap();
+    let plan = EvidenceEngine::publish(state, &batch).unwrap();
     let next = admit(state, &planned(state, &plan)).unwrap();
     (snapshot_of(&plan).clone(), next)
 }
