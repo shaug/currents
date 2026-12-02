@@ -70,7 +70,6 @@ fn parse(source: &serde_json::Value) -> Result<CaptureBatchV1, EngineError> {
         unit,
     };
     let profile = HoldingsProfileV1 {
-        schema_version: 1,
         parser_version: "1".into(),
         currency: unit(1, "USD", 2, UnitKind::Currency),
         securities: vec![
@@ -119,7 +118,6 @@ fn cur_021_snapshot_rejects_bad_input() {
     // The ordinary CSV profile still parses SECA movement rows.
     let csv = include_bytes!("../../../fixtures/investments/quantity/quantity-q.csv");
     let profile = ParserProfileV1 {
-        schema_version: 1,
         format: ImportFormatV1::SyntheticCsv,
         parser_version: "1".into(),
         unit: seca(),

@@ -747,7 +747,6 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
     };
     let root = AssociationRevisionV1 {
         id: id(7010),
-        schema_version: 1,
         root: id(7010),
         prior_revision: None,
         kind: RelationshipKind::Transfer,
@@ -894,7 +893,6 @@ async fn cur_015_replay_checks_retained_capture_bytes_before_activation() {
         };
         let capture = RelationshipCaptureV1 {
             id: CaptureId::new(uuid::Uuid::from_u128(8002)).unwrap(),
-            schema_version: 1,
             receipt_id: receipt.id,
             source,
             original_capture_time: serde_json::from_str("\"2026-11-01T00:00:00Z\"").unwrap(),
@@ -973,7 +971,6 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
         };
         let capture = RelationshipCaptureV1 {
             id: CaptureId::new(uuid::Uuid::from_u128(8002)).unwrap(),
-            schema_version: 1,
             receipt_id: receipt.id,
             source,
             original_capture_time: serde_json::from_str("\"2026-11-01T00:00:00Z\"").unwrap(),
@@ -1010,7 +1007,6 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
             .unwrap();
         fixtures::advance(&mut empty, &first, &batch);
         let profile = RelationshipCorrectionProfileV1 {
-            schema_version: 1,
             source_record: "paystub-1".into(),
             source_revision: "original".into(),
             corrections: vec![RelationshipAmountCorrectionV1 {
@@ -1035,7 +1031,6 @@ async fn cur_015_replay_checks_retained_parser_profile_bytes_before_activation()
         receipt.contents = vec![content.clone()];
         let revision = RelationshipParseRevisionV1 {
             id: RelationshipParseId::new(uuid::Uuid::from_u128(8011)).unwrap(),
-            schema_version: 1,
             receipt_id: receipt.id,
             capture: capture.id,
             prior_parse: None,

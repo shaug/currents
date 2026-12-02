@@ -128,27 +128,6 @@ pub fn compare_activity_allocations(
     Ok(differences)
 }
 
-/// The version of the Activity comparison a claim records.
-pub const ACTIVITY_COMPARISON_VERSION: u32 = 1;
-
-/// The version of the Balance comparison a claim records.
-pub const BALANCE_COMPARISON_VERSION: u32 = 1;
-
-/// The version of the Holdings comparison a claim records.
-pub const HOLDINGS_COMPARISON_VERSION: u32 = 1;
-
-/// The version of the Relationship comparison a claim records.
-pub const RELATIONSHIP_COMPARISON_VERSION: u32 = 1;
-
-fn comparison_version(kind: ReconciliationKindV1) -> u32 {
-    match kind {
-        ReconciliationKindV1::Activity => ACTIVITY_COMPARISON_VERSION,
-        ReconciliationKindV1::Balance => BALANCE_COMPARISON_VERSION,
-        ReconciliationKindV1::Holdings => HOLDINGS_COMPARISON_VERSION,
-        ReconciliationKindV1::Relationship => RELATIONSHIP_COMPARISON_VERSION,
-    }
-}
-
 /// Whether a recorded claim still applies at a state.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClaimApplicabilityV1 {
@@ -321,15 +300,12 @@ impl ReconciliationEngine {
         claim: ClaimId,
     ) -> Result<ClaimApplicabilityV1, EngineError> {
         let recorded = Self::claim(state, claim)?;
-        if recorded.comparison_version != comparison_version(recorded.kind) {
-            return Err(EngineError::version());
-        }
         let mut reasons = if recorded.kind == ReconciliationKindV1::Relationship {
             let [named] = recorded.accounting_dependencies.as_slice() else {
                 return Err(EngineError::refused("accounting_dependencies").naming(claim));
             };
             let current = dependencies::association(state, *named)?;
-            let digest = dependencies::relationship_digest(&current, recorded.comparison_version)?;
+            let digest = dependencies::relationship_digest(&current)?;
             if digest == recorded.dependency_digest {
                 vec![]
             } else {
@@ -697,7 +673,7 @@ fn activity(
             "Activity coverage is partial for the listed reasons.",
         )
     };
-    let dependency_digest = inputs.digest(&scope, ACTIVITY_COMPARISON_VERSION)?;
+    let dependency_digest = inputs.digest(&scope)?;
     let recorded = recorded_request(
         ReconciliationKindV1::Activity,
         vec![scope.account],
@@ -709,7 +685,6 @@ fn activity(
     Ok(ReconciliationClaimV1 {
         id: claim_id(&recorded)?,
         kind: ReconciliationKindV1::Activity,
-        comparison_version: ACTIVITY_COMPARISON_VERSION,
         basis: recorded.basis,
         scope: recorded.scope.accounts,
         unit,
@@ -844,7 +819,7 @@ fn balance(
             "Balance agreement is partial for the listed reasons.",
         )
     };
-    let dependency_digest = inputs.digest(&scope, BALANCE_COMPARISON_VERSION)?;
+    let dependency_digest = inputs.digest(&scope)?;
     let recorded = recorded_request(
         ReconciliationKindV1::Balance,
         vec![scope.account],
@@ -856,7 +831,6 @@ fn balance(
     Ok(ReconciliationClaimV1 {
         id: claim_id(&recorded)?,
         kind: ReconciliationKindV1::Balance,
-        comparison_version: BALANCE_COMPARISON_VERSION,
         basis: recorded.basis,
         scope: recorded.scope.accounts,
         unit,
@@ -1004,7 +978,7 @@ fn holdings(
         )
     };
     let unit = dependencies::catalog(state, scope.account)?.unit_id;
-    let dependency_digest = inputs.digest(&scope, HOLDINGS_COMPARISON_VERSION)?;
+    let dependency_digest = inputs.digest(&scope)?;
     let recorded = recorded_request(
         ReconciliationKindV1::Holdings,
         vec![scope.account],
@@ -1016,7 +990,6 @@ fn holdings(
     Ok(ReconciliationClaimV1 {
         id: claim_id(&recorded)?,
         kind: ReconciliationKindV1::Holdings,
-        comparison_version: HOLDINGS_COMPARISON_VERSION,
         basis: recorded.basis,
         scope: recorded.scope.accounts,
         unit,
@@ -1127,8 +1100,7 @@ fn relationship(
         )
     };
     let unit = unit.ok_or_else(|| EngineError::refused("evidence").naming(revision.id))?;
-    let dependency_digest =
-        dependencies::relationship_digest(&revision, RELATIONSHIP_COMPARISON_VERSION)?;
+    let dependency_digest = dependencies::relationship_digest(&revision)?;
     let recorded = recorded_request(
         ReconciliationKindV1::Relationship,
         vec![],
@@ -1140,7 +1112,6 @@ fn relationship(
     Ok(ReconciliationClaimV1 {
         id: claim_id(&recorded)?,
         kind: ReconciliationKindV1::Relationship,
-        comparison_version: RELATIONSHIP_COMPARISON_VERSION,
         basis: recorded.basis,
         scope: recorded.scope.accounts,
         unit,

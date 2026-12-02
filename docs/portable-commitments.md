@@ -54,8 +54,7 @@ yet supported by C02 and fail UnsupportedVersion; no bank calendar is inferred.
 CommitmentV1 adds series_generation, calendar_data and optional supersession.
 The calendar_data field is boxed in Rust to keep the authoritative record enum
 bounded; its JSON representation is the existing unwrapped calendar snapshot.
-The existing recurrence_version remains the recurrence algorithm version, not a
-series counter. New commitments start at commitment version 1 and generation 1.
+New commitments start at commitment version 1 and generation 1.
 Each edit advances commitment version exactly once. Amount/date edits retain the
 same generation and occurrence keys; occurrence.version follows commitment.version.
 

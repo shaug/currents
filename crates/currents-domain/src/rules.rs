@@ -302,7 +302,6 @@ fn assignment(
     Ok(AuthoritativeRecordV1::OrganizationAssignment(
         OrganizationAssignmentV1 {
             id: assignment_id(rule.field, leg, source)?,
-            schema_version: 1,
             version: 1,
             supersedes: None,
             field: rule.field,

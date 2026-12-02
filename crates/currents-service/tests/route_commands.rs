@@ -517,7 +517,6 @@ async fn exchanging(path: &Path) -> support::Fixture {
         let csv = format!("original_id,amount,unit,effective,description\n{row}\n");
         let input = BoundedEvidence::new("exchange.csv", csv.into_bytes(), context(receipt, 1));
         let profile = ParserProfileV1 {
-            schema_version: 1,
             format: ImportFormatV1::SyntheticCsv,
             parser_version: "1".into(),
             unit,
@@ -618,7 +617,6 @@ async fn cur_023_rates_and_holdings_import() {
     let mut f = exchanging(&path).await;
     let euros = Amount::new(10_000, 2, fixture::id(EUR)).unwrap();
     let observed = OperationV1::RecordManualPosition(ManualPositionV1 {
-        schema_version: 1,
         id: fixture::id(7400),
         prior_observation: None,
         component: support::id(E_COMPONENT),
@@ -639,7 +637,6 @@ async fn cur_023_rates_and_holdings_import() {
     // EUR to USD at 1.08, 1.10 and 1.12, and USD to EUR at 0.9.
     let rates = include_bytes!("../../../fixtures/fx/rates-2026-11.json").to_vec();
     let profile = RatesProfileV1 {
-        schema_version: 1,
         parser_version: "1".into(),
         currencies: vec![unit(1, "USD"), unit(EUR, "EUR")],
         rates: fixture::id(RATES + 90),
@@ -678,7 +675,6 @@ async fn cur_023_rates_and_holdings_import() {
     // A snapshot of B whose one position names no declared security.
     let holdings = include_bytes!("../../../fixtures/fx/holdings-q-2026-11-29.json").to_vec();
     let profile = HoldingsProfileV1 {
-        schema_version: 1,
         parser_version: "1".into(),
         currency: unit(1, "USD"),
         securities: vec![],
@@ -792,7 +788,6 @@ async fn import_rows(
         context(receipt, rows),
     );
     let profile = ParserProfileV1 {
-        schema_version: 1,
         format: ImportFormatV1::SyntheticCsv,
         parser_version: "1".into(),
         unit,

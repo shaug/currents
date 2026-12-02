@@ -309,16 +309,10 @@
               "type": "null"
             }
           ]
-        },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
         "id",
-        "schema_version",
         "component_id",
         "account_id",
         "prior_revision",
@@ -1744,13 +1738,9 @@
             "financial_entry_count"
           ],
           "type": "object"
-        },
-        "schema_version": {
-          "const": 1
         }
       },
       "required": [
-        "schema_version",
         "native_semantics",
         "operations",
         "preconditions",
@@ -1939,11 +1929,6 @@
           },
           "maxItems": 16384,
           "type": "array"
-        },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
         },
         "status": {
           "oneOf": [
@@ -2341,7 +2326,6 @@
       },
       "required": [
         "id",
-        "schema_version",
         "event_id",
         "legs",
         "facets",
@@ -3214,11 +3198,6 @@
           "maxItems": 16384,
           "type": "array"
         },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
-        },
         "status": {
           "oneOf": [
             {
@@ -4006,7 +3985,6 @@
         }
       },
       "required": [
-        "schema_version",
         "adoption_id",
         "event",
         "legs",
@@ -6778,11 +6756,6 @@
               },
               "type": "string"
             },
-            "schema_version": {
-              "maximum": 4294967295,
-              "minimum": 0,
-              "type": "integer"
-            },
             "superseded_adoptions": {
               "items": {
                 "format": "uuid",
@@ -6811,7 +6784,6 @@
           },
           "required": [
             "id",
-            "schema_version",
             "root",
             "prior_revision",
             "kind",
@@ -7238,11 +7210,6 @@
           },
           "type": "string"
         },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
-        },
         "superseded_adoptions": {
           "items": {
             "format": "uuid",
@@ -7271,7 +7238,6 @@
       },
       "required": [
         "id",
-        "schema_version",
         "root",
         "prior_revision",
         "kind",
@@ -7546,16 +7512,10 @@
                     "financial_entry_count"
                   ],
                   "type": "object"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "native_semantics",
                 "instructions",
                 "preconditions",
@@ -9519,16 +9479,10 @@
                     "facets"
                   ],
                   "type": "object"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "product",
                 "balance_kinds"
               ],
@@ -11230,16 +11184,10 @@
                     "const": "00000000-0000-0000-0000-000000000000"
                   },
                   "type": "string"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "prior_recognition",
                 "replacement_recognition",
                 "reason",
@@ -11462,11 +11410,6 @@
                   },
                   "type": "string"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "segment": {
                   "format": "uuid",
                   "not": {
@@ -11477,7 +11420,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "segment",
                 "original",
                 "replacement"
@@ -11588,11 +11530,6 @@
                     "unit_catalog_version"
                   ],
                   "type": "object"
-                },
-                "comparison_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 },
                 "cutoffs": {
                   "additionalProperties": false,
@@ -12051,7 +11988,6 @@
               "required": [
                 "id",
                 "kind",
-                "comparison_version",
                 "basis",
                 "scope",
                 "unit",
@@ -12558,11 +12494,6 @@
                 "calendar_data": {
                   "additionalProperties": false,
                   "properties": {
-                    "calendar_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "holidays": {
                       "items": {
                         "format": "date",
@@ -12608,7 +12539,6 @@
                     "timezone",
                     "timezone_data_version",
                     "timezone_data",
-                    "calendar_version",
                     "holidays"
                   ],
                   "type": "object"
@@ -13602,11 +13532,6 @@
                     }
                   ]
                 },
-                "recurrence_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "series_generation": {
                   "maximum": 4294967295,
                   "minimum": 0,
@@ -13877,7 +13802,6 @@
                 "due_date",
                 "settlement",
                 "recurrence",
-                "recurrence_version",
                 "start",
                 "end",
                 "exceptions",
@@ -14166,11 +14090,6 @@
                 "calendar_data": {
                   "additionalProperties": false,
                   "properties": {
-                    "calendar_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "holidays": {
                       "items": {
                         "format": "date",
@@ -14216,7 +14135,6 @@
                     "timezone",
                     "timezone_data_version",
                     "timezone_data",
-                    "calendar_version",
                     "holidays"
                   ],
                   "type": "object"
@@ -14682,11 +14600,6 @@
                           "calendar_data": {
                             "additionalProperties": false,
                             "properties": {
-                              "calendar_version": {
-                                "maximum": 4294967295,
-                                "minimum": 0,
-                                "type": "integer"
-                              },
                               "holidays": {
                                 "items": {
                                   "format": "date",
@@ -14732,7 +14645,6 @@
                               "timezone",
                               "timezone_data_version",
                               "timezone_data",
-                              "calendar_version",
                               "holidays"
                             ],
                             "type": "object"
@@ -15726,11 +15638,6 @@
                               }
                             ]
                           },
-                          "recurrence_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "series_generation": {
                             "maximum": 4294967295,
                             "minimum": 0,
@@ -16001,7 +15908,6 @@
                           "due_date",
                           "settlement",
                           "recurrence",
-                          "recurrence_version",
                           "start",
                           "end",
                           "exceptions",
@@ -17863,16 +17769,10 @@
                       "type": "null"
                     }
                   ]
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "component_id",
                 "account_id",
                 "prior_revision",
@@ -18074,11 +17974,6 @@
                   },
                   "maxItems": 16384,
                   "type": "array"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 },
                 "status": {
                   "oneOf": [
@@ -18476,7 +18371,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "event_id",
                 "legs",
                 "facets",
@@ -18586,16 +18480,10 @@
                     "const": "00000000-0000-0000-0000-000000000000"
                   },
                   "type": "string"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "pending_adoption",
                 "interpretation",
                 "governing_policy"
@@ -19015,11 +18903,6 @@
                   },
                   "type": "string"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "superseded_adoptions": {
                   "items": {
                     "format": "uuid",
@@ -19048,7 +18931,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "root",
                 "prior_revision",
                 "kind",
@@ -19218,11 +19100,6 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "source": {
                   "additionalProperties": false,
                   "properties": {
@@ -19262,7 +19139,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "receipt_id",
                 "source",
                 "original_capture_time",
@@ -19324,11 +19200,6 @@
                       "maxItems": 16384,
                       "type": "array"
                     },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "source_record": {
                       "maxLength": 1048576,
                       "type": "string"
@@ -19339,7 +19210,6 @@
                     }
                   },
                   "required": [
-                    "schema_version",
                     "source_record",
                     "source_revision",
                     "corrections"
@@ -19488,16 +19358,10 @@
                     "facets"
                   ],
                   "type": "object"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "receipt_id",
                 "capture",
                 "prior_parse",
@@ -19598,11 +19462,6 @@
                   },
                   "type": "string"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "source_identifiers": {
                   "items": {
                     "additionalProperties": false,
@@ -19635,7 +19494,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "root",
                 "prior_revision",
                 "unit_id",
@@ -19682,11 +19540,6 @@
                   },
                   "type": "string"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "security": {
                   "format": "uuid",
                   "not": {
@@ -19697,7 +19550,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "security",
                 "quantity_account",
                 "carrying_account"
@@ -20017,11 +19869,6 @@
                   },
                   "type": "string"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "side": {
                   "enum": [
                     "Buy",
@@ -20032,7 +19879,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "position",
                 "side",
                 "event_id",
@@ -21734,11 +21580,6 @@
                   },
                   "type": "string"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "scope": {
                   "items": {
                     "format": "uuid",
@@ -21753,7 +21594,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "receipt",
                 "as_of",
                 "scope",
@@ -22052,11 +21892,6 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "source": {
                   "oneOf": [
                     {
@@ -22165,7 +22000,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "version",
                 "supersedes",
                 "field",
@@ -22205,11 +22039,6 @@
                   },
                   "type": "string"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "trade": {
                   "format": "uuid",
                   "not": {
@@ -22220,7 +22049,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "adoption",
                 "trade"
               ],
@@ -22394,11 +22222,6 @@
                     "reason"
                   ],
                   "type": "object"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 },
                 "security": {
                   "format": "uuid",
@@ -22668,7 +22491,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "security",
                 "effective",
                 "terms",
@@ -22812,16 +22634,10 @@
                   },
                   "maxItems": 16384,
                   "type": "array"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "legs",
                 "inputs",
                 "model",
@@ -23323,16 +23139,10 @@
                       "type": "null"
                     }
                   ]
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "prior_observation",
                 "component",
                 "amount",
@@ -23670,11 +23480,6 @@
                     "const": "00000000-0000-0000-0000-000000000000"
                   },
                   "type": "string"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 },
                 "source": {
                   "additionalProperties": false,
@@ -24285,7 +24090,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "event_id",
                 "source",
                 "destination",
@@ -24699,16 +24503,10 @@
                     "const": "00000000-0000-0000-0000-000000000000"
                   },
                   "type": "string"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "receipt",
                 "rates"
               ],
@@ -25044,11 +24842,6 @@
                     }
                   ]
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "selection": {
                   "oneOf": [
                     {
@@ -25365,7 +25158,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "disposal",
                 "selection",
                 "result",
@@ -25851,11 +25643,6 @@
                   },
                   "type": "string"
                 },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "unresolved": {
                   "anyOf": [
                     {
@@ -25911,7 +25698,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "loan",
                 "event_id",
                 "cash",
@@ -25988,11 +25774,6 @@
                       "type": "null"
                     }
                   ]
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 },
                 "selection": {
                   "oneOf": [
@@ -26317,7 +26098,6 @@
               },
               "required": [
                 "id",
-                "schema_version",
                 "family",
                 "source",
                 "destination",
@@ -26402,16 +26182,10 @@
                   },
                   "maxItems": 16384,
                   "type": "array"
-                },
-                "schema_version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "schema_version",
                 "retired_action",
                 "replacement_action",
                 "retired_recognitions",
@@ -27191,15 +26965,9 @@
             "const": "00000000-0000-0000-0000-000000000000"
           },
           "type": "string"
-        },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
-        "schema_version",
         "revision_id",
         "prior_revision",
         "catalog",
@@ -29042,11 +28810,6 @@
                     "calendar_data": {
                       "additionalProperties": false,
                       "properties": {
-                        "calendar_version": {
-                          "maximum": 4294967295,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
                         "holidays": {
                           "items": {
                             "format": "date",
@@ -29092,7 +28855,6 @@
                         "timezone",
                         "timezone_data_version",
                         "timezone_data",
-                        "calendar_version",
                         "holidays"
                       ],
                       "type": "object"
@@ -30086,11 +29848,6 @@
                         }
                       ]
                     },
-                    "recurrence_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "series_generation": {
                       "maximum": 4294967295,
                       "minimum": 0,
@@ -30361,7 +30118,6 @@
                     "due_date",
                     "settlement",
                     "recurrence",
-                    "recurrence_version",
                     "start",
                     "end",
                     "exceptions",
@@ -30515,11 +30271,6 @@
                     "calendar_data": {
                       "additionalProperties": false,
                       "properties": {
-                        "calendar_version": {
-                          "maximum": 4294967295,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
                         "holidays": {
                           "items": {
                             "format": "date",
@@ -30565,7 +30316,6 @@
                         "timezone",
                         "timezone_data_version",
                         "timezone_data",
-                        "calendar_version",
                         "holidays"
                       ],
                       "type": "object"
@@ -31031,11 +30781,6 @@
                               "calendar_data": {
                                 "additionalProperties": false,
                                 "properties": {
-                                  "calendar_version": {
-                                    "maximum": 4294967295,
-                                    "minimum": 0,
-                                    "type": "integer"
-                                  },
                                   "holidays": {
                                     "items": {
                                       "format": "date",
@@ -31081,7 +30826,6 @@
                                   "timezone",
                                   "timezone_data_version",
                                   "timezone_data",
-                                  "calendar_version",
                                   "holidays"
                                 ],
                                 "type": "object"
@@ -32075,11 +31819,6 @@
                                   }
                                 ]
                               },
-                              "recurrence_version": {
-                                "maximum": 4294967295,
-                                "minimum": 0,
-                                "type": "integer"
-                              },
                               "series_generation": {
                                 "maximum": 4294967295,
                                 "minimum": 0,
@@ -32350,7 +32089,6 @@
                               "due_date",
                               "settlement",
                               "recurrence",
-                              "recurrence_version",
                               "start",
                               "end",
                               "exceptions",
@@ -34886,15 +34624,9 @@
                         "const": "00000000-0000-0000-0000-000000000000"
                       },
                       "type": "string"
-                    },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
                     }
                   },
                   "required": [
-                    "schema_version",
                     "revision_id",
                     "prior_revision",
                     "catalog",
@@ -35780,11 +35512,6 @@
                       "maxItems": 16384,
                       "type": "array"
                     },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "status": {
                       "oneOf": [
                         {
@@ -36572,7 +36299,6 @@
                     }
                   },
                   "required": [
-                    "schema_version",
                     "adoption_id",
                     "event",
                     "legs",
@@ -36682,16 +36408,10 @@
                         "const": "00000000-0000-0000-0000-000000000000"
                       },
                       "type": "string"
-                    },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
                     }
                   },
                   "required": [
                     "id",
-                    "schema_version",
                     "pending_adoption",
                     "interpretation",
                     "governing_policy"
@@ -38805,11 +38525,6 @@
                           },
                           "type": "string"
                         },
-                        "schema_version": {
-                          "maximum": 4294967295,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
                         "superseded_adoptions": {
                           "items": {
                             "format": "uuid",
@@ -38838,7 +38553,6 @@
                       },
                       "required": [
                         "id",
-                        "schema_version",
                         "root",
                         "prior_revision",
                         "kind",
@@ -39145,15 +38859,9 @@
                           "type": "null"
                         }
                       ]
-                    },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
                     }
                   },
                   "required": [
-                    "schema_version",
                     "id",
                     "prior_observation",
                     "component",
@@ -40865,11 +40573,6 @@
                         }
                       ]
                     },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "terms": {
                       "additionalProperties": false,
                       "properties": {
@@ -41285,7 +40988,6 @@
                     }
                   },
                   "required": [
-                    "schema_version",
                     "id",
                     "loan",
                     "event",
@@ -42695,11 +42397,6 @@
                       ],
                       "type": "object"
                     },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "source": {
                       "additionalProperties": false,
                       "properties": {
@@ -43731,7 +43428,6 @@
                     }
                   },
                   "required": [
-                    "schema_version",
                     "id",
                     "event",
                     "source",
@@ -43840,11 +43536,6 @@
                           },
                           "type": "string"
                         },
-                        "schema_version": {
-                          "maximum": 4294967295,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
                         "source_identifiers": {
                           "items": {
                             "additionalProperties": false,
@@ -43877,7 +43568,6 @@
                       },
                       "required": [
                         "id",
-                        "schema_version",
                         "root",
                         "prior_revision",
                         "unit_id",
@@ -43975,11 +43665,6 @@
                       },
                       "type": "string"
                     },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "security": {
                       "format": "uuid",
                       "not": {
@@ -43990,7 +43675,6 @@
                   },
                   "required": [
                     "id",
-                    "schema_version",
                     "security",
                     "quantity_account",
                     "carrying_account"
@@ -45541,11 +45225,6 @@
                         }
                       ]
                     },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
                     "side": {
                       "enum": [
                         "Buy",
@@ -45954,7 +45633,6 @@
                     }
                   },
                   "required": [
-                    "schema_version",
                     "id",
                     "position",
                     "side",
@@ -46004,11 +45682,6 @@
                         "const": "00000000-0000-0000-0000-000000000000"
                       },
                       "type": "string"
-                    },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
                     },
                     "selection": {
                       "oneOf": [
@@ -46548,7 +46221,6 @@
                     }
                   },
                   "required": [
-                    "schema_version",
                     "id",
                     "disposal",
                     "selection",
@@ -46593,11 +46265,6 @@
                         "const": "00000000-0000-0000-0000-000000000000"
                       },
                       "type": "string"
-                    },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
                     },
                     "selection": {
                       "oneOf": [
@@ -47144,7 +46811,6 @@
                     }
                   },
                   "required": [
-                    "schema_version",
                     "id",
                     "family",
                     "selection",
@@ -47321,11 +46987,6 @@
                         "reason"
                       ],
                       "type": "object"
-                    },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
                     },
                     "security": {
                       "format": "uuid",
@@ -49071,7 +48732,6 @@
                     }
                   },
                   "required": [
-                    "schema_version",
                     "id",
                     "security",
                     "effective",
@@ -49258,11 +48918,6 @@
                             "reason"
                           ],
                           "type": "object"
-                        },
-                        "schema_version": {
-                          "maximum": 4294967295,
-                          "minimum": 0,
-                          "type": "integer"
                         },
                         "security": {
                           "format": "uuid",
@@ -51008,7 +50663,6 @@
                         }
                       },
                       "required": [
-                        "schema_version",
                         "id",
                         "security",
                         "effective",
@@ -51027,15 +50681,9 @@
                     "reason": {
                       "maxLength": 1048576,
                       "type": "string"
-                    },
-                    "schema_version": {
-                      "maximum": 4294967295,
-                      "minimum": 0,
-                      "type": "integer"
                     }
                   },
                   "required": [
-                    "schema_version",
                     "id",
                     "action",
                     "corrected",
@@ -53661,16 +53309,10 @@
                           "financial_entry_count"
                         ],
                         "type": "object"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "native_semantics",
                       "instructions",
                       "preconditions",
@@ -55634,16 +55276,10 @@
                           "facets"
                         ],
                         "type": "object"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "product",
                       "balance_kinds"
                     ],
@@ -57345,16 +56981,10 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "prior_recognition",
                       "replacement_recognition",
                       "reason",
@@ -57577,11 +57207,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "segment": {
                         "format": "uuid",
                         "not": {
@@ -57592,7 +57217,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "segment",
                       "original",
                       "replacement"
@@ -57703,11 +57327,6 @@
                           "unit_catalog_version"
                         ],
                         "type": "object"
-                      },
-                      "comparison_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "cutoffs": {
                         "additionalProperties": false,
@@ -58166,7 +57785,6 @@
                     "required": [
                       "id",
                       "kind",
-                      "comparison_version",
                       "basis",
                       "scope",
                       "unit",
@@ -58673,11 +58291,6 @@
                       "calendar_data": {
                         "additionalProperties": false,
                         "properties": {
-                          "calendar_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "holidays": {
                             "items": {
                               "format": "date",
@@ -58723,7 +58336,6 @@
                           "timezone",
                           "timezone_data_version",
                           "timezone_data",
-                          "calendar_version",
                           "holidays"
                         ],
                         "type": "object"
@@ -59717,11 +59329,6 @@
                           }
                         ]
                       },
-                      "recurrence_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "series_generation": {
                         "maximum": 4294967295,
                         "minimum": 0,
@@ -59992,7 +59599,6 @@
                       "due_date",
                       "settlement",
                       "recurrence",
-                      "recurrence_version",
                       "start",
                       "end",
                       "exceptions",
@@ -60281,11 +59887,6 @@
                       "calendar_data": {
                         "additionalProperties": false,
                         "properties": {
-                          "calendar_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "holidays": {
                             "items": {
                               "format": "date",
@@ -60331,7 +59932,6 @@
                           "timezone",
                           "timezone_data_version",
                           "timezone_data",
-                          "calendar_version",
                           "holidays"
                         ],
                         "type": "object"
@@ -60797,11 +60397,6 @@
                                 "calendar_data": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "calendar_version": {
-                                      "maximum": 4294967295,
-                                      "minimum": 0,
-                                      "type": "integer"
-                                    },
                                     "holidays": {
                                       "items": {
                                         "format": "date",
@@ -60847,7 +60442,6 @@
                                     "timezone",
                                     "timezone_data_version",
                                     "timezone_data",
-                                    "calendar_version",
                                     "holidays"
                                   ],
                                   "type": "object"
@@ -61841,11 +61435,6 @@
                                     }
                                   ]
                                 },
-                                "recurrence_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "series_generation": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
@@ -62116,7 +61705,6 @@
                                 "due_date",
                                 "settlement",
                                 "recurrence",
-                                "recurrence_version",
                                 "start",
                                 "end",
                                 "exceptions",
@@ -63978,16 +63566,10 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "component_id",
                       "account_id",
                       "prior_revision",
@@ -64189,11 +63771,6 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "status": {
                         "oneOf": [
@@ -64591,7 +64168,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "event_id",
                       "legs",
                       "facets",
@@ -64701,16 +64277,10 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "pending_adoption",
                       "interpretation",
                       "governing_policy"
@@ -65130,11 +64700,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "superseded_adoptions": {
                         "items": {
                           "format": "uuid",
@@ -65163,7 +64728,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "root",
                       "prior_revision",
                       "kind",
@@ -65333,11 +64897,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "source": {
                         "additionalProperties": false,
                         "properties": {
@@ -65377,7 +64936,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "receipt_id",
                       "source",
                       "original_capture_time",
@@ -65439,11 +64997,6 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
-                          "schema_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "source_record": {
                             "maxLength": 1048576,
                             "type": "string"
@@ -65454,7 +65007,6 @@
                           }
                         },
                         "required": [
-                          "schema_version",
                           "source_record",
                           "source_revision",
                           "corrections"
@@ -65603,16 +65155,10 @@
                           "facets"
                         ],
                         "type": "object"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "receipt_id",
                       "capture",
                       "prior_parse",
@@ -65713,11 +65259,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "source_identifiers": {
                         "items": {
                           "additionalProperties": false,
@@ -65750,7 +65291,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "root",
                       "prior_revision",
                       "unit_id",
@@ -65797,11 +65337,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "security": {
                         "format": "uuid",
                         "not": {
@@ -65812,7 +65347,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "security",
                       "quantity_account",
                       "carrying_account"
@@ -66132,11 +65666,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "side": {
                         "enum": [
                           "Buy",
@@ -66147,7 +65676,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "position",
                       "side",
                       "event_id",
@@ -67849,11 +67377,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "scope": {
                         "items": {
                           "format": "uuid",
@@ -67868,7 +67391,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "receipt",
                       "as_of",
                       "scope",
@@ -68167,11 +67689,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "source": {
                         "oneOf": [
                           {
@@ -68280,7 +67797,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "version",
                       "supersedes",
                       "field",
@@ -68320,11 +67836,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "trade": {
                         "format": "uuid",
                         "not": {
@@ -68335,7 +67846,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "adoption",
                       "trade"
                     ],
@@ -68509,11 +68019,6 @@
                           "reason"
                         ],
                         "type": "object"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "security": {
                         "format": "uuid",
@@ -68783,7 +68288,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "security",
                       "effective",
                       "terms",
@@ -68927,16 +68431,10 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "legs",
                       "inputs",
                       "model",
@@ -69438,16 +68936,10 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "prior_observation",
                       "component",
                       "amount",
@@ -69785,11 +69277,6 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "source": {
                         "additionalProperties": false,
@@ -70400,7 +69887,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "event_id",
                       "source",
                       "destination",
@@ -70814,16 +70300,10 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "receipt",
                       "rates"
                     ],
@@ -71159,11 +70639,6 @@
                           }
                         ]
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "selection": {
                         "oneOf": [
                           {
@@ -71480,7 +70955,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "disposal",
                       "selection",
                       "result",
@@ -71966,11 +71440,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "unresolved": {
                         "anyOf": [
                           {
@@ -72026,7 +71495,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "loan",
                       "event_id",
                       "cash",
@@ -72103,11 +71571,6 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "selection": {
                         "oneOf": [
@@ -72432,7 +71895,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "family",
                       "source",
                       "destination",
@@ -72517,16 +71979,10 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "retired_action",
                       "replacement_action",
                       "retired_recognitions",
@@ -73159,16 +72615,10 @@
                           "financial_entry_count"
                         ],
                         "type": "object"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "native_semantics",
                       "instructions",
                       "preconditions",
@@ -75132,16 +74582,10 @@
                           "facets"
                         ],
                         "type": "object"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "product",
                       "balance_kinds"
                     ],
@@ -76843,16 +76287,10 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "prior_recognition",
                       "replacement_recognition",
                       "reason",
@@ -77075,11 +76513,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "segment": {
                         "format": "uuid",
                         "not": {
@@ -77090,7 +76523,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "segment",
                       "original",
                       "replacement"
@@ -77201,11 +76633,6 @@
                           "unit_catalog_version"
                         ],
                         "type": "object"
-                      },
-                      "comparison_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "cutoffs": {
                         "additionalProperties": false,
@@ -77664,7 +77091,6 @@
                     "required": [
                       "id",
                       "kind",
-                      "comparison_version",
                       "basis",
                       "scope",
                       "unit",
@@ -78171,11 +77597,6 @@
                       "calendar_data": {
                         "additionalProperties": false,
                         "properties": {
-                          "calendar_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "holidays": {
                             "items": {
                               "format": "date",
@@ -78221,7 +77642,6 @@
                           "timezone",
                           "timezone_data_version",
                           "timezone_data",
-                          "calendar_version",
                           "holidays"
                         ],
                         "type": "object"
@@ -79215,11 +78635,6 @@
                           }
                         ]
                       },
-                      "recurrence_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "series_generation": {
                         "maximum": 4294967295,
                         "minimum": 0,
@@ -79490,7 +78905,6 @@
                       "due_date",
                       "settlement",
                       "recurrence",
-                      "recurrence_version",
                       "start",
                       "end",
                       "exceptions",
@@ -79779,11 +79193,6 @@
                       "calendar_data": {
                         "additionalProperties": false,
                         "properties": {
-                          "calendar_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "holidays": {
                             "items": {
                               "format": "date",
@@ -79829,7 +79238,6 @@
                           "timezone",
                           "timezone_data_version",
                           "timezone_data",
-                          "calendar_version",
                           "holidays"
                         ],
                         "type": "object"
@@ -80295,11 +79703,6 @@
                                 "calendar_data": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "calendar_version": {
-                                      "maximum": 4294967295,
-                                      "minimum": 0,
-                                      "type": "integer"
-                                    },
                                     "holidays": {
                                       "items": {
                                         "format": "date",
@@ -80345,7 +79748,6 @@
                                     "timezone",
                                     "timezone_data_version",
                                     "timezone_data",
-                                    "calendar_version",
                                     "holidays"
                                   ],
                                   "type": "object"
@@ -81339,11 +80741,6 @@
                                     }
                                   ]
                                 },
-                                "recurrence_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "series_generation": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
@@ -81614,7 +81011,6 @@
                                 "due_date",
                                 "settlement",
                                 "recurrence",
-                                "recurrence_version",
                                 "start",
                                 "end",
                                 "exceptions",
@@ -83476,16 +82872,10 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "component_id",
                       "account_id",
                       "prior_revision",
@@ -83687,11 +83077,6 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "status": {
                         "oneOf": [
@@ -84089,7 +83474,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "event_id",
                       "legs",
                       "facets",
@@ -84199,16 +83583,10 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "pending_adoption",
                       "interpretation",
                       "governing_policy"
@@ -84628,11 +84006,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "superseded_adoptions": {
                         "items": {
                           "format": "uuid",
@@ -84661,7 +84034,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "root",
                       "prior_revision",
                       "kind",
@@ -84831,11 +84203,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "source": {
                         "additionalProperties": false,
                         "properties": {
@@ -84875,7 +84242,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "receipt_id",
                       "source",
                       "original_capture_time",
@@ -84937,11 +84303,6 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
-                          "schema_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "source_record": {
                             "maxLength": 1048576,
                             "type": "string"
@@ -84952,7 +84313,6 @@
                           }
                         },
                         "required": [
-                          "schema_version",
                           "source_record",
                           "source_revision",
                           "corrections"
@@ -85101,16 +84461,10 @@
                           "facets"
                         ],
                         "type": "object"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "receipt_id",
                       "capture",
                       "prior_parse",
@@ -85211,11 +84565,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "source_identifiers": {
                         "items": {
                           "additionalProperties": false,
@@ -85248,7 +84597,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "root",
                       "prior_revision",
                       "unit_id",
@@ -85295,11 +84643,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "security": {
                         "format": "uuid",
                         "not": {
@@ -85310,7 +84653,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "security",
                       "quantity_account",
                       "carrying_account"
@@ -85630,11 +84972,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "side": {
                         "enum": [
                           "Buy",
@@ -85645,7 +84982,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "position",
                       "side",
                       "event_id",
@@ -87347,11 +86683,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "scope": {
                         "items": {
                           "format": "uuid",
@@ -87366,7 +86697,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "receipt",
                       "as_of",
                       "scope",
@@ -87665,11 +86995,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "source": {
                         "oneOf": [
                           {
@@ -87778,7 +87103,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "version",
                       "supersedes",
                       "field",
@@ -87818,11 +87142,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "trade": {
                         "format": "uuid",
                         "not": {
@@ -87833,7 +87152,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "adoption",
                       "trade"
                     ],
@@ -88007,11 +87325,6 @@
                           "reason"
                         ],
                         "type": "object"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "security": {
                         "format": "uuid",
@@ -88281,7 +87594,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "security",
                       "effective",
                       "terms",
@@ -88425,16 +87737,10 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "legs",
                       "inputs",
                       "model",
@@ -88936,16 +88242,10 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "prior_observation",
                       "component",
                       "amount",
@@ -89283,11 +88583,6 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "source": {
                         "additionalProperties": false,
@@ -89898,7 +89193,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "event_id",
                       "source",
                       "destination",
@@ -90312,16 +89606,10 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "receipt",
                       "rates"
                     ],
@@ -90657,11 +89945,6 @@
                           }
                         ]
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "selection": {
                         "oneOf": [
                           {
@@ -90978,7 +90261,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "disposal",
                       "selection",
                       "result",
@@ -91464,11 +90746,6 @@
                         },
                         "type": "string"
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "unresolved": {
                         "anyOf": [
                           {
@@ -91524,7 +90801,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "loan",
                       "event_id",
                       "cash",
@@ -91601,11 +90877,6 @@
                             "type": "null"
                           }
                         ]
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       },
                       "selection": {
                         "oneOf": [
@@ -91930,7 +91201,6 @@
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "family",
                       "source",
                       "destination",
@@ -92015,16 +91285,10 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "schema_version",
                       "retired_action",
                       "replacement_action",
                       "retired_recognitions",
@@ -92407,16 +91671,10 @@
             "financial_entry_count"
           ],
           "type": "object"
-        },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
         "id",
-        "schema_version",
         "native_semantics",
         "instructions",
         "preconditions",
@@ -95000,11 +94258,6 @@
             }
           ]
         },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
-        },
         "terms": {
           "additionalProperties": false,
           "properties": {
@@ -95420,7 +94673,6 @@
         }
       },
       "required": [
-        "schema_version",
         "id",
         "loan",
         "event",
@@ -96069,15 +95321,9 @@
               "type": "null"
             }
           ]
-        },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
-        "schema_version",
         "id",
         "prior_observation",
         "component",
@@ -96642,16 +95888,10 @@
             "const": "00000000-0000-0000-0000-000000000000"
           },
           "type": "string"
-        },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
         "id",
-        "schema_version",
         "pending_adoption",
         "interpretation",
         "governing_policy"
@@ -98456,11 +97696,6 @@
                             ],
                             "type": "object"
                           },
-                          "comparison_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "cutoffs": {
                             "additionalProperties": false,
                             "properties": {
@@ -98918,7 +98153,6 @@
                         "required": [
                           "id",
                           "kind",
-                          "comparison_version",
                           "basis",
                           "scope",
                           "unit",
@@ -101394,11 +100628,6 @@
                     "calendar_data": {
                       "additionalProperties": false,
                       "properties": {
-                        "calendar_version": {
-                          "maximum": 4294967295,
-                          "minimum": 0,
-                          "type": "integer"
-                        },
                         "holidays": {
                           "items": {
                             "format": "date",
@@ -101444,7 +100673,6 @@
                         "timezone",
                         "timezone_data_version",
                         "timezone_data",
-                        "calendar_version",
                         "holidays"
                       ],
                       "type": "object"
@@ -101910,11 +101138,6 @@
                               "calendar_data": {
                                 "additionalProperties": false,
                                 "properties": {
-                                  "calendar_version": {
-                                    "maximum": 4294967295,
-                                    "minimum": 0,
-                                    "type": "integer"
-                                  },
                                   "holidays": {
                                     "items": {
                                       "format": "date",
@@ -101960,7 +101183,6 @@
                                   "timezone",
                                   "timezone_data_version",
                                   "timezone_data",
-                                  "calendar_version",
                                   "holidays"
                                 ],
                                 "type": "object"
@@ -102954,11 +102176,6 @@
                                   }
                                 ]
                               },
-                              "recurrence_version": {
-                                "maximum": 4294967295,
-                                "minimum": 0,
-                                "type": "integer"
-                              },
                               "series_generation": {
                                 "maximum": 4294967295,
                                 "minimum": 0,
@@ -103229,7 +102446,6 @@
                               "due_date",
                               "settlement",
                               "recurrence",
-                              "recurrence_version",
                               "start",
                               "end",
                               "exceptions",
@@ -105132,11 +104348,6 @@
           "maxItems": 16384,
           "type": "array"
         },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
-        },
         "source": {
           "additionalProperties": false,
           "properties": {
@@ -105176,7 +104387,6 @@
       },
       "required": [
         "id",
-        "schema_version",
         "receipt_id",
         "source",
         "original_capture_time",
@@ -105215,11 +104425,6 @@
           "maxItems": 16384,
           "type": "array"
         },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
-        },
         "source_record": {
           "maxLength": 1048576,
           "type": "string"
@@ -105230,7 +104435,6 @@
         }
       },
       "required": [
-        "schema_version",
         "source_record",
         "source_revision",
         "corrections"
@@ -105277,11 +104481,6 @@
               "maxItems": 16384,
               "type": "array"
             },
-            "schema_version": {
-              "maximum": 4294967295,
-              "minimum": 0,
-              "type": "integer"
-            },
             "source_record": {
               "maxLength": 1048576,
               "type": "string"
@@ -105292,7 +104491,6 @@
             }
           },
           "required": [
-            "schema_version",
             "source_record",
             "source_revision",
             "corrections"
@@ -105441,16 +104639,10 @@
             "facets"
           ],
           "type": "object"
-        },
-        "schema_version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
         }
       },
       "required": [
         "id",
-        "schema_version",
         "receipt_id",
         "capture",
         "prior_parse",
@@ -107351,11 +106543,6 @@
                             "calendar_data": {
                               "additionalProperties": false,
                               "properties": {
-                                "calendar_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "holidays": {
                                   "items": {
                                     "format": "date",
@@ -107401,7 +106588,6 @@
                                 "timezone",
                                 "timezone_data_version",
                                 "timezone_data",
-                                "calendar_version",
                                 "holidays"
                               ],
                               "type": "object"
@@ -108395,11 +107581,6 @@
                                 }
                               ]
                             },
-                            "recurrence_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
                             "series_generation": {
                               "maximum": 4294967295,
                               "minimum": 0,
@@ -108670,7 +107851,6 @@
                             "due_date",
                             "settlement",
                             "recurrence",
-                            "recurrence_version",
                             "start",
                             "end",
                             "exceptions",
@@ -108824,11 +108004,6 @@
                             "calendar_data": {
                               "additionalProperties": false,
                               "properties": {
-                                "calendar_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "holidays": {
                                   "items": {
                                     "format": "date",
@@ -108874,7 +108049,6 @@
                                 "timezone",
                                 "timezone_data_version",
                                 "timezone_data",
-                                "calendar_version",
                                 "holidays"
                               ],
                               "type": "object"
@@ -109340,11 +108514,6 @@
                                       "calendar_data": {
                                         "additionalProperties": false,
                                         "properties": {
-                                          "calendar_version": {
-                                            "maximum": 4294967295,
-                                            "minimum": 0,
-                                            "type": "integer"
-                                          },
                                           "holidays": {
                                             "items": {
                                               "format": "date",
@@ -109390,7 +108559,6 @@
                                           "timezone",
                                           "timezone_data_version",
                                           "timezone_data",
-                                          "calendar_version",
                                           "holidays"
                                         ],
                                         "type": "object"
@@ -110384,11 +109552,6 @@
                                           }
                                         ]
                                       },
-                                      "recurrence_version": {
-                                        "maximum": 4294967295,
-                                        "minimum": 0,
-                                        "type": "integer"
-                                      },
                                       "series_generation": {
                                         "maximum": 4294967295,
                                         "minimum": 0,
@@ -110659,7 +109822,6 @@
                                       "due_date",
                                       "settlement",
                                       "recurrence",
-                                      "recurrence_version",
                                       "start",
                                       "end",
                                       "exceptions",
@@ -113195,15 +112357,9 @@
                                 "const": "00000000-0000-0000-0000-000000000000"
                               },
                               "type": "string"
-                            },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
                             }
                           },
                           "required": [
-                            "schema_version",
                             "revision_id",
                             "prior_revision",
                             "catalog",
@@ -114089,11 +113245,6 @@
                               "maxItems": 16384,
                               "type": "array"
                             },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
                             "status": {
                               "oneOf": [
                                 {
@@ -114881,7 +114032,6 @@
                             }
                           },
                           "required": [
-                            "schema_version",
                             "adoption_id",
                             "event",
                             "legs",
@@ -114991,16 +114141,10 @@
                                 "const": "00000000-0000-0000-0000-000000000000"
                               },
                               "type": "string"
-                            },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
                             }
                           },
                           "required": [
                             "id",
-                            "schema_version",
                             "pending_adoption",
                             "interpretation",
                             "governing_policy"
@@ -117114,11 +116258,6 @@
                                   },
                                   "type": "string"
                                 },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "superseded_adoptions": {
                                   "items": {
                                     "format": "uuid",
@@ -117147,7 +116286,6 @@
                               },
                               "required": [
                                 "id",
-                                "schema_version",
                                 "root",
                                 "prior_revision",
                                 "kind",
@@ -117454,15 +116592,9 @@
                                   "type": "null"
                                 }
                               ]
-                            },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
                             }
                           },
                           "required": [
-                            "schema_version",
                             "id",
                             "prior_observation",
                             "component",
@@ -119174,11 +118306,6 @@
                                 }
                               ]
                             },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
                             "terms": {
                               "additionalProperties": false,
                               "properties": {
@@ -119594,7 +118721,6 @@
                             }
                           },
                           "required": [
-                            "schema_version",
                             "id",
                             "loan",
                             "event",
@@ -121004,11 +120130,6 @@
                               ],
                               "type": "object"
                             },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
                             "source": {
                               "additionalProperties": false,
                               "properties": {
@@ -122040,7 +121161,6 @@
                             }
                           },
                           "required": [
-                            "schema_version",
                             "id",
                             "event",
                             "source",
@@ -122149,11 +121269,6 @@
                                   },
                                   "type": "string"
                                 },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "source_identifiers": {
                                   "items": {
                                     "additionalProperties": false,
@@ -122186,7 +121301,6 @@
                               },
                               "required": [
                                 "id",
-                                "schema_version",
                                 "root",
                                 "prior_revision",
                                 "unit_id",
@@ -122284,11 +121398,6 @@
                               },
                               "type": "string"
                             },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
                             "security": {
                               "format": "uuid",
                               "not": {
@@ -122299,7 +121408,6 @@
                           },
                           "required": [
                             "id",
-                            "schema_version",
                             "security",
                             "quantity_account",
                             "carrying_account"
@@ -123850,11 +122958,6 @@
                                 }
                               ]
                             },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
-                            },
                             "side": {
                               "enum": [
                                 "Buy",
@@ -124263,7 +123366,6 @@
                             }
                           },
                           "required": [
-                            "schema_version",
                             "id",
                             "position",
                             "side",
@@ -124313,11 +123415,6 @@
                                 "const": "00000000-0000-0000-0000-000000000000"
                               },
                               "type": "string"
-                            },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
                             },
                             "selection": {
                               "oneOf": [
@@ -124857,7 +123954,6 @@
                             }
                           },
                           "required": [
-                            "schema_version",
                             "id",
                             "disposal",
                             "selection",
@@ -124902,11 +123998,6 @@
                                 "const": "00000000-0000-0000-0000-000000000000"
                               },
                               "type": "string"
-                            },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
                             },
                             "selection": {
                               "oneOf": [
@@ -125453,7 +124544,6 @@
                             }
                           },
                           "required": [
-                            "schema_version",
                             "id",
                             "family",
                             "selection",
@@ -125630,11 +124720,6 @@
                                 "reason"
                               ],
                               "type": "object"
-                            },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
                             },
                             "security": {
                               "format": "uuid",
@@ -127380,7 +126465,6 @@
                             }
                           },
                           "required": [
-                            "schema_version",
                             "id",
                             "security",
                             "effective",
@@ -127567,11 +126651,6 @@
                                     "reason"
                                   ],
                                   "type": "object"
-                                },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 },
                                 "security": {
                                   "format": "uuid",
@@ -129317,7 +128396,6 @@
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "id",
                                 "security",
                                 "effective",
@@ -129336,15 +128414,9 @@
                             "reason": {
                               "maxLength": 1048576,
                               "type": "string"
-                            },
-                            "schema_version": {
-                              "maximum": 4294967295,
-                              "minimum": 0,
-                              "type": "integer"
                             }
                           },
                           "required": [
-                            "schema_version",
                             "id",
                             "action",
                             "corrected",
@@ -131255,11 +130327,6 @@
                                 "calendar_data": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "calendar_version": {
-                                      "maximum": 4294967295,
-                                      "minimum": 0,
-                                      "type": "integer"
-                                    },
                                     "holidays": {
                                       "items": {
                                         "format": "date",
@@ -131305,7 +130372,6 @@
                                     "timezone",
                                     "timezone_data_version",
                                     "timezone_data",
-                                    "calendar_version",
                                     "holidays"
                                   ],
                                   "type": "object"
@@ -132299,11 +131365,6 @@
                                     }
                                   ]
                                 },
-                                "recurrence_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "series_generation": {
                                   "maximum": 4294967295,
                                   "minimum": 0,
@@ -132574,7 +131635,6 @@
                                 "due_date",
                                 "settlement",
                                 "recurrence",
-                                "recurrence_version",
                                 "start",
                                 "end",
                                 "exceptions",
@@ -132728,11 +131788,6 @@
                                 "calendar_data": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "calendar_version": {
-                                      "maximum": 4294967295,
-                                      "minimum": 0,
-                                      "type": "integer"
-                                    },
                                     "holidays": {
                                       "items": {
                                         "format": "date",
@@ -132778,7 +131833,6 @@
                                     "timezone",
                                     "timezone_data_version",
                                     "timezone_data",
-                                    "calendar_version",
                                     "holidays"
                                   ],
                                   "type": "object"
@@ -133244,11 +132298,6 @@
                                           "calendar_data": {
                                             "additionalProperties": false,
                                             "properties": {
-                                              "calendar_version": {
-                                                "maximum": 4294967295,
-                                                "minimum": 0,
-                                                "type": "integer"
-                                              },
                                               "holidays": {
                                                 "items": {
                                                   "format": "date",
@@ -133294,7 +132343,6 @@
                                               "timezone",
                                               "timezone_data_version",
                                               "timezone_data",
-                                              "calendar_version",
                                               "holidays"
                                             ],
                                             "type": "object"
@@ -134288,11 +133336,6 @@
                                               }
                                             ]
                                           },
-                                          "recurrence_version": {
-                                            "maximum": 4294967295,
-                                            "minimum": 0,
-                                            "type": "integer"
-                                          },
                                           "series_generation": {
                                             "maximum": 4294967295,
                                             "minimum": 0,
@@ -134563,7 +133606,6 @@
                                           "due_date",
                                           "settlement",
                                           "recurrence",
-                                          "recurrence_version",
                                           "start",
                                           "end",
                                           "exceptions",
@@ -137099,15 +136141,9 @@
                                     "const": "00000000-0000-0000-0000-000000000000"
                                   },
                                   "type": "string"
-                                },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "revision_id",
                                 "prior_revision",
                                 "catalog",
@@ -137993,11 +137029,6 @@
                                   "maxItems": 16384,
                                   "type": "array"
                                 },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "status": {
                                   "oneOf": [
                                     {
@@ -138785,7 +137816,6 @@
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "adoption_id",
                                 "event",
                                 "legs",
@@ -138895,16 +137925,10 @@
                                     "const": "00000000-0000-0000-0000-000000000000"
                                   },
                                   "type": "string"
-                                },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 }
                               },
                               "required": [
                                 "id",
-                                "schema_version",
                                 "pending_adoption",
                                 "interpretation",
                                 "governing_policy"
@@ -141018,11 +140042,6 @@
                                       },
                                       "type": "string"
                                     },
-                                    "schema_version": {
-                                      "maximum": 4294967295,
-                                      "minimum": 0,
-                                      "type": "integer"
-                                    },
                                     "superseded_adoptions": {
                                       "items": {
                                         "format": "uuid",
@@ -141051,7 +140070,6 @@
                                   },
                                   "required": [
                                     "id",
-                                    "schema_version",
                                     "root",
                                     "prior_revision",
                                     "kind",
@@ -141358,15 +140376,9 @@
                                       "type": "null"
                                     }
                                   ]
-                                },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "id",
                                 "prior_observation",
                                 "component",
@@ -143078,11 +142090,6 @@
                                     }
                                   ]
                                 },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "terms": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -143498,7 +142505,6 @@
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "id",
                                 "loan",
                                 "event",
@@ -144908,11 +143914,6 @@
                                   ],
                                   "type": "object"
                                 },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "source": {
                                   "additionalProperties": false,
                                   "properties": {
@@ -145944,7 +144945,6 @@
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "id",
                                 "event",
                                 "source",
@@ -146053,11 +145053,6 @@
                                       },
                                       "type": "string"
                                     },
-                                    "schema_version": {
-                                      "maximum": 4294967295,
-                                      "minimum": 0,
-                                      "type": "integer"
-                                    },
                                     "source_identifiers": {
                                       "items": {
                                         "additionalProperties": false,
@@ -146090,7 +145085,6 @@
                                   },
                                   "required": [
                                     "id",
-                                    "schema_version",
                                     "root",
                                     "prior_revision",
                                     "unit_id",
@@ -146188,11 +145182,6 @@
                                   },
                                   "type": "string"
                                 },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "security": {
                                   "format": "uuid",
                                   "not": {
@@ -146203,7 +145192,6 @@
                               },
                               "required": [
                                 "id",
-                                "schema_version",
                                 "security",
                                 "quantity_account",
                                 "carrying_account"
@@ -147754,11 +146742,6 @@
                                     }
                                   ]
                                 },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
-                                },
                                 "side": {
                                   "enum": [
                                     "Buy",
@@ -148167,7 +147150,6 @@
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "id",
                                 "position",
                                 "side",
@@ -148217,11 +147199,6 @@
                                     "const": "00000000-0000-0000-0000-000000000000"
                                   },
                                   "type": "string"
-                                },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 },
                                 "selection": {
                                   "oneOf": [
@@ -148761,7 +147738,6 @@
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "id",
                                 "disposal",
                                 "selection",
@@ -148806,11 +147782,6 @@
                                     "const": "00000000-0000-0000-0000-000000000000"
                                   },
                                   "type": "string"
-                                },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 },
                                 "selection": {
                                   "oneOf": [
@@ -149357,7 +148328,6 @@
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "id",
                                 "family",
                                 "selection",
@@ -149534,11 +148504,6 @@
                                     "reason"
                                   ],
                                   "type": "object"
-                                },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 },
                                 "security": {
                                   "format": "uuid",
@@ -151284,7 +150249,6 @@
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "id",
                                 "security",
                                 "effective",
@@ -151471,11 +150435,6 @@
                                         "reason"
                                       ],
                                       "type": "object"
-                                    },
-                                    "schema_version": {
-                                      "maximum": 4294967295,
-                                      "minimum": 0,
-                                      "type": "integer"
                                     },
                                     "security": {
                                       "format": "uuid",
@@ -153221,7 +152180,6 @@
                                     }
                                   },
                                   "required": [
-                                    "schema_version",
                                     "id",
                                     "security",
                                     "effective",
@@ -153240,15 +152198,9 @@
                                 "reason": {
                                   "maxLength": 1048576,
                                   "type": "string"
-                                },
-                                "schema_version": {
-                                  "maximum": 4294967295,
-                                  "minimum": 0,
-                                  "type": "integer"
                                 }
                               },
                               "required": [
-                                "schema_version",
                                 "id",
                                 "action",
                                 "corrected",
@@ -154389,11 +153341,6 @@
                             "maxItems": 16384,
                             "type": "array"
                           },
-                          "schema_version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
-                          },
                           "status": {
                             "oneOf": [
                               {
@@ -155181,7 +154128,6 @@
                           }
                         },
                         "required": [
-                          "schema_version",
                           "adoption_id",
                           "event",
                           "legs",
@@ -157372,11 +156318,6 @@
                           }
                         ]
                       },
-                      "schema_version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "side": {
                         "enum": [
                           "Buy",
@@ -157785,7 +156726,6 @@
                       }
                     },
                     "required": [
-                      "schema_version",
                       "id",
                       "position",
                       "side",
@@ -158674,11 +157614,6 @@
               "maxItems": 16384,
               "type": "array"
             },
-            "schema_version": {
-              "maximum": 4294967295,
-              "minimum": 0,
-              "type": "integer"
-            },
             "status": {
               "oneOf": [
                 {
@@ -159466,7 +158401,6 @@
             }
           },
           "required": [
-            "schema_version",
             "adoption_id",
             "event",
             "legs",

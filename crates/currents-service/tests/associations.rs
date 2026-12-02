@@ -321,7 +321,6 @@ async fn real_service_transfer_mode(
                     row_ids: vec![],
                 };
                 let profile = RelationshipCorrectionProfileV1 {
-                    schema_version: 1,
                     source_record: row.source_record.clone(),
                     source_revision: row.source_revision.clone(),
                     corrections: vec![RelationshipAmountCorrectionV1 {
@@ -648,7 +647,6 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
     let survivor = requests[1].event.legs[0];
     let revision = AssociationRevisionV1 {
         id: fixture::id(9000),
-        schema_version: 1,
         root: fixture::id(9000),
         prior_revision: None,
         kind: RelationshipKind::Duplicate,
@@ -718,7 +716,6 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
     let expiry = PendingExpiryV1 {
         id: fixture::id(9100),
-        schema_version: 1,
         pending_adoption: pending.adoption_id,
         interpretation: fixture::interpretation(),
         governing_policy: pending.governing_policy,
@@ -1084,7 +1081,6 @@ fn cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire() {
         row_ids: vec![],
     };
     let profile = RelationshipCorrectionProfileV1 {
-        schema_version: 1,
         source_record: "paystub-1".into(),
         source_revision: "original".into(),
         corrections: vec![RelationshipAmountCorrectionV1 {
@@ -1127,14 +1123,13 @@ fn cur_015_3_parser_profile_rejects_forgery_and_preserves_capture_wire() {
             "case {case}"
         );
     }
-    for case in 0..5 {
+    for case in 0..4 {
         let mut p = profile.clone();
         match case {
             0 => p.corrections[0].expected_amount = "4999".into(),
             1 => p.corrections[0].amount = "NaN".into(),
             2 => p.corrections.push(p.corrections[0].clone()),
-            3 => p.corrections[0].facet = "unknown".into(),
-            _ => p.schema_version = 2,
+            _ => p.corrections[0].facet = "unknown".into(),
         }
         assert!(
             currents_acquisition::identity::RelationshipSourceParser::correct(

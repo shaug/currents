@@ -123,7 +123,7 @@ choices!(PlanningExceptionActionV1 {
     Replace
 });
 dto!(PlanningExceptionV1 { ordinal:Ordinal, action:PlanningExceptionActionV1, due_date:Option<CivilDateV1>, legs:Vec<PlannedLegV1>, reason:String });
-dto!(CommitmentV1 { id:CommitmentId, version:u32, series_generation:u32, calendar_data:Box<ForecastCalendarDataV1>, supersession:Option<CommitmentSupersessionV1>, kind:CommitmentKindV1, amounts:PlanningAmountsV1, legs:Vec<PlannedLegV1>, due_date:CivilDateV1, settlement:SettlementRuleV1, recurrence:RecurrenceV1, recurrence_version:u32, start:CivilDateV1, end:Option<CivilDateV1>, exceptions:Vec<PlanningExceptionV1>, provenance:InterpretationV1 });
+dto!(CommitmentV1 { id:CommitmentId, version:u32, series_generation:u32, calendar_data:Box<ForecastCalendarDataV1>, supersession:Option<CommitmentSupersessionV1>, kind:CommitmentKindV1, amounts:PlanningAmountsV1, legs:Vec<PlannedLegV1>, due_date:CivilDateV1, settlement:SettlementRuleV1, recurrence:RecurrenceV1, start:CivilDateV1, end:Option<CivilDateV1>, exceptions:Vec<PlanningExceptionV1>, provenance:InterpretationV1 });
 dto!(OccurrenceKeyV1 {
     commitment_id: CommitmentId,
     series_generation: u32,
@@ -160,7 +160,7 @@ dto!(ForecastAssumptionV1 { id:AssumptionId, version:u32, account:AccountId, cat
 dto!(ForecastStartingPositionV1 { account:AccountId, as_of:CivilDateV1, amount:SourceValue<Amount>, selected_basis:Vec<RecordId>, inclusion_map:Vec<OccurrenceMatchV1> });
 dto!(ExpandedForecastInputsV1 { commitments:Vec<CommitmentV1>, occurrences:Vec<OccurrenceV1>, assumptions:Vec<ForecastAssumptionV1>, starting_positions:Vec<ForecastStartingPositionV1>, matches:Vec<OccurrenceMatchV1> });
 // Referenced timezone bytes are retained evidence, not an ambient host timezone database.
-dto!(ForecastCalendarDataV1 { timezone:String, timezone_data_version:String, timezone_data:ContentReferenceV1, calendar_version:u32, holidays:Vec<CivilDateV1> });
+dto!(ForecastCalendarDataV1 { timezone:String, timezone_data_version:String, timezone_data:ContentReferenceV1, holidays:Vec<CivilDateV1> });
 dto!(ForecastDailyBalanceV1 { account:AccountId, date:CivilDateV1, amount:SourceValue<Amount> });
 dto!(ForecastMinimumV1 { account:AccountId, date:SourceValue<CivilDateV1>, amount:SourceValue<Amount> });
 choices!(ForecastVariantV1 {

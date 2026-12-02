@@ -228,7 +228,6 @@ fn assemble(
         .into(),
     };
     let metadata = ImportCaptureMetadataV1 {
-        schema_version: 1,
         receipt_id: ctx.receipt_id,
         source_identity: ctx.source.clone(),
         original_capture_time: ctx.captured_at.clone(),
@@ -329,7 +328,6 @@ fn observed(
     };
     let product = AddressedParseProductV1 {
         id: ids.product,
-        schema_version: 1,
         product: ParseProductV1 {
             source_version_id: ids.observation,
             parser_id: parser.0.parser_id().into(),
@@ -359,7 +357,7 @@ impl FileParser {
         input: BoundedEvidence,
         profile: ParserProfileV1,
     ) -> Result<CaptureBatchV1, EngineError> {
-        if profile.schema_version != 1 || !matches!(profile.parser_version.as_str(), "1" | "2") {
+        if !matches!(profile.parser_version.as_str(), "1" | "2") {
             return Err(EngineError::version());
         }
         profile.unit.validate()?;
@@ -446,7 +444,7 @@ impl FileParser {
         input: BoundedEvidence,
         profile: HoldingsProfileV1,
     ) -> Result<CaptureBatchV1, EngineError> {
-        if profile.schema_version != 1 || profile.parser_version != "1" {
+        if profile.parser_version != "1" {
             return Err(EngineError::version());
         }
         profile.currency.validate()?;
@@ -585,7 +583,6 @@ impl FileParser {
         }
         let snapshot = HoldingsSnapshotV1 {
             id: profile.snapshot,
-            schema_version: 1,
             receipt: ctx.receipt_id,
             as_of,
             scope: source.scope,
@@ -615,7 +612,7 @@ impl FileParser {
         input: BoundedEvidence,
         profile: RatesProfileV1,
     ) -> Result<CaptureBatchV1, EngineError> {
-        if profile.schema_version != 1 || profile.parser_version != "1" {
+        if profile.parser_version != "1" {
             return Err(EngineError::version());
         }
         let mut codes = BTreeMap::new();
@@ -693,7 +690,6 @@ impl FileParser {
         }
         let record = FxRatesV1 {
             id: profile.rates,
-            schema_version: 1,
             receipt: ctx.receipt_id,
             rates,
         };

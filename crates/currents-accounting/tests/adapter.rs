@@ -578,7 +578,6 @@ async fn cur_009_4() {
     let declarations = metadata(&s);
     for (i, op) in declarations.operations.into_iter().enumerate() {
         let mut one = AccountingBatchV1 {
-            schema_version: 1,
             native_semantics: 1,
             operations: vec![op],
             preconditions: s.accounting().unwrap().prefix.clone(),
@@ -854,7 +853,6 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
     let replacement = recognition(12, 120, 2);
     let revision = AssociationRevisionV1 {
         id: id(9001),
-        schema_version: 1,
         root: id(9000),
         prior_revision: Some(id(9000)),
         kind: RelationshipKind::Transfer,

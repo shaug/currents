@@ -87,7 +87,6 @@ pub fn state() -> DomainState {
 
 pub fn catalog() -> CatalogRequestV1 {
     CatalogRequestV1 {
-        schema_version: 1,
         revision_id: id(12),
         prior_revision: None,
         catalog: SetAccountCatalogV1 {
@@ -172,7 +171,6 @@ pub fn evidence(
         id(n + 1),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -235,7 +233,6 @@ pub fn pending(binding: SourceFacetBindingV1, n: u32) -> ActivityRequestV1 {
         interpretation: SourceValue::Known(adopted_interpretation.clone()),
     };
     ActivityRequestV1 {
-        schema_version: 1,
         adoption_id: id(n),
         event: FinancialEventV1 {
             id: id(n + 2),

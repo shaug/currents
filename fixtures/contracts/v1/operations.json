@@ -150,7 +150,6 @@
           "kind": "Once",
           "value": {}
         },
-        "recurrence_version": 1,
         "settlement": {
           "kind": "SameDay",
           "value": {}
@@ -162,7 +161,6 @@
         "calendar_data": {
           "timezone": "synthetic",
           "timezone_data_version": "synthetic",
-          "calendar_version": 1,
           "holidays": [],
           "timezone_data": {
             "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
@@ -210,7 +208,6 @@
       "value": {
         "algorithm_version": 1,
         "calendar_data": {
-          "calendar_version": 1,
           "holidays": [],
           "timezone": "synthetic",
           "timezone_data": {
@@ -412,8 +409,7 @@
           }
         },
         "prior_revision": null,
-        "revision_id": "00000000-0000-0000-0000-000000000001",
-        "schema_version": 1
+        "revision_id": "00000000-0000-0000-0000-000000000001"
       }
     },
     "protocol_version": 1
@@ -444,7 +440,6 @@
           "reason": "synthetic"
         },
         "legs": [],
-        "schema_version": 1,
         "status": {
           "kind": "Pending"
         }
@@ -470,8 +465,7 @@
           "kind": "Interpretation",
           "reason": "synthetic"
         },
-        "pending_adoption": "00000000-0000-0000-0000-000000000001",
-        "schema_version": 1
+        "pending_adoption": "00000000-0000-0000-0000-000000000001"
       }
     },
     "protocol_version": 1
@@ -508,7 +502,6 @@
           "residuals": [],
           "retired_recognitions": [],
           "root": "00000000-0000-0000-0000-000000000001",
-          "schema_version": 1,
           "superseded_adoptions": [],
           "survivor": null
         }
@@ -523,7 +516,6 @@
     "operation": {
       "kind": "RecordManualPosition",
       "value": {
-        "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000005200",
         "prior_observation": null,
         "component": "00000000-0000-0000-0000-000000005101",
@@ -557,7 +549,6 @@
     "operation": {
       "kind": "RecordLoanPayment",
       "value": {
-        "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000005300",
         "loan": "00000000-0000-0000-0000-000000005111",
         "event": {
@@ -816,7 +807,6 @@
     "operation": {
       "kind": "RecordFxExchange",
       "value": {
-        "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000007300",
         "event": {
           "id": "00000000-0000-0000-0000-000000007301",
@@ -1109,7 +1099,6 @@
       "value": {
         "security": {
           "id": "00000000-0000-0000-0000-000000006000",
-          "schema_version": 1,
           "root": "00000000-0000-0000-0000-000000006000",
           "prior_revision": null,
           "unit_id": "00000000-0000-0000-0000-000000006001",
@@ -1141,7 +1130,6 @@
       "kind": "DeclarePosition",
       "value": {
         "id": "00000000-0000-0000-0000-000000006200",
-        "schema_version": 1,
         "security": "00000000-0000-0000-0000-000000006000",
         "quantity_account": "00000000-0000-0000-0000-000000006100",
         "carrying_account": "00000000-0000-0000-0000-000000006110"
@@ -1156,7 +1144,6 @@
     "operation": {
       "kind": "RecordTrade",
       "value": {
-        "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000008200",
         "position": "00000000-0000-0000-0000-000000006200",
         "side": "Buy",
@@ -1419,7 +1406,6 @@
     "operation": {
       "kind": "AdoptDisposalBasis",
       "value": {
-        "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000009000",
         "disposal": "00000000-0000-0000-0000-000000008511",
         "selection": {
@@ -1509,7 +1495,6 @@
     "operation": {
       "kind": "TransferLots",
       "value": {
-        "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000009100",
         "family": "00000000-0000-0000-0000-000000007850",
         "selection": {
@@ -1580,7 +1565,6 @@
     "operation": {
       "kind": "RecordCorporateAction",
       "value": {
-        "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000008500",
         "security": "00000000-0000-0000-0000-000000006000",
         "effective": {
@@ -1817,11 +1801,9 @@
     "operation": {
       "kind": "CorrectSplit",
       "value": {
-        "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000008600",
         "action": "00000000-0000-0000-0000-000000008500",
         "corrected": {
-          "schema_version": 1,
           "id": "00000000-0000-0000-0000-000000008700",
           "security": "00000000-0000-0000-0000-000000006000",
           "effective": {

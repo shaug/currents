@@ -1,6 +1,6 @@
 {
   "batch": {
-    "decision_digest": "3eb79d3a62aea3bb75f30d564fb063d242b48a874eec66ebe0b6b8a08989a6cb",
+    "decision_digest": "46bebdfb9f0227f8cfa2aea56a75997833f9e322e59297ada4281ea5909f7863",
     "native_semantics": 1,
     "operations": [
       {
@@ -15,7 +15,7 @@
             "id": "00000000-0000-0000-0000-000000000384",
             "version": 1
           },
-          "generated_document": "3eb79d3a62aea3bb75f30d564fb063d242b48a874eec66ebe0b6b8a08989a6cb",
+          "generated_document": "46bebdfb9f0227f8cfa2aea56a75997833f9e322e59297ada4281ea5909f7863",
           "key": "recognition/00000000-0000-0000-0000-00000000000a",
           "postings": [
             {
@@ -84,7 +84,7 @@
       }
     ],
     "preconditions": {
-      "domain_digest": "6e79c43d70928c3a57e0fada9e9931ba39d37a99d50ad4dd55bcad36cac8dfa0",
+      "domain_digest": "7eec8635a15e76ceb7b3cc17234a8b423d9ae1dae98063b4c5d81df29fb8ebc4",
       "native_head": {
         "checkpoint": "074d4d878e944c2047670688911e473bd7c855f8a283357d80e1386fb567f9a0",
         "semantics_version": 1
@@ -94,20 +94,19 @@
     "result_expectations": {
       "financial_entry_count": "1",
       "native_operation_count": "1"
-    },
-    "schema_version": 1
+    }
   },
   "manifest": {
-    "decision_digest": "3eb79d3a62aea3bb75f30d564fb063d242b48a874eec66ebe0b6b8a08989a6cb",
+    "decision_digest": "46bebdfb9f0227f8cfa2aea56a75997833f9e322e59297ada4281ea5909f7863",
     "id": "00000000-0000-0000-0000-0000000003e7",
     "instructions": {
       "byte_count": "1549",
-      "digest": "5afe3b2bb4c1937b8f80d22257d1fd5ffed9f179386960c730d7540a5f987ec4",
+      "digest": "6c53c61d804e61ca049f410ea0c2583c652943f049ec2f7ec64d4e0ab98ca32c",
       "media_type": "application/vnd.currents.frozen-operations-v1+json"
     },
     "native_semantics": 1,
     "preconditions": {
-      "domain_digest": "6e79c43d70928c3a57e0fada9e9931ba39d37a99d50ad4dd55bcad36cac8dfa0",
+      "domain_digest": "7eec8635a15e76ceb7b3cc17234a8b423d9ae1dae98063b4c5d81df29fb8ebc4",
       "native_head": {
         "checkpoint": "074d4d878e944c2047670688911e473bd7c855f8a283357d80e1386fb567f9a0",
         "semantics_version": 1
@@ -117,7 +116,6 @@
     "result_expectations": {
       "financial_entry_count": "1",
       "native_operation_count": "1"
-    },
-    "schema_version": 1
+    }
   }
 }

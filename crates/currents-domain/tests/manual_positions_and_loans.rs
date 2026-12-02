@@ -193,7 +193,6 @@ fn listed_observation(list: &Value, n: u32, name: &str) -> ManualPositionV1 {
         .find(|o| o["name"] == name)
         .unwrap();
     ManualPositionV1 {
-        schema_version: 1,
         id: id(n),
         prior_observation: None,
         component: component(named(o["component"].as_str().unwrap())),
@@ -437,7 +436,6 @@ fn cur_024_manual_observation_recorded() {
         o,
         ManualObservationV1 {
             id: id(900),
-            schema_version: 1,
             prior_observation: None,
             component: component(H),
             amount: usd("400000.00"),
@@ -532,10 +530,9 @@ fn cur_024_manual_observation_refusals() {
         mutated(&|r| r.ownership_share = share(-1, 2)),
         mutated(&|r| r.ownership_share = share(3, 2)),
         mutated(&|r| r.ownership_share = share(1, 1)),
-        // A reused ID, and a schema version other than 1.
+        // A reused ID.
         mutated(&|r| r.id = ManualObservationId::new(component(H).uuid()).unwrap()),
         mutated(&|r| r.id = id(SOURCE)),
-        mutated(&|r| r.schema_version = 2),
     ] {
         refuses(&state, &bad);
     }
@@ -741,7 +738,6 @@ fn report(n: u32, connection: u32, value: &str, day: &str) -> Vec<AuthoritativeR
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -1207,7 +1203,6 @@ fn lender_report(n: u32, value: &str, kind: BalanceKindV1) -> Vec<AuthoritativeR
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -1514,7 +1509,6 @@ fn recognize(state: &mut DomainState, base: u32, n: u32, movement: Amount, day: 
             }),
             AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
                 id: id(base + 1),
-                schema_version: 1,
                 product: ParseProductV1 {
                     source_version_id: id(base),
                     parser_id: "synthetic".into(),
@@ -1563,7 +1557,6 @@ fn transfer(state: &mut DomainState, to: u32, received: u32, association: u32) {
         vec![AuthoritativeRecordV1::AssociationRevision(
             AssociationRevisionV1 {
                 id: id(association),
-                schema_version: 1,
                 root: id(association),
                 prior_revision: None,
                 kind: RelationshipKind::Transfer,
@@ -1866,7 +1859,6 @@ fn row(
         id(n + 1),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -2138,7 +2130,6 @@ fn loan_payment(
         })
         .collect();
     LoanPaymentV1 {
-        schema_version: 1,
         id: id(n),
         loan: component(MORTGAGE),
         event: FinancialEventV1 {
@@ -2464,9 +2455,8 @@ fn cur_024_loan_payment_refusals() {
             unpaid(r);
             r.loan = component(CLOSED_LOAN);
         }),
-        // A reused ID, and a schema version other than 1.
+        // A reused ID.
         mutated(&|r| r.id = LoanPaymentId::new(component(MORTGAGE).uuid()).unwrap()),
-        mutated(&|r| r.schema_version = 2),
     ] {
         refuses(&state, &bad);
     }
@@ -3227,7 +3217,6 @@ fn cur_024_1_unresolved_portion_resolved() {
     let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) = &plan.records[0] else {
         panic!("a correction revision first")
     };
-    assert_eq!(revision.schema_version, 3);
     assert_eq!(
         revision.remap_disposition,
         RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::LoanPayment(

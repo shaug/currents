@@ -37,9 +37,6 @@ impl IdentityEngine {
         let mut by_id = BTreeMap::new();
         let mut successors = BTreeMap::new();
         for revision in revisions {
-            if revision.schema_version != 1 {
-                return Err(EngineError::version());
-            }
             let named = |field: &'static str| conflict(field).naming(revision.id);
             if revision.root != root {
                 return Err(named("revision.root"));
@@ -130,7 +127,7 @@ impl IdentityEngine {
         let Some(capture) = state.records().find(binding.capture) else {
             return Err(unresolved(binding));
         };
-        if capture.id != binding.capture || capture.schema_version != 1 {
+        if capture.id != binding.capture {
             return Err(unresolved(binding));
         }
         let mut versions = BTreeMap::<String, RelationshipSourceRowV1>::new();

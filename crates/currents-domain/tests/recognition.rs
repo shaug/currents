@@ -99,11 +99,6 @@ fn catalog_missing_ownership_and_invalid_control_reject() {
             .iter()
             .all(|r| !matches!(r, AuthoritativeRecordV1::Recognition(_)))
     );
-    request.schema_version = 3;
-    assert_eq!(
-        CatalogEngine::set(&state, &request).unwrap_err().class,
-        ErrorClass::UnsupportedVersion
-    );
 }
 #[test]
 fn pending_is_explicit_durable_domain_only_and_never_age_expires() {
@@ -145,15 +140,9 @@ fn pending_requires_exact_adopted_product_policy_and_facet() {
     let mut bad = valid.clone();
     bad.legs[0].sources[0].facet = id(901);
     assert!(RecognitionEngine::adopt(&state, &bad).is_err());
-    let mut bad = valid.clone();
+    let mut bad = valid;
     bad.legs[0].leg.movement = amount(96);
     assert!(RecognitionEngine::adopt(&state, &bad).is_err());
-    let mut bad = valid;
-    bad.schema_version = 2;
-    assert_eq!(
-        RecognitionEngine::adopt(&state, &bad).unwrap_err().class,
-        ErrorClass::UnsupportedVersion
-    );
 }
 
 #[test]
@@ -868,7 +857,6 @@ fn catalog_batch_commit(
         CatalogEngine::set(
             prior,
             &CatalogRequestV1 {
-                schema_version: revision.schema_version,
                 revision_id: revision.id,
                 prior_revision: revision.prior_revision,
                 catalog: revision.catalog.clone(),

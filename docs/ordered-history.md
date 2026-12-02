@@ -101,9 +101,8 @@ basis's dataset and catalog version. A record's own ID defines it instead. The
 exhaustive AuthoritativeRecordV1 match in storage/references.rs adds what the
 walk cannot know: exact policy, date-policy and commitment versions, the
 narrower kinds that evidence and claim dependencies may name, and storage's own
-families, such as facets, planned legs, pending adoptions and successors. Every
-record kind that states a schema version must state the one storage accepts. A missing ID or wrong kind
-fails the transaction. Storage does not claim that
+families, such as facets, planned legs, pending adoptions and successors. A
+missing ID or wrong kind fails the transaction. Storage does not claim that
 absent provenance contract or semantic allocation conservation is implemented.
 
 Committed CommandResultV1 effects receive the same structural checks on append,

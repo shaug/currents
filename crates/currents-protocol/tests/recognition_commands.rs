@@ -16,10 +16,9 @@ fn cur_013_complete_command_goldens() {
         let expected: Digest = serde_json::from_value(case["command_sha256"].clone()).unwrap();
         assert_eq!(command_digest(&body).unwrap(), expected);
         let mut missing: Value = serde_json::from_slice(&bytes).unwrap();
-        missing["operation"]["value"]
-            .as_object_mut()
-            .unwrap()
-            .remove("schema_version");
+        let fields = missing["operation"]["value"].as_object_mut().unwrap();
+        let first = fields.keys().next().unwrap().clone();
+        fields.remove(&first);
         assert!(decode::<CommandBodyV1>(&serde_json::to_vec(&missing).unwrap()).is_err());
         let mut unknown: Value = serde_json::from_slice(&bytes).unwrap();
         unknown["operation"]["value"]["inferred_authority"] = Value::Bool(true);

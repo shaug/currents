@@ -43,7 +43,6 @@ fn context(rows: usize, generation: u128) -> ImportContextV1 {
 }
 fn profile(format: ImportFormatV1) -> ParserProfileV1 {
     ParserProfileV1 {
-        schema_version: 1,
         format,
         parser_version: "1".into(),
         unit: UnitDefinition {

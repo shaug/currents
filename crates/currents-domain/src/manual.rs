@@ -27,7 +27,6 @@ pub(crate) fn observations(state: &DomainState) -> impl Iterator<Item = &ManualO
 /// The request a committed observation records.
 fn request_of(observation: &ManualObservationV1) -> ManualPositionV1 {
     ManualPositionV1 {
-        schema_version: observation.schema_version,
         id: observation.id,
         prior_observation: observation.prior_observation,
         component: observation.component,
@@ -68,7 +67,6 @@ impl ManualEngine {
         state: &DomainState,
         request: &ManualPositionV1,
     ) -> Result<DecisionPlan, EngineError> {
-        crate::catalog::version(request.schema_version)?;
         let Some(root) = state.records().find(request.component) else {
             return Err(EngineError::refused("component").naming(request.component));
         };
@@ -129,7 +127,6 @@ impl ManualEngine {
             records: vec![AuthoritativeRecordV1::ManualObservation(
                 ManualObservationV1 {
                     id: request.id,
-                    schema_version: request.schema_version,
                     prior_observation: request.prior_observation,
                     component: request.component,
                     amount: request.amount,

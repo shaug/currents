@@ -4,7 +4,7 @@ use currents_domain::evidence::{EvidenceEngine, ValidatedEvidenceBatchV1};
 use currents_types::{
     amount::Amount,
     commands::{AccountingIntent, CommandResultV1, CommandState, DecisionEnvelopeV1, EffectsV1},
-    errors::{EngineError, ErrorClass},
+    errors::EngineError,
     evidence::{
         CAPTURE_METADATA_MEDIA_TYPE, CaptureBatchV1, CoverageStatus, CoverageV1,
         ImportCaptureMetadataV1, ImportContextV1, ImportFormatV1, ImportResult, ImportRowIdsV1,
@@ -50,7 +50,6 @@ fn context(rows: usize, generation: u128) -> ImportContextV1 {
 }
 fn profile(format: ImportFormatV1) -> ParserProfileV1 {
     ParserProfileV1 {
-        schema_version: 1,
         format,
         parser_version: "1".into(),
         unit: UnitDefinition {
@@ -261,11 +260,7 @@ fn cur_012_3() {
     assert!(plan.invalidations.is_empty());
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
     assert_eq!(existing.records().len(), 1);
-    let product = original.products[0].clone();
-    let mut later = product.clone();
-    later.schema_version = 2;
-    assert!(later.validate().is_err());
-    let mut alias = product;
+    let mut alias = original.products[0].clone();
     alias.id = ParseProductId::new(alias.product.source_version_id.uuid()).unwrap();
     assert!(alias.validate().is_err());
 
@@ -322,19 +317,6 @@ fn cur_012_3() {
 #[test]
 fn cur_012_4() {
     use sha2::Digest as _;
-    let mut unknown = parse(CSV.as_bytes().to_vec(), 1).unwrap();
-    let mut metadata: ImportCaptureMetadataV1 =
-        serde_json::from_slice(&unknown.contents[1].bytes).unwrap();
-    metadata.schema_version = 2;
-    unknown.contents[1].bytes = serde_json::to_vec(&metadata).unwrap();
-    unknown.contents[1].digest = Digest(sha2::Sha256::digest(&unknown.contents[1].bytes).into());
-    unknown.receipt.contents[1].digest = unknown.contents[1].digest;
-    unknown.receipt.contents[1].byte_count = Count(unknown.contents[1].bytes.len() as u64);
-    assert_eq!(
-        ValidatedEvidenceBatchV1::new(unknown).err().unwrap().class,
-        ErrorClass::UnsupportedVersion
-    );
-
     let mut wrong_role = parse(CSV.as_bytes().to_vec(), 1).unwrap();
     wrong_role.receipt.contents[1].media_type = "text/plain".into();
     assert!(ValidatedEvidenceBatchV1::new(wrong_role).is_err());

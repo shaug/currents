@@ -81,7 +81,7 @@ fn cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry() {
     assert_eq!(RecognitionEngine::pending(&state).unwrap().len(), 1);
     let expiry: AuthoritativeRecordV1 = serde_json::from_value(serde_json::json!({
         "kind":"PendingExpiry", "value":{
-            "id":id::<RecordId>(400), "schema_version":1, "pending_adoption":id::<RecordId>(300),
+            "id":id::<RecordId>(400), "pending_adoption":id::<RecordId>(300),
             "interpretation":interpretation(), "governing_policy":request.governing_policy
         }
     }))
@@ -96,12 +96,11 @@ fn cur_015_4_explicit_owner_expiry_is_nonmonetary_and_absence_is_not_expiry() {
         AccountingIntent::NoEffect(_)
     ));
     assert_eq!(expiration.records, vec![expiry.clone()]);
-    for case in 0..4 {
+    for case in 0..3 {
         let mut bad = expiry_value.clone();
         match case {
-            0 => bad.schema_version = 2,
-            1 => bad.interpretation.reason.clear(),
-            2 => bad.governing_policy.version = 999,
+            0 => bad.interpretation.reason.clear(),
+            1 => bad.governing_policy.version = 999,
             _ => bad.interpretation.evidence.push(id(999)),
         }
         assert!(currents_domain::expiry::PendingExpiryEngine::expire(&state, &bad).is_err());
@@ -136,7 +135,6 @@ fn association_revision_prefixes_are_immutable_and_forks_are_rejected() {
     use fixture::*;
     let first = AssociationRevisionV1 {
         id: id(600),
-        schema_version: 1,
         root: id(600),
         prior_revision: None,
         kind: RelationshipKind::Transfer,
@@ -173,13 +171,12 @@ fn association_revision_prefixes_are_immutable_and_forks_are_rejected() {
     assert!(
         IdentityEngine::revision_chain(&[first.clone(), second.clone(), fork], first.root).is_err()
     );
-    for case in 0..5 {
+    for case in 0..4 {
         let mut bad = second.clone();
         match case {
             0 => bad.prior_revision = Some(bad.id),
             1 => bad.root = id(999),
             2 => bad.kind = RelationshipKind::Payroll,
-            3 => bad.schema_version = 2,
             _ => bad.prior_revision = Some(id(999)),
         }
         assert!(
@@ -618,7 +615,6 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
     let survivor = requests[1].event.legs[0];
     let revision = AssociationRevisionV1 {
         id: id(9000),
-        schema_version: 1,
         root: id(9000),
         prior_revision: None,
         kind: RelationshipKind::Duplicate,
@@ -827,7 +823,7 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
     let first = IdentityEngine::captured_facet(&state, &baseline, id::<UnitId>(1)).unwrap();
     let mut row = rows[0].clone();
     row.facets[0].amount = "5200".into();
-    let profile = serde_json::json!({"schema_version":1,"source_record":"paystub-1",
+    let profile = serde_json::json!({"source_record":"paystub-1",
         "source_revision":"original", "corrections":[{"facet":"gross","expected_amount":"5000","amount":"5200"}]});
     let content = ContentReferenceV1 {
         digest: Digest([2; 32]),
@@ -847,7 +843,7 @@ fn cur_015_3_explicit_parser_correction_orders_without_recapture_capacity() {
         AuthoritativeRecordV1::ImportReceipt(receipt),
     );
     let wire = serde_json::json!({"kind":"RelationshipParseRevision","value":{
-        "id":id::<RecordId>(18003),"schema_version":1,"receipt_id":id::<RecordId>(18002),"capture":capture,
+        "id":id::<RecordId>(18003),"receipt_id":id::<RecordId>(18002),"capture":capture,
         "prior_parse":null,"profile":content,"correction":profile,"row":row}});
     let parsed = serde_json::from_value::<AuthoritativeRecordV1>(wire);
     assert!(

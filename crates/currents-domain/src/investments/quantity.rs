@@ -1,7 +1,7 @@
 //! Security identity, security units, positions and trades. Source
 //! identifiers and explicit local mappings identify a security; a display
 //! symbol never does.
-use crate::catalog::{CatalogEngine, incomplete, known_time, version};
+use crate::catalog::{CatalogEngine, incomplete, known_time};
 use crate::policy::governing_policy;
 use crate::recognition::owner_interpretation;
 use currents_types::{
@@ -91,7 +91,6 @@ fn extends(old: &SecurityV1, new: &SecurityV1) -> bool {
 /// A new revision's own terms, and that no other security already holds any
 /// of its identifiers.
 fn validate(state: &DomainState, security: &SecurityV1) -> Result<(), EngineError> {
-    version(security.schema_version)?;
     if state.records().contains_key(&security.id.into()) {
         return Err(EngineError::refused("id").naming(security.id));
     }
@@ -297,7 +296,6 @@ impl InvestmentEngine {
             if head.is_some_and(|old| !extends(old, revision)) {
                 return Err(EngineError::refused("source_identifiers").naming(revision.id));
             }
-            version(revision.schema_version)?;
             head = Some(revision);
         }
         if seen.len() != chain.len() {
@@ -332,7 +330,6 @@ impl InvestmentEngine {
         state: &DomainState,
         position: &PositionV1,
     ) -> Result<DecisionPlan, EngineError> {
-        version(position.schema_version)?;
         if state.records().contains_key(&position.id.into()) {
             return Err(EngineError::refused("id").naming(position.id));
         }
@@ -871,7 +868,6 @@ impl InvestmentEngine {
         state: &DomainState,
         request: &TradeRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        version(request.schema_version)?;
         let Some(position) = state.records().find(request.position) else {
             return Err(incomplete());
         };
@@ -944,7 +940,6 @@ impl InvestmentEngine {
         };
         let trade = TradeV1 {
             id: request.id,
-            schema_version: 1,
             position: request.position,
             side: request.side,
             event_id: event,

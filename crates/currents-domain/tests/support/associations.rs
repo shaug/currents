@@ -54,7 +54,6 @@ pub(crate) fn retained_relationships(
     );
     let capture = RelationshipCaptureV1 {
         id: id(n + 1),
-        schema_version: 1,
         receipt_id: id(n),
         source,
         original_capture_time: serde_json::from_str("\"2026-11-01T00:00:00Z\"").unwrap(),
@@ -181,7 +180,6 @@ pub(crate) fn transfer_request() -> (DomainState, AssociationRequestV1) {
     };
     let revision = AssociationRevisionV1 {
         id: id(3000),
-        schema_version: 1,
         root: id(3000),
         prior_revision: None,
         kind: RelationshipKind::Transfer,

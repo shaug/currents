@@ -317,22 +317,7 @@ pub(crate) fn describe_in(
     }
     Ok(m)
 }
-/// The schema version a record must state, when its kind states one.
-fn expected_schema_version(record: &AuthoritativeRecordV1) -> u32 {
-    match record {
-        AuthoritativeRecordV1::RecognitionCorrectionRevision(r) => {
-            r.remap_disposition.schema_version()
-        }
-        _ => 1,
-    }
-}
 pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, EngineError> {
-    if record
-        .schema_version()
-        .is_some_and(|version| version != expected_schema_version(record))
-    {
-        return Err(EngineError::version());
-    }
     let kind = record.kind();
     let mut m = Metadata {
         kind: kind.into(),
@@ -370,9 +355,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
         }
         AuthoritativeRecordV1::RelationshipParseRevision(p) => {
-            if p.correction.schema_version != 1 {
-                return Err(EngineError::version());
-            }
             RelationshipSourceRowV1::validate_all("row", std::slice::from_ref(&p.row))?;
             if RecordId::from(p.id) == p.receipt_id.into()
                 || RecordId::from(p.id) == p.capture.into()
@@ -796,7 +778,6 @@ mod tests {
         let interpretation = serde_json::json!({"kind": "Interpretation", "authority": "Owner", "evidence": [id(9300)], "reason": "synthetic"});
         let expiry: PendingExpiryV1 = serde_json::from_value(serde_json::json!({
             "id": id(9500),
-            "schema_version": 1,
             "pending_adoption": id(9400),
             "interpretation": interpretation,
             "governing_policy": {"id": id(700), "version": 2}
@@ -859,7 +840,6 @@ mod tests {
     fn observation(prior: Option<&str>) -> ManualObservationV1 {
         serde_json::from_value(serde_json::json!({
             "id": "00000000-0000-0000-0000-000000000902",
-            "schema_version": 1,
             "prior_observation": prior,
             "component": "00000000-0000-0000-0000-000000000811",
             "amount": {"coefficient": "40000000", "scale": 2, "unit_id": "00000000-0000-0000-0000-000000000001"},
@@ -902,9 +882,6 @@ mod tests {
         let mut own = observation(None);
         own.prior_observation = Some(own.id);
         assert!(describe(&AuthoritativeRecordV1::ManualObservation(own)).is_err());
-        let mut later = observation(None);
-        later.schema_version = 2;
-        assert!(describe(&AuthoritativeRecordV1::ManualObservation(later)).is_err());
     }
 
     fn payment(principal: serde_json::Value) -> LoanPaymentRecordV1 {
@@ -926,7 +903,6 @@ mod tests {
         };
         serde_json::from_value(serde_json::json!({
             "id": "00000000-0000-0000-0000-000000000920",
-            "schema_version": 1,
             "loan": "00000000-0000-0000-0000-000000000811",
             "event_id": "00000000-0000-0000-0000-000000000921",
             "cash": {"leg_id": "00000000-0000-0000-0000-000000000923", "source": source(930)},
@@ -994,9 +970,6 @@ mod tests {
             .filter(|d| d.kind == "AdoptedFinancialLeg")
             .collect();
         assert_eq!(adopted.len(), 1);
-        let mut later = payment(serde_json::Value::Null);
-        later.schema_version = 2;
-        assert!(describe(&AuthoritativeRecordV1::LoanPayment(later)).is_err());
     }
 
     #[test]
@@ -1023,9 +996,8 @@ mod tests {
             serde_json::json!({"kind": "Unresolved", "value": {"stated": {"quote": quote, "implied": eur("90", 0), "difference": eur("1", 0)}, "explanation": "synthetic"}}),
         ];
         for status in statuses {
-            let mut exchange: FxExchangeV1 = serde_json::from_value(serde_json::json!({
+            let exchange: FxExchangeV1 = serde_json::from_value(serde_json::json!({
                 "id": id(7300),
-                "schema_version": 1,
                 "event_id": id(7301),
                 "source": side(7302, 7100),
                 "destination": side(7303, 7200),
@@ -1062,8 +1034,6 @@ mod tests {
                     .iter()
                     .any(|d| d.kind == "AdoptedFinancialLeg" && d.id == id(7303))
             );
-            exchange.schema_version = 2;
-            assert!(describe(&AuthoritativeRecordV1::FxExchange(exchange)).is_err());
         }
     }
 
@@ -1074,7 +1044,6 @@ mod tests {
         let eur = "00000000-0000-0000-0000-000000007000";
         let rates: FxRatesV1 = serde_json::from_value(serde_json::json!({
             "id": "00000000-0000-0000-0000-000000008090",
-            "schema_version": 1,
             "receipt": "00000000-0000-0000-0000-000000008000",
             "rates": [{
                 "observation": "00000000-0000-0000-0000-000000008001",
@@ -1108,7 +1077,6 @@ mod tests {
     fn disposal_basis_references_the_disposal_it_names() {
         let mut basis: DisposalBasisV1 = serde_json::from_value(serde_json::json!({
             "id": "00000000-0000-0000-0000-000000008590",
-            "schema_version": 1,
             "disposal": {"kind": "Sale", "value": "00000000-0000-0000-0000-000000008500"},
             "selection": {"kind": "Fifo"},
             "result": {"kind": "Partial", "value": {
@@ -1140,7 +1108,6 @@ mod tests {
         let usd = "00000000-0000-0000-0000-000000000001";
         let snapshot: HoldingsSnapshotV1 = serde_json::from_value(serde_json::json!({
             "id": "00000000-0000-0000-0000-000000007090",
-            "schema_version": 1,
             "receipt": "00000000-0000-0000-0000-000000007000",
             "as_of": day,
             "scope": ["00000000-0000-0000-0000-000000006100"],
@@ -1183,7 +1150,6 @@ mod tests {
             let revision: RecognitionCorrectionRevisionV1 =
                 serde_json::from_value(serde_json::json!({
                     "id": "00000000-0000-0000-0000-000000001450",
-                    "schema_version": 3,
                     "prior_recognition": "00000000-0000-0000-0000-000000001304",
                     "replacement_recognition": "00000000-0000-0000-0000-000000001404",
                     "reason": "Synthetic resolution",

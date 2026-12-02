@@ -91,7 +91,6 @@ impl OrganizationEngine {
             .map_err(|_| EngineError::refused("outputs"))?;
         let proposal = OrganizationProposalV1 {
             id: derived_id(b"currents/organization-proposal/v1\0", &bytes)?,
-            schema_version: 1,
             legs: input.legs.clone(),
             inputs: input.fields.clone(),
             model: result.model,
@@ -118,7 +117,7 @@ impl OrganizationEngine {
 /// Check every proposal in `records`, the new records of one commit, against
 /// `next`, the records after it. `prior` holds the records before it.
 ///
-/// - Its ID is fresh and distinct, and its schema version is 1.
+/// - Its ID is fresh and distinct.
 /// - Its legs are distinct `FinancialLeg` records.
 /// - Each input field is on one of its legs, and names an observation version
 ///   that reports that field with exactly that text.
@@ -136,9 +135,6 @@ pub(crate) fn validate(
         let AuthoritativeRecordV1::OrganizationProposal(p) = record else {
             continue;
         };
-        if p.schema_version != 1 {
-            return Err(EngineError::version());
-        }
         if prior.contains_key(&p.id.into())
             || !fresh.insert(p.id)
             || next.get(&p.id.into()) != Some(record)

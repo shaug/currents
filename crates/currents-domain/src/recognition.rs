@@ -1,5 +1,5 @@
 //! Explicit evidence adoption and recognition, with no ambient clock or identity generation.
-use crate::catalog::{incomplete, journal_sign, known_time, version};
+use crate::catalog::{incomplete, journal_sign, known_time};
 use currents_types::{
     accounting::MAX_POSTINGS,
     amount::Amount,
@@ -236,7 +236,6 @@ fn validate(
     mode: Admission,
     split: bool,
 ) -> Result<Vec<AdoptedFacetV1>, EngineError> {
-    version(request.schema_version)?;
     crate::policy::governing_policy(state, &request.governing_policy).ok_or_else(incomplete)?;
     if request.legs.is_empty() || request.legs.len() > 1024 {
         return Err(EngineError::refused("legs"));
@@ -681,7 +680,6 @@ pub(crate) fn restore(
     state: &DomainState,
     adoption: &ActivityAdoptionV1,
 ) -> Result<ActivityRequestV1, EngineError> {
-    version(adoption.schema_version)?;
     let Some(event) = state.records().find(adoption.event_id) else {
         return Err(incomplete());
     };
@@ -726,7 +724,6 @@ pub(crate) fn restore(
         }
     };
     Ok(ActivityRequestV1 {
-        schema_version: adoption.schema_version,
         adoption_id: adoption.id,
         event: event.clone(),
         legs,
@@ -962,7 +959,6 @@ impl RecognitionEngine {
         };
         let adoption = ActivityAdoptionV1 {
             id: request.adoption_id,
-            schema_version: 1,
             event_id: request.event.id,
             legs: request.event.legs.clone(),
             facets,

@@ -36,7 +36,6 @@ impl ImportFormatV1 {
 }
 #[derive(Clone, Debug)]
 pub struct ParserProfileV1 {
-    pub schema_version: u32,
     pub format: ImportFormatV1,
     pub parser_version: String,
     pub unit: UnitDefinition,
@@ -125,7 +124,6 @@ pub struct HoldingsSecurityV1 {
 /// state quantities in it. `snapshot` is the snapshot record's ID.
 #[derive(Clone, Debug)]
 pub struct HoldingsProfileV1 {
-    pub schema_version: u32,
     pub parser_version: String,
     pub currency: UnitDefinition,
     pub securities: Vec<HoldingsSecurityV1>,
@@ -195,7 +193,6 @@ impl SyntheticPriceRowV1 {
 /// may name, by native code, and `rates` is the rates record's ID.
 #[derive(Clone, Debug)]
 pub struct RatesProfileV1 {
-    pub schema_version: u32,
     pub parser_version: String,
     pub currencies: Vec<UnitDefinition>,
     pub rates: FxRatesId,
@@ -237,7 +234,6 @@ pub const CAPTURE_METADATA_MEDIA_TYPE: &str = "application/vnd.currents.capture-
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImportCaptureMetadataV1 {
-    pub schema_version: u32,
     pub receipt_id: ReceiptId,
     pub source_identity: SourceIdentityV1,
     pub original_capture_time: RecordedInstant,
@@ -327,15 +323,11 @@ dto!(BalanceFacetKindV1 {
 // balance facet, in facet ID order.
 dto!(AddressedParseProductV1 {
     id: ParseProductId,
-    schema_version: u32,
     product: ParseProductV1,
     balance_kinds: Vec<BalanceFacetKindV1>
 });
 impl AddressedParseProductV1 {
     pub fn validate(&self) -> Result<(), EngineError> {
-        if self.schema_version != 1 {
-            return Err(EngineError::version());
-        }
         if RecordId::from(self.id) == self.product.source_version_id.into()
             || self
                 .product
