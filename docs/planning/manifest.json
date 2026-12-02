@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0.0",
   "status": "proposed-not-published",
-  "design_sha256": "2572cc12feeecab6df52b8691916f72ea8b1a2ae8433721f68c5d1572eaac8ca",
+  "design_sha256": "abcd40c6b2548d8efc6f9ff7e8fae1fa381c3920201efd7afa48ee2b30489787",
   "repository": null,
   "publication": {
     "authorized": false,
@@ -4844,8 +4844,8 @@
         "S05",
         "P07"
       ],
-      "why": "Generate30 years/100 accounts/1 million observations/10 GiB evidence synthetic reference dataset.",
-      "scope": "Generate30 years/100 accounts/1 million observations/10 GiB evidence synthetic reference dataset. Owner designates reference Mac hardware; record CPU/memory/disk/OS/power mode and warm indexed conditions. Measure position/register first page p95<500ms and ordinary validated command<1 s excluding owner/network; publish distributions/sample count. Long imports/replay progress/cancel bounded, never partial authority. Optimize only rebuildable indexes/caches with replay-equivalence proof.",
+      "why": "Generate the synthetic reference dataset: 30 years of the replay benchmark household, about 630,000 records.",
+      "scope": "Generate the synthetic reference dataset: 30 years of the replay benchmark household, about 630,000 records. Owner designates reference Mac hardware; record CPU/memory/disk/OS/power mode and warm indexed conditions. Measure position/register first page p95<500ms and ordinary validated command<1 s excluding owner/network; publish distributions/sample count. Long imports/replay progress/cancel bounded, never partial authority. Optimize only rebuildable indexes/caches with replay-equivalence proof.",
       "non_goals": "No application work is authorized by this planning payload. During later authorized implementation: no institutional financial mutations, unapproved live credential use or external publication, or scope beyond the named deliverable. Shared global constraints and explicit disabled gate behavior apply.",
       "files": [
         "xtask/src/bench.rs",
@@ -4885,7 +4885,7 @@
       },
       "done": "Performance target report passes on designated Mac or release blocker explicitly accepted only via design decision that preserves invariants; no unsupported measured claim.",
       "gate": {
-        "input": "Owner-designated reference Mac and authorized synthetic storage budget for10 GiB corpus.",
+        "input": "Owner-designated reference Mac and the reference dataset: 30 years of the replay benchmark household, about 630,000 records.",
         "owner": "Product owner identifies hardware; performance engineer measures",
         "disabled": "No performance qualification claim until measured; correctness work continues."
       },

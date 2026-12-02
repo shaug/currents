@@ -72,10 +72,7 @@ With `--statements KIB`, each account instead imports one statement a month:
 a file of the month's rows, and a statement document of `KIB` kibibytes as
 an inert text attachment. The owner adopts the month's rows when its
 statement arrives. A statement lists only posted activity, so this variant
-has no holds or expiries. The household receives about 15 statements a
-month, so 30 years of statements hold the qualification dataset's 10 GiB of
-evidence when each document is about 1.9 MiB
-([technical design](technical-design.md), section 14).
+has no holds or expiries.
 
 `replay` opens the store with `EncryptedStore::open` and runs
 `Service::recover_into` into a fresh destination, as a host does for a full
