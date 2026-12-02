@@ -87,7 +87,6 @@ impl RelationshipSourceParser {
         };
         let capture = RelationshipCaptureV1 {
             id,
-            schema_version: 1,
             receipt_id: receipt.id,
             source: ctx.source,
             original_capture_time: ctx.captured_at,
@@ -165,7 +164,6 @@ impl RelationshipSourceParser {
         };
         let revision = RelationshipParseRevisionV1 {
             id,
-            schema_version: 1,
             receipt_id: receipt.id,
             capture: original.id,
             prior_parse: prior.map(|p| p.id),

@@ -33,7 +33,6 @@ pub(crate) fn trade_request(
         return Err(incomplete());
     };
     Ok(TradeRequestV1 {
-        schema_version: trade.schema_version,
         id: trade.id,
         position: trade.position,
         side: trade.side,

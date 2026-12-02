@@ -2056,7 +2056,6 @@ fn cur_019_4_proposal_cannot_adopt_or_run_commands() {
     let again = proposal(&plan);
     let claim = |source, to| OrganizationAssignmentV1 {
         id: id(660),
-        schema_version: 1,
         version: 1,
         supersedes: None,
         field: category,
@@ -2542,7 +2541,6 @@ fn duplicated() -> (DomainState, AssociationRequestV1) {
     let recognition = |purchase: u32| id::<RecognitionId>(purchase + 3);
     let revision = AssociationRevisionV1 {
         id: id(MERGE),
-        schema_version: 1,
         root: id(MERGE),
         prior_revision: None,
         kind: RelationshipKind::Duplicate,

@@ -272,7 +272,6 @@ impl World {
             id(n + 1),
             AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
                 id: id(n + 1),
-                schema_version: 1,
                 product: ParseProductV1 {
                     source_version_id: id(n),
                     parser_id: "synthetic".into(),
@@ -494,7 +493,6 @@ fn cur_017_1_offsetting_omissions() {
     let mut evidence = request.evidence.clone();
     evidence.sort();
     assert_eq!(claim.evidence_dependencies, evidence);
-    assert_eq!(claim.comparison_version, 1);
     assert!(claim.exclusions.is_empty());
 
     // Evaluation is deterministic, and the claim's line reasons survive
@@ -1812,7 +1810,6 @@ fn cur_017_balance_agreement_proposed() {
     };
     assert_eq!(claim.matched_allocations, vec![allocation(s2, 960)]);
     assert_eq!(claim.kind, ReconciliationKindV1::Balance);
-    assert_eq!(claim.comparison_version, 1);
     assert_eq!(claim.unit, id::<UnitId>(1));
     assert_eq!(claim.cutoffs, request.cutoffs);
     assert_eq!(claim.evidence_dependencies, vec![id(S2)]);
@@ -1949,8 +1946,8 @@ fn cur_017_balance_kind_product() {
         product
     );
 
-    // A kind for no balance facet, a balance facet with no kind, a repeated
-    // kind and another schema version are refused.
+    // A kind for no balance facet, a balance facet with no kind and a
+    // repeated kind are refused.
     let invalid = |change: &dyn Fn(&mut AddressedParseProductV1), class: ErrorClass| {
         let mut changed = product.clone();
         change(&mut changed);
@@ -1965,7 +1962,6 @@ fn cur_017_balance_kind_product() {
         &|p| p.balance_kinds.push(p.balance_kinds[0].clone()),
         ErrorClass::InvalidReference,
     );
-    invalid(&|p| p.schema_version = 2, ErrorClass::UnsupportedVersion);
     // A refused kind list names the field and the product.
     let mut unkinded = product.clone();
     unkinded.balance_kinds.clear();

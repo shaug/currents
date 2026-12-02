@@ -98,7 +98,6 @@ pub fn declaration(n: u32, code: &str, identifier: &str, exponent: u8) -> Securi
     SecurityDeclarationV1 {
         security: SecurityV1 {
             id: id(n),
-            schema_version: 1,
             root: id(n),
             prior_revision: None,
             unit_id: unit_id(n + 1),
@@ -232,7 +231,6 @@ fn world_of(declaration: &SecurityDeclarationV1) -> DomainState {
 pub fn position(n: u32, security: u32, quantity: u32, carrying: u32) -> PositionV1 {
     PositionV1 {
         id: id(n),
-        schema_version: 1,
         security: id(security),
         quantity_account: account_id(quantity),
         carrying_account: account_id(carrying),
@@ -297,7 +295,6 @@ pub fn import(
             .collect(),
     };
     let profile = ParserProfileV1 {
-        schema_version: 1,
         format: ImportFormatV1::SyntheticCsv,
         parser_version: "1".into(),
         unit,
@@ -484,7 +481,6 @@ pub fn holdings_batch_of(
             .collect(),
     };
     let profile = HoldingsProfileV1 {
-        schema_version: 1,
         parser_version: "1".into(),
         currency,
         securities: securities
@@ -679,7 +675,6 @@ pub fn trade(
         .next()
         .unwrap_or_else(|| date("2026-11-03"));
     TradeRequestV1 {
-        schema_version: 1,
         id: id(n),
         position: id(P),
         side,
@@ -814,7 +809,6 @@ pub fn action_on(
     day: &str,
 ) -> CorporateActionRequestV1 {
     CorporateActionRequestV1 {
-        schema_version: 1,
         id: id(n),
         security: id(security),
         effective: date(day),

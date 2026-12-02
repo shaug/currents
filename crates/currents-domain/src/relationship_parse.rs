@@ -57,12 +57,6 @@ impl ValidatedRelationshipParseV1 {
 fn metadata(p: &RelationshipParseRevisionV1, r: &ImportReceiptV1) -> Result<(), EngineError> {
     RelationshipSourceRowV1::validate_all("row", std::slice::from_ref(&p.row))
         .map_err(|e| e.naming(p.id))?;
-    if p.schema_version != 1 {
-        return Err(EngineError::refused("schema_version").naming(p.id));
-    }
-    if p.correction.schema_version != 1 {
-        return Err(EngineError::refused("correction.schema_version").naming(p.id));
-    }
     if RecordId::from(p.id) == p.receipt_id.into() {
         return Err(EngineError::refused("receipt_id").naming(p.id));
     }

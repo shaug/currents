@@ -52,7 +52,6 @@ pub(crate) fn clearing_family(
     let mut request = AssociationRequestV1 {
         revision: AssociationRevisionV1 {
             id: id(base + 50),
-            schema_version: 1,
             root: id(base + 50),
             prior_revision: None,
             kind: RelationshipKind::Transfer,

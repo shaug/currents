@@ -63,6 +63,8 @@ pub struct Host {
     /// Wakes waiters when the service revokes sessions.
     pub revocation: Notify,
     pub unrelated: AtomicBool,
+    /// Queries may name any record, not only record 700.
+    pub every_record: AtomicBool,
     /// Every client that holds the grant reads its results, as two clients
     /// of one owner do. Otherwise only the client that submitted does.
     pub shared_grant: AtomicBool,
@@ -77,6 +79,7 @@ impl Host {
             revoked: AtomicBool::new(false),
             revocation: Notify::new(),
             unrelated: AtomicBool::new(false),
+            every_record: AtomicBool::new(false),
             shared_grant: AtomicBool::new(false),
             on_missing: Mutex::new(None),
             session: AtomicU64::new(1),
@@ -225,7 +228,7 @@ impl HostGrants for Host {
         };
         if self.unrelated.load(Ordering::SeqCst)
             || !accounts.is_empty()
-            || records.iter().any(|v| *v != id(700))
+            || (!self.every_record.load(Ordering::SeqCst) && records.iter().any(|v| *v != id(700)))
         {
             return Err(unauthorized());
         }

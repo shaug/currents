@@ -251,7 +251,6 @@ fn commitment(
     c.series_generation = 1;
     c.supersession = None;
     *c.calendar_data = calendar_data.clone();
-    c.recurrence_version = 1;
     c.start = date("2024-01-01");
     c.due_date = c.start;
     c.end = None;
@@ -881,10 +880,10 @@ async fn cur_025_service_restores_calendars_from_retained_bytes() {
         refusal.field.as_ref().map(|f| f.as_str()),
         Some("timezone_data")
     );
-    // The retained bytes, under a calendar version the engine does not support.
-    let mut unsupported = retained.clone();
-    unsupported.calendar_version = 2;
-    let refusal = service.retained_calendar(&unsupported).await.err().unwrap();
+    // The retained bytes, with holidays they do not rebuild.
+    let mut unrebuilt = retained.clone();
+    unrebuilt.holidays = vec![date("2024-01-01")];
+    let refusal = service.retained_calendar(&unrebuilt).await.err().unwrap();
     assert_eq!(refusal.class, ErrorClass::InvalidReference);
 
     // Refusals leave the service healthy and the retained calendar readable.

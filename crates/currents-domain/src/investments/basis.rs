@@ -14,7 +14,7 @@ use super::InvestmentEngine;
 use super::quantity::{PositionHoldingsV1, account, day, fresh_id, slotted_entry};
 use super::valuation::ValuationEngine;
 use crate::associations::current_heads;
-use crate::catalog::{incomplete, unit, version};
+use crate::catalog::{incomplete, unit};
 use crate::recognition::owner_interpretation;
 use currents_types::rounding::half_even;
 use currents_types::{
@@ -192,7 +192,7 @@ fn transfers(state: &DomainState) -> impl Iterator<Item = &LotTransferV1> {
     state
         .records()
         .of::<LotTransferV1>()
-        .filter(|t| !state.invalidated().contains(&t.id.into()))
+        .filter(|t| !state.invalidated().contains_key(&t.id.into()))
 }
 
 /// Whether a live lot transfer names the transfer family `root`. A revision
@@ -1041,7 +1041,6 @@ pub(crate) fn request(
     basis: &DisposalBasisV1,
 ) -> Result<DisposalBasisRequestV1, EngineError> {
     Ok(DisposalBasisRequestV1 {
-        schema_version: basis.schema_version,
         id: basis.id,
         disposal: disposal_leg(next, &basis.disposal)?,
         selection: basis.selection.clone(),
@@ -1057,7 +1056,6 @@ pub(crate) fn transfer_request(
     moved: &LotTransferV1,
 ) -> Result<LotTransferRequestV1, EngineError> {
     Ok(LotTransferRequestV1 {
-        schema_version: moved.schema_version,
         id: moved.id,
         family: moved.family,
         selection: moved.selection.clone(),
@@ -1187,7 +1185,7 @@ impl BasisEngine {
         Ok(preview(state, disposal, &selection)?.result)
     }
 
-    /// Plan the adoption of a disposal's previewed basis: a version 1
+    /// Plan the adoption of a disposal's previewed basis: a
     /// `DisposalBasisV1` and one recognition on the disposal's cash-leg
     /// dates. A known result debits the disposal-clearing account the
     /// disposal credited with its gross proceeds, credits the carrying amount
@@ -1203,7 +1201,6 @@ impl BasisEngine {
         state: &DomainState,
         request: &DisposalBasisRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        version(request.schema_version)?;
         let index = state.accounting().ok_or_else(incomplete)?;
         let disposed = target(state, request.disposal)?;
         // One adoption per disposal, and none for a disposal after a later
@@ -1311,7 +1308,6 @@ impl BasisEngine {
         let recognition = slotted_entry(state, slot, &[], &request.terms, &required, &mut ids)?;
         let basis = DisposalBasisV1 {
             id: request.id,
-            schema_version: 1,
             disposal: disposed.id,
             selection: request.selection.clone(),
             result,
@@ -1330,7 +1326,7 @@ impl BasisEngine {
     }
 
     /// Plan the adoption of the lots a committed security transfer family
-    /// moves: a version 1 `LotTransferV1` and, when a moved lot has a known
+    /// moves: a `LotTransferV1` and, when a moved lot has a known
     /// cost, one recognition on the departure leg's dates that debits the
     /// destination's carrying account and credits the source's with that
     /// cost. The family's one departure leg leaves the source position and
@@ -1353,7 +1349,6 @@ impl BasisEngine {
         state: &DomainState,
         request: &LotTransferRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        version(request.schema_version)?;
         let index = state.accounting().ok_or_else(incomplete)?;
         let (out, into) = family(state, request.family)?;
         let (source, destination) = (out.position, into.position);
@@ -1468,7 +1463,6 @@ impl BasisEngine {
         };
         let moved = LotTransferV1 {
             id: request.id,
-            schema_version: 1,
             family: request.family,
             source: source.id,
             destination: destination.id,

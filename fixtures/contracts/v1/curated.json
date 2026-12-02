@@ -25,7 +25,6 @@
         "kind": "Once",
         "value": {}
       },
-      "recurrence_version": 1,
       "settlement": {
         "kind": "SameDay",
         "value": {}
@@ -37,7 +36,6 @@
       "calendar_data": {
         "timezone": "synthetic",
         "timezone_data_version": "synthetic",
-        "calendar_version": 1,
         "holidays": [],
         "timezone_data": {
           "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
@@ -72,8 +70,7 @@
           "leg": "00000000-0000-0000-0000-000000000003",
           "value": "00000000-0000-0000-0000-000000000002"
         }
-      ],
-      "schema_version": 1
+      ]
     },
     "RuleDefinition": {
       "adopted_value": "00000000-0000-0000-0000-000000000002",
@@ -121,7 +118,6 @@
   },
   "operations": {
     "AdoptDisposalBasis": {
-      "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000009000",
       "disposal": "00000000-0000-0000-0000-000000008511",
       "selection": {
@@ -202,11 +198,9 @@
       }
     },
     "CorrectSplit": {
-      "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000008600",
       "action": "00000000-0000-0000-0000-000000008500",
       "corrected": {
-        "schema_version": 1,
         "id": "00000000-0000-0000-0000-000000008700",
         "security": "00000000-0000-0000-0000-000000006000",
         "effective": {
@@ -353,7 +347,6 @@
     },
     "DeclarePosition": {
       "id": "00000000-0000-0000-0000-000000006200",
-      "schema_version": 1,
       "security": "00000000-0000-0000-0000-000000006000",
       "quantity_account": "00000000-0000-0000-0000-000000006100",
       "carrying_account": "00000000-0000-0000-0000-000000006110"
@@ -361,7 +354,6 @@
     "DeclareSecurity": {
       "security": {
         "id": "00000000-0000-0000-0000-000000006000",
-        "schema_version": 1,
         "root": "00000000-0000-0000-0000-000000006000",
         "prior_revision": null,
         "unit_id": "00000000-0000-0000-0000-000000006001",
@@ -410,7 +402,6 @@
       }
     },
     "RecordCorporateAction": {
-      "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000008500",
       "security": "00000000-0000-0000-0000-000000006000",
       "effective": {
@@ -638,7 +629,6 @@
       }
     },
     "RecordFxExchange": {
-      "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000007300",
       "event": {
         "id": "00000000-0000-0000-0000-000000007301",
@@ -920,7 +910,6 @@
       }
     },
     "RecordLoanPayment": {
-      "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000005300",
       "loan": "00000000-0000-0000-0000-000000005111",
       "event": {
@@ -1170,7 +1159,6 @@
       }
     },
     "RecordManualPosition": {
-      "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000005200",
       "prior_observation": null,
       "component": "00000000-0000-0000-0000-000000005101",
@@ -1195,7 +1183,6 @@
       }
     },
     "RecordTrade": {
-      "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000008200",
       "position": "00000000-0000-0000-0000-000000006200",
       "side": "Buy",
@@ -1473,7 +1460,6 @@
         "kind": "Once",
         "value": {}
       },
-      "recurrence_version": 1,
       "settlement": {
         "kind": "SameDay",
         "value": {}
@@ -1485,7 +1471,6 @@
       "calendar_data": {
         "timezone": "synthetic",
         "timezone_data_version": "synthetic",
-        "calendar_version": 1,
         "holidays": [],
         "timezone_data": {
           "digest": "a4d26868017c0ccffe2efe50944ef4211834660cca834c6e9f86dec6a88246fa",
@@ -1495,7 +1480,6 @@
       }
     },
     "TransferLots": {
-      "schema_version": 1,
       "id": "00000000-0000-0000-0000-000000009100",
       "family": "00000000-0000-0000-0000-000000007850",
       "selection": {
@@ -1695,7 +1679,6 @@
                 "reason": "synthetic"
               },
               "legs": [],
-              "schema_version": 1,
               "status": {
                 "kind": "Pending"
               }
@@ -1765,7 +1748,6 @@
           "reason": "synthetic"
         },
         "legs": [],
-        "schema_version": 1,
         "status": {
           "kind": "Pending"
         }

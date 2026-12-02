@@ -165,6 +165,33 @@ async fn commit(
         .unwrap()
 }
 
+/// Checks that `state` holds what `expected`, a state at the same commit,
+/// holds: the head, each record and the commit that first wrote it, the
+/// invalidations, the dataset policies and the accounting index.
+fn assert_same_state(state: &DomainState, expected: &DomainState) {
+    assert_eq!(
+        (state.through(), state.domain_digest()),
+        (expected.through(), expected.domain_digest())
+    );
+    assert_eq!(state.records(), expected.records());
+    for id in expected.records().keys() {
+        assert_eq!(state.first_commit(*id), expected.first_commit(*id));
+    }
+    assert_eq!(state.invalidated(), expected.invalidated());
+    assert_eq!(state.dataset_policies(), expected.dataset_policies());
+    let index = state.accounting().unwrap();
+    let expected = expected.accounting().unwrap();
+    assert_eq!(index.prefix, expected.prefix);
+    assert_eq!(index.calendar_declared, expected.calendar_declared);
+    assert_eq!(index.date_policies, expected.date_policies);
+    assert_eq!(index.units, expected.units);
+    assert_eq!(index.accounts, expected.accounts);
+    assert_eq!(index.recognitions, expected.recognitions);
+    assert_eq!(index.reversed, expected.reversed);
+    assert_eq!(index.lineages, expected.lineages);
+    assert_eq!(index.steps.len(), expected.steps.len());
+}
+
 #[tokio::test]
 async fn cur_016_2_reinterpreted_tip_chain() {
     const UNRESOLVED: u32 = 40;
@@ -212,6 +239,11 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     let plan = reinterpret(&once, &second, 55_030, None).unwrap();
     let report = commit(&mut f, &path, prepared(&once, plan, 55_030).unwrap()).await;
     let current = f.state();
+    // At each earlier commit the state reads as it did there, before the
+    // later reinterpretations reversed their recognitions.
+    for earlier in [&initial, &once] {
+        assert_same_state(&current.at(earlier.through()).unwrap(), earlier);
+    }
     let index = current.accounting().unwrap();
     assert!(index.reversed.contains(&root));
     assert!(index.reversed.contains(&middle));
@@ -225,7 +257,7 @@ async fn cur_016_2_reinterpreted_tip_chain() {
             Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
                 if r.prior_recognition == old
                     && r.replacement_recognition == next
-                    && r.schema_version == 2));
+                    && matches!(r.remap_disposition, RecognitionCorrectionRemapV1::ReinterpretedStableLegs(_))));
     }
     for retired in [root, middle] {
         let again = reinterpretation(&current, retired, 9600, EXPENSE);
@@ -379,8 +411,7 @@ async fn cur_016_leg_correction_encrypted_commit() {
     );
     assert!(matches!(current.records().get(&RecordId::from(revision)),
     Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
-        if r.schema_version == 3
-            && r.remap_disposition == RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(ReplacedAdoptionV1 { retired: adoption, replacement: replacing.adoption_id }))));
+        if r.remap_disposition == RecognitionCorrectionRemapV1::ReplacedLegs(ReplacedLegsV1::Adoption(ReplacedAdoptionV1 { retired: adoption, replacement: replacing.adoption_id }))));
     use currents_domain::recognition::RecognitionEngine;
     RecognitionEngine::audit(&current).unwrap();
 
@@ -550,7 +581,6 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
             key.into(),
             AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
                 id: key,
-                schema_version: 1,
                 prior_recognition: from,
                 replacement_recognition: into,
                 reason: "synthetic attempted cycle or fork".into(),
@@ -638,7 +668,6 @@ async fn cur_016_2_refund_is_a_new_economic_event_not_a_native_reversal() {
             },
         ).unwrap(),
         ParserProfileV1 {
-            schema_version: 1,
             format: ImportFormatV1::SyntheticCsv,
             parser_version: "1".into(),
             unit: UnitDefinition {

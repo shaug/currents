@@ -28,13 +28,6 @@ pub(crate) fn incomplete() -> EngineError {
         field: None,
     }
 }
-pub(crate) fn version(version: u32) -> Result<(), EngineError> {
-    if version == 1 {
-        Ok(())
-    } else {
-        Err(EngineError::version())
-    }
-}
 /// `amount` converted between a source's convention and the journal's by
 /// the account's normal sign. The journal is debit-positive, and a source
 /// reports a credit-normal balance, such as a card's amount owed, as
@@ -260,7 +253,6 @@ impl CatalogEngine {
             if !same_identity(root, &revision.catalog) {
                 return Err(EngineError::refused("catalog").naming(revision.id));
             }
-            version(revision.schema_version)?;
             let boundary = origin(&revision.origin, root.account_class)?;
             if matches!(revision.origin, AccountOriginV1::Internal(_))
                 && root.opening_boundary != boundary
@@ -299,7 +291,6 @@ impl CatalogEngine {
         state: &DomainState,
         request: &CatalogRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        version(request.schema_version)?;
         let c = &request.catalog;
         let expected_sign = match c.account_class {
             AccountClass::Asset | AccountClass::Expense => NormalSign::Debit,
@@ -437,7 +428,6 @@ impl CatalogEngine {
         records.push(AuthoritativeRecordV1::AccountCatalogRevision(
             AccountCatalogRevisionV1 {
                 id: request.revision_id,
-                schema_version: 1,
                 component_id: c.component_id,
                 account_id: c.account_id,
                 prior_revision: request.prior_revision,

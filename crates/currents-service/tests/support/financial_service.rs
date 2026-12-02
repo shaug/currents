@@ -303,7 +303,6 @@ pub(super) fn template_catalog_commands(
                 panic!()
             };
             Some(OperationV1::SetAccountCatalog(CatalogRequestV1 {
-                schema_version: r.schema_version,
                 revision_id: r.id,
                 prior_revision: r.prior_revision,
                 catalog: r.catalog.clone(),
@@ -344,7 +343,6 @@ fn csv_capture(n: u32, version: &str, effective: &str) -> CaptureBatchV1 {
         currents_acquisition::capture::BoundedEvidence::new("duplicate.csv", bytes, context)
             .unwrap(),
         ParserProfileV1 {
-            schema_version: 1,
             format: ImportFormatV1::SyntheticCsv,
             parser_version: version.into(),
             unit: UnitDefinition {

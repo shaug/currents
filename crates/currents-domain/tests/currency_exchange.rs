@@ -270,7 +270,6 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
         }),
         AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
             id: id(n + 1),
-            schema_version: 1,
             product: ParseProductV1 {
                 source_version_id: id(n),
                 parser_id: "synthetic".into(),
@@ -297,7 +296,7 @@ fn reported(state: &mut DomainState, n: u32, alias: &str, value: Amount) {
     };
     apply(state, &plan);
     let through = state.through();
-    state.receipt_commits_mut().insert(id(n + 3), through);
+    state.first_commits_mut().insert(id(n + 3), through);
 }
 
 /// The USD aggregate over `accounts` on 2026-11-15: its known subtotal and
@@ -748,7 +747,6 @@ fn rates_batch(
     let mut currencies = vec![investments::usd(), eur()];
     currencies.extend_from_slice(extra);
     let profile = RatesProfileV1 {
-        schema_version: 1,
         parser_version: "1".into(),
         currencies,
         rates: id(n + 90),
@@ -796,10 +794,7 @@ fn cur_023_rates_publish_and_replay() {
     let plan = rates_plan(&state, RATES.as_bytes(), 8000, &[]).unwrap();
     assert!(matches!(plan.accounting, AccountingIntent::NoEffect(_)));
     let record = rates_of(&plan);
-    assert_eq!(
-        (record.id, record.schema_version, record.receipt),
-        (id(8090), 1, id(8000))
-    );
+    assert_eq!((record.id, record.receipt), (id(8090), id(8000)));
     let listed: Vec<_> = record
         .rates
         .iter()
@@ -1047,7 +1042,6 @@ fn cur_023_3_source_fee_charged_once() {
     let cents = [(A, -10200), (XU, 10000), (FU, 200), (E, 9000), (XE, -9000)];
     let plan = ready(&state, &request, &cents);
     let exchange = record(&plan);
-    assert_eq!(exchange.schema_version, 1);
     assert_eq!(exchange.fees, request.fees);
     assert_eq!(exchange.posted, Money::from(eur_cents(9000)));
     let status = validated(exchange);
@@ -1163,7 +1157,6 @@ fn cur_023_2_mismatch_kept_unresolved() {
     let cents = [(A, -10000), (XU, 10000), (E, 9100), (XE, -9100)];
     let request = mismatch(&state, &rows, Some(quote()));
     let mut exchange = record(&ready(&state, &request, &cents)).clone();
-    assert_eq!(exchange.schema_version, 1);
     let none = FxFeesV1 {
         source: None,
         destination: None,
@@ -2241,7 +2234,6 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
     };
     let transfer = AssociationRevisionV1 {
         id: id(7752),
-        schema_version: 1,
         root: id(7752),
         prior_revision: None,
         kind: RelationshipKind::Transfer,

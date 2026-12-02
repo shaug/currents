@@ -1,10 +1,10 @@
 [
   {
     "file": "catalog.json",
-    "command_sha256": "2212fee3b8d02ef7ef889e6316b9e4140a91bfadd7d5bf25e639f6dfc12908e7"
+    "command_sha256": "689c5b8a22155d1d56b1bf96f2960e20a648e1bf02ca9feafcef2d4d0fbde0e2"
   },
   {
     "file": "pending.json",
-    "command_sha256": "ccb38044f82ca86f3734c338033a6f2801d884158db9da340c8412c9a44bd7bf"
+    "command_sha256": "3eaa3b65ddbc82936b975b0c2e57b197264785bec7ad76237fe948a70617248e"
   }
 ]

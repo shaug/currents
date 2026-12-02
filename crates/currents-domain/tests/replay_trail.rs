@@ -91,7 +91,6 @@ fn expiry() -> PendingExpiryV1 {
     interpretation.evidence = vec![id(8100)];
     PendingExpiryV1 {
         id: id(8400),
-        schema_version: 1,
         pending_adoption: id(8150),
         interpretation,
         governing_policy: PolicyReferenceV1 {
@@ -396,7 +395,6 @@ fn a_policy_revision_is_cleared_by_the_trail() {
 fn a_manual_observation_is_cleared_by_the_trail() {
     let (state, _) = adopted();
     let observation = ManualPositionV1 {
-        schema_version: 1,
         id: id(8500),
         prior_observation: None,
         component: id(11),

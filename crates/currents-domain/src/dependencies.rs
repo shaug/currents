@@ -3,9 +3,8 @@
 //! The digest covers the current version of each named observation, each
 //! recognized leg the claim compared, the scope account's catalog terms
 //! except its display name, the coverage report an Activity claim used and
-//! the later reports from the same source that contradict it, the account's
-//! opening anchor where it decides the claim, and the comparison version. A
-//! Holdings claim's digest covers, in place of legs, the recognitions and
+//! the later reports from the same source that contradict it, and the
+//! account's opening anchor where it decides the claim. A Holdings claim's digest covers, in place of legs, the recognitions and
 //! corporate actions its journal quantity read; no anchor enters it. A Relationship claim's digest
 //! covers only the association's root and current revision. Legs are keyed
 //! by their stable identity, so an identity-only correction, which replaces
@@ -364,7 +363,7 @@ fn coverage<'a>(
 
 /// The commit that recorded receipt `id`, if replay recorded it.
 fn committed(state: &DomainState, id: ReceiptId) -> Option<CommitSeq> {
-    state.receipt_commits().get(&id).copied()
+    state.first_commit(id)
 }
 
 /// The receipts that contradict receipt `named`: each comes from the same
@@ -381,11 +380,11 @@ fn contradictions(
     };
     let after = committed(state, named);
     let mut found = Vec::new();
-    for (id, commit) in state.receipt_commits() {
-        let Some(receipt) = state.records().find(*id) else {
+    for receipt in state.records().receipts_from(&named_receipt.source) {
+        let Some(commit) = committed(state, receipt.id) else {
             continue;
         };
-        if Some(*commit) <= after || receipt.source != named_receipt.source {
+        if Some(commit) <= after {
             continue;
         }
         let entries: Vec<_> = receipt
@@ -402,7 +401,7 @@ fn contradictions(
             .cloned()
             .collect();
         if !entries.is_empty() {
-            found.push((*id, entries));
+            found.push((receipt.id, entries));
         }
     }
     found
@@ -549,13 +548,8 @@ impl ClaimInputs {
         self.coverage.is_some() && self.contradictions.is_empty()
     }
 
-    pub(crate) fn digest(
-        &self,
-        scope: &ClaimScope<'_>,
-        comparison_version: u32,
-    ) -> Result<Digest, EngineError> {
-        let mut inputs = json!({
-            "comparison_version": comparison_version,
+    pub(crate) fn digest(&self, scope: &ClaimScope<'_>) -> Result<Digest, EngineError> {
+        let inputs = json!({
             "account": scope.account,
             "cutoffs": DateScope {
                 start: scope.start,
@@ -566,16 +560,12 @@ impl ClaimInputs {
             "rows": self.rows,
             "catalog": self.catalog,
             "coverage": self.coverage,
+            "contradictions": self.contradictions,
+            "anchor": self
+                .anchor
+                .as_ref()
+                .map(|a| json!({"segment": a.segment, "opening": a.opening})),
         });
-        // An Activity claim that no anchor decides, and whose coverage no
-        // later receipt contradicts, keeps the digest it had before anchors
-        // and contradictions entered it.
-        if !self.contradictions.is_empty() {
-            inputs["contradictions"] = json!(self.contradictions);
-        }
-        if let Some(anchor) = &self.anchor {
-            inputs["anchor"] = json!({"segment": anchor.segment, "opening": anchor.opening});
-        }
         let bytes = serde_json::to_vec(&inputs).map_err(|_| EngineError::refused("scope"))?;
         let mut hash = Sha256::new();
         hash.update(match scope.kind {
@@ -610,7 +600,7 @@ impl ClaimInputs {
         claim: &ReconciliationClaimV1,
     ) -> Result<Vec<InvalidationReasonV1>, EngineError> {
         let mut reasons = Vec::new();
-        if self.digest(scope, claim.comparison_version)? == claim.dependency_digest {
+        if self.digest(scope)? == claim.dependency_digest {
             return Ok(reasons);
         }
         let mut compared = self.clone();
@@ -649,7 +639,7 @@ impl ClaimInputs {
             && (complete != self.complete() || compared.contradictions != self.contradictions)
         {
             reasons.push(InvalidationReasonV1::Coverage);
-        } else if compared.digest(scope, claim.comparison_version)? != claim.dependency_digest {
+        } else if compared.digest(scope)? != claim.dependency_digest {
             reasons.push(InvalidationReasonV1::AccountMapping);
         }
         Ok(reasons)
@@ -671,16 +661,11 @@ pub(crate) fn association(
         .ok_or_else(|| EngineError::refused("evidence").naming(named))
 }
 
-/// A Relationship claim's dependency digest: the association's root, the
-/// revision the claim compared, and the comparison version. Association
-/// revisions never change, so a later revision is the only change to what
-/// the claim compared.
-pub(crate) fn relationship_digest(
-    revision: &AssociationRevisionV1,
-    comparison_version: u32,
-) -> Result<Digest, EngineError> {
+/// A Relationship claim's dependency digest: the association's root and the
+/// revision the claim compared. Association revisions never change, so a
+/// later revision is the only change to what the claim compared.
+pub(crate) fn relationship_digest(revision: &AssociationRevisionV1) -> Result<Digest, EngineError> {
     let inputs = json!({
-        "comparison_version": comparison_version,
         "root": revision.root,
         "revision": revision.id,
     });

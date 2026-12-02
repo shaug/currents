@@ -652,7 +652,7 @@ fn coverage(state: &DomainState, sources: &[SourceIdentityV1]) -> Vec<CoverageV1
     let mut receipts: Vec<(CommitSeq, ReceiptId, &ImportReceiptV1)> = sources
         .iter()
         .flat_map(|source| state.records().receipts_from(source))
-        .filter_map(|r| Some((*state.receipt_commits().get(&r.id)?, r.id, r)))
+        .filter_map(|r| Some((state.first_commit(r.id)?, r.id, r)))
         .collect();
     receipts.sort_by_key(|(commit, id, _)| (*commit, *id));
     receipts

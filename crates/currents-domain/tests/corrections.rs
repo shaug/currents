@@ -291,7 +291,6 @@ fn cur_016_leg_provider_revision() {
         correction_revision(&plan),
         &RecognitionCorrectionRevisionV1 {
             id: id(LEG_REVISION),
-            schema_version: 3,
             prior_recognition: recognition(OLD_PURCHASE),
             replacement_recognition: recognition(NEW_ADOPTION + 3),
             reason: correction.0.reason.clone(),

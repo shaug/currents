@@ -12,42 +12,42 @@ const CUR_021: [Vector; 8] = [
     (
         "specified-commands.json",
         "DeclareSecurity",
-        "8b5ce2e8aa1f47d8deedc4601eb611a1a665930c8012ff5f0fa75bfdaa85e649",
+        "0a6fd1f1b62f26ff4ef2b180d299d8d3b8d85d7e4fda1f317c950a62ff7bdc12",
     ),
     (
         "specified-commands.json",
         "DeclarePosition",
-        "76f3e5d62ce49bcc5e35ef54be86d49e9513a4474bc239a4fb8080a6c433e844",
+        "544414c99b9ed77f5b512d2a15fa318c21f40e94300de1765f662f0fcb52b762",
     ),
     (
         "specified-commands.json",
         "RecordTrade",
-        "2ff444efe025d3e5671eec45b1253aa60281a70f40b3a4369285fab1020da77c",
+        "c9e1d599ebf79748156e65e18a57033e0deac28136cb466f0eb09a3b9b21e721",
     ),
     (
         "specified-commands.json",
         "RecordCorporateAction",
-        "df355ff4e365069080775c45e0aa070d1a1b7cd5721ff83e43faeff38e28d020",
+        "2481516ab92164a2b53847b8d147c1add8158ea0fbb97235ce17a95fbc50593e",
     ),
     (
         "operations.json",
         "DeclareSecurity",
-        "ce0d60b39cff1da46f8f5a70477b3dcfe443a81852fb19138cf527246bbb1eb8",
+        "6347821f9259896c533f489a3c0d1ebf935a24ba4622c4f400bbe3271dbd66b1",
     ),
     (
         "operations.json",
         "DeclarePosition",
-        "baf8d7c039b1482861aee7f739901ee45a5e2440bd419b8d1122b306f6c013f0",
+        "6680f57e01ebe8df359d603b7a46b99429851469115c9be1a38112cc7e0fb645",
     ),
     (
         "operations.json",
         "RecordTrade",
-        "3004791aa9de64662df1ea23d9e0628069308c3535c5a8990cc514bf824db437",
+        "bb058ce0ee1fa01a61b617518c28825ea5c397308fc94b292c9f35a2e91041c3",
     ),
     (
         "operations.json",
         "RecordCorporateAction",
-        "a8434dc64a8406ec49e40a874ad1b6974a18e140b286bd3f05fe61bb49402222",
+        "85c202b15ea5ef9dfc9037950e0fb04a95333c2e7b8f415f7038cac96184ab0b",
     ),
 ];
 
@@ -55,32 +55,32 @@ const CUR_022: [Vector; 6] = [
     (
         "specified-commands.json",
         "AdoptDisposalBasis",
-        "4589da98c46956688fa0c8c0d02ffe4fc02b2fd98ae94869fb9cc8fc3dceff54",
+        "9e1a6b42b4aee6e01e309e5495f60f7738c292a2d980f999c2ce9c4b18aaa30d",
     ),
     (
         "specified-commands.json",
         "TransferLots",
-        "22195fef65340f18e2d645c355533f876e0908590a03800f38e2e68b92f650a4",
+        "d9ac136933f235600521cf960547c08ef811115c9150d62ffb673c447febdf98",
     ),
     (
         "specified-commands.json",
         "CorrectSplit",
-        "9eac85367f40eb4d90cb2c1df73cf19a6d3dc9a9b4993efcbcef1190df7130b2",
+        "c458a073d36874f38377a6acc29877b8ecb11b6b3ac5483881330b522a5fa9ab",
     ),
     (
         "operations.json",
         "AdoptDisposalBasis",
-        "032172507b8ea905a22d13dbdbaa1e9a1264da3a54f1cc51dc2e119b441ad4f1",
+        "d6a4454d2495d2c86110bced1dde4ec1bd415869d54f3a67da552c21920d77b0",
     ),
     (
         "operations.json",
         "TransferLots",
-        "9378c722ce5ad418ce1d9412005026ec59de2db775fda2e2af7b8a0b7f5c2409",
+        "0a80b7a73f7cc623a85b23fa17dfbcb03ad213c99079391b998169c7b836a480",
     ),
     (
         "operations.json",
         "CorrectSplit",
-        "adc262312f422080dad18407ff6ebe386dcb96a3ad10f0d86402c565be240e8b",
+        "137ca8806e90e044f8d2326ff7329f108b6c535b0e4c351e0ee0611cafea1ffa",
     ),
 ];
 
@@ -88,12 +88,12 @@ const CUR_023: [Vector; 2] = [
     (
         "specified-commands.json",
         "RecordFxExchange",
-        "7fb62a9ffa74b7b11021251f340407eb23f797c8eb8fc2282cf1f08fec36cc42",
+        "fe8d2940814b5b8699e87121893dbaea9dff0000a340f28d0d38b800bd5a9b5c",
     ),
     (
         "operations.json",
         "RecordFxExchange",
-        "4089cf23c112240067f1e742b5995ad2fc3f42b0438b4d4b0965aa8e730a9a26",
+        "3431e885b9ed41ac4c3766e29691a63064896278a98f9e704ac1e138038472a5",
     ),
 ];
 
@@ -101,22 +101,22 @@ const CUR_024: [Vector; 4] = [
     (
         "specified-commands.json",
         "RecordManualPosition",
-        "ca0acb59214c680ed4249da0058863368a7ca81882cf65a83d98b75ad258d8d0",
+        "a1c886875789fb38b6cabe8ef1af53fc39a30dd426b1bbb19f48b7b0d9984994",
     ),
     (
         "specified-commands.json",
         "RecordLoanPayment",
-        "25c5f4dbe42ff734d21eaed8aca98603a2f5b5116051d113ec8a61bc0a09ce3a",
+        "877f7d48166a016ef757b29ad1c32de993e9206e350cdb3e4f4300bcd2ee2b42",
     ),
     (
         "operations.json",
         "RecordManualPosition",
-        "01ab7d36b151a4da5ec6b246ce8c6e44790244b819572396139abe27f79bf15e",
+        "88539dd79b8b8e15805562ffce70798714407e6574532831a7a9b6b877124c38",
     ),
     (
         "operations.json",
         "RecordLoanPayment",
-        "e45a364f678c0172bf3f0d559f40d7a4c7306a1a59497773848a741f46eaa175",
+        "edaea15fc3382b7228c6498df49d07280f24c2b1d12c023e7df3ba95041767e2",
     ),
 ];
 

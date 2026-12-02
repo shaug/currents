@@ -61,7 +61,6 @@ dto!(QuantifiedFacetAllocationV1 {
 // integrated separately before publication; this DTO alone grants no authority.
 dto!(AssociationRevisionV1 {
     id: AssociationId,
-    schema_version: u32,
     root: AssociationId,
     prior_revision: Option<AssociationId>,
     kind: RelationshipKind,
@@ -177,7 +176,6 @@ impl RelationshipSourceRowV1 {
 // Descriptive retained capsule. It is not an adopted economic binding.
 dto!(RelationshipCaptureV1 {
     id: CaptureId,
-    schema_version: u32,
     receipt_id: ReceiptId,
     source: SourceIdentityV1,
     original_capture_time: RecordedInstant,
@@ -257,7 +255,6 @@ dto!(RelationshipAmountCorrectionV1 {
     amount: String
 });
 dto!(RelationshipCorrectionProfileV1 {
-    schema_version: u32,
     source_record: String,
     source_revision: String,
     corrections: Vec<RelationshipAmountCorrectionV1>
@@ -274,8 +271,7 @@ impl RelationshipCorrectionProfileV1 {
         prior: &RelationshipSourceRowV1,
     ) -> Result<RelationshipSourceRowV1, EngineError> {
         RelationshipSourceRowV1::validate_all(field, std::slice::from_ref(prior))?;
-        if self.schema_version != 1
-            || self.source_record != prior.source_record
+        if self.source_record != prior.source_record
             || self.source_revision != prior.source_revision
             || self.corrections.is_empty()
             || self.corrections.len() > 256
@@ -306,7 +302,6 @@ impl RelationshipCorrectionProfileV1 {
 // Immutable interpretation ordered by explicit predecessor edges.
 dto!(RelationshipParseRevisionV1 {
     id: RelationshipParseId,
-    schema_version: u32,
     receipt_id: ReceiptId,
     capture: CaptureId,
     prior_parse: Option<RelationshipParseId>,

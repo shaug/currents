@@ -4,7 +4,7 @@
 //! so the two amounts never offset each other. A fee posts once, in its
 //! side's currency, to an expense account. An exchange's quote converts
 //! nothing else. Dated FX rates are evidence apart from any exchange.
-use crate::catalog::{incomplete, known_time, unit, version};
+use crate::catalog::{incomplete, known_time, unit};
 use crate::evidence::{ValuationRow, valuation_row};
 use crate::investments::holdings::{Rows, readmitted};
 use crate::investments::quantity::{account, fresh_id, known_leg, slotted_entry};
@@ -204,7 +204,6 @@ pub(crate) fn request(
         }),
     };
     Ok(FxRequestV1 {
-        schema_version: 1,
         id: exchange.id,
         event: event.clone(),
         source_control: control(&source.leg)?,
@@ -237,7 +236,6 @@ impl FxEngine {
         state: &DomainState,
         request: &FxRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        version(request.schema_version)?;
         governing_policy(state, &request.governing_policy).ok_or_else(incomplete)?;
         let interpretation = &request.interpretation;
         owner_interpretation(state, interpretation, "interpretation")?;
@@ -401,7 +399,6 @@ impl FxEngine {
         };
         let exchange = FxExchangeV1 {
             id: request.id,
-            schema_version: 1,
             event_id: event.id,
             source: bound(source),
             destination: bound(destination),
@@ -454,7 +451,6 @@ pub(crate) fn rates(
     rows: &Rows,
     draft: &FxRatesV1,
 ) -> Result<FxRatesV1, EngineError> {
-    version(draft.schema_version)?;
     if state.records().contains_key(&draft.id.into()) {
         return Err(EngineError::refused("id").naming(draft.id));
     }
@@ -544,7 +540,7 @@ impl FxEngine {
     ) -> Result<Option<FxRateV1>, EngineError> {
         let mut latest: Option<((Date, Option<CommitSeq>), &FxRateV1)> = None;
         for published in state.records().of::<FxRatesV1>() {
-            let commit = state.receipt_commits().get(&published.receipt).copied();
+            let commit = state.first_commit(published.receipt);
             for rate in &published.rates {
                 let TemporalValue::Date { civil, .. } = &rate.observed else {
                     return Err(EngineError::refused("rates.observed").naming(rate.observation));

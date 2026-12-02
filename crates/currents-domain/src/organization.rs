@@ -181,7 +181,6 @@ impl OrganizationEngine {
                 records.push(AuthoritativeRecordV1::OrganizationAssignment(
                     OrganizationAssignmentV1 {
                         id: assignment_id(request.field, leg, supersedes)?,
-                        schema_version: 1,
                         version,
                         supersedes,
                         field: request.field,
@@ -991,9 +990,6 @@ fn definition(next: Overlay<'_>, o: &OrganizationRecordV1) -> Result<(), EngineE
 fn assignment(next: Overlay<'_>, a: &OrganizationAssignmentV1) -> Result<(), EngineError> {
     // `rules::validate` holds a rule source to the plan of its rule version
     // or adoption.
-    if a.schema_version != 1 {
-        return Err(EngineError::version());
-    }
     let mut seen = BTreeSet::new();
     if a.legs.is_empty()
         || !a

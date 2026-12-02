@@ -566,7 +566,6 @@ fn cur_022_basis_read_writes_nothing() {
 fn adoption(n: u32, sale: u32, day: &str, postings: &[(u32, Amount)]) -> DisposalBasisRequestV1 {
     let on = date(day);
     DisposalBasisRequestV1 {
-        schema_version: 1,
         id: id(n),
         disposal: id::<LegId>(sale + 3),
         selection: LotSelectionV1::Fifo,
@@ -1953,7 +1952,6 @@ fn cur_022_4_cost_correction_reverses_gain() {
         trade_revision(&plan),
         &RecognitionCorrectionRevisionV1 {
             id: id(8390),
-            schema_version: 4,
             prior_recognition: recognition(8200),
             replacement_recognition: recognition(8400),
             reason: "Synthetic trade correction".into(),
@@ -2236,7 +2234,6 @@ fn reinvested() -> (DomainState, Rows) {
         0,
     );
     let request = ReinvestmentRequestV1 {
-        schema_version: 1,
         id: id(8400),
         dividend,
         purchase,
@@ -2469,7 +2466,6 @@ fn lot_transfer(n: u32, selection: LotSelectionV1, cost: Option<Amount>) -> LotT
         posting: on.clone(),
     };
     LotTransferRequestV1 {
-        schema_version: 1,
         id: id(n),
         family: id(7850),
         selection,
@@ -2862,7 +2858,6 @@ fn correct_split(
     InvestmentEngine::correct_split(
         state,
         &SplitCorrectionRequestV1 {
-            schema_version: 1,
             id: id(8790),
             action: id(action),
             corrected,
@@ -2889,7 +2884,6 @@ fn cur_022_4_split_correction_reverses_gain() {
         plan.records[0],
         AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
             id: id(8790),
-            schema_version: 1,
             retired_action: id(8500),
             replacement_action: id(8700),
             retired_recognitions: vec![retired(8501), retired(8512)],
@@ -3097,7 +3091,6 @@ fn cur_022_split_correction_refusals() {
     let tip = InvestmentEngine::correct_split(
         &next,
         &SplitCorrectionRequestV1 {
-            schema_version: 1,
             id: id(8890),
             action: id(8700),
             corrected: again,
@@ -3112,7 +3105,6 @@ fn cur_022_split_correction_refusals() {
     let (state, rows) = split_once();
     let correct = |state: &DomainState, n: u32, action: u32, numerator: i64, change: i128| {
         let request = SplitCorrectionRequestV1 {
-            schema_version: 1,
             id: id(n + 90),
             action: id(action),
             corrected: paying(state, &rows, n, numerator, change),

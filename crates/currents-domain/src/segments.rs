@@ -408,7 +408,6 @@ fn joined_revision(
     };
     Ok(AssociationRevisionV1 {
         id: join.revision,
-        schema_version: 1,
         root: head.root,
         prior_revision: Some(head.id),
         kind: head.kind,
@@ -744,7 +743,6 @@ impl SegmentEngine {
                 .map(|r| {
                     AuthoritativeRecordV1::SegmentReemission(SegmentReemissionV1 {
                         id: r.id,
-                        schema_version: 1,
                         segment: basis.segment_id,
                         original: r.original,
                         replacement: r.replacement.id,

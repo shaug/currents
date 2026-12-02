@@ -131,12 +131,8 @@ impl ValidatedEvidenceBatchV1 {
         }
         let metadata: ImportCaptureMetadataV1 = serde_json::from_slice(&metadata_content.bytes)
             .map_err(|_| EngineError::refused("contents"))?;
-        if metadata.schema_version != 1 {
-            return Err(EngineError::version());
-        }
         if metadata
             != (ImportCaptureMetadataV1 {
-                schema_version: 1,
                 receipt_id: receipt.id,
                 source_identity: batch.source_identity.clone(),
                 original_capture_time: batch.original_capture_time.clone(),

@@ -90,7 +90,6 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
     let survivor = requests[1].event.legs[0];
     let revision = AssociationRevisionV1 {
         id: fixture::id(9000),
-        schema_version: 1,
         root: fixture::id(9000),
         prior_revision: None,
         kind: RelationshipKind::Duplicate,
@@ -483,23 +482,15 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
             .is_err()
         );
     }
-    for malformed in 0..8 {
+    for malformed in 0..7 {
         let mut candidate = stored.clone();
         match malformed {
             0 => {
                 candidate.records.remove(0);
             }
             1 => candidate.records.swap(0, 1),
-            2 => {
-                let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) =
-                    &mut candidate.records[0]
-                else {
-                    panic!("correction owner missing")
-                };
-                revision.schema_version += 1;
-            }
-            3 => candidate.records.insert(0, candidate.records[0].clone()),
-            4 => {
+            2 => candidate.records.insert(0, candidate.records[0].clone()),
+            3 => {
                 let AuthoritativeRecordV1::RecognitionCorrectionRevision(revision) =
                     &mut candidate.records[0]
                 else {
@@ -507,17 +498,17 @@ async fn cur_016_durable_correction_rebuilds_immutable_lineage() {
                 };
                 revision.prior_recognition = unrelated_id;
             }
-            5..=7 => {
+            4..=6 => {
                 let AuthoritativeRecordV1::Recognition(replacement) = &mut candidate.records[1]
                 else {
                     panic!("replacement missing")
                 };
                 match malformed {
-                    5 => {
+                    4 => {
                         replacement.evidence_allocations[0].observation =
                             csv_binding(220).observation
                     }
-                    6 => {
+                    5 => {
                         replacement.postings[0].amount =
                             fixture::shifted(replacement.postings[0].amount, -1);
                         replacement.postings[1].amount =
@@ -1717,7 +1708,7 @@ async fn cur_016_replay_checks_invalidations() {
     let again = replay_through(&rebuilt.history(), history.replaced, &witness).await;
     witness.close().await.unwrap();
     rebuilt.close().await.unwrap();
-    assert!(source.invalidated().contains(&history.k1.into()));
+    assert!(source.invalidated().contains_key(&history.k1.into()));
     assert_eq!(again.invalidated(), source.invalidated());
     for key in [history.k1, history.k2] {
         assert_eq!(again.claim_status(key), source.claim_status(key));
@@ -1897,8 +1888,7 @@ async fn cur_016_reinterpretation_encrypted_commit() {
     assert!(matches!(
         current.records().get(&revision.into()),
         Some(AuthoritativeRecordV1::RecognitionCorrectionRevision(r))
-            if r.schema_version == 2
-                && r.remap_disposition == RecognitionCorrectionRemapV1::ReinterpretedStableLegs(
+            if r.remap_disposition == RecognitionCorrectionRemapV1::ReinterpretedStableLegs(
                     StableLegsReinterpretationV1 {
                         governing_policy: governing.clone(),
                         unresolved_account: None,
