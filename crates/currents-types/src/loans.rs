@@ -1,9 +1,9 @@
 //! Loan payments and their portions (C11).
 use crate::{
-    amount::Amount,
     dto,
     ids::{AccountId, ComponentId, EventId, LegId, LoanPaymentId, RecognitionId},
     ledger::{FinancialEventV1, InterpretationV1},
+    measure::Money,
     policy::PolicyReferenceV1,
     recognition::{AdoptedFacetV1, AdoptedLegV1, RecognitionTermsV1, SourceFacetBindingV1},
     schema::Schema,
@@ -15,7 +15,7 @@ dto!(LoanPrincipalLegV1 { leg_id:LegId, source:Option<SourceFacetBindingV1> });
 // `UnresolvedEquity` account it posts to (C11).
 dto!(LoanUnresolvedPortionV1 {
     account: AccountId,
-    amount: Amount
+    amount: Money
 });
 // One adopted loan payment (C11): the loan, the event, the cash leg and its
 // row, the principal leg, the portions, what the unknown portions leave
@@ -26,12 +26,12 @@ dto!(LoanPaymentRecordV1 { id:LoanPaymentId, loan:ComponentId, event_id:EventId,
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "state", content = "value", deny_unknown_fields)]
 pub enum LoanAmountV1 {
-    Known(Amount),
+    Known(Money),
     Unknown,
 }
 impl LoanAmountV1 {
     /// The amount when it is known.
-    pub fn known(self) -> Option<Amount> {
+    pub fn known(self) -> Option<Money> {
         match self {
             Self::Known(amount) => Some(amount),
             Self::Unknown => None,
@@ -41,7 +41,7 @@ impl LoanAmountV1 {
 impl Schema for LoanAmountV1 {
     fn schema() -> serde_json::Value {
         serde_json::json!({"oneOf":[
-            {"type":"object","additionalProperties":false,"required":["state","value"],"properties":{"state":{"const":"Known"},"value":Amount::schema()}},
+            {"type":"object","additionalProperties":false,"required":["state","value"],"properties":{"state":{"const":"Known"},"value":Money::schema()}},
             {"type":"object","additionalProperties":false,"required":["state"],"properties":{"state":{"const":"Unknown"}}}
         ]})
     }
@@ -56,7 +56,7 @@ dto!(LoanInterestV1 {
 // amount, which is always known.
 dto!(LoanFeeV1 {
     account: AccountId,
-    amount: Amount
+    amount: Money
 });
 // What a loan payment pays: the principal, which posts to the loan, the
 // interest and each fee.

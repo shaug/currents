@@ -434,10 +434,7 @@ fn validate_amounts(a: &PlanningAmountsV1, field: &'static str) -> Result<(), En
             if l.unit_id() != b.unit_id() || b.unit_id() != h.unit_id() {
                 return Err(EngineError::refused(field));
             }
-            let scale = l.scale().max(b.scale()).max(h.scale());
-            if l.coefficient_at(scale)? > b.coefficient_at(scale)?
-                || b.coefficient_at(scale)? > h.coefficient_at(scale)?
-            {
+            if l.checked_cmp(b, field)?.is_gt() || b.checked_cmp(h, field)?.is_gt() {
                 return Err(EngineError::refused(field));
             }
         }
