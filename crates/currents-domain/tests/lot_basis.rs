@@ -585,7 +585,7 @@ fn adoption(n: u32, sale: u32, day: &str, postings: &[(u32, Amount)]) -> Disposa
                 .collect(),
             bookkeeping_date: on.clone(),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         },
@@ -2479,7 +2479,7 @@ fn lot_transfer(n: u32, selection: LotSelectionV1, cost: Option<Amount>) -> LotT
             ],
             bookkeeping_date: on.clone(),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         }),

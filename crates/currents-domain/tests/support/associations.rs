@@ -167,7 +167,7 @@ pub(crate) fn transfer_request() -> (DomainState, AssociationRequestV1) {
             },
             bookkeeping_date: leg.posting.clone(),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         });

@@ -1,6 +1,6 @@
 {
   "batch": {
-    "decision_digest": "46bebdfb9f0227f8cfa2aea56a75997833f9e322e59297ada4281ea5909f7863",
+    "decision_digest": "a9e191e5c3452fef8f9aacb168093ad5e286c5b2454eb9385833c7d22187c4ea",
     "native_semantics": 1,
     "operations": [
       {
@@ -13,9 +13,13 @@
               "kind": "CivilOnly"
             },
             "id": "00000000-0000-0000-0000-000000000384",
-            "version": 1
+            "revision": {
+              "identity": "00000000-0000-0000-0000-000000000384",
+              "prior": null,
+              "version": 1
+            }
           },
-          "generated_document": "46bebdfb9f0227f8cfa2aea56a75997833f9e322e59297ada4281ea5909f7863",
+          "generated_document": "a9e191e5c3452fef8f9aacb168093ad5e286c5b2454eb9385833c7d22187c4ea",
           "key": "recognition/00000000-0000-0000-0000-00000000000a",
           "postings": [
             {
@@ -84,7 +88,7 @@
       }
     ],
     "preconditions": {
-      "domain_digest": "7eec8635a15e76ceb7b3cc17234a8b423d9ae1dae98063b4c5d81df29fb8ebc4",
+      "domain_digest": "2b35cf51d16b137b899c4a831475b9d10bf6cf67b874aefbb04ad2f59f3582d9",
       "native_head": {
         "checkpoint": "074d4d878e944c2047670688911e473bd7c855f8a283357d80e1386fb567f9a0",
         "semantics_version": 1
@@ -97,16 +101,16 @@
     }
   },
   "manifest": {
-    "decision_digest": "46bebdfb9f0227f8cfa2aea56a75997833f9e322e59297ada4281ea5909f7863",
+    "decision_digest": "a9e191e5c3452fef8f9aacb168093ad5e286c5b2454eb9385833c7d22187c4ea",
     "id": "00000000-0000-0000-0000-0000000003e7",
     "instructions": {
-      "byte_count": "1549",
-      "digest": "6c53c61d804e61ca049f410ea0c2583c652943f049ec2f7ec64d4e0ab98ca32c",
+      "byte_count": "1625",
+      "digest": "a8ac7db8ce0e913ac54dc7f23b3eca00d821ba1a5ded750439d1fd271e6539f3",
       "media_type": "application/vnd.currents.frozen-operations-v1+json"
     },
     "native_semantics": 1,
     "preconditions": {
-      "domain_digest": "7eec8635a15e76ceb7b3cc17234a8b423d9ae1dae98063b4c5d81df29fb8ebc4",
+      "domain_digest": "2b35cf51d16b137b899c4a831475b9d10bf6cf67b874aefbb04ad2f59f3582d9",
       "native_head": {
         "checkpoint": "074d4d878e944c2047670688911e473bd7c855f8a283357d80e1386fb567f9a0",
         "semantics_version": 1

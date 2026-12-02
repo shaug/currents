@@ -9,6 +9,7 @@ use currents_types::{
     commands::NativeHead,
     ids::{AccountId, Digest, Id, PostingId, RecognitionId},
     ledger::{PostingV1, UnitDefinition, UnitKind},
+    records::RevisionV1,
     time::TemporalValue,
 };
 use proptest::prelude::*;
@@ -52,7 +53,11 @@ fn entry(n: u128, postings: &[(u128, u128)]) -> FrozenEntryV1 {
             .collect(),
         date_policy: DateConversionPolicyV1 {
             id: id(1),
-            version: 1,
+            revision: RevisionV1 {
+                identity: id(1),
+                version: 1,
+                prior: None,
+            },
             conversion: DateConversionV1::CivilOnly,
             bookkeeping: BookkeepingFallbackV1::Effective,
         },

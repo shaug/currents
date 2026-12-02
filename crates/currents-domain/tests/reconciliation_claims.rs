@@ -349,7 +349,7 @@ impl World {
             },
             bookkeeping_date: date(posting),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         };

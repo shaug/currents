@@ -2,7 +2,7 @@
 use crate::recognition::{Admission, facet_of};
 use crate::{associations::IdentityEngine, catalog::CatalogEngine};
 use currents_types::{
-    accounting::{BookkeepingFallbackV1, DateConversionV1},
+    accounting::{BookkeepingFallbackV1, DateConversionPolicyV1, DateConversionV1},
     amount::Amount,
     associations::{
         AssociationRequestV1, AssociationRevisionV1, FacetAllocationModeV1,
@@ -524,9 +524,7 @@ pub(crate) fn initial(
             .iter()
             .find(|l| l.id == recognition.leg_ids[0])
             .ok_or_else(|| named("recognitions.leg_ids"))?;
-        let date_policy = index
-            .date_policies
-            .get(&(recognition.date_policy.id, recognition.date_policy.version))
+        let date_policy = DateConversionPolicyV1::named(state.records(), &recognition.date_policy)
             .ok_or_else(|| named("recognitions.date_policy"))?;
         if date_policy.conversion != DateConversionV1::CivilOnly {
             return Err(named("recognitions.date_policy"));
