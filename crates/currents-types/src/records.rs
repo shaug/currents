@@ -31,10 +31,10 @@ tagged!(AuthoritativeRecordV1 {
  DateConversionPolicy(DateConversionPolicyV1), FrozenAccountingManifest(FrozenAccountingManifestV1), Dataset(DatasetDefinitionV1), DatasetPolicy(DatasetPolicyV1), UnitCatalog(UnitCatalogV1), AccountComponent(AccountComponentV1), AccountAlias(AccountAliasV1), OwnershipPerimeter(OwnershipPerimeterV1), ImportReceipt(ImportReceiptV1), ObservationVersion(ObservationVersionV1), AddressedParseProduct(AddressedParseProductV1), FinancialEvent(FinancialEventV1), FinancialLeg(FinancialLegV1), Decision(DecisionEnvelopeV1), Recognition(RecognitionV1), RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1), AccountingSegment(AccountingSegmentV1), SegmentReemission(SegmentReemissionV1), ReconciliationClaim(ReconciliationClaimV1), ReconciliationDisposition(ReconciliationDispositionV1), Organization(OrganizationRecordV1), Review(ReviewRecordV1), Commitment(CommitmentV1), OccurrenceMatch(OccurrenceMatchV1), Scenario(ScenarioV1), ForecastRun(ForecastRunV1), AccountCatalogRevision(AccountCatalogRevisionV1), ActivityAdoption(ActivityAdoptionV1), PendingExpiry(PendingExpiryV1), AssociationRevision(AssociationRevisionV1), RelationshipCapture(RelationshipCaptureV1), RelationshipParseRevision(RelationshipParseRevisionV1), Security(SecurityV1), Position(PositionV1), Trade(TradeV1), DatasetPolicyRevision(DatasetPolicyRevisionV1), HoldingsSnapshot(HoldingsSnapshotV1), OrganizationAssignment(OrganizationAssignmentV1), Reinvestment(ReinvestmentV1), CorporateAction(CorporateActionV1), OrganizationProposal(OrganizationProposalV1), RuleDefinition(RuleDefinitionV1), ManualObservation(ManualObservationV1), FxExchange(FxExchangeV1), RuleGrant(RuleGrantV1), FxRates(FxRatesV1), DisposalBasis(DisposalBasisV1), LoanPayment(LoanPaymentRecordV1), LotTransfer(LotTransferV1), SplitCorrection(SplitCorrectionV1)
 });
 impl AuthoritativeRecordV1 {
-    /// The record's ID. An occurrence match has none of its own.
-    pub fn id(&self) -> Option<RecordId> {
+    /// The record's ID.
+    pub fn id(&self) -> RecordId {
         use AuthoritativeRecordV1 as R;
-        Some(match self {
+        match self {
             R::DateConversionPolicy(v) => v.id.into(),
             R::FrozenAccountingManifest(v) => v.id.into(),
             R::Dataset(v) => v.id.into(),
@@ -58,7 +58,7 @@ impl AuthoritativeRecordV1 {
             R::Organization(v) => v.id.into(),
             R::Review(v) => v.id.into(),
             R::Commitment(v) => v.id.into(),
-            R::OccurrenceMatch(_) => return None,
+            R::OccurrenceMatch(v) => v.id.into(),
             R::Scenario(v) => v.id.into(),
             R::ForecastRun(v) => v.id.into(),
             R::AccountCatalogRevision(v) => v.id.into(),
@@ -85,7 +85,7 @@ impl AuthoritativeRecordV1 {
             R::LoanPayment(v) => v.id.into(),
             R::LotTransfer(v) => v.id.into(),
             R::SplitCorrection(v) => v.id.into(),
-        })
+        }
     }
     /// The record's own version, for a kind whose records are versioned.
     pub fn version(&self) -> Option<u32> {

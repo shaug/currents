@@ -4,8 +4,9 @@ use crate::EncryptedStore;
 use currents_cipher::{CipherPool, CipherProfileV1, DatasetKey};
 use currents_types::{
     commands::EffectsV1, commands::ReviewDisposition, commands::ReviewRecordV1,
-    errors::SafeNextAction, ids::CommitmentId, ids::GrantId, ids::Id, ledger::AuthorityKind,
-    ledger::DecisionKind, planning::CalendarReferenceV1, planning::SettlementRuleV1,
+    errors::SafeNextAction, ids::GrantId, ids::Id, ledger::AuthorityKind, ledger::DecisionKind,
+    ledger::UnitCatalogV1, ledger::UnitDefinition, ledger::UnitKind, planning::CalendarReferenceV1,
+    planning::CommitmentV1, planning::PlanningAmountsV1, planning::SettlementRuleV1,
     policy::PolicyReferenceV1,
 };
 use std::path::Path;
@@ -22,6 +23,28 @@ fn fixture(kind: &str) -> AuthoritativeRecordV1 {
         .into_iter()
         .find(|record| serde_json::to_value(record).unwrap()["kind"] == kind)
         .unwrap()
+}
+/// A unit catalog that defines the unit the fixture commitment's amounts
+/// name, and that commitment under a fresh ID.
+fn commitment() -> (AuthoritativeRecordV1, CommitmentV1) {
+    let AuthoritativeRecordV1::Commitment(mut commitment) = fixture("Commitment") else {
+        unreachable!()
+    };
+    commitment.id = id(90_000);
+    let PlanningAmountsV1::Nominal(amount) = &commitment.amounts else {
+        unreachable!()
+    };
+    let catalog = AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
+        id: id(90_001),
+        version: 1,
+        units: vec![UnitDefinition {
+            id: amount.unit_id,
+            exponent: 2,
+            native_code: "USD".into(),
+            kind: UnitKind::Currency,
+        }],
+    });
+    (catalog, commitment)
 }
 async fn open(path: &Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x47; 32]), CipherProfileV1)
@@ -522,26 +545,24 @@ async fn unsupported_descriptor_preserves_upgrade_classification() {
     let path = directory.path().join("unsupported.db");
     let store = open(&path).await;
     let first = baseline(&store).await;
+    let (catalog, mut commitment) = commitment();
     let mut valid = input(1);
-    let AuthoritativeRecordV1::Commitment(mut commitment) = fixture("Commitment") else {
-        unreachable!()
-    };
-    commitment.id = id::<CommitmentId>(90_000);
-    valid
-        .records
-        .push(AuthoritativeRecordV1::Commitment(commitment.clone()));
+    valid.records = vec![
+        catalog.clone(),
+        AuthoritativeRecordV1::Commitment(commitment.clone()),
+    ];
     commitment.settlement = SettlementRuleV1::HolidayCalendar(CalendarReferenceV1 {
         id: id(1),
         version: 1,
     });
     let unsupported = AuthoritativeRecordV1::Commitment(commitment);
     let mut invalid = input(1);
-    invalid.records.push(unsupported.clone());
+    invalid.records = vec![catalog, unsupported.clone()];
     rejected_native_is_rolled_back(&store, &first, invalid, ErrorClass::UnsupportedVersion).await;
     let (store, mut commit) = accepted_boundary(store, &path, &first, valid).await;
-    commit.records[0] = unsupported;
+    commit.records[1] = unsupported;
     let pool = tamper_pool(&path).await;
-    rewrite_item(&pool, &mut commit, 0, false).await;
+    rewrite_item(&pool, &mut commit, 1, false).await;
     pool.close().await;
     assert_read_and_reopen_error(store, &path, ErrorClass::UnsupportedVersion).await;
 }
@@ -593,10 +614,7 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
     let path = directory.path().join("order.db");
     let store = open(&path).await;
     let first = baseline(&store).await;
-    let AuthoritativeRecordV1::Commitment(mut commitment) = fixture("Commitment") else {
-        unreachable!()
-    };
-    commitment.id = id::<CommitmentId>(90_000);
+    let (catalog, mut commitment) = commitment();
     let targeting = |target: u128| {
         AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(80_002),
@@ -606,8 +624,8 @@ async fn stored_failures_keep_item_order(reference_first: bool) {
         })
     };
     let mut valid = input(1);
-    valid.records.push(review(80_001));
-    let (reference_at, unsupported_at) = if reference_first { (1, 2) } else { (2, 1) };
+    valid.records = vec![review(80_001), catalog];
+    let (reference_at, unsupported_at) = if reference_first { (2, 3) } else { (3, 2) };
     let mut records = vec![
         (reference_at, targeting(80_001)),
         (

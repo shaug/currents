@@ -479,7 +479,7 @@ impl Generator {
             AccountingAdapter::instruction_bytes(&frozen).map_err(fail("instruction bytes"))?;
         let mut records = Vec::new();
         for record in &plan.records {
-            records.push(record.id().ok_or("record id")?);
+            records.push(record.id());
         }
         let mut accounts = Vec::new();
         let mut amounts = Vec::new();

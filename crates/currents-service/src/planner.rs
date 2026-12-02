@@ -110,12 +110,8 @@ impl CommandPlanner for DomainPlanner {
         let records = decision_plan
             .records
             .iter()
-            .map(|record| {
-                record
-                    .id()
-                    .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))
-            })
-            .collect::<Result<_, _>>()?;
+            .map(AuthoritativeRecordV1::id)
+            .collect();
         let mut amounts = Vec::new();
         for op in &frozen_batch.operations {
             match op {

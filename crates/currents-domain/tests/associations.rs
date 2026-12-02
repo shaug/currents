@@ -457,9 +457,7 @@ fn retain_association(projection: &mut DomainState, request: &AssociationRequest
             ),
             "unexpected association record"
         );
-        projection
-            .records_mut()
-            .insert(record.id().unwrap(), record);
+        projection.records_mut().insert(record.id(), record);
     }
     let index = projection.accounting_mut().unwrap();
     for id in &request.revision.retired_recognitions {

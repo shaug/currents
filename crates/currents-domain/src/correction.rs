@@ -960,7 +960,7 @@ pub(crate) fn record_id(record: &AuthoritativeRecordV1) -> Option<RecordId> {
         | R::RecognitionCorrectionRevision(_)
         | R::AssociationRevision(_)
         | R::Trade(_)
-        | R::LoanPayment(_) => record.id(),
+        | R::LoanPayment(_) => Some(record.id()),
         _ => None,
     }
 }

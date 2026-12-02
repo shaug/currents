@@ -404,22 +404,11 @@
         "version": 1,
         "kind": "Expense",
         "amounts": {
-          "nominal": {
-            "state": "Known",
-            "value": {
-              "coefficient": "100",
-              "scale": 0,
-              "unit_id": "00000000-0000-0000-0000-000000000001"
-            }
-          },
-          "low": {
-            "state": "Unknown"
-          },
-          "base": {
-            "state": "Unknown"
-          },
-          "high": {
-            "state": "Unknown"
+          "kind": "Nominal",
+          "value": {
+            "coefficient": "100",
+            "scale": 0,
+            "unit_id": "00000000-0000-0000-0000-000000000001"
           }
         },
         "legs": [
@@ -427,22 +416,11 @@
             "id": "00000000-0000-0000-0000-000000000001",
             "account_id": "00000000-0000-0000-0000-000000000001",
             "amounts": {
-              "nominal": {
-                "state": "Known",
-                "value": {
-                  "coefficient": "100",
-                  "scale": 0,
-                  "unit_id": "00000000-0000-0000-0000-000000000001"
-                }
-              },
-              "low": {
-                "state": "Unknown"
-              },
-              "base": {
-                "state": "Unknown"
-              },
-              "high": {
-                "state": "Unknown"
+              "kind": "Nominal",
+              "value": {
+                "coefficient": "100",
+                "scale": 0,
+                "unit_id": "00000000-0000-0000-0000-000000000001"
               }
             },
             "settlement": {
@@ -457,12 +435,13 @@
           "value": {}
         },
         "recurrence": {
-          "cadence": "Monthly",
-          "interval": 1,
-          "month": null,
-          "day": {
-            "kind": "LastDay",
-            "value": {}
+          "kind": "Monthly",
+          "value": {
+            "interval": 1,
+            "day": {
+              "kind": "LastDay",
+              "value": {}
+            }
           }
         },
         "recurrence_version": 1,
@@ -501,6 +480,7 @@
     "operation": {
       "kind": "SetOccurrenceMatch",
       "value": {
+        "id": "00000000-0000-0000-0000-000000000001",
         "occurrence": {
           "commitment_id": "00000000-0000-0000-0000-000000000001",
           "series_generation": 1,
@@ -560,22 +540,11 @@
               "version": 1,
               "kind": "Expense",
               "amounts": {
-                "nominal": {
-                  "state": "Known",
-                  "value": {
-                    "coefficient": "100",
-                    "scale": 0,
-                    "unit_id": "00000000-0000-0000-0000-000000000001"
-                  }
-                },
-                "low": {
-                  "state": "Unknown"
-                },
-                "base": {
-                  "state": "Unknown"
-                },
-                "high": {
-                  "state": "Unknown"
+                "kind": "Nominal",
+                "value": {
+                  "coefficient": "100",
+                  "scale": 0,
+                  "unit_id": "00000000-0000-0000-0000-000000000001"
                 }
               },
               "legs": [
@@ -583,22 +552,11 @@
                   "id": "00000000-0000-0000-0000-000000000001",
                   "account_id": "00000000-0000-0000-0000-000000000001",
                   "amounts": {
-                    "nominal": {
-                      "state": "Known",
-                      "value": {
-                        "coefficient": "100",
-                        "scale": 0,
-                        "unit_id": "00000000-0000-0000-0000-000000000001"
-                      }
-                    },
-                    "low": {
-                      "state": "Unknown"
-                    },
-                    "base": {
-                      "state": "Unknown"
-                    },
-                    "high": {
-                      "state": "Unknown"
+                    "kind": "Nominal",
+                    "value": {
+                      "coefficient": "100",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
                     }
                   },
                   "settlement": {
@@ -613,12 +571,13 @@
                 "value": {}
               },
               "recurrence": {
-                "cadence": "Monthly",
-                "interval": 1,
-                "month": null,
-                "day": {
-                  "kind": "LastDay",
-                  "value": {}
+                "kind": "Monthly",
+                "value": {
+                  "interval": 1,
+                  "day": {
+                    "kind": "LastDay",
+                    "value": {}
+                  }
                 }
               },
               "recurrence_version": 1,
@@ -661,22 +620,11 @@
                   "id": "00000000-0000-0000-0000-000000000001",
                   "account_id": "00000000-0000-0000-0000-000000000001",
                   "amounts": {
-                    "nominal": {
-                      "state": "Known",
-                      "value": {
-                        "coefficient": "100",
-                        "scale": 0,
-                        "unit_id": "00000000-0000-0000-0000-000000000001"
-                      }
-                    },
-                    "low": {
-                      "state": "Unknown"
-                    },
-                    "base": {
-                      "state": "Unknown"
-                    },
-                    "high": {
-                      "state": "Unknown"
+                    "kind": "Nominal",
+                    "value": {
+                      "coefficient": "100",
+                      "scale": 0,
+                      "unit_id": "00000000-0000-0000-0000-000000000001"
                     }
                   },
                   "settlement": {
@@ -696,6 +644,7 @@
           "starting_positions": [],
           "matches": [
             {
+              "id": "00000000-0000-0000-0000-000000000001",
               "occurrence": {
                 "commitment_id": "00000000-0000-0000-0000-000000000001",
                 "series_generation": 1,
@@ -741,6 +690,7 @@
             ],
             "inclusion_maps": [
               {
+                "id": "00000000-0000-0000-0000-000000000001",
                 "occurrence": {
                   "commitment_id": "00000000-0000-0000-0000-000000000001",
                   "series_generation": 1,

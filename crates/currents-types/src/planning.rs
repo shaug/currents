@@ -5,8 +5,8 @@ use crate::{
     choices, dto,
     evidence::{ContentReferenceV1, CoverageV1},
     ids::{
-        AccountId, AssumptionId, CalendarId, CommitmentId, ForecastRunId, LegId, Ordinal,
-        OrganizationId, PlannedLegId, RecordId, ScenarioId,
+        AccountId, AssumptionId, CalendarId, CommitmentId, ForecastRunId, LegId, OccurrenceMatchId,
+        Ordinal, OrganizationId, PlannedLegId, RecordId, ScenarioId,
     },
     ledger::InterpretationV1,
     tagged,
@@ -69,7 +69,16 @@ impl Schema for ForecastMonthsV1 {
     }
 }
 dto!(PlanningEmptyV1 {});
-dto!(PlanningAmountsV1 { nominal:SourceValue<Amount>, low:SourceValue<Amount>, base:SourceValue<Amount>, high:SourceValue<Amount> });
+dto!(PlanningRangeV1 {
+    low: Amount,
+    base: Amount,
+    high: Amount
+});
+// One nominal amount or an explicit low, base and high range.
+tagged!(PlanningAmountsV1 {
+    Nominal(Amount),
+    Range(PlanningRangeV1)
+});
 // A holiday calendar no record kind defines yet, by ID and version.
 dto!(CalendarReferenceV1 {
     id: CalendarId,
@@ -88,15 +97,20 @@ choices!(CommitmentKindV1 {
     CardPayment,
     DebtPayment
 });
-choices!(RecurrenceCadenceV1 {
-    Once,
-    Daily,
-    Weekly,
-    Monthly,
-    Annual
-});
 tagged!(RecurrenceDayV1 { Day(u8), LastDay(PlanningEmptyV1) });
-dto!(RecurrenceV1 { cadence:RecurrenceCadenceV1, interval:u32, month:Option<u8>, day:Option<RecurrenceDayV1> });
+dto!(RecurrenceIntervalV1 { interval: u32 });
+// Without a day, the occurrence keeps the anchor's day of the month.
+dto!(MonthlyRecurrenceV1 { interval:u32, day:Option<RecurrenceDayV1> });
+// Without a month or a day, the occurrence keeps the anchor's.
+dto!(AnnualRecurrenceV1 { interval:u32, month:Option<u8>, day:Option<RecurrenceDayV1> });
+// Each cadence holds only the fields it uses.
+tagged!(RecurrenceV1 {
+    Once(PlanningEmptyV1),
+    Daily(RecurrenceIntervalV1),
+    Weekly(RecurrenceIntervalV1),
+    Monthly(MonthlyRecurrenceV1),
+    Annual(AnnualRecurrenceV1)
+});
 dto!(PlannedLegV1 {
     id: PlannedLegId,
     account_id: AccountId,
@@ -124,6 +138,7 @@ choices!(StartingInclusionV1 {
     Unknown
 });
 dto!(OccurrenceMatchV1 {
+    id: OccurrenceMatchId,
     occurrence: OccurrenceKeyV1,
     planned_leg: PlannedLegId,
     economic_leg: LegId,
