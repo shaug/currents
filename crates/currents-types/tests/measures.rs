@@ -3,11 +3,16 @@ use currents_types::rounding::{Apportioned, half_even, largest_remainder, trunca
 use currents_types::{
     amount::Amount,
     errors::{EngineError, ErrorClass},
-    ids::UnitId,
+    ids::{AccountId, UnitId},
     ledger::{UnitDefinition, UnitKind},
+    loans::{LoanAmountV1, LoanFeeV1, LoanUnresolvedPortionV1},
     measure::{Money, Price, Quantity, Rate},
+    planning::{PlanningAmountsV1, PlanningRangeV1},
+    queries::AggregateV1,
 };
-use serde_json::json;
+use serde::{Serialize, de::DeserializeOwned};
+use serde_json::{Value, json};
+use std::fmt::Debug;
 
 fn unit(n: u128) -> UnitId {
     UnitId::new(uuid::Uuid::from_u128(n)).unwrap()
@@ -168,6 +173,73 @@ fn measures_serialize_as_amounts_and_a_rate_names_its_currency() {
     let wire = json!({"per": unit(EUR), "price": amount});
     assert_eq!(serde_json::to_value(&rate).unwrap(), wire);
     assert_eq!(serde_json::from_value::<Rate>(wire).unwrap(), rate);
+}
+
+/// `value` serializes as `wire` and reads back as itself.
+fn round_trip<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: T, wire: Value) {
+    assert_eq!(serde_json::to_value(&value).unwrap(), wire);
+    assert_eq!(serde_json::from_value::<T>(wire).unwrap(), value);
+}
+
+#[test]
+fn loan_portions_planning_amounts_and_aggregate_totals_hold_money_as_amounts() {
+    let money = Money::new(11, 1, unit(USD)).unwrap();
+    let amount = serde_json::to_value(money.amount()).unwrap();
+    let account = AccountId::new(uuid::Uuid::from_u128(10)).unwrap();
+    assert_eq!(LoanAmountV1::Known(money).known(), Some(money));
+    round_trip(
+        LoanAmountV1::Known(money),
+        json!({"state": "Known", "value": amount}),
+    );
+    let portion = json!({"account": account, "amount": amount});
+    round_trip(
+        LoanFeeV1 {
+            account,
+            amount: money,
+        },
+        portion.clone(),
+    );
+    round_trip(
+        LoanUnresolvedPortionV1 {
+            account,
+            amount: money,
+        },
+        portion,
+    );
+    round_trip(
+        PlanningAmountsV1::Nominal(money),
+        json!({"kind": "Nominal", "value": amount}),
+    );
+    let range = PlanningRangeV1 {
+        low: money,
+        base: money,
+        high: money,
+    };
+    let bounds = json!({"low": amount, "base": amount, "high": amount});
+    round_trip(
+        PlanningAmountsV1::Range(range),
+        json!({"kind": "Range", "value": bounds}),
+    );
+    round_trip(
+        AggregateV1::Exact(money),
+        json!({"kind": "Exact", "value": amount}),
+    );
+    let subtotal = json!({"known": amount, "omitted": [], "obstructions": []});
+    round_trip(
+        AggregateV1::KnownSubtotal {
+            known: money,
+            omitted: vec![],
+            obstructions: vec![],
+        },
+        json!({"kind": "KnownSubtotal", "value": subtotal}),
+    );
+    round_trip(
+        AggregateV1::Range {
+            low: money,
+            high: money,
+        },
+        json!({"kind": "Range", "value": {"low": amount, "high": amount}}),
+    );
 }
 
 #[test]

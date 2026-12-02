@@ -4,11 +4,11 @@ use currents_planning::{
     commitments::{CommitmentEngine, resolve_occurrence},
 };
 use currents_types::{
-    amount::Amount,
     commands::AccountingIntent,
     errors::{EngineError, ErrorClass},
     ids::{Digest, Id, Ordinal, RecordId},
     ledger::{AuthorityKind, DecisionKind},
+    measure::Money,
     planning::{
         AnnualRecurrenceV1, CivilDateV1, CommitmentSupersessionV1, CommitmentV1,
         MonthlyRecurrenceV1, OccurrenceKeyV1, OccurrenceRemapV1, OccurrenceV1, PlannedLegV1,
@@ -32,7 +32,7 @@ fn fixtures() -> Vec<AuthoritativeRecordV1> {
 }
 /// `coefficient` hundredths of unit 1.
 fn nominal(coefficient: i128) -> PlanningAmountsV1 {
-    PlanningAmountsV1::Nominal(Amount::new(coefficient, 2, id(1)).unwrap())
+    PlanningAmountsV1::Nominal(Money::new(coefficient, 2, id(1)).unwrap())
 }
 fn monthly(day: RecurrenceDayV1) -> RecurrenceV1 {
     RecurrenceV1::Monthly(MonthlyRecurrenceV1 {
@@ -247,7 +247,7 @@ fn cur_025_1() {
 fn amount_and_recurrence_rules() {
     let engine = calendar();
     let planner = CommitmentEngine::new(calendar());
-    let amount = |coefficient: i128, unit: u32| Amount::new(coefficient, 2, id(unit)).unwrap();
+    let amount = |coefficient: i128, unit: u32| Money::new(coefficient, 2, id(unit)).unwrap();
     let range = |low, base, high| PlanningAmountsV1::Range(PlanningRangeV1 { low, base, high });
     let s = state(&commitment());
     let with = |amounts: PlanningAmountsV1| {

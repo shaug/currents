@@ -629,8 +629,8 @@ async fn cur_018_policy_ownership_edit_affects_only_named_account() {
     let mut world = World::new(Name::A).await;
     let head = world.head().await;
     let (before, after, _) = world.change(57_030, perimeter(head, 1), &[Name::A]).await;
-    assert_eq!(before.aggregate, AggregateV1::Exact(fixture::amount(1000)));
-    assert_eq!(after.aggregate, AggregateV1::Exact(fixture::amount(500)));
+    assert_eq!(before.aggregate, AggregateV1::Exact(fixture::dollars(1000)));
+    assert_eq!(after.aggregate, AggregateV1::Exact(fixture::dollars(500)));
 }
 
 #[tokio::test]

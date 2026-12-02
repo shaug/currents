@@ -26,7 +26,7 @@ use currents_types::{
     evidence::{CoverageStatus, ImportReceiptV1, RelationshipKind, SourceIdentityV1},
     ids::{AccountId, ComponentId, FacetId, Fraction, LegId, ObservationId, RecordId, UnitId},
     investments::PositionV1,
-    ledger::{AccountClass, AccountComponentV1, FinancialLegV1, UnitKind},
+    ledger::{AccountClass, AccountComponentV1, FinancialLegV1, UnitDefinition, UnitKind},
     measure::{Money, Quantity},
     policy::{FreshnessSourceV1, FreshnessThresholdV1, OwnershipV1, PolicySettingV1},
     queries::{
@@ -293,7 +293,7 @@ fn valued(
 /// What one component adds to the total, or why it is omitted, with the
 /// conversion and the holding valuation the aggregate reads for it.
 struct Contribution {
-    count: Result<Amount, OmissionReasonV1>,
+    count: Result<Money, OmissionReasonV1>,
     conversion: Option<ConversionV1>,
     valuation: Option<HoldingValuationV1>,
 }
@@ -319,16 +319,17 @@ fn contribution(
     root: &AccountComponentV1,
     (found, holding): (&Found, Option<&Holding<'_>>),
     share: Option<(i128, i128)>,
-    currency: Option<UnitId>,
+    reporting: Option<&UnitDefinition>,
 ) -> Result<Contribution, EngineError> {
     let Some(share) = share else {
         return Ok(Contribution::omitted(OmissionReasonV1::UnknownOwnership));
     };
-    let Some(currency) = currency else {
+    let Some(reporting) = reporting else {
         return Ok(Contribution::omitted(
             OmissionReasonV1::UnknownReportingCurrency,
         ));
     };
+    let currency = reporting.id;
     let negate = match root.account_class {
         AccountClass::Asset => false,
         AccountClass::Liability => true,
@@ -391,7 +392,10 @@ fn contribution(
         conversion = Some(read);
         converted
     };
-    let count = match owned(money.amount(), share) {
+    let owned = owned(money.amount(), share)
+        .map(|owned| Money::of(owned, reporting, "amount"))
+        .transpose()?;
+    let count = match owned {
         Some(owned) if negate => Ok(owned.checked_neg()?),
         Some(owned) => Ok(owned),
         None => Err(OmissionReasonV1::InexactShare),
@@ -406,7 +410,7 @@ fn contribution(
 /// How one in-perimeter component takes part in the total.
 enum Count {
     /// It adds this signed amount.
-    Adds(Amount),
+    Adds(Money),
     /// Its total or its parts count in its place, so it adds nothing.
     Represented,
     /// It is omitted for this reason.
@@ -727,10 +731,11 @@ fn moving_legs<'s>(
 fn transfers(
     state: &DomainState,
     day: Date,
-    currency: UnitId,
+    reporting: &UnitDefinition,
     counted: &BTreeMap<AccountId, Counted<'_>>,
-) -> Result<Option<(Amount, Amount)>, EngineError> {
-    let mut low = Amount::zero(currency);
+) -> Result<Option<(Money, Money)>, EngineError> {
+    let currency = reporting.id;
+    let mut low = Money::zero(currency);
     let mut high = low;
     if counted.is_empty() {
         return Ok(Some((low, high)));
@@ -780,14 +785,20 @@ fn transfers(
                 && !unknown_sender;
             // Funds in flight belong to the receiver; funds counted twice are
             // removed from the sender, whose share counted them.
-            let added = owned(leg.movement, share).filter(|_| known);
+            let counted_at = |share| {
+                owned(leg.movement, share)
+                    .filter(|_| known)
+                    .map(|owned| Money::of(owned, reporting, "movement"))
+                    .transpose()
+            };
+            let added = counted_at(share)?;
             let removed = match sender_shares.iter().collect::<Vec<_>>()[..] {
-                [sender] => owned(leg.movement, *sender).filter(|_| known),
+                [sender] => counted_at(*sender)?,
                 _ => None,
             };
             // Moves `bound` one step in direction `k`, or reports that the
             // amount that step needs is not known.
-            let shift = |k: i8, bound: &mut Amount| -> Result<bool, EngineError> {
+            let shift = |k: i8, bound: &mut Money| -> Result<bool, EngineError> {
                 let step = match k {
                     1 => added,
                     -1 => removed.map(|a| a.checked_neg()).transpose()?,
@@ -915,6 +926,8 @@ pub(crate) fn aggregate(
     let governing = PolicyEngine::governing(state, day)?;
     let perimeter = perimeter(&governing.ownership_perimeter);
     let currency = reporting_currency(state, &governing.reporting_currency)?;
+    // The totals are money in the reporting currency the catalog defines.
+    let reporting = currency.map(|c| unit(state, c)).transpose()?;
     let rates = Rates {
         day,
         evaluated,
@@ -949,7 +962,7 @@ pub(crate) fn aggregate(
             Governed::Outside => continue,
         };
         let read = (&found, holding.as_ref());
-        let contribution = contribution(state, &rates, root, read, share, currency)?;
+        let contribution = contribution(state, &rates, root, read, share, reporting.as_ref())?;
         conversions.extend(contribution.conversion);
         valuations.extend(contribution.valuation);
         let count = match contribution.count {
@@ -976,7 +989,7 @@ pub(crate) fn aggregate(
     if currency.is_some() && !matches!(perimeter, Perimeter::Unknown) {
         resolve_overlaps(&mut counts, &roots);
     }
-    let mut known = currency.map(Amount::zero);
+    let mut known = currency.map(Money::zero);
     let mut omitted = Vec::new();
     let mut counted = BTreeMap::new();
     for (c, (account, share, basis)) in components.iter().zip(&held) {
@@ -1028,7 +1041,7 @@ pub(crate) fn aggregate(
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let (Some(known), Some(currency)) = (known, currency) else {
+    let (Some(known), Some(reporting)) = (known, reporting) else {
         // Without a reporting currency, nothing counts, even when the
         // perimeter leaves out every component in scope.
         if components.is_empty() {
@@ -1044,8 +1057,8 @@ pub(crate) fn aggregate(
             valuations,
         });
     };
-    let ownership_effects = ownership_effects(state, day, currency, &counted)?;
-    let adjusted = transfers(state, day, currency, &counted)?;
+    let ownership_effects = ownership_effects(state, day, reporting.id, &counted)?;
+    let adjusted = transfers(state, day, &reporting, &counted)?;
     let aggregate = match adjusted {
         Some((low, high)) if omitted.is_empty() => {
             let low = known.checked_add(&low, "amount")?;

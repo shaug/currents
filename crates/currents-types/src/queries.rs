@@ -87,15 +87,15 @@ dto!(AggregateOmissionV1 { component:ComponentId, amount:SourceValue<Amount>, ev
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", content = "value", deny_unknown_fields)]
 pub enum AggregateV1 {
-    Exact(Amount),
+    Exact(Money),
     KnownSubtotal {
-        known: Amount,
+        known: Money,
         omitted: Vec<AggregateOmissionV1>,
         obstructions: Vec<AggregateObstructionV1>,
     },
     Range {
-        low: Amount,
-        high: Amount,
+        low: Money,
+        high: Money,
     },
     Indeterminate {
         components: Vec<AggregateComponentV1>,
@@ -106,7 +106,7 @@ impl Schema for AggregateV1 {
     fn schema() -> serde_json::Value {
         use serde_json::json;
         let v = |kind: &str, value: serde_json::Value| json!({"type":"object","additionalProperties":false,"required":["kind","value"],"properties":{"kind":{"const":kind},"value":value}});
-        json!({"oneOf":[v("Exact",Amount::schema()),v("KnownSubtotal",json!({"type":"object","additionalProperties":false,"required":["known","omitted","obstructions"],"properties":{"known":Amount::schema(),"omitted":Vec::<AggregateOmissionV1>::schema(),"obstructions":Vec::<AggregateObstructionV1>::schema()}})),v("Range",json!({"type":"object","additionalProperties":false,"required":["low","high"],"properties":{"low":Amount::schema(),"high":Amount::schema()}})),v("Indeterminate",json!({"type":"object","additionalProperties":false,"required":["components","obstructions"],"properties":{"components":Vec::<AggregateComponentV1>::schema(),"obstructions":Vec::<AggregateObstructionV1>::schema()}}))]})
+        json!({"oneOf":[v("Exact",Money::schema()),v("KnownSubtotal",json!({"type":"object","additionalProperties":false,"required":["known","omitted","obstructions"],"properties":{"known":Money::schema(),"omitted":Vec::<AggregateOmissionV1>::schema(),"obstructions":Vec::<AggregateObstructionV1>::schema()}})),v("Range",json!({"type":"object","additionalProperties":false,"required":["low","high"],"properties":{"low":Money::schema(),"high":Money::schema()}})),v("Indeterminate",json!({"type":"object","additionalProperties":false,"required":["components","obstructions"],"properties":{"components":Vec::<AggregateComponentV1>::schema(),"obstructions":Vec::<AggregateObstructionV1>::schema()}}))]})
     }
 }
 // One component amount in another currency that the household aggregate
