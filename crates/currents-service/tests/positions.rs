@@ -40,7 +40,7 @@ mod support;
 mod support_financial;
 use counting::Counting;
 use replay::replay_through;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::Ordering::SeqCst};
 use support_financial::*;
 
 #[tokio::test]
@@ -56,6 +56,7 @@ async fn cur_018_4_service_query_uses_one_basis() {
     request.catalog.account_id = support::id::<AccountId>(703);
     request.ownership.account_id = request.catalog.account_id;
     request.catalog.display_name = "Synthetic position".into();
+    let earlier = f.state();
     submit(&mut f, 56_001, OperationV1::SetAccountCatalog(request)).await;
     let state = f.state();
     let head = f.prefix().await.through;
@@ -93,20 +94,34 @@ async fn cur_018_4_service_query_uses_one_basis() {
         QueryOutputV1::Explanation(PositionEngine::explain(&state, &basis, component).unwrap()),
     ];
     let previous = ReadBasis {
-        through_commit: CommitSeq(head.0 - 1),
+        through_commit: earlier.through(),
         ..basis.clone()
     };
-    for ((query, stale), expected) in queries(&basis)
+    // At the previous commit the component was not declared yet.
+    let refused = [
+        PositionEngine::query(&earlier, &previous, &scope).unwrap_err(),
+        PositionEngine::explain(&earlier, &previous, component).unwrap_err(),
+    ];
+    let next = ReadBasis {
+        through_commit: CommitSeq(head.0 + 1),
+        ..basis.clone()
+    };
+    for (((query, earlier), later), (expected, refused)) in queries(&basis)
         .into_iter()
         .zip(queries(&previous))
-        .zip(expected)
+        .zip(queries(&next))
+        .zip(expected.into_iter().zip(refused))
     {
         let response = f.service.query(f.ctx(), query).await.unwrap();
         assert_eq!(response.basis, basis);
         assert_eq!(response.processed_head, head);
         assert_eq!(response.output, expected);
-        // The same query naming the previous commit is refused.
-        let error = f.service.query(f.ctx(), stale).await.unwrap_err();
+        // The same query naming the previous commit answers as the state
+        // at that commit does.
+        let error = f.service.query(f.ctx(), earlier).await.unwrap_err();
+        assert_eq!(error, refused);
+        // A query naming a commit past the head is refused.
+        let error = f.service.query(f.ctx(), later).await.unwrap_err();
         assert_eq!(error.class, ErrorClass::StaleBasis);
     }
 }
@@ -366,6 +381,8 @@ impl World {
             Some(AuthoritativeRecordV1::DatasetPolicyRevision(_))
         ));
         let after = self.query(&read_basis(state.through())).await;
+        // A query at the prior commit still reads as before the change.
+        assert_eq!(self.query(&read_basis(prior)).await, before);
         // A query replayed through the prior commit reads as before.
         let store = open(&self.dir.path().join("policy.db")).await;
         let witness = open(&self.dir.path().join(format!("witness-{}.db", prior.0))).await;
@@ -431,7 +448,6 @@ fn perimeter(head: CommitSeq, numerator: i64) -> SetDatasetPolicyV1 {
 
 #[tokio::test]
 async fn cur_018_policy_commands_authorized_and_versioned() {
-    use std::sync::atomic::Ordering::SeqCst;
     let counting = Arc::new(Counting::default());
     let world = World::with_planner(Name::A, counting.clone()).await;
     let prepared = counting.prepared.load(SeqCst);
@@ -553,6 +569,59 @@ async fn cur_018_policy_priority_edit_affects_only_ties() {
     assert!(!after.missing_inputs.contains(&conflict));
     assert!(before.selected_basis.is_empty());
     assert!(before.missing_inputs.contains(&conflict));
+}
+
+/// A client reads A and then B as two pages at one basis. A source priority
+/// edit that changes B's selection commits between the pages, and the second
+/// page still answers at the first page's commit.
+#[tokio::test]
+async fn a_commit_between_pages_leaves_the_second_page_at_their_basis() {
+    let world = World::new(Name::A).await;
+    world.f.host.every_record.store(true, SeqCst);
+    let head = world.head().await;
+    let page = |name: Name, through: CommitSeq| {
+        QueryV1::QueryPosition(PositionQueryV1 {
+            basis: read_basis(through),
+            scope: AccountScope {
+                accounts: vec![],
+                components: vec![name.component(Name::A)],
+            },
+        })
+    };
+    let QueryV1::QueryPosition(b_at_head) = page(Name::B, head) else {
+        unreachable!()
+    };
+    let expected =
+        PositionEngine::query(&world.f.state(), &b_at_head.basis, &b_at_head.scope).unwrap();
+    // B's two balances share an as-of date and disagree.
+    assert!(expected.missing_inputs.contains(&MissingInputV1::Conflict));
+    let first = world.f.service.query(world.f.ctx(), page(Name::A, head));
+    assert_eq!(first.await.unwrap().processed_head, head);
+
+    let mut request = policy(None);
+    request.source_priority = change(
+        head,
+        SourceValue::Known(vec![fixture::id(S2), fixture::id(S1)]),
+    );
+    let body = world.body(57_050, request).await;
+    let approval = world.f.approve(&body).await;
+    let result = world.f.service.submit(world.f.ctx(), body, approval).await;
+    let next = CommitSeq(head.0 + 1);
+    assert_eq!(result.unwrap().commit, Some(next));
+
+    // The second page names the newer head beside the first page's basis,
+    // which marks it historical, and B still conflicts there.
+    let second = world.f.service.query(world.f.ctx(), page(Name::B, head));
+    let second = second.await.unwrap();
+    assert_eq!(second.processed_head, next);
+    assert_eq!(second.basis, b_at_head.basis);
+    assert_eq!(second.output, QueryOutputV1::Position(expected));
+    // At the new head the priority selects S2's balance.
+    let current = world.f.service.query(world.f.ctx(), page(Name::B, next));
+    let QueryOutputV1::Position(current) = current.await.unwrap().output else {
+        panic!("a position response")
+    };
+    assert_eq!(current.selected_basis, vec![fixture::id(3020)]);
 }
 
 #[tokio::test]

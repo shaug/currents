@@ -569,11 +569,17 @@ pub struct DomainState {
     accounting: Option<AccountingIndexV1>,
     records: Records,
     through: CommitSeq,
-    /// Every record a committed result invalidated through this prefix.
-    invalidated: BTreeSet<RecordId>,
-    /// The commit that first recorded each import receipt through this
-    /// prefix. Receipts compare in this order, never by their received time.
-    receipt_commits: BTreeMap<ReceiptId, CommitSeq>,
+    /// Every record a committed result invalidated through this prefix,
+    /// with the commit whose result first listed it.
+    invalidated: BTreeMap<RecordId, CommitSeq>,
+    /// The commit that first wrote each record through this prefix. Import
+    /// receipts compare in this order, never by their received time.
+    first_commits: BTreeMap<RecordId, CommitSeq>,
+    /// Each value a later commit's write replaced, with that commit, in
+    /// commit order, for each record written more than once.
+    replaced: BTreeMap<RecordId, Vec<(CommitSeq, AuthoritativeRecordV1)>>,
+    /// The commit whose records first held each dataset policy version.
+    policy_commits: BTreeMap<(DatasetPolicyId, u32), CommitSeq>,
 }
 impl DomainState {
     /// A state with no records at `accounting`'s prefix.
@@ -603,11 +609,12 @@ impl DomainState {
     pub fn records_mut(&mut self) -> &mut Records {
         &mut self.records
     }
-    pub fn invalidated(&self) -> &BTreeSet<RecordId> {
+    pub fn invalidated(&self) -> &BTreeMap<RecordId, CommitSeq> {
         &self.invalidated
     }
-    pub fn receipt_commits(&self) -> &BTreeMap<ReceiptId, CommitSeq> {
-        &self.receipt_commits
+    /// The commit that first wrote the record `id` names.
+    pub fn first_commit(&self, id: impl Into<RecordId>) -> Option<CommitSeq> {
+        self.first_commits.get(&id.into()).copied()
     }
     /// Install `index` and move the head to the prefix it describes.
     pub fn set_accounting(&mut self, index: AccountingIndexV1) {
@@ -636,18 +643,75 @@ impl DomainState {
         std::mem::replace(&mut self.dataset_policies, policies)
     }
     /// Move the head past `commit`, whose records this state already holds:
-    /// take its sequence and digest, its invalidations, and the commit of
-    /// each receipt it records first.
-    pub fn advance(&mut self, commit: &DomainCommitV1) {
-        self.through = commit.seq;
+    /// take its sequence and digest, and record the commit of its
+    /// invalidations, of its dataset policy versions and of each record it
+    /// writes first. `written` names each ID the commit wrote with the
+    /// record that write replaced, if any.
+    pub fn advance(
+        &mut self,
+        commit: &DomainCommitV1,
+        written: impl IntoIterator<Item = (RecordId, Option<AuthoritativeRecordV1>)>,
+    ) {
+        let seq = commit.seq;
+        self.through = seq;
         self.domain_digest = commit.digest;
-        self.invalidated
-            .extend(commit.command_result.effects.invalidations.iter().copied());
+        for id in &commit.command_result.effects.invalidations {
+            self.invalidated.entry(*id).or_insert(seq);
+        }
         for record in &commit.records {
-            if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
-                self.receipt_commits.entry(receipt.id).or_insert(commit.seq);
+            if let AuthoritativeRecordV1::DatasetPolicy(policy) = record {
+                self.policy_commits
+                    .entry((policy.id, policy.version))
+                    .or_insert(seq);
             }
         }
+        for (id, prior) in written {
+            self.first_commits.entry(id).or_insert(seq);
+            if let Some(prior) = prior {
+                self.replaced.entry(id).or_default().push((seq, prior));
+            }
+        }
+    }
+    /// The state as it was at commit `through` of this prefix: the records
+    /// written by then, each with the value it held then, the invalidations
+    /// and dataset policy versions recorded by then, and the accounting index
+    /// at that commit. `None` when `through` is past this prefix or the
+    /// state has no accounting index that reaches back to it.
+    pub fn at(&self, through: CommitSeq) -> Option<Self> {
+        let accounting = self.accounting.as_ref()?.at(through)?;
+        let by = |commit: &CommitSeq| commit.0 <= through.0;
+        let mut records = Records::default();
+        let mut replaced = BTreeMap::new();
+        for (id, record) in &self.records {
+            if !self.first_commits.get(id).is_some_and(by) {
+                continue;
+            }
+            let writes = self.replaced.get(id).map_or(&[][..], Vec::as_slice);
+            let (earlier, later) = writes.split_at(writes.partition_point(|(c, _)| by(c)));
+            // The first later write replaced the value the record held then.
+            let value = later.first().map_or(record, |(_, prior)| prior);
+            records.insert(*id, value.clone());
+            if !earlier.is_empty() {
+                replaced.insert(*id, earlier.to_vec());
+            }
+        }
+        let policy_commits = until(&self.policy_commits, through);
+        Some(Self {
+            domain_digest: accounting.prefix.domain_digest,
+            dataset_policies: self
+                .dataset_policies
+                .iter()
+                .filter(|(key, _)| policy_commits.contains_key(key))
+                .map(|(key, policy)| (*key, policy.clone()))
+                .collect(),
+            accounting: Some(accounting),
+            records,
+            through,
+            invalidated: until(&self.invalidated, through),
+            first_commits: until(&self.first_commits, through),
+            replaced,
+            policy_commits,
+        })
     }
     /// Whether some record's ID is `uuid`. Record, lineage, posting and facet
     /// IDs share one UUID space, so a new ID of any kind names no record.
@@ -660,8 +724,19 @@ impl DomainState {
     }
     /// A claim is invalidated from the commit whose result lists it.
     pub fn claim_invalidated(&self, id: ClaimId) -> bool {
-        self.claim_status(id).is_some() && self.invalidated.contains(&id.into())
+        self.claim_status(id).is_some() && self.invalidated.contains_key(&id.into())
     }
+}
+/// The entries of `commits` whose commit is at or before `through`.
+fn until<K: Ord + Copy>(
+    commits: &BTreeMap<K, CommitSeq>,
+    through: CommitSeq,
+) -> BTreeMap<K, CommitSeq> {
+    commits
+        .iter()
+        .filter(|(_, commit)| commit.0 <= through.0)
+        .map(|(key, commit)| (*key, *commit))
+        .collect()
 }
 /// Hand-built states for tests, which move parts of the head that only a
 /// commit moves otherwise.
@@ -678,7 +753,7 @@ impl DomainState {
     ) -> &mut BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1> {
         &mut self.dataset_policies
     }
-    pub fn receipt_commits_mut(&mut self) -> &mut BTreeMap<ReceiptId, CommitSeq> {
-        &mut self.receipt_commits
+    pub fn first_commits_mut(&mut self) -> &mut BTreeMap<RecordId, CommitSeq> {
+        &mut self.first_commits
     }
 }

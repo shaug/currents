@@ -552,7 +552,7 @@ impl FxEngine {
     ) -> Result<Option<FxRateV1>, EngineError> {
         let mut latest: Option<((Date, Option<CommitSeq>), &FxRateV1)> = None;
         for published in state.records().of::<FxRatesV1>() {
-            let commit = state.receipt_commits().get(&published.receipt).copied();
+            let commit = state.first_commit(published.receipt);
             for rate in &published.rates {
                 let TemporalValue::Date { civil, .. } = &rate.observed else {
                     return Err(EngineError::refused("rates.observed").naming(rate.observation));

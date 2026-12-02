@@ -192,7 +192,7 @@ fn transfers(state: &DomainState) -> impl Iterator<Item = &LotTransferV1> {
     state
         .records()
         .of::<LotTransferV1>()
-        .filter(|t| !state.invalidated().contains(&t.id.into()))
+        .filter(|t| !state.invalidated().contains_key(&t.id.into()))
 }
 
 /// Whether a live lot transfer names the transfer family `root`. A revision

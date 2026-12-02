@@ -1234,8 +1234,8 @@ fn publish(state: &mut DomainState, records: Vec<AuthoritativeRecordV1>) {
         if let AuthoritativeRecordV1::ImportReceipt(receipt) = record {
             let through = state.through();
             state
-                .receipt_commits_mut()
-                .entry(receipt.id)
+                .first_commits_mut()
+                .entry(receipt.id.into())
                 .or_insert(through);
         }
     }

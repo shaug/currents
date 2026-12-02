@@ -4,14 +4,15 @@ use currents_types::{
     accounting::{
         AccountingBatchV1, AccountingExpectationsV1, AccountingIndexV1, AccountingPrefixV1,
         DateConversionPolicyV1, FrozenAccountingManifestV1, FrozenEntryV1, FrozenNativeOperationV1,
-        FrozenPostingV1, MAX_CLOSURE_OPERATIONS, MAX_POSTINGS, NativeCalendarV1, NativePolicyV1,
+        FrozenPostingV1, IndexStep, MAX_CLOSURE_OPERATIONS, MAX_POSTINGS, NativeCalendarV1,
+        NativePolicyV1,
     },
     commands::{AccountingIntent, DomainCommitV1},
     errors::EngineError,
     evidence::ContentReferenceV1,
     ids::{
-        AccountId, CommitSeq, Count, DatePolicyId, Digest, DisposalBasisId, LineageId,
-        LotTransferId, ManifestId, RecognitionId, UnitId,
+        CommitSeq, Count, DatePolicyId, Digest, DisposalBasisId, LotTransferId, ManifestId,
+        RecognitionId, UnitId,
     },
     ledger::{CorrectionV1, PostingV1, RecognitionCorrectionRemapV1, RecognitionV1},
     records::AuthoritativeRecordV1,
@@ -752,8 +753,8 @@ impl AccountingAdapter {
     /// Move `index`, which ends at `prior_through`, over `commit` in place,
     /// with the checks of `advance_index`, then run `check` on the moved
     /// index. `declared` gives the prior prefix's record with the ID and
-    /// version of a date policy the index lacks. On error the index is
-    /// unchanged.
+    /// version of a date policy the index lacks. The moved index keeps the
+    /// commit's step; on error the index is unchanged.
     pub fn advance_in_place(
         index: &mut AccountingIndexV1,
         prior_through: CommitSeq,
@@ -762,12 +763,12 @@ impl AccountingAdapter {
         declared: impl Fn(&DateConversionPolicyV1) -> Option<DateConversionPolicyV1>,
         check: impl FnOnce(&AccountingIndexV1) -> Result<(), EngineError>,
     ) -> Result<(), EngineError> {
-        let prefix = index.prefix.clone();
-        let mut undo = IndexUndo::default();
-        let result = Self::advance_steps(index, prior_through, commit, bytes, declared, &mut undo)
+        let mut step = IndexStep::new(index.prefix.clone());
+        let result = Self::advance_steps(index, prior_through, commit, bytes, declared, &mut step)
             .and_then(|()| check(index));
-        if result.is_err() {
-            undo.revert(index, prefix);
+        match result {
+            Ok(()) => index.steps.push(step),
+            Err(_) => index.revert(step),
         }
         result
     }
@@ -777,7 +778,7 @@ impl AccountingAdapter {
         commit: &DomainCommitV1,
         bytes: &[u8],
         declared: impl Fn(&DateConversionPolicyV1) -> Option<DateConversionPolicyV1>,
-        undo: &mut IndexUndo,
+        step: &mut IndexStep,
     ) -> Result<(), EngineError> {
         if prior_through != index.prefix.through
             || commit.seq.0
@@ -817,14 +818,14 @@ impl AccountingAdapter {
                         return Err(EngineError::invalid());
                     }
                     index.calendar_declared = true;
-                    undo.calendar = true;
+                    step.calendar = true;
                 }
                 FrozenNativeOperationV1::Policy(_) => {}
                 FrozenNativeOperationV1::Unit(v) => {
                     catalog::check_unit(&v, &index.units)?;
                     let id = v.id;
                     if index.units.insert(id, v).is_none() {
-                        undo.units.push(id);
+                        step.units.push(id);
                     }
                 }
                 FrozenNativeOperationV1::Account(v) => {
@@ -838,7 +839,7 @@ impl AccountingAdapter {
                     }
                     let id = v.account_id;
                     if index.accounts.insert(id, v).is_none() {
-                        undo.accounts.push(id);
+                        step.accounts.push(id);
                     }
                 }
                 FrozenNativeOperationV1::Entry(e) => {
@@ -891,13 +892,13 @@ impl AccountingAdapter {
                         if !index.reversed.insert(e.recognition_id) {
                             return Err(EngineError::invalid());
                         }
-                        undo.reversed.push(e.recognition_id);
+                        step.reversed.push(e.recognition_id);
                     } else {
                         let id = e.recognition_id;
                         if !index.recognitions.record(e) {
                             return Err(EngineError::invalid());
                         }
-                        undo.recognitions.push(id);
+                        step.recognitions.push(id);
                     }
                 }
             }
@@ -918,13 +919,13 @@ impl AccountingAdapter {
                         .insert((p.id, p.version), p.clone())
                         .is_none()
                     {
-                        undo.date_policies.push((p.id, p.version));
+                        step.date_policies.push((p.id, p.version));
                     }
                 }
                 // A replacement keeps the lineage of the recognition it
                 // corrects, so a lineage may already be held.
                 AuthoritativeRecordV1::Recognition(r) if index.lineages.insert(r.lineage) => {
-                    undo.lineages.push(r.lineage);
+                    step.lineages.push(r.lineage);
                 }
                 _ => {}
             }
@@ -935,44 +936,5 @@ impl AccountingAdapter {
             native_head: commit.native_head_after.clone(),
         };
         Ok(())
-    }
-}
-
-/// The keys one in-place advance added, so a failed advance can remove them.
-/// Every other change replaces a value with an equal one.
-#[derive(Default)]
-struct IndexUndo {
-    calendar: bool,
-    units: Vec<UnitId>,
-    accounts: Vec<AccountId>,
-    recognitions: Vec<RecognitionId>,
-    reversed: Vec<RecognitionId>,
-    lineages: Vec<LineageId>,
-    date_policies: Vec<(DatePolicyId, u32)>,
-}
-impl IndexUndo {
-    fn revert(self, index: &mut AccountingIndexV1, prefix: AccountingPrefixV1) {
-        if self.calendar {
-            index.calendar_declared = false;
-        }
-        for id in self.units {
-            index.units.remove(&id);
-        }
-        for id in self.accounts {
-            index.accounts.remove(&id);
-        }
-        for id in self.recognitions {
-            index.recognitions.remove(&id);
-        }
-        for id in self.reversed {
-            index.reversed.remove(&id);
-        }
-        for lineage in self.lineages {
-            index.lineages.remove(&lineage);
-        }
-        for key in self.date_policies {
-            index.date_policies.remove(&key);
-        }
-        index.prefix = prefix;
     }
 }

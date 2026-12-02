@@ -331,7 +331,7 @@ fn cur_016_reinterpretation_keeps_organization() {
     let plan = reinterpret(&state, 8200, &request, None).unwrap();
     assert!(!plan.invalidations.contains(&id(8601)));
     let corrected = admit(&state, &planned(&state, &plan)).unwrap();
-    assert!(!corrected.invalidated().contains(&id(8601)));
+    assert!(!corrected.invalidated().contains_key(&id(8601)));
     for key in [id(8601), RecordId::from(leg)] {
         assert_eq!(
             serde_json::to_vec(&corrected.records()[&key]).unwrap(),

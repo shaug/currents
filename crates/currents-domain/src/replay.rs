@@ -184,7 +184,9 @@ fn apply_with(
     let fresh = transition.fresh;
     transition.turn(checked.is_ok());
     checked?;
-    state.advance(commit);
+    // At the next projection, `other` holds the value each write replaced.
+    let written = std::mem::take(&mut transition.other);
+    state.advance(commit, written);
     Ok(fresh)
 }
 

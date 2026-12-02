@@ -165,6 +165,33 @@ async fn commit(
         .unwrap()
 }
 
+/// Checks that `state` holds what `expected`, a state at the same commit,
+/// holds: the head, each record and the commit that first wrote it, the
+/// invalidations, the dataset policies and the accounting index.
+fn assert_same_state(state: &DomainState, expected: &DomainState) {
+    assert_eq!(
+        (state.through(), state.domain_digest()),
+        (expected.through(), expected.domain_digest())
+    );
+    assert_eq!(state.records(), expected.records());
+    for id in expected.records().keys() {
+        assert_eq!(state.first_commit(*id), expected.first_commit(*id));
+    }
+    assert_eq!(state.invalidated(), expected.invalidated());
+    assert_eq!(state.dataset_policies(), expected.dataset_policies());
+    let index = state.accounting().unwrap();
+    let expected = expected.accounting().unwrap();
+    assert_eq!(index.prefix, expected.prefix);
+    assert_eq!(index.calendar_declared, expected.calendar_declared);
+    assert_eq!(index.date_policies, expected.date_policies);
+    assert_eq!(index.units, expected.units);
+    assert_eq!(index.accounts, expected.accounts);
+    assert_eq!(index.recognitions, expected.recognitions);
+    assert_eq!(index.reversed, expected.reversed);
+    assert_eq!(index.lineages, expected.lineages);
+    assert_eq!(index.steps.len(), expected.steps.len());
+}
+
 #[tokio::test]
 async fn cur_016_2_reinterpreted_tip_chain() {
     const UNRESOLVED: u32 = 40;
@@ -212,6 +239,11 @@ async fn cur_016_2_reinterpreted_tip_chain() {
     let plan = reinterpret(&once, &second, 55_030, None).unwrap();
     let report = commit(&mut f, &path, prepared(&once, plan, 55_030).unwrap()).await;
     let current = f.state();
+    // At each earlier commit the state reads as it did there, before the
+    // later reinterpretations reversed their recognitions.
+    for earlier in [&initial, &once] {
+        assert_same_state(&current.at(earlier.through()).unwrap(), earlier);
+    }
     let index = current.accounting().unwrap();
     assert!(index.reversed.contains(&root));
     assert!(index.reversed.contains(&middle));
