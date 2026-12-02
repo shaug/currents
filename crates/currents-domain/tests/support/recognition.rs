@@ -21,6 +21,7 @@ use currents_types::{
         InterpretationV1, Lifecycle, NormalSign, PostingV1, RecognitionKind, RecognitionV1,
         UnitCatalogV1, UnitDefinition, UnitKind,
     },
+    measure::Money,
     policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityKindV1, ActivityRequestV1, ActivityStatusV1,
@@ -123,6 +124,16 @@ pub fn apply(state: &mut DomainState, plan: &DecisionPlan) {
 
 pub fn amount(value: i128) -> Amount {
     Amount::new(value, 0, id::<UnitId>(1)).unwrap()
+}
+
+/// `amount` as money. Unit 1 is the fixture's USD.
+pub fn as_money(amount: Amount) -> Money {
+    Money::new(amount.coefficient(), amount.scale(), amount.unit_id()).unwrap()
+}
+
+/// `amount(value)` as money.
+pub fn dollars(value: i128) -> Money {
+    as_money(amount(value))
 }
 
 /// `amount` with `by` added to its coefficient.

@@ -9,6 +9,7 @@ use crate::{
         Ordinal, OrganizationId, PlannedLegId, RecordId, ScenarioId,
     },
     ledger::InterpretationV1,
+    measure::Money,
     records::RevisionV1,
     tagged,
     time::{Date, DateScope, ReadBasis, SourceValue},
@@ -71,13 +72,13 @@ impl Schema for ForecastMonthsV1 {
 }
 dto!(PlanningEmptyV1 {});
 dto!(PlanningRangeV1 {
-    low: Amount,
-    base: Amount,
-    high: Amount
+    low: Money,
+    base: Money,
+    high: Money
 });
 // One nominal amount or an explicit low, base and high range.
 tagged!(PlanningAmountsV1 {
-    Nominal(Amount),
+    Nominal(Money),
     Range(PlanningRangeV1)
 });
 // A holiday calendar no record kind defines yet, by ID and version.

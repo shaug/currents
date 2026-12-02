@@ -329,7 +329,7 @@ fn aggregate(
         .map(|o| (o.component, o.reason))
         .collect();
     omitted.sort();
-    (known, omitted)
+    (known.amount(), omitted)
 }
 
 #[test]
@@ -1948,7 +1948,7 @@ fn omissions(aggregate: &AggregateV1) -> (Amount, Vec<Omission>) {
     reasons.dedup();
     assert_eq!(obstructions, &reasons);
     (
-        *known,
+        known.amount(),
         omitted
             .iter()
             .map(|o| (o.component, o.reason, o.amount.clone()))
@@ -1960,7 +1960,7 @@ fn exact(aggregate: &AggregateV1) -> Amount {
     let AggregateV1::Exact(total) = aggregate else {
         panic!("an exact total, not {aggregate:?}")
     };
-    *total
+    total.amount()
 }
 
 /// EU's conversion of `eu` with the EUR to USD rate `rate` of receipt `n`
