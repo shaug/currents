@@ -768,10 +768,12 @@ start and an end, the boundary. Its `evidence` names import receipts and
 observation versions that report exactly one balance facet and no movement
 facet, and it has no exclusions. The journal balance is the opening amount of
 the account's active anchor, converted to journal sign by the account's normal
-sign, plus every live recognized leg on the account whose date by the
-request's basis is on or before the boundary. It counts as
-`Posted`. The claim is `Proposed` only when the source balance equals the
-journal balance exactly; there is no quantization. Its reasons are:
+sign, plus every live recognized leg on the account whose effective date is
+after the anchor's cutoff and whose date by the request's basis is on or
+before the boundary. It counts as `Posted`. By the `Effective` basis it adds
+the legs the position query's anchored balance adds (C09). The claim is
+`Proposed` only when the source balance equals the journal balance exactly;
+there is no quantization. Its reasons are:
 
 - `UnknownOpening`: the account has no active anchor, or the boundary is
   before the anchor's cutoff.

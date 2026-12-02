@@ -2162,6 +2162,44 @@ fn cur_018_discrepancy_only_for_comparable_balances() {
     assert!(response.discrepancies.is_empty());
 }
 
+#[test]
+fn cur_018_anchored_balance_and_balance_claim_add_the_same_legs() {
+    // A opens at 3,300 at the end of 2026-11-01. Its legs are -40 before
+    // that cutoff, -20 on it, -100 after it and -7 after 2026-11-05.
+    // Adoption refuses a leg on or before an opening's cutoff, so the
+    // opening is planned before the first two legs commit.
+    let mut state = positions();
+    let opening = supported_opening(&mut state);
+    let plan = RecognitionEngine::adopt(&state, &opening).unwrap();
+    movement(&mut state, 3000, -40, "2026-10-30");
+    movement(&mut state, 3100, -20, "2026-11-01");
+    apply(&mut state, &plan);
+    movement(&mut state, 3200, -100, "2026-11-03");
+    movement(&mut state, 3300, -7, "2026-11-08");
+
+    // The position adds only the -100 leg to the opening.
+    let response = query(&state, "2026-11-05");
+    assert_eq!(response.movements, vec![moved(1, -100)]);
+    assert_eq!(
+        response.anchored_balance[0].amount,
+        SourceValue::Known(amount(3200))
+    );
+
+    // The Balance claim adds the same leg, so a posted 3,200 agrees with
+    // it, and the position that selects that balance reports no discrepancy.
+    publish(
+        &mut state,
+        Report::posted(2000, S1, 3200, "2026-11-05").records(),
+    );
+    let request = balance_request(&state, 2000, "2026-11-05");
+    let claim = ReconciliationEngine::evaluate(&state, &request).unwrap();
+    assert_eq!(claim.status, ReconciliationStatus::Proposed);
+    assert!(claim.differences.is_empty());
+    let response = query(&state, "2026-11-05");
+    assert_eq!(response.selected_basis, vec![id(2000)]);
+    assert!(response.discrepancies.is_empty());
+}
+
 /// Coverage of effective dates from `start` to `end` with `status`.
 fn covered(start: &str, end: &str, status: CoverageStatus) -> CoverageV1 {
     CoverageV1 {

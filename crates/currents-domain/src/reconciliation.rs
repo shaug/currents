@@ -713,11 +713,11 @@ fn activity(
 /// Balance agreement: one source-reported balance and the account's
 /// anchored journal balance agree exactly at the same boundary, unit and
 /// kind. The journal balance is the active anchor's opening plus the live
-/// recognized legs on the account through the boundary, and it counts as
-/// `Posted`. A balance of another kind, unit or as-of date is never
-/// compared, and the balance the anchor adopted cannot corroborate it.
-/// `on_account` holds the live legs on the claim's account when the caller
-/// has read them, as a position query has.
+/// legs on the account that `added_legs` takes through the boundary by the
+/// request's basis, and it counts as `Posted`. A balance of another kind,
+/// unit or as-of date is never compared, and the balance the anchor adopted
+/// cannot corroborate it. `on_account` holds the live legs on the claim's
+/// account when the caller has read them, as a position query has.
 pub(crate) fn balance<'s>(
     state: &'s DomainState,
     request: &ReconciliationRequestV1,
@@ -786,19 +786,22 @@ pub(crate) fn balance<'s>(
     // The claim names the anchor's segment and every leg it read.
     let mut accounting: BTreeSet<RecordId> =
         inputs.anchor.iter().map(|a| a.segment.into()).collect();
-    let mut journal = anchor
-        .map(|a| journal_sign(catalog.normal_sign, a.opening.amount))
-        .transpose()?;
     for leg in legs {
         accounting.insert(leg.id.into());
         if scope.unmapped(leg) {
             reason(ClaimReasonV1::MissingDateMapping);
-        } else if scope.inside(leg) {
-            journal = journal
-                .map(|j| j.checked_add(&leg.movement, "movement"))
-                .transpose()?;
         }
     }
+    let journal = match anchor {
+        Some(anchor) => {
+            let mut journal = journal_sign(catalog.normal_sign, anchor.opening.amount)?;
+            for leg in dependencies::added_legs(on_account, Some(anchor), scope.basis, scope.end) {
+                journal = journal.checked_add(&leg.movement, "movement")?;
+            }
+            Some(journal)
+        }
+        None => None,
+    };
 
     // Only a comparable balance yields a difference; the anchor's own
     // evidence compares but stays partial.
