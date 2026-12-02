@@ -6,7 +6,7 @@ use currents_planning::{
 use currents_types::{
     amount::Amount,
     commands::AccountingIntent,
-    errors::ErrorClass,
+    errors::{EngineError, ErrorClass},
     ids::{Digest, Id, Ordinal, RecordId},
     ledger::{AuthorityKind, DecisionKind},
     planning::{
@@ -222,11 +222,18 @@ fn cur_025_1() {
         reason: "synthetic skip".into(),
     }];
     assert_eq!(engine.expand(&c, c.start.0, 1).unwrap().len(), 1);
+    // Each refusal names the field it rejected.
     for months in [0, 2, 13] {
-        assert!(engine.expand(&c, c.start.0, months).is_err());
+        assert_eq!(
+            engine.expand(&c, c.start.0, months),
+            Err(EngineError::refused("months"))
+        );
     }
     c.recurrence = weekly(0);
-    assert!(engine.expand(&c, c.start.0, 1).is_err());
+    assert_eq!(
+        engine.expand(&c, c.start.0, 1),
+        Err(EngineError::refused("recurrence.interval"))
+    );
     c = commitment();
     c.recurrence_version = 2;
     assert_eq!(
@@ -263,7 +270,10 @@ fn amount_and_recurrence_rules() {
     ] {
         let c = with(other);
         assert!(engine.expand(&c, c.start.0, 1).is_ok());
-        assert!(planner.set(&s, &c).is_err());
+        assert_eq!(
+            planner.set(&s, &c).unwrap_err(),
+            EngineError::refused("legs.amounts")
+        );
     }
     // A range keeps one unit and orders low, base and high.
     for amounts in [
@@ -273,29 +283,37 @@ fn amount_and_recurrence_rules() {
         range(amount(9000, 1), amount(12001, 1), amount(12000, 1)),
     ] {
         let c = with(amounts);
-        assert!(engine.expand(&c, c.start.0, 1).is_err());
+        assert_eq!(
+            engine.expand(&c, c.start.0, 1),
+            Err(EngineError::refused("amounts"))
+        );
     }
     let mut c = commitment();
-    for recurrence in [
-        monthly(RecurrenceDayV1::Day(0)),
-        monthly(RecurrenceDayV1::Day(32)),
+    let annual = |month| {
         RecurrenceV1::Annual(AnnualRecurrenceV1 {
             interval: 1,
-            month: Some(13),
+            month: Some(month),
             day: None,
-        }),
-        RecurrenceV1::Annual(AnnualRecurrenceV1 {
-            interval: 1,
-            month: Some(0),
-            day: None,
-        }),
-        RecurrenceV1::Monthly(MonthlyRecurrenceV1 {
-            interval: 0,
-            day: None,
-        }),
+        })
+    };
+    for (recurrence, field) in [
+        (monthly(RecurrenceDayV1::Day(0)), "recurrence.day"),
+        (monthly(RecurrenceDayV1::Day(32)), "recurrence.day"),
+        (annual(13), "recurrence.month"),
+        (annual(0), "recurrence.month"),
+        (
+            RecurrenceV1::Monthly(MonthlyRecurrenceV1 {
+                interval: 0,
+                day: None,
+            }),
+            "recurrence.interval",
+        ),
     ] {
         c.recurrence = recurrence;
-        assert!(engine.expand(&c, c.start.0, 1).is_err());
+        assert_eq!(
+            engine.expand(&c, c.start.0, 1),
+            Err(EngineError::refused(field))
+        );
     }
 }
 #[test]
@@ -304,7 +322,10 @@ fn cur_025_2() {
     let c = commitment();
     let gap = "2024-03-10T02:30:00".parse().unwrap();
     let overlap = "2024-11-03T01:30:00".parse().unwrap();
-    assert!(engine.resolve_local(gap, ConversionPolicy::Reject).is_err());
+    assert_eq!(
+        engine.resolve_local(gap, ConversionPolicy::Reject),
+        Err(EngineError::refused("local"))
+    );
     assert!(
         engine
             .resolve_local(overlap, ConversionPolicy::Reject)
@@ -327,6 +348,13 @@ fn cur_025_2() {
     let mut historical = c.calendar_data.clone();
     historical.timezone_data_version = "previous-accepted-release".into();
     let older = CalendarEngine::from_saved(&historical, bytes).unwrap();
+    // A saved snapshot that the bytes do not rebuild names the field.
+    let mut unsupported = historical.clone();
+    unsupported.calendar_version = 2;
+    assert_eq!(
+        CalendarEngine::from_saved(&unsupported, bytes).err(),
+        Some(EngineError::refused("calendar_version"))
+    );
     let mut historical_commitment = c.clone();
     historical_commitment.calendar_data = historical;
     assert_eq!(
@@ -523,8 +551,8 @@ fn cur_025_3() {
     unknown_generation.series_generation = 999;
     for invalid in [foreign, unknown_generation, key(&third, u64::MAX)] {
         assert_eq!(
-            resolve_occurrence(&history, &invalid).unwrap_err().class,
-            ErrorClass::InvalidReference
+            resolve_occurrence(&history, &invalid),
+            Err(EngineError::refused("occurrence"))
         );
     }
     for action in [
@@ -634,14 +662,20 @@ fn cur_025_4() {
         );
     }
     c.provenance.authority = AuthorityKind::Source;
-    assert!(planner.set(&s, &c).is_err());
+    assert_eq!(
+        planner.set(&s, &c).unwrap_err(),
+        EngineError::refused("provenance.authority")
+    );
     let manifest = include_str!("../Cargo.toml");
     assert!(!manifest.contains("currents-accounting"));
     assert!(!manifest.contains("currents-storage"));
     assert!(!manifest.contains("sqlx"));
     s = state(&commitment());
     s.records_mut().remove(&id(10));
-    assert!(planner.set(&s, &commitment()).is_err());
+    assert_eq!(
+        planner.set(&s, &commitment()).unwrap_err(),
+        EngineError::refused("calendar_data.timezone")
+    );
 }
 
 // These assertions would fail if same-generation admission or history validation

@@ -16,7 +16,7 @@ use currents_storage::Writer;
 use currents_types::{
     accounting::FrozenNativeOperationV1,
     commands::EffectsV1,
-    errors::{EngineError, Health},
+    errors::{EngineError, ErrorClass, Health},
     ids::{CommandId, ComponentId, Id, RecordId},
     ledger::DecisionKind,
     policy::{PolicyReferenceV1, SetDatasetPolicyV1},
@@ -42,10 +42,8 @@ impl CommandPlanner for DomainPlanner {
         let mut accounts = Vec::new();
         let decision_plan = match &body.operation {
             OperationV1::PublishImport(request) => {
-                let evidence = import.ok_or_else(EngineError::invalid)?;
-                if *request != evidence.request() {
-                    return Err(EngineError::invalid());
-                }
+                let evidence = import.ok_or_else(|| EngineError::refused("staged_batch_digest"))?;
+                evidence.check(request)?;
                 evidence.plan(state)?
             }
             OperationV1::SetAccountCatalog(request) => CatalogEngine::set(state, request)?,
@@ -91,8 +89,10 @@ impl CommandPlanner for DomainPlanner {
             OperationV1::RecordCorporateAction(request) => InvestmentEngine::act(state, request)?,
             OperationV1::CorrectSplit(request) => InvestmentEngine::correct_split(state, request)?,
             OperationV1::SetCommitment(commitment) => {
-                CommitmentEngine::new(calendar.ok_or_else(EngineError::invalid)?)
-                    .set(state, commitment)?
+                // The service restores the calendar `calendar_data` names.
+                let calendar = calendar
+                    .ok_or_else(|| crate::admission::error(ErrorClass::IntegrityFailure))?;
+                CommitmentEngine::new(calendar).set(state, commitment)?
             }
             // A policy revision changes no accounting. The preview names the
             // account of each component whose position changes at a basis
@@ -137,9 +137,10 @@ impl CommandPlanner for DomainPlanner {
                 // A lot transfer changes both positions' cost, even when it
                 // moves no known cost.
                 AuthoritativeRecordV1::LotTransfer(t) => {
-                    for position in [t.source, t.destination] {
+                    for (field, position) in [("source", t.source), ("destination", t.destination)]
+                    {
                         let Some(p) = state.records().find(position) else {
-                            return Err(EngineError::invalid());
+                            return Err(EngineError::refused(field).naming(position));
                         };
                         accounts.push(p.carrying_account);
                     }
@@ -159,11 +160,12 @@ impl CommandPlanner for DomainPlanner {
                 }
                 AuthoritativeRecordV1::PendingExpiry(expiry) => {
                     let Some(pending) = state.records().find(expiry.pending_adoption) else {
-                        return Err(EngineError::invalid());
+                        return Err(EngineError::refused("pending_adoption")
+                            .naming(expiry.pending_adoption));
                     };
-                    for leg in &pending.legs {
-                        let Some(leg) = state.records().find(*leg) else {
-                            return Err(EngineError::invalid());
+                    for id in &pending.legs {
+                        let Some(leg) = state.records().find(*id) else {
+                            return Err(EngineError::refused("legs").naming(*id));
                         };
                         accounts.push(leg.account_id);
                     }
@@ -177,7 +179,7 @@ impl CommandPlanner for DomainPlanner {
             .dataset_policies()
             .values()
             .next()
-            .ok_or_else(EngineError::invalid)?;
+            .ok_or_else(|| crate::admission::error(ErrorClass::IncompleteBasis))?;
         let invalidations = decision_plan.invalidations.clone();
         Ok(CommandPlan {
             decision_plan,
@@ -245,9 +247,11 @@ impl CommandPlanner for DomainPlanner {
                 Some(trail),
             )?),
             QueryKindV1::Explain => {
-                let ([component], []) = (query.records.as_slice(), query.accounts.as_slice())
-                else {
-                    return Err(EngineError::invalid());
+                if !query.accounts.is_empty() {
+                    return Err(EngineError::refused("accounts"));
+                }
+                let [component] = query.records.as_slice() else {
+                    return Err(EngineError::refused("records"));
                 };
                 QueryOutputV1::Explanation(PositionEngine::explain_traced(
                     state,
@@ -272,16 +276,18 @@ impl CommandPlanner for DomainPlanner {
 fn component(state: &DomainState, id: RecordId) -> Result<ComponentId, EngineError> {
     match state.records().get(&id) {
         Some(AuthoritativeRecordV1::AccountComponent(c)) => Ok(c.id),
-        _ => Err(EngineError::invalid()),
+        _ => Err(EngineError::refused("records").naming(id)),
     }
 }
 
 /// A record ID derived from the command's, so a retried command plans the
-/// same decision and manifest IDs.
+/// same decision and manifest IDs. A command ID whose derived ID is nil is
+/// refused.
 fn derived_id<T: Id>(command: CommandId, offset: u128) -> Result<T, EngineError> {
     T::new(uuid::Uuid::from_u128(
         command.uuid().as_u128().wrapping_add(offset),
     ))
+    .ok_or_else(|| EngineError::refused("command_id"))
 }
 
 /// Each distinct basis a policy request's changes adopt.

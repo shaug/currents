@@ -4,7 +4,7 @@ use currents_storage::Writer;
 use currents_types::{
     accounting::{AccountingBatchV1, AccountingPrefixV1},
     commands::{AccountingIntent, DecisionPlan},
-    errors::EngineError,
+    errors::{EngineError, ErrorClass},
     records::AuthoritativeRecordV1,
     state::DomainState,
 };
@@ -18,10 +18,11 @@ pub fn verify_correction_preflight(
     plan: &DecisionPlan,
     frozen: &AccountingBatchV1,
 ) -> Result<(), EngineError> {
-    if prior.accounting().map(|index| &index.prefix) != Some(trusted_tip)
-        || &frozen.preconditions != trusted_tip
-    {
-        return Err(EngineError::invalid());
+    if prior.accounting().map(|index| &index.prefix) != Some(trusted_tip) {
+        return Err(crate::admission::error(ErrorClass::IntegrityFailure));
+    }
+    if &frozen.preconditions != trusted_tip {
+        return Err(EngineError::refused("frozen_batch.preconditions"));
     }
     // The plan derived again holds exactly the plan's records.
     let [
@@ -29,16 +30,16 @@ pub fn verify_correction_preflight(
         records @ ..,
     ] = plan.records.as_slice()
     else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("decision_plan.records"));
     };
     let AccountingIntent::Corrections(corrections) = &plan.accounting else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("decision_plan.accounting"));
     };
     let [request] = corrections.as_slice() else {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("decision_plan.accounting"));
     };
     if CorrectionEngine::readmit(prior, revision, request, records)? != *plan {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("decision_plan"));
     }
     Writer::verify_correction_freeze(prior, plan, frozen)
 }

@@ -8,7 +8,7 @@ use crate::{
         AccountId, AdoptionId, CatalogRevisionId, ComponentId, EventId, ExpiryId, FacetId, LegId,
         LineageId, ObservationId, ParseProductId, RecognitionId, SegmentId,
     },
-    ledger::{FinancialEventV1, FinancialLegV1, InterpretationV1, PostingV1},
+    ledger::{FinancialEventV1, FinancialLegV1, InterpretationV1, PostingV1, RecognitionV1},
     policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
     schema, tagged,
     time::TemporalValue,
@@ -59,6 +59,18 @@ dto!(AdoptedFacetV1 {
 dto!(OpeningBasisV1 { segment_id:SegmentId, component_id:ComponentId, amount:Amount, cutoff:TemporalValue, evidence:SourceFacetBindingV1, included_activity:Vec<SourceFacetBindingV1> });
 // One recognition's identities, postings and dates.
 dto!(RecognitionTermsV1 { recognition_id:RecognitionId, lineage:LineageId, postings:Vec<PostingV1>, bookkeeping_date:TemporalValue, date_policy:DatePolicyReferenceV1 });
+impl From<&RecognitionV1> for RecognitionTermsV1 {
+    /// The terms that post `recognition`.
+    fn from(recognition: &RecognitionV1) -> Self {
+        Self {
+            recognition_id: recognition.id,
+            lineage: recognition.lineage,
+            postings: recognition.postings.clone(),
+            bookkeeping_date: recognition.bookkeeping_date.clone(),
+            date_policy: recognition.date_policy.clone(),
+        }
+    }
+}
 // Posted movements. They may consume one pending adoption, and they name the
 // unresolved-equity account when a posting uses it.
 dto!(MovementActivityV1 {

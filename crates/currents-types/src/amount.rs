@@ -81,20 +81,25 @@ impl Amount {
             self.unit_id,
         )
     }
-    pub fn checked_add(&self, other: &Self) -> Result<Self, EngineError> {
+    /// The sum of two amounts in the same unit. Either error names `field`,
+    /// the caller's path to the amounts it adds.
+    pub fn checked_add(&self, other: &Self, field: &'static str) -> Result<Self, EngineError> {
         if self.unit_id != other.unit_id {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused(field));
         }
         let scale = self.scale.max(other.scale);
-        let a = self.checked_rescale(scale)?;
-        let b = other.checked_rescale(scale)?;
-        Self::new(
-            a.coefficient
-                .checked_add(b.coefficient)
-                .ok_or_else(EngineError::precision)?,
-            scale,
-            self.unit_id,
-        )
+        let sum = || {
+            let a = self.checked_rescale(scale)?;
+            let b = other.checked_rescale(scale)?;
+            Self::new(
+                a.coefficient
+                    .checked_add(b.coefficient)
+                    .ok_or_else(EngineError::precision)?,
+                scale,
+                self.unit_id,
+            )
+        };
+        sum().map_err(|e| e.at(field))
     }
     /// Multiply by an exact bounded rational; a nonintegral result is rejected.
     /// At most three i128-sized factors and 10^18 are materialized, never arbitrary input integers.
@@ -124,6 +129,12 @@ impl Amount {
             scale,
             self.unit_id,
         )
+    }
+    /// `self` times `numerator / denominator`, exactly, at the smallest scale
+    /// from `min_scale` to 18 that holds the product, or `None` when no such
+    /// scale does.
+    pub fn exact_ratio(&self, numerator: i128, denominator: i128, min_scale: u8) -> Option<Self> {
+        (min_scale..=18).find_map(|scale| self.checked_ratio(numerator, denominator, scale).ok())
     }
     pub fn decimal_string(&self) -> Result<String, EngineError> {
         let v = self.normalized()?;

@@ -1,5 +1,6 @@
 //! Verified projections rebuilt from the same writer's retained history,
 //! without a replay destination.
+use crate::admission::error;
 use currents_domain::audit_trail::AuditTrail;
 use currents_storage::Writer;
 #[cfg(feature = "synthetic-test-fixtures")]
@@ -8,7 +9,11 @@ use currents_types::{
     ids::{CommitSeq, Digest},
     records::AuthoritativeRecordV1,
 };
-use currents_types::{accounting::AccountingPrefixV1, errors::EngineError, state::DomainState};
+use currents_types::{
+    accounting::AccountingPrefixV1,
+    errors::{EngineError, ErrorClass},
+    state::DomainState,
+};
 
 /// A verified projection and the trail of its recognition and identity
 /// audits.
@@ -28,16 +33,17 @@ async fn rehydrate(
     current: &AccountingPrefixV1,
     wanted: &AccountingPrefixV1,
 ) -> Result<DomainState, EngineError> {
-    let invalid = EngineError::invalid;
+    // The trusted tip and the history it is read from must agree.
+    let integrity = || error(ErrorClass::IntegrityFailure);
     if wanted.through == CommitSeq(0)
         || wanted.through.0 > current.through.0
         || (wanted.through == current.through && wanted != current)
     {
-        return Err(invalid());
+        return Err(integrity());
     }
     let source = writer.retained_history();
     let mut stream = source.stream_prefix(wanted.through).await?;
-    let first = stream.next().await?.ok_or_else(invalid)?;
+    let first = stream.next().await?.ok_or_else(integrity)?;
     // Synthetic writer qualification intentionally supports a history that
     // starts with its retained C05 genesis declaration, not guessed metadata.
     let Some(genesis) = first.records.iter().find_map(|record| match record {
@@ -50,7 +56,7 @@ async fn rehydrate(
         || genesis.domain_digest != Digest::default()
         || genesis.native_head.semantics_version != 1
     {
-        return Err(invalid());
+        return Err(integrity());
     }
     let mut state = DomainState::new(AccountingIndexV1::empty(genesis.native_head.clone()));
     let mut trail = AuditTrail::verified(&state)?;
@@ -72,9 +78,11 @@ pub(crate) async fn trusted_prior(
     writer: &Writer,
     prepared: &currents_storage::PreparedCommit,
 ) -> Result<(AccountingPrefixV1, DomainState), EngineError> {
-    let invalid = EngineError::invalid;
-    if !prepared.evidence.is_empty() || prepared.result.commit.is_some() {
-        return Err(invalid());
+    if !prepared.evidence.is_empty() {
+        return Err(EngineError::refused("evidence"));
+    }
+    if prepared.result.commit.is_some() {
+        return Err(EngineError::refused("result.commit"));
     }
     let frozen_prefix = &prepared.frozen_batch.preconditions;
     let current = writer.audited_prefix().await?;
@@ -85,16 +93,19 @@ pub(crate) async fn trusted_prior(
         let Some(AuthoritativeRecordV1::FrozenAccountingManifest(manifest)) =
             existing.records.last()
         else {
-            return Err(invalid());
+            return Err(error(ErrorClass::IntegrityFailure));
         };
         let mut submitted_result = prepared.result.clone();
         submitted_result.commit = Some(existing.seq);
+        // A settled retry must name the prior its commit was admitted at.
         if existing.previous_digest != frozen_prefix.domain_digest
             || existing.seq.0.checked_sub(1) != Some(frozen_prefix.through.0)
             || &manifest.preconditions != frozen_prefix
-            || submitted_result != existing.command_result
         {
-            return Err(invalid());
+            return Err(EngineError::refused("frozen_batch.preconditions"));
+        }
+        if submitted_result != existing.command_result {
+            return Err(EngineError::refused("result"));
         }
         manifest.preconditions.clone()
     } else {
@@ -116,7 +127,7 @@ pub(crate) async fn advance(
 ) -> Result<(), EngineError> {
     let state = &mut verified.state;
     if wanted.through.0 <= state.through().0 {
-        return Err(EngineError::invalid());
+        return Err(error(ErrorClass::IntegrityFailure));
     }
     let source = writer.retained_history();
     // The projection's digest is its last commit's digest, which links the next.
@@ -134,7 +145,7 @@ fn exact(state: &DomainState, wanted: &AccountingPrefixV1) -> Result<(), EngineE
         || state.domain_digest() != wanted.domain_digest
         || state.accounting().map(|index| &index.prefix) != Some(wanted)
     {
-        return Err(EngineError::invalid());
+        return Err(error(ErrorClass::IntegrityFailure));
     }
     Ok(())
 }

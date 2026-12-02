@@ -11,12 +11,11 @@
 //! amount. Basis is analytical cost attribution, never a tax-lot election or
 //! an investment return.
 use super::InvestmentEngine;
-use super::quantity::{
-    PositionHoldingsV1, account, day, fresh_id, owner_interpretation, slotted_entry,
-};
+use super::quantity::{PositionHoldingsV1, account, day, fresh_id, slotted_entry};
 use super::valuation::ValuationEngine;
 use crate::associations::current_heads;
 use crate::catalog::{incomplete, unit, version};
+use crate::recognition::owner_interpretation;
 use currents_types::rounding::half_even;
 use currents_types::{
     accounting::AccountingIndexV1,
@@ -302,7 +301,7 @@ fn share(
         .ok_or_else(precision)?;
     Ok((
         Money::new(rounded, exponent, cost.unit_id())?.normalized()?,
-        Fraction::lowest(rest, whole)?,
+        Fraction::lowest(rest, whole, "remaining")?,
     ))
 }
 
@@ -328,7 +327,7 @@ fn take_part(
     taken: &mut Taken,
     currency: &UnitDefinition,
 ) -> Result<(), EngineError> {
-    let empties = part.checked_cmp(&lot.remaining)? == Ordering::Equal;
+    let empties = part.checked_cmp(&lot.remaining, "remaining")? == Ordering::Equal;
     let mut remainder = Fraction::ZERO;
     let cost = if let SourceValue::Known(remaining_cost) = lot.remaining_cost {
         let cost = if empties {
@@ -339,12 +338,16 @@ fn take_part(
             remainder = rest;
             cost
         };
-        lot.remaining_cost = SourceValue::Known(remaining_cost.checked_sub(&cost)?.normalized()?);
-        taken.cost = taken.cost.checked_add(&cost)?.normalized()?;
-        taken.known = taken.known.checked_add(&part)?.normalized()?;
+        lot.remaining_cost = SourceValue::Known(
+            remaining_cost
+                .checked_sub(&cost, "remaining_cost")?
+                .normalized()?,
+        );
+        taken.cost = taken.cost.checked_add(&cost, "cost")?.normalized()?;
+        taken.known = taken.known.checked_add(&part, "quantity")?.normalized()?;
         SourceValue::Known(cost)
     } else {
-        taken.unknown = taken.unknown.checked_add(&part)?.normalized()?;
+        taken.unknown = taken.unknown.checked_add(&part, "quantity")?.normalized()?;
         SourceValue::Unknown
     };
     taken.shares.push(LotShareV1 {
@@ -353,7 +356,10 @@ fn take_part(
         cost,
         remainder,
     });
-    lot.remaining = lot.remaining.checked_sub(&part)?.normalized()?;
+    lot.remaining = lot
+        .remaining
+        .checked_sub(&part, "remaining")?
+        .normalized()?;
     Ok(())
 }
 
@@ -375,13 +381,13 @@ fn take(
         if lot.remaining.signum() == 0 {
             continue;
         }
-        let part = if need.checked_cmp(&lot.remaining)? == Ordering::Less {
+        let part = if need.checked_cmp(&lot.remaining, "remaining")? == Ordering::Less {
             need
         } else {
             lot.remaining
         };
         take_part(lot, part, &mut taken, currency)?;
-        need = need.checked_sub(&part)?.normalized()?;
+        need = need.checked_sub(&part, "remaining")?.normalized()?;
     }
     taken.short = need.signum() != 0;
     Ok(taken)
@@ -412,15 +418,18 @@ fn pick(
             || matches!(lot.acquired, SourceValue::Unknown)
             || choice.quantity.unit_id() != sold.unit_id()
             || choice.quantity.signum() <= 0
-            || choice.quantity.checked_cmp(&lot.remaining)? == Ordering::Greater
+            || choice
+                .quantity
+                .checked_cmp(&lot.remaining, "selection.acquisitions")?
+                == Ordering::Greater
         {
             return Err(EngineError::refused("selection.acquisitions").naming(choice.lot));
         }
         let part = choice.quantity.normalized()?;
         take_part(lot, part, &mut taken, currency)?;
-        total = total.checked_add(&part)?;
+        total = total.checked_add(&part, "selection.acquisitions")?;
     }
-    if total.checked_cmp(&sold)? != Ordering::Equal {
+    if total.checked_cmp(&sold, "selection.acquisitions")? != Ordering::Equal {
         return Err(EngineError::refused("selection.acquisitions"));
     }
     Ok(taken)
@@ -435,18 +444,21 @@ fn apply(lots: &mut [Held], shares: &[LotShareV1]) -> Result<(), EngineError> {
             .ok_or_else(|| EngineError::refused("shares").naming(share.lot))?
             .lot;
         if share.quantity.signum() <= 0
-            || share.quantity.checked_cmp(&lot.remaining)? == Ordering::Greater
+            || share.quantity.checked_cmp(&lot.remaining, "shares")? == Ordering::Greater
         {
             return Err(EngineError::refused("shares").naming(share.lot));
         }
         lot.remaining_cost = match (&lot.remaining_cost, &share.cost) {
             (SourceValue::Known(left), SourceValue::Known(cost)) => {
-                SourceValue::Known(left.checked_sub(cost)?.normalized()?)
+                SourceValue::Known(left.checked_sub(cost, "shares")?.normalized()?)
             }
             (SourceValue::Unknown, SourceValue::Unknown) => SourceValue::Unknown,
             _ => return Err(EngineError::refused("shares").naming(share.lot)),
         };
-        lot.remaining = lot.remaining.checked_sub(&share.quantity)?.normalized()?;
+        lot.remaining = lot
+            .remaining
+            .checked_sub(&share.quantity, "shares")?
+            .normalized()?;
     }
     Ok(())
 }
@@ -458,8 +470,7 @@ fn scale(lots: &mut [Held], split: &Ratio) -> Result<bool, EngineError> {
     let (n, d) = (i128::from(split.numerator), i128::from(split.denominator));
     for held in lots.iter_mut().filter(|h| h.available < split.day) {
         let remaining = held.lot.remaining.amount();
-        let Some(exact) = (0..=18).find_map(|places| remaining.checked_ratio(n, d, places).ok())
-        else {
+        let Some(exact) = remaining.exact_ratio(n, d, 0) else {
             return Ok(false);
         };
         held.lot.remaining = Quantity::from(exact).normalized()?;
@@ -583,7 +594,7 @@ fn inventory(
         if moved.source == position && departure <= through {
             let mut sold = Quantity::zero(holdings.quantity.unit_id());
             for share in &moved.shares {
-                sold = sold.checked_add(&share.quantity)?;
+                sold = sold.checked_add(&share.quantity, "shares")?;
             }
             disposals.push(Disposal {
                 kind: Kind::Departure,
@@ -848,7 +859,7 @@ fn preview(
             acquisitions,
             attributed_choice,
         } => {
-            owner_interpretation(state, attributed_choice)?;
+            owner_interpretation(state, attributed_choice, "selection.attributed_choice")?;
             Some(acquisitions.as_slice())
         }
     };
@@ -925,13 +936,13 @@ fn preview(
             unknown_quantity: taken.unknown,
         }
     } else {
-        let gross = Money::from(cash.movement).checked_add(&target.fee)?;
-        let gross_gain = gross.checked_sub(&taken.cost)?.normalized()?;
+        let gross = Money::from(cash.movement).checked_add(&target.fee, "fee")?;
+        let gross_gain = gross.checked_sub(&taken.cost, "cost")?.normalized()?;
         BasisResultV1::Known {
             carrying_cost: taken.cost,
             gross_gain,
             fees: target.fee.normalized()?,
-            net_result: gross_gain.checked_sub(&target.fee)?.normalized()?,
+            net_result: gross_gain.checked_sub(&target.fee, "fee")?.normalized()?,
             remainder: taken.remainder,
         }
     };
@@ -1068,16 +1079,10 @@ pub(crate) fn transfer_request(
 
 /// The terms of the recognition `next` holds as `id`.
 fn terms(next: &DomainState, id: RecognitionId) -> Result<RecognitionTermsV1, EngineError> {
-    let Some(recognition) = next.records().find(id) else {
-        return Err(incomplete());
-    };
-    Ok(RecognitionTermsV1 {
-        recognition_id: id,
-        lineage: recognition.lineage,
-        postings: recognition.postings.clone(),
-        bookkeeping_date: recognition.bookkeeping_date.clone(),
-        date_policy: recognition.date_policy.clone(),
-    })
+    next.records()
+        .find(id)
+        .map(RecognitionTermsV1::from)
+        .ok_or_else(incomplete)
 }
 
 /// One leg of a security transfer family: its recognition, the position
@@ -1274,7 +1279,7 @@ impl BasisEngine {
             } => {
                 post(
                     Slot::Disposal,
-                    Money::from(cash.movement).checked_add(&disposed.fee)?,
+                    Money::from(cash.movement).checked_add(&disposed.fee, "fee")?,
                 )?;
                 post(Slot::Carrying, carrying_cost.checked_neg()?)?;
                 post(Slot::Gain, gross_gain.checked_neg()?)?;
@@ -1401,7 +1406,7 @@ impl BasisEngine {
                 acquisitions,
                 attributed_choice,
             } => {
-                owner_interpretation(state, attributed_choice)?;
+                owner_interpretation(state, attributed_choice, "selection.attributed_choice")?;
                 Some((request.id.into(), acquisitions.as_slice()))
             }
         };
@@ -1544,13 +1549,15 @@ impl BasisEngine {
             if lot.remaining.signum() == 0 {
                 continue;
             }
-            held = held.checked_add(&lot.remaining)?;
+            held = held.checked_add(&lot.remaining, "remaining")?;
             match lot.remaining_cost {
-                SourceValue::Known(remaining) => cost = cost.checked_add(&remaining)?,
+                SourceValue::Known(remaining) => {
+                    cost = cost.checked_add(&remaining, "remaining_cost")?
+                }
                 _ => unknown_cost = true,
             }
         }
-        if missing || held.checked_cmp(&quantity)? != Ordering::Equal {
+        if missing || held.checked_cmp(&quantity, "quantity")? != Ordering::Equal {
             return unavailable(UnrealizedGapV1::UntracedQuantity);
         }
         if unknown_cost {
@@ -1559,7 +1566,7 @@ impl BasisEngine {
         Ok(UnrealizedV1::Known {
             value,
             remaining_cost: cost.normalized()?,
-            difference: value.checked_sub(&cost)?.normalized()?,
+            difference: value.checked_sub(&cost, "remaining_cost")?.normalized()?,
         })
     }
 }

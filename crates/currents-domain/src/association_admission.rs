@@ -1,5 +1,5 @@
 //! Complete association admission, separate from source description/arithmetic.
-use crate::recognition::facet_of;
+use crate::recognition::{Admission, facet_of};
 use crate::{associations::IdentityEngine, catalog::CatalogEngine};
 use currents_types::{
     accounting::{BookkeepingFallbackV1, DateConversionV1},
@@ -67,7 +67,7 @@ fn add(map: &mut BTreeMap<UnitId, Amount>, amount: Amount) -> Result<(), EngineE
     let current = map
         .entry(amount.unit_id)
         .or_insert(Amount::new(0, 0, amount.unit_id)?);
-    *current = current.checked_add(&amount)?;
+    *current = current.checked_add(&amount, "legs.movement")?;
     Ok(())
 }
 /// Check the bank movement lines the owner matched to transfer legs (#190).
@@ -143,7 +143,7 @@ fn security_family(state: &DomainState, request: &AssociationRequestV1) -> Resul
             {
                 return Err(EngineError::refused("legs.account_id").naming(leg.id));
             }
-            sent = sent.checked_add(&leg.movement)?;
+            sent = sent.checked_add(&leg.movement, "legs.movement")?;
         }
         if sent.coefficient != 0 {
             return Err(EngineError::refused("legs.movement"));
@@ -256,18 +256,8 @@ pub(crate) fn initial(
         }
     }
 
-    let policy = state
-        .dataset_policies()
-        .get(&(
-            revision.governing_policy.id,
-            revision.governing_policy.version,
-        ))
+    crate::policy::governing_policy(state, &revision.governing_policy)
         .ok_or_else(|| EngineError::refused("revision.governing_policy"))?;
-    if policy.id != revision.governing_policy.id
-        || policy.version != revision.governing_policy.version
-    {
-        return Err(EngineError::refused("revision.governing_policy"));
-    }
     for evidence in &revision.interpretation.evidence {
         if !matches!(
             state.records().get(evidence),
@@ -390,11 +380,14 @@ pub(crate) fn initial(
                     EngineError::refused("revision.captured_allocations.source").naming(leg.id)
                 );
             }
-            entry.1 = entry.1.checked_add(&amount)?;
+            entry.1 = entry
+                .1
+                .checked_add(&amount, "revision.captured_allocations.allocated")?;
             match edge.mode {
                 FacetAllocationModeV1::Additive => {
                     has_additive = true;
-                    additive = additive.checked_add(&amount)?;
+                    additive =
+                        additive.checked_add(&amount, "revision.captured_allocations.allocated")?;
                 }
                 FacetAllocationModeV1::Corroborating => {
                     if amount != leg.movement.normalized()? {
@@ -458,7 +451,10 @@ pub(crate) fn initial(
     }
     bank_lines(state, &heads, request)?;
     for (limit, used) in capacity.values() {
-        let remaining = limit.checked_add(&used.checked_neg()?)?;
+        let remaining = limit.checked_add(
+            &used.checked_neg()?,
+            "revision.captured_allocations.allocated",
+        )?;
         if remaining.coefficient != 0
             && remaining.coefficient.signum() != limit.coefficient.signum()
         {
@@ -599,17 +595,10 @@ pub(crate) fn initial(
             return Err(named("recognitions.postings.account_id"));
         }
         // The rules every recognition meets come after this route's own.
-        let terms = RecognitionTermsV1 {
-            recognition_id: recognition.id,
-            lineage: recognition.lineage,
-            postings: recognition.postings.clone(),
-            bookkeeping_date: recognition.bookkeeping_date.clone(),
-            date_policy: recognition.date_policy.clone(),
-        };
         crate::recognition::entry(
             state,
-            &terms,
-            true,
+            &RecognitionTermsV1::from(recognition),
+            Admission::Ordinary,
             ("recognitions.postings", "recognitions.postings.account_id"),
         )?;
     }

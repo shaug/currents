@@ -34,30 +34,31 @@ impl CommitmentEngine {
             d.household_timezone == SourceValue::Known(commitment.calendar_data.timezone.clone())
         });
         if !confirmed || datasets.next().is_some() {
-            return Err(EngineError::invalid());
+            return Err(EngineError::refused("calendar_data.timezone"));
         }
-        for leg in commitment
-            .legs
-            .iter()
-            .chain(commitment.exceptions.iter().flat_map(|e| &e.legs))
-        {
+        // Each leg, with the paths its refusals name.
+        let legs = (commitment.legs.iter()).map(|leg| (leg, "legs.account_id", "legs.amounts"));
+        let replaced = (commitment.exceptions.iter())
+            .flat_map(|e| &e.legs)
+            .map(|leg| (leg, "exceptions.legs.account_id", "exceptions.legs.amounts"));
+        for (leg, account_id, amounts) in legs.chain(replaced) {
             let account = state
                 .records()
                 .of::<AccountComponentV1>()
                 .find(|a| a.account_id == leg.account_id)
-                .ok_or_else(EngineError::invalid)?;
-            let amounts = match &leg.amounts {
+                .ok_or_else(|| EngineError::refused(account_id))?;
+            let planned = match &leg.amounts {
                 PlanningAmountsV1::Nominal(nominal) => vec![nominal],
                 PlanningAmountsV1::Range(r) => vec![&r.low, &r.base, &r.high],
             };
-            if amounts.iter().any(|a| a.unit_id != account.unit_id) {
-                return Err(EngineError::invalid());
+            if planned.iter().any(|a| a.unit_id != account.unit_id) {
+                return Err(EngineError::refused(amounts));
             }
         }
         let id = RecordId::from(commitment.id);
         let prior = match state.records().get(&id) {
             Some(AuthoritativeRecordV1::Commitment(c)) => Some(c),
-            Some(_) => return Err(EngineError::invalid()),
+            Some(_) => return Err(EngineError::refused("id").naming(id)),
             None => None,
         };
         if let Some(previous) = prior {
@@ -126,7 +127,7 @@ fn resolve_validated(
         }
     }
     if !existed {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("occurrence"));
     }
     let mut current = key.clone();
     let mut visited = BTreeSet::new();
@@ -150,12 +151,12 @@ fn resolve_validated(
         .iter()
         .rev()
         .find(|c| c.id == current.commitment_id && c.series_generation == current.series_generation)
-        .ok_or_else(EngineError::invalid)?;
+        .ok_or_else(|| EngineError::refused("occurrence"))?;
     Ok(occurrence_date(latest, current.ordinal.0)?.map(|_| current))
 }
 fn validate_history(history: &[CommitmentV1]) -> Result<(), EngineError> {
     if history.is_empty() {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("commitment_versions"));
     }
     let mut prior = None;
     for c in history {
@@ -173,26 +174,36 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
         .as_ref()
         .is_some_and(|s| c.start.0 < s.not_before.0)
     {
-        return Err(EngineError::invalid());
+        return Err(EngineError::refused("start"));
     }
+    let refused = |field| Err(EngineError::refused(field));
     let Some(p) = prior else {
-        return if c.version == 1 && c.series_generation == 1 && c.supersession.is_none() {
-            Ok(())
+        return if c.version != 1 {
+            refused("version")
+        } else if c.series_generation != 1 {
+            refused("series_generation")
+        } else if c.supersession.is_some() {
+            refused("supersession")
         } else {
-            Err(EngineError::invalid())
+            Ok(())
         };
     };
-    if c.id != p.id
-        || c.version
-            != p.version
-                .checked_add(1)
-                .ok_or_else(EngineError::precision)?
+    if c.id != p.id {
+        return refused("id");
+    }
+    if c.version
+        != p.version
+            .checked_add(1)
+            .ok_or_else(EngineError::precision)?
     {
-        return Err(EngineError::invalid());
+        return refused("version");
     }
     if c.recurrence == p.recurrence {
-        if c.series_generation != p.series_generation || c.supersession != p.supersession {
-            return Err(EngineError::invalid());
+        if c.series_generation != p.series_generation {
+            return refused("series_generation");
+        }
+        if c.supersession != p.supersession {
+            return refused("supersession");
         }
         return Ok(());
     }
@@ -201,16 +212,23 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
             .checked_add(1)
             .ok_or_else(EngineError::precision)?
     {
-        return Err(EngineError::invalid());
+        return refused("series_generation");
     }
-    let s = c.supersession.as_ref().ok_or_else(EngineError::invalid)?;
-    if s.prior_version != p.version
-        || s.prior_generation != p.series_generation
-        || s.remaps.len() > 4000
-    {
-        return Err(EngineError::invalid());
+    let s = c
+        .supersession
+        .as_ref()
+        .ok_or_else(|| EngineError::refused("supersession"))?;
+    if s.prior_version != p.version {
+        return refused("supersession.prior_version");
     }
-    let mut not_before = nominal(p, s.from_ordinal.0)?.ok_or_else(EngineError::invalid)?;
+    if s.prior_generation != p.series_generation {
+        return refused("supersession.prior_generation");
+    }
+    if s.remaps.len() > 4000 {
+        return refused("supersession.remaps");
+    }
+    let mut not_before = nominal(p, s.from_ordinal.0)?
+        .ok_or_else(|| EngineError::refused("supersession.from_ordinal"))?;
     if let Some(inherited) = &p.supersession {
         not_before = not_before.max(inherited.not_before.0);
     }
@@ -225,8 +243,11 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
             not_before = not_before.max(date.next_day().ok_or_else(EngineError::precision)?);
         }
     }
-    if s.not_before.0 != not_before || c.due_date.0 < c.start.0 {
-        return Err(EngineError::invalid());
+    if s.not_before.0 != not_before {
+        return refused("supersession.not_before");
+    }
+    if c.due_date.0 < c.start.0 {
+        return refused("due_date");
     }
     let mut sources = BTreeSet::new();
     let mut targets = BTreeSet::new();
@@ -237,7 +258,7 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
             || !sources.insert(map.old.ordinal)
             || occurrence_date(p, map.old.ordinal.0)?.is_none()
         {
-            return Err(EngineError::invalid());
+            return refused("supersession.remaps.old");
         }
         if let Some(new) = &map.new
             && (new.commitment_id != c.id
@@ -245,7 +266,7 @@ fn validate_revision(prior: Option<&CommitmentV1>, c: &CommitmentV1) -> Result<(
                 || !targets.insert(new.ordinal)
                 || occurrence_date(c, new.ordinal.0)?.is_none())
         {
-            return Err(EngineError::invalid());
+            return refused("supersession.remaps.new");
         }
     }
     Ok(())

@@ -563,7 +563,7 @@ fn activity(
             continue;
         };
         if scope.contains(*civil) {
-            movement = movement.checked_add(amount)?;
+            movement = movement.checked_add(amount, "lines")?;
         }
         if !excluded_line(line.observation) {
             sources.push(ActivityLineV1 {
@@ -640,10 +640,10 @@ fn activity(
         // The balances are in the source's convention and the lines in
         // journal sign. The residual is reported in the source's convention.
         let sign = catalog.normal_sign;
-        let expected = journal_sign(sign, opening)?.checked_add(&movement)?;
+        let expected = journal_sign(sign, opening)?.checked_add(&movement, "lines")?;
         let residual = journal_sign(
             sign,
-            journal_sign(sign, closing)?.checked_add(&expected.checked_neg()?)?,
+            journal_sign(sign, closing)?.checked_add(&expected.checked_neg()?, "lines")?,
         )?;
         if residual.coefficient != 0 {
             reasons.push(ClaimReasonV1::UnexplainedResidual);
@@ -801,7 +801,9 @@ fn balance(
         if scope.unmapped(leg) {
             reason(ClaimReasonV1::MissingDateMapping);
         } else if scope.inside(leg) {
-            journal = journal.map(|j| j.checked_add(&leg.movement)).transpose()?;
+            journal = journal
+                .map(|j| j.checked_add(&leg.movement, "movement"))
+                .transpose()?;
         }
     }
 
@@ -816,7 +818,7 @@ fn balance(
         let posted = journal_sign(catalog.normal_sign, source.amount)?;
         let difference = journal_sign(
             catalog.normal_sign,
-            posted.checked_add(&journal.checked_neg()?)?,
+            posted.checked_add(&journal.checked_neg()?, "movement")?,
         )?
         .normalized()?;
         if difference.coefficient != 0 {
@@ -975,7 +977,7 @@ fn holdings(
                 return Err(EngineError::refused("evidence"));
             };
             unmatched.insert(mismatch.source.unit_id());
-            let difference = mismatch.source.checked_sub(&mismatch.journal)?;
+            let difference = mismatch.source.checked_sub(&mismatch.journal, "evidence")?;
             differences.push(difference.normalized()?.amount());
             reasons.push(ClaimReasonV1::QuantityMismatch(mismatch));
         }
@@ -1092,7 +1094,9 @@ fn relationship(
         let mut corroborated = false;
         for (_, allocated, mode) in edges.iter().filter(|(leg, ..)| leg == id) {
             match mode {
-                FacetAllocationModeV1::Additive => additive = additive.checked_add(allocated)?,
+                FacetAllocationModeV1::Additive => {
+                    additive = additive.checked_add(allocated, "allocated")?
+                }
                 FacetAllocationModeV1::Corroborating => {
                     corroborated |= allocated.normalized()? == movement;
                 }
@@ -1104,7 +1108,7 @@ fn relationship(
             additive
         };
         let unallocated = movement
-            .checked_add(&supported.checked_neg()?)?
+            .checked_add(&supported.checked_neg()?, "movement")?
             .normalized()?;
         if unallocated.coefficient != 0 {
             reasons.push(ClaimReasonV1::UnsupportedLeg(*id));
@@ -1259,4 +1263,5 @@ pub(crate) fn derived_id<T: Id>(tag: &[u8], bytes: &[u8]) -> Result<T, EngineErr
     let mut bytes = [0; 16];
     bytes.copy_from_slice(&digest[..16]);
     T::new(uuid::Builder::from_custom_bytes(bytes).into_uuid())
+        .ok_or_else(|| EngineError::refused("id"))
 }

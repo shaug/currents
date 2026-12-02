@@ -44,6 +44,7 @@ use currents_protocol::{
 use currents_types::{
     amount::Amount,
     commands::DecisionEnvelopeV1,
+    errors::ErrorClass,
     ids::{CommitSeq, Count, Fraction, Ordinal, Seconds, UnitId},
     queries::{AggregateObstructionV1, AggregateV1, MissingInputV1},
     records::AuthoritativeRecordV1,
@@ -245,7 +246,14 @@ fn strict_bounds() {
         assert!(decode::<Amount>(&serde_json::to_vec(&json!({"coefficient":coefficient,"scale":0,"unit_id":"00000000-0000-0000-0000-000000000001"})).unwrap()).is_err());
     }
     assert!(amount(i128::MAX, 0).checked_rescale(1).is_err());
-    assert!(amount(i128::MAX, 0).checked_add(&amount(1, 0)).is_err());
+    // An overflow in arithmetic names the caller's field.
+    let overflow = amount(i128::MAX, 0)
+        .checked_add(&amount(1, 0), "legs.movement")
+        .unwrap_err();
+    assert_eq!(
+        (overflow.class, overflow.field.unwrap().as_str()),
+        (ErrorClass::PrecisionOrOverflow, "legs.movement")
+    );
     assert!(amount(i128::MAX, 0).checked_ratio(2, 1, 0).is_err());
     let baseline: CommandBodyV1 = decode(fixture("command.json").as_bytes()).unwrap();
     let digest = command_digest(&baseline).unwrap();
@@ -260,14 +268,18 @@ fn strict_bounds() {
     );
     assert!(decode::<Value>(&vec![b' '; MAX_MESSAGE_BYTES + 1]).is_err());
     let nested = format!("{}0{}", "[".repeat(65), "]".repeat(65));
-    assert!(decode::<Value>(nested.as_bytes()).is_err());
+    // A message refused as a whole names no field.
+    assert_eq!(
+        decode::<Value>(nested.as_bytes()),
+        Err(currents_types::errors::EngineError::malformed())
+    );
     assert!(decode::<Value>(br#"{"x":1,"x":2}"#).is_err());
     assert!(decode::<Value>(br#"{"x":1,"\u0078":2}"#).is_err());
     assert!(decode::<CommitSeq>(b"9007199254740993").is_err());
     assert!(decode::<CommitSeq>(br#""18446744073709551616""#).is_err());
     assert!(decode::<Seconds>(b"60").is_err());
     assert!(decode::<Count>(br#""-1""#).is_err());
-    assert!(Fraction::new(1, 0).is_err());
+    assert!(Fraction::new(1, 0).is_none());
     for (numerator, denominator) in [
         ("1", "0"),
         ("1", "-2"),
@@ -811,8 +823,8 @@ fn canonical_boundary_limits() {
 fn nil_identifiers() {
     use currents_types::ids::{Id, RecordId, TradeId};
     let nil = uuid::Uuid::nil();
-    assert!(RecordId::new(nil).is_err());
-    assert!(<TradeId as Id>::new(nil).is_err());
+    assert!(RecordId::new(nil).is_none());
+    assert!(<TradeId as Id>::new(nil).is_none());
     assert!(serde_json::from_value::<RecordId>(json!(nil)).is_err());
     assert!(decode::<TradeId>(&serde_json::to_vec(&json!(nil)).unwrap()).is_err());
     let named = uuid::Uuid::from_u128(1);
