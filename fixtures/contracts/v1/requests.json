@@ -61,22 +61,26 @@
   {
     "kind": "Query",
     "value": {
-      "accounts": [],
-      "basis": {
-        "dataset_id": "00000000-0000-0000-0000-000000000001",
-        "effective_scope": {
-          "basis": "Effective",
-          "end": "2026-11-09",
-          "start": "2026-11-09"
-        },
-        "evaluation_instant": "2026-11-09T12:00:00Z",
-        "query_semantics_version": 1,
-        "selection_policy_version": 1,
-        "through_commit": "1",
-        "unit_catalog_version": 1
-      },
       "kind": "QueryPosition",
-      "records": []
+      "value": {
+        "basis": {
+          "dataset_id": "00000000-0000-0000-0000-000000000001",
+          "effective_scope": {
+            "basis": "Effective",
+            "end": "2026-11-09",
+            "start": "2026-11-09"
+          },
+          "evaluation_instant": "2026-11-09T12:00:00Z",
+          "query_semantics_version": 1,
+          "selection_policy_version": 1,
+          "through_commit": "1",
+          "unit_catalog_version": 1
+        },
+        "scope": {
+          "accounts": [],
+          "components": []
+        }
+      }
     }
   },
   {
@@ -91,6 +95,16 @@
     "kind": "Cancel",
     "value": {
       "command_id": "00000000-0000-0000-0000-000000000001"
+    }
+  },
+  {
+    "kind": "StageEvidence",
+    "value": {
+      "bytes": "00",
+      "dataset_id": "00000000-0000-0000-0000-000000000001",
+      "file": "0000000000000000000000000000000000000000000000000000000000000000",
+      "length": "1",
+      "offset": "1"
     }
   }
 ]

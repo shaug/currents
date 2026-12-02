@@ -1021,14 +1021,14 @@ impl Service {
         self.authenticate(&ctx, None)?;
         self.inner.host.authorize_query(&ctx, &query)?;
         canonical_bytes(&query)?;
-        if query.basis.dataset_id != self.inner.dataset {
+        if query.basis().dataset_id != self.inner.dataset {
             return Err(error(ErrorClass::Unauthorized));
         }
         let _writer = self.inner.serial.lock().await;
         self.authenticate(&ctx, None)?;
         self.inner.host.authorize_query(&ctx, &query)?;
         let prefix = self.prefix()?;
-        if query.basis.through_commit != prefix.through {
+        if query.basis().through_commit != prefix.through {
             return Err(error(ErrorClass::StaleBasis));
         }
         // A detached planner head label cannot activate an unverified shadow.
@@ -1047,7 +1047,7 @@ impl Service {
                     .query(&query, &verified.state, &verified.trail)
             })
             .await??;
-        if response.processed_head != prefix.through || response.basis != query.basis {
+        if response.processed_head != prefix.through || response.basis != *query.basis() {
             return Err(error(ErrorClass::IntegrityFailure));
         }
         // A typed response fails to encode only past the message limits.

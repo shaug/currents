@@ -4,7 +4,7 @@ use currents_cipher::{CipherProfileV1, DatasetKey};
 use currents_planning::calendar::CalendarEngine;
 use currents_protocol::{
     ApprovalScopeV1, AuthorizationEnvelope, CommandBodyV1, OperationV1, PreviewV1, ProtocolVersion,
-    QueryKindV1, QueryOutputV1, QueryResponseV1, QueryV1, RequestContext, TrustedClock,
+    QueryOutputV1, QueryResponseV1, QueryV1, RequestContext, ReviewQueryV1, TrustedClock,
 };
 use currents_storage::EncryptedStore;
 use currents_types::{
@@ -16,10 +16,11 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{
         AccountId, ClientId, CommandId, CommitSeq, DatasetId, DecisionId, Digest, GrantId, Id,
-        InstanceId, ReviewId, Seconds, SessionId,
+        InstanceId, RecordId, ReviewId, Seconds, SessionId,
     },
     ledger::DecisionKind,
     policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1, SetDatasetPolicyV1},
+    queries::ReviewFilterV1,
     records::AuthoritativeRecordV1,
     state::DomainState,
     time::{DateBasis, DateScope, OffsetDateTime, ReadBasis},
@@ -205,10 +206,26 @@ impl HostGrants for Host {
             _ => Ok(()),
         }
     }
+    /// The grant covers record 700 and no account.
     fn authorize_query(&self, _: &RequestContext, query: &QueryV1) -> Result<(), EngineError> {
+        let (records, accounts): (Vec<RecordId>, &[AccountId]) = match query {
+            QueryV1::QueryPosition(position) => (
+                position
+                    .scope
+                    .components
+                    .iter()
+                    .map(|&c| c.into())
+                    .collect(),
+                &position.scope.accounts,
+            ),
+            QueryV1::Explain(explain) => (vec![explain.component.into()], &[]),
+            QueryV1::QueryReview(review) => (review.filter.targets.clone(), &[]),
+            QueryV1::QueryHistory(history) => (vec![], &history.filter.accounts),
+            QueryV1::RunForecast(_) => (vec![], &[]),
+        };
         if self.unrelated.load(Ordering::SeqCst)
-            || !query.accounts.is_empty()
-            || query.records.iter().any(|v| *v != id(700))
+            || !accounts.is_empty()
+            || records.iter().any(|v| *v != id(700))
         {
             return Err(unauthorized());
         }
@@ -344,12 +361,12 @@ impl CommandPlanner for Planner {
         state: &DomainState,
         _: &currents_domain::audit_trail::AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {
-        if !matches!(query.kind, QueryKindV1::QueryReview) {
+        let QueryV1::QueryReview(review) = query else {
             return Err(EngineError::version());
-        }
+        };
         Ok(QueryResponseV1 {
             processed_head: state.through(),
-            basis: query.basis.clone(),
+            basis: review.basis.clone(),
             health: vec![Health::Healthy],
             output: QueryOutputV1::Review(
                 [
@@ -357,7 +374,7 @@ impl CommandPlanner for Planner {
                     (id(701), "EXCLUDED-REVIEW-CANARY"),
                 ]
                 .into_iter()
-                .filter(|(record, _)| query.records.contains(&(*record).into()))
+                .filter(|(record, _)| review.filter.targets.contains(&(*record).into()))
                 .map(|(record, reason)| ReviewRecordV1 {
                     id: record,
                     targets: vec![record.into()],
@@ -561,24 +578,34 @@ impl Fixture {
         let b = b.clone();
         tokio::spawn(async move { s.submit(c, b, a).await })
     }
+    /// A review query for record 700 at the empty history.
     pub fn query(&self) -> QueryV1 {
-        QueryV1 {
-            kind: QueryKindV1::QueryReview,
-            basis: ReadBasis {
-                dataset_id: id::<DatasetId>(1000),
-                through_commit: CommitSeq(0),
-                effective_scope: DateScope {
-                    start: None,
-                    end: None,
-                    basis: DateBasis::Effective,
-                },
-                evaluation_instant: self.clock.now(),
-                query_semantics_version: 1,
-                selection_policy_version: 1,
-                unit_catalog_version: 1,
+        self.review_query(CommitSeq(0), vec![id(700)])
+    }
+    /// A review query for `targets` at commit `through`.
+    pub fn review_query(&self, through: CommitSeq, targets: Vec<RecordId>) -> QueryV1 {
+        QueryV1::QueryReview(ReviewQueryV1 {
+            basis: self.basis(through),
+            filter: ReviewFilterV1 {
+                targets,
+                dispositions: vec![],
             },
-            accounts: vec![],
-            records: vec![id(700)],
+        })
+    }
+    /// The current basis through commit `through`, with no date bounds.
+    pub fn basis(&self, through: CommitSeq) -> ReadBasis {
+        ReadBasis {
+            dataset_id: id::<DatasetId>(1000),
+            through_commit: through,
+            effective_scope: DateScope {
+                start: None,
+                end: None,
+                basis: DateBasis::Effective,
+            },
+            evaluation_instant: self.clock.now(),
+            query_semantics_version: 1,
+            selection_policy_version: 1,
+            unit_catalog_version: 1,
         }
     }
     pub async fn prefix(&self) -> AccountingPrefixV1 {

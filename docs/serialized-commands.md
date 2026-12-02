@@ -133,11 +133,12 @@ The trusted host passes an opaque `ImportEvidence` to `Service::preview_import`,
 which gives it to the planner with the verified state; `Service::preview` gives
 none. The evidence validates its capture once, when the host builds it, and its
 clones share that one copy. The service keeps the evidence with the previewed
-plan, where it supplies validated C07 capture content without placing bytes on
-the wire. Its canonical descriptor binds full batch identity, receipt and all
-retained content hashes/lengths. PublishImport must match the descriptor, and
-the planner plans it once, with the capture's evidence engine at the verified
-prefix. Unrelated commands cannot carry content. Raw content and retained metadata count against existing admission bounds.
+plan, where it supplies validated C07 capture content without placing bytes in a
+command or preview. Its canonical descriptor binds full batch identity, receipt
+and all retained content hashes/lengths. PublishImport must match the
+descriptor, and the planner plans it once, with the capture's evidence engine at
+the verified prefix. Unrelated commands cannot carry content. Raw content and
+retained metadata count against existing admission bounds.
 PreparedCommit carries the validated bytes only through private storage; the writer
 stages and atomically promotes exact referenced content with the result/records,
 then discards only that operation's staging tokens. Cleanup failure never changes
