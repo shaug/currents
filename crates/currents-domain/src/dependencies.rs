@@ -6,7 +6,7 @@
 //! the later reports from the same source that contradict it, and the
 //! account's opening anchor where it decides the claim. A Holdings claim's digest covers, in place of legs, the recognitions and
 //! corporate actions its journal quantity read; no anchor enters it. A Relationship claim's digest
-//! covers only the association's root and current revision. Legs are keyed
+//! covers only the association's identity and current revision. Legs are keyed
 //! by their stable identity, so an identity-only correction, which replaces
 //! recognition and posting IDs and keeps the legs, leaves the digest
 //! unchanged. A claim whose recorded digest differs from the digest at a
@@ -656,17 +656,19 @@ pub(crate) fn association(
     else {
         return Err(EngineError::refused("evidence").naming(named));
     };
-    crate::associations::current_heads(state)?
-        .remove(&revision.root)
+    state
+        .records()
+        .current(revision.revision.identity)
+        .cloned()
         .ok_or_else(|| EngineError::refused("evidence").naming(named))
 }
 
-/// A Relationship claim's dependency digest: the association's root and the
-/// revision the claim compared. Association revisions never change, so a
+/// A Relationship claim's dependency digest: the association's identity and
+/// the revision the claim compared. Association revisions never change, so a
 /// later revision is the only change to what the claim compared.
 pub(crate) fn relationship_digest(revision: &AssociationRevisionV1) -> Result<Digest, EngineError> {
     let inputs = json!({
-        "root": revision.root,
+        "identity": revision.revision.identity,
         "revision": revision.id,
     });
     let bytes = serde_json::to_vec(&inputs).map_err(|_| EngineError::refused("evidence"))?;

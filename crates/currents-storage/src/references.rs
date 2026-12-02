@@ -13,7 +13,7 @@ use currents_types::{
         ObservationVersionV1,
     },
     ids::{AccountId, CommitmentId, Digest, LegId, RecordId, UnitId},
-    investments::{CorporateActionTermsV1, CorporateActionV1, LotSelectionV1},
+    investments::{CorporateActionTermsV1, CorporateActionV1, LotSelectionV1, SecurityV1},
     ledger::{
         AccountingSegmentV1, FinancialLegV1, InterpretationV1, RecognitionCorrectionRemapV1,
         RecognitionV1, ReplacedLegsV1, UnitCatalogV1,
@@ -421,27 +421,14 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             {
                 return Err(EngineError::invalid());
             }
-            let root = revision.root;
-            let root_kind = scoped(root, revision.kind.name());
-            match revision.prior_revision {
-                None if revision.id == root => {
-                    m.define("AssociationRoot", root, 0, false);
-                    m.define("AssociationRootKind", &root_kind, 0, false);
-                }
-                Some(prior) if prior != revision.id && revision.id != root => {
-                    m.reference(&["AssociationFamilyRevision"], scoped(root, prior), None);
-                    m.define("AssociationSuccessor", prior, 0, false);
-                }
-                _ => return Err(EngineError::invalid()),
+            m.revision(AssociationRevisionV1::KIND, revision.id, &revision.revision)?;
+            // The first revision defines the family's kind, and every
+            // revision keeps it.
+            let kind = scoped(revision.revision.identity, revision.kind.name());
+            if revision.revision.prior.is_none() {
+                m.define("AssociationKind", &kind, 0, false);
             }
-            m.reference(&["AssociationRoot"], root, None);
-            m.reference(&["AssociationRootKind"], &root_kind, None);
-            m.define(
-                "AssociationFamilyRevision",
-                scoped(root, revision.id),
-                0,
-                false,
-            );
+            m.reference(&["AssociationKind"], &kind, None);
             for edge in &revision.allocations {
                 m.adopted_source(&edge.source);
             }
@@ -619,13 +606,9 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             );
             m.allocations(&claim.matched_allocations);
         }
-        AuthoritativeRecordV1::Security(security) => match security.prior_revision {
-            None if security.id == security.root => {}
-            Some(prior) if prior != security.id && security.id != security.root => {
-                m.define("SecuritySuccessor", prior, 0, false);
-            }
-            _ => return Err(EngineError::invalid()),
-        },
+        AuthoritativeRecordV1::Security(security) => {
+            m.revision(SecurityV1::KIND, security.id, &security.revision)?;
+        }
         AuthoritativeRecordV1::Trade(trade) => {
             for facet in [&trade.cash, &trade.quantity].into_iter().flatten() {
                 m.adopted_leg(facet.leg_id, Some(&facet.source));
@@ -889,6 +872,10 @@ mod tests {
             "version": version,
             "prior": prior.map(uuid),
         });
+        if kind == AssociationRevisionV1::KIND {
+            // An association revision without a leg is refused.
+            record["value"]["legs"] = serde_json::json!([uuid(1)]);
+        }
         serde_json::from_value(record).unwrap()
     }
 
@@ -909,6 +896,8 @@ mod tests {
             OrganizationAssignmentV1::KIND,
             RuleDefinitionV1::KIND,
             RuleGrantV1::KIND,
+            SecurityV1::KIND,
+            AssociationRevisionV1::KIND,
         ] {
             let (versions, links) = (format!("{kind}Version"), format!("{kind}Link"));
             // The first revision is its own identity at version 1.

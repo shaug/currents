@@ -746,8 +746,7 @@ impl Generator {
             let declaration = SecurityDeclarationV1 {
                 security: SecurityV1 {
                     id,
-                    root: id,
-                    prior_revision: None,
+                    revision: RevisionV1::first(id),
                     unit_id: unit.id,
                     source_identifiers: vec![SecuritySourceIdV1 {
                         source: "synthetic-broker".into(),

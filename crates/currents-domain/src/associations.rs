@@ -1,4 +1,5 @@
 //! Explicit source-to-economic association admission and replay audit.
+use crate::organization::next_revision;
 use currents_types::{
     associations::{
         AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FactKeyV1,
@@ -24,95 +25,58 @@ fn unresolved(binding: &CapturedFacetBindingV1) -> EngineError {
     conflict("revision.captured_allocations.source").naming(binding.capture)
 }
 impl IdentityEngine {
-    /// Validate an explicitly supplied immutable revision family without
-    /// choosing an alternative by arrival order. This structural view is not
+    /// Check one revision's own bounds and that it follows `current`, the
+    /// current revision of its identity, without choosing an alternative by
+    /// arrival order. With no current revision it is a first revision, its
+    /// own identity at version 1; otherwise it names `current` as its prior,
+    /// one version after it, and keeps its kind. This structural view is not
     /// financial admission, proof of prior ownership or a durable append.
-    pub fn revision_chain(
-        revisions: &[AssociationRevisionV1],
-        root: AssociationId,
-    ) -> Result<Vec<AssociationRevisionV1>, EngineError> {
-        if revisions.is_empty() || revisions.len() > 16384 {
-            return Err(conflict("revision"));
+    pub fn check_revision(
+        revision: &AssociationRevisionV1,
+        current: Option<&AssociationRevisionV1>,
+    ) -> Result<(), EngineError> {
+        let named = |field: &'static str| conflict(field).naming(revision.id);
+        if revision.legs.is_empty() || revision.legs.len() > 1024 {
+            return Err(named("revision.legs"));
         }
-        let mut by_id = BTreeMap::new();
-        let mut successors = BTreeMap::new();
-        for revision in revisions {
-            let named = |field: &'static str| conflict(field).naming(revision.id);
-            if revision.root != root {
-                return Err(named("revision.root"));
-            }
-            if revision.legs.is_empty() || revision.legs.len() > 1024 {
-                return Err(named("revision.legs"));
-            }
-            if revision.allocations.len() > 16384 {
-                return Err(named("revision.allocations"));
-            }
-            if revision.retired_recognitions.len() > 16384 {
-                return Err(named("revision.retired_recognitions"));
-            }
-            if revision.governing_policy.version == 0 {
-                return Err(named("revision.governing_policy"));
-            }
-            if !crate::recognition::owner_decision(&revision.interpretation) {
-                return Err(named("revision.interpretation"));
-            }
-            if by_id.insert(revision.id, revision).is_some() {
-                return Err(named("revision.id"));
-            }
-            let legs: BTreeSet<_> = revision.legs.iter().copied().collect();
-            let retired: BTreeSet<_> = revision.retired_recognitions.iter().copied().collect();
-            if legs.len() != revision.legs.len() {
-                return Err(named("revision.legs"));
-            }
-            if retired.len() != revision.retired_recognitions.len() {
-                return Err(named("revision.retired_recognitions"));
-            }
-            if revision
-                .allocations
-                .iter()
-                .any(|edge| !legs.contains(&edge.leg))
-            {
-                return Err(named("revision.allocations"));
-            }
-            if revision.survivor.is_some_and(|id| !legs.contains(&id)) {
-                return Err(named("revision.survivor"));
-            }
-            match revision.prior_revision {
-                None if revision.id == root => {}
-                Some(prior) if revision.id != root && prior != revision.id => {
-                    if successors.insert(prior, revision.id).is_some() {
-                        return Err(named("revision.prior_revision"));
-                    }
-                }
-                _ => return Err(named("revision.prior_revision")),
-            }
+        if revision.allocations.len() > 16384 {
+            return Err(named("revision.allocations"));
         }
-        let first = by_id
-            .get(&root)
-            .ok_or_else(|| conflict("revision.root").naming(root))?;
-        let mut current = root;
-        let mut seen = BTreeSet::new();
-        let mut ordered = Vec::with_capacity(revisions.len());
-        loop {
-            if !seen.insert(current) {
-                return Err(conflict("revision.prior_revision").naming(current));
-            }
-            let revision = by_id
-                .get(&current)
-                .ok_or_else(|| conflict("revision.prior_revision").naming(current))?;
-            if revision.kind != first.kind {
-                return Err(conflict("revision.kind").naming(revision.id));
-            }
-            ordered.push((*revision).clone());
-            match successors.get(&current) {
-                Some(next) => current = *next,
-                None => break,
-            }
+        if revision.retired_recognitions.len() > 16384 {
+            return Err(named("revision.retired_recognitions"));
         }
-        if ordered.len() != revisions.len() {
-            return Err(conflict("revision.prior_revision"));
+        if revision.governing_policy.version == 0 {
+            return Err(named("revision.governing_policy"));
         }
-        Ok(ordered)
+        if !crate::recognition::owner_decision(&revision.interpretation) {
+            return Err(named("revision.interpretation"));
+        }
+        let legs: BTreeSet<_> = revision.legs.iter().copied().collect();
+        let retired: BTreeSet<_> = revision.retired_recognitions.iter().copied().collect();
+        if legs.len() != revision.legs.len() {
+            return Err(named("revision.legs"));
+        }
+        if retired.len() != revision.retired_recognitions.len() {
+            return Err(named("revision.retired_recognitions"));
+        }
+        if revision
+            .allocations
+            .iter()
+            .any(|edge| !legs.contains(&edge.leg))
+        {
+            return Err(named("revision.allocations"));
+        }
+        if revision.survivor.is_some_and(|id| !legs.contains(&id)) {
+            return Err(named("revision.survivor"));
+        }
+        let follows = next_revision(revision.id, current.map(|c| (c.id, &c.revision)))?;
+        if revision.revision != follows {
+            return Err(named("revision.revision"));
+        }
+        if current.is_some_and(|c| c.kind != revision.kind) {
+            return Err(named("revision.kind"));
+        }
+        Ok(())
     }
 }
 
@@ -228,22 +192,19 @@ impl IdentityEngine {
         })
     }
 }
-/// The current revision of each association family, by root.
-pub(crate) fn current_heads(
-    state: &DomainState,
-) -> Result<BTreeMap<AssociationId, AssociationRevisionV1>, EngineError> {
-    let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
-    for r in state.records().of::<AssociationRevisionV1>() {
-        families.entry(r.root).or_default().push(r.clone());
-    }
-    let mut heads = BTreeMap::new();
-    for (root, revisions) in families {
-        let head = IdentityEngine::revision_chain(&revisions, root)?
-            .pop()
-            .ok_or_else(|| EngineError::refused("revision"))?;
-        heads.insert(root, head);
-    }
-    Ok(heads)
+/// The identity of every association family: its first revision's ID.
+fn identities(state: &DomainState) -> impl Iterator<Item = AssociationId> + '_ {
+    state
+        .records()
+        .of::<AssociationRevisionV1>()
+        .filter(|r| r.revision.prior.is_none())
+        .map(|r| r.id)
+}
+/// The current revision of each association family, by identity.
+pub(crate) fn current_heads(state: &DomainState) -> BTreeMap<AssociationId, AssociationRevisionV1> {
+    identities(state)
+        .filter_map(|identity| Some((identity, state.records().current(identity)?.clone())))
+        .collect()
 }
 /// The captured facts these current family revisions allocate. Only current
 /// heads own capacity; prior snapshots never consume it a second time.
@@ -276,16 +237,14 @@ impl IdentityEngine {
     /// Each historical transition is separately admitted against its own prefix;
     /// this final audit must not reinterpret old evidence using the latest parser.
     pub fn audit(state: &DomainState) -> Result<(), EngineError> {
-        let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
         for (id, revision) in state.records().entries::<AssociationRevisionV1>() {
             if id != RecordId::from(revision.id) {
                 return Err(conflict("id").naming(revision.id));
             }
-            families
-                .entry(revision.root)
-                .or_default()
-                .push(revision.clone());
         }
+        let families: Vec<Vec<&AssociationRevisionV1>> = identities(state)
+            .map(|identity| state.records().revisions(identity).collect())
+            .collect();
         let reemissions: Vec<_> = state.records().of::<SegmentReemissionV1>().collect();
         if families.is_empty() && reemissions.is_empty() {
             return Ok(());
@@ -308,7 +267,7 @@ impl IdentityEngine {
             };
             if !index.reversed.contains(&original.id)
                 || !crate::correction::same_economics(original, again)
-                || !families.values().flatten().any(|revision| {
+                || !families.iter().flatten().any(|revision| {
                     revision.retired_recognitions.contains(&original.id)
                         && revision.recognitions.contains(&again.id)
                 })
@@ -319,8 +278,7 @@ impl IdentityEngine {
         let mut facts = BTreeMap::new();
         let mut active = BTreeSet::new();
         let mut retired = BTreeSet::new();
-        for (root, revisions) in families {
-            let chain = Self::revision_chain(&revisions, root)?;
+        for chain in families {
             for pair in chain.windows(2) {
                 if pair[1]
                     .retired_recognitions
@@ -354,9 +312,10 @@ impl IdentityEngine {
             }
             for edge in &current.captured_allocations {
                 let fact = Self::retained_facet(state, &edge.source, edge.allocated.unit_id())?;
+                let family = current.revision.identity;
                 if facts
-                    .insert(fact.fact_key, root)
-                    .is_some_and(|owner| owner != root)
+                    .insert(fact.fact_key, family)
+                    .is_some_and(|owner| owner != family)
                 {
                     return Err(conflict("revision.captured_allocations").naming(current.id));
                 }

@@ -127,7 +127,7 @@ pub(crate) fn derive(
                 let shares = unit(state, security.unit_id)?;
                 let quantity = decimal("quantity", &row.quantity, &shares)?;
                 let quantity = Quantity::of(quantity, &shares, "quantity")?;
-                (Some(security.root), Some(quantity))
+                (Some(security.revision.identity), Some(quantity))
             }
             None => (None, None),
         };
@@ -178,7 +178,7 @@ pub(crate) fn derive(
         let (value, _) = valuation_row((observation, facet), &dated, &currency, "prices")?;
         let expected = SnapshotPriceV1 {
             observation: observation.id,
-            security: InvestmentEngine::resolve(state, &identifier)?.map(|s| s.root),
+            security: InvestmentEngine::resolve(state, &identifier)?.map(|s| s.revision.identity),
             venue: row.venue.clone(),
             price: Money::of(value, &currency, "prices")?,
             observed: observation.temporal.clone(),

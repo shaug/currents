@@ -90,8 +90,7 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
     let survivor = requests[1].event.legs[0];
     let revision = AssociationRevisionV1 {
         id: fixture::id(9000),
-        root: fixture::id(9000),
-        prior_revision: None,
+        revision: RevisionV1::first(fixture::id(9000)),
         kind: RelationshipKind::Duplicate,
         legs: requests.iter().map(|r| r.event.legs[0]).collect(),
         allocations: [200, 220, 240]

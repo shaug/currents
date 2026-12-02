@@ -13,7 +13,6 @@
 use super::InvestmentEngine;
 use super::quantity::{PositionHoldingsV1, account, day, fresh_id, slotted_entry};
 use super::valuation::ValuationEngine;
-use crate::associations::current_heads;
 use crate::catalog::{incomplete, unit};
 use crate::recognition::owner_interpretation;
 use currents_types::rounding::half_even;
@@ -196,10 +195,10 @@ fn transfers(state: &DomainState) -> impl Iterator<Item = &LotTransferV1> {
         .filter(|t| !state.invalidated().contains_key(&t.id.into()))
 }
 
-/// Whether a live lot transfer names the transfer family `root`. A revision
-/// of that family is refused (ruling G5 on #31).
-pub(crate) fn moves_lots_of(state: &DomainState, root: AssociationId) -> bool {
-    transfers(state).any(|t| t.family == root)
+/// Whether a live lot transfer names the transfer family `identity`. A
+/// revision of that family is refused (ruling G5 on #31).
+pub(crate) fn moves_lots_of(state: &DomainState, identity: AssociationId) -> bool {
+    transfers(state).any(|t| t.family == identity)
 }
 
 /// The day `recognition` posts to `account`.
@@ -1087,17 +1086,20 @@ struct Move<'a> {
     leg: &'a FinancialLegV1,
 }
 
-/// The departure and arrival of the current transfer family `root`. Lot
-/// transfers support a family with one leg out of a position's quantity
-/// account and one leg into another's.
-fn family(state: &DomainState, root: AssociationId) -> Result<(Move<'_>, Move<'_>), EngineError> {
+/// The departure and arrival of the current revision of transfer family
+/// `identity`. Lot transfers support a family with one leg out of a
+/// position's quantity account and one leg into another's.
+fn family(
+    state: &DomainState,
+    identity: AssociationId,
+) -> Result<(Move<'_>, Move<'_>), EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
-    let heads = current_heads(state)?;
-    let head = heads
-        .get(&root)
-        .ok_or_else(|| EngineError::refused("family").naming(root))?;
+    let head = state
+        .records()
+        .current(identity)
+        .ok_or_else(|| EngineError::refused("family").naming(identity))?;
     if head.kind != RelationshipKind::Transfer {
-        return Err(EngineError::refused("family").naming(root));
+        return Err(EngineError::refused("family").naming(identity));
     }
     let mut legs = Vec::new();
     for id in &head.recognitions {
@@ -1105,7 +1107,7 @@ fn family(state: &DomainState, root: AssociationId) -> Result<(Move<'_>, Move<'_
             return Err(incomplete());
         };
         let ([leg_id], false) = (r.leg_ids.as_slice(), index.reversed.contains(id)) else {
-            return Err(EngineError::refused("family").naming(root));
+            return Err(EngineError::refused("family").naming(identity));
         };
         let Some(leg) = state.records().find(*leg_id) else {
             return Err(incomplete());
@@ -1116,7 +1118,7 @@ fn family(state: &DomainState, root: AssociationId) -> Result<(Move<'_>, Move<'_
             .find(|p| p.quantity_account == leg.account_id);
         legs.push(Move {
             recognition: *id,
-            position: position.ok_or_else(|| EngineError::refused("family").naming(root))?,
+            position: position.ok_or_else(|| EngineError::refused("family").naming(identity))?,
             leg,
         });
     }

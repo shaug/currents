@@ -746,10 +746,9 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
         legs: vec![leg.id],
         interpretation: SourceValue::Absent,
     };
-    let root = AssociationRevisionV1 {
+    let family = AssociationRevisionV1 {
         id: id(7010),
-        root: id(7010),
-        prior_revision: None,
+        revision: RevisionV1::first(id(7010)),
         kind: RelationshipKind::Transfer,
         legs: vec![leg.id],
         allocations: vec![],
@@ -798,14 +797,18 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
                 AuthoritativeRecordV1::DatasetPolicy(policy),
                 AuthoritativeRecordV1::FinancialEvent(event),
                 AuthoritativeRecordV1::FinancialLeg(leg),
-                AuthoritativeRecordV1::AssociationRevision(root.clone()),
+                AuthoritativeRecordV1::AssociationRevision(family.clone()),
             ],
         ))
         .await
         .unwrap();
-    let mut revision = root.clone();
+    let mut revision = family.clone();
     revision.id = id(7011);
-    revision.prior_revision = Some(root.id);
+    revision.revision = RevisionV1 {
+        identity: family.id,
+        version: 2,
+        prior: Some(family.id),
+    };
     let second = store
         .writer()
         .synthetic_append_records(append_record(

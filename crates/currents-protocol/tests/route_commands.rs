@@ -12,7 +12,7 @@ const CUR_021: [Vector; 8] = [
     (
         "specified-commands.json",
         "DeclareSecurity",
-        "0a6fd1f1b62f26ff4ef2b180d299d8d3b8d85d7e4fda1f317c950a62ff7bdc12",
+        "87bc804138af3532b81dd3253f1ea11db9b8cf45f000250c71343546cb86c63d",
     ),
     (
         "specified-commands.json",
@@ -32,7 +32,7 @@ const CUR_021: [Vector; 8] = [
     (
         "operations.json",
         "DeclareSecurity",
-        "6347821f9259896c533f489a3c0d1ebf935a24ba4622c4f400bbe3271dbd66b1",
+        "c67851d30820aae4bbc43ed8ce4011ba2d3867a4eced605aa499d11a084b5ad1",
     ),
     (
         "operations.json",

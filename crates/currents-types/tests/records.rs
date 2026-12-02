@@ -2,7 +2,6 @@
 //! gives, through any sequence of writes.
 use currents_types::{
     accounting::{AccountingIndexV1, IndexStep},
-    associations::AssociationRevisionV1,
     commands::{
         CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead, ReviewDisposition,
         ReviewRecordV1,
@@ -96,13 +95,12 @@ fn recognition(n: u128, facet: u128) -> AuthoritativeRecordV1 {
     .unwrap()
 }
 
-/// An association revision under `n` that replaces revision `1 + facet` and
-/// allocates facet `2000 + facet`.
+/// An association revision under `n` of the family whose identity is
+/// `1 + facet`, at version `20 - n`, that allocates facet `2000 + facet`.
 fn revision(n: u128, facet: u128) -> AuthoritativeRecordV1 {
     serde_json::from_value(serde_json::json!({"kind": "AssociationRevision", "value": {
         "id": uuid(n),
-        "root": uuid(n),
-        "prior_revision": uuid(1 + facet),
+        "revision": {"identity": uuid(1 + facet), "version": 20 - u32::try_from(n).unwrap(), "prior": null},
         "kind": "Transfer",
         "legs": [],
         "allocations": [{"source": binding(facet), "leg": one(), "allocated": amount(), "mode": "Corroborating"}],
@@ -203,8 +201,8 @@ fn receipt(n: u128, version: u128) -> AuthoritativeRecordV1 {
 /// observation version `1000 + version`; an adoption, recognition or
 /// association revision binds facet `2000 + version`; an observation version
 /// or a receipt comes from source `version`; a leg is on account
-/// `3000 + version`; a commitment or unit catalog revision revises the record
-/// whose identity is `1 + version`, at version `20 - n`.
+/// `3000 + version`; a commitment, unit catalog or association revision
+/// revises the record whose identity is `1 + version`, at version `20 - n`.
 fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
     match kind {
         10 => commitment(n, version),
@@ -354,19 +352,13 @@ fn assert_reads_match_scan(records: &Records) {
             records.find(review),
             records.get(&review.into()).and_then(ReviewRecordV1::of)
         );
-        let revision: AssociationId = id(n);
-        assert_eq!(
-            records.superseded(revision),
-            scan::<AssociationRevisionV1>(records)
-                .iter()
-                .any(|r| r.prior_revision == Some(revision))
-        );
     }
     // A record's revisions come by version, and its current revision is the
-    // latest one. A commitment and a unit catalog may share an identity here.
+    // latest one. Records of several kinds may share an identity here.
     for n in 1..4 {
         assert_revisions_match_scan::<CommitmentId>(records, id(n));
         assert_revisions_match_scan::<UnitCatalogId>(records, id(n));
+        assert_revisions_match_scan::<AssociationId>(records, id(n));
     }
     for n in 1..12 {
         let version: ObservationId = id(n);

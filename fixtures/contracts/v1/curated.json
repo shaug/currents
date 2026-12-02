@@ -363,8 +363,11 @@
     "DeclareSecurity": {
       "security": {
         "id": "00000000-0000-0000-0000-000000006000",
-        "root": "00000000-0000-0000-0000-000000006000",
-        "prior_revision": null,
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000006000",
+          "version": 1,
+          "prior": null
+        },
         "unit_id": "00000000-0000-0000-0000-000000006001",
         "source_identifiers": [
           {

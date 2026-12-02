@@ -13,6 +13,7 @@ use crate::{
     organization::OrganizationRemapV1,
     policy::PolicyReferenceV1,
     recognition::SourceFacetBindingV1,
+    records::RevisionV1,
     time::{RecordedInstant, TemporalValue},
 };
 choices!(RelationshipFacetRoleV1 {
@@ -57,12 +58,12 @@ dto!(QuantifiedFacetAllocationV1 {
     mode: FacetAllocationModeV1
 });
 
-// Immutable complete-binding snapshot. C04 family and financial admission are
-// integrated separately before publication; this DTO alone grants no authority.
+// Immutable complete-binding snapshot of a family, on the shared revision
+// shape. C04 family and financial admission are integrated separately before
+// publication; this DTO alone grants no authority.
 dto!(AssociationRevisionV1 {
     id: AssociationId,
-    root: AssociationId,
-    prior_revision: Option<AssociationId>,
+    revision: RevisionV1<AssociationId>,
     kind: RelationshipKind,
     legs: Vec<LegId>,
     allocations: Vec<QuantifiedFacetAllocationV1>,

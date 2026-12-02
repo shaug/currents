@@ -24,7 +24,7 @@ use currents_types::{
     recognition::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, ControlRoleV1, PendingExpiryV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{ReadBasis, SourceValue},
 };
@@ -417,7 +417,11 @@ fn a_new_security_its_revision_and_a_position_are_cleared_by_the_trail() {
     let mut state = cleared(&state, &planned(&state, &plan));
     let mut revision = declaration.security;
     revision.id = id(8500);
-    revision.prior_revision = Some(revision.root);
+    revision.revision = RevisionV1 {
+        identity: revision.revision.identity,
+        version: 2,
+        prior: Some(revision.revision.identity),
+    };
     revision.display_symbol = Some("SYNB".into());
     let plan = InvestmentEngine::revise_security(&state, &revision).unwrap();
     state = cleared(&state, &planned(&state, &plan));

@@ -105,7 +105,7 @@ pub(crate) fn validate_transition(
             }
             // A new security's commit also declares its unit; a revision
             // declares nothing.
-            AuthoritativeRecordV1::Security(security) if security.prior_revision.is_none() => {
+            AuthoritativeRecordV1::Security(security) if security.revision.prior.is_none() => {
                 let declaration = declaration_in(transition.next(), security)?;
                 Some(InvestmentEngine::declare_security(
                     transition.prior(),
