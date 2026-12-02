@@ -24,7 +24,7 @@ use currents_types::{
     },
     organization::{OrganizationKindV1, OrganizationRecordV1, OrganizationRemapV1},
     recognition::{ActivityRequestV1, SourceFacetBindingV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
 };
 use std::sync::Arc;
@@ -178,12 +178,10 @@ fn assert_same_state(state: &DomainState, expected: &DomainState) {
         assert_eq!(state.first_commit(*id), expected.first_commit(*id));
     }
     assert_eq!(state.invalidated(), expected.invalidated());
-    assert_eq!(state.dataset_policies(), expected.dataset_policies());
     let index = state.accounting().unwrap();
     let expected = expected.accounting().unwrap();
     assert_eq!(index.prefix, expected.prefix);
     assert_eq!(index.calendar_declared, expected.calendar_declared);
-    assert_eq!(index.date_policies, expected.date_policies);
     assert_eq!(index.units, expected.units);
     assert_eq!(index.accounts, expected.accounts);
     assert_eq!(index.recognitions, expected.recognitions);
@@ -310,12 +308,15 @@ async fn cur_016_leg_correction_encrypted_commit() {
     // A note on the purchase's leg commits with no accounting effect.
     let note = OrganizationRecordV1 {
         id: fixture::id(56_005),
-        version: 1,
+        revision: RevisionV1 {
+            identity: fixture::id(56_005),
+            version: 1,
+            prior: None,
+        },
         kind: OrganizationKindV1::Note {
             targets: vec![old_leg],
         },
         text: "Office supplies".into(),
-        supersedes: None,
     };
     let plan = DecisionPlan {
         records: vec![AuthoritativeRecordV1::Organization(note.clone())],
@@ -380,11 +381,14 @@ async fn cur_016_leg_correction_encrypted_commit() {
     // The note's successor moves to the new leg in the same commit.
     let successor = OrganizationRecordV1 {
         id: fixture::id(56_008),
-        version: 2,
+        revision: RevisionV1 {
+            version: 2,
+            prior: Some(note.id),
+            ..note.revision
+        },
         kind: OrganizationKindV1::Note {
             targets: vec![replacing.legs[0].leg.id],
         },
-        supersedes: Some(note.id),
         ..note.clone()
     };
     request.remapping = vec![OrganizationRemapV1::Record(successor.clone())];

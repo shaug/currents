@@ -57,7 +57,7 @@ use currents_types::{
     reconciliation::{
         ClaimReasonV1, ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{ReadBasis, SourceValue, TemporalValue},
 };
@@ -241,6 +241,7 @@ fn policy() -> AuthoritativeRecordV1 {
     })
     .unwrap();
     policy.id = id(P);
+    policy.revision = RevisionV1::first(policy.id);
     policy.opening_policy = id(P);
     policy.withholding_policy = id(P);
     AuthoritativeRecordV1::DatasetPolicy(policy)
@@ -1563,7 +1564,7 @@ fn transfer(state: &mut DomainState, to: u32, received: u32, association: u32) {
                 retired_recognitions: vec![],
                 interpretation: interpretation(),
                 governing_policy: PolicyReferenceV1 {
-                    id: id(104),
+                    identity: id(104),
                     version: 1,
                 },
             },
@@ -1904,7 +1905,7 @@ fn payment_world() -> DomainState {
         id(730),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(730),
-            version: 1,
+            revision: RevisionV1::first(id(730)),
             units: vec![euros.clone()],
         }),
     );
@@ -2135,13 +2136,13 @@ fn loan_payment(
             postings,
             bookkeeping_date: day.clone(),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         },
         interpretation: adopted,
         governing_policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
     }
@@ -2656,7 +2657,7 @@ fn cur_024_loan_payment_replay() {
         reason: "Synthetic identity correction".into(),
     };
     let policy = PolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     };
     let head = (paid.through(), paid.domain_digest());
@@ -2826,12 +2827,6 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     let utc = DateConversionV1::Instants(InstantConversionV1::FixedOffset(FixedOffsetV1 {
         offset: "+00:00".into(),
     }));
-    let index = state.accounting_mut().unwrap();
-    index
-        .date_policies
-        .get_mut(&(id(103), 1))
-        .unwrap()
-        .conversion = utc.clone();
     let Some(AuthoritativeRecordV1::DateConversionPolicy(policy)) =
         state.records_mut().get_mut(&id(103))
     else {

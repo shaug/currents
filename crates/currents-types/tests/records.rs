@@ -13,17 +13,16 @@ use currents_types::{
     },
     ids::{
         AccountId, AssociationId, CommitSeq, CommitmentId, Digest, FacetId, Id, LegId,
-        ObservationId, RecordId, ReviewId,
+        ObservationId, RecordId, ReviewId, UnitCatalogId,
     },
     ledger::{FinancialLegV1, RecognitionV1, UnitCatalogV1},
-    planning::CommitmentV1,
     recognition::ActivityAdoptionV1,
-    records::AuthoritativeRecordV1,
-    state::{DomainState, RecordKind, Records},
+    records::{AuthoritativeRecordV1, RevisionV1},
+    state::{DomainState, KindId, RecordKind, Records, Revised},
     time::{SourceValue, TemporalValue},
 };
 use proptest::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 fn uuid(n: u128) -> uuid::Uuid {
     uuid::Uuid::from_u128(n)
@@ -69,7 +68,7 @@ fn adoption(n: u128, opening: bool, facet: u128) -> AuthoritativeRecordV1 {
     serde_json::from_value(serde_json::json!({"kind": "ActivityAdoption", "value": {
         "event_id": one(),
         "facets": facets,
-        "governing_policy": {"id": one(), "version": 1},
+        "governing_policy": {"identity": one(), "version": 1},
         "id": uuid(n),
         "interpretation": interpretation(),
         "legs": [],
@@ -92,7 +91,7 @@ fn recognition(n: u128, facet: u128) -> AuthoritativeRecordV1 {
         "leg_ids": [uuid(1 + facet)],
         "scope": {"start": null, "end": null, "basis": "Effective"},
         "bookkeeping_date": day,
-        "date_policy": {"id": one(), "version": 1},
+        "date_policy": {"identity": one(), "version": 1},
     }}))
     .unwrap()
 }
@@ -114,7 +113,7 @@ fn revision(n: u128, facet: u128) -> AuthoritativeRecordV1 {
         "survivor": null,
         "retired_recognitions": [],
         "interpretation": interpretation(),
-        "governing_policy": {"id": one(), "version": 1},
+        "governing_policy": {"identity": one(), "version": 1},
     }}))
     .unwrap()
 }
@@ -204,7 +203,8 @@ fn receipt(n: u128, version: u128) -> AuthoritativeRecordV1 {
 /// observation version `1000 + version`; an adoption, recognition or
 /// association revision binds facet `2000 + version`; an observation version
 /// or a receipt comes from source `version`; a leg is on account
-/// `3000 + version`; a commitment revision revises commitment `1 + version`.
+/// `3000 + version`; a commitment or unit catalog revision revises the record
+/// whose identity is `1 + version`, at version `20 - n`.
 fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
     match kind {
         10 => commitment(n, version),
@@ -223,7 +223,11 @@ fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
         }),
         1 => AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(n),
-            version: 1,
+            revision: RevisionV1 {
+                identity: id(1 + version),
+                version: 20 - u32::try_from(n).unwrap(),
+                prior: None,
+            },
             units: vec![],
         }),
         _ => AuthoritativeRecordV1::AddressedParseProduct(AddressedParseProductV1 {
@@ -274,6 +278,22 @@ fn binds(record: &AuthoritativeRecordV1, facet: FacetId) -> bool {
         }
         _ => false,
     }
+}
+fn assert_revisions_match_scan<I: KindId>(records: &Records, identity: I)
+where
+    I::Record: Revised + PartialEq + std::fmt::Debug,
+{
+    let mut scanned: Vec<&I::Record> = scan::<I::Record>(records)
+        .into_iter()
+        .filter(|r| r.revision().identity == identity)
+        .collect();
+    scanned.sort_by_key(|r| r.revision().version);
+    assert_eq!(records.revisions(identity).collect::<Vec<_>>(), scanned);
+    assert_eq!(
+        records.revisions(identity).rev().collect::<Vec<_>>(),
+        scanned.iter().rev().copied().collect::<Vec<_>>()
+    );
+    assert_eq!(records.current(identity), scanned.last().copied());
 }
 fn assert_reads_match_scan(records: &Records) {
     assert_eq!(
@@ -342,21 +362,11 @@ fn assert_reads_match_scan(records: &Records) {
                 .any(|r| r.prior_revision == Some(revision))
         );
     }
-    // A commitment's revisions come by version, and its current revision is
-    // the latest one.
+    // A record's revisions come by version, and its current revision is the
+    // latest one. A commitment and a unit catalog may share an identity here.
     for n in 1..4 {
-        let identity: CommitmentId = id(n);
-        let mut scanned: Vec<&CommitmentV1> = scan::<CommitmentV1>(records)
-            .into_iter()
-            .filter(|c| c.revision.identity == identity)
-            .collect();
-        scanned.sort_by_key(|c| (c.revision.version, c.id));
-        assert_eq!(records.revisions(identity).collect::<Vec<_>>(), scanned);
-        assert_eq!(
-            records.revisions(identity).rev().collect::<Vec<_>>(),
-            scanned.iter().rev().copied().collect::<Vec<_>>()
-        );
-        assert_eq!(records.current(identity), scanned.last().copied());
+        assert_revisions_match_scan::<CommitmentId>(records, id(n));
+        assert_revisions_match_scan::<UnitCatalogId>(records, id(n));
     }
     for n in 1..12 {
         let version: ObservationId = id(n);
@@ -528,21 +538,20 @@ fn a_state_starts_at_its_index_and_advances_past_each_commit() {
     assert_eq!(state.first_commit(receipt.id), Some(CommitSeq(5)));
 }
 
-/// Move `state` past commit `seq` as replay does: write `records`, keeping
-/// the value each ID held before the commit, move the head past the commit,
-/// and then step the accounting index, which here adds no keys.
+/// Move `state` past commit `seq` as replay does: write `records`, move the
+/// head past the commit, and then step the accounting index, which here adds
+/// no keys.
 fn replay(
     state: &mut DomainState,
     seq: u64,
     records: Vec<AuthoritativeRecordV1>,
     invalidations: Vec<RecordId>,
 ) {
-    let mut written = BTreeMap::new();
     for record in &records {
-        let prior = state.records_mut().insert(record.id(), record.clone());
-        written.entry(record.id()).or_insert(prior);
+        state.records_mut().insert(record.id(), record.clone());
     }
     let commit = commit(seq, records, invalidations);
+    let written: Vec<RecordId> = commit.records.iter().map(|r| r.id()).collect();
     state.advance(&commit, written);
     state
         .advance_accounting(|index, _| {
@@ -559,7 +568,8 @@ fn replay(
 /// it invalidates.
 type Commit = (Vec<(u128, u8, u128)>, Vec<u128>);
 
-/// A history of commits. A later commit may write an ID again.
+/// A history of commits. Its writes may name an ID again; the test keeps
+/// each ID's first write, since one commit writes each record ID.
 fn history() -> impl Strategy<Value = Vec<Commit>> {
     let writes = prop::collection::vec((1..8u128, 0..10u8, 0..3u128), 0..4);
     let invalidations = prop::collection::vec(1..8u128, 0..2);
@@ -577,9 +587,13 @@ proptest! {
     #[test]
     fn a_state_reads_as_it_was_at_each_earlier_commit(commits in history()) {
         let mut states = vec![empty_state()];
+        let mut written = BTreeSet::new();
         for (seq, (writes, invalidations)) in commits.iter().enumerate() {
             let mut state = states.last().unwrap().clone();
-            let records = writes.iter().map(|&(n, kind, version)| record(n, kind, version));
+            let records = writes
+                .iter()
+                .filter(|&&(n, _, _)| written.insert(n))
+                .map(|&(n, kind, version)| record(n, kind, version));
             let invalidations = invalidations.iter().map(|&n| id(n)).collect();
             replay(&mut state, seq as u64 + 1, records.collect(), invalidations);
             states.push(state);

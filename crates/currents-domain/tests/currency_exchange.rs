@@ -56,7 +56,7 @@ use currents_types::{
         HoldingValuationV1, MissingInputV1, OmissionReasonV1, PositionResponseV1,
     },
     recognition::{AccountOriginV1, ActivityRequestV1, ControlRoleV1, SourceFacetBindingV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, ReadBasis, SourceValue, TemporalValue},
 };
@@ -477,7 +477,7 @@ fn cur_023_exchange_role_rules() {
         id(7051),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(7051),
-            version: 1,
+            revision: RevisionV1::first(id(7051)),
             units: vec![points],
         }),
     );
@@ -666,7 +666,7 @@ fn cur_023_corrections_refuse_exchanges() {
     let state = exchanged(&state, &request);
     let correction = reissued(&state, original, 7800);
     let policy = PolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     };
     let unsupported = |result: Result<_, EngineError>| {
@@ -2248,7 +2248,7 @@ fn cur_023_transfer_in_other_currency_stays_unknown() {
         retired_recognitions: vec![],
         interpretation: interpretation(),
         governing_policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
     };

@@ -22,12 +22,12 @@ const CUR_021: [Vector; 8] = [
     (
         "specified-commands.json",
         "RecordTrade",
-        "c9e1d599ebf79748156e65e18a57033e0deac28136cb466f0eb09a3b9b21e721",
+        "ef43c6763043c9e9bd023fd0983aac7218f60ffa0871d2f4b4ceeae173a873d0",
     ),
     (
         "specified-commands.json",
         "RecordCorporateAction",
-        "2481516ab92164a2b53847b8d147c1add8158ea0fbb97235ce17a95fbc50593e",
+        "c126ef6ac9da2d8bf92602aca019da863482b5fdb6310d9bf352f5daaa32cab6",
     ),
     (
         "operations.json",
@@ -42,12 +42,12 @@ const CUR_021: [Vector; 8] = [
     (
         "operations.json",
         "RecordTrade",
-        "bb058ce0ee1fa01a61b617518c28825ea5c397308fc94b292c9f35a2e91041c3",
+        "528b1d17bb243cbbc6b848cb3aed4b531f41eea7fa7a464366ccf2a3c323a3fe",
     ),
     (
         "operations.json",
         "RecordCorporateAction",
-        "85c202b15ea5ef9dfc9037950e0fb04a95333c2e7b8f415f7038cac96184ab0b",
+        "00ccf6a0a2e6769a785036fe983ded7aa85a5cfc23a679aae369854c58ad5ef7",
     ),
 ];
 
@@ -55,32 +55,32 @@ const CUR_022: [Vector; 6] = [
     (
         "specified-commands.json",
         "AdoptDisposalBasis",
-        "9e1a6b42b4aee6e01e309e5495f60f7738c292a2d980f999c2ce9c4b18aaa30d",
+        "4157df1b0f1490cb9ccde5b5648e5ea6c0a08bd72e2a1dfd22de72794b052375",
     ),
     (
         "specified-commands.json",
         "TransferLots",
-        "d9ac136933f235600521cf960547c08ef811115c9150d62ffb673c447febdf98",
+        "865e7d77c7c3e00b509653eb093f85614a2ba14bd5b53a6bb97a012e9120e044",
     ),
     (
         "specified-commands.json",
         "CorrectSplit",
-        "c458a073d36874f38377a6acc29877b8ecb11b6b3ac5483881330b522a5fa9ab",
+        "3e6ac880e2539630d0cef44f7f5e48b8b2375fa9d64db43ba70b68bf1697de2a",
     ),
     (
         "operations.json",
         "AdoptDisposalBasis",
-        "d6a4454d2495d2c86110bced1dde4ec1bd415869d54f3a67da552c21920d77b0",
+        "d37857666c2086a93ba284e385664a5b4383b19a760a77d25c201a8517784e7f",
     ),
     (
         "operations.json",
         "TransferLots",
-        "0a80b7a73f7cc623a85b23fa17dfbcb03ad213c99079391b998169c7b836a480",
+        "d6c31c9ca8386ac6a6fc233e43a42fc99cc8969ccd7f226cada96f5b33777272",
     ),
     (
         "operations.json",
         "CorrectSplit",
-        "137ca8806e90e044f8d2326ff7329f108b6c535b0e4c351e0ee0611cafea1ffa",
+        "aa8bb2b92ee2c7cc7649053fef1fa62cd0cf67d47e2bf311d3bb4e7f5813a0aa",
     ),
 ];
 
@@ -88,12 +88,12 @@ const CUR_023: [Vector; 2] = [
     (
         "specified-commands.json",
         "RecordFxExchange",
-        "fe8d2940814b5b8699e87121893dbaea9dff0000a340f28d0d38b800bd5a9b5c",
+        "5331f0adef7ffbf3580570ca25ea6c4b4bc7e0dc9e941e9bf10cb6592b15691a",
     ),
     (
         "operations.json",
         "RecordFxExchange",
-        "3431e885b9ed41ac4c3766e29691a63064896278a98f9e704ac1e138038472a5",
+        "e131a48c3bd890a5ed90b1fc5c455080a93d9abceba6ca26e5b85a5b9e14d9c1",
     ),
 ];
 
@@ -106,7 +106,7 @@ const CUR_024: [Vector; 4] = [
     (
         "specified-commands.json",
         "RecordLoanPayment",
-        "877f7d48166a016ef757b29ad1c32de993e9206e350cdb3e4f4300bcd2ee2b42",
+        "570676fbb8358fbdb2d440e6d24eff81208f3e624f7dd994753d49836157ad54",
     ),
     (
         "operations.json",
@@ -116,7 +116,7 @@ const CUR_024: [Vector; 4] = [
     (
         "operations.json",
         "RecordLoanPayment",
-        "edaea15fc3382b7228c6498df49d07280f24c2b1d12c023e7df3ba95041767e2",
+        "26fd0c6a5673fcb0fd589c32297958b7b0c0381ab89ba7155ab99dafdeaa9146",
     ),
 ];
 

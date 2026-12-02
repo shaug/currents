@@ -1,7 +1,7 @@
 //! CUR015 association behavior, using synthetic identities and exact public interfaces.
 use currents_domain::catalog::CatalogEngine;
 use currents_types::{
-    accounting::{FrozenEntryV1, FrozenPostingV1},
+    accounting::{DateConversionPolicyV1, FrozenEntryV1, FrozenPostingV1},
     associations::{
         AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FacetAllocationModeV1,
         FactKeyV1, QuantifiedFacetAllocationV1, RelationshipFacetRoleV1, RelationshipSourceRowV1,
@@ -148,7 +148,7 @@ fn association_revision_prefixes_are_immutable_and_forks_are_rejected() {
         retired_recognitions: vec![],
         interpretation: interpretation(),
         governing_policy: PolicyReferenceV1 {
-            id: id(110),
+            identity: id(110),
             version: 1,
         },
     };
@@ -301,7 +301,7 @@ fn transfer_recognition_dates_are_corrected_input() {
     use currents_domain::associations::IdentityEngine;
     let (state, request) = transfer_request();
     let mut unknown_policy = request.clone();
-    unknown_policy.recognitions[0].date_policy.id = id(999);
+    unknown_policy.recognitions[0].date_policy.identity = id(999);
     let mut unknown_day = request;
     unknown_day.recognitions[0].bookkeeping_date = TemporalValue::Unknown {
         original_text: "someday".into(),
@@ -463,8 +463,12 @@ fn retain_association(projection: &mut DomainState, request: &AssociationRequest
     cache_recognitions(projection, &request.recognitions);
 }
 fn cache_recognitions(projection: &mut DomainState, recognitions: &[RecognitionV1]) {
+    let policies: Vec<_> = recognitions
+        .iter()
+        .map(|r| DateConversionPolicyV1::named(projection.records(), &r.date_policy).cloned())
+        .collect();
     let index = projection.accounting_mut().unwrap();
-    for recognition in recognitions {
+    for (recognition, date_policy) in recognitions.iter().zip(policies) {
         // Domain fixture models a previously verified frozen prefix. Native
         // operation correspondence is separately exercised by storage tests.
         index.lineages.insert(recognition.lineage);
@@ -484,9 +488,7 @@ fn cache_recognitions(projection: &mut DomainState, recognitions: &[RecognitionV
                         unit: index.units[&p.amount.unit_id()].clone(),
                     })
                     .collect(),
-                date_policy: index.date_policies
-                    [&(recognition.date_policy.id, recognition.date_policy.version)]
-                    .clone(),
+                date_policy: date_policy.unwrap(),
                 generated_document: Digest([0; 32]),
                 reverses: None,
             })

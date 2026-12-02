@@ -227,7 +227,6 @@ async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState 
     support::recover_service(&f.service).await;
     let verified = f.service.verified_projection().unwrap();
     assert_eq!(verified.records(), state.records());
-    assert_eq!(verified.dataset_policies(), state.dataset_policies());
     assert_eq!(verified.domain_digest(), state.domain_digest());
     assert_eq!(verified.through(), state.through());
     assert_eq!(

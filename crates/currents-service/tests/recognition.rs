@@ -16,7 +16,7 @@ use currents_protocol::OperationV1;
 use currents_service as service_api;
 use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
-    accounting::{AccountingIndexV1, BookkeepingFallbackV1},
+    accounting::{AccountingIndexV1, BookkeepingFallbackV1, DateConversionPolicyV1},
     amount::Amount,
     commands::{
         AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
@@ -29,8 +29,8 @@ use currents_types::{
         SourceIdentityV1,
     },
     ids::{
-        AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, Fraction, InstanceId,
-        RecognitionId, Seconds, UnitId,
+        AccountId, CommandId, CommitSeq, Count, DatasetId, DatasetPolicyId, Digest, Fraction,
+        InstanceId, RecognitionId, Seconds, UnitId,
     },
     ledger::{AccountClass, NormalSign},
     policy::DatePolicyReferenceV1,
@@ -38,7 +38,7 @@ use currents_types::{
         AccountOriginV1, ActivityRequestV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1,
         OpeningBasisV1, PendingExpiryV1, SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{SourceValue, TemporalValue},
 };
@@ -103,7 +103,6 @@ async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState 
     support::recover_service(&f.service).await;
     let verified = f.service.verified_projection().unwrap();
     assert_eq!(verified.records(), state.records());
-    assert_eq!(verified.dataset_policies(), state.dataset_policies());
     assert_eq!(verified.domain_digest(), state.domain_digest());
     assert_eq!(verified.through(), state.through());
     assert_eq!(
@@ -673,7 +672,7 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     invalid.push(r);
     let mut r = valid.clone();
     r.terms_mut().date_policy = DatePolicyReferenceV1 {
-        id: data::id(104),
+        identity: data::id(104),
         version: 1,
     };
     invalid.push(r);
@@ -720,7 +719,7 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
     let mut records = plan.records;
     for record in &mut records {
         if let AuthoritativeRecordV1::ActivityAdoption(a) = record {
-            a.governing_policy.id = data::id(103);
+            a.governing_policy.identity = data::id(103);
         }
     }
     groups.push(records);
@@ -822,15 +821,28 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     else {
         panic!()
     };
-    let Some(AuthoritativeRecordV1::DateConversionPolicy(mut date)) =
+    let Some(AuthoritativeRecordV1::DateConversionPolicy(first)) =
         state.records().get(&data::id(103)).cloned()
     else {
         panic!()
     };
-    policy.version = 2;
+    policy.id = data::id(9104);
+    policy.revision = RevisionV1 {
+        identity: data::id(104),
+        version: 2,
+        prior: Some(data::id(104)),
+    };
     policy.freshness_seconds = Seconds(2);
-    date.version = 2;
-    date.bookkeeping = BookkeepingFallbackV1::Explicit;
+    let date = DateConversionPolicyV1 {
+        id: data::id(9103),
+        revision: RevisionV1 {
+            identity: first.id,
+            version: 2,
+            prior: Some(first.id),
+        },
+        bookkeeping: BookkeepingFallbackV1::Explicit,
+        ..first.clone()
+    };
     // Exercise existing immutable policy-version history, not a new policy-editing command.
     store
         .writer()
@@ -838,7 +850,7 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
             prior_head: prefix.through,
             records: vec![
                 AuthoritativeRecordV1::DatasetPolicy(policy),
-                AuthoritativeRecordV1::DateConversionPolicy(date),
+                AuthoritativeRecordV1::DateConversionPolicy(date.clone()),
             ],
             decisions: vec![],
             staged: vec![],
@@ -865,19 +877,27 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     store.close().await.unwrap();
     let store = open(&path).await;
     let mut state = snapshot(&store, empty).await;
+    let policy: DatasetPolicyId = data::id(104);
+    let versions: Vec<_> = state
+        .records()
+        .revisions(policy)
+        .map(|p| (p.revision.version, p.freshness_seconds))
+        .collect();
+    assert_eq!(versions, [(1, Seconds(1)), (2, Seconds(2))]);
     assert_eq!(
-        state.dataset_policies()[&(data::id(104), 1)].freshness_seconds,
-        Seconds(1)
+        state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0].date_policy,
+        first
     );
+    // The reopened state holds both date-policy revisions; the state at the
+    // earlier prefix holds only the first.
     assert_eq!(
-        state.dataset_policies()[&(data::id(104), 2)].freshness_seconds,
-        Seconds(2)
+        state.records().revisions(first.id).collect::<Vec<_>>(),
+        [&first, &date]
     );
+    let earlier = state.at(prefix.through).unwrap();
     assert_eq!(
-        state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0]
-            .date_policy
-            .version,
-        1
+        earlier.records().revisions(first.id).collect::<Vec<_>>(),
+        [&first]
     );
     assert!(RecognitionEngine::audit(&state).is_ok());
     let Some(AuthoritativeRecordV1::ActivityAdoption(a)) =

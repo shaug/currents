@@ -20,7 +20,7 @@ use currents_types::{
     ids::{AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
     recognition::{CatalogRequestV1, SourceFacetBindingV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::SourceValue,
 };
@@ -165,7 +165,7 @@ pub(super) async fn bootstrap_genesis(
     if !units.is_empty() {
         records.push(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: fixture::id(991),
-            version: 1,
+            revision: RevisionV1::first(fixture::id(991)),
             units: units.to_vec(),
         }));
     }

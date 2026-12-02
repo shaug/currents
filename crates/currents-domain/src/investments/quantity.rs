@@ -27,7 +27,7 @@ use currents_types::{
         ActivityStatusV1, AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, MovementActivityV1,
         RecognitionTermsV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::{DomainState, bound_sources},
     time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
 };
@@ -230,7 +230,7 @@ impl InvestmentEngine {
             records: vec![
                 AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
                     id: request.unit_catalog,
-                    version: 1,
+                    revision: RevisionV1::first(request.unit_catalog),
                     units: vec![unit.clone()],
                 }),
                 AuthoritativeRecordV1::Security(security.clone()),

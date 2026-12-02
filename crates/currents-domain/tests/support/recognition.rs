@@ -27,7 +27,7 @@ use currents_types::{
         AdoptedLegV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, MovementActivityV1,
         OpeningBasisV1, PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
 };
@@ -73,7 +73,7 @@ pub fn state() -> DomainState {
         id(101),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(101),
-            version: 1,
+            revision: RevisionV1::first(id(101)),
             units: vec![UnitDefinition {
                 id: id::<UnitId>(1),
                 exponent: 2,
@@ -213,14 +213,10 @@ pub fn activity_state() -> DomainState {
     })
     .unwrap();
     policy.id = id(104);
-    let record = AuthoritativeRecordV1::DatasetPolicy(policy);
-    let policies = currents_domain::policy_history::PolicyHistory::project(
-        &state,
-        std::slice::from_ref(&record),
-    )
-    .unwrap();
-    state.replace_dataset_policies(policies);
-    state.records_mut().insert(id(104), record);
+    policy.revision = RevisionV1::first(policy.id);
+    state
+        .records_mut()
+        .insert(id(104), AuthoritativeRecordV1::DatasetPolicy(policy));
     state
 }
 
@@ -256,7 +252,7 @@ pub fn pending(binding: SourceFacetBindingV1, n: u32) -> ActivityRequestV1 {
         status: ActivityStatusV1::Pending,
         interpretation: adopted_interpretation,
         governing_policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
     }
@@ -300,21 +296,23 @@ pub fn monetary_state() -> DomainState {
     }
     let policy = DateConversionPolicyV1 {
         id: id(103),
-        version: 1,
+        revision: RevisionV1 {
+            identity: id(103),
+            version: 1,
+            prior: None,
+        },
         conversion: DateConversionV1::CivilOnly,
         bookkeeping: BookkeepingFallbackV1::RequirePosting,
     };
-    state.records_mut().insert(
-        id(103),
-        AuthoritativeRecordV1::DateConversionPolicy(policy.clone()),
-    );
+    state
+        .records_mut()
+        .insert(id(103), AuthoritativeRecordV1::DateConversionPolicy(policy));
     let mut index = AccountingIndexV1::empty(NativeHead {
         semantics_version: 1,
         checkpoint: Digest([0; 32]),
     });
     index.prefix.through = state.through();
     index.calendar_declared = true;
-    index.date_policies.insert((id(103), 1), policy);
     for record in state.records().values() {
         match record {
             AuthoritativeRecordV1::UnitCatalog(c) => {
@@ -396,7 +394,7 @@ pub fn posted(binding: SourceFacetBindingV1, n: u32, counter: u32) -> ActivityRe
         ],
         bookkeeping_date: date("2026-11-01"),
         date_policy: DatePolicyReferenceV1 {
-            id: id(103),
+            identity: id(103),
             version: 1,
         },
     };

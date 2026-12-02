@@ -120,6 +120,7 @@ pub fn note(n: u32, target: LegId) -> AuthoritativeRecordV1 {
         panic!("organization fixture")
     };
     note.id = id(n);
+    note.revision.identity = note.id;
     note.kind = OrganizationKindV1::Note {
         targets: vec![target],
     };
@@ -413,7 +414,7 @@ pub const CARD_PURCHASE: u32 = 8050;
 
 pub fn governing() -> PolicyReferenceV1 {
     PolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     }
 }

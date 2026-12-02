@@ -25,7 +25,7 @@ use currents_types::{
     recognition::{
         AccountOriginV1, AdoptedLegV1, ControlRoleV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::SourceValue,
 };
@@ -87,7 +87,7 @@ pub fn world() -> DomainState {
         id(EUR + 1),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(EUR + 1),
-            version: 1,
+            revision: RevisionV1::first(id(EUR + 1)),
             units: vec![eur()],
         }),
     );
@@ -260,7 +260,7 @@ pub fn charged(
             postings,
             bookkeeping_date: source.leg.effective.clone(),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         },
@@ -275,7 +275,7 @@ pub fn charged(
         destination_control: account_id(XE),
         interpretation: adopted,
         governing_policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
     }

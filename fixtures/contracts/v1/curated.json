@@ -90,11 +90,14 @@
         }
       ],
       "priority": 1,
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      },
       "scope": {
         "kind": "Dataset"
-      },
-      "supersedes": null,
-      "version": 1
+      }
     },
     "RuleGrant": {
       "accounts": [
@@ -109,15 +112,17 @@
           }
         }
       ],
-      "grant_id": "00000000-0000-0000-0000-000000000003",
       "id": "00000000-0000-0000-0000-000000000003",
       "operation_kinds": [
         "Category"
       ],
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000003",
+        "prior": null,
+        "version": 1
+      },
       "rule_id": "00000000-0000-0000-0000-000000000001",
-      "rule_version": 1,
-      "supersedes": null,
-      "version": 1
+      "rule_version": 1
     }
   },
   "operations": {
@@ -196,7 +201,7 @@
           "original_text": "2026-04-01"
         },
         "date_policy": {
-          "id": "00000000-0000-0000-0000-000000000103",
+          "identity": "00000000-0000-0000-0000-000000000103",
           "version": 1
         }
       }
@@ -275,7 +280,7 @@
                     "original_text": "2026-04-01"
                   },
                   "date_policy": {
-                    "id": "00000000-0000-0000-0000-000000000103",
+                    "identity": "00000000-0000-0000-0000-000000000103",
                     "version": 1
                   }
                 }
@@ -331,7 +336,7 @@
                     "original_text": "2026-04-01"
                   },
                   "date_policy": {
-                    "id": "00000000-0000-0000-0000-000000000103",
+                    "identity": "00000000-0000-0000-0000-000000000103",
                     "version": 1
                   }
                 }
@@ -476,7 +481,7 @@
                   "original_text": "2026-04-01"
                 },
                 "date_policy": {
-                  "id": "00000000-0000-0000-0000-000000000103",
+                  "identity": "00000000-0000-0000-0000-000000000103",
                   "version": 1
                 }
               }
@@ -615,7 +620,7 @@
                   "original_text": "2026-04-01"
                 },
                 "date_policy": {
-                  "id": "00000000-0000-0000-0000-000000000103",
+                  "identity": "00000000-0000-0000-0000-000000000103",
                   "version": 1
                 }
               }
@@ -895,7 +900,7 @@
           "original_text": "2026-11-10"
         },
         "date_policy": {
-          "id": "00000000-0000-0000-0000-000000000103",
+          "identity": "00000000-0000-0000-0000-000000000103",
           "version": 1
         }
       },
@@ -909,7 +914,7 @@
         "reason": "synthetic owner exchange of USD for EUR"
       },
       "governing_policy": {
-        "id": "00000000-0000-0000-0000-000000000104",
+        "identity": "00000000-0000-0000-0000-000000000104",
         "version": 1
       }
     },
@@ -1145,7 +1150,7 @@
           "original_text": "2026-11-15"
         },
         "date_policy": {
-          "id": "00000000-0000-0000-0000-000000000103",
+          "identity": "00000000-0000-0000-0000-000000000103",
           "version": 1
         }
       },
@@ -1158,7 +1163,7 @@
         "reason": "synthetic owner adoption of a loan payment"
       },
       "governing_policy": {
-        "id": "00000000-0000-0000-0000-000000000104",
+        "identity": "00000000-0000-0000-0000-000000000104",
         "version": 1
       }
     },
@@ -1421,7 +1426,7 @@
           "original_text": "2026-02-02"
         },
         "date_policy": {
-          "id": "00000000-0000-0000-0000-000000000103",
+          "identity": "00000000-0000-0000-0000-000000000103",
           "version": 1
         }
       },
@@ -1435,7 +1440,7 @@
         "reason": "Explicit synthetic adoption"
       },
       "governing_policy": {
-        "id": "00000000-0000-0000-0000-000000000104",
+        "identity": "00000000-0000-0000-0000-000000000104",
         "version": 1
       }
     },
@@ -1543,7 +1548,7 @@
           "original_text": "2026-03-02"
         },
         "date_policy": {
-          "id": "00000000-0000-0000-0000-000000000103",
+          "identity": "00000000-0000-0000-0000-000000000103",
           "version": 1
         }
       }
@@ -1610,15 +1615,18 @@
       "records": [
         {
           "id": "00000000-0000-0000-0000-000000000002",
-          "version": 1,
+          "revision": {
+            "identity": "00000000-0000-0000-0000-000000000002",
+            "version": 1,
+            "prior": null
+          },
           "kind": {
             "kind": "Category",
             "value": {
               "parent": null
             }
           },
-          "text": "synthetic",
-          "supersedes": null
+          "text": "synthetic"
         }
       ],
       "values": [
@@ -1677,7 +1685,7 @@
                 "legs": []
               },
               "governing_policy": {
-                "id": "00000000-0000-0000-0000-000000000001",
+                "identity": "00000000-0000-0000-0000-000000000001",
                 "version": 1
               },
               "interpretation": {
@@ -1717,7 +1725,7 @@
                   "original_text": "synthetic"
                 },
                 "date_policy": {
-                  "id": "00000000-0000-0000-0000-000000000001",
+                  "identity": "00000000-0000-0000-0000-000000000001",
                   "version": 1
                 },
                 "evidence_allocations": [],
@@ -1746,7 +1754,7 @@
           "legs": []
         },
         "governing_policy": {
-          "id": "00000000-0000-0000-0000-000000000001",
+          "identity": "00000000-0000-0000-0000-000000000001",
           "version": 1
         },
         "interpretation": {

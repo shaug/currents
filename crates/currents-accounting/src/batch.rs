@@ -11,12 +11,11 @@ use currents_types::{
     errors::EngineError,
     evidence::ContentReferenceV1,
     ids::{
-        CommitSeq, Count, DatePolicyId, Digest, DisposalBasisId, LotTransferId, ManifestId,
-        RecognitionId, UnitId,
+        CommitSeq, Count, Digest, DisposalBasisId, LotTransferId, ManifestId, RecognitionId, UnitId,
     },
     ledger::{CorrectionV1, PostingV1, RecognitionCorrectionRemapV1, RecognitionV1},
     records::AuthoritativeRecordV1,
-    state::{DomainState, Records},
+    state::{DomainState, RecordKind, Records},
     time::TemporalValue,
 };
 use sha2::{Digest as _, Sha256};
@@ -48,16 +47,6 @@ fn canonical<T: serde::Serialize>(v: &T) -> Result<Vec<u8>, EngineError> {
 }
 fn digest(bytes: &[u8]) -> Digest {
     Digest(Sha256::digest(bytes).into())
-}
-/// The prefix's date conversion policy records by ID and version, in record
-/// order. A batch reads them once instead of once per recognition.
-type DatePolicies<'a> = BTreeMap<(DatePolicyId, u32), Vec<&'a DateConversionPolicyV1>>;
-fn date_policies(state: &DomainState) -> DatePolicies<'_> {
-    let mut policies = DatePolicies::new();
-    for p in state.records().of::<DateConversionPolicyV1>() {
-        policies.entry((p.id, p.version)).or_default().push(p);
-    }
-    policies
 }
 /// The recognitions a correction reverses for the allocations it lists: each
 /// disposal basis's, then each lot transfer's that moved a known cost.
@@ -170,7 +159,6 @@ impl AccountingAdapter {
         // prefix's.
         let mut postings = BTreeSet::new();
         let mut legs = BTreeSet::new();
-        let policies = date_policies(state);
         let mut lineages = BTreeSet::new();
         for r in recognitions {
             if !ids.insert(r.id)
@@ -184,9 +172,7 @@ impl AccountingAdapter {
             {
                 return Err(EngineError::invalid());
             }
-            operations.push(FrozenNativeOperationV1::Entry(Self::recognition(
-                r, state, &policies,
-            )?));
+            operations.push(FrozenNativeOperationV1::Entry(Self::recognition(r, state)?));
         }
         Ok(())
     }
@@ -228,7 +214,6 @@ impl AccountingAdapter {
                 }
             }
         }
-        let policies = date_policies(state);
         for c in corrections {
             let original = index
                 .recognitions
@@ -255,9 +240,7 @@ impl AccountingAdapter {
                 operations.push(FrozenNativeOperationV1::Entry(reversal));
             }
             for r in &c.replacement {
-                operations.push(FrozenNativeOperationV1::Entry(Self::recognition(
-                    r, state, &policies,
-                )?));
+                operations.push(FrozenNativeOperationV1::Entry(Self::recognition(r, state)?));
             }
             if operations.len() > 20_000 {
                 return Err(EngineError::invalid());
@@ -265,28 +248,14 @@ impl AccountingAdapter {
         }
         Ok(())
     }
-    fn recognition(
-        r: &RecognitionV1,
-        state: &DomainState,
-        policies: &DatePolicies,
-    ) -> Result<FrozenEntryV1, EngineError> {
+    fn recognition(r: &RecognitionV1, state: &DomainState) -> Result<FrozenEntryV1, EngineError> {
         let index = state.accounting().ok_or_else(EngineError::invalid)?;
         if !index.calendar_declared || index.recognitions.contains_key(&r.id) {
             return Err(EngineError::invalid());
         }
-        let mut policies = policies
-            .get(&(r.date_policy.id, r.date_policy.version))
-            .into_iter()
-            .flatten()
-            .copied();
-        let cached = index
-            .date_policies
-            .get(&(r.date_policy.id, r.date_policy.version));
-        let record = policies.next();
-        if policies.next().is_some() || (cached.is_some() && record.is_some() && cached != record) {
-            return Err(EngineError::invalid());
-        }
-        let policy = cached.or(record).ok_or_else(EngineError::invalid)?.clone();
+        let policy = DateConversionPolicyV1::named(state.records(), &r.date_policy)
+            .ok_or_else(EngineError::invalid)?
+            .clone();
         let (booking_date, value_date) = dates::mapping(&r.bookkeeping_date, &r.postings, &policy)?;
         let mut postings = vec![];
         for p in &r.postings {
@@ -693,8 +662,7 @@ impl AccountingAdapter {
         }
         for (r, e) in recognitions.into_iter().zip(entries) {
             if r.id != e.recognition_id
-                || r.date_policy.id != e.date_policy.id
-                || r.date_policy.version != e.date_policy.version
+                || r.date_policy != e.date_policy.reference()
                 || dates::mapping(&r.bookkeeping_date, &r.postings, &e.date_policy)?
                     != (e.booking_date.clone(), e.value_date.clone())
                 || r.postings.len() != e.postings.len()
@@ -735,32 +703,24 @@ impl AccountingAdapter {
         let through = state.through();
         state.advance_accounting(|index, records| {
             let index = index.ok_or_else(EngineError::invalid)?;
-            // A date policy the index lacks may still be a record of the
-            // prior prefix.
-            let declared = |wanted: &DateConversionPolicyV1| {
-                records
-                    .of::<DateConversionPolicyV1>()
-                    .find(|p| p.id == wanted.id && p.version == wanted.version)
-                    .cloned()
-            };
-            Self::advance_in_place(index, through, commit, bytes, declared, |_| Ok(()))
+            Self::advance_in_place(index, through, commit, bytes, records, |_| Ok(()))
         })
     }
     /// Move `index`, which ends at `prior_through`, over `commit` in place,
     /// with the checks of `advance_index`, then run `check` on the moved
-    /// index. `declared` gives the prior prefix's record with the ID and
-    /// version of a date policy the index lacks. The moved index keeps the
-    /// commit's step; on error the index is unchanged.
+    /// index. Each entry's date policy is the revision `records` holds under
+    /// its identity and version, written before `commit`. The moved index
+    /// keeps the commit's step; on error the index is unchanged.
     pub fn advance_in_place(
         index: &mut AccountingIndexV1,
         prior_through: CommitSeq,
         commit: &DomainCommitV1,
         bytes: &[u8],
-        declared: impl Fn(&DateConversionPolicyV1) -> Option<DateConversionPolicyV1>,
+        records: &Records,
         check: impl FnOnce(&AccountingIndexV1) -> Result<(), EngineError>,
     ) -> Result<(), EngineError> {
         let mut step = IndexStep::new(index.prefix.clone());
-        let result = Self::advance_steps(index, prior_through, commit, bytes, declared, &mut step)
+        let result = Self::advance_steps(index, prior_through, commit, bytes, records, &mut step)
             .and_then(|()| check(index));
         match result {
             Ok(()) => index.steps.push(step),
@@ -773,7 +733,7 @@ impl AccountingAdapter {
         prior_through: CommitSeq,
         commit: &DomainCommitV1,
         bytes: &[u8],
-        declared: impl Fn(&DateConversionPolicyV1) -> Option<DateConversionPolicyV1>,
+        records: &Records,
         step: &mut IndexStep,
     ) -> Result<(), EngineError> {
         if prior_through != index.prefix.through
@@ -807,6 +767,14 @@ impl AccountingAdapter {
         if batch.operations.is_empty() && commit.native_head_after != index.prefix.native_head {
             return Err(EngineError::invalid());
         }
+        // `records` may already hold the commit's own records, but an entry
+        // uses only a policy revision an earlier commit wrote.
+        let written: BTreeSet<_> = commit
+            .records
+            .iter()
+            .filter_map(DateConversionPolicyV1::of)
+            .map(|policy| policy.id)
+            .collect();
         for op in batch.operations {
             match op {
                 FrozenNativeOperationV1::Calendar(_) => {
@@ -839,14 +807,10 @@ impl AccountingAdapter {
                     }
                 }
                 FrozenNativeOperationV1::Entry(e) => {
-                    let known = match index
-                        .date_policies
-                        .get(&(e.date_policy.id, e.date_policy.version))
+                    if written.contains(&e.date_policy.id)
+                        || DateConversionPolicyV1::named(records, &e.date_policy.reference())
+                            != Some(&e.date_policy)
                     {
-                        Some(p) => p == &e.date_policy,
-                        None => declared(&e.date_policy).as_ref() == Some(&e.date_policy),
-                    };
-                    if !known {
                         return Err(EngineError::invalid());
                     }
                     for p in &e.postings {
@@ -900,30 +864,12 @@ impl AccountingAdapter {
             }
         }
         for record in &commit.records {
-            match record {
-                AuthoritativeRecordV1::DateConversionPolicy(p) => {
-                    if p.version == 0
-                        || index
-                            .date_policies
-                            .get(&(p.id, p.version))
-                            .is_some_and(|old| old != p)
-                    {
-                        return Err(EngineError::invalid());
-                    }
-                    if index
-                        .date_policies
-                        .insert((p.id, p.version), p.clone())
-                        .is_none()
-                    {
-                        step.date_policies.push((p.id, p.version));
-                    }
-                }
-                // A replacement keeps the lineage of the recognition it
-                // corrects, so a lineage may already be held.
-                AuthoritativeRecordV1::Recognition(r) if index.lineages.insert(r.lineage) => {
-                    step.lineages.push(r.lineage);
-                }
-                _ => {}
+            // A replacement keeps the lineage of the recognition it corrects,
+            // so a lineage may already be held.
+            if let AuthoritativeRecordV1::Recognition(r) = record
+                && index.lineages.insert(r.lineage)
+            {
+                step.lineages.push(r.lineage);
             }
         }
         index.prefix = AccountingPrefixV1 {

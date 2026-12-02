@@ -38,7 +38,7 @@ use currents_types::{
         ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationKindV1,
         ReconciliationRequestV1, ReconciliationStatus,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
@@ -349,7 +349,7 @@ impl World {
             },
             bookkeeping_date: date(posting),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         };
@@ -1278,10 +1278,13 @@ fn cur_017_3_cosmetic_tag_keeps_claim() {
     assert!(k.accounting_dependencies.contains(&RecordId::from(leg)));
     let tag = OrganizationRecordV1 {
         id: id(3600),
-        version: 1,
+        revision: RevisionV1 {
+            identity: id(3600),
+            version: 1,
+            prior: None,
+        },
         kind: OrganizationKindV1::Tag { parent: None },
         text: "groceries".into(),
-        supersedes: None,
     };
     let preview = OrganizationEngine::set(
         &world.state,

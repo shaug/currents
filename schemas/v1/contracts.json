@@ -1302,15 +1302,47 @@
                             },
                             "type": "string"
                           },
-                          "version": {
-                            "maximum": 4294967295,
-                            "minimum": 0,
-                            "type": "integer"
+                          "revision": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "identity": {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              "prior": {
+                                "anyOf": [
+                                  {
+                                    "format": "uuid",
+                                    "not": {
+                                      "const": "00000000-0000-0000-0000-000000000000"
+                                    },
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "version": {
+                                "maximum": 4294967295,
+                                "minimum": 0,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "identity",
+                              "version",
+                              "prior"
+                            ],
+                            "type": "object"
                           }
                         },
                         "required": [
                           "id",
-                          "version",
+                          "revision",
                           "conversion",
                           "bookkeeping"
                         ],
@@ -1844,7 +1876,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -1858,7 +1890,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -2503,7 +2535,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -2517,7 +2549,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -3671,7 +3703,7 @@
                         "date_policy": {
                           "additionalProperties": false,
                           "properties": {
-                            "id": {
+                            "identity": {
                               "format": "uuid",
                               "not": {
                                 "const": "00000000-0000-0000-0000-000000000000"
@@ -3685,7 +3717,7 @@
                             }
                           },
                           "required": [
-                            "id",
+                            "identity",
                             "version"
                           ],
                           "type": "object"
@@ -5480,7 +5512,7 @@
               "date_policy": {
                 "additionalProperties": false,
                 "properties": {
-                  "id": {
+                  "identity": {
                     "format": "uuid",
                     "not": {
                       "const": "00000000-0000-0000-0000-000000000000"
@@ -5494,7 +5526,7 @@
                   }
                 },
                 "required": [
-                  "id",
+                  "identity",
                   "version"
                 ],
                 "type": "object"
@@ -6062,36 +6094,53 @@
                           }
                         ]
                       },
-                      "supersedes": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "text": {
                         "maxLength": 1048576,
                         "type": "string"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "kind",
-                      "text",
-                      "supersedes"
+                      "text"
                     ],
                     "type": "object"
                   }
@@ -6585,7 +6634,7 @@
             "governing_policy": {
               "additionalProperties": false,
               "properties": {
-                "id": {
+                "identity": {
                   "format": "uuid",
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
@@ -6599,7 +6648,7 @@
                 }
               },
               "required": [
-                "id",
+                "identity",
                 "version"
               ],
               "type": "object"
@@ -7039,7 +7088,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -7053,7 +7102,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -7384,15 +7433,47 @@
                   },
                   "type": "string"
                 },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 }
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "conversion",
                 "bookkeeping"
               ],
@@ -7836,6 +7917,43 @@
                   ],
                   "type": "object"
                 },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
+                },
                 "source_precedence": {
                   "items": {
                     "format": "uuid",
@@ -7847,11 +7965,6 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "withholding_policy": {
                   "format": "uuid",
                   "not": {
@@ -7862,7 +7975,7 @@
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "policies",
                 "source_precedence",
                 "freshness_seconds",
@@ -7893,6 +8006,43 @@
                     "const": "00000000-0000-0000-0000-000000000000"
                   },
                   "type": "string"
+                },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 },
                 "units": {
                   "items": {
@@ -7933,16 +8083,11 @@
                   },
                   "maxItems": 16384,
                   "type": "array"
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "units"
               ],
               "type": "object"
@@ -8511,16 +8656,10 @@
                   },
                   "maxItems": 16384,
                   "type": "array"
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
                 "ownership"
               ],
               "type": "object"
@@ -10329,7 +10468,7 @@
                 "policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -10343,7 +10482,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -10516,7 +10655,7 @@
                 "date_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -10530,7 +10669,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -10985,7 +11124,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -10999,7 +11138,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -12233,36 +12372,53 @@
                     }
                   ]
                 },
-                "supersedes": {
-                  "anyOf": [
-                    {
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
                       },
                       "type": "string"
                     },
-                    {
-                      "type": "null"
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
                     }
-                  ]
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 },
                 "text": {
                   "maxLength": 1048576,
                   "type": "string"
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "kind",
-                "text",
-                "supersedes"
+                "text"
               ],
               "type": "object"
             }
@@ -14083,15 +14239,47 @@
                   },
                   "type": "string"
                 },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 }
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "basis",
                 "commitments",
                 "assumptions"
@@ -17953,7 +18141,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -17967,7 +18155,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -18463,7 +18651,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -18477,7 +18665,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -18796,7 +18984,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -18810,7 +18998,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -19759,7 +19947,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -19773,7 +19961,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -21956,6 +22144,43 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
+                },
                 "source": {
                   "oneOf": [
                     {
@@ -22041,31 +22266,11 @@
                       "type": "object"
                     }
                   ]
-                },
-                "supersedes": {
-                  "anyOf": [
-                    {
-                      "format": "uuid",
-                      "not": {
-                        "const": "00000000-0000-0000-0000-000000000000"
-                      },
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
-                "supersedes",
+                "revision",
                 "field",
                 "legs",
                 "change",
@@ -22855,6 +23060,43 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
+                },
                 "scope": {
                   "oneOf": [
                     {
@@ -22890,31 +23132,11 @@
                       "type": "object"
                     }
                   ]
-                },
-                "supersedes": {
-                  "anyOf": [
-                    {
-                      "format": "uuid",
-                      "not": {
-                        "const": "00000000-0000-0000-0000-000000000000"
-                      },
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
-                "supersedes",
+                "revision",
                 "scope",
                 "priority",
                 "predicate",
@@ -23435,7 +23657,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -23449,7 +23671,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -24292,13 +24514,6 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
-                "grant_id": {
-                  "format": "uuid",
-                  "not": {
-                    "const": "00000000-0000-0000-0000-000000000000"
-                  },
-                  "type": "string"
-                },
                 "id": {
                   "format": "uuid",
                   "not": {
@@ -24318,6 +24533,43 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
+                },
                 "rule_id": {
                   "format": "uuid",
                   "not": {
@@ -24329,32 +24581,11 @@
                   "maximum": 4294967295,
                   "minimum": 0,
                   "type": "integer"
-                },
-                "supersedes": {
-                  "anyOf": [
-                    {
-                      "format": "uuid",
-                      "not": {
-                        "const": "00000000-0000-0000-0000-000000000000"
-                      },
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
-                "supersedes",
-                "grant_id",
+                "revision",
                 "rule_id",
                 "rule_version",
                 "accounts",
@@ -25335,7 +25566,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -25349,7 +25580,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -34305,7 +34536,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -34319,7 +34550,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -35473,7 +35704,7 @@
                                     "date_policy": {
                                       "additionalProperties": false,
                                       "properties": {
-                                        "id": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
@@ -35487,7 +35718,7 @@
                                         }
                                       },
                                       "required": [
-                                        "id",
+                                        "identity",
                                         "version"
                                       ],
                                       "type": "object"
@@ -35815,7 +36046,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -35829,7 +36060,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -36737,7 +36968,7 @@
                           "date_policy": {
                             "additionalProperties": false,
                             "properties": {
-                              "id": {
+                              "identity": {
                                 "format": "uuid",
                                 "not": {
                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -36751,7 +36982,7 @@
                               }
                             },
                             "required": [
-                              "id",
+                              "identity",
                               "version"
                             ],
                             "type": "object"
@@ -37319,36 +37550,53 @@
                                       }
                                     ]
                                   },
-                                  "supersedes": {
-                                    "anyOf": [
-                                      {
+                                  "revision": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "identity": {
                                         "format": "uuid",
                                         "not": {
                                           "const": "00000000-0000-0000-0000-000000000000"
                                         },
                                         "type": "string"
                                       },
-                                      {
-                                        "type": "null"
+                                      "prior": {
+                                        "anyOf": [
+                                          {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "version": {
+                                        "maximum": 4294967295,
+                                        "minimum": 0,
+                                        "type": "integer"
                                       }
-                                    ]
+                                    },
+                                    "required": [
+                                      "identity",
+                                      "version",
+                                      "prior"
+                                    ],
+                                    "type": "object"
                                   },
                                   "text": {
                                     "maxLength": 1048576,
                                     "type": "string"
-                                  },
-                                  "version": {
-                                    "maximum": 4294967295,
-                                    "minimum": 0,
-                                    "type": "integer"
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "version",
+                                  "revision",
                                   "kind",
-                                  "text",
-                                  "supersedes"
+                                  "text"
                                 ],
                                 "type": "object"
                               }
@@ -37842,7 +38090,7 @@
                         "governing_policy": {
                           "additionalProperties": false,
                           "properties": {
-                            "id": {
+                            "identity": {
                               "format": "uuid",
                               "not": {
                                 "const": "00000000-0000-0000-0000-000000000000"
@@ -37856,7 +38104,7 @@
                             }
                           },
                           "required": [
-                            "id",
+                            "identity",
                             "version"
                           ],
                           "type": "object"
@@ -39158,7 +39406,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -39172,7 +39420,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -40164,7 +40412,7 @@
                         "date_policy": {
                           "additionalProperties": false,
                           "properties": {
-                            "id": {
+                            "identity": {
                               "format": "uuid",
                               "not": {
                                 "const": "00000000-0000-0000-0000-000000000000"
@@ -40178,7 +40426,7 @@
                             }
                           },
                           "required": [
-                            "id",
+                            "identity",
                             "version"
                           ],
                           "type": "object"
@@ -41810,7 +42058,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -41824,7 +42072,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -42618,7 +42866,7 @@
                         "date_policy": {
                           "additionalProperties": false,
                           "properties": {
-                            "id": {
+                            "identity": {
                               "format": "uuid",
                               "not": {
                                 "const": "00000000-0000-0000-0000-000000000000"
@@ -42632,7 +42880,7 @@
                             }
                           },
                           "required": [
-                            "id",
+                            "identity",
                             "version"
                           ],
                           "type": "object"
@@ -44001,7 +44249,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -44015,7 +44263,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -44823,7 +45071,7 @@
                         "date_policy": {
                           "additionalProperties": false,
                           "properties": {
-                            "id": {
+                            "identity": {
                               "format": "uuid",
                               "not": {
                                 "const": "00000000-0000-0000-0000-000000000000"
@@ -44837,7 +45085,7 @@
                             }
                           },
                           "required": [
-                            "id",
+                            "identity",
                             "version"
                           ],
                           "type": "object"
@@ -45411,7 +45659,7 @@
                         "date_policy": {
                           "additionalProperties": false,
                           "properties": {
-                            "id": {
+                            "identity": {
                               "format": "uuid",
                               "not": {
                                 "const": "00000000-0000-0000-0000-000000000000"
@@ -45425,7 +45673,7 @@
                             }
                           },
                           "required": [
-                            "id",
+                            "identity",
                             "version"
                           ],
                           "type": "object"
@@ -45996,7 +46244,7 @@
                             "date_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -46010,7 +46258,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -46608,7 +46856,7 @@
                                           "date_policy": {
                                             "additionalProperties": false,
                                             "properties": {
-                                              "id": {
+                                              "identity": {
                                                 "format": "uuid",
                                                 "not": {
                                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -46622,7 +46870,7 @@
                                               }
                                             },
                                             "required": [
-                                              "id",
+                                              "identity",
                                               "version"
                                             ],
                                             "type": "object"
@@ -47834,7 +48082,7 @@
                                           "date_policy": {
                                             "additionalProperties": false,
                                             "properties": {
-                                              "id": {
+                                              "identity": {
                                                 "format": "uuid",
                                                 "not": {
                                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -47848,7 +48096,7 @@
                                               }
                                             },
                                             "required": [
-                                              "id",
+                                              "identity",
                                               "version"
                                             ],
                                             "type": "object"
@@ -48539,7 +48787,7 @@
                                               "date_policy": {
                                                 "additionalProperties": false,
                                                 "properties": {
-                                                  "id": {
+                                                  "identity": {
                                                     "format": "uuid",
                                                     "not": {
                                                       "const": "00000000-0000-0000-0000-000000000000"
@@ -48553,7 +48801,7 @@
                                                   }
                                                 },
                                                 "required": [
-                                                  "id",
+                                                  "identity",
                                                   "version"
                                                 ],
                                                 "type": "object"
@@ -49765,7 +50013,7 @@
                                               "date_policy": {
                                                 "additionalProperties": false,
                                                 "properties": {
-                                                  "id": {
+                                                  "identity": {
                                                     "format": "uuid",
                                                     "not": {
                                                       "const": "00000000-0000-0000-0000-000000000000"
@@ -49779,7 +50027,7 @@
                                                   }
                                                 },
                                                 "required": [
-                                                  "id",
+                                                  "identity",
                                                   "version"
                                                 ],
                                                 "type": "object"
@@ -50463,15 +50711,47 @@
           },
           "type": "string"
         },
-        "version": {
-          "maximum": 4294967295,
-          "minimum": 0,
-          "type": "integer"
+        "revision": {
+          "additionalProperties": false,
+          "properties": {
+            "identity": {
+              "format": "uuid",
+              "not": {
+                "const": "00000000-0000-0000-0000-000000000000"
+              },
+              "type": "string"
+            },
+            "prior": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "not": {
+                    "const": "00000000-0000-0000-0000-000000000000"
+                  },
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "version": {
+              "maximum": 4294967295,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "identity",
+            "version",
+            "prior"
+          ],
+          "type": "object"
         }
       },
       "required": [
         "id",
-        "version",
+        "revision",
         "conversion",
         "bookkeeping"
       ],
@@ -51059,7 +51339,7 @@
                       "date_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -51073,7 +51353,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -51669,36 +51949,53 @@
                                         }
                                       ]
                                     },
-                                    "supersedes": {
-                                      "anyOf": [
-                                        {
+                                    "revision": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
                                           },
                                           "type": "string"
                                         },
-                                        {
-                                          "type": "null"
+                                        "prior": {
+                                          "anyOf": [
+                                            {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "version": {
+                                          "maximum": 4294967295,
+                                          "minimum": 0,
+                                          "type": "integer"
                                         }
-                                      ]
+                                      },
+                                      "required": [
+                                        "identity",
+                                        "version",
+                                        "prior"
+                                      ],
+                                      "type": "object"
                                     },
                                     "text": {
                                       "maxLength": 1048576,
                                       "type": "string"
-                                    },
-                                    "version": {
-                                      "maximum": 4294967295,
-                                      "minimum": 0,
-                                      "type": "integer"
                                     }
                                   },
                                   "required": [
                                     "id",
-                                    "version",
+                                    "revision",
                                     "kind",
-                                    "text",
-                                    "supersedes"
+                                    "text"
                                   ],
                                   "type": "object"
                                 }
@@ -52067,7 +52364,7 @@
                             "date_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -52081,7 +52378,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -52669,15 +52966,47 @@
                         },
                         "type": "string"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "conversion",
                       "bookkeeping"
                     ],
@@ -53121,6 +53450,43 @@
                         ],
                         "type": "object"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "source_precedence": {
                         "items": {
                           "format": "uuid",
@@ -53132,11 +53498,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "withholding_policy": {
                         "format": "uuid",
                         "not": {
@@ -53147,7 +53508,7 @@
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "policies",
                       "source_precedence",
                       "freshness_seconds",
@@ -53178,6 +53539,43 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
+                      },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "units": {
                         "items": {
@@ -53218,16 +53616,11 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "units"
                     ],
                     "type": "object"
@@ -53796,16 +54189,10 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
                       "ownership"
                     ],
                     "type": "object"
@@ -55614,7 +56001,7 @@
                       "policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -55628,7 +56015,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -55801,7 +56188,7 @@
                       "date_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -55815,7 +56202,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -56270,7 +56657,7 @@
                                   "governing_policy": {
                                     "additionalProperties": false,
                                     "properties": {
-                                      "id": {
+                                      "identity": {
                                         "format": "uuid",
                                         "not": {
                                           "const": "00000000-0000-0000-0000-000000000000"
@@ -56284,7 +56671,7 @@
                                       }
                                     },
                                     "required": [
-                                      "id",
+                                      "identity",
                                       "version"
                                     ],
                                     "type": "object"
@@ -57518,36 +57905,53 @@
                           }
                         ]
                       },
-                      "supersedes": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "text": {
                         "maxLength": 1048576,
                         "type": "string"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "kind",
-                      "text",
-                      "supersedes"
+                      "text"
                     ],
                     "type": "object"
                   }
@@ -59368,15 +59772,47 @@
                         },
                         "type": "string"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "basis",
                       "commitments",
                       "assumptions"
@@ -63238,7 +63674,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -63252,7 +63688,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -63748,7 +64184,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -63762,7 +64198,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -64081,7 +64517,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -64095,7 +64531,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -65044,7 +65480,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -65058,7 +65494,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -67241,6 +67677,43 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "source": {
                         "oneOf": [
                           {
@@ -67326,31 +67799,11 @@
                             "type": "object"
                           }
                         ]
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
+                      "revision",
                       "field",
                       "legs",
                       "change",
@@ -68140,6 +68593,43 @@
                         "minimum": 0,
                         "type": "integer"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "scope": {
                         "oneOf": [
                           {
@@ -68175,31 +68665,11 @@
                             "type": "object"
                           }
                         ]
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
+                      "revision",
                       "scope",
                       "priority",
                       "predicate",
@@ -68720,7 +69190,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -68734,7 +69204,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -69577,13 +70047,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "grant_id": {
-                        "format": "uuid",
-                        "not": {
-                          "const": "00000000-0000-0000-0000-000000000000"
-                        },
-                        "type": "string"
-                      },
                       "id": {
                         "format": "uuid",
                         "not": {
@@ -69603,6 +70066,43 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "rule_id": {
                         "format": "uuid",
                         "not": {
@@ -69614,32 +70114,11 @@
                         "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
-                      "grant_id",
+                      "revision",
                       "rule_id",
                       "rule_version",
                       "accounts",
@@ -70620,7 +71099,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -70634,7 +71113,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -71807,7 +72286,7 @@
               "policy": {
                 "additionalProperties": false,
                 "properties": {
-                  "id": {
+                  "identity": {
                     "format": "uuid",
                     "not": {
                       "const": "00000000-0000-0000-0000-000000000000"
@@ -71821,7 +72300,7 @@
                   }
                 },
                 "required": [
-                  "id",
+                  "identity",
                   "version"
                 ],
                 "type": "object"
@@ -72039,15 +72518,47 @@
                         },
                         "type": "string"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "conversion",
                       "bookkeeping"
                     ],
@@ -72491,6 +73002,43 @@
                         ],
                         "type": "object"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "source_precedence": {
                         "items": {
                           "format": "uuid",
@@ -72502,11 +73050,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "withholding_policy": {
                         "format": "uuid",
                         "not": {
@@ -72517,7 +73060,7 @@
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "policies",
                       "source_precedence",
                       "freshness_seconds",
@@ -72548,6 +73091,43 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
+                      },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "units": {
                         "items": {
@@ -72588,16 +73168,11 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "units"
                     ],
                     "type": "object"
@@ -73166,16 +73741,10 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
                       "ownership"
                     ],
                     "type": "object"
@@ -74984,7 +75553,7 @@
                       "policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -74998,7 +75567,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -75171,7 +75740,7 @@
                       "date_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -75185,7 +75754,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -75640,7 +76209,7 @@
                                   "governing_policy": {
                                     "additionalProperties": false,
                                     "properties": {
-                                      "id": {
+                                      "identity": {
                                         "format": "uuid",
                                         "not": {
                                           "const": "00000000-0000-0000-0000-000000000000"
@@ -75654,7 +76223,7 @@
                                       }
                                     },
                                     "required": [
-                                      "id",
+                                      "identity",
                                       "version"
                                     ],
                                     "type": "object"
@@ -76888,36 +77457,53 @@
                           }
                         ]
                       },
-                      "supersedes": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "text": {
                         "maxLength": 1048576,
                         "type": "string"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "kind",
-                      "text",
-                      "supersedes"
+                      "text"
                     ],
                     "type": "object"
                   }
@@ -78738,15 +79324,47 @@
                         },
                         "type": "string"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "basis",
                       "commitments",
                       "assumptions"
@@ -82608,7 +83226,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -82622,7 +83240,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -83118,7 +83736,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -83132,7 +83750,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -83451,7 +84069,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -83465,7 +84083,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -84414,7 +85032,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -84428,7 +85046,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -86611,6 +87229,43 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "source": {
                         "oneOf": [
                           {
@@ -86696,31 +87351,11 @@
                             "type": "object"
                           }
                         ]
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
+                      "revision",
                       "field",
                       "legs",
                       "change",
@@ -87510,6 +88145,43 @@
                         "minimum": 0,
                         "type": "integer"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "scope": {
                         "oneOf": [
                           {
@@ -87545,31 +88217,11 @@
                             "type": "object"
                           }
                         ]
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
+                      "revision",
                       "scope",
                       "priority",
                       "predicate",
@@ -88090,7 +88742,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -88104,7 +88756,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -88947,13 +89599,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "grant_id": {
-                        "format": "uuid",
-                        "not": {
-                          "const": "00000000-0000-0000-0000-000000000000"
-                        },
-                        "type": "string"
-                      },
                       "id": {
                         "format": "uuid",
                         "not": {
@@ -88973,6 +89618,43 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "rule_id": {
                         "format": "uuid",
                         "not": {
@@ -88984,32 +89666,11 @@
                         "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
-                      "grant_id",
+                      "revision",
                       "rule_id",
                       "rule_version",
                       "accounts",
@@ -89990,7 +90651,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -90004,7 +90665,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -92971,7 +93632,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -92985,7 +93646,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -93977,7 +94638,7 @@
             "date_policy": {
               "additionalProperties": false,
               "properties": {
-                "id": {
+                "identity": {
                   "format": "uuid",
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
@@ -93991,7 +94652,7 @@
                 }
               },
               "required": [
-                "id",
+                "identity",
                 "version"
               ],
               "type": "object"
@@ -95422,36 +96083,53 @@
                   }
                 ]
               },
-              "supersedes": {
-                "anyOf": [
-                  {
+              "revision": {
+                "additionalProperties": false,
+                "properties": {
+                  "identity": {
                     "format": "uuid",
                     "not": {
                       "const": "00000000-0000-0000-0000-000000000000"
                     },
                     "type": "string"
                   },
-                  {
-                    "type": "null"
+                  "prior": {
+                    "anyOf": [
+                      {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "version": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
                   }
-                ]
+                },
+                "required": [
+                  "identity",
+                  "version",
+                  "prior"
+                ],
+                "type": "object"
               },
               "text": {
                 "maxLength": 1048576,
                 "type": "string"
-              },
-              "version": {
-                "maximum": 4294967295,
-                "minimum": 0,
-                "type": "integer"
               }
             },
             "required": [
               "id",
-              "version",
+              "revision",
               "kind",
-              "text",
-              "supersedes"
+              "text"
             ],
             "type": "object"
           },
@@ -95730,7 +96408,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -95744,7 +96422,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -112565,7 +113243,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -112579,7 +113257,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -113733,7 +114411,7 @@
                                             "date_policy": {
                                               "additionalProperties": false,
                                               "properties": {
-                                                "id": {
+                                                "identity": {
                                                   "format": "uuid",
                                                   "not": {
                                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -113747,7 +114425,7 @@
                                                 }
                                               },
                                               "required": [
-                                                "id",
+                                                "identity",
                                                 "version"
                                               ],
                                               "type": "object"
@@ -114075,7 +114753,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -114089,7 +114767,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -114997,7 +115675,7 @@
                                   "date_policy": {
                                     "additionalProperties": false,
                                     "properties": {
-                                      "id": {
+                                      "identity": {
                                         "format": "uuid",
                                         "not": {
                                           "const": "00000000-0000-0000-0000-000000000000"
@@ -115011,7 +115689,7 @@
                                       }
                                     },
                                     "required": [
-                                      "id",
+                                      "identity",
                                       "version"
                                     ],
                                     "type": "object"
@@ -115579,36 +116257,53 @@
                                               }
                                             ]
                                           },
-                                          "supersedes": {
-                                            "anyOf": [
-                                              {
+                                          "revision": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "identity": {
                                                 "format": "uuid",
                                                 "not": {
                                                   "const": "00000000-0000-0000-0000-000000000000"
                                                 },
                                                 "type": "string"
                                               },
-                                              {
-                                                "type": "null"
+                                              "prior": {
+                                                "anyOf": [
+                                                  {
+                                                    "format": "uuid",
+                                                    "not": {
+                                                      "const": "00000000-0000-0000-0000-000000000000"
+                                                    },
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "version": {
+                                                "maximum": 4294967295,
+                                                "minimum": 0,
+                                                "type": "integer"
                                               }
-                                            ]
+                                            },
+                                            "required": [
+                                              "identity",
+                                              "version",
+                                              "prior"
+                                            ],
+                                            "type": "object"
                                           },
                                           "text": {
                                             "maxLength": 1048576,
                                             "type": "string"
-                                          },
-                                          "version": {
-                                            "maximum": 4294967295,
-                                            "minimum": 0,
-                                            "type": "integer"
                                           }
                                         },
                                         "required": [
                                           "id",
-                                          "version",
+                                          "revision",
                                           "kind",
-                                          "text",
-                                          "supersedes"
+                                          "text"
                                         ],
                                         "type": "object"
                                       }
@@ -116102,7 +116797,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -116116,7 +116811,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -117418,7 +118113,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -117432,7 +118127,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -118424,7 +119119,7 @@
                                 "date_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -118438,7 +119133,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -120070,7 +120765,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -120084,7 +120779,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -120878,7 +121573,7 @@
                                 "date_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -120892,7 +121587,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -122261,7 +122956,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -122275,7 +122970,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -123083,7 +123778,7 @@
                                 "date_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -123097,7 +123792,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -123671,7 +124366,7 @@
                                 "date_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -123685,7 +124380,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -124256,7 +124951,7 @@
                                     "date_policy": {
                                       "additionalProperties": false,
                                       "properties": {
-                                        "id": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
@@ -124270,7 +124965,7 @@
                                         }
                                       },
                                       "required": [
-                                        "id",
+                                        "identity",
                                         "version"
                                       ],
                                       "type": "object"
@@ -124868,7 +125563,7 @@
                                                   "date_policy": {
                                                     "additionalProperties": false,
                                                     "properties": {
-                                                      "id": {
+                                                      "identity": {
                                                         "format": "uuid",
                                                         "not": {
                                                           "const": "00000000-0000-0000-0000-000000000000"
@@ -124882,7 +125577,7 @@
                                                       }
                                                     },
                                                     "required": [
-                                                      "id",
+                                                      "identity",
                                                       "version"
                                                     ],
                                                     "type": "object"
@@ -126094,7 +126789,7 @@
                                                   "date_policy": {
                                                     "additionalProperties": false,
                                                     "properties": {
-                                                      "id": {
+                                                      "identity": {
                                                         "format": "uuid",
                                                         "not": {
                                                           "const": "00000000-0000-0000-0000-000000000000"
@@ -126108,7 +126803,7 @@
                                                       }
                                                     },
                                                     "required": [
-                                                      "id",
+                                                      "identity",
                                                       "version"
                                                     ],
                                                     "type": "object"
@@ -126799,7 +127494,7 @@
                                                       "date_policy": {
                                                         "additionalProperties": false,
                                                         "properties": {
-                                                          "id": {
+                                                          "identity": {
                                                             "format": "uuid",
                                                             "not": {
                                                               "const": "00000000-0000-0000-0000-000000000000"
@@ -126813,7 +127508,7 @@
                                                           }
                                                         },
                                                         "required": [
-                                                          "id",
+                                                          "identity",
                                                           "version"
                                                         ],
                                                         "type": "object"
@@ -128025,7 +128720,7 @@
                                                       "date_policy": {
                                                         "additionalProperties": false,
                                                         "properties": {
-                                                          "id": {
+                                                          "identity": {
                                                             "format": "uuid",
                                                             "not": {
                                                               "const": "00000000-0000-0000-0000-000000000000"
@@ -128039,7 +128734,7 @@
                                                           }
                                                         },
                                                         "required": [
-                                                          "id",
+                                                          "identity",
                                                           "version"
                                                         ],
                                                         "type": "object"
@@ -135773,7 +136468,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -135787,7 +136482,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -136941,7 +137636,7 @@
                                                 "date_policy": {
                                                   "additionalProperties": false,
                                                   "properties": {
-                                                    "id": {
+                                                    "identity": {
                                                       "format": "uuid",
                                                       "not": {
                                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -136955,7 +137650,7 @@
                                                     }
                                                   },
                                                   "required": [
-                                                    "id",
+                                                    "identity",
                                                     "version"
                                                   ],
                                                   "type": "object"
@@ -137283,7 +137978,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -137297,7 +137992,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -138205,7 +138900,7 @@
                                       "date_policy": {
                                         "additionalProperties": false,
                                         "properties": {
-                                          "id": {
+                                          "identity": {
                                             "format": "uuid",
                                             "not": {
                                               "const": "00000000-0000-0000-0000-000000000000"
@@ -138219,7 +138914,7 @@
                                           }
                                         },
                                         "required": [
-                                          "id",
+                                          "identity",
                                           "version"
                                         ],
                                         "type": "object"
@@ -138787,36 +139482,53 @@
                                                   }
                                                 ]
                                               },
-                                              "supersedes": {
-                                                "anyOf": [
-                                                  {
+                                              "revision": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "identity": {
                                                     "format": "uuid",
                                                     "not": {
                                                       "const": "00000000-0000-0000-0000-000000000000"
                                                     },
                                                     "type": "string"
                                                   },
-                                                  {
-                                                    "type": "null"
+                                                  "prior": {
+                                                    "anyOf": [
+                                                      {
+                                                        "format": "uuid",
+                                                        "not": {
+                                                          "const": "00000000-0000-0000-0000-000000000000"
+                                                        },
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "version": {
+                                                    "maximum": 4294967295,
+                                                    "minimum": 0,
+                                                    "type": "integer"
                                                   }
-                                                ]
+                                                },
+                                                "required": [
+                                                  "identity",
+                                                  "version",
+                                                  "prior"
+                                                ],
+                                                "type": "object"
                                               },
                                               "text": {
                                                 "maxLength": 1048576,
                                                 "type": "string"
-                                              },
-                                              "version": {
-                                                "maximum": 4294967295,
-                                                "minimum": 0,
-                                                "type": "integer"
                                               }
                                             },
                                             "required": [
                                               "id",
-                                              "version",
+                                              "revision",
                                               "kind",
-                                              "text",
-                                              "supersedes"
+                                              "text"
                                             ],
                                             "type": "object"
                                           }
@@ -139310,7 +140022,7 @@
                                     "governing_policy": {
                                       "additionalProperties": false,
                                       "properties": {
-                                        "id": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
@@ -139324,7 +140036,7 @@
                                         }
                                       },
                                       "required": [
-                                        "id",
+                                        "identity",
                                         "version"
                                       ],
                                       "type": "object"
@@ -140626,7 +141338,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -140640,7 +141352,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -141632,7 +142344,7 @@
                                     "date_policy": {
                                       "additionalProperties": false,
                                       "properties": {
-                                        "id": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
@@ -141646,7 +142358,7 @@
                                         }
                                       },
                                       "required": [
-                                        "id",
+                                        "identity",
                                         "version"
                                       ],
                                       "type": "object"
@@ -143278,7 +143990,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -143292,7 +144004,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -144086,7 +144798,7 @@
                                     "date_policy": {
                                       "additionalProperties": false,
                                       "properties": {
-                                        "id": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
@@ -144100,7 +144812,7 @@
                                         }
                                       },
                                       "required": [
-                                        "id",
+                                        "identity",
                                         "version"
                                       ],
                                       "type": "object"
@@ -145469,7 +146181,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -145483,7 +146195,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -146291,7 +147003,7 @@
                                     "date_policy": {
                                       "additionalProperties": false,
                                       "properties": {
-                                        "id": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
@@ -146305,7 +147017,7 @@
                                         }
                                       },
                                       "required": [
-                                        "id",
+                                        "identity",
                                         "version"
                                       ],
                                       "type": "object"
@@ -146879,7 +147591,7 @@
                                     "date_policy": {
                                       "additionalProperties": false,
                                       "properties": {
-                                        "id": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
@@ -146893,7 +147605,7 @@
                                         }
                                       },
                                       "required": [
-                                        "id",
+                                        "identity",
                                         "version"
                                       ],
                                       "type": "object"
@@ -147464,7 +148176,7 @@
                                         "date_policy": {
                                           "additionalProperties": false,
                                           "properties": {
-                                            "id": {
+                                            "identity": {
                                               "format": "uuid",
                                               "not": {
                                                 "const": "00000000-0000-0000-0000-000000000000"
@@ -147478,7 +148190,7 @@
                                             }
                                           },
                                           "required": [
-                                            "id",
+                                            "identity",
                                             "version"
                                           ],
                                           "type": "object"
@@ -148076,7 +148788,7 @@
                                                       "date_policy": {
                                                         "additionalProperties": false,
                                                         "properties": {
-                                                          "id": {
+                                                          "identity": {
                                                             "format": "uuid",
                                                             "not": {
                                                               "const": "00000000-0000-0000-0000-000000000000"
@@ -148090,7 +148802,7 @@
                                                           }
                                                         },
                                                         "required": [
-                                                          "id",
+                                                          "identity",
                                                           "version"
                                                         ],
                                                         "type": "object"
@@ -149302,7 +150014,7 @@
                                                       "date_policy": {
                                                         "additionalProperties": false,
                                                         "properties": {
-                                                          "id": {
+                                                          "identity": {
                                                             "format": "uuid",
                                                             "not": {
                                                               "const": "00000000-0000-0000-0000-000000000000"
@@ -149316,7 +150028,7 @@
                                                           }
                                                         },
                                                         "required": [
-                                                          "id",
+                                                          "identity",
                                                           "version"
                                                         ],
                                                         "type": "object"
@@ -150007,7 +150719,7 @@
                                                           "date_policy": {
                                                             "additionalProperties": false,
                                                             "properties": {
-                                                              "id": {
+                                                              "identity": {
                                                                 "format": "uuid",
                                                                 "not": {
                                                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -150021,7 +150733,7 @@
                                                               }
                                                             },
                                                             "required": [
-                                                              "id",
+                                                              "identity",
                                                               "version"
                                                             ],
                                                             "type": "object"
@@ -151233,7 +151945,7 @@
                                                           "date_policy": {
                                                             "additionalProperties": false,
                                                             "properties": {
-                                                              "id": {
+                                                              "identity": {
                                                                 "format": "uuid",
                                                                 "not": {
                                                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -151247,7 +151959,7 @@
                                                               }
                                                             },
                                                             "required": [
-                                                              "id",
+                                                              "identity",
                                                               "version"
                                                             ],
                                                             "type": "object"
@@ -161211,7 +161923,7 @@
                           "governing_policy": {
                             "additionalProperties": false,
                             "properties": {
-                              "id": {
+                              "identity": {
                                 "format": "uuid",
                                 "not": {
                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -161225,7 +161937,7 @@
                               }
                             },
                             "required": [
-                              "id",
+                              "identity",
                               "version"
                             ],
                             "type": "object"
@@ -162379,7 +163091,7 @@
                                           "date_policy": {
                                             "additionalProperties": false,
                                             "properties": {
-                                              "id": {
+                                              "identity": {
                                                 "format": "uuid",
                                                 "not": {
                                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -162393,7 +163105,7 @@
                                               }
                                             },
                                             "required": [
-                                              "id",
+                                              "identity",
                                               "version"
                                             ],
                                             "type": "object"
@@ -162826,7 +163538,7 @@
                               "date_policy": {
                                 "additionalProperties": false,
                                 "properties": {
-                                  "id": {
+                                  "identity": {
                                     "format": "uuid",
                                     "not": {
                                       "const": "00000000-0000-0000-0000-000000000000"
@@ -162840,7 +163552,7 @@
                                   }
                                 },
                                 "required": [
-                                  "id",
+                                  "identity",
                                   "version"
                                 ],
                                 "type": "object"
@@ -164171,7 +164883,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -164185,7 +164897,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -164993,7 +165705,7 @@
                           "date_policy": {
                             "additionalProperties": false,
                             "properties": {
-                              "id": {
+                              "identity": {
                                 "format": "uuid",
                                 "not": {
                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -165007,7 +165719,7 @@
                               }
                             },
                             "required": [
-                              "id",
+                              "identity",
                               "version"
                             ],
                             "type": "object"
@@ -165484,7 +166196,7 @@
             "governing_policy": {
               "additionalProperties": false,
               "properties": {
-                "id": {
+                "identity": {
                   "format": "uuid",
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
@@ -165498,7 +166210,7 @@
                 }
               },
               "required": [
-                "id",
+                "identity",
                 "version"
               ],
               "type": "object"
@@ -166652,7 +167364,7 @@
                             "date_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -166666,7 +167378,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"

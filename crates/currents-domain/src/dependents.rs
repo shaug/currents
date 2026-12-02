@@ -28,8 +28,8 @@ pub struct OrganizationQuestionV1 {
 }
 
 /// Each current organization record and each current owner assignment that
-/// holds a value on one of `legs`, with that leg, in record order. A version
-/// that a later one supersedes, and a version that clears the value, ask
+/// holds a value on one of `legs`, with that leg, in record order. A
+/// revision that a later one follows, and one that clears the value, ask
 /// nothing.
 pub(crate) fn organization_on(
     state: &DomainState,
@@ -42,8 +42,10 @@ pub(crate) fn organization_on(
     };
     let superseded: BTreeSet<RecordId> = organized()
         .filter_map(|(_, record)| match record {
-            AuthoritativeRecordV1::Organization(o) => o.supersedes.map(RecordId::from),
-            AuthoritativeRecordV1::OrganizationAssignment(a) => a.supersedes.map(RecordId::from),
+            AuthoritativeRecordV1::Organization(o) => o.revision.prior.map(RecordId::from),
+            AuthoritativeRecordV1::OrganizationAssignment(a) => {
+                a.revision.prior.map(RecordId::from)
+            }
             _ => None,
         })
         .collect();

@@ -1,6 +1,7 @@
 //! Proposals for corrections to an accepted recognition.
 use crate::dependents::{self, Change, Dependents, OrganizationQuestionV1};
 use crate::investments::{InvestmentEngine, basis, quantity::day};
+use crate::organization::{assignment_id, next_revision};
 use crate::recognition::Admission;
 use crate::replay::Overlay;
 use currents_types::{
@@ -810,9 +811,10 @@ fn refuse_dependents(
 /// The organization records that answer `questions`, in request order, or
 /// `None` when the request gives no answer. Each question's record needs
 /// exactly one answer, on the `replacing` legs only. A record's answer is its
-/// successor version: the next version, which supersedes it. An assignment's answer gives the value each listed leg takes, in leg
-/// order; the plan releases the assignment and writes a first version on
-/// each leg. `organization::validate` checks the rest.
+/// next revision, whose prior is the asked record. An assignment's answer
+/// gives the value each listed leg takes, in leg order; the plan releases the
+/// assignment with its next revision and writes a first revision on each leg.
+/// `organization::validate` checks the rest.
 pub(crate) fn remapped(
     state: &DomainState,
     questions: &[OrganizationQuestionV1],
@@ -830,7 +832,8 @@ pub(crate) fn remapped(
         match answer {
             OrganizationRemapV1::Record(next) => {
                 let old = next
-                    .supersedes
+                    .revision
+                    .prior
                     .ok_or_else(|| EngineError::refused("remapping"))?;
                 if !affected.contains(&old.into())
                     || !answered.insert(RecordId::from(old))
@@ -860,18 +863,11 @@ pub(crate) fn remapped(
                 {
                     return Err(EngineError::refused("remapping").naming(prior.id));
                 }
+                let id = assignment_id(prior.field, *retired, Some(prior.id))?;
                 records.push(AuthoritativeRecordV1::OrganizationAssignment(
                     OrganizationAssignmentV1 {
-                        id: crate::organization::assignment_id(
-                            prior.field,
-                            *retired,
-                            Some(prior.id),
-                        )?,
-                        version: prior
-                            .version
-                            .checked_add(1)
-                            .ok_or_else(|| EngineError::refused("remapping").naming(prior.id))?,
-                        supersedes: Some(prior.id),
+                        id,
+                        revision: next_revision(id, Some((prior.id, &prior.revision)))?,
                         field: prior.field,
                         legs: prior.legs.clone(),
                         change: ValueChangeV1::Clear,
@@ -879,11 +875,11 @@ pub(crate) fn remapped(
                     },
                 ));
                 for value in &remap.values {
+                    let id = assignment_id(prior.field, value.leg, None)?;
                     records.push(AuthoritativeRecordV1::OrganizationAssignment(
                         OrganizationAssignmentV1 {
-                            id: crate::organization::assignment_id(prior.field, value.leg, None)?,
-                            version: 1,
-                            supersedes: None,
+                            id,
+                            revision: next_revision(id, None)?,
                             field: prior.field,
                             legs: vec![value.leg],
                             change: ValueChangeV1::Set {
@@ -904,9 +900,9 @@ pub(crate) fn remapped(
 }
 
 /// The answers that `records`, a leg correction's or family remap's
-/// organization records in plan order, give: a record's successor version,
-/// or an assignment's release followed by the first version it writes on
-/// each leg.
+/// organization records in plan order, give: a record's next revision, or an
+/// assignment's release followed by the first revision it writes on each
+/// leg.
 pub(crate) fn answers(
     records: &[AuthoritativeRecordV1],
 ) -> Result<Vec<OrganizationRemapV1>, EngineError> {
@@ -916,7 +912,8 @@ pub(crate) fn answers(
             AuthoritativeRecordV1::Organization(o) => {
                 answers.push(OrganizationRemapV1::Record(o.clone()));
             }
-            AuthoritativeRecordV1::OrganizationAssignment(a) => match (a.supersedes, &a.change) {
+            AuthoritativeRecordV1::OrganizationAssignment(a) => match (a.revision.prior, &a.change)
+            {
                 (Some(supersedes), ValueChangeV1::Clear) => {
                     answers.push(OrganizationRemapV1::Assignment(AssignmentRemapV1 {
                         supersedes,

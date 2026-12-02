@@ -711,13 +711,13 @@ pub fn trade(
             postings,
             bookkeeping_date: bookkeeping,
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         },
         interpretation: adopted,
         governing_policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
     }
@@ -805,7 +805,7 @@ pub fn action_terms_on(
         ],
         bookkeeping_date: on.clone(),
         date_policy: DatePolicyReferenceV1 {
-            id: id(103),
+            identity: id(103),
             version: 1,
         },
     }

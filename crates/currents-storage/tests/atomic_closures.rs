@@ -26,7 +26,7 @@ use currents_types::{
     },
     ledger::{AuthorityKind, DecisionKind, FinancialEventV1, FinancialLegV1, InterpretationV1},
     policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{SourceValue, TemporalValue},
 };
@@ -691,6 +691,7 @@ async fn cur_015_initial_multidate_batch_is_atomic_and_replayable() {
         .unwrap();
     let mut replayed = prior;
     replayed.set_accounting(rebuilt);
+    fixtures::hold(&mut replayed, &metadata_commit);
     let final_index = store
         .history()
         .rebuild_commit(&destination, &replayed, &commit, &mut EvidenceHashes::new())
@@ -712,7 +713,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
     }
     let policy = DatasetPolicyV1 {
         id: id(7000),
-        version: 1,
+        revision: RevisionV1::first(id(7000)),
         policies: PolicyVersionsV1 {
             selection: 1,
             recognition: 1,
@@ -765,7 +766,7 @@ async fn cur_015_revision_family_preserves_prefix_and_rejects_forks() {
             reason: "Synthetic structural family only".into(),
         },
         governing_policy: PolicyReferenceV1 {
-            id: policy.id,
+            identity: policy.id,
             version: 1,
         },
     };

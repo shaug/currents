@@ -30,7 +30,7 @@ use currents_types::{
         AccountOriginV1, ActivityRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
         SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::{DomainState, Records},
     time::{RecordedInstant, TemporalValue},
 };
@@ -235,10 +235,13 @@ async fn cur_016_2_replayed_retirement_blocks_correction() {
         r.remapping
             .push(OrganizationRemapV1::Record(OrganizationRecordV1 {
                 id: fixture::id(9600),
-                version: 2,
+                revision: RevisionV1 {
+                    identity: fixture::id(9603),
+                    version: 2,
+                    prior: Some(fixture::id(9603)),
+                },
                 kind: OrganizationKindV1::Note { targets: vec![] },
                 text: "Requires a leg correction".into(),
-                supersedes: Some(fixture::id(9603)),
             }))
     });
     reject(|r| r.replacement[0].postings[0].account_id = fixture::id::<AccountId>(9601));

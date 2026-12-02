@@ -65,7 +65,7 @@ pub(crate) fn clearing_family(
             retired_recognitions: vec![],
             interpretation: interpretation.clone(),
             governing_policy: PolicyReferenceV1 {
-                id: id(104),
+                identity: id(104),
                 version: 1,
             },
         },
@@ -133,7 +133,7 @@ pub(crate) fn clearing_family(
             },
             bookkeeping_date: day.clone(),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         });

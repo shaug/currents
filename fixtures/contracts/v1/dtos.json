@@ -176,7 +176,7 @@
               "legs": []
             },
             "governing_policy": {
-              "id": "00000000-0000-0000-0000-000000000001",
+              "identity": "00000000-0000-0000-0000-000000000001",
               "version": 1
             },
             "interpretation": {
@@ -216,7 +216,7 @@
                 "original_text": "synthetic"
               },
               "date_policy": {
-                "id": "00000000-0000-0000-0000-000000000001",
+                "identity": "00000000-0000-0000-0000-000000000001",
                 "version": 1
               },
               "evidence_allocations": [],
@@ -245,7 +245,7 @@
         "legs": []
       },
       "governing_policy": {
-        "id": "00000000-0000-0000-0000-000000000001",
+        "identity": "00000000-0000-0000-0000-000000000001",
         "version": 1
       },
       "interpretation": {
@@ -265,15 +265,18 @@
     "records": [
       {
         "id": "00000000-0000-0000-0000-000000000002",
-        "version": 1,
+        "revision": {
+          "identity": "00000000-0000-0000-0000-000000000002",
+          "version": 1,
+          "prior": null
+        },
         "kind": {
           "kind": "Category",
           "value": {
             "parent": null
           }
         },
-        "text": "synthetic",
-        "supersedes": null
+        "text": "synthetic"
       }
     ],
     "values": [

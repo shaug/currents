@@ -585,7 +585,7 @@ fn adoption(n: u32, sale: u32, day: &str, postings: &[(u32, Amount)]) -> Disposa
                 .collect(),
             bookkeeping_date: on.clone(),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         },
@@ -1040,7 +1040,7 @@ fn cur_022_corrections_refuse_allocations() {
     let state = adopted(&state, &request);
     let correction = reissued(&state, request.terms.recognition_id, 9100);
     let policy = PolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     };
     let unsupported = |result: Result<(), EngineError>| {
@@ -2479,7 +2479,7 @@ fn lot_transfer(n: u32, selection: LotSelectionV1, cost: Option<Amount>) -> LotT
             ],
             bookkeeping_date: on.clone(),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         }),
