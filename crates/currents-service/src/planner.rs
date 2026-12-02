@@ -9,18 +9,16 @@ use currents_domain::policy::PolicyEngine;
 use currents_domain::position::PositionEngine;
 use currents_planning::{calendar::CalendarEngine, commitments::CommitmentEngine};
 use currents_protocol::{
-    ApprovalScopeV1, CommandBodyV1, OperationV1, QueryKindV1, QueryOutputV1, QueryResponseV1,
-    QueryV1,
+    ApprovalScopeV1, CommandBodyV1, OperationV1, QueryOutputV1, QueryResponseV1, QueryV1,
 };
 use currents_storage::Writer;
 use currents_types::{
     accounting::FrozenNativeOperationV1,
     commands::EffectsV1,
     errors::{EngineError, ErrorClass, Health},
-    ids::{CommandId, ComponentId, Id, RecordId},
+    ids::{CommandId, Id},
     ledger::DecisionKind,
     policy::{PolicyReferenceV1, SetDatasetPolicyV1},
-    queries::AccountScope,
     records::AuthoritativeRecordV1,
     state::DomainState,
     time::ReadBasis,
@@ -226,31 +224,15 @@ impl CommandPlanner for DomainPlanner {
         state: &DomainState,
         trail: &AuditTrail,
     ) -> Result<QueryResponseV1, EngineError> {
-        let output = match query.kind {
-            QueryKindV1::QueryPosition => QueryOutputV1::Position(PositionEngine::query_traced(
-                state,
-                &query.basis,
-                &AccountScope {
-                    accounts: query.accounts.clone(),
-                    components: query
-                        .records
-                        .iter()
-                        .map(|id| component(state, *id))
-                        .collect::<Result<_, _>>()?,
-                },
-                Some(trail),
-            )?),
-            QueryKindV1::Explain => {
-                if !query.accounts.is_empty() {
-                    return Err(EngineError::refused("accounts"));
-                }
-                let [component] = query.records.as_slice() else {
-                    return Err(EngineError::refused("records"));
-                };
+        let output = match query {
+            QueryV1::QueryPosition(position) => QueryOutputV1::Position(
+                PositionEngine::query_traced(state, &position.basis, &position.scope, Some(trail))?,
+            ),
+            QueryV1::Explain(explain) => {
                 QueryOutputV1::Explanation(PositionEngine::explain_traced(
                     state,
-                    &query.basis,
-                    self::component(state, *component)?,
+                    &explain.basis,
+                    explain.component,
                     Some(trail),
                 )?)
             }
@@ -258,19 +240,10 @@ impl CommandPlanner for DomainPlanner {
         };
         Ok(QueryResponseV1 {
             processed_head: state.through(),
-            basis: query.basis.clone(),
+            basis: query.basis().clone(),
             health: vec![Health::Healthy],
             output,
         })
-    }
-}
-
-/// The account component `id` names. A query's records may name any kind,
-/// so a position query checks that each names a component.
-fn component(state: &DomainState, id: RecordId) -> Result<ComponentId, EngineError> {
-    match state.records().get(&id) {
-        Some(AuthoritativeRecordV1::AccountComponent(c)) => Ok(c.id),
-        _ => Err(EngineError::refused("records").naming(id)),
     }
 }
 

@@ -534,8 +534,7 @@ mod independence {
         };
         assert_eq!(policy.freshness_seconds, Seconds(300));
         assert_eq!(policy.policies.timezone_data, "synthetic");
-        let mut query = fixture.query();
-        query.basis.through_commit = CommitSeq(1);
+        let query = fixture.review_query(CommitSeq(1), vec![id(700)]);
         fixture.service.query(fixture.ctx(), query).await.unwrap();
         // A full replay into a fresh destination produces the same state.
         recover_service(&fixture.service).await;
