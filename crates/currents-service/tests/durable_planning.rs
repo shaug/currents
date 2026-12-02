@@ -25,7 +25,7 @@ use currents_types::{
     planning::{
         CivilDateV1, CommitmentSupersessionV1, CommitmentV1, ForecastCalendarDataV1,
         OccurrenceKeyV1, OccurrenceRemapV1, PlannedLegV1, PlanningAmountsV1, PlanningEmptyV1,
-        PlanningExceptionActionV1, PlanningExceptionV1, RecurrenceCadenceV1, RecurrenceV1,
+        PlanningExceptionActionV1, PlanningExceptionV1, RecurrenceIntervalV1, RecurrenceV1,
         SettlementRuleV1,
     },
     records::AuthoritativeRecordV1,
@@ -36,6 +36,12 @@ use service_api::*;
 use std::{path::Path, sync::Arc};
 use support::{Fixture, id};
 
+fn daily(interval: u32) -> RecurrenceV1 {
+    RecurrenceV1::Daily(RecurrenceIntervalV1 { interval })
+}
+fn weekly(interval: u32) -> RecurrenceV1 {
+    RecurrenceV1::Weekly(RecurrenceIntervalV1 { interval })
+}
 fn date(s: &str) -> CivilDateV1 {
     serde_json::from_value(serde_json::json!(s)).unwrap()
 }
@@ -250,23 +256,13 @@ fn commitment(
     c.due_date = c.start;
     c.end = None;
     c.exceptions.clear();
-    c.recurrence = RecurrenceV1 {
-        cadence: RecurrenceCadenceV1::Daily,
-        interval: 1,
-        month: None,
-        day: None,
-    };
+    c.recurrence = daily(1);
     c.settlement = SettlementRuleV1::SameDay(PlanningEmptyV1 {});
-    c.amounts = PlanningAmountsV1 {
-        nominal: SourceValue::Known(Amount {
-            coefficient: 101,
-            scale: 2,
-            unit_id: unit,
-        }),
-        low: SourceValue::Unknown,
-        base: SourceValue::Unknown,
-        high: SourceValue::Unknown,
-    };
+    c.amounts = PlanningAmountsV1::Nominal(Amount {
+        coefficient: 101,
+        scale: 2,
+        unit_id: unit,
+    });
     c.legs = vec![PlannedLegV1 {
         id: id(51_001),
         account_id: account,
@@ -303,7 +299,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     // Amount/date-only revision retains key identity and generation.
     c.version = 2;
     c.due_date = date("2024-01-02");
-    c.amounts.nominal = SourceValue::Known(Amount {
+    c.amounts = PlanningAmountsV1::Nominal(Amount {
         coefficient: 251,
         scale: 2,
         unit_id: unit,
@@ -322,7 +318,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     c.series_generation = 2;
     c.start = date("2024-01-03");
     c.due_date = c.start;
-    c.recurrence.cadence = RecurrenceCadenceV1::Weekly;
+    c.recurrence = weekly(1);
     c.supersession = Some(CommitmentSupersessionV1 {
         prior_version: 2,
         prior_generation: 1,
@@ -343,7 +339,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     // Second transition chains the first remap into generation 3.
     c.version = 4;
     c.series_generation = 3;
-    c.recurrence.interval = 2;
+    c.recurrence = weekly(2);
     c.supersession = Some(CommitmentSupersessionV1 {
         prior_version: 3,
         prior_generation: 2,
@@ -557,8 +553,7 @@ async fn durable_boundary_regressions(
         first.start = date(initial);
         first.due_date = first.start;
         first.end = None;
-        first.recurrence.cadence = RecurrenceCadenceV1::Daily;
-        first.recurrence.interval = 1;
+        first.recurrence = daily(1);
         first.exceptions = vec![PlanningExceptionV1 {
             ordinal: Ordinal(0),
             action: PlanningExceptionActionV1::Replace,
@@ -569,7 +564,7 @@ async fn durable_boundary_regressions(
         let mut second = first.clone();
         second.version = 2;
         second.series_generation = 2;
-        second.recurrence.cadence = RecurrenceCadenceV1::Weekly;
+        second.recurrence = weekly(1);
         second.start = date(transition);
         second.due_date = second.start;
         second.exceptions.clear();
@@ -590,8 +585,7 @@ async fn durable_boundary_regressions(
         let mut third = earlier_anchor.clone();
         third.version += 1;
         third.series_generation += 1;
-        third.recurrence.cadence = RecurrenceCadenceV1::Daily;
-        third.recurrence.interval = 2;
+        third.recurrence = daily(2);
         third.due_date = third.start;
         third.supersession = Some(CommitmentSupersessionV1 {
             prior_version: earlier_anchor.version,
@@ -927,14 +921,14 @@ async fn cur_025_set_commitment_route() {
     f.service = f.reopen().await;
     support::recover_service(&f.service).await;
     let amount = |coefficient| {
-        SourceValue::Known(Amount {
+        PlanningAmountsV1::Nominal(Amount {
             coefficient,
             scale: 2,
             unit_id: unit,
         })
     };
     let mut first = commitment(&calendar.calendar_data(), unit, account);
-    first.amounts.nominal = amount(110);
+    first.amounts = amount(110);
     first.legs[0].amounts = first.amounts.clone();
     // The revision moves the leg to the catalog's other account.
     let other = f
@@ -946,7 +940,7 @@ async fn cur_025_set_commitment_route() {
         .unwrap();
     let mut second = first.clone();
     second.version = 2;
-    second.amounts.nominal = amount(250);
+    second.amounts = amount(250);
     second.legs[0].amounts = second.amounts.clone();
     second.legs[0].account_id = other;
 

@@ -2,17 +2,11 @@
   "records": {
     "Commitment": {
       "amounts": {
-        "base": {
-          "state": "Missing"
-        },
-        "high": {
-          "state": "Missing"
-        },
-        "low": {
-          "state": "Missing"
-        },
-        "nominal": {
-          "state": "Missing"
+        "kind": "Nominal",
+        "value": {
+          "coefficient": "100",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
         }
       },
       "due_date": "2026-11-09",
@@ -28,10 +22,8 @@
         "reason": "synthetic"
       },
       "recurrence": {
-        "cadence": "Once",
-        "day": null,
-        "interval": 1,
-        "month": null
+        "kind": "Once",
+        "value": {}
       },
       "recurrence_version": 1,
       "settlement": {
@@ -1458,17 +1450,11 @@
     },
     "SetCommitment": {
       "amounts": {
-        "base": {
-          "state": "Missing"
-        },
-        "high": {
-          "state": "Missing"
-        },
-        "low": {
-          "state": "Missing"
-        },
-        "nominal": {
-          "state": "Missing"
+        "kind": "Nominal",
+        "value": {
+          "coefficient": "100",
+          "scale": 0,
+          "unit_id": "00000000-0000-0000-0000-000000000001"
         }
       },
       "due_date": "2026-11-09",
@@ -1484,10 +1470,8 @@
         "reason": "synthetic"
       },
       "recurrence": {
-        "cadence": "Once",
-        "day": null,
-        "interval": 1,
-        "month": null
+        "kind": "Once",
+        "value": {}
       },
       "recurrence_version": 1,
       "settlement": {

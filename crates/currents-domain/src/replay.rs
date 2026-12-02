@@ -178,9 +178,7 @@ fn apply_with(
             | AuthoritativeRecordV1::ReconciliationDisposition(_)
             | AuthoritativeRecordV1::Review(_) => {}
         }
-        if let Some(id) = record.id() {
-            written.push((id, record));
-        }
+        written.push((record.id(), record));
     }
     // The organization, proposal and rule checks read no dataset policies
     // and refuse a commit before its policies do, so a commit whose policies
@@ -404,7 +402,7 @@ pub(crate) fn written(
 ) -> BTreeMap<RecordId, Option<AuthoritativeRecordV1>> {
     records
         .iter()
-        .filter_map(|record| Some((record.id()?, Some(record.clone()))))
+        .map(|record| (record.id(), Some(record.clone())))
         .collect()
 }
 /// `records` with nothing over them.

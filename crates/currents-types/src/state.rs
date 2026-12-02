@@ -13,10 +13,10 @@ use crate::{
         CorporateActionId, CorrectionRevisionId, DatasetId, DatasetPolicyId, DatePolicyId,
         DecisionId, Digest, DisposalBasisId, EventId, ExpiryId, FacetId, ForecastRunId,
         FxExchangeId, FxRatesId, Id, LegId, LoanPaymentId, LotTransferId, ManifestId,
-        ManualObservationId, ObservationId, OrganizationId, ParseProductId, PerimeterId,
-        PolicyRevisionId, PositionId, ProposalId, ReceiptId, RecognitionId, RecordId, ReemissionId,
-        ReinvestmentId, RelationshipParseId, ReviewId, RuleGrantId, RuleId, ScenarioId, SecurityId,
-        SegmentId, SnapshotId, SplitCorrectionId, TradeId, UnitCatalogId,
+        ManualObservationId, ObservationId, OccurrenceMatchId, OrganizationId, ParseProductId,
+        PerimeterId, PolicyRevisionId, PositionId, ProposalId, ReceiptId, RecognitionId, RecordId,
+        ReemissionId, ReinvestmentId, RelationshipParseId, ReviewId, RuleGrantId, RuleId,
+        ScenarioId, SecurityId, SegmentId, SnapshotId, SplitCorrectionId, TradeId, UnitCatalogId,
     },
     investments::{
         CorporateActionV1, DisposalBasisV1, HoldingsSnapshotV1, LotTransferV1, PositionV1,
@@ -32,7 +32,7 @@ use crate::{
         OrganizationAssignmentV1, OrganizationProposalV1, OrganizationRecordV1, RuleDefinitionV1,
         RuleGrantV1,
     },
-    planning::{CommitmentV1, ForecastRunV1, ScenarioV1},
+    planning::{CommitmentV1, ForecastRunV1, OccurrenceMatchV1, ScenarioV1},
     policy::{DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1, OwnershipPerimeterV1},
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1, PendingExpiryV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationDispositionV1, ReconciliationStatus},
@@ -79,7 +79,6 @@ $(
     }
 )+
 }; }
-// An occurrence match has no ID, so no state holds one.
 kinds!(
     DateConversionPolicy(DateConversionPolicyV1, DatePolicyId),
     FrozenAccountingManifest(FrozenAccountingManifestV1, ManifestId),
@@ -104,6 +103,7 @@ kinds!(
     Organization(OrganizationRecordV1, OrganizationId),
     Review(ReviewRecordV1, ReviewId),
     Commitment(CommitmentV1, CommitmentId),
+    OccurrenceMatch(OccurrenceMatchV1, OccurrenceMatchId),
     Scenario(ScenarioV1, ScenarioId),
     ForecastRun(ForecastRunV1, ForecastRunId),
     AccountCatalogRevision(AccountCatalogRevisionV1, CatalogRevisionId),
