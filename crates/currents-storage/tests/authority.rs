@@ -11,11 +11,11 @@ use currents_types::{
         ContentReferenceV1, ImportReceiptV1, ImportResult, ObservationKind, ObservationVersionV1,
         SourceIdentityV1,
     },
-    ids::{CommandId, CommitSeq, Count, Digest, Id, Seconds},
+    ids::{CommandId, CommitSeq, Count, DatasetPolicyId, Digest, Id, Seconds},
     ledger::{AuthorityKind, DecisionKind},
     planning::{CalendarReferenceV1, SettlementRuleV1},
     policy::{DatasetPolicyV1, DatePolicyReferenceV1, PolicyReferenceV1, PolicyVersionsV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     time::{SourceValue, TemporalValue},
 };
 use sha2::{Digest as _, Sha256};
@@ -64,6 +64,10 @@ fn receipt(n: u128, digest: Digest, size: usize, complete: bool) -> Authoritativ
         }],
     })
 }
+/// Version `n` of dataset policy 500, whose first version is its identity.
+fn policy_version(n: u128) -> DatasetPolicyId {
+    id(if n == 1 { 500 } else { 500 + n })
+}
 async fn open(path: &std::path::Path) -> EncryptedStore {
     EncryptedStore::open(path, DatasetKey::new([0x47; 32]), CipherProfileV1)
         .await
@@ -89,8 +93,12 @@ async fn append_with_native(
     let staged = store.stage(data).await.unwrap();
     let record = receipt(n, staged.digest(), data.len(), complete);
     let policy = AuthoritativeRecordV1::DatasetPolicy(DatasetPolicyV1 {
-        id: id(500),
-        version: n as u32,
+        id: policy_version(n),
+        revision: RevisionV1 {
+            identity: id(500),
+            version: n as u32,
+            prior: (n > 1).then(|| policy_version(n - 1)),
+        },
         policies: PolicyVersionsV1 {
             selection: 1,
             recognition: 1,
@@ -140,7 +148,7 @@ async fn append_with_native(
         recorded_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
         adopted_result: vec![id(n + 1000)],
         policy: PolicyReferenceV1 {
-            id: id(500),
+            identity: id(500),
             version: n as u32,
         },
         corrections: vec![],

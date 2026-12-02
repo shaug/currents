@@ -65,7 +65,7 @@ pub(crate) fn clearing_family(
             retired_recognitions: vec![],
             interpretation: interpretation.clone(),
             governing_policy: PolicyReferenceV1 {
-                id: id(104),
+                identity: id(104),
                 version: 1,
             },
         },

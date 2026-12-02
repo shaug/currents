@@ -6,7 +6,8 @@ use currents_types::{
     amount::Amount, commands::EffectsV1, commands::ReviewDisposition, commands::ReviewRecordV1,
     ids::AccountId, ids::Fraction, ids::Id, ids::RecordId, ids::UnitId, ledger::AccountClass,
     ledger::AccountComponentV1, ledger::Lifecycle, ledger::NormalSign, ledger::UnitCatalogV1,
-    ledger::UnitDefinition, ledger::UnitKind, policy::OwnershipV1, time::SourceValue,
+    ledger::UnitDefinition, ledger::UnitKind, policy::OwnershipV1, records::RevisionV1,
+    time::SourceValue,
 };
 use std::path::Path;
 
@@ -73,7 +74,7 @@ fn definitions(base: u128) -> Vec<AuthoritativeRecordV1> {
         }),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(base + 1),
-            version: 1,
+            revision: RevisionV1::first(id(base + 1)),
             units: vec![UnitDefinition {
                 id: id::<UnitId>(base + 2),
                 exponent: 2,
@@ -164,7 +165,13 @@ async fn command_effects_roundtrip_same_and_prior_prefix_families() {
     let AuthoritativeRecordV1::UnitCatalog(catalog) = &mut later_definitions[1] else {
         unreachable!()
     };
-    catalog.version = 2; // Multiple versions do not make one kind ambiguous.
+    // A later revision of the catalog leaves its first revision one kind.
+    catalog.id = id(1007);
+    catalog.revision = RevisionV1 {
+        identity: id(1001),
+        version: 2,
+        prior: Some(id(1001)),
+    };
     later_definitions.pop();
     let mut input = append_input(1, later_definitions);
     input.result.effects = first.command_result.effects.clone();

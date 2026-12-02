@@ -18,7 +18,7 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health},
     ids::{CommandId, Id},
     ledger::DecisionKind,
-    policy::{PolicyReferenceV1, SetDatasetPolicyV1},
+    policy::{DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
     records::AuthoritativeRecordV1,
     state::DomainState,
     time::ReadBasis,
@@ -172,10 +172,11 @@ impl CommandPlanner for DomainPlanner {
         }
         accounts.sort();
         accounts.dedup();
+        // The first version of the policy whose identity comes first.
         let policy = state
-            .dataset_policies()
-            .values()
-            .next()
+            .records()
+            .of::<DatasetPolicyV1>()
+            .find(|policy| policy.revision.prior.is_none())
             .ok_or_else(|| crate::admission::error(ErrorClass::IncompleteBasis))?;
         let invalidations = decision_plan.invalidations.clone();
         Ok(CommandPlan {
@@ -210,8 +211,8 @@ impl CommandPlanner for DomainPlanner {
             decision_id: derived_id(body.command_id, 200_000)?,
             manifest_id: derived_id(body.command_id, 300_000)?,
             policy: PolicyReferenceV1 {
-                id: policy.id,
-                version: policy.version,
+                identity: policy.revision.identity,
+                version: policy.revision.version,
             },
         })
     }

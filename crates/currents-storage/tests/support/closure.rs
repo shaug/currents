@@ -16,7 +16,7 @@ use currents_types::{
         RecognitionKind, RecognitionV1, UnitCatalogV1, UnitDefinition, UnitKind,
     },
     policy::{DatePolicyReferenceV1, OwnershipV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue, TemporalValue},
 };
@@ -97,7 +97,7 @@ pub fn metadata(state: &DomainState) -> (AccountingBatchV1, Vec<AuthoritativeRec
         AuthoritativeRecordV1::DateConversionPolicy(policy()),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(4),
-            version: 1,
+            revision: RevisionV1::first(id(4)),
             units: vec![unit],
         }),
     ];

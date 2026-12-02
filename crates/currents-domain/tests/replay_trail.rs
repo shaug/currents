@@ -94,7 +94,7 @@ fn expiry() -> PendingExpiryV1 {
         pending_adoption: id(8150),
         interpretation,
         governing_policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
     }

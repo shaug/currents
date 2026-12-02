@@ -24,7 +24,7 @@ pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<
         return Err(EngineError::refused("pending_adoption").naming(pending.id));
     }
     governing_policy(state, &expiry.governing_policy).ok_or_else(|| {
-        EngineError::refused("governing_policy").naming(expiry.governing_policy.id)
+        EngineError::refused("governing_policy").naming(expiry.governing_policy.identity)
     })?;
     Ok(())
 }

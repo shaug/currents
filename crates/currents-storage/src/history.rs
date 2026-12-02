@@ -1283,7 +1283,7 @@ fn catalog_reference(
     catalog: UnitCatalogId,
 ) -> crate::references::Reference {
     crate::references::Reference {
-        kinds: vec!["UnitCatalog".into()],
+        kinds: vec!["UnitCatalogVersion".into()],
         id: catalog.to_string(),
         version: reference.version,
     }

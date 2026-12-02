@@ -7,7 +7,7 @@ use currents_types::{
     errors::SafeNextAction, ids::GrantId, ids::Id, ledger::AuthorityKind, ledger::DecisionKind,
     ledger::UnitCatalogV1, ledger::UnitDefinition, ledger::UnitKind, planning::CalendarReferenceV1,
     planning::CommitmentV1, planning::PlanningAmountsV1, planning::SettlementRuleV1,
-    policy::PolicyReferenceV1,
+    policy::PolicyReferenceV1, records::RevisionV1,
 };
 use std::path::Path;
 
@@ -37,7 +37,7 @@ fn commitment() -> (AuthoritativeRecordV1, CommitmentV1) {
     };
     let catalog = AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
         id: id(90_001),
-        version: 1,
+        revision: RevisionV1::first(id(90_001)),
         units: vec![UnitDefinition {
             id: amount.unit_id(),
             exponent: 2,
@@ -98,7 +98,7 @@ fn decision(n: u128, position: u32, prior: u64) -> DecisionEnvelopeV1 {
         recorded_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
         adopted_result: vec![],
         policy: PolicyReferenceV1 {
-            id: id(1),
+            identity: id(1),
             version: 1,
         },
         corrections: vec![],
@@ -107,19 +107,11 @@ fn decision(n: u128, position: u32, prior: u64) -> DecisionEnvelopeV1 {
 }
 async fn baseline(store: &EncryptedStore) -> DomainCommitV1 {
     let mut initial = input(0);
-    for version in [1, 10, 100] {
-        let AuthoritativeRecordV1::DatasetPolicy(mut policy) = fixture("DatasetPolicy") else {
-            unreachable!()
-        };
-        policy.version = version;
-        initial
-            .records
-            .push(AuthoritativeRecordV1::DatasetPolicy(policy));
-    }
+    initial.records.push(fixture("DatasetPolicy"));
     // Distribute large Decision references among these real prior definitions.
-    // The policies and the appended manifest hold positions 0 to 3.
+    // The policy and the appended manifest hold positions 0 and 1.
     initial.decisions = (0..256)
-        .map(|n| decision(1000 + n, n as u32 + 4, 0))
+        .map(|n| decision(1000 + n, n as u32 + 2, 0))
         .collect();
     initial.staged.push(store.stage(b"shared").await.unwrap());
     store
@@ -412,9 +404,8 @@ async fn observation_count_boundary_and_rehashed_overflow() {
     count_boundary(CountBound::Observations).await;
 }
 
-// UUID references have a 39-byte stride. Select supported scalar encodings and
-// one of the baseline's policy versions to hit exactly 1 MiB, then a
-// policy-version digit adds exactly one corrupt byte.
+// UUID references have a 39-byte stride. Select supported scalar encodings to
+// hit exactly 1 MiB, then a policy-version digit adds exactly one corrupt byte.
 fn large_decision() -> DecisionEnvelopeV1 {
     let mut d = decision(90_000, 0, 1);
     d.corrections.push(id(1000));
@@ -432,31 +423,27 @@ fn large_decision() -> DecisionEnvelopeV1 {
             d.decision_type = kind;
             for grant in [None, Some(id::<GrantId>(800))] {
                 d.grant_id = grant;
-                for version in [1, 10, 100] {
-                    d.policy.version = version;
-                    for fraction in 0..10 {
-                        let time = if fraction == 0 {
-                            "2026-01-01T00:00:00Z".to_string()
-                        } else {
-                            format!("2026-01-01T00:00:00.{}Z", "1".repeat(fraction))
-                        };
-                        d.recorded_time =
-                            serde_json::from_value(serde_json::Value::String(time)).unwrap();
-                        let base = canonical(&AuthoritativeRecordV1::Decision(d.clone()))
-                            .unwrap()
-                            .len();
-                        if (staging::CHUNK - base).is_multiple_of(39) {
-                            let count = 1 + (staging::CHUNK - base) / 39;
-                            d.corrections =
-                                (0..count).map(|n| id(1000 + (n % 256) as u128)).collect();
-                            assert_eq!(
-                                canonical(&AuthoritativeRecordV1::Decision(d.clone()))
-                                    .unwrap()
-                                    .len(),
-                                staging::CHUNK
-                            );
-                            return d;
-                        }
+                for fraction in 0..10 {
+                    let time = if fraction == 0 {
+                        "2026-01-01T00:00:00Z".to_string()
+                    } else {
+                        format!("2026-01-01T00:00:00.{}Z", "1".repeat(fraction))
+                    };
+                    d.recorded_time =
+                        serde_json::from_value(serde_json::Value::String(time)).unwrap();
+                    let base = canonical(&AuthoritativeRecordV1::Decision(d.clone()))
+                        .unwrap()
+                        .len();
+                    if (staging::CHUNK - base).is_multiple_of(39) {
+                        let count = 1 + (staging::CHUNK - base) / 39;
+                        d.corrections = (0..count).map(|n| id(1000 + (n % 256) as u128)).collect();
+                        assert_eq!(
+                            canonical(&AuthoritativeRecordV1::Decision(d.clone()))
+                                .unwrap()
+                                .len(),
+                            staging::CHUNK
+                        );
+                        return d;
                     }
                 }
             }

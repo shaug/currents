@@ -413,7 +413,7 @@ pub const CARD_PURCHASE: u32 = 8050;
 
 pub fn governing() -> PolicyReferenceV1 {
     PolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     }
 }

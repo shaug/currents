@@ -44,7 +44,7 @@ use currents_types::{
         ClaimReasonV1, ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1,
         ReconciliationStatus,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
@@ -196,6 +196,7 @@ fn policy(n: u32) -> AuthoritativeRecordV1 {
     })
     .unwrap();
     policy.id = id(n);
+    policy.revision = RevisionV1::first(policy.id);
     policy.opening_policy = id(n);
     policy.withholding_policy = id(n);
     AuthoritativeRecordV1::DatasetPolicy(policy)
@@ -228,7 +229,7 @@ fn world() -> DomainState {
         id(730),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(730),
-            version: 1,
+            revision: RevisionV1::first(id(730)),
             units: vec![UnitDefinition {
                 id: id::<UnitId>(POINTS),
                 exponent: 0,
@@ -249,7 +250,6 @@ fn world() -> DomainState {
 #[test]
 fn cur_018_policy_revision_round_trip() {
     let mut state = world();
-    let policies = state.dataset_policies().clone();
     let p = state.records().get(&id(P)).cloned();
     let ownership = vec![share(A, 1, 1), share(B, 1, 2)];
     let order = vec![id(S2), id(S1)];
@@ -277,8 +277,7 @@ fn cur_018_policy_revision_round_trip() {
         state.records().get(&RecordId::from(recorded.id)),
         Some(&AuthoritativeRecordV1::DatasetPolicyRevision(recorded))
     );
-    // The bootstrap policy record and its history index are unchanged.
-    assert_eq!(state.dataset_policies(), &policies);
+    // The bootstrap policy record is unchanged.
     assert_eq!(state.records().get(&id(P)).cloned(), p);
 
     let governing = PolicyEngine::governing(&state, day("2026-11-05")).unwrap();
@@ -733,7 +732,7 @@ fn positions() -> DomainState {
         &mut state,
         vec![AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(EUR + 1),
-            version: 1,
+            revision: RevisionV1::first(id(EUR + 1)),
             units: vec![UnitDefinition {
                 id: id::<UnitId>(EUR),
                 exponent: 2,
@@ -1457,7 +1456,7 @@ fn cur_018_3_missing_value_is_not_zero() {
         &mut state,
         vec![AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(SHARES + 1),
-            version: 1,
+            revision: RevisionV1::first(id(SHARES + 1)),
             units: vec![UnitDefinition {
                 id: id::<UnitId>(SHARES),
                 exponent: 0,
@@ -2370,7 +2369,7 @@ fn transfer_revision(
         retired_recognitions: vec![],
         interpretation: interpretation(),
         governing_policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
     })

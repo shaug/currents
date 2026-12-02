@@ -6,14 +6,16 @@ use currents_types::{
     commands::AccountingIntent,
     errors::{ErrorClass, FieldPath},
     evidence::{EvidenceAllocationV1, SourceAliasV1, SourceIdentityV1},
-    ids::{AccountId, CommitSeq, ComponentId, Fraction, RecordId, Seconds, SegmentId, UnitId},
+    ids::{
+        AccountId, CommitSeq, ComponentId, DatasetPolicyId, Fraction, RecordId, SegmentId, UnitId,
+    },
     ledger::{AccountClass, Lifecycle, NormalSign, PostingV1, RecognitionKind},
     policy::DatePolicyReferenceV1,
     recognition::{
         AccountOriginV1, CatalogRequestV1, ControlRoleV1, InternalAccountV1, OpeningBasisV1,
         SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{SourceValue, TemporalPrecision, TemporalValue},
 };
@@ -589,54 +591,35 @@ fn source_revision_and_multi_facet_products_cannot_create_new_ownership() {
 }
 
 #[test]
-fn policy_history_projection_is_exact_and_atomic_without_latest_fallback() {
-    use currents_domain::{policy_history::PolicyHistory, recognition::RecognitionEngine};
+fn an_adoption_names_a_policy_version_the_records_hold() {
+    use currents_domain::recognition::RecognitionEngine;
     let mut state = monetary_state();
     let source = evidence(&mut state, 200, -96, None);
     let valid = posted(source, 300, 30);
-    assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
-    let first = state.dataset_policies()[&(id(104), 1)].clone();
-    let before = state.dataset_policies().clone();
-    let mut second = first.clone();
-    second.version = 2;
-    second.freshness_seconds = Seconds(2);
-    let mut conflict = first.clone();
-    conflict.freshness_seconds = Seconds(99);
-    assert!(
-        PolicyHistory::project(
-            &state,
-            &[
-                AuthoritativeRecordV1::DatasetPolicy(second.clone()),
-                AuthoritativeRecordV1::DatasetPolicy(conflict)
-            ]
-        )
-        .is_err()
-    );
-    assert_eq!(state.dataset_policies(), &before);
-    let prospective = PolicyHistory::project(
-        &state,
-        &[AuthoritativeRecordV1::DatasetPolicy(second.clone())],
-    )
-    .unwrap();
-    assert!(prospective.contains_key(&(id(104), 2)));
-    assert!(!state.dataset_policies().contains_key(&(id(104), 2)));
-    // A latest-record entry alone, or another policy kind, cannot satisfy an
-    // unavailable exact-prefix governing-policy projection.
+    let mut later = valid.clone();
+    later.governing_policy.version = 2;
+    assert!(RecognitionEngine::adopt(&state, &later).is_err());
+    // Version 2 of policy 104 is its own record, and version 1 stays.
+    let identity: DatasetPolicyId = id(104);
+    let mut second = state.records().current(identity).unwrap().clone();
+    second.id = id(105);
+    second.revision = RevisionV1 {
+        identity,
+        version: 2,
+        prior: Some(identity),
+    };
     state
         .records_mut()
-        .insert(id(104), AuthoritativeRecordV1::DatasetPolicy(second));
-    let mut future = valid.clone();
-    future.governing_policy.version = 2;
-    assert!(RecognitionEngine::adopt(&state, &future).is_err());
-    let mut wrong = valid.clone();
-    wrong.governing_policy.id = id(103);
-    assert!(RecognitionEngine::adopt(&state, &wrong).is_err());
+        .insert(id(105), AuthoritativeRecordV1::DatasetPolicy(second));
+    assert!(RecognitionEngine::adopt(&state, &later).is_ok());
     assert!(RecognitionEngine::adopt(&state, &valid).is_ok());
-    let mut zero = first.clone();
-    zero.version = 0;
-    assert!(PolicyHistory::project(&state, &[AuthoritativeRecordV1::DatasetPolicy(zero)]).is_err());
-    state.dataset_policies_mut().insert((id(104), 2), first);
-    assert!(PolicyHistory::project(&state, &[]).is_err());
+    // A reference names the policy's identity, never a revision's own ID or
+    // a record of another kind.
+    for other in [id(105), id(103)] {
+        let mut wrong = later.clone();
+        wrong.governing_policy.identity = other;
+        assert!(RecognitionEngine::adopt(&state, &wrong).is_err());
+    }
 }
 
 #[test]
@@ -663,15 +646,20 @@ fn replay_recognition_rejects_future_policy_and_orphan_authority_atomically() {
             }
             // Even co-locating a future policy with the persisted adoption must
             // not replace its actually available command-admission prefix.
-            let mut future = prior.dataset_policies()[&(id(104), 1)].clone();
-            future.version = 2;
+            let identity: DatasetPolicyId = id(104);
+            let mut future = prior.records().current(identity).unwrap().clone();
+            future.id = id(105);
+            future.revision = RevisionV1 {
+                identity,
+                version: 2,
+                prior: Some(identity),
+            };
             bad.records
                 .push(AuthoritativeRecordV1::DatasetPolicy(future));
         }
         let mut unchanged = prior.clone();
         assert!(ReplayEngine::apply(&mut unchanged, &bad).is_err());
         assert_eq!(unchanged.records(), prior.records());
-        assert_eq!(unchanged.dataset_policies(), prior.dataset_policies());
         assert_eq!(unchanged.through(), prior.through());
         assert_eq!(unchanged.domain_digest(), prior.domain_digest());
     }
@@ -767,7 +755,6 @@ fn reject_replayed_anchor_date(opening: bool) {
     let mut unchanged = prior.clone();
     assert!(ReplayEngine::apply(&mut unchanged, &commit).is_err());
     assert_eq!(unchanged.records(), prior.records());
-    assert_eq!(unchanged.dataset_policies(), prior.dataset_policies());
     assert_eq!(unchanged.through(), prior.through());
     assert_eq!(unchanged.domain_digest(), prior.domain_digest());
     assert_eq!(
@@ -885,7 +872,6 @@ fn assert_catalog_batch_rejected(component: ComponentId, collision: bool) {
         let mut state = prior.clone();
         assert!(currents_domain::ReplayEngine::apply(&mut state, &candidate).is_err());
         assert_eq!(state.records(), prior.records());
-        assert_eq!(state.dataset_policies(), prior.dataset_policies());
         assert_eq!(state.through(), prior.through());
         assert_eq!(state.domain_digest(), prior.domain_digest());
         assert_eq!(

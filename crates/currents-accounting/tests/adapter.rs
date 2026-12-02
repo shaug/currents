@@ -856,7 +856,7 @@ fn cur_015_remap_requires_exact_native_retirement_set() {
             reason: "synthetic native correspondence only".into(),
         },
         governing_policy: PolicyReferenceV1 {
-            id: id(2),
+            identity: id(2),
             version: 1,
         },
     };

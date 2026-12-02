@@ -65,6 +65,21 @@ impl Revised for CommitmentV1 {
         &self.revision
     }
 }
+impl Revised for DatasetPolicyV1 {
+    fn revision(&self) -> &RevisionV1<DatasetPolicyId> {
+        &self.revision
+    }
+}
+impl Revised for UnitCatalogV1 {
+    fn revision(&self) -> &RevisionV1<UnitCatalogId> {
+        &self.revision
+    }
+}
+impl Revised for ScenarioV1 {
+    fn revision(&self) -> &RevisionV1<ScenarioId> {
+        &self.revision
+    }
+}
 macro_rules! kinds { ($($variant:ident($ty:ty, $id:ty)),+ $(,)?) => {
 /// Each kind's [`RecordKind::KIND`].
 pub const KINDS: &[&str] = &[$(stringify!($variant)),+];
@@ -187,6 +202,9 @@ fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
         Some((revision.identity.into(), revision.version))
     }
     of::<CommitmentV1>(record)
+        .or_else(|| of::<DatasetPolicyV1>(record))
+        .or_else(|| of::<UnitCatalogV1>(record))
+        .or_else(|| of::<ScenarioV1>(record))
 }
 fn parsed_version(record: &AuthoritativeRecordV1) -> Option<ObservationId> {
     match record {
@@ -620,8 +638,6 @@ impl<'a> IntoIterator for &'a Records {
 pub struct DomainState {
     /// Exact accepted ordered prefix, not a hash of the lossy latest-ID index.
     domain_digest: Digest,
-    /// Reconstructed exact-version governing policies at this processed prefix.
-    dataset_policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
     accounting: Option<AccountingIndexV1>,
     records: Records,
     through: CommitSeq,
@@ -634,8 +650,6 @@ pub struct DomainState {
     /// Each value a later commit's write replaced, with that commit, in
     /// commit order, for each record written more than once.
     replaced: BTreeMap<RecordId, Vec<(CommitSeq, AuthoritativeRecordV1)>>,
-    /// The commit whose records first held each dataset policy version.
-    policy_commits: BTreeMap<(DatasetPolicyId, u32), CommitSeq>,
 }
 impl DomainState {
     /// A state with no records at `accounting`'s prefix.
@@ -649,9 +663,6 @@ impl DomainState {
     }
     pub fn through(&self) -> CommitSeq {
         self.through
-    }
-    pub fn dataset_policies(&self) -> &BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1> {
-        &self.dataset_policies
     }
     pub fn accounting(&self) -> Option<&AccountingIndexV1> {
         self.accounting.as_ref()
@@ -691,18 +702,10 @@ impl DomainState {
         }
         Ok(moved)
     }
-    /// Install `policies` and return the ones they replace.
-    pub fn replace_dataset_policies(
-        &mut self,
-        policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
-    ) -> BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1> {
-        std::mem::replace(&mut self.dataset_policies, policies)
-    }
     /// Move the head past `commit`, whose records this state already holds:
     /// take its sequence and digest, and record the commit of its
-    /// invalidations, of its dataset policy versions and of each record it
-    /// writes first. `written` names each ID the commit wrote with the
-    /// record that write replaced, if any.
+    /// invalidations and of each record it writes first. `written` names
+    /// each ID the commit wrote with the record that write replaced, if any.
     pub fn advance(
         &mut self,
         commit: &DomainCommitV1,
@@ -714,13 +717,6 @@ impl DomainState {
         for id in &commit.command_result.effects.invalidations {
             self.invalidated.entry(*id).or_insert(seq);
         }
-        for record in &commit.records {
-            if let AuthoritativeRecordV1::DatasetPolicy(policy) = record {
-                self.policy_commits
-                    .entry((policy.id, policy.version))
-                    .or_insert(seq);
-            }
-        }
         for (id, prior) in written {
             self.first_commits.entry(id).or_insert(seq);
             if let Some(prior) = prior {
@@ -730,8 +726,7 @@ impl DomainState {
     }
     /// The state as it was at commit `through` of this prefix: the records
     /// written by then, each with the value it held then, the invalidations
-    /// and dataset policy versions recorded by then, and the accounting index
-    /// at that commit. `None` when `through` is past this prefix or the
+    /// recorded by then, and the accounting index at that commit. `None` when `through` is past this prefix or the
     /// state has no accounting index that reaches back to it.
     pub fn at(&self, through: CommitSeq) -> Option<Self> {
         let accounting = self.accounting.as_ref()?.at(through)?;
@@ -751,22 +746,14 @@ impl DomainState {
                 replaced.insert(*id, earlier.to_vec());
             }
         }
-        let policy_commits = until(&self.policy_commits, through);
         Some(Self {
             domain_digest: accounting.prefix.domain_digest,
-            dataset_policies: self
-                .dataset_policies
-                .iter()
-                .filter(|(key, _)| policy_commits.contains_key(key))
-                .map(|(key, policy)| (*key, policy.clone()))
-                .collect(),
             accounting: Some(accounting),
             records,
             through,
             invalidated: until(&self.invalidated, through),
             first_commits: until(&self.first_commits, through),
             replaced,
-            policy_commits,
         })
     }
     /// Whether some record's ID is `uuid`. Record, lineage, posting and facet
@@ -803,11 +790,6 @@ impl DomainState {
     }
     pub fn clear_accounting(&mut self) {
         self.accounting = None;
-    }
-    pub fn dataset_policies_mut(
-        &mut self,
-    ) -> &mut BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1> {
-        &mut self.dataset_policies
     }
     pub fn first_commits_mut(&mut self) -> &mut BTreeMap<RecordId, CommitSeq> {
         &mut self.first_commits

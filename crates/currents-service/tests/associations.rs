@@ -848,7 +848,6 @@ fn assert_opening_state_eq(actual: &DomainState, expected: &DomainState) {
     assert!(actual.through() == expected.through());
     assert!(actual.domain_digest() == expected.domain_digest());
     assert!(actual.records() == expected.records());
-    assert!(actual.dataset_policies() == expected.dataset_policies());
     assert!(actual.accounting().map(|a| &a.prefix) == expected.accounting().map(|a| &a.prefix));
 }
 

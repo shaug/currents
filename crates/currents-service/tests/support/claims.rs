@@ -8,7 +8,7 @@ use currents_types::{
     commands::{CommandResultV1, CommandState, DecisionEnvelopeV1, EffectsV1},
     ids::{AccountId, CommandId, CommitSeq, DatasetId, Digest},
     ledger::{AuthorityKind, DecisionKind},
-    policy::PolicyReferenceV1,
+    policy::{DatasetPolicyV1, PolicyReferenceV1},
     queries::AccountScope,
     reconciliation::{ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1},
     records::AuthoritativeRecordV1,
@@ -76,7 +76,7 @@ pub(super) fn recorded(
     let command_id = fixture::id::<CommandId>(command);
     let digest = Digest([71; 32]);
     let seq = CommitSeq(state.through().0 + 1);
-    let policy = state.dataset_policies().values().next().unwrap();
+    let policy = state.records().of::<DatasetPolicyV1>().next().unwrap();
     let decision = DecisionEnvelopeV1 {
         id: fixture::id(command + 2),
         commit: seq,
@@ -93,8 +93,8 @@ pub(super) fn recorded(
         recorded_time: serde_json::from_str("\"2026-12-01T00:00:00Z\"").unwrap(),
         adopted_result: vec![claim.id.into()],
         policy: PolicyReferenceV1 {
-            id: policy.id,
-            version: policy.version,
+            identity: policy.revision.identity,
+            version: policy.revision.version,
         },
         corrections: vec![],
         supersedes: vec![],

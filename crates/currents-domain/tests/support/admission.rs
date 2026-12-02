@@ -25,7 +25,7 @@ use currents_types::{
         AuthorityKind, DecisionKind, RecognitionCorrectionRevisionV1, UnitCatalogV1, UnitDefinition,
     },
     policy::PolicyReferenceV1,
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
 };
 use sha2::{Digest as _, Sha256};
@@ -60,7 +60,7 @@ pub fn declaring(
 ) -> DecisionPlan {
     records.push(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
         id: catalog,
-        version: 1,
+        revision: RevisionV1::first(catalog),
         units: units.clone(),
     }));
     DecisionPlan {
@@ -202,7 +202,7 @@ pub fn decided(state: &DomainState, plan: &DecisionPlan, kind: DecisionKind) -> 
         recorded_time: serde_json::from_value(serde_json::json!("2026-12-01T00:00:00Z")).unwrap(),
         adopted_result: adopted.clone(),
         policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
         corrections: vec![],
@@ -442,7 +442,6 @@ pub fn refused_commit(
     assert_eq!(copy.through(), state.through());
     assert_eq!(copy.domain_digest(), state.domain_digest());
     assert_eq!(copy.records(), state.records());
-    assert_eq!(copy.dataset_policies(), state.dataset_policies());
 }
 
 /// Domain replay refuses a commit after `state` that holds only `records`
