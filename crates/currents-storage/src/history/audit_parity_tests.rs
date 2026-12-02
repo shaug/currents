@@ -38,7 +38,7 @@ fn commitment() -> (AuthoritativeRecordV1, CommitmentV1) {
         id: id(90_001),
         version: 1,
         units: vec![UnitDefinition {
-            id: amount.unit_id,
+            id: amount.unit_id(),
             exponent: 2,
             native_code: "USD".into(),
             kind: UnitKind::Currency,

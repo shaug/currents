@@ -305,11 +305,11 @@ impl OrganizationEngine {
             };
             if let Some(amount) = matched {
                 legs.push(leg.id);
-                let total = match totals.get(&amount.unit_id) {
+                let total = match totals.get(&amount.unit_id()) {
                     None => amount,
                     Some(total) => total.checked_add(&amount, "movement")?,
                 };
-                totals.insert(amount.unit_id, total);
+                totals.insert(amount.unit_id(), total);
             }
         }
         Ok(SelectionV1 {
@@ -351,7 +351,7 @@ fn assigned(
             AssignedValueV1::Split(CategorySplitV1 {
                 portions,
                 ratios: vec![],
-                remainder: Amount::new(0, 0, amount.unit_id)?,
+                remainder: Amount::new(0, 0, amount.unit_id())?,
                 rule: SplitRuleV1::ExactAmounts,
             })
         }
@@ -373,7 +373,7 @@ fn leg_amount(
     let Some(record) = records.find(leg) else {
         return Err(EngineError::refused(field).naming(leg));
     };
-    let unit = crate::catalog::unit_in(records, record.movement.unit_id)?;
+    let unit = crate::catalog::unit_in(records, record.movement.unit_id())?;
     Ok((record.movement, unit.exponent))
 }
 
@@ -386,9 +386,9 @@ fn by_ratio(
     field: &'static str,
 ) -> Result<CategorySplitV1, EngineError> {
     let total = amount.checked_rescale(exponent)?;
-    let sign = total.coefficient.signum();
+    let sign = total.coefficient().signum();
     let magnitude = total
-        .coefficient
+        .coefficient()
         .checked_abs()
         .ok_or_else(|| EngineError::refused(field))?;
     let split = largest_remainder(magnitude, &weights(&ratios, field)?, field)
@@ -397,7 +397,7 @@ fn by_ratio(
         let coefficient = units
             .checked_mul(sign)
             .ok_or_else(|| EngineError::refused(field))?;
-        Amount::new(coefficient, exponent, amount.unit_id)?.normalized()
+        Amount::new(coefficient, exponent, amount.unit_id())?.normalized()
     };
     let mut portions = Vec::with_capacity(ratios.len());
     for (ratio, units) in ratios.iter().zip(split.shares) {
@@ -1108,12 +1108,12 @@ fn exact_split(
     if split.portions.len() < 2 {
         return Ok(false);
     }
-    let mut sum = Amount::new(0, 0, amount.unit_id)?;
+    let mut sum = Amount::new(0, 0, amount.unit_id())?;
     for portion in &split.portions {
-        let sign = portion.amount.coefficient.signum();
-        if portion.amount.unit_id != amount.unit_id
+        let sign = portion.amount.coefficient().signum();
+        if portion.amount.unit_id() != amount.unit_id()
             || portion.amount.checked_rescale(exponent).is_err()
-            || (sign != 0 && sign != amount.coefficient.signum())
+            || (sign != 0 && sign != amount.coefficient().signum())
         {
             return Ok(false);
         }
@@ -1124,7 +1124,7 @@ fn exact_split(
     }
     Ok(match split.rule {
         SplitRuleV1::ExactAmounts => {
-            split.ratios.is_empty() && split.remainder == Amount::new(0, 0, amount.unit_id)?
+            split.ratios.is_empty() && split.remainder == Amount::new(0, 0, amount.unit_id())?
         }
         SplitRuleV1::LargestRemainder => {
             split.ratios.len() == split.portions.len()

@@ -3,11 +3,13 @@ use crate::{errors::EngineError, ids::UnitId};
 use num_bigint::BigInt;
 use num_traits::{ToPrimitive, Zero};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+/// The exact decimal `coefficient × 10^-scale` in one unit. The fields are
+/// private, so every amount passes [`Amount::new`]'s checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Amount {
-    pub coefficient: i128,
-    pub scale: u8,
-    pub unit_id: UnitId,
+    coefficient: i128,
+    scale: u8,
+    unit_id: UnitId,
 }
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +27,23 @@ impl Amount {
         };
         v.validate()?;
         Ok(v)
+    }
+    /// Zero in `unit_id`.
+    pub const fn zero(unit_id: UnitId) -> Self {
+        Self {
+            coefficient: 0,
+            scale: 0,
+            unit_id,
+        }
+    }
+    pub const fn coefficient(&self) -> i128 {
+        self.coefficient
+    }
+    pub const fn scale(&self) -> u8 {
+        self.scale
+    }
+    pub const fn unit_id(&self) -> UnitId {
+        self.unit_id
     }
     pub fn validate(&self) -> Result<(), EngineError> {
         if self.scale > 18 || self.coefficient == i128::MIN {

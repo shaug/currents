@@ -565,7 +565,7 @@ async fn cur_023_wire_exchange() {
     let FxStatusV1::Validated(status) = record.status.as_ref() else {
         panic!("a validated exchange")
     };
-    assert_eq!(status.remainder.amount().coefficient, 0);
+    assert_eq!(status.remainder.amount().coefficient(), 0);
     // Its one native entry posts each currency against its own control
     // account: A and XU in USD, E and XE in EUR.
     let entries =
@@ -573,7 +573,7 @@ async fn cur_023_wire_exchange() {
     let mut posted: Vec<(AccountId, UnitId)> = entries
         .iter()
         .flat_map(|e| e.postings.iter())
-        .map(|p| (p.original.account_id, p.original.amount.unit_id))
+        .map(|p| (p.original.account_id, p.original.amount.unit_id()))
         .collect();
     posted.sort();
     let mut expected = vec![

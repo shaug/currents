@@ -145,7 +145,7 @@ fn ratio(ownership: &OwnershipV1) -> (i128, i128) {
 /// `amount` times `numerator / denominator` at the smallest scale from its
 /// own that holds it exactly, or `None` when no scale up to the limit does.
 fn owned(amount: Amount, (numerator, denominator): (i128, i128)) -> Option<Amount> {
-    amount.exact_ratio(numerator, denominator, amount.scale)
+    amount.exact_ratio(numerator, denominator, amount.scale())
 }
 
 /// What converts an amount in another currency on the requested date: the
@@ -341,7 +341,7 @@ fn contribution(
         Found::Missing(reason) => return Ok(Contribution::omitted(*reason)),
     };
     let mut valuation = None;
-    let money = match (unit(state, amount.unit_id)?.kind, holding) {
+    let money = match (unit(state, amount.unit_id())?.kind, holding) {
         (UnitKind::Currency, _) => Money::from(amount),
         (UnitKind::Security, Some(holding)) => {
             let on = (rates.day, currency);
@@ -517,7 +517,7 @@ fn lines<'a>(
         let Some(capture) = state.records().find(edge.source.capture) else {
             return Err(incomplete());
         };
-        let row = IdentityEngine::retained_facet(state, &edge.source, leg.movement.unit_id)?;
+        let row = IdentityEngine::retained_facet(state, &edge.source, leg.movement.unit_id())?;
         found.push(Line {
             source: &capture.source,
             date: Boundary::of(&row.effective),
@@ -673,7 +673,7 @@ fn fee(
     leg: &FinancialLegV1,
 ) -> Result<bool, EngineError> {
     for edge in head.captured_allocations.iter().filter(|e| e.leg == leg.id) {
-        let facet = IdentityEngine::retained_facet(state, &edge.source, leg.movement.unit_id)?;
+        let facet = IdentityEngine::retained_facet(state, &edge.source, leg.movement.unit_id())?;
         if facet.role == RelationshipFacetRoleV1::Fee {
             return Ok(true);
         }
@@ -746,12 +746,12 @@ fn transfers(
         let mut receiving = Vec::new();
         for leg in moving_legs(state, head)? {
             let Some(c) = counted.get(&leg.account_id) else {
-                unknown_sender |= leg.movement.coefficient < 0;
+                unknown_sender |= leg.movement.coefficient() < 0;
                 continue;
             };
-            unknown_sender |= leg.movement.coefficient < 0 && leg.movement.unit_id != currency;
+            unknown_sender |= leg.movement.coefficient() < 0 && leg.movement.unit_id() != currency;
             let m = member(state, day, head, leg, c.basis)?;
-            match leg.movement.coefficient.signum() {
+            match leg.movement.coefficient().signum() {
                 -1 => {
                     sending = Some(sending.map_or(m, |s| s.and(m)));
                     senders.insert(c.by);
@@ -775,7 +775,7 @@ fn transfers(
                 continue;
             }
             let known = matches!(leg.unresolved_residual, SourceValue::Absent)
-                && leg.movement.unit_id == currency
+                && leg.movement.unit_id() == currency
                 && !unknown_sender;
             // Funds in flight belong to the receiver; funds counted twice are
             // removed from the sender, whose share counted them.
@@ -836,8 +836,8 @@ fn ownership_effects(
     for head in &transfer_heads(state)? {
         let (sending, receiving): (Vec<_>, Vec<_>) = moving_legs(state, head)?
             .into_iter()
-            .filter(|l| l.movement.coefficient != 0)
-            .partition(|l| l.movement.coefficient < 0);
+            .filter(|l| l.movement.coefficient() != 0)
+            .partition(|l| l.movement.coefficient() < 0);
         for sent in &sending {
             let Some(from) = counted.get(&sent.account_id) else {
                 continue;
@@ -869,7 +869,7 @@ fn ownership_effects(
                 // now hold, leaves the change unknown (ruling G8 on #32).
                 let in_currency = [amount, sent.movement, received.movement]
                     .iter()
-                    .all(|a| a.unit_id == currency);
+                    .all(|a| a.unit_id() == currency);
                 let change = match (owned(amount, to.share), owned(amount, from.share)) {
                     (Some(gained), Some(lost)) if in_currency => SourceValue::Known(
                         gained

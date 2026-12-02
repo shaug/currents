@@ -243,11 +243,11 @@ fn cur_016_replacement_rejects_bad_drafts() {
         let other = id::<UnitId>(2);
         let draft = &mut request.movements_mut().movements[0];
         let leg = &mut draft.legs[0];
-        leg.leg.movement.unit_id = other;
-        leg.leg.allocations[0].amount.unit_id = other;
-        leg.sources[0].amount.unit_id = other;
+        leg.leg.movement = in_unit(leg.leg.movement, other);
+        leg.leg.allocations[0].amount = in_unit(leg.leg.allocations[0].amount, other);
+        leg.sources[0].amount = in_unit(leg.sources[0].amount, other);
         for posting in &mut draft.terms_mut().postings {
-            posting.amount.unit_id = other;
+            posting.amount = in_unit(posting.amount, other);
         }
     });
     // Backfill whose movement evidence is not retained.
@@ -288,8 +288,8 @@ fn cur_016_replay_readmits_only_the_exact_plan() {
         if let AuthoritativeRecordV1::Recognition(r) = record
             && r.id == recognition(3113)
         {
-            r.postings[0].amount.coefficient -= 1;
-            r.postings[1].amount.coefficient += 1;
+            r.postings[0].amount = shifted(r.postings[0].amount, -1);
+            r.postings[1].amount = shifted(r.postings[1].amount, 1);
         }
     }
     refused_commit(
@@ -697,8 +697,8 @@ fn cur_016_1_partial_or_changed_reemission_refused() {
     }
     refuse("changed amount", &|_, request| {
         let postings = &mut again(request).postings;
-        postings[0].amount.coefficient += 1;
-        postings[1].amount.coefficient -= 1;
+        postings[0].amount = shifted(postings[0].amount, 1);
+        postings[1].amount = shifted(postings[1].amount, -1);
     });
     refuse("changed date", &|_, request| {
         for posting in &mut again(request).postings {
