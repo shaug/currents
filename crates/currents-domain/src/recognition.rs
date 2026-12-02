@@ -1082,12 +1082,10 @@ fn adoption_plan(
 }
 /// Check prospective immutable ownership without mutating the caller state.
 fn prospective(state: &DomainState, records: &[AuthoritativeRecordV1]) -> DomainState {
-    let mut prospective = state.clone();
     let legs = records
         .iter()
         .filter(|record| matches!(record, AuthoritativeRecordV1::FinancialLeg(_)));
-    prospective.records_mut().extend(legs.cloned());
-    prospective
+    state.assuming(legs.cloned())
 }
 /// Plan the posted drafts of one segment replacement against the same prior
 /// prefix. Identities and evidence ownership are checked across the drafts

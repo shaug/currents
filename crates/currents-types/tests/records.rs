@@ -2,6 +2,7 @@
 //! gives, through any sequence of writes.
 use currents_types::{
     accounting::{AccountingIndexV1, IndexStep},
+    errors::EngineError,
     evidence::{
         AddressedParseProductV1, ImportReceiptV1, ImportResult, ObservationKind,
         ObservationVersionV1, ParseProductV1, SourceIdentityV1,
@@ -559,21 +560,17 @@ fn a_state_starts_at_its_index_and_advances_past_each_commit() {
     assert_eq!(state.first_commit(receipt.id), Some(CommitSeq(5)));
 }
 
-/// Move `state` past commit `seq` as replay does: write `records`, move the
-/// head past the commit, and then step the accounting index, which here adds
-/// no keys.
+/// Move `state` past commit `seq` as replay does: apply the commit that
+/// writes `records`, and then step the accounting index, which here adds no
+/// keys.
 fn replay(
     state: &mut DomainState,
     seq: u64,
     records: Vec<AuthoritativeRecordV1>,
     invalidations: Vec<RecordId>,
 ) {
-    for record in &records {
-        state.records_mut().insert(record.clone());
-    }
     let commit = commit(seq, records, invalidations);
-    let written: Vec<RecordId> = commit.records.iter().map(|r| r.id()).collect();
-    state.advance(&commit, written);
+    state.apply(&commit, |_| Ok(())).unwrap();
     state
         .advance_accounting(|index, _| {
             let index = index.unwrap();
@@ -583,6 +580,44 @@ fn replay(
             Ok(())
         })
         .unwrap();
+}
+
+#[test]
+fn a_commit_whose_check_fails_leaves_the_state_as_it_was() {
+    let mut state = empty_state();
+    replay(&mut state, 1, vec![receipt(1, 0)], vec![]);
+    let before = state.clone();
+    let commit = commit(2, vec![receipt(1, 1), receipt(2, 0)], vec![id(1)]);
+    let refused = state.apply(&commit, |transition| {
+        assert!(!transition.fresh());
+        assert_eq!(transition.after().records()[&id(1)], receipt(1, 1));
+        assert_eq!(transition.after().through(), before.through());
+        assert_eq!(transition.prior().records(), before.records());
+        Err::<(), _>(EngineError::refused("synthetic"))
+    });
+    assert!(refused.is_err());
+    assert_eq!(
+        (state.through(), state.domain_digest()),
+        (before.through(), before.domain_digest())
+    );
+    assert_eq!(state.records(), before.records());
+    assert_eq!(state.invalidated(), before.invalidated());
+    assert_eq!(state.first_commit(id::<RecordId>(2)), None);
+}
+
+#[test]
+fn a_copy_assumes_records_over_its_own_at_the_same_head() {
+    let mut state = empty_state();
+    replay(&mut state, 1, vec![receipt(1, 0)], vec![]);
+    let copy = state.assuming([receipt(1, 1), receipt(2, 0)]);
+    assert_eq!(
+        (copy.through(), copy.domain_digest()),
+        (state.through(), state.domain_digest())
+    );
+    assert_eq!(copy.records()[&id(1)], receipt(1, 1));
+    assert_eq!(copy.records()[&id(2)], receipt(2, 0));
+    assert_eq!(state.records()[&id(1)], receipt(1, 0));
+    assert!(!state.records().contains_key(&id(2)));
 }
 
 /// One commit's writes of records `(n, kind, version)` and the records `n`

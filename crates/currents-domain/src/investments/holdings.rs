@@ -7,7 +7,7 @@
 use super::InvestmentEngine;
 use crate::catalog::unit;
 use crate::evidence::{ValuationRow, decimal, valuation_row};
-use crate::replay::Transition;
+use crate::replay::both;
 use currents_types::{
     errors::EngineError,
     evidence::{
@@ -24,7 +24,7 @@ use currents_types::{
     recognition::SourceFacetBindingV1,
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
-    state::DomainState,
+    state::{DomainState, Transition},
     time::{Date, SourceValue, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -308,7 +308,7 @@ pub(crate) fn readmitted<T>(
     wanted: &BTreeSet<ObservationId>,
     derive: impl FnOnce(&DomainState, &Rows) -> Result<T, EngineError>,
 ) -> Result<T, EngineError> {
-    let (prior, next) = transition.both();
+    let (prior, next) = both(transition);
     if prior.contains_key(&receipt.into()) || next.records().find(receipt).is_none() {
         return Err(EngineError::refused("receipt").naming(receipt));
     }

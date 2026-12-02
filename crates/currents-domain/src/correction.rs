@@ -535,19 +535,25 @@ fn rederived<'a>(
     replacement: &RecognitionV1,
     derive: impl FnOnce(&DomainState) -> Result<DecisionPlan, EngineError>,
 ) -> Result<DecisionPlan, EngineError> {
-    let mut unbound = state.clone();
-    for id in released {
-        if let Some(AuthoritativeRecordV1::Recognition(r)) =
-            unbound.records_mut().get_mut(&RecordId::from(*id))
-        {
-            r.evidence_allocations.clear();
-        }
-    }
+    let unbound = state.assuming(without_allocations(state, released));
     let planned = derive(&unbound)?;
     if planned.accounting != AccountingIntent::Recognitions(vec![replacement.clone()]) {
         return Err(EngineError::refused("replacement"));
     }
     Ok(planned)
+}
+
+/// The `released` recognitions `state` holds, each with no evidence
+/// allocations, so that they stop binding their facts.
+pub(crate) fn without_allocations<'a>(
+    state: &DomainState,
+    released: impl IntoIterator<Item = &'a RecognitionId>,
+) -> impl Iterator<Item = AuthoritativeRecordV1> {
+    released.into_iter().filter_map(|id| {
+        let mut recognition = state.records().find(*id)?.clone();
+        recognition.evidence_allocations.clear();
+        Some(AuthoritativeRecordV1::Recognition(recognition))
+    })
 }
 
 /// The claims that see a correction's change: its `corrections`, the
@@ -603,12 +609,10 @@ fn revised(
 
 /// The state that holds only `records`, by ID.
 fn holding(records: &[AuthoritativeRecordV1]) -> Result<DomainState, EngineError> {
-    let mut held = DomainState::default();
     for record in records {
         record_id(record).ok_or_else(|| EngineError::refused("records"))?;
-        held.records_mut().insert(record.clone());
     }
-    Ok(held)
+    Ok(DomainState::default().assuming(records.iter().cloned()))
 }
 
 /// The plan a correction's commit records, derived again from the prior

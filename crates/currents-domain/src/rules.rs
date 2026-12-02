@@ -19,7 +19,7 @@ use crate::organization::{
     resolved, revised,
 };
 use crate::reconciliation::derived_id;
-use crate::replay::{Overlay, Transition, written};
+use crate::replay::{Overlay, both, written};
 use currents_types::{
     errors::EngineError,
     evidence::{ObservationVersionV1, ReportedFieldV1},
@@ -31,7 +31,7 @@ use currents_types::{
     },
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
-    state::{DomainState, Records},
+    state::{DomainState, Records, Transition},
     time::SourceValue,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -510,7 +510,7 @@ pub(crate) fn validate(
     transition: &mut Transition,
     records: &[AuthoritativeRecordV1],
 ) -> Result<(), EngineError> {
-    let (prior, next) = transition.both();
+    let (prior, next) = both(transition);
     let next = next.records().into();
     let mut ruled = Vec::new();
     let mut ids = Vec::new();

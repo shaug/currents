@@ -10,7 +10,6 @@ use crate::investments::holdings::{Rows, readmitted};
 use crate::investments::quantity::{account, fresh_id, known_leg, slotted_entry};
 use crate::policy::governing_policy;
 use crate::recognition::owner_interpretation;
-use crate::replay::Transition;
 use currents_types::rounding::half_even;
 use currents_types::{
     errors::EngineError,
@@ -28,7 +27,7 @@ use currents_types::{
     },
     records::AuthoritativeRecordV1,
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
-    state::DomainState,
+    state::{DomainState, Transition},
     time::{Date, SourceValue, TemporalValue},
 };
 use std::collections::{BTreeMap, BTreeSet};
