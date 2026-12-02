@@ -1,6 +1,6 @@
-//! The rounding rules. Every rounding in Currents uses one of these two, and
+//! The rounding rules. Every rounding in Currents uses one of these, and
 //! nothing else rounds.
-use crate::errors::EngineError;
+use crate::{amount::Amount, errors::EngineError};
 use num_bigint::BigInt;
 use num_traits::{Signed, ToPrimitive, Zero};
 
@@ -25,6 +25,18 @@ pub fn half_even(numerator: i128, denominator: i128) -> Result<i128, EngineError
         quotient
     };
     rounded.to_i128().ok_or_else(EngineError::precision)
+}
+
+/// `amount` with at most `exponent` decimal places, cut toward zero.
+pub fn truncate(amount: Amount, exponent: u8) -> Result<Amount, EngineError> {
+    let Some(extra) = amount.scale().checked_sub(exponent) else {
+        return Ok(amount);
+    };
+    let kept = 10i128
+        .checked_pow(extra.into())
+        .and_then(|divisor| amount.coefficient().checked_div(divisor))
+        .ok_or_else(EngineError::precision)?;
+    Amount::new(kept, exponent, amount.unit_id())
 }
 
 /// `total` divided among `weights` in proportion, in whole units.

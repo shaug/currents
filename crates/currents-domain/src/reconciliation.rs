@@ -70,7 +70,7 @@ fn group_lines(
         if let Some(date) =
             predicate.posting_date_in_scope(row.account, &row.effective, &row.posting)?
         {
-            group.in_scope = Some((row.account, date, row.amount.normalized()?));
+            group.in_scope = Some((row.account, date, row.amount));
         }
     }
     Ok(groups)
@@ -482,11 +482,10 @@ impl<'a> Statement<'a> {
             if Some(*civil) != day {
                 continue;
             }
-            let amount = amount.normalized()?;
-            if found.is_some_and(|old| old != amount) {
+            if found.is_some_and(|old| old != *amount) {
                 return Ok(None);
             }
-            found = Some(amount);
+            found = Some(*amount);
         }
         Ok(found)
     }
@@ -541,7 +540,7 @@ fn activity(
     // Every source line with a civil date, and the source's movement in the
     // interval, exclusions included.
     let mut sources = Vec::new();
-    let mut movement = Amount::new(0, 0, unit)?;
+    let mut movement = Amount::zero(unit);
     for (line, amount, temporal) in &statement.lines {
         let TemporalValue::Date { civil, .. } = temporal else {
             continue;
@@ -631,7 +630,7 @@ fn activity(
         )?;
         if residual.coefficient() != 0 {
             reasons.push(ClaimReasonV1::UnexplainedResidual);
-            differences.push(residual.normalized()?);
+            differences.push(residual);
         }
     }
     if unmapped {
@@ -815,8 +814,7 @@ pub(crate) fn balance<'s>(
         let difference = journal_sign(
             catalog.normal_sign,
             posted.checked_add(&journal.checked_neg()?, "movement")?,
-        )?
-        .normalized()?;
+        )?;
         if difference.coefficient() != 0 {
             reasons.push(ClaimReasonV1::UnexplainedResidual);
             differences.push(difference);
@@ -973,7 +971,7 @@ fn holdings(
             };
             unmatched.insert(mismatch.source.unit_id());
             let difference = mismatch.source.checked_sub(&mismatch.journal, "evidence")?;
-            differences.push(difference.normalized()?.amount());
+            differences.push(difference.amount());
             reasons.push(ClaimReasonV1::QuantityMismatch(mismatch));
         }
         matched_allocations = lines
@@ -1056,12 +1054,11 @@ fn relationship(
     let mut reasons = Vec::new();
     let mut differences = Vec::new();
     for residual in &revision.residuals {
-        let residual = residual.normalized()?;
         if residual.coefficient() != 0 {
             if !reasons.contains(&ClaimReasonV1::UnexplainedResidual) {
                 reasons.push(ClaimReasonV1::UnexplainedResidual);
             }
-            differences.push(residual);
+            differences.push(*residual);
         }
     }
     let edges: Vec<_> = revision
@@ -1080,11 +1077,11 @@ fn relationship(
         let Some(leg) = state.records().find(*id) else {
             return Err(incomplete());
         };
-        let movement = leg.movement.normalized()?;
+        let movement = leg.movement;
         unit.get_or_insert(movement.unit_id());
         // Additive allocations sum to the leg; a corroborating one restates
         // it whole.
-        let mut additive = Amount::new(0, 0, movement.unit_id())?;
+        let mut additive = Amount::zero(movement.unit_id());
         let mut corroborated = false;
         for (_, allocated, mode) in edges.iter().filter(|(leg, ..)| leg == id) {
             match mode {
@@ -1092,7 +1089,7 @@ fn relationship(
                     additive = additive.checked_add(allocated, "allocated")?
                 }
                 FacetAllocationModeV1::Corroborating => {
-                    corroborated |= allocated.normalized()? == movement;
+                    corroborated |= *allocated == movement;
                 }
             }
         }
@@ -1101,9 +1098,7 @@ fn relationship(
         } else {
             additive
         };
-        let unallocated = movement
-            .checked_add(&supported.checked_neg()?, "movement")?
-            .normalized()?;
+        let unallocated = movement.checked_add(&supported.checked_neg()?, "movement")?;
         if unallocated.coefficient() != 0 {
             reasons.push(ClaimReasonV1::UnsupportedLeg(*id));
             differences.push(unallocated);

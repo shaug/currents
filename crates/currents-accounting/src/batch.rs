@@ -301,10 +301,8 @@ impl AccountingAdapter {
             if mapping.unit_id != unit.id {
                 return Err(EngineError::invalid());
             }
-            let mut original = p.clone();
-            original.amount = original.amount.normalized()?;
             postings.push(FrozenPostingV1 {
-                original,
+                original: p.clone(),
                 native_coefficient: numbers::native_amount(&p.amount, unit)?.to_string(),
                 path: mapping.path.clone(),
                 unit: unit.clone(),
@@ -704,9 +702,7 @@ impl AccountingAdapter {
                 return Err(EngineError::invalid());
             }
             for (domain, frozen) in r.postings.iter().zip(&e.postings) {
-                let mut original = domain.clone();
-                original.amount = original.amount.normalized()?;
-                if original != frozen.original {
+                if *domain != frozen.original {
                     return Err(EngineError::invalid());
                 }
             }

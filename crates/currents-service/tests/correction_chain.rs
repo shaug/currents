@@ -605,13 +605,8 @@ async fn cur_016_2_live_tip_can_be_corrected_again_without_a_supersession_cycle(
     let index = altered.accounting_mut().unwrap();
     let mut frozen = index.recognitions.remove(&middle).unwrap().remove(0);
     for (posting, typed) in frozen.postings.iter_mut().zip(&postings) {
-        posting.original.amount = typed.amount.normalized().unwrap();
-        posting.native_coefficient = typed
-            .amount
-            .checked_rescale(18)
-            .unwrap()
-            .coefficient()
-            .to_string();
+        posting.original.amount = typed.amount;
+        posting.native_coefficient = typed.amount.coefficient_at(18).unwrap().to_string();
     }
     assert!(index.recognitions.record(frozen));
     assert!(RecognitionEngine::audit(&altered).is_err());

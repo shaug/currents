@@ -33,7 +33,7 @@ pub struct ValuationEngine;
 /// `exact` rounded half to even to `exponent`, and `exact` minus that value.
 fn rounded(exact: Money, exponent: u8) -> Result<(Money, Money), EngineError> {
     let value = exact.round_half_even(exponent)?;
-    Ok((value, exact.checked_sub(&value, "remainder")?.normalized()?))
+    Ok((value, exact.checked_sub(&value, "remainder")?))
 }
 
 /// `quantity` times `price` in the price's currency, rounded half to even to
@@ -308,7 +308,7 @@ impl ValuationEngine {
             currency: currency.id,
             cash,
             positions: valued,
-            known: known.normalized()?,
+            known,
             unknown,
             unconverted,
             source_total,
@@ -342,8 +342,8 @@ impl ValuationEngine {
         let mut shares = Vec::new();
         for (security, value) in values {
             let scale = value.amount().scale().max(known.scale());
-            let part = value.amount().checked_rescale(scale)?.coefficient();
-            let whole = known.checked_rescale(scale)?.coefficient();
+            let part = value.amount().coefficient_at(scale)?;
+            let whole = known.coefficient_at(scale)?;
             let hundredths = part
                 .checked_mul(10_000)
                 .ok_or_else(EngineError::precision)?;

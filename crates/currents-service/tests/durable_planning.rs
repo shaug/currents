@@ -894,9 +894,8 @@ async fn cur_025_service_restores_calendars_from_retained_bytes() {
 
 // The production planner plans a commitment with `CommitmentEngine` and the
 // calendar the service restores from the bytes its history retains. A
-// revision names the accounts of the revision it replaces. History stores
-// amounts normalized, so a commitment written with trailing zeros must still
-// replay.
+// revision names the accounts of the revision it replaces. Amounts hold no
+// trailing zeros, so a commitment written with them must still replay.
 #[tokio::test]
 async fn cur_025_set_commitment_route() {
     let dir = tempfile::tempdir().unwrap();

@@ -136,11 +136,11 @@ fn refused(state: &DomainState, request: &FxRequestV1) {
     );
 }
 
-/// Each `(account, amount)` normalized.
+/// Each `(account, amount)`, by account.
 fn amounts(entries: &[(u32, Amount)]) -> BTreeMap<AccountId, Amount> {
     entries
         .iter()
-        .map(|(account, amount)| (account_id(*account), amount.normalized().unwrap()))
+        .map(|(account, amount)| (account_id(*account), *amount))
         .collect()
 }
 
@@ -152,12 +152,7 @@ fn entry_postings(batch: &AccountingBatchV1) -> BTreeMap<AccountId, Amount> {
     entry
         .postings
         .iter()
-        .map(|p| {
-            (
-                p.original.account_id,
-                p.original.amount.normalized().unwrap(),
-            )
-        })
+        .map(|p| (p.original.account_id, p.original.amount))
         .collect()
 }
 
@@ -175,7 +170,7 @@ fn cur_023_1_currencies_balance_separately() {
     let in_recognition: BTreeMap<_, _> = recognition
         .postings
         .iter()
-        .map(|p| (p.account_id, p.amount.normalized().unwrap()))
+        .map(|p| (p.account_id, p.amount))
         .collect();
     assert_eq!(in_recognition, expected);
 
@@ -333,7 +328,7 @@ fn aggregate(
         .map(|o| (o.component, o.reason))
         .collect();
     omitted.sort();
-    (known.normalized().unwrap(), omitted)
+    (known, omitted)
 }
 
 #[test]
@@ -344,7 +339,7 @@ fn cur_023_1_exchange_control_excluded_from_wealth() {
     aliased(&mut state, E, "E-1", 7601);
     reported(&mut state, 7610, "A-1", usd_cents(90000));
     reported(&mut state, 7620, "E-1", eur_cents(9000));
-    let usd = usd_cents(90000).normalized().unwrap();
+    let usd = usd_cents(90000);
 
     let (known, omitted) = aggregate(&state, &[A, E]);
     assert_eq!(known, usd);
@@ -369,18 +364,9 @@ fn cur_023_2_quote_direction() {
     let exchange = record(&plan);
     let status = validated(exchange);
     assert_eq!(status.quote, quote());
-    assert_eq!(
-        status.exact,
-        Money::from(eur_cents(9000).normalized().unwrap())
-    );
-    assert_eq!(
-        exchange.posted,
-        Money::from(eur_cents(9000).normalized().unwrap())
-    );
-    assert_eq!(
-        status.remainder,
-        Money::from(eur_cents(0).normalized().unwrap())
-    );
+    assert_eq!(status.exact, Money::from(eur_cents(9000)));
+    assert_eq!(exchange.posted, Money::from(eur_cents(9000)));
+    assert_eq!(status.remainder, Money::from(eur_cents(0)));
     assert_eq!(exchange.recognition, request.terms.recognition_id);
 }
 
@@ -427,10 +413,7 @@ fn cur_023_2_quantization_within_increment() {
         validated(exchange_record).exact,
         Money::from(money(90_045, 3, EUR))
     );
-    assert_eq!(
-        exchange_record.posted,
-        Money::from(eur_cents(9004).normalized().unwrap())
-    );
+    assert_eq!(exchange_record.posted, Money::from(eur_cents(9004)));
     assert_eq!(
         validated(exchange_record).remainder,
         Money::from(money(5, 3, EUR))
@@ -997,7 +980,7 @@ fn posted_by_account(plan: &DecisionPlan) -> BTreeMap<AccountId, Amount> {
     let recognition = only_recognition(plan);
     let mut found = BTreeMap::new();
     for p in &recognition.postings {
-        let fresh = found.insert(p.account_id, p.amount.normalized().unwrap());
+        let fresh = found.insert(p.account_id, p.amount);
         assert!(fresh.is_none(), "one posting per account");
     }
     found
@@ -1052,11 +1035,6 @@ fn with_fees(
     )
 }
 
-/// `amount` normalized, as records keep it.
-fn norm(amount: Amount) -> Amount {
-    amount.normalized().unwrap()
-}
-
 #[test]
 fn cur_023_3_source_fee_charged_once() {
     let (state, rows) = exchanging();
@@ -1065,10 +1043,10 @@ fn cur_023_3_source_fee_charged_once() {
     let plan = ready(&state, &request, &cents);
     let exchange = record(&plan);
     assert_eq!(exchange.fees, request.fees);
-    assert_eq!(exchange.posted, Money::from(norm(eur_cents(9000))));
+    assert_eq!(exchange.posted, Money::from(eur_cents(9000)));
     let status = validated(exchange);
-    assert_eq!(status.exact, Money::from(norm(eur_cents(9000))));
-    assert_eq!(status.remainder, Money::from(norm(eur_cents(0))));
+    assert_eq!(status.exact, Money::from(eur_cents(9000)));
+    assert_eq!(status.remainder, Money::from(eur_cents(0)));
 }
 
 #[test]
@@ -1079,11 +1057,8 @@ fn cur_023_3_destination_fee_charged_once() {
     let plan = ready(&state, &request, &cents);
     let exchange = record(&plan);
     assert_eq!(exchange.fees, request.fees);
-    assert_eq!(exchange.posted, Money::from(norm(eur_cents(9000))));
-    assert_eq!(
-        validated(exchange).exact,
-        Money::from(norm(eur_cents(9000)))
-    );
+    assert_eq!(exchange.posted, Money::from(eur_cents(9000)));
+    assert_eq!(validated(exchange).exact, Money::from(eur_cents(9000)));
 }
 
 #[test]
@@ -1187,7 +1162,7 @@ fn cur_023_2_mismatch_kept_unresolved() {
         destination: None,
     };
     assert_eq!(exchange.fees, none);
-    assert_eq!(exchange.posted, Money::from(norm(eur_cents(9100))));
+    assert_eq!(exchange.posted, Money::from(eur_cents(9100)));
     // The record claims no validated rate.
     let wire = serde_json::to_value(&exchange).unwrap();
     for key in ["quote", "increment", "exact", "remainder"] {
@@ -1196,8 +1171,8 @@ fn cur_023_2_mismatch_kept_unresolved() {
     let status = unresolved(&mut exchange);
     let stated = FxStatedQuoteV1 {
         quote: quote(),
-        implied: Money::from(norm(eur_cents(9000))),
-        difference: Money::from(norm(eur_cents(100))),
+        implied: Money::from(eur_cents(9000)),
+        difference: Money::from(eur_cents(100)),
     };
     assert_eq!(status.stated, Some(stated.clone()));
     assert_eq!(
@@ -1403,33 +1378,11 @@ fn converted(value: Amount, remainder: Amount, rate: u32) -> Option<ConvertedVal
     })
 }
 
-/// `converted` with its amounts normalized.
-fn norm_converted(converted: Option<&ConvertedValueV1>) -> Option<ConvertedValueV1> {
-    converted.map(|x| ConvertedValueV1 {
-        value: x.value.normalized().unwrap(),
-        remainder: x.remainder.normalized().unwrap(),
-        ..x.clone()
-    })
-}
-
-/// Each cash account's balance and conversion, normalized.
-fn cash_of(valuation: &AccountValuationV1) -> Vec<CashValueV1> {
-    valuation
-        .cash
-        .iter()
-        .map(|c| CashValueV1 {
-            balance: c.balance.normalized().unwrap(),
-            converted: norm_converted(c.converted.as_ref()),
-            ..c.clone()
-        })
-        .collect()
-}
-
 /// Cash account `account` holding `balance` with `converted`.
 fn cash(account: u32, balance: Amount, converted: Option<ConvertedValueV1>) -> CashValueV1 {
     CashValueV1 {
         account: account_id(account),
-        balance: Money::from(norm(balance)),
+        balance: Money::from(balance),
         converted,
     }
 }
@@ -1438,19 +1391,15 @@ fn cash(account: u32, balance: Amount, converted: Option<ConvertedValueV1>) -> C
 fn cur_023_valuation_converts_other_currency_cash() {
     let state = rated(&valuing("cash-v"), VALUATION_RATE.as_bytes(), 9800);
     let valuation = valued(&state, &[U, V]);
-    let ten = norm(usd_cents(11_000));
+    let ten = usd_cents(11_000);
     assert_eq!(
-        cash_of(&valuation),
+        valuation.cash,
         vec![
             cash(U, usd_cents(100_000), None),
-            cash(
-                V,
-                eur_cents(10_000),
-                converted(ten, norm(usd_cents(0)), RATE)
-            ),
+            cash(V, eur_cents(10_000), converted(ten, usd_cents(0), RATE)),
         ]
     );
-    assert_eq!(valuation.known, Money::from(norm(usd_cents(111_000))));
+    assert_eq!(valuation.known, Money::from(usd_cents(111_000)));
     assert!(valuation.unconverted.is_empty());
 
     // 100.01 EUR at 1.1234 is 112.351234 USD, rounded half to even to
@@ -1460,9 +1409,9 @@ fn cur_023_valuation_converts_other_currency_cash() {
     let bytes = serde_json::to_vec(&rows).unwrap();
     let state = rated(&valuing("cash-v-odd"), &bytes, 9800);
     let valuation = valued(&state, &[U, V]);
-    let rounded = converted(norm(usd_cents(11_235)), money(1234, 6, 1), RATE);
-    assert_eq!(cash_of(&valuation)[1], cash(V, eur_cents(10_001), rounded));
-    assert_eq!(valuation.known, Money::from(norm(usd_cents(111_235))));
+    let rounded = converted(usd_cents(11_235), money(1234, 6, 1), RATE);
+    assert_eq!(valuation.cash[1], cash(V, eur_cents(10_001), rounded));
+    assert_eq!(valuation.known, Money::from(usd_cents(111_235)));
 
     // An internal account is still refused.
     for internal in [XU, K] {
@@ -1489,7 +1438,7 @@ fn cur_023_valuation_missing_rate_leaves_cash_unknown() {
     for state in [&unrated, &reversed] {
         let valuation = valued(state, &[U, V]);
         assert_eq!(
-            cash_of(&valuation),
+            valuation.cash,
             vec![
                 cash(U, usd_cents(100_000), None),
                 cash(V, eur_cents(10_000), None),
@@ -1497,7 +1446,7 @@ fn cur_023_valuation_missing_rate_leaves_cash_unknown() {
         );
         assert_eq!(valuation.unconverted, vec![account_id(V)]);
         assert!(valuation.unknown.is_empty());
-        assert_eq!(valuation.known, Money::from(norm(usd_cents(100_000))));
+        assert_eq!(valuation.known, Money::from(usd_cents(100_000)));
     }
 }
 
@@ -1506,34 +1455,26 @@ fn whole(n: i128) -> Amount {
     Amount::new(n, 0, unit_id(SECA_UNIT)).unwrap()
 }
 
-/// P's value in `valuation`, with its amounts normalized.
+/// P's value in `valuation`.
 fn seca_value(valuation: &AccountValuationV1) -> HoldingValueV1 {
     let [p] = valuation.positions.as_slice() else {
         panic!("one position")
     };
     assert_eq!(
-        (p.position, norm(p.quantity.amount()), p.basis),
+        (p.position, p.quantity.amount(), p.basis),
         (id(P), whole(10), 1)
     );
-    match &p.value {
-        HoldingValueV1::Computed(c) => HoldingValueV1::Computed(Box::new(ComputedValueV1 {
-            value: c.value.normalized().unwrap(),
-            remainder: c.remainder.normalized().unwrap(),
-            converted: norm_converted(c.converted.as_ref()),
-            ..(**c).clone()
-        })),
-        unknown @ HoldingValueV1::Unknown(_) => unknown.clone(),
-    }
+    p.value.clone()
 }
 
 /// SECA valued at 200.00 EUR from the EUR price, converted to 220.00 USD.
 fn from_eur_price() -> HoldingValueV1 {
     HoldingValueV1::Computed(Box::new(ComputedValueV1 {
-        value: Money::from(norm(eur_cents(20_000))),
-        remainder: Money::from(norm(eur_cents(0))),
+        value: Money::from(eur_cents(20_000)),
+        remainder: Money::from(eur_cents(0)),
         price: id(EUR_PRICE),
         observed: CivilDateV1(civil("2026-11-28")),
-        converted: converted(norm(usd_cents(22_000)), norm(usd_cents(0)), RATE),
+        converted: converted(usd_cents(22_000), usd_cents(0), RATE),
     }))
 }
 
@@ -1544,7 +1485,7 @@ fn cur_023_valuation_converts_price_in_other_currency() {
     let valuation = valued(&state, &[Q]);
     // 10 SECA at 20.00 EUR is 200.00 EUR, which converts to 220.00 USD.
     assert_eq!(seca_value(&valuation), from_eur_price());
-    assert_eq!(valuation.known, Money::from(norm(usd_cents(22_000))));
+    assert_eq!(valuation.known, Money::from(usd_cents(22_000)));
     assert!(valuation.unknown.is_empty());
 }
 
@@ -1562,7 +1503,7 @@ fn cur_023_valuation_price_without_rate_is_unknown() {
     };
     assert_eq!(seca_value(&valuation), HoldingValueV1::Unknown(missing));
     assert_eq!(valuation.unknown, vec![id(P)]);
-    assert_eq!(valuation.known, Money::from(norm(usd_cents(0))));
+    assert_eq!(valuation.known, Money::from(usd_cents(0)));
 }
 
 #[test]
@@ -1580,15 +1521,15 @@ fn cur_023_valuation_price_choice() {
     let usd_day = priced(&state, "prices-usd-2026-11-28.json", usd, 9700);
     let both = priced(&usd_day, "prices-eur-2026-11-28.json", eur(), 9500);
     let usd_price = HoldingValueV1::Computed(Box::new(ComputedValueV1 {
-        value: Money::from(norm(usd_cents(21_000))),
-        remainder: Money::from(norm(usd_cents(0))),
+        value: Money::from(usd_cents(21_000)),
+        remainder: Money::from(usd_cents(0)),
         price: id(9701),
         observed: CivilDateV1(civil("2026-11-28")),
         converted: None,
     }));
     let valuation = valued(&both, &[Q]);
     assert_eq!(seca_value(&valuation), usd_price);
-    assert_eq!(valuation.known, Money::from(norm(usd_cents(21_000))));
+    assert_eq!(valuation.known, Money::from(usd_cents(21_000)));
 }
 
 #[test]
@@ -1597,7 +1538,7 @@ fn cur_023_allocation_uses_converted_values() {
     let state = priced(&state, "prices-eur-2026-11-28.json", eur(), 9500);
     let valuation = valued(&state, &[U, V, Q]);
     // 1,000.00 USD on U, 110.00 USD from V and 220.00 USD from SECA.
-    assert_eq!(valuation.known, Money::from(norm(usd_cents(133_000))));
+    assert_eq!(valuation.known, Money::from(usd_cents(133_000)));
     let allocation = ValuationEngine::allocation(&valuation).unwrap();
     // 220 of 1,330 is 16.54 percent, in hundredths of a percent.
     let share = ShareV1 {
@@ -1741,7 +1682,7 @@ fn in_journal_terms(balances: &BTreeMap<AccountId, Amount>) -> Ledger {
             .expect("a journal account");
         let expected_unit = if *unit == "USD" { 1 } else { EUR };
         assert_eq!(amount.unit_id(), unit_id(expected_unit));
-        let cents = amount.checked_rescale(2).unwrap().coefficient();
+        let cents = amount.coefficient_at(2).unwrap();
         found
             .entry((*name).to_string())
             .or_default()
@@ -2006,7 +1947,7 @@ fn omissions(aggregate: &AggregateV1) -> (Amount, Vec<Omission>) {
     reasons.dedup();
     assert_eq!(obstructions, &reasons);
     (
-        known.normalized().unwrap(),
+        *known,
         omitted
             .iter()
             .map(|o| (o.component, o.reason, o.amount.clone()))
@@ -2053,20 +1994,17 @@ fn cur_023_4_fresh_rate_converts() {
     let mut state = eur_rate(&state, "1.10", "2026-11-29", 8000);
     weekly(&mut state);
     let response = position(&state, HOUSEHOLD);
-    assert_eq!(
-        exact(&response.aggregate),
-        usd_cents(136_000).normalized().unwrap()
-    );
+    assert_eq!(exact(&response.aggregate), usd_cents(136_000));
     assert_eq!(
         response.conversions,
         vec![conversion(
-            eur_cents(10_000).normalized().unwrap(),
+            eur_cents(10_000),
             8000,
             money(110, 2, 1),
             "2026-11-29",
             FreshnessStatus::Fresh,
             WEEK,
-            Some(usd_cents(11_000).normalized().unwrap()),
+            Some(usd_cents(11_000)),
         )]
     );
 }
@@ -2082,11 +2020,11 @@ fn cur_023_4_missing_rate_stays_unconverted() {
     assert_eq!(
         omissions(&response.aggregate),
         (
-            usd_cents(125_000).normalized().unwrap(),
+            usd_cents(125_000),
             vec![(
                 component(E),
                 OmissionReasonV1::MissingRate,
-                SourceValue::Known(eur_cents(10_000).normalized().unwrap())
+                SourceValue::Known(eur_cents(10_000))
             )]
         )
     );
@@ -2095,7 +2033,7 @@ fn cur_023_4_missing_rate_stays_unconverted() {
 
 #[test]
 fn cur_023_4_stale_rate_labeled_unconverted() {
-    let eu = eur_cents(10_000).normalized().unwrap();
+    let eu = eur_cents(10_000);
     let rated_on_1st = |state: &DomainState| eur_rate(state, "1.10", "2026-11-01", 8000);
     let unassessed = rated_on_1st(&household(world(), eu));
     let mut stale = unassessed.clone();
@@ -2105,7 +2043,7 @@ fn cur_023_4_stale_rate_labeled_unconverted() {
     assert_eq!(
         omissions(&response.aggregate),
         (
-            usd_cents(125_000).normalized().unwrap(),
+            usd_cents(125_000),
             vec![(
                 component(E),
                 OmissionReasonV1::StaleRate,
@@ -2130,10 +2068,7 @@ fn cur_023_4_stale_rate_labeled_unconverted() {
 
     // With no threshold set, the same rate converts.
     let response = position(&unassessed, HOUSEHOLD);
-    assert_eq!(
-        exact(&response.aggregate),
-        usd_cents(136_000).normalized().unwrap()
-    );
+    assert_eq!(exact(&response.aggregate), usd_cents(136_000));
     assert_eq!(
         response.conversions,
         vec![conversion(
@@ -2143,7 +2078,7 @@ fn cur_023_4_stale_rate_labeled_unconverted() {
             day,
             FreshnessStatus::NotAssessed,
             0,
-            Some(usd_cents(11_000).normalized().unwrap())
+            Some(usd_cents(11_000))
         )]
     );
 
@@ -2168,7 +2103,7 @@ fn cur_023_4_future_rate_cannot_answer_old_basis() {
     let state = household(world(), eur_cents(10_000));
     let missing = |response: &PositionResponseV1| {
         let (known, omitted) = omissions(&response.aggregate);
-        assert_eq!(known, usd_cents(125_000).normalized().unwrap());
+        assert_eq!(known, usd_cents(125_000));
         assert_eq!(omitted.len(), 1);
         assert_eq!(
             (omitted[0].0, omitted[0].1),
@@ -2185,7 +2120,7 @@ fn cur_023_4_future_rate_cannot_answer_old_basis() {
     let after = eur_rate(&before, "1.10", "2026-11-29", 8100);
     assert_eq!(
         exact(&position(&after, HOUSEHOLD).aggregate),
-        usd_cents(136_000).normalized().unwrap()
+        usd_cents(136_000)
     );
     // The commit before it, replayed and queried at its own commit, has no
     // rate for 2026-11-30, and the later state refuses that basis.
@@ -2204,13 +2139,13 @@ fn cur_023_exchange_quote_never_converts() {
     let state = exchanged(&state, &usd_for_eur(&state, &rows));
     let response = position(&household(state, eur_cents(10_000)), HOUSEHOLD);
     let (known, omitted) = omissions(&response.aggregate);
-    assert_eq!(known, usd_cents(125_000).normalized().unwrap());
+    assert_eq!(known, usd_cents(125_000));
     assert_eq!(
         omitted,
         vec![(
             component(E),
             OmissionReasonV1::MissingRate,
-            SourceValue::Known(eur_cents(10_000).normalized().unwrap())
+            SourceValue::Known(eur_cents(10_000))
         )]
     );
     assert!(response.conversions.is_empty());
@@ -2243,7 +2178,7 @@ fn cur_023_converted_share_is_exact() {
     assert_eq!(
         omissions(&response.aggregate),
         (
-            usd_cents(125_000).normalized().unwrap(),
+            usd_cents(125_000),
             vec![(
                 component(E),
                 OmissionReasonV1::InexactConversion,
@@ -2264,10 +2199,7 @@ fn cur_023_liability_in_other_currency_subtracts() {
     weekly(&mut state);
     let response = position(&state, &[A, S, C]);
     // 1,250.00 USD less the 55.00 USD the card owes.
-    assert_eq!(
-        exact(&response.aggregate),
-        usd_cents(119_500).normalized().unwrap()
-    );
+    assert_eq!(exact(&response.aggregate), usd_cents(119_500));
     let [card] = response.conversions.as_slice() else {
         panic!("one conversion")
     };
@@ -2482,21 +2414,6 @@ fn unpriced() -> serde_json::Value {
     snapshot
 }
 
-/// Each valuation in `response`, with its amounts normalized.
-fn valuations(response: &PositionResponseV1) -> Vec<HoldingValuationV1> {
-    response
-        .valuations
-        .iter()
-        .map(|v| HoldingValuationV1 {
-            quantity: v.quantity.normalized().unwrap(),
-            value: v.value.map(|m| m.normalized().unwrap()),
-            remainder: v.remainder.map(|m| m.normalized().unwrap()),
-            reported: v.reported.map(|m| m.normalized().unwrap()),
-            ..v.clone()
-        })
-        .collect()
-}
-
 /// Q's valuation of `quantity` SECA from its opening, priced by `price`
 /// at `value` with no remainder, beside `reported` USD cents.
 fn q_valued(
@@ -2511,9 +2428,9 @@ fn q_valued(
         quantity: Quantity::from(whole(quantity)),
         source: HoldingQuantitySourceV1::Recognized,
         price: price.map(id),
-        value: value.map(norm).map(Money::from),
+        value: value.map(Money::from),
         remainder: value.map(|v| Money::zero(v.unit_id())),
-        reported: Some(Money::from(norm(usd_cents(reported)))),
+        reported: Some(Money::from(usd_cents(reported))),
     }
 }
 
@@ -2522,10 +2439,7 @@ fn q_valued(
 fn q_omitted(response: &PositionResponseV1, reason: OmissionReasonV1, amount: SourceValue<Amount>) {
     assert_eq!(
         omissions(&response.aggregate),
-        (
-            norm(usd_cents(125_000)),
-            vec![(component(Q), reason, amount)]
-        )
+        (usd_cents(125_000), vec![(component(Q), reason, amount)])
     );
 }
 
@@ -2533,10 +2447,10 @@ fn q_omitted(response: &PositionResponseV1, reason: OmissionReasonV1, amount: So
 fn cur_023_holdings_valued_in_aggregate() {
     let response = position(&holding(true, &latest()), HOLDINGS);
     // 1,000.00 and 250.00 USD of cash, and 10 SECA at 25.00 USD.
-    assert_eq!(exact(&response.aggregate), norm(usd_cents(150_000)));
+    assert_eq!(exact(&response.aggregate), usd_cents(150_000));
     let priced = Some(usd_cents(25_000));
     assert_eq!(
-        valuations(&response),
+        response.valuations,
         vec![q_valued(10, Some(SECA_PRICE), priced, 26_000)]
     );
     assert!(response.conversions.is_empty());
@@ -2568,10 +2482,7 @@ fn cur_023_holdings_without_price_missing_value() {
         OmissionReasonV1::MissingValue,
         SourceValue::Known(whole(10)),
     );
-    assert_eq!(
-        valuations(&response),
-        vec![q_valued(10, None, None, 26_000)]
-    );
+    assert_eq!(response.valuations, vec![q_valued(10, None, None, 26_000)]);
 }
 
 #[test]
@@ -2588,7 +2499,7 @@ fn cur_023_holdings_price_basis_mismatch() {
         SourceValue::Known(whole(20)),
     );
     assert_eq!(
-        valuations(&response),
+        response.valuations,
         vec![q_valued(20, Some(SECA_PRICE), None, 26_000)]
     );
 }
@@ -2624,26 +2535,13 @@ fn cur_023_holdings_unknown_quantity() {
     }
 }
 
-/// Each conversion in `response`, with its amounts normalized.
-fn norm_conversions(response: &PositionResponseV1) -> Vec<ConversionV1> {
-    response
-        .conversions
-        .iter()
-        .map(|c| ConversionV1 {
-            amount: c.amount.normalized().unwrap(),
-            converted: c.converted.map(|m| m.normalized().unwrap()),
-            ..c.clone()
-        })
-        .collect()
-}
-
 #[test]
 fn cur_023_holdings_priced_in_other_currency() {
     let state = holding(true, &unpriced());
     let state = priced(&state, "prices-eur-2026-11-28.json", eur(), 9500);
     let conversion = |day: &str, status, converted| ConversionV1 {
         component: component(Q),
-        amount: Money::from(norm(eur_cents(20_000))),
+        amount: Money::from(eur_cents(20_000)),
         observation: id(8001),
         rate: Rate {
             per: unit_id(EUR),
@@ -2658,15 +2556,15 @@ fn cur_023_holdings_priced_in_other_currency() {
     let mut fresh = eur_rate(&state, "1.10", "2026-11-29", 8000);
     weekly(&mut fresh);
     let response = position(&fresh, HOLDINGS);
-    assert_eq!(exact(&response.aggregate), norm(usd_cents(147_000)));
+    assert_eq!(exact(&response.aggregate), usd_cents(147_000));
     let priced = Some(eur_cents(20_000));
     assert_eq!(
-        valuations(&response),
+        response.valuations,
         vec![q_valued(10, Some(EUR_PRICE), priced, 26_000)]
     );
-    let converted = Some(norm(usd_cents(22_000)));
+    let converted = Some(usd_cents(22_000));
     assert_eq!(
-        norm_conversions(&response),
+        response.conversions,
         vec![conversion(
             "2026-11-29",
             FreshnessStatus::Fresh,
@@ -2684,7 +2582,7 @@ fn cur_023_holdings_priced_in_other_currency() {
         SourceValue::Known(whole(10)),
     );
     assert_eq!(
-        norm_conversions(&response),
+        response.conversions,
         vec![conversion("2026-11-01", FreshnessStatus::Stale, None)]
     );
 }
@@ -2694,10 +2592,10 @@ fn cur_023_reported_market_value_not_counted() {
     let mut changed = latest();
     changed["positions"][0]["market_value"] = "300.00".into();
     let response = position(&holding(true, &changed), HOLDINGS);
-    assert_eq!(exact(&response.aggregate), norm(usd_cents(150_000)));
+    assert_eq!(exact(&response.aggregate), usd_cents(150_000));
     let priced = Some(usd_cents(25_000));
     assert_eq!(
-        valuations(&response),
+        response.valuations,
         vec![q_valued(10, Some(SECA_PRICE), priced, 30_000)]
     );
 }
@@ -2733,8 +2631,8 @@ fn cur_023_brokerage_parts_count_once() {
     // T has no balance, so BC's 100.00 and Q's 250.00 USD count in its
     // place.
     let response = position(&brokerage(None), &scope);
-    assert_eq!(exact(&response.aggregate), norm(usd_cents(160_000)));
+    assert_eq!(exact(&response.aggregate), usd_cents(160_000));
     // Selected at 355.00 USD, T counts and its parts add nothing.
     let response = position(&brokerage(Some(35_500)), &scope);
-    assert_eq!(exact(&response.aggregate), norm(usd_cents(160_500)));
+    assert_eq!(exact(&response.aggregate), usd_cents(160_500));
 }

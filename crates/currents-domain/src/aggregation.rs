@@ -142,10 +142,10 @@ fn ratio(ownership: &OwnershipV1) -> (i128, i128) {
     )
 }
 
-/// `amount` times `numerator / denominator` at the smallest scale from its
-/// own that holds it exactly, or `None` when no scale up to the limit does.
+/// `amount` times `numerator / denominator`, exactly, or `None` when no
+/// scale up to the limit holds it.
 fn owned(amount: Amount, (numerator, denominator): (i128, i128)) -> Option<Amount> {
-    amount.exact_ratio(numerator, denominator, amount.scale())
+    amount.exact_ratio(numerator, denominator)
 }
 
 /// What converts an amount in another currency on the requested date: the
@@ -729,7 +729,7 @@ fn transfers(
     currency: UnitId,
     counted: &BTreeMap<AccountId, Counted<'_>>,
 ) -> Result<Option<(Amount, Amount)>, EngineError> {
-    let mut low = Amount::new(0, 0, currency)?;
+    let mut low = Amount::zero(currency);
     let mut high = low;
     if counted.is_empty() {
         return Ok(Some((low, high)));
@@ -871,18 +871,16 @@ fn ownership_effects(
                     .iter()
                     .all(|a| a.unit_id() == currency);
                 let change = match (owned(amount, to.share), owned(amount, from.share)) {
-                    (Some(gained), Some(lost)) if in_currency => SourceValue::Known(
-                        gained
-                            .checked_add(&lost.checked_neg()?, "movement")?
-                            .normalized()?,
-                    ),
+                    (Some(gained), Some(lost)) if in_currency => {
+                        SourceValue::Known(gained.checked_add(&lost.checked_neg()?, "movement")?)
+                    }
                     _ => SourceValue::Unknown,
                 };
                 effects.push(OwnershipEffectV1 {
                     association: head.id,
                     sending: from.component,
                     receiving: to.component,
-                    amount: amount.normalized()?,
+                    amount,
                     sending_share: share_of("sending_share", from.share)?,
                     receiving_share: share_of("receiving_share", to.share)?,
                     household_change: change,
@@ -977,7 +975,7 @@ pub(crate) fn aggregate(
     if currency.is_some() && !matches!(perimeter, Perimeter::Unknown) {
         resolve_overlaps(&mut counts, &roots);
     }
-    let mut known = currency.map(|c| Amount::new(0, 0, c)).transpose()?;
+    let mut known = currency.map(Amount::zero);
     let mut omitted = Vec::new();
     let mut counted = BTreeMap::new();
     for (c, (account, share, basis)) in components.iter().zip(&held) {
@@ -1049,8 +1047,8 @@ pub(crate) fn aggregate(
     let adjusted = transfers(state, day, currency, &counted)?;
     let aggregate = match adjusted {
         Some((low, high)) if omitted.is_empty() => {
-            let low = known.checked_add(&low, "amount")?.normalized()?;
-            let high = known.checked_add(&high, "amount")?.normalized()?;
+            let low = known.checked_add(&low, "amount")?;
+            let high = known.checked_add(&high, "amount")?;
             if low == high {
                 AggregateV1::Exact(low)
             } else {
@@ -1059,7 +1057,7 @@ pub(crate) fn aggregate(
         }
         Some((low, high)) if low == high && omitted.len() < components.len() => {
             AggregateV1::KnownSubtotal {
-                known: known.checked_add(&low, "amount")?.normalized()?,
+                known: known.checked_add(&low, "amount")?,
                 omitted,
                 obstructions,
             }

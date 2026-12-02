@@ -22,7 +22,7 @@ use currents_types::{
     associations::AssociationRevisionV1,
     commands::SetAccountCatalogV1,
     errors::{EngineError, ErrorClass, SafeNextAction},
-    evidence::{CoverageStatus, CoverageV1, EvidenceAllocationV1},
+    evidence::{CoverageStatus, CoverageV1},
     ids::{
         AccountId, CommitSeq, Digest, LegId, ObservationId, ReceiptId, RecognitionId, RecordId,
         SegmentId,
@@ -521,7 +521,7 @@ impl ClaimInputs {
                 .map(|id| json!(id))
                 .collect()
         } else {
-            legs.iter().map(|leg| row(leg)).collect::<Result<_, _>>()?
+            legs.iter().map(|leg| row(leg)).collect()
         };
         let mut catalog = catalog(state, scope.account)?;
         catalog.display_name = String::new();
@@ -607,7 +607,7 @@ impl ClaimInputs {
         compared.rows = Vec::new();
         for id in &claim.accounting_dependencies {
             match state.records().get(id) {
-                Some(AuthoritativeRecordV1::FinancialLeg(leg)) => compared.rows.push(row(leg)?),
+                Some(AuthoritativeRecordV1::FinancialLeg(leg)) => compared.rows.push(row(leg)),
                 Some(
                     AuthoritativeRecordV1::Recognition(_)
                     | AuthoritativeRecordV1::CorporateAction(_),
@@ -677,18 +677,8 @@ pub(crate) fn relationship_digest(revision: &AssociationRevisionV1) -> Result<Di
 }
 
 /// One recognized leg, without posting or recognition IDs.
-fn row(leg: &FinancialLegV1) -> Result<serde_json::Value, EngineError> {
-    let mut allocations = leg
-        .allocations
-        .iter()
-        .map(|a| {
-            Ok(EvidenceAllocationV1 {
-                observation: a.observation,
-                facet: a.facet,
-                amount: a.amount.normalized()?,
-            })
-        })
-        .collect::<Result<Vec<_>, EngineError>>()?;
+fn row(leg: &FinancialLegV1) -> serde_json::Value {
+    let mut allocations = leg.allocations.clone();
     allocations.sort_by_key(|a| {
         (
             a.observation,
@@ -697,13 +687,13 @@ fn row(leg: &FinancialLegV1) -> Result<serde_json::Value, EngineError> {
             a.amount.scale(),
         )
     });
-    Ok(json!({
+    json!({
         "leg": leg.id,
         "account": leg.account_id,
         "unit": leg.movement.unit_id(),
         "effective": leg.effective,
         "posting": leg.posting,
-        "amount": leg.movement.normalized()?,
+        "amount": leg.movement,
         "allocations": allocations,
-    }))
+    })
 }

@@ -103,12 +103,10 @@ fn opening_basis<'s, 'r>(
     {
         return Err(EngineError::refused("status.kind.component_id").naming(c.id));
     }
-    if journal_sign(c.normal_sign, opening.amount)?.normalized()?
-        != leg.leg.movement.normalized()?
-    {
+    if journal_sign(c.normal_sign, opening.amount)? != leg.leg.movement {
         return Err(EngineError::refused("status.kind.amount").naming(c.id));
     }
-    if opening.evidence.amount.normalized()? != opening.amount.normalized()? {
+    if opening.evidence.amount != opening.amount {
         return Err(EngineError::refused("status.kind.evidence"));
     }
     if leg.sources != vec![opening.evidence.clone()] {
@@ -358,7 +356,7 @@ fn join_evidence<K>(
     if fact.status != RelationshipSourceStatusV1::Posted
         || fact.role != RelationshipFacetRoleV1::Movement
         || fact.effective != leg.effective
-        || fact.amount != leg.movement.normalized()?
+        || fact.amount != leg.movement
         || head.captured_allocations.is_empty()
     {
         return Err(EngineError::refused("backfill.transfers").naming(join.revision));
@@ -399,7 +397,7 @@ fn joined_revision(
         }
     }
     let unit = leg.movement.unit_id();
-    let residual = residuals.entry(unit).or_insert(Amount::new(0, 0, unit)?);
+    let residual = residuals.entry(unit).or_insert(Amount::zero(unit));
     *residual = residual.checked_add(&leg.movement, "backfill.transfers")?;
     let again = |id: &RecognitionId| {
         reemissions
@@ -432,10 +430,7 @@ fn joined_revision(
             .map(again)
             .chain([Ok(recognition)])
             .collect::<Result<_, _>>()?,
-        residuals: residuals
-            .values()
-            .map(|a| a.normalized())
-            .collect::<Result<_, _>>()?,
+        residuals: residuals.values().copied().collect(),
         superseded_adoptions: head.superseded_adoptions.clone(),
         survivor: head.survivor,
         retired_recognitions: head.recognitions.clone(),
@@ -837,7 +832,7 @@ fn residual<'r>(
         r.postings
             .iter()
             .filter(|p| p.account_id == c.account_id)
-            .try_fold(Amount::new(0, 0, c.unit_id)?, |total, p| {
+            .try_fold(Amount::zero(c.unit_id), |total, p| {
                 total.checked_add(&p.amount, "opening")
             })
     };
@@ -845,7 +840,7 @@ fn residual<'r>(
     for r in added {
         residual = residual.checked_add(&on_account(r)?, "opening")?;
     }
-    residual.normalized()
+    Ok(residual)
 }
 /// The ready preview of `records`, unless C04 cannot commit them with the
 /// plan's frozen manifest.
