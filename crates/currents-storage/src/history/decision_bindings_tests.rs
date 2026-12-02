@@ -173,6 +173,46 @@ async fn decision_bindings_roundtrip_mixed_containers_and_positions() {
     reopened.close().await.unwrap();
 }
 
+/// A decision envelope states schema version 1; storage refuses a commit
+/// that holds another, in either container, and keeps the prior prefix.
+#[tokio::test]
+async fn decision_schema_version_other_than_one_is_refused() {
+    for container in [Container::Records, Container::Decisions] {
+        let directory = tempfile::tempdir().unwrap();
+        let store = open(&directory.path().join("version.db")).await;
+        let first = store
+            .writer()
+            .synthetic_append_records(input(0))
+            .await
+            .unwrap();
+        let mut invalid = decisions_input();
+        container
+            .decision(&mut invalid.records, &mut invalid.decisions)
+            .schema_version = 2;
+        let error = store
+            .writer()
+            .synthetic_append_records(invalid)
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(
+                error,
+                CommitFailure::DefinitelyRolledBack(EngineError {
+                    class: ErrorClass::UnsupportedVersion,
+                    ..
+                })
+            ),
+            "{container:?}: {error:?}"
+        );
+        assert_eq!(
+            store.history().read_prefix(first.seq).await.unwrap(),
+            vec![first]
+        );
+        assert!(store.history().stream_prefix(CommitSeq(2)).await.is_err());
+        store.close().await.unwrap();
+    }
+}
+
 async fn rejects_binding_and_rolls_back_native(container: Container, binding: Binding) {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rollback.db");

@@ -318,6 +318,11 @@ pub(crate) fn describe_in(
     Ok(m)
 }
 pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, EngineError> {
+    if let AuthoritativeRecordV1::Decision(decision) = record
+        && decision.schema_version != 1
+    {
+        return Err(EngineError::version());
+    }
     let kind = record.kind();
     let mut m = Metadata {
         kind: kind.into(),
