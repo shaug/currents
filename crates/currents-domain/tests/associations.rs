@@ -8,13 +8,13 @@ use currents_types::{
         RelationshipSourceStatusV1,
     },
     commands::AccountingIntent,
-    errors::ErrorClass,
+    errors::{EngineError, ErrorClass},
     evidence::{ContentReferenceV1, RelationshipKind, SourceAliasV1, SourceIdentityV1},
     ids::{AccountId, CommitSeq, Count, Digest, LegId, RecordId, UnitId},
     ledger::{AccountClass, RecognitionV1},
     policy::PolicyReferenceV1,
     recognition::{AccountOriginV1, CatalogRequestV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{SourceValue, TemporalValue},
 };
@@ -135,8 +135,7 @@ fn association_revision_prefixes_are_immutable_and_forks_are_rejected() {
     use fixture::*;
     let first = AssociationRevisionV1 {
         id: id(600),
-        root: id(600),
-        prior_revision: None,
+        revision: RevisionV1::first(id(600)),
         kind: RelationshipKind::Transfer,
         legs: vec![id::<LegId>(301)],
         allocations: vec![],
@@ -155,49 +154,60 @@ fn association_revision_prefixes_are_immutable_and_forks_are_rejected() {
     let original_bytes = serde_json::to_vec(&first).unwrap();
     let mut second = first.clone();
     second.id = id(601);
-    second.prior_revision = Some(first.id);
+    second.revision = RevisionV1 {
+        identity: first.id,
+        version: 2,
+        prior: Some(first.id),
+    };
     second.legs = vec![id::<LegId>(401)];
-    assert_eq!(
-        IdentityEngine::revision_chain(std::slice::from_ref(&first), first.root).unwrap(),
-        vec![first.clone()]
-    );
-    assert_eq!(
-        IdentityEngine::revision_chain(&[second.clone(), first.clone()], first.root).unwrap(),
-        vec![first.clone(), second.clone()]
-    );
+    // A first revision is its own identity at version 1, and a later one
+    // follows its identity's current revision.
+    IdentityEngine::check_revision(&first, None).unwrap();
+    IdentityEngine::check_revision(&second, Some(&first)).unwrap();
     assert_eq!(serde_json::to_vec(&first).unwrap(), original_bytes);
+    let refused = |revision: &AssociationRevisionV1, field| {
+        Err(EngineError {
+            class: ErrorClass::AllocationConflict,
+            ..EngineError::refused(field).naming(revision.id)
+        })
+    };
+    // A fork follows a revision that is no longer current.
     let mut fork = second.clone();
     fork.id = id(602);
-    assert!(
-        IdentityEngine::revision_chain(&[first.clone(), second.clone(), fork], first.root).is_err()
+    assert_eq!(
+        IdentityEngine::check_revision(&fork, Some(&second)),
+        refused(&fork, "revision.revision")
+    );
+    let mut payroll = second.clone();
+    payroll.kind = RelationshipKind::Payroll;
+    assert_eq!(
+        IdentityEngine::check_revision(&payroll, Some(&first)),
+        refused(&payroll, "revision.kind")
     );
     for case in 0..4 {
         let mut bad = second.clone();
         match case {
-            0 => bad.prior_revision = Some(bad.id),
-            1 => bad.root = id(999),
-            2 => bad.kind = RelationshipKind::Payroll,
-            _ => bad.prior_revision = Some(id(999)),
+            0 => bad.revision.prior = Some(bad.id),
+            1 => bad.revision.identity = id(999),
+            2 => bad.revision.version = 3,
+            _ => bad.revision.prior = Some(id(999)),
         }
-        assert!(
-            IdentityEngine::revision_chain(&[first.clone(), bad], first.root).is_err(),
+        assert_eq!(
+            IdentityEngine::check_revision(&bad, Some(&first)),
+            refused(&bad, "revision.revision"),
             "case {case}"
         );
     }
-    let mut disconnected_a = second.clone();
-    disconnected_a.prior_revision = Some(id(602));
-    let mut disconnected_b = second;
-    disconnected_b.id = id(602);
-    disconnected_b.prior_revision = Some(disconnected_a.id);
-    assert!(
-        IdentityEngine::revision_chain(
-            &[first.clone(), disconnected_a, disconnected_b],
-            first.root
-        )
-        .is_err()
-    );
-    assert!(IdentityEngine::revision_chain(&[first.clone(), first.clone()], first.root).is_err());
-    assert!(IdentityEngine::revision_chain(&[], first.root).is_err());
+    // With no current revision, only the identity's own first revision
+    // follows.
+    let mut elsewhere = first.clone();
+    elsewhere.id = id(603);
+    for bad in [&elsewhere, &second] {
+        assert_eq!(
+            IdentityEngine::check_revision(bad, None),
+            refused(bad, "revision.revision")
+        );
+    }
 }
 
 #[test]
@@ -617,8 +627,7 @@ fn explicit_n_way_duplicates_keep_chosen_survivor_and_reverse_every_redundant_or
     let survivor = requests[1].event.legs[0];
     let revision = AssociationRevisionV1 {
         id: id(9000),
-        root: id(9000),
-        prior_revision: None,
+        revision: RevisionV1::first(id(9000)),
         kind: RelationshipKind::Duplicate,
         legs: requests.iter().map(|r| r.event.legs[0]).collect(),
         allocations: bindings

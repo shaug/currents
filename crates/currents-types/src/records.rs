@@ -144,6 +144,8 @@ impl AuthoritativeRecordV1 {
             R::OrganizationAssignment(v) => v.revision.version,
             R::RuleDefinition(v) => v.revision.version,
             R::RuleGrant(v) => v.revision.version,
+            R::AssociationRevision(v) => v.revision.version,
+            R::Security(v) => v.revision.version,
             R::FrozenAccountingManifest(_)
             | R::Dataset(_)
             | R::AccountComponent(_)
@@ -167,10 +169,8 @@ impl AuthoritativeRecordV1 {
             | R::AccountCatalogRevision(_)
             | R::ActivityAdoption(_)
             | R::PendingExpiry(_)
-            | R::AssociationRevision(_)
             | R::RelationshipCapture(_)
             | R::RelationshipParseRevision(_)
-            | R::Security(_)
             | R::Position(_)
             | R::Trade(_)
             | R::HoldingsSnapshot(_)

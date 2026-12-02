@@ -17,7 +17,7 @@ use currents_types::{
     },
     policy::{DatePolicyReferenceV1, PolicyReferenceV1},
     recognition::{AccountOriginV1, ControlRoleV1, InternalAccountV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue},
 };
@@ -180,8 +180,7 @@ pub(crate) fn transfer_request() -> (DomainState, AssociationRequestV1) {
     };
     let revision = AssociationRevisionV1 {
         id: id(3000),
-        root: id(3000),
-        prior_revision: None,
+        revision: RevisionV1::first(id(3000)),
         kind: RelationshipKind::Transfer,
         legs: legs.iter().map(|l| l.id).collect(),
         allocations: vec![],
@@ -316,7 +315,11 @@ pub(crate) fn revised_transfer(
 ) -> AssociationRequestV1 {
     let mut next = original.clone();
     next.revision.id = fixture::id(7000);
-    next.revision.prior_revision = Some(original.revision.id);
+    next.revision.revision = RevisionV1 {
+        identity: original.revision.revision.identity,
+        version: original.revision.revision.version + 1,
+        prior: Some(original.revision.id),
+    };
     next.revision.retired_recognitions = original.revision.recognitions.clone();
     next.revision.interpretation.evidence = vec![capture.into()];
     next.events[0].id = fixture::id(7100);

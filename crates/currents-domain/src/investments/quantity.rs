@@ -2,6 +2,7 @@
 //! identifiers and explicit local mappings identify a security; a display
 //! symbol never does.
 use crate::catalog::{CatalogEngine, incomplete, known_time};
+use crate::organization::next_revision;
 use crate::policy::governing_policy;
 use crate::recognition::owner_interpretation;
 use currents_types::{
@@ -65,15 +66,13 @@ fn identifiers(security: &SecurityV1) -> impl Iterator<Item = &SecuritySourceIdV
         .chain(security.local_mappings.iter().map(|m| &m.identifier))
 }
 
-fn revisions(state: &DomainState) -> impl Iterator<Item = &SecurityV1> {
-    state.records().of::<SecurityV1>()
-}
-
-/// The root of every declared security.
-fn roots(state: &DomainState) -> Vec<SecurityId> {
-    revisions(state)
-        .filter(|s| s.prior_revision.is_none())
-        .map(|s| s.root)
+/// The identity of every declared security: its first revision's ID.
+fn identities(state: &DomainState) -> Vec<SecurityId> {
+    state
+        .records()
+        .of::<SecurityV1>()
+        .filter(|s| s.revision.prior.is_none())
+        .map(|s| s.id)
         .collect()
 }
 
@@ -120,11 +119,11 @@ fn validate(state: &DomainState, security: &SecurityV1) -> Result<(), EngineErro
             return Err(EngineError::refused("source_identifiers"));
         }
     }
-    for root in roots(state) {
-        if root == security.root {
+    for identity in identities(state) {
+        if identity == security.revision.identity {
             continue;
         }
-        let other = InvestmentEngine::current(state, root)?;
+        let other = InvestmentEngine::current(state, identity)?;
         if identifiers(&other).any(|i| named.contains(&(i.source.as_str(), i.identifier.as_str())))
         {
             return Err(EngineError::refused("source_identifiers").naming(other.id));
@@ -133,15 +132,15 @@ fn validate(state: &DomainState, security: &SecurityV1) -> Result<(), EngineErro
     Ok(())
 }
 
-/// The root of the security whose unit is `unit`.
+/// The identity of the security whose unit is `unit`.
 pub(crate) fn security_of(state: &DomainState, unit: UnitId) -> Result<SecurityId, EngineError> {
     let mut found = None;
-    for root in roots(state) {
-        if InvestmentEngine::current(state, root)?.unit_id == unit {
+    for identity in identities(state) {
+        if InvestmentEngine::current(state, identity)?.unit_id == unit {
             if found.is_some() {
-                return Err(EngineError::refused("unit_id").naming(root));
+                return Err(EngineError::refused("unit_id").naming(identity));
             }
-            found = Some(root);
+            found = Some(identity);
         }
     }
     found.ok_or_else(incomplete)
@@ -200,11 +199,8 @@ impl InvestmentEngine {
         let unit = &request.unit;
         validate(state, security)?;
         unit.validate()?;
-        if security.prior_revision.is_some() {
-            return Err(EngineError::refused("security.prior_revision"));
-        }
-        if security.id != security.root {
-            return Err(EngineError::refused("security.id").naming(security.id));
+        if security.revision != RevisionV1::first(security.id) {
+            return Err(EngineError::refused("security.revision").naming(security.id));
         }
         if unit.kind != UnitKind::Security {
             return Err(EngineError::refused("unit.kind"));
@@ -243,19 +239,16 @@ impl InvestmentEngine {
         })
     }
 
-    /// Replace a security's head with a revision that keeps its unit,
+    /// Follow a security's current revision with one that keeps its unit,
     /// identifiers and mappings, and may add identifiers and mappings.
     pub fn revise_security(
         state: &DomainState,
         security: &SecurityV1,
     ) -> Result<DecisionPlan, EngineError> {
         validate(state, security)?;
-        let head = Self::current(state, security.root)?;
-        if security.prior_revision != Some(head.id) {
-            return Err(EngineError::refused("prior_revision").naming(head.id));
-        }
-        if security.id == security.root {
-            return Err(EngineError::refused("id").naming(security.id));
+        let head = Self::current(state, security.revision.identity)?;
+        if next_revision(security.id, Some((head.id, &head.revision)))? != security.revision {
+            return Err(EngineError::refused("revision").naming(head.id));
         }
         if security.unit_id != head.unit_id {
             return Err(EngineError::refused("unit_id").naming(head.id));
@@ -272,36 +265,13 @@ impl InvestmentEngine {
         })
     }
 
-    /// The head of the security whose first revision is `root`. Its chain
-    /// cannot fork, change unit or drop an identifier or mapping.
-    pub fn current(state: &DomainState, root: SecurityId) -> Result<SecurityV1, EngineError> {
-        let chain: Vec<&SecurityV1> = revisions(state).filter(|s| s.root == root).collect();
-        let mut head: Option<&SecurityV1> = None;
-        let mut seen = BTreeSet::new();
-        loop {
-            let prior = head.map(|s| s.id);
-            let mut next = chain.iter().filter(|s| s.prior_revision == prior);
-            let Some(revision) = next.next() else {
-                break;
-            };
-            if next.next().is_some()
-                || !seen.insert(revision.id)
-                || prior.is_none() != (revision.id == root)
-            {
-                return Err(EngineError::refused("prior_revision").naming(revision.id));
-            }
-            if head.is_some_and(|old| old.unit_id != revision.unit_id) {
-                return Err(EngineError::refused("unit_id").naming(revision.id));
-            }
-            if head.is_some_and(|old| !extends(old, revision)) {
-                return Err(EngineError::refused("source_identifiers").naming(revision.id));
-            }
-            head = Some(revision);
-        }
-        if seen.len() != chain.len() {
-            return Err(EngineError::refused("root").naming(root));
-        }
-        head.map(|s| (*s).clone()).ok_or_else(incomplete)
+    /// The current revision of the security `identity` names.
+    pub fn current(state: &DomainState, identity: SecurityId) -> Result<SecurityV1, EngineError> {
+        state
+            .records()
+            .current(identity)
+            .cloned()
+            .ok_or_else(incomplete)
     }
 
     /// The security a source identifier names, by its source identifiers or
@@ -311,8 +281,8 @@ impl InvestmentEngine {
         identifier: &SecuritySourceIdV1,
     ) -> Result<Option<SecurityV1>, EngineError> {
         let mut found = None;
-        for root in roots(state) {
-            let head = Self::current(state, root)?;
+        for identity in identities(state) {
+            let head = Self::current(state, identity)?;
             if identifiers(&head).any(|i| i == identifier) {
                 if found.is_some() {
                     return Err(EngineError::refused("identifier").naming(head.id));
@@ -388,7 +358,7 @@ pub struct OpeningCohortV1 {
 /// record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PositionTransferV1 {
-    /// The transfer family's root.
+    /// The transfer family's identity.
     pub family: AssociationId,
     pub recognition: RecognitionId,
     pub effective: Date,
@@ -532,7 +502,10 @@ fn owned(state: &DomainState, fact: (ObservationId, FacetId)) -> Result<bool, En
     // to a leg (#142).
     for record in state.records().binding(fact.1) {
         if let AuthoritativeRecordV1::AssociationRevision(head) = record
-            && !state.records().superseded(head.id)
+            && state
+                .records()
+                .current(head.revision.identity)
+                .is_some_and(|current| current.id == head.id)
             && binds(state, record, fact)?
         {
             return Ok(true);
@@ -1032,7 +1005,7 @@ impl InvestmentEngine {
             }
         }
         let mut transfers = Vec::new();
-        for head in crate::associations::current_heads(state)?.values() {
+        for head in crate::associations::current_heads(state).values() {
             if head.kind != RelationshipKind::Transfer {
                 continue;
             }
@@ -1051,7 +1024,7 @@ impl InvestmentEngine {
                     let effective = day(&posting.effective)?;
                     if effective <= through {
                         transfers.push(PositionTransferV1 {
-                            family: head.root,
+                            family: head.revision.identity,
                             recognition: *id,
                             effective,
                             quantity: Quantity::of(posting.amount, &shares, "position")?,

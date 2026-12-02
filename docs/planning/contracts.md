@@ -22,7 +22,7 @@ ID newtypes over UUID: `DatasetId`, `InstanceId`, `CommandId`, `RecordId`, `Acco
 
 `TemporalValue = Date { civil, original_text } | Instant { utc, original_offset, original_zone, precision, original_text } | Unknown { original_text }`; `DateScope { start:Option<Date>, end:Option<Date>, basis:Effective|Posting }`; `ReadBasis { dataset_id, through_commit, effective_scope, evaluation_instant, query_semantics_version, selection_policy_version, unit_catalog_version }`. Dates use `time::Date`; instants use `time::OffsetDateTime`; source unknown/null/absent values are distinct enums. IANA timezone data and calendar definitions are explicit versioned input, not an ambient conversion.
 
-`AuthoritativeRecordV1` is a tagged enum for dataset/policy/catalog definitions, account components/aliases/perimeter, import receipts, observation versions, parse products, economic events/legs, associations/allocations, decisions/recognitions/segments, reconciliation claims, organization records and assignments/rules/review, commitments/matches/scenarios/forecast runs. Every kind has its own ID type, and `AuthoritativeRecordV1::id()` returns any record's ID as a `RecordId`. C10 gives the exact `OrganizationAssignmentV1` schema. CUR-002 creates schemas for every required field in design section 3 and the owning subsystem extends its variant before use. A semantic version change never silently ignores unknown variants. `DomainCommitV1 { seq, previous_digest, records:Vec<AuthoritativeRecordV1>, decisions:Vec<DecisionEnvelopeV1>, native_head_after, command_result, digest }`; decision envelopes carry actor/grant identity, recorded time, policy, command/digest and supersession, never bearer authorization. `DomainState` is the replayed typed state indexed by stable IDs; it is not authoritative by itself. Its fields are private: `records().of::<K>()` reads every record of one kind through a per-kind index, and `records().find(id)` reads one record by its kind's own ID type. It keeps the commit that first wrote each record (`first_commit(id)`), the commit of each invalidation, and its accounting index's step for each commit: the keys that commit added and the prefix before it. `at(commit)` uses them to give the state as it was at an earlier commit of its prefix. A kind that keeps every revision of a record gives each revision its own ID and a `revision:RevisionV1<Id> { identity, version:u32, prior:Option<Id> }`: the identity is the first revision's ID, the first revision has version 1 and no prior, and each later revision names the revision one version before it. `records().revisions(identity)` reads every revision of one record, oldest first, and `records().current(identity)` reads the latest. Commitments, date conversion policies, dataset policies, unit catalogs, scenarios, organization records and assignments, rule definitions and rule grants use this shape. Storage checks each chain once: it defines each identity's versions once, so a chain never forks or skips a version, and each later revision refers to its prior among the identity's revisions at the version before its own. `DecisionPlan { records, invalidations:Vec<RecordId>, accounting:AccountingIntent }` is a proposed effect, never writes by itself. `AccountingIntent` is a typed enum of metadata declaration, recognition, correction and no-effect; the frozen native form is C05.
+`AuthoritativeRecordV1` is a tagged enum for dataset/policy/catalog definitions, account components/aliases/perimeter, import receipts, observation versions, parse products, economic events/legs, associations/allocations, decisions/recognitions/segments, reconciliation claims, organization records and assignments/rules/review, commitments/matches/scenarios/forecast runs. Every kind has its own ID type, and `AuthoritativeRecordV1::id()` returns any record's ID as a `RecordId`. C10 gives the exact `OrganizationAssignmentV1` schema. CUR-002 creates schemas for every required field in design section 3 and the owning subsystem extends its variant before use. A semantic version change never silently ignores unknown variants. `DomainCommitV1 { seq, previous_digest, records:Vec<AuthoritativeRecordV1>, decisions:Vec<DecisionEnvelopeV1>, native_head_after, command_result, digest }`; decision envelopes carry actor/grant identity, recorded time, policy, command/digest and supersession, never bearer authorization. `DomainState` is the replayed typed state indexed by stable IDs; it is not authoritative by itself. Its fields are private: `records().of::<K>()` reads every record of one kind through a per-kind index, and `records().find(id)` reads one record by its kind's own ID type. It keeps the commit that first wrote each record (`first_commit(id)`), the commit of each invalidation, and its accounting index's step for each commit: the keys that commit added and the prefix before it. `at(commit)` uses them to give the state as it was at an earlier commit of its prefix. A kind that keeps every revision of a record gives each revision its own ID and a `revision:RevisionV1<Id> { identity, version:u32, prior:Option<Id> }`: the identity is the first revision's ID, the first revision has version 1 and no prior, and each later revision names the revision one version before it. `records().revisions(identity)` reads every revision of one record, oldest first, and `records().current(identity)` reads the latest. Commitments, date conversion policies, dataset policies, unit catalogs, scenarios, organization records and assignments, rule definitions, rule grants, securities and association revisions use this shape. Storage checks each chain once: it defines each identity's versions once, so a chain never forks or skips a version, and each later revision refers to its prior among the identity's revisions at the version before its own. `DecisionPlan { records, invalidations:Vec<RecordId>, accounting:AccountingIntent }` is a proposed effect, never writes by itself. `AccountingIntent` is a typed enum of metadata declaration, recognition, correction and no-effect; the frozen native form is C05.
 
 `EngineError` has the stable classes listed in design section 10, affected scope, field and safe next action. A refusal names the field it rejected, as struct field names joined by dots such as `basis.quote`; an enum adds no segment, so a tagged enum's `kind` and `value` keys never appear. Its affected scope names the record when the refusal concerns one; `EngineError::refused(field)` and `.naming(record)` build it. Arithmetic that can refuse its input takes the caller's path and names it on each error it returns. A message refused as a whole, for its size, depth, a repeated key or its shape, names no field; `EngineError::malformed()` builds that refusal. External errors never contain raw SQL, secrets, paths or private excluded fields. `Health = Healthy | SourcePartial | SourceStale | Locked | ProjectionLagging | IntegrityFailed | MigrationRequired | RecoveryInProgress`; independent source conditions may coexist.
 
@@ -187,15 +187,21 @@ bindings require a unique current parse head across equivalent recaptures;
 historical bindings retain their exact interpretation. See the
 [qualification contract](../qualification/associations.md#explicit-synthetic-parser-corrections).
 
-`AssociationRevisionV1 { id, root, prior_revision, kind, legs, allocations, captured_allocations, recognitions, residuals, superseded_adoptions, survivor, retired_recognitions, interpretation, governing_policy }`
-records an immutable revision: root and prior revision, kind, leg IDs, bank
+`AssociationRevisionV1 { id, revision:RevisionV1<AssociationId>, kind, legs, allocations, captured_allocations, recognitions, residuals, superseded_adoptions, survivor, retired_recognitions, interpretation, governing_policy }`
+records an immutable revision of a family on the shared revision shape (C02),
+whose identity names the family: kind, leg IDs, bank
 movement `allocations`, exact `captured_allocations`, recognition IDs,
 residuals, the adoptions a duplicate merge supersedes, an explicit survivor
 where applicable, retired originals, owner interpretation and governing policy.
 `AssociationRequestV1 { revision, events, legs, recognitions, remapping }`
 supplies the revision and the explicit new events, legs and recognitions.
-Transfer/payroll admission checks one prior prefix, source capacity, role, dated
-postings, declared account/unit ownership and current allocation exclusivity.
+`IdentityEngine::check_revision(revision,current)` checks a revision's bounds
+and that it follows `current`, its family's current revision
+(`records().current(identity)`), with the family's kind; with no current
+revision it is the family's first. Readers find each family's current revision
+the same way. Transfer/payroll admission checks one prior prefix, source
+capacity, role, dated postings, declared account/unit ownership and current
+allocation exclusivity.
 A transfer revision's `allocations` may name the bank movement lines the owner
 matched to its legs. Each is `Corroborating`, names a movement facet whose
 amount equals its leg's movement, appears once in the revision and is not
@@ -889,7 +895,7 @@ The claim names the current revision as its only `accounting_dependencies`
 entry and names no evidence, accounts or matched allocations. Its unit is
 the unit of the revision's first leg.
 Replay evaluates the request that names the revision the claim compared.
-Its dependency digest covers the association's root and the revision, under its own domain tag. A later revision of the
+Its dependency digest covers the association's identity and the revision, under its own domain tag. A later revision of the
 association makes `applicability` report `Relationship`. `lifecycle`
 supersedes a Relationship claim only with a newer claim on the same
 association.
@@ -1911,7 +1917,7 @@ Files: `crates/currents-domain/src/investments/{quantity,holdings,basis,valuatio
 ```text
 SecuritySourceIdV1 { source, identifier }
 SecurityMappingV1 { identifier:SecuritySourceIdV1, reason }
-SecurityV1 { id, root, prior_revision, unit_id, source_identifiers, display_symbol, local_mappings }
+SecurityV1 { id, revision:RevisionV1<SecurityId>, unit_id, source_identifiers, display_symbol, local_mappings }
 SecurityDeclarationV1 { security:SecurityV1, unit:UnitDefinition, unit_catalog:UnitCatalogId }
 PositionV1 { id, security, quantity_account, carrying_account }
 ```
@@ -1921,21 +1927,22 @@ mappings, never by its display symbol. `AuthoritativeRecordV1` adds
 `Security(SecurityV1)` and `Position(PositionV1)`.
 
 `InvestmentEngine::declare_security(state,&SecurityDeclarationV1)` declares a
-new security, whose first revision's `id` is its `root`. The security gets its
-own unit: `UnitKind::Security`, exponent 0 to 18, and an ID and native code
+new security as the first revision of its identity (C02). The security gets
+its own unit: `UnitKind::Security`, exponent 0 to 18, and an ID and native code
 unused by any declared unit. The plan holds a new `UnitCatalogV1` (version 1, that one
 unit) and the security record, and its intent is a metadata declaration of the
 unit, so it commits before any financial preview. The planner refuses a
 security with no source identifier, and any identifier, source or mapped,
 already held by another security.
 
-`InvestmentEngine::revise_security(state,&SecurityV1)` replaces the head named
-by `prior_revision`. A revision keeps the unit and every identifier and mapping,
-may add identifiers and mappings, and has no accounting effect. A mapping joins
-another source's identifier to this security; one that would join two
-securities is refused, since each has its own unit. `current` returns a
-security's head and refuses a forked chain. `resolve` returns the security an
-identifier names, or none.
+`InvestmentEngine::revise_security(state,&SecurityV1)` follows the security's
+current revision with the next one on the shape. A revision keeps the unit and
+every identifier and mapping, may add identifiers and mappings, and has no
+accounting effect. A mapping joins another source's identifier to this
+security; one that would join two securities is refused, since each has its
+own unit. `current` returns a security's current revision with
+`records().current(identity)`. `resolve` returns the security an identifier
+names, or none.
 
 `InvestmentEngine::declare_position(state,&PositionV1)` links a security to an
 external quantity account in its unit and an `InvestmentCarrying` account in a
@@ -2311,7 +2318,7 @@ lot transfer (see the CUR-022 lot transfer checkpoint below), which moves
 the lots' known cost with their lineage. `InvestmentEngine::holdings` adds
 `transfers`, in date order: each recognition of a current transfer family that
 posts the position's quantity account on or before the read's day, with the
-family's root, the leg's date, the signed quantity (positive in, negative out)
+family's identity, the leg's date, the signed quantity (positive in, negative out)
 and an `Unknown` cost. Transfers across the household perimeter, changes in
 beneficial ownership and a command route are out of scope. Corrections and
 segment replacements keep refusing a closure that re-emits a recognition that
@@ -2534,7 +2541,7 @@ LotTransferV1 { id, family:AssociationId, source:PositionId, destination:Positio
 When shares move between two household positions in one security (the
 CUR-021 security transfers checkpoint above), the owner adopts which lots
 moved. `BasisEngine::transfer(state,&LotTransferRequestV1)->Result<DecisionPlan,EngineError>`
-plans it for the current transfer family whose root is `family`. The family
+plans it for the current revision of the transfer family `family` names. The family
 must have exactly one departure leg, out of the source position's quantity
 account, and one arrival leg, into the quantity account of `destination`;
 a family with partial arrivals has no plan. The two carrying accounts are in

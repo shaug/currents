@@ -2599,8 +2599,7 @@ fn duplicated() -> (DomainState, AssociationRequestV1) {
     let recognition = |purchase: u32| id::<RecognitionId>(purchase + 3);
     let revision = AssociationRevisionV1 {
         id: id(MERGE),
-        root: id(MERGE),
-        prior_revision: None,
+        revision: RevisionV1::first(id(MERGE)),
         kind: RelationshipKind::Duplicate,
         legs: vec![leg(L7), leg(L8)],
         allocations: [O7, O8]
@@ -2702,7 +2701,11 @@ fn family_remap(
 ) -> AssociationRequestV1 {
     let mut next = family.clone();
     next.revision.id = id(7000);
-    next.revision.prior_revision = Some(family.revision.id);
+    next.revision.revision = RevisionV1 {
+        identity: family.revision.revision.identity,
+        version: family.revision.revision.version + 1,
+        prior: Some(family.revision.id),
+    };
     next.revision.retired_recognitions = family.revision.recognitions.clone();
     next.events[0].id = id(7100);
     for (n, leg) in (0u32..).zip(&mut next.legs) {

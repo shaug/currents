@@ -110,7 +110,7 @@ fn bank_lines(
     }
     for edge in heads
         .values()
-        .filter(|h| h.root != revision.root)
+        .filter(|h| h.revision.identity != revision.revision.identity)
         .flat_map(|h| &h.allocations)
     {
         if lines.contains(&facet_of(state, &edge.source, false)?.0) {
@@ -170,20 +170,14 @@ pub(crate) fn initial(
             ),
     )?;
     let revision = &request.revision;
-    let mut families = BTreeMap::<AssociationId, Vec<AssociationRevisionV1>>::new();
-    for existing in state.records().of::<AssociationRevisionV1>() {
-        families
-            .entry(existing.root)
-            .or_default()
-            .push(existing.clone());
-    }
-    let heads = crate::associations::current_heads(state)?;
-    let previous = heads.get(&revision.root);
-    match (previous, revision.prior_revision) {
+    let family = revision.revision.identity;
+    let heads = crate::associations::current_heads(state);
+    let previous = state.records().current(family);
+    match (previous, revision.revision.prior) {
         (None, None) if revision.retired_recognitions.is_empty() => {}
         // A live lot transfer moves the lots of the family's current legs,
         // so a remap of the family is refused (ruling G5 on #31).
-        (Some(_), Some(_)) if crate::investments::basis::moves_lots_of(state, revision.root) => {
+        (Some(_), Some(_)) if crate::investments::basis::moves_lots_of(state, family) => {
             return Err(EngineError::version());
         }
         (Some(old), Some(prior)) if old.id == prior => {
@@ -195,11 +189,9 @@ pub(crate) fn initial(
                 return Err(EngineError::refused("revision.retired_recognitions"));
             }
         }
-        _ => return Err(EngineError::refused("revision.prior_revision")),
+        _ => return Err(EngineError::refused("revision.revision")),
     }
-    let mut chain = families.get(&revision.root).cloned().unwrap_or_default();
-    chain.push(revision.clone());
-    IdentityEngine::revision_chain(&chain, revision.root)?;
+    IdentityEngine::check_revision(revision, previous)?;
     if (!revision.allocations.is_empty() && revision.kind != RelationshipKind::Transfer)
         || !revision.superseded_adoptions.is_empty()
         || revision.survivor.is_some()
@@ -605,8 +597,10 @@ pub(crate) fn initial(
     }
     // Only current family heads own capacity. Immutable prior snapshots stay
     // available for history/replay, but never consume capacity a second time.
-    let held =
-        crate::associations::held_facts(state, heads.values().filter(|v| v.root != revision.root))?;
+    let held = crate::associations::held_facts(
+        state,
+        heads.values().filter(|v| v.revision.identity != family),
+    )?;
     if capacity.keys().any(|key| held.contains(key)) {
         return Err(EngineError::refused("revision.captured_allocations"));
     }

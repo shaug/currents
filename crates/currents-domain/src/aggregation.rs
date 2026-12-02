@@ -685,7 +685,7 @@ fn fee(
 /// The current revisions of every `Transfer` association family, in
 /// revision ID order.
 fn transfer_heads(state: &DomainState) -> Result<Vec<AssociationRevisionV1>, EngineError> {
-    let mut heads: Vec<_> = current_heads(state)?
+    let mut heads: Vec<_> = current_heads(state)
         .into_values()
         .filter(|h| h.kind == RelationshipKind::Transfer)
         .collect();

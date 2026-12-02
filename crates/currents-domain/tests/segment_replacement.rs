@@ -22,7 +22,7 @@ use currents_types::{
     organization::OrganizationKindV1,
     planning::{CivilDateV1, ForecastStartingPositionV1},
     recognition::{ControlRoleV1, SourceFacetBindingV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{SourceValue, TemporalValue},
 };
@@ -465,8 +465,14 @@ fn cur_016_1_cross_account_backfill() {
     let request = cross_account(&mut state, 4300);
     let plan = ready(&state, &request);
     let joined = revision(&plan);
-    assert_eq!(joined.root, id(FAMILY));
-    assert_eq!(joined.prior_revision, Some(id(FAMILY)));
+    assert_eq!(
+        joined.revision,
+        RevisionV1 {
+            identity: id(FAMILY),
+            version: 2,
+            prior: Some(id(FAMILY)),
+        }
+    );
     assert_eq!(joined.legs, [id::<LegId>(1601), id::<LegId>(3111)]);
     assert_eq!(joined.retired_recognitions, [recognition(RECEIPT)]);
     assert_eq!(joined.recognitions, [recognition(3610), recognition(3113)]);

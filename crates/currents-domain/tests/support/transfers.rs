@@ -13,7 +13,7 @@ use currents_types::{
         RecognitionKind, RecognitionV1,
     },
     policy::{DatePolicyReferenceV1, PolicyReferenceV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue},
 };
@@ -52,8 +52,7 @@ pub(crate) fn clearing_family(
     let mut request = AssociationRequestV1 {
         revision: AssociationRevisionV1 {
             id: id(base + 50),
-            root: id(base + 50),
-            prior_revision: None,
+            revision: RevisionV1::first(id(base + 50)),
             kind: RelationshipKind::Transfer,
             legs: vec![],
             allocations: vec![],

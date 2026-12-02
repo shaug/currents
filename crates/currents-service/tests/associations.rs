@@ -16,7 +16,7 @@ use currents_types::{
         AccountId, CaptureId, Count, DatasetId, Digest, Id, InstanceId, ReceiptId, RecognitionId,
     },
     recognition::{OpeningBasisV1, PendingExpiryV1, SourceFacetBindingV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::SourceValue,
 };
@@ -647,8 +647,7 @@ async fn cur_015_4_real_service_duplicates_expiry_reparse_and_reconnect() {
     let survivor = requests[1].event.legs[0];
     let revision = AssociationRevisionV1 {
         id: fixture::id(9000),
-        root: fixture::id(9000),
-        prior_revision: None,
+        revision: RevisionV1::first(fixture::id(9000)),
         kind: RelationshipKind::Duplicate,
         legs: requests.iter().map(|r| r.event.legs[0]).collect(),
         allocations: [200, 220, 240]
