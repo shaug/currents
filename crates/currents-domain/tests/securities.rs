@@ -1206,7 +1206,6 @@ fn reinvestment(state: &DomainState, rows: &ActionRows) -> ReinvestmentRequestV1
         0,
     );
     ReinvestmentRequestV1 {
-        schema_version: 1,
         id: id(8400),
         dividend,
         purchase,
@@ -1439,7 +1438,6 @@ fn merge(adoptions: &[&ActivityRequestV1], survivor: usize) -> AssociationReques
         .collect();
     let revision = AssociationRevisionV1 {
         id: id(8950),
-        schema_version: 1,
         root: id(8950),
         prior_revision: None,
         kind: RelationshipKind::Duplicate,

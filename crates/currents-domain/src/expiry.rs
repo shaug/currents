@@ -13,9 +13,6 @@ use currents_types::{
 pub struct PendingExpiryEngine;
 
 pub(crate) fn validate(state: &DomainState, expiry: &PendingExpiryV1) -> Result<(), EngineError> {
-    if expiry.schema_version != 1 {
-        return Err(EngineError::version());
-    }
     if RecordId::from(expiry.id) == expiry.pending_adoption.into() {
         return Err(EngineError::refused("id").naming(expiry.id));
     }

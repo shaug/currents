@@ -7,7 +7,7 @@
 //! of a security's latest split retires it for a corrected split.
 use super::InvestmentEngine;
 use super::quantity::{Expected, Slot, account, day, entry, fresh_id, known_leg};
-use crate::catalog::{incomplete, version};
+use crate::catalog::incomplete;
 use crate::dependents::{self, Change, Dependents};
 use crate::recognition::{RecognitionEngine, fact, owner_interpretation, restore};
 use crate::replay::Transition;
@@ -210,8 +210,8 @@ impl InvestmentEngine {
     /// Plan a reinvested dividend: the posted adoption of the dividend row
     /// on a cash account against an income account, and the buy whose cash
     /// leg pays exactly that dividend out of the same account on the same
-    /// day. The plan holds both plans' records, a version 1
-    /// `ReinvestmentV1` that links them, and both recognitions, so the cash
+    /// day. The plan holds both plans' records, a `ReinvestmentV1` that
+    /// links them, and both recognitions, so the cash
     /// account's balance does not change.
     pub fn reinvest(
         state: &DomainState,
@@ -228,7 +228,6 @@ impl InvestmentEngine {
         request: &ReinvestmentRequestV1,
         trail: Option<&crate::audit_trail::AuditTrail>,
     ) -> Result<DecisionPlan, EngineError> {
-        version(request.schema_version)?;
         let dividend = &request.dividend;
         let purchase = &request.purchase;
         let adopted = RecognitionEngine::adopt_traced(state, dividend, trail)?;
@@ -324,7 +323,6 @@ impl InvestmentEngine {
         records.extend(bought.records.iter().cloned());
         records.push(AuthoritativeRecordV1::Reinvestment(ReinvestmentV1 {
             id: request.id,
-            schema_version: 1,
             adoption: dividend.adoption_id,
             trade: purchase.id,
         }));
@@ -367,7 +365,6 @@ impl InvestmentEngine {
         request: &CorporateActionRequestV1,
         retired: Option<Date>,
     ) -> Result<DecisionPlan, EngineError> {
-        version(request.schema_version)?;
         let security = Self::current(state, request.security)?;
         let interpretation = &request.interpretation;
         owner_interpretation(state, interpretation, "interpretation")?;
@@ -380,7 +377,6 @@ impl InvestmentEngine {
         let mut ids = BTreeSet::from([request.id.uuid()]);
         let record = |terms| CorporateActionV1 {
             id: request.id,
-            schema_version: 1,
             security: request.security,
             effective: request.effective.clone(),
             terms,
@@ -568,7 +564,7 @@ impl InvestmentEngine {
     /// their cash rows released, and each position's quantity what live
     /// recognitions post before the corrected day. A quantity posted on or
     /// after the retired split's day stays on the later basis, so a
-    /// corrected day on or after one is refused. The plan holds a version-1
+    /// corrected day on or after one is refused. The plan holds a
     /// `SplitCorrectionV1`, then the corrected action's records. In the same
     /// commit it reverses the retired action's recognitions and every live
     /// disposal basis and lot transfer of the security's positions dated on
@@ -579,7 +575,6 @@ impl InvestmentEngine {
         state: &DomainState,
         request: &SplitCorrectionRequestV1,
     ) -> Result<DecisionPlan, EngineError> {
-        version(request.schema_version)?;
         let index = state.accounting().ok_or_else(incomplete)?;
         let corrected = &request.corrected;
         let Some(old) = state.records().find(request.action) else {
@@ -660,7 +655,6 @@ impl InvestmentEngine {
             request.id.into(),
             AuthoritativeRecordV1::SplitCorrection(SplitCorrectionV1 {
                 id: request.id,
-                schema_version: 1,
                 retired_action: old.id,
                 replacement_action: corrected.id,
                 retired_recognitions: vec![],
@@ -764,7 +758,6 @@ impl InvestmentEngine {
         invalidations.extend(claims);
         let record = SplitCorrectionV1 {
             id: request.id,
-            schema_version: 1,
             retired_action: old.id,
             replacement_action: corrected.id,
             retired_recognitions: retired,
@@ -811,7 +804,6 @@ pub(crate) fn readmit_reinvestment(
         return Err(EngineError::refused("adoption").naming(link.adoption));
     };
     let request = ReinvestmentRequestV1 {
-        schema_version: link.schema_version,
         id: link.id,
         dividend: restore(next, adoption)?,
         purchase: super::replay::trade_request(next, trade)?,
@@ -847,7 +839,6 @@ pub(crate) fn action_request(
         CorporateActionTermsV1::Split(split) => split,
         CorporateActionTermsV1::Unsupported(kind) => {
             return Ok(CorporateActionRequestV1 {
-                schema_version: action.schema_version,
                 id: action.id,
                 security: action.security,
                 effective: action.effective.clone(),
@@ -883,7 +874,6 @@ pub(crate) fn action_request(
         });
     }
     Ok(CorporateActionRequestV1 {
-        schema_version: action.schema_version,
         id: action.id,
         security: action.security,
         effective: action.effective.clone(),
@@ -910,7 +900,6 @@ pub(crate) fn replayed_correction(
         );
     };
     let request = SplitCorrectionRequestV1 {
-        schema_version: correction.schema_version,
         id: correction.id,
         action: correction.retired_action,
         corrected: action_request(next, action)?,

@@ -6,7 +6,7 @@
 //! so principal never reads as spending and interest never reads as debt
 //! reduction. The owner resolves an unresolved portion later through the
 //! leg correction route (`CorrectionEngine::resolve_loan_payment`).
-use crate::catalog::{CatalogEngine, incomplete, known_time, version};
+use crate::catalog::{CatalogEngine, incomplete, known_time};
 use crate::investments::quantity::{account, exact, fresh_id, known_leg, slotted_entry};
 use crate::policy::governing_policy;
 use crate::recognition::owner_interpretation;
@@ -112,7 +112,6 @@ impl LoanEngine {
         state: &DomainState,
         request: &LoanPaymentV1,
     ) -> Result<DecisionPlan, EngineError> {
-        version(request.schema_version)?;
         let Some(loan) = state.records().find(request.loan) else {
             return Err(incomplete());
         };
@@ -282,7 +281,6 @@ impl LoanEngine {
 
         let payment = LoanPaymentRecordV1 {
             id: request.id,
-            schema_version: 1,
             loan: request.loan,
             event_id: event.id,
             cash: AdoptedFacetV1 {
@@ -423,7 +421,6 @@ pub(crate) fn request_of(
         return Err(incomplete());
     };
     Ok(LoanPaymentV1 {
-        schema_version: payment.schema_version,
         id: payment.id,
         loan: payment.loan,
         event: event.clone(),

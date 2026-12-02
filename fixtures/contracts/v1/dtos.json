@@ -186,7 +186,6 @@
               "reason": "synthetic"
             },
             "legs": [],
-            "schema_version": 1,
             "status": {
               "kind": "Pending"
             }
@@ -256,7 +255,6 @@
         "reason": "synthetic"
       },
       "legs": [],
-      "schema_version": 1,
       "status": {
         "kind": "Pending"
       }

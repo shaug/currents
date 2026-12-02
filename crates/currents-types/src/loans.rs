@@ -20,7 +20,7 @@ dto!(LoanUnresolvedPortionV1 {
 // One adopted loan payment (C11): the loan, the event, the cash leg and its
 // row, the principal leg, the portions, what the unknown portions leave
 // unresolved, and the recognition that posts them.
-dto!(LoanPaymentRecordV1 { id:LoanPaymentId, schema_version:u32, loan:ComponentId, event_id:EventId, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions:LoanPortionsV1, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(LoanPaymentRecordV1 { id:LoanPaymentId, loan:ComponentId, event_id:EventId, cash:AdoptedFacetV1, principal_leg:Option<LoanPrincipalLegV1>, portions:LoanPortionsV1, unresolved:Option<LoanUnresolvedPortionV1>, recognition:RecognitionId, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
 /// A principal or interest amount: `Known`, or `Unknown` until the owner
 /// resolves it. It serializes as `SourceValue`'s two states of the same name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -66,4 +66,4 @@ dto!(LoanPortionsV1 { principal:LoanAmountV1, interest:LoanInterestV1, fees:Vec<
 // is not zero, and binds the lender's movement row when the owner retains one
 // (ruling G6). `unresolved_account` is the `UnresolvedEquity` account that
 // takes the rest of a payment with an unknown portion.
-dto!(LoanPaymentV1 { schema_version:u32, id:LoanPaymentId, loan:ComponentId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:LoanPortionsV1, unresolved_account:Option<AccountId>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });
+dto!(LoanPaymentV1 { id:LoanPaymentId, loan:ComponentId, event:FinancialEventV1, cash:AdoptedLegV1, principal_leg:Option<AdoptedLegV1>, portions:LoanPortionsV1, unresolved_account:Option<AccountId>, terms:RecognitionTermsV1, interpretation:InterpretationV1, governing_policy:PolicyReferenceV1 });

@@ -238,7 +238,6 @@ pub fn charged(
         destination: destination_fee.map(|amount| fee(amount, FE)),
     };
     FxRequestV1 {
-        schema_version: 1,
         id: id(n),
         event: FinancialEventV1 {
             id: id(n + 1),

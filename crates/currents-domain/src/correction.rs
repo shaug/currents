@@ -95,7 +95,7 @@ impl CorrectionEngine {
     /// facets, and the recognition it derives is the request's one
     /// replacement. Each facet keeps its bound total, unless the adoption
     /// binds a later source revision of that facet, which binds its own
-    /// amount. The plan holds a version-3 revision, the new adoption's
+    /// amount. The plan holds a `ReplacedLegs` revision, the new adoption's
     /// records and the records that answer each current organization record
     /// and owner value on a retired leg. Dispatch remains disabled.
     pub fn replace_legs(
@@ -135,7 +135,6 @@ impl CorrectionEngine {
         };
         let revision = RecognitionCorrectionRevisionV1 {
             id: revision_id,
-            schema_version: 3,
             prior_recognition: original.id,
             replacement_recognition: replacement.id,
             reason: request.reason.clone(),
@@ -177,7 +176,7 @@ impl CorrectionEngine {
     /// same position and side. It binds the facts the retired trade bound,
     /// each at its bound amount or as a later source revision of its facet,
     /// and the recognition it derives is the request's one replacement. The
-    /// plan holds a version-4 revision, then the new trade's records. In the
+    /// plan holds a `ReplacedTrade` revision, then the new trade's records. In the
     /// same commit it reverses, at its own dates, every live disposal basis
     /// of the position whose sale or cash in lieu is dated on or after the
     /// earlier of the two trades' first dates, and every live lot transfer
@@ -317,7 +316,7 @@ impl CorrectionEngine {
     /// legs that binds the facts the retired payment bound and resolves its
     /// unresolved portion into known principal, interest or fee amounts, as
     /// `loans::resolves` checks. The recognition it derives is the request's
-    /// one replacement. The plan holds a version-3 `ReplacedLegs` revision
+    /// one replacement. The plan holds a `ReplacedLegs` revision
     /// that names the retired and the new payment, then the new payment's
     /// records, and it reverses the original at its own dates. Organization
     /// records or owner values on a retired leg refuse it. Dispatch remains
@@ -500,7 +499,6 @@ impl CorrectionEngine {
             0,
             AuthoritativeRecordV1::RecognitionCorrectionRevision(RecognitionCorrectionRevisionV1 {
                 id: revision_id,
-                schema_version: remap_disposition.schema_version(),
                 prior_recognition: original_id,
                 replacement_recognition: replacement.id,
                 reason: request.reason.clone(),
@@ -580,7 +578,6 @@ fn revised(
 ) -> Result<DecisionPlan, EngineError> {
     let revision = RecognitionCorrectionRevisionV1 {
         id: revision_id,
-        schema_version: disposition.schema_version(),
         prior_recognition: original.id,
         replacement_recognition: replacement.id,
         reason: request.reason.clone(),
@@ -870,7 +867,6 @@ pub(crate) fn remapped(
                             *retired,
                             Some(prior.id),
                         )?,
-                        schema_version: 1,
                         version: prior
                             .version
                             .checked_add(1)
@@ -886,7 +882,6 @@ pub(crate) fn remapped(
                     records.push(AuthoritativeRecordV1::OrganizationAssignment(
                         OrganizationAssignmentV1 {
                             id: crate::organization::assignment_id(prior.field, value.leg, None)?,
-                            schema_version: 1,
                             version: 1,
                             supersedes: None,
                             field: prior.field,
@@ -1221,9 +1216,6 @@ pub(crate) fn correction_chains(state: &DomainState) -> Result<CorrectionChains,
     let mut edges = BTreeMap::new();
     let mut targets = BTreeSet::new();
     for (id, revision) in state.records().entries::<RecognitionCorrectionRevisionV1>() {
-        if revision.schema_version != revision.remap_disposition.schema_version() {
-            return Err(EngineError::version());
-        }
         if id != RecordId::from(revision.id) {
             return Err(EngineError::refused("id").naming(id));
         }

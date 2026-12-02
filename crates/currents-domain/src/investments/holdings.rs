@@ -71,9 +71,6 @@ pub(crate) fn derive(
     rows: &Rows,
     draft: &HoldingsSnapshotV1,
 ) -> Result<HoldingsSnapshotV1, EngineError> {
-    if draft.schema_version != 1 {
-        return Err(EngineError::version());
-    }
     let TemporalValue::Date {
         civil,
         original_text,

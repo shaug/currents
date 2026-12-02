@@ -372,7 +372,6 @@ fn capture_version(n: u32, version: &str) -> CaptureBatchV1 {
     FileParser::parse(
         BoundedEvidence::new("pending.csv", bytes, context).unwrap(),
         ParserProfileV1 {
-            schema_version: 1,
             format: ImportFormatV1::SyntheticCsv,
             parser_version: version.into(),
             unit: UnitDefinition {

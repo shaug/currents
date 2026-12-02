@@ -71,9 +71,6 @@ pub(crate) fn validate_metadata(
     c: &RelationshipCaptureV1,
     r: &ImportReceiptV1,
 ) -> Result<(), EngineError> {
-    if c.schema_version != 1 {
-        return Err(EngineError::version());
-    }
     RelationshipSourceRowV1::validate_all("capture.rows", &c.rows).map_err(|e| e.naming(c.id))?;
     if RecordId::from(c.id) == c.receipt_id.into()
         || c.receipt_id != r.id

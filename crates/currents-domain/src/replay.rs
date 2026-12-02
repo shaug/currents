@@ -86,13 +86,6 @@ fn apply_with(
             .cloned()
             .map(AuthoritativeRecordV1::Decision),
     ) {
-        let version_one = |version: u32| {
-            if version == 1 {
-                Ok(())
-            } else {
-                Err(EngineError::version())
-            }
-        };
         match &record {
             AuthoritativeRecordV1::Dataset(v) => {
                 if v.format_versions.records != 1
@@ -103,12 +96,14 @@ fn apply_with(
                 }
             }
             AuthoritativeRecordV1::FrozenAccountingManifest(v) => {
-                if v.schema_version != 1 || v.native_semantics != 1 {
+                if v.native_semantics != 1 {
                     return Err(EngineError::version());
                 }
             }
             AuthoritativeRecordV1::Decision(v) => {
-                version_one(v.schema_version)?;
+                if v.schema_version != 1 {
+                    return Err(EngineError::version());
+                }
                 if v.commit != commit.seq {
                     return Err(EngineError::refused("decisions").naming(v.id));
                 }
@@ -118,25 +113,6 @@ fn apply_with(
                     return Err(EngineError::refused("decisions").naming(v.id));
                 }
             }
-            AuthoritativeRecordV1::RecognitionCorrectionRevision(v) => {
-                if v.schema_version != v.remap_disposition.schema_version() {
-                    return Err(EngineError::version());
-                }
-            }
-            AuthoritativeRecordV1::Security(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::Position(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::Trade(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::HoldingsSnapshot(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::Reinvestment(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::CorporateAction(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::FxExchange(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::DisposalBasis(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::LotTransfer(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::FxRates(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::ManualObservation(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::LoanPayment(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::SplitCorrection(v) => version_one(v.schema_version)?,
-            AuthoritativeRecordV1::SegmentReemission(v) => version_one(v.schema_version)?,
             // These owners have not delivered semantic validation yet. Full
             // structural closure alone must never certify financial trust.
             AuthoritativeRecordV1::OccurrenceMatch(_)
@@ -176,7 +152,22 @@ fn apply_with(
             | AuthoritativeRecordV1::AccountingSegment(_)
             | AuthoritativeRecordV1::ReconciliationClaim(_)
             | AuthoritativeRecordV1::ReconciliationDisposition(_)
-            | AuthoritativeRecordV1::Review(_) => {}
+            | AuthoritativeRecordV1::Review(_)
+            | AuthoritativeRecordV1::RecognitionCorrectionRevision(_)
+            | AuthoritativeRecordV1::SegmentReemission(_)
+            | AuthoritativeRecordV1::Security(_)
+            | AuthoritativeRecordV1::Position(_)
+            | AuthoritativeRecordV1::Trade(_)
+            | AuthoritativeRecordV1::HoldingsSnapshot(_)
+            | AuthoritativeRecordV1::Reinvestment(_)
+            | AuthoritativeRecordV1::CorporateAction(_)
+            | AuthoritativeRecordV1::FxExchange(_)
+            | AuthoritativeRecordV1::FxRates(_)
+            | AuthoritativeRecordV1::DisposalBasis(_)
+            | AuthoritativeRecordV1::LotTransfer(_)
+            | AuthoritativeRecordV1::SplitCorrection(_)
+            | AuthoritativeRecordV1::ManualObservation(_)
+            | AuthoritativeRecordV1::LoanPayment(_) => {}
         }
         written.push((record.id(), record));
     }

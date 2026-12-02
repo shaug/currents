@@ -55,7 +55,6 @@ tagged!(FxBasisV1 {
 // account in its currency. `terms` carries the recognition's identities,
 // postings and dates.
 dto!(FxRequestV1 {
-    schema_version: u32,
     id: FxExchangeId,
     event: FinancialEventV1,
     source: AdoptedLegV1,
@@ -102,7 +101,6 @@ tagged!(FxStatusV1 {
 // is boxed so the record enum stays small.
 dto!(FxExchangeV1 {
     id: FxExchangeId,
-    schema_version: u32,
     event_id: EventId,
     source: AdoptedFacetV1,
     destination: AdoptedFacetV1,
@@ -125,7 +123,6 @@ dto!(FxRateV1 {
 // The rates one receipt publishes, in file order.
 dto!(FxRatesV1 {
     id: FxRatesId,
-    schema_version: u32,
     receipt: ReceiptId,
     rates: Vec<FxRateV1>
 });

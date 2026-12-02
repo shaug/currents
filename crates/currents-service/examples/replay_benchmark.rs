@@ -565,7 +565,6 @@ impl Generator {
             _ => NormalSign::Credit,
         };
         let request = CatalogRequestV1 {
-            schema_version: 1,
             revision_id: self.id(),
             prior_revision: None,
             catalog: SetAccountCatalogV1 {
@@ -747,7 +746,6 @@ impl Generator {
             let declaration = SecurityDeclarationV1 {
                 security: SecurityV1 {
                     id,
-                    schema_version: 1,
                     root: id,
                     prior_revision: None,
                     unit_id: unit.id,
@@ -778,7 +776,6 @@ impl Generator {
                 &self.state,
                 &PositionV1 {
                     id: position,
-                    schema_version: 1,
                     security: id,
                     quantity_account: quantity,
                     carrying_account: carrying,
@@ -957,7 +954,6 @@ impl Generator {
         interpretation.reason = "Synthetic hold that never posted".into();
         let expiry = PendingExpiryV1 {
             id: self.id(),
-            schema_version: 1,
             pending_adoption: pending,
             interpretation,
             governing_policy: governing(),
@@ -1021,7 +1017,6 @@ impl Generator {
         ];
         let terms = self.ids.terms(postings, day);
         let request = TradeRequestV1 {
-            schema_version: 1,
             id: self.id(),
             position: id,
             side: TradeSideV1::Buy,
@@ -1081,7 +1076,6 @@ impl Generator {
         }))
         .map_err(fail("quote time"))?;
         let request = FxRequestV1 {
-            schema_version: 1,
             id: self.id(),
             event: FinancialEventV1 {
                 id: event,
@@ -1150,7 +1144,6 @@ impl Generator {
         ];
         let terms = self.ids.terms(postings, day);
         let request = LoanPaymentV1 {
-            schema_version: 1,
             id: self.id(),
             loan: self.component(loan.account)?,
             event: FinancialEventV1 {
@@ -1194,7 +1187,6 @@ impl Generator {
     /// observation that posts nothing.
     async fn estimate(&mut self, account: AccountId, cents: i64, day: Day) -> Fallible<()> {
         let request = ManualPositionV1 {
-            schema_version: 1,
             id: self.id(),
             prior_observation: None,
             component: self.component(account)?,
@@ -1938,7 +1930,6 @@ impl Ids {
         let event = self.next();
         let leg = self.leg(event, account, binding, day, &adopted);
         ActivityRequestV1 {
-            schema_version: 1,
             adoption_id: self.next(),
             event: FinancialEventV1 {
                 id: event,
@@ -1971,7 +1962,6 @@ impl Ids {
         ];
         let terms = self.terms(postings, day);
         Ok(ActivityRequestV1 {
-            schema_version: 1,
             adoption_id: self.next(),
             event: FinancialEventV1 {
                 id: event,
@@ -2003,7 +1993,6 @@ fn parse(
     FileParser::parse(
         BoundedEvidence::new(name, bytes, context).map_err(fail("bounded evidence"))?,
         ParserProfileV1 {
-            schema_version: 1,
             format,
             parser_version: "1".into(),
             unit,
