@@ -8,6 +8,7 @@ use crate::{
         AccountId, AssignmentId, Fraction, GrantId, LegId, ObservationId, OrganizationId,
         ProposalId, RecordId, RuleGrantId, RuleId,
     },
+    records::RevisionV1,
     tagged,
 };
 /// What one organization record is, with the fields its kind holds: a party;
@@ -73,9 +74,9 @@ impl OrganizationKindV1 {
         }
     }
 }
-// One version of a party, alias, category, tag or note. `text` is the
+// One revision of a party, alias, category, tag or note. `text` is the
 // definition's name, the alias's exact source text or the note.
-dto!(OrganizationRecordV1 { id:OrganizationId, version:u32, kind:OrganizationKindV1, text:String, supersedes:Option<OrganizationId> });
+dto!(OrganizationRecordV1 { id:OrganizationId, revision:RevisionV1<OrganizationId>, kind:OrganizationKindV1, text:String });
 // The field an organization assignment sets on legs.
 choices!(OrganizationFieldV1 {
     Party,
@@ -171,8 +172,8 @@ impl<T> ValueChangeV1<T> {
         }
     }
 }
-// One version of a field's value on legs: it sets a value or clears it.
-dto!(OrganizationAssignmentV1 { id:AssignmentId, version:u32, supersedes:Option<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<AssignedValueV1>, source:OrganizationSourceV1 });
+// One revision of a field's value on legs: it sets a value or clears it.
+dto!(OrganizationAssignmentV1 { id:AssignmentId, revision:RevisionV1<AssignmentId>, field:OrganizationFieldV1, legs:Vec<LegId>, change:ValueChangeV1<AssignedValueV1>, source:OrganizationSourceV1 });
 impl OrganizationSourceV1 {
     /// The owner set the value, directly or by adopting a proposal.
     pub fn is_owner(&self) -> bool {
@@ -237,18 +238,19 @@ impl Schema for RuleScopeV1 {
         ]})
     }
 }
-// One version of an owner's organization rule. A leg in `scope` matches when
-// one observation it binds reports every `predicate` field exactly. The rule
-// sets `field` to `adopted_value`, a definition's first version, and a higher
-// `priority` wins within the scope's tier.
-dto!(RuleDefinitionV1 { id:RuleId, version:u32, supersedes:Option<RuleId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:OrganizationId });
-// One version of an owner's standing grant for version `rule_version` of rule
-// `rule_id`. Until a revision supersedes it, the internal rule evaluator may
-// adopt that rule version's value on a leg of one of `accounts`, for a field
-// in `operation_kinds`, when one observation the leg binds reports every
-// `conditions` field exactly. `grant_id` is the first version's record ID. A
-// revision revokes the grant and changes nothing else.
-dto!(RuleGrantV1 { id:RuleGrantId, version:u32, supersedes:Option<RuleGrantId>, grant_id:GrantId, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1> });
+// One revision of an owner's organization rule. A leg in `scope` matches
+// when one observation it binds reports every `predicate` field exactly. The
+// rule sets `field` to `adopted_value`, a definition's first version, and a
+// higher `priority` wins within the scope's tier.
+dto!(RuleDefinitionV1 { id:RuleId, revision:RevisionV1<RuleId>, scope:RuleScopeV1, priority:u32, predicate:Vec<ReportedFieldV1>, field:OrganizationFieldV1, adopted_value:OrganizationId });
+// One revision of an owner's standing grant for version `rule_version` of
+// rule `rule_id`, the rule's identity. Until a later revision revokes it, the
+// internal rule evaluator may adopt that rule version's value on a leg of one
+// of `accounts`, for a field in `operation_kinds`, when one observation the
+// leg binds reports every `conditions` field exactly. A rule source names the
+// grant by its identity. The second revision revokes the grant and changes
+// nothing else.
+dto!(RuleGrantV1 { id:RuleGrantId, revision:RevisionV1<RuleGrantId>, rule_id:RuleId, rule_version:u32, accounts:Vec<AccountId>, conditions:Vec<ReportedFieldV1>, operation_kinds:Vec<OrganizationFieldV1> });
 // The value one replacement leg takes when an owner value moves to it.
 dto!(LegAssignedValueV1 {
     leg: LegId,

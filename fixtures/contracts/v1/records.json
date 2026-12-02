@@ -368,9 +368,12 @@
       "kind": {
         "kind": "Party"
       },
-      "supersedes": null,
-      "text": "synthetic",
-      "version": 1
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      },
+      "text": "synthetic"
     }
   },
   {
@@ -757,11 +760,14 @@
       "field": "Party",
       "id": "00000000-0000-0000-0000-000000000001",
       "legs": [],
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      },
       "source": {
         "kind": "Owner"
-      },
-      "supersedes": null,
-      "version": 1
+      }
     }
   },
   {
@@ -852,11 +858,14 @@
         }
       ],
       "priority": 1,
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000001",
+        "prior": null,
+        "version": 1
+      },
       "scope": {
         "kind": "Dataset"
-      },
-      "supersedes": null,
-      "version": 1
+      }
     }
   },
   {
@@ -986,15 +995,17 @@
           }
         }
       ],
-      "grant_id": "00000000-0000-0000-0000-000000000003",
       "id": "00000000-0000-0000-0000-000000000003",
       "operation_kinds": [
         "Category"
       ],
+      "revision": {
+        "identity": "00000000-0000-0000-0000-000000000003",
+        "prior": null,
+        "version": 1
+      },
       "rule_id": "00000000-0000-0000-0000-000000000001",
-      "rule_version": 1,
-      "supersedes": null,
-      "version": 1
+      "rule_version": 1
     }
   },
   {
