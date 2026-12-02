@@ -92,7 +92,7 @@ fn recognition(n: u128, facet: u128) -> AuthoritativeRecordV1 {
         "leg_ids": [uuid(1 + facet)],
         "scope": {"start": null, "end": null, "basis": "Effective"},
         "bookkeeping_date": day,
-        "date_policy": {"id": one(), "version": 1},
+        "date_policy": {"identity": one(), "version": 1},
     }}))
     .unwrap()
 }
