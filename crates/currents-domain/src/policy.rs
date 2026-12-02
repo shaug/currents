@@ -294,13 +294,14 @@ impl PolicyEngine {
         request: &SetDatasetPolicyV1,
         basis: &ReadBasis,
     ) -> Result<Vec<ComponentId>, EngineError> {
-        let mut after = state.clone();
-        for record in Self::set(state, request)?.records {
-            if !matches!(record, AuthoritativeRecordV1::DatasetPolicyRevision(_)) {
-                return Err(EngineError::refused("policy_id"));
-            }
-            after.records_mut().insert(record);
+        let records = Self::set(state, request)?.records;
+        if !records
+            .iter()
+            .all(|record| matches!(record, AuthoritativeRecordV1::DatasetPolicyRevision(_)))
+        {
+            return Err(EngineError::refused("policy_id"));
         }
+        let after = state.assuming(records);
         let mut changed = Vec::new();
         for component in state.records().of::<AccountComponentV1>() {
             let scope = AccountScope {

@@ -540,19 +540,18 @@ fn quality_checks(ci: bool) -> Result<Value> {
     workspace()?;
     direction(&root().join("Cargo.toml"))?;
     cargo(&["fmt", "--all", "--", "--check"])?;
-    crate::quality::command_with_flags(
-        &[
-            "clippy",
-            "--locked",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-        &root(),
-        false,
-    )?;
+    // Library and binary targets alone build without dev-dependencies, and so
+    // without the `synthetic-test-fixtures` features that every test build
+    // turns on.
+    for targets in [&["--all-targets"][..], &["--lib", "--bins"]] {
+        let args = [
+            &["clippy", "--locked", "--workspace"][..],
+            targets,
+            &["--", "-D", "warnings"],
+        ]
+        .concat();
+        crate::quality::command_with_flags(&args, &root(), false)?;
+    }
     crate::quality::all(!ci)?;
     if ci {
         return Ok(json!({"docs":"docs job","cur_001":"core gate"}));

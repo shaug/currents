@@ -3,7 +3,6 @@
 //! posts nothing; the position query (C09) reads it.
 use crate::aggregation::{Governed, governing_share};
 use crate::catalog::{CatalogEngine, unit};
-use crate::replay::Transition;
 use currents_types::{
     errors::EngineError,
     ids::Fraction,
@@ -12,7 +11,7 @@ use currents_types::{
     recognition::AccountOriginV1,
     records::{AuthoritativeRecordV1, RevisionV1},
     results::{AccountingIntent, DecisionPlan, NoEffectV1},
-    state::DomainState,
+    state::{DomainState, Transition},
     time::{Date, SourceValue, TemporalValue},
 };
 use std::collections::BTreeSet;
@@ -151,7 +150,7 @@ pub(crate) fn readmit(
     transition: &mut Transition,
     observation: &ManualObservationV1,
 ) -> Result<DecisionPlan, EngineError> {
-    let next = transition.next();
+    let next = transition.after();
     if next.records().find(observation.id) != Some(observation) {
         return Err(EngineError::refused("id").naming(observation.id));
     }

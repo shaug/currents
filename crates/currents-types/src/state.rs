@@ -698,14 +698,8 @@ impl DomainState {
     pub fn accounting(&self) -> Option<&AccountingIndexV1> {
         self.accounting.as_ref()
     }
-    pub fn accounting_mut(&mut self) -> Option<&mut AccountingIndexV1> {
-        self.accounting.as_mut()
-    }
     pub fn records(&self) -> &Records {
         &self.records
-    }
-    pub fn records_mut(&mut self) -> &mut Records {
-        &mut self.records
     }
     pub fn invalidated(&self) -> &BTreeMap<RecordId, CommitSeq> {
         &self.invalidated
@@ -733,15 +727,45 @@ impl DomainState {
         }
         Ok(moved)
     }
+    /// Apply `commit`: write its records and then its decisions, let `check`
+    /// read the projections before and after them, and move the head past
+    /// `commit` when `check` passes. When `check` fails, the state is
+    /// unchanged.
+    pub fn apply<T>(
+        &mut self,
+        commit: &DomainCommitV1,
+        check: impl FnOnce(&mut Transition<'_>) -> Result<T, EngineError>,
+    ) -> Result<T, EngineError> {
+        let records = commit.records.iter().cloned().chain(
+            commit
+                .decisions
+                .iter()
+                .cloned()
+                .map(AuthoritativeRecordV1::Decision),
+        );
+        let mut transition = Transition::write(self, records);
+        let checked = check(&mut transition);
+        transition.turn(checked.is_ok());
+        let Transition { other: written, .. } = transition;
+        if checked.is_ok() {
+            self.advance(commit, written.into_keys());
+        }
+        checked
+    }
+    /// A copy of this state that also holds `records`, each under its own ID
+    /// in place of any record there: the prefix a plan reads as though
+    /// `records` were written. The copy keeps this state's head, as the
+    /// state that `apply` lends its check does until the commit passes.
+    pub fn assuming(&self, records: impl IntoIterator<Item = AuthoritativeRecordV1>) -> Self {
+        let mut copy = self.clone();
+        copy.records.extend(records);
+        copy
+    }
     /// Move the head past `commit`, whose records this state already holds:
     /// take its sequence and digest, and record the commit of its
     /// invalidations and of each record it writes first. `written` names
     /// each ID the commit wrote.
-    pub fn advance(
-        &mut self,
-        commit: &DomainCommitV1,
-        written: impl IntoIterator<Item = RecordId>,
-    ) {
+    fn advance(&mut self, commit: &DomainCommitV1, written: impl IntoIterator<Item = RecordId>) {
         let seq = commit.seq;
         self.through = seq;
         self.domain_digest = commit.digest;
@@ -790,6 +814,94 @@ impl DomainState {
         self.claim_status(id).is_some() && self.invalidated.contains_key(&id.into())
     }
 }
+/// One commit's prior and next projections in one state, which
+/// `DomainState::apply` lends its check. The commit's records are written
+/// into the state and the values they replace are kept, so the state turns
+/// back to the prior projection and forward again without a copy. The head
+/// stays the prior projection's until the check passes.
+pub struct Transition<'a> {
+    state: &'a mut DomainState,
+    /// The value the other projection holds under each ID the commit wrote,
+    /// or `None` when it holds none.
+    other: BTreeMap<RecordId, Option<AuthoritativeRecordV1>>,
+    at_next: bool,
+    /// The commit wrote only IDs the prior projection lacked, each once.
+    fresh: bool,
+}
+impl<'a> Transition<'a> {
+    /// Write `records` in order.
+    fn write(
+        state: &'a mut DomainState,
+        records: impl IntoIterator<Item = AuthoritativeRecordV1>,
+    ) -> Self {
+        let mut other = BTreeMap::new();
+        let mut fresh = true;
+        for record in records {
+            let id = record.id();
+            // A second write of one ID replaces the first write's value,
+            // which neither projection holds, so the entry keeps the value
+            // from before the first.
+            let prior = state.records.insert(record);
+            fresh &= prior.is_none();
+            other.entry(id).or_insert(prior);
+        }
+        Self {
+            state,
+            other,
+            at_next: true,
+            fresh,
+        }
+    }
+    /// Hold the next projection when `next` is true, and the prior one
+    /// otherwise.
+    fn turn(&mut self, next: bool) {
+        if self.at_next != next {
+            let records = &mut self.state.records;
+            for (id, slot) in &mut self.other {
+                *slot = match slot.take() {
+                    Some(record) => records.insert(record),
+                    None => records.remove(id),
+                };
+            }
+            self.at_next = next;
+        }
+    }
+    /// The next projection, after the commit.
+    pub fn after(&mut self) -> &DomainState {
+        self.turn(true);
+        &*self.state
+    }
+    /// The prior projection.
+    pub fn prior(&mut self) -> &DomainState {
+        self.turn(false);
+        &*self.state
+    }
+    /// The next projection, with the value the prior projection holds under
+    /// each ID the commit wrote, or `None` when it holds none.
+    pub fn replaced(
+        &mut self,
+    ) -> (
+        &BTreeMap<RecordId, Option<AuthoritativeRecordV1>>,
+        &DomainState,
+    ) {
+        self.turn(true);
+        (&self.other, &*self.state)
+    }
+    /// What `read` gives on the next projection without the records
+    /// `hidden` names.
+    pub fn without<T>(&mut self, hidden: &[RecordId], read: impl FnOnce(&DomainState) -> T) -> T {
+        self.turn(true);
+        let records = &mut self.state.records;
+        let removed: Vec<_> = hidden.iter().filter_map(|id| records.remove(id)).collect();
+        let read = read(&*self.state);
+        self.state.records.extend(removed);
+        read
+    }
+    /// The commit writes only IDs the prior projection lacks, each once.
+    pub fn fresh(&self) -> bool {
+        self.fresh
+    }
+}
 /// The entries of `commits` whose commit is at or before `through`.
 fn until<K: Ord + Copy>(
     commits: &BTreeMap<K, CommitSeq>,
@@ -802,9 +914,16 @@ fn until<K: Ord + Copy>(
         .collect()
 }
 /// Hand-built states for tests, which move parts of the head that only a
-/// commit moves otherwise.
+/// commit moves otherwise, or change records and the accounting index
+/// without moving the head.
 #[cfg(feature = "synthetic-test-fixtures")]
 impl DomainState {
+    pub fn records_mut(&mut self) -> &mut Records {
+        &mut self.records
+    }
+    pub fn accounting_mut(&mut self) -> Option<&mut AccountingIndexV1> {
+        self.accounting.as_mut()
+    }
     pub fn set_through(&mut self, through: CommitSeq) {
         self.through = through;
     }
