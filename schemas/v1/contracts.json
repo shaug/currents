@@ -6117,36 +6117,53 @@
                           }
                         ]
                       },
-                      "supersedes": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "text": {
                         "maxLength": 1048576,
                         "type": "string"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "kind",
-                      "text",
-                      "supersedes"
+                      "text"
                     ],
                     "type": "object"
                   }
@@ -12343,36 +12360,53 @@
                     }
                   ]
                 },
-                "supersedes": {
-                  "anyOf": [
-                    {
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
                       },
                       "type": "string"
                     },
-                    {
-                      "type": "null"
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
                     }
-                  ]
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 },
                 "text": {
                   "maxLength": 1048576,
                   "type": "string"
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "kind",
-                "text",
-                "supersedes"
+                "text"
               ],
               "type": "object"
             }
@@ -22089,6 +22123,43 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
+                },
                 "source": {
                   "oneOf": [
                     {
@@ -22174,31 +22245,11 @@
                       "type": "object"
                     }
                   ]
-                },
-                "supersedes": {
-                  "anyOf": [
-                    {
-                      "format": "uuid",
-                      "not": {
-                        "const": "00000000-0000-0000-0000-000000000000"
-                      },
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
-                "supersedes",
+                "revision",
                 "field",
                 "legs",
                 "change",
@@ -22988,6 +23039,43 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
+                },
                 "scope": {
                   "oneOf": [
                     {
@@ -23023,31 +23111,11 @@
                       "type": "object"
                     }
                   ]
-                },
-                "supersedes": {
-                  "anyOf": [
-                    {
-                      "format": "uuid",
-                      "not": {
-                        "const": "00000000-0000-0000-0000-000000000000"
-                      },
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
-                "supersedes",
+                "revision",
                 "scope",
                 "priority",
                 "predicate",
@@ -24448,13 +24516,6 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
-                "grant_id": {
-                  "format": "uuid",
-                  "not": {
-                    "const": "00000000-0000-0000-0000-000000000000"
-                  },
-                  "type": "string"
-                },
                 "id": {
                   "format": "uuid",
                   "not": {
@@ -24474,6 +24535,43 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
+                },
                 "rule_id": {
                   "format": "uuid",
                   "not": {
@@ -24485,32 +24583,11 @@
                   "maximum": 4294967295,
                   "minimum": 0,
                   "type": "integer"
-                },
-                "supersedes": {
-                  "anyOf": [
-                    {
-                      "format": "uuid",
-                      "not": {
-                        "const": "00000000-0000-0000-0000-000000000000"
-                      },
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
-                "supersedes",
-                "grant_id",
+                "revision",
                 "rule_id",
                 "rule_version",
                 "accounts",
@@ -37475,36 +37552,53 @@
                                       }
                                     ]
                                   },
-                                  "supersedes": {
-                                    "anyOf": [
-                                      {
+                                  "revision": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "identity": {
                                         "format": "uuid",
                                         "not": {
                                           "const": "00000000-0000-0000-0000-000000000000"
                                         },
                                         "type": "string"
                                       },
-                                      {
-                                        "type": "null"
+                                      "prior": {
+                                        "anyOf": [
+                                          {
+                                            "format": "uuid",
+                                            "not": {
+                                              "const": "00000000-0000-0000-0000-000000000000"
+                                            },
+                                            "type": "string"
+                                          },
+                                          {
+                                            "type": "null"
+                                          }
+                                        ]
+                                      },
+                                      "version": {
+                                        "maximum": 4294967295,
+                                        "minimum": 0,
+                                        "type": "integer"
                                       }
-                                    ]
+                                    },
+                                    "required": [
+                                      "identity",
+                                      "version",
+                                      "prior"
+                                    ],
+                                    "type": "object"
                                   },
                                   "text": {
                                     "maxLength": 1048576,
                                     "type": "string"
-                                  },
-                                  "version": {
-                                    "maximum": 4294967295,
-                                    "minimum": 0,
-                                    "type": "integer"
                                   }
                                 },
                                 "required": [
                                   "id",
-                                  "version",
+                                  "revision",
                                   "kind",
-                                  "text",
-                                  "supersedes"
+                                  "text"
                                 ],
                                 "type": "object"
                               }
@@ -51857,36 +51951,53 @@
                                         }
                                       ]
                                     },
-                                    "supersedes": {
-                                      "anyOf": [
-                                        {
+                                    "revision": {
+                                      "additionalProperties": false,
+                                      "properties": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
                                           },
                                           "type": "string"
                                         },
-                                        {
-                                          "type": "null"
+                                        "prior": {
+                                          "anyOf": [
+                                            {
+                                              "format": "uuid",
+                                              "not": {
+                                                "const": "00000000-0000-0000-0000-000000000000"
+                                              },
+                                              "type": "string"
+                                            },
+                                            {
+                                              "type": "null"
+                                            }
+                                          ]
+                                        },
+                                        "version": {
+                                          "maximum": 4294967295,
+                                          "minimum": 0,
+                                          "type": "integer"
                                         }
-                                      ]
+                                      },
+                                      "required": [
+                                        "identity",
+                                        "version",
+                                        "prior"
+                                      ],
+                                      "type": "object"
                                     },
                                     "text": {
                                       "maxLength": 1048576,
                                       "type": "string"
-                                    },
-                                    "version": {
-                                      "maximum": 4294967295,
-                                      "minimum": 0,
-                                      "type": "integer"
                                     }
                                   },
                                   "required": [
                                     "id",
-                                    "version",
+                                    "revision",
                                     "kind",
-                                    "text",
-                                    "supersedes"
+                                    "text"
                                   ],
                                   "type": "object"
                                 }
@@ -57761,36 +57872,53 @@
                           }
                         ]
                       },
-                      "supersedes": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "text": {
                         "maxLength": 1048576,
                         "type": "string"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "kind",
-                      "text",
-                      "supersedes"
+                      "text"
                     ],
                     "type": "object"
                   }
@@ -67507,6 +67635,43 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "source": {
                         "oneOf": [
                           {
@@ -67592,31 +67757,11 @@
                             "type": "object"
                           }
                         ]
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
+                      "revision",
                       "field",
                       "legs",
                       "change",
@@ -68406,6 +68551,43 @@
                         "minimum": 0,
                         "type": "integer"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "scope": {
                         "oneOf": [
                           {
@@ -68441,31 +68623,11 @@
                             "type": "object"
                           }
                         ]
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
+                      "revision",
                       "scope",
                       "priority",
                       "predicate",
@@ -69866,13 +70028,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "grant_id": {
-                        "format": "uuid",
-                        "not": {
-                          "const": "00000000-0000-0000-0000-000000000000"
-                        },
-                        "type": "string"
-                      },
                       "id": {
                         "format": "uuid",
                         "not": {
@@ -69892,6 +70047,43 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "rule_id": {
                         "format": "uuid",
                         "not": {
@@ -69903,32 +70095,11 @@
                         "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
-                      "grant_id",
+                      "revision",
                       "rule_id",
                       "rule_version",
                       "accounts",
@@ -77232,36 +77403,53 @@
                           }
                         ]
                       },
-                      "supersedes": {
-                        "anyOf": [
-                          {
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
                             },
                             "type": "string"
                           },
-                          {
-                            "type": "null"
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
                           }
-                        ]
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "text": {
                         "maxLength": 1048576,
                         "type": "string"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "kind",
-                      "text",
-                      "supersedes"
+                      "text"
                     ],
                     "type": "object"
                   }
@@ -86978,6 +87166,43 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "source": {
                         "oneOf": [
                           {
@@ -87063,31 +87288,11 @@
                             "type": "object"
                           }
                         ]
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
+                      "revision",
                       "field",
                       "legs",
                       "change",
@@ -87877,6 +88082,43 @@
                         "minimum": 0,
                         "type": "integer"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "scope": {
                         "oneOf": [
                           {
@@ -87912,31 +88154,11 @@
                             "type": "object"
                           }
                         ]
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
+                      "revision",
                       "scope",
                       "priority",
                       "predicate",
@@ -89337,13 +89559,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "grant_id": {
-                        "format": "uuid",
-                        "not": {
-                          "const": "00000000-0000-0000-0000-000000000000"
-                        },
-                        "type": "string"
-                      },
                       "id": {
                         "format": "uuid",
                         "not": {
@@ -89363,6 +89578,43 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "rule_id": {
                         "format": "uuid",
                         "not": {
@@ -89374,32 +89626,11 @@
                         "maximum": 4294967295,
                         "minimum": 0,
                         "type": "integer"
-                      },
-                      "supersedes": {
-                        "anyOf": [
-                          {
-                            "format": "uuid",
-                            "not": {
-                              "const": "00000000-0000-0000-0000-000000000000"
-                            },
-                            "type": "string"
-                          },
-                          {
-                            "type": "null"
-                          }
-                        ]
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
-                      "supersedes",
-                      "grant_id",
+                      "revision",
                       "rule_id",
                       "rule_version",
                       "accounts",
@@ -95812,36 +96043,53 @@
                   }
                 ]
               },
-              "supersedes": {
-                "anyOf": [
-                  {
+              "revision": {
+                "additionalProperties": false,
+                "properties": {
+                  "identity": {
                     "format": "uuid",
                     "not": {
                       "const": "00000000-0000-0000-0000-000000000000"
                     },
                     "type": "string"
                   },
-                  {
-                    "type": "null"
+                  "prior": {
+                    "anyOf": [
+                      {
+                        "format": "uuid",
+                        "not": {
+                          "const": "00000000-0000-0000-0000-000000000000"
+                        },
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "version": {
+                    "maximum": 4294967295,
+                    "minimum": 0,
+                    "type": "integer"
                   }
-                ]
+                },
+                "required": [
+                  "identity",
+                  "version",
+                  "prior"
+                ],
+                "type": "object"
               },
               "text": {
                 "maxLength": 1048576,
                 "type": "string"
-              },
-              "version": {
-                "maximum": 4294967295,
-                "minimum": 0,
-                "type": "integer"
               }
             },
             "required": [
               "id",
-              "version",
+              "revision",
               "kind",
-              "text",
-              "supersedes"
+              "text"
             ],
             "type": "object"
           },
@@ -115969,36 +116217,53 @@
                                               }
                                             ]
                                           },
-                                          "supersedes": {
-                                            "anyOf": [
-                                              {
+                                          "revision": {
+                                            "additionalProperties": false,
+                                            "properties": {
+                                              "identity": {
                                                 "format": "uuid",
                                                 "not": {
                                                   "const": "00000000-0000-0000-0000-000000000000"
                                                 },
                                                 "type": "string"
                                               },
-                                              {
-                                                "type": "null"
+                                              "prior": {
+                                                "anyOf": [
+                                                  {
+                                                    "format": "uuid",
+                                                    "not": {
+                                                      "const": "00000000-0000-0000-0000-000000000000"
+                                                    },
+                                                    "type": "string"
+                                                  },
+                                                  {
+                                                    "type": "null"
+                                                  }
+                                                ]
+                                              },
+                                              "version": {
+                                                "maximum": 4294967295,
+                                                "minimum": 0,
+                                                "type": "integer"
                                               }
-                                            ]
+                                            },
+                                            "required": [
+                                              "identity",
+                                              "version",
+                                              "prior"
+                                            ],
+                                            "type": "object"
                                           },
                                           "text": {
                                             "maxLength": 1048576,
                                             "type": "string"
-                                          },
-                                          "version": {
-                                            "maximum": 4294967295,
-                                            "minimum": 0,
-                                            "type": "integer"
                                           }
                                         },
                                         "required": [
                                           "id",
-                                          "version",
+                                          "revision",
                                           "kind",
-                                          "text",
-                                          "supersedes"
+                                          "text"
                                         ],
                                         "type": "object"
                                       }
@@ -139177,36 +139442,53 @@
                                                   }
                                                 ]
                                               },
-                                              "supersedes": {
-                                                "anyOf": [
-                                                  {
+                                              "revision": {
+                                                "additionalProperties": false,
+                                                "properties": {
+                                                  "identity": {
                                                     "format": "uuid",
                                                     "not": {
                                                       "const": "00000000-0000-0000-0000-000000000000"
                                                     },
                                                     "type": "string"
                                                   },
-                                                  {
-                                                    "type": "null"
+                                                  "prior": {
+                                                    "anyOf": [
+                                                      {
+                                                        "format": "uuid",
+                                                        "not": {
+                                                          "const": "00000000-0000-0000-0000-000000000000"
+                                                        },
+                                                        "type": "string"
+                                                      },
+                                                      {
+                                                        "type": "null"
+                                                      }
+                                                    ]
+                                                  },
+                                                  "version": {
+                                                    "maximum": 4294967295,
+                                                    "minimum": 0,
+                                                    "type": "integer"
                                                   }
-                                                ]
+                                                },
+                                                "required": [
+                                                  "identity",
+                                                  "version",
+                                                  "prior"
+                                                ],
+                                                "type": "object"
                                               },
                                               "text": {
                                                 "maxLength": 1048576,
                                                 "type": "string"
-                                              },
-                                              "version": {
-                                                "maximum": 4294967295,
-                                                "minimum": 0,
-                                                "type": "integer"
                                               }
                                             },
                                             "required": [
                                               "id",
-                                              "version",
+                                              "revision",
                                               "kind",
-                                              "text",
-                                              "supersedes"
+                                              "text"
                                             ],
                                             "type": "object"
                                           }

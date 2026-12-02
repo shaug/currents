@@ -70,6 +70,26 @@ impl Revised for DateConversionPolicyV1 {
         &self.revision
     }
 }
+impl Revised for OrganizationRecordV1 {
+    fn revision(&self) -> &RevisionV1<OrganizationId> {
+        &self.revision
+    }
+}
+impl Revised for OrganizationAssignmentV1 {
+    fn revision(&self) -> &RevisionV1<AssignmentId> {
+        &self.revision
+    }
+}
+impl Revised for RuleDefinitionV1 {
+    fn revision(&self) -> &RevisionV1<RuleId> {
+        &self.revision
+    }
+}
+impl Revised for RuleGrantV1 {
+    fn revision(&self) -> &RevisionV1<RuleGrantId> {
+        &self.revision
+    }
+}
 impl Revised for ObservationVersionV1 {
     fn revision(&self) -> &RevisionV1<ObservationId> {
         &self.revision
@@ -206,6 +226,10 @@ fn revision(record: &AuthoritativeRecordV1) -> Option<(RecordId, u32)> {
     }
     of::<CommitmentV1>(record)
         .or_else(|| of::<DateConversionPolicyV1>(record))
+        .or_else(|| of::<OrganizationRecordV1>(record))
+        .or_else(|| of::<OrganizationAssignmentV1>(record))
+        .or_else(|| of::<RuleDefinitionV1>(record))
+        .or_else(|| of::<RuleGrantV1>(record))
         .or_else(|| of::<ObservationVersionV1>(record))
         .or_else(|| of::<ManualObservationV1>(record))
         .or_else(|| of::<AccountCatalogRevisionV1>(record))

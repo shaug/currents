@@ -1,21 +1,22 @@
 //! C10 organization rules: owner rule versions, their bulk application, and
 //! adoption under an owner's standing grant.
 //!
-//! A rule version is a `RuleDefinitionV1`. A rule's ID is its first
-//! version's ID, and versions follow the organization version rules. Applying
-//! a version previews every leg it matches. Its plan holds the version and
+//! A rule version is a `RuleDefinitionV1` revision on the shared revision
+//! shape, and a rule's ID is its identity. Applying a version previews every
+//! leg it matches. Its plan holds the version and
 //! one assignment, sourced from that version, on each leg whose field it
 //! changes. Replay recomputes the plan and accepts exactly it.
 //!
 //! A standing grant is a `RuleGrantV1` for one exact rule version. The
 //! internal evaluator's `adopt` visits only the legs it is given, such as a
-//! commit's new legs. On each one an active grant for the rule's latest
+//! commit's new legs. On each one an active grant for the rule's current
 //! version covers, it sets the rule's value, naming the grant. Every other
 //! leg the rule would change goes back to the owner as a proposal. Replay
 //! recomputes the adoption for the legs the commit names against the prior
 //! commit and accepts exactly it.
 use crate::organization::{
-    OrganizationTierV1, ResolvedFieldV1, Resolver, adoptable, first_version, resolved,
+    OrganizationTierV1, ResolvedFieldV1, Resolver, adoptable, first_version, next_revision,
+    resolved, revised,
 };
 use crate::reconciliation::derived_id;
 use crate::replay::{Overlay, Transition, written};
@@ -23,7 +24,7 @@ use currents_types::{
     commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::{ObservationVersionV1, ReportedFieldV1},
-    ids::{AssignmentId, GrantId, LegId, RecordId, RuleGrantId, RuleId},
+    ids::{AssignmentId, GrantId, LegId, RecordId, RuleId},
     ledger::FinancialLegV1,
     organization::{
         AssignedValueV1, OrganizationAssignmentV1, OrganizationFieldV1, OrganizationSourceV1,
@@ -212,11 +213,8 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
     let next = Overlay::new(records, &written);
     let resolver = Resolver::new(next);
     let source = RuleSourceV1 {
-        rule: resolver
-            .rules
-            .family(rule.id)
-            .ok_or_else(|| EngineError::refused("id").naming(rule.id))?,
-        version: rule.version,
+        rule: rule.revision.identity,
+        version: rule.revision.version,
         grant: None,
     };
     let mut plan = vec![defined];
@@ -246,12 +244,10 @@ fn propose(state: &DomainState, rule: &RuleDefinitionV1) -> Result<RulePreviewV1
 fn adopt(state: &DomainState, rule: RuleId, legs: &[LegId]) -> Result<RuleAdoptionV1, EngineError> {
     let records = state.records();
     let resolver = Resolver::new(records.into());
-    let latest = match resolver.rules.family(rule) {
-        Some(family) if family == rule => resolver.rules.latest(rule),
-        _ => None,
-    }
-    .ok_or_else(|| EngineError::refused("rule_id").naming(rule))?;
-    let grants = active(records, rule, latest.version);
+    let latest = records
+        .current(rule)
+        .ok_or_else(|| EngineError::refused("rule_id").naming(rule))?;
+    let grants = active(records, rule, latest.revision.version);
     let mut plan = Vec::new();
     let mut adopted = Vec::new();
     let mut skipped = Vec::new();
@@ -275,8 +271,8 @@ fn adopt(state: &DomainState, rule: RuleId, legs: &[LegId]) -> Result<RuleAdopti
                 };
                 let source = RuleSourceV1 {
                     rule,
-                    version: latest.version,
-                    grant: Some(grant.grant_id),
+                    version: latest.revision.version,
+                    grant: Some(GrantId::from(grant.id)),
                 };
                 plan.push(assignment(latest, leg.id, &source)?);
                 adopted.push(leg.id);
@@ -292,18 +288,18 @@ fn adopt(state: &DomainState, rule: RuleId, legs: &[LegId]) -> Result<RuleAdopti
     })
 }
 
-/// The assignment that sets `rule`'s value on `leg` from `source`: version
-/// 1 and `Preserve`.
+/// The assignment that sets `rule`'s value on `leg` from `source`: a first
+/// revision and `Preserve`.
 fn assignment(
     rule: &RuleDefinitionV1,
     leg: LegId,
     source: &RuleSourceV1,
 ) -> Result<AuthoritativeRecordV1, EngineError> {
+    let id = assignment_id(rule.field, leg, source)?;
     Ok(AuthoritativeRecordV1::OrganizationAssignment(
         OrganizationAssignmentV1 {
-            id: assignment_id(rule.field, leg, source)?,
-            version: 1,
-            supersedes: None,
+            id,
+            revision: next_revision(id, None)?,
             field: rule.field,
             legs: vec![leg],
             change: ValueChangeV1::Set {
@@ -348,17 +344,17 @@ fn no_effect(records: Vec<AuthoritativeRecordV1>, reason: &str) -> DecisionPlan 
     }
 }
 
-/// The grants that no revision revokes and that name `version` of `rule`,
-/// in record ID order.
+/// The grants that name `version` of `rule` and that no revision revokes:
+/// first revisions that are still their grant's current revision, in record
+/// ID order.
 fn active(records: &Records, rule: RuleId, version: u32) -> Vec<&RuleGrantV1> {
-    let grants = records.of::<RuleGrantV1>();
-    let superseded: BTreeSet<RuleGrantId> = grants.clone().filter_map(|g| g.supersedes).collect();
-    grants
+    records
+        .of::<RuleGrantV1>()
         .filter(|g| {
-            g.supersedes.is_none()
-                && !superseded.contains(&g.id)
-                && g.rule_id == rule
+            g.rule_id == rule
                 && g.rule_version == version
+                && g.revision.prior.is_none()
+                && records.current(g.id).is_some_and(|c| c.id == g.id)
         })
         .collect()
 }
@@ -405,47 +401,35 @@ fn distinct<T: PartialEq>(items: &[T]) -> bool {
 
 /// The rules one rule version must meet against the records before it.
 ///
-/// - Its ID is fresh.
-/// - A first version is version 1. A revision is the next version of its
-///   family's latest version and changes only the adopted value: it keeps
-///   the scope, priority, predicate and field. So a revision can change only
-///   the legs its predecessor matched, which its preview visits. A rule with
-///   another predicate or priority is a new rule.
+/// - Its ID is fresh, and it is on the shared revision shape, as `revised`
+///   checks.
+/// - A later revision follows its rule's current revision and changes only
+///   the adopted value: it keeps the scope, priority, predicate and field. So
+///   a revision can change only the legs its predecessor matched, which its
+///   preview visits. A rule with another predicate or priority is a new rule.
 /// - Its value is the first version of a definition of the field's kind.
 /// - Its predicate names each field once, with a known value.
 fn definition(records: &Records, rule: &RuleDefinitionV1) -> Result<(), EngineError> {
     if records.contains_key(&rule.id.into()) {
         return Err(EngineError::refused("id").naming(rule.id));
     }
-    match rule.supersedes {
-        None if rule.version == 1 => {}
-        Some(prior) => {
-            let Some(p) = records.find(prior) else {
-                return Err(EngineError::refused("supersedes").naming(prior));
-            };
-            let forked = records
-                .of::<RuleDefinitionV1>()
-                .any(|o| o.supersedes == Some(prior));
-            if forked {
-                return Err(EngineError::refused("supersedes").naming(prior));
-            }
-            if p.scope != rule.scope {
-                return Err(EngineError::refused("scope").naming(prior));
-            }
-            if p.priority != rule.priority {
-                return Err(EngineError::refused("priority").naming(prior));
-            }
-            if p.predicate != rule.predicate {
-                return Err(EngineError::refused("predicate").naming(prior));
-            }
-            if p.field != rule.field {
-                return Err(EngineError::refused("field").naming(prior));
-            }
-            if p.version.checked_add(1) != Some(rule.version) {
-                return Err(EngineError::refused("version").naming(prior));
-            }
+    if let Some(p) = revised(records.into(), rule.id, &rule.revision)? {
+        let prior = p.id;
+        if records.current(rule.revision.identity).map(|c| c.id) != Some(prior) {
+            return Err(EngineError::refused("revision").naming(rule.id));
         }
-        None => return Err(EngineError::refused("version").naming(rule.id)),
+        if p.scope != rule.scope {
+            return Err(EngineError::refused("scope").naming(prior));
+        }
+        if p.priority != rule.priority {
+            return Err(EngineError::refused("priority").naming(prior));
+        }
+        if p.predicate != rule.predicate {
+            return Err(EngineError::refused("predicate").naming(prior));
+        }
+        if p.field != rule.field {
+            return Err(EngineError::refused("field").naming(prior));
+        }
     }
     if !exact(&rule.predicate) {
         return Err(EngineError::refused("predicate").naming(rule.id));
@@ -459,27 +443,21 @@ fn definition(records: &Records, rule: &RuleDefinitionV1) -> Result<(), EngineEr
 /// The rules one grant version must meet against `next`, the records after
 /// its commit. `prior` holds the records before it.
 ///
-/// - Its ID is fresh.
-/// - A first version is version 1, and its grant ID is its own record ID. It
-///   names a recorded version of a rule by the rule's ID, at least one
-///   account and field, each once, and conditions that name each field once
-///   with a known value.
-/// - A revision revokes the grant: it is the next version of the first
-///   version, which no other record supersedes, and keeps every other field.
+/// - Its ID is fresh, and it is on the shared revision shape, as `revised`
+///   checks.
+/// - A first revision names a recorded version of a rule by the rule's
+///   identity, at least one account and field, each once, and conditions
+///   that name each field once with a known value.
+/// - A later revision revokes the grant: it follows the first revision,
+///   which no other revision follows, and keeps every other field.
 fn granted(prior: Overlay<'_>, next: Overlay<'_>, grant: &RuleGrantV1) -> Result<(), EngineError> {
     if prior.contains_key(&grant.id.into()) {
         return Err(EngineError::refused("id").naming(grant.id));
     }
-    match grant.supersedes {
+    match revised(next, grant.id, &grant.revision)? {
         None => {
             let rules = RuleIndex::new(next);
-            if grant.version != 1 {
-                return Err(EngineError::refused("version").naming(grant.id));
-            }
-            if grant.grant_id != GrantId::from(grant.id) {
-                return Err(EngineError::refused("grant_id").naming(grant.id));
-            }
-            if rules.family(grant.rule_id) != Some(grant.rule_id) {
+            if rules.latest(grant.rule_id).is_none() {
                 return Err(EngineError::refused("rule_id").naming(grant.id));
             }
             if !rules
@@ -498,25 +476,18 @@ fn granted(prior: Overlay<'_>, next: Overlay<'_>, grant: &RuleGrantV1) -> Result
                 return Err(EngineError::refused("conditions").naming(grant.id));
             }
         }
-        Some(supersedes) => {
-            let Some(p) = next.find(supersedes) else {
-                return Err(EngineError::refused("supersedes").naming(supersedes));
-            };
+        Some(p) => {
             let successors = next
                 .of::<RuleGrantV1>()
-                .filter(|o| o.supersedes == Some(supersedes))
+                .filter(|o| o.revision.prior == Some(p.id))
                 .count();
             let revocation = RuleGrantV1 {
                 id: grant.id,
-                version: p
-                    .version
-                    .checked_add(1)
-                    .ok_or_else(|| EngineError::refused("version").naming(grant.id))?,
-                supersedes: Some(p.id),
+                revision: grant.revision,
                 ..p.clone()
             };
-            if successors != 1 || p.supersedes.is_some() || *grant != revocation {
-                return Err(EngineError::refused("supersedes").naming(supersedes));
+            if successors != 1 || p.revision.prior.is_some() || *grant != revocation {
+                return Err(EngineError::refused("revision").naming(grant.id));
             }
         }
     }
@@ -605,11 +576,9 @@ pub(crate) fn validate(
 
 /// Indexes of rule versions and rule assignments in one set of records.
 pub(crate) struct RuleIndex<'a> {
-    /// Each rule's latest version, by the rule's ID.
+    /// Each rule's current version, by the rule's identity.
     latest: BTreeMap<RuleId, &'a RuleDefinitionV1>,
-    /// Each version's rule ID.
-    families: BTreeMap<RuleId, RuleId>,
-    /// Each version's record ID, by rule ID and version.
+    /// Each version's record ID, by rule identity and version.
     versions: BTreeMap<(RuleId, u32), RuleId>,
     /// Each current rule assignment, by leg, field and rule ID.
     adoptions: BTreeMap<(LegId, u8, RuleId), &'a OrganizationAssignmentV1>,
@@ -617,43 +586,29 @@ pub(crate) struct RuleIndex<'a> {
 
 impl<'a> RuleIndex<'a> {
     pub(crate) fn new(records: Overlay<'a>) -> Self {
-        let definitions: BTreeMap<RuleId, &RuleDefinitionV1> = records
-            .of::<RuleDefinitionV1>()
-            .map(|r| (r.id, r))
-            .collect();
+        let definitions = records.of::<RuleDefinitionV1>();
         let assignments = records.of::<OrganizationAssignmentV1>();
         let superseded: BTreeSet<RecordId> = definitions
-            .values()
-            .filter_map(|r| r.supersedes.map(RecordId::from))
+            .clone()
+            .filter_map(|r| r.revision.prior.map(RecordId::from))
             .chain(
                 assignments
                     .clone()
-                    .filter_map(|a| a.supersedes.map(RecordId::from)),
+                    .filter_map(|a| a.revision.prior.map(RecordId::from)),
             )
             .collect();
         let mut index = Self {
             latest: BTreeMap::new(),
-            families: BTreeMap::new(),
             versions: BTreeMap::new(),
             adoptions: BTreeMap::new(),
         };
-        for (id, rule) in &definitions {
-            // Walk back to the first version; a broken or cyclic chain has no
-            // rule.
-            let mut at = *rule;
-            for _ in 0..definitions.len() {
-                match at.supersedes.map(|prior| definitions.get(&prior)) {
-                    Some(Some(prior)) => at = prior,
-                    _ => break,
-                }
-            }
-            if at.supersedes.is_some() {
-                continue;
-            }
-            index.families.insert(*id, at.id);
-            index.versions.insert((at.id, rule.version), *id);
-            if !superseded.contains(&(*id).into()) {
-                index.latest.insert(at.id, rule);
+        for rule in definitions {
+            let identity = rule.revision.identity;
+            index
+                .versions
+                .insert((identity, rule.revision.version), rule.id);
+            if !superseded.contains(&rule.id.into()) {
+                index.latest.insert(identity, rule);
             }
         }
         for a in assignments {
@@ -670,12 +625,7 @@ impl<'a> RuleIndex<'a> {
         index
     }
 
-    /// The ID of the rule that version `id` belongs to.
-    pub(crate) fn family(&self, id: RuleId) -> Option<RuleId> {
-        self.families.get(&id).copied()
-    }
-
-    /// The latest version of `rule`, a rule's ID.
+    /// The current version of `rule`, a rule's identity.
     pub(crate) fn latest(&self, rule: RuleId) -> Option<&'a RuleDefinitionV1> {
         self.latest.get(&rule).copied()
     }

@@ -450,10 +450,13 @@ async fn cur_011_1() {
         .unwrap();
         let record = AuthoritativeRecordV1::Organization(OrganizationRecordV1 {
             id: fixture::id(50000),
-            version: 1,
+            revision: RevisionV1 {
+                identity: fixture::id(50000),
+                version: 1,
+                prior: None,
+            },
             kind: OrganizationKindV1::Party,
             text: if variant == 4 { "changed" } else { "original" }.into(),
-            supersedes: None,
         });
         append_batch(&source, 3, &batch, vec![record]).await;
         let report = source.history().audit_report().await.unwrap();
