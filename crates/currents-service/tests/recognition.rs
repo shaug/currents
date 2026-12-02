@@ -664,7 +664,8 @@ async fn cur_013_4_service_invalid_money_never_changes_domain_or_native_head() {
     r.terms_mut().postings[0].amount = Amount::new(-96001, 3, data::id::<UnitId>(1)).unwrap();
     invalid.push(r);
     let mut r = valid.clone();
-    r.terms_mut().postings[0].amount.unit_id = data::id::<UnitId>(999);
+    let posting = &mut r.terms_mut().postings[0];
+    posting.amount = data::in_unit(posting.amount, data::id::<UnitId>(999));
     invalid.push(r);
     let mut r = valid.clone();
     r.terms_mut().bookkeeping_date = TemporalValue::Unknown {

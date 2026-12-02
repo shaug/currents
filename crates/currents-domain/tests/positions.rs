@@ -2451,7 +2451,7 @@ fn cur_018_2_both_included_removes_overlap_once() {
     assert_eq!(response.aggregate, AggregateV1::Exact(amount(7000)));
     // Neither assertion is rewritten.
     let mut amounts: Vec<Amount> = response.assertions.iter().map(|a| a.amount).collect();
-    amounts.sort_by_key(|a| a.coefficient);
+    amounts.sort_by_key(|a| a.coefficient());
     assert_eq!(amounts, vec![amount(3000), amount(5000)]);
     assert_eq!(response.selected_basis, vec![id(2000), id(2010)]);
 }
@@ -2786,7 +2786,7 @@ fn cur_018_transfer_fee_leg_moves_no_funds() {
         let TemporalValue::Date { civil, .. } = leg.effective else {
             panic!("a dated leg")
         };
-        let (records, binding) = line(n, S1, leg.movement.coefficient, &civil.to_string());
+        let (records, binding) = line(n, S1, leg.movement.coefficient(), &civil.to_string());
         publish(&mut state, records);
         leg.allocations = vec![EvidenceAllocationV1 {
             observation: binding.observation,
@@ -2843,7 +2843,7 @@ fn matched_s2(days: [Option<&str>; 3]) -> (DomainState, AssociationRequestV1) {
         let Some(day) = day else { continue };
         let leg = &request.legs[i];
         let n = 6100 + 10 * u32::try_from(i).unwrap();
-        let (records, binding) = line(n, S1, leg.movement.coefficient, day);
+        let (records, binding) = line(n, S1, leg.movement.coefficient(), day);
         publish(&mut state, records);
         request
             .revision

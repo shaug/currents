@@ -358,7 +358,8 @@ fn cur_013_4() {
     bad.terms_mut().postings[1].amount = amount(95);
     invalid.push(bad);
     let mut bad = valid.clone();
-    bad.terms_mut().postings[1].amount.unit_id = id::<UnitId>(999);
+    let posting = &mut bad.terms_mut().postings[1];
+    posting.amount = in_unit(posting.amount, id::<UnitId>(999));
     invalid.push(bad);
     let mut bad = valid.clone();
     bad.terms_mut().postings[0].amount = Amount::new(-96001, 3, id::<UnitId>(1)).unwrap();

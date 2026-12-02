@@ -165,7 +165,7 @@ impl Change {
         self.accounts.insert(posting.account_id);
         let key = (
             posting.account_id,
-            amount.unit_id,
+            amount.unit_id(),
             day("effective", &posting.effective)?,
             day("posting", &posting.posting)?,
         );
@@ -181,7 +181,7 @@ impl Change {
         let changed: BTreeSet<_> = self
             .net
             .iter()
-            .filter(|(_, amount)| amount.coefficient != 0)
+            .filter(|(_, amount)| amount.coefficient() != 0)
             .map(|((account, ..), _)| *account)
             .collect();
         changed.into_iter().collect()
@@ -212,7 +212,7 @@ impl Change {
             };
             totals.insert(key, total);
         }
-        Ok(totals.values().any(|total| total.coefficient != 0))
+        Ok(totals.values().any(|total| total.coefficient() != 0))
     }
     /// The claim's explicit dependencies name a retired identity.
     fn named(&self, claim: &ReconciliationClaimV1) -> bool {

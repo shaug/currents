@@ -396,7 +396,7 @@ fn balances(
                         miss(MissingInputV1::IncompatibleBalanceKind)
                     }
                 }
-                if amount.unit_id != catalog.unit_id {
+                if amount.unit_id() != catalog.unit_id {
                     miss(MissingInputV1::IncompatibleUnit);
                 }
                 if boundary.is_none() {

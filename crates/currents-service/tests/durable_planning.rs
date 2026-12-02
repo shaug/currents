@@ -258,11 +258,7 @@ fn commitment(
     c.exceptions.clear();
     c.recurrence = daily(1);
     c.settlement = SettlementRuleV1::SameDay(PlanningEmptyV1 {});
-    c.amounts = PlanningAmountsV1::Nominal(Amount {
-        coefficient: 101,
-        scale: 2,
-        unit_id: unit,
-    });
+    c.amounts = PlanningAmountsV1::Nominal(Amount::new(101, 2, unit).unwrap());
     c.legs = vec![PlannedLegV1 {
         id: id(51_001),
         account_id: account,
@@ -299,11 +295,7 @@ async fn cur_025_service_durable_revisions_and_no_recognition() {
     // Amount/date-only revision retains key identity and generation.
     c.version = 2;
     c.due_date = date("2024-01-02");
-    c.amounts = PlanningAmountsV1::Nominal(Amount {
-        coefficient: 251,
-        scale: 2,
-        unit_id: unit,
-    });
+    c.amounts = PlanningAmountsV1::Nominal(Amount::new(251, 2, unit).unwrap());
     c.legs[0].amounts = c.amounts.clone();
     let edited = c.clone();
     let after = calendar.expand(&edited, edited.start.0, 1).unwrap();
@@ -920,13 +912,8 @@ async fn cur_025_set_commitment_route() {
     f.planner = Arc::new(DomainPlanner);
     f.service = f.reopen().await;
     support::recover_service(&f.service).await;
-    let amount = |coefficient| {
-        PlanningAmountsV1::Nominal(Amount {
-            coefficient,
-            scale: 2,
-            unit_id: unit,
-        })
-    };
+    let amount =
+        |coefficient| PlanningAmountsV1::Nominal(Amount::new(coefficient, 2, unit).unwrap());
     let mut first = commitment(&calendar.calendar_data(), unit, account);
     first.amounts = amount(110);
     first.legs[0].amounts = first.amounts.clone();

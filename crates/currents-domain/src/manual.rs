@@ -88,10 +88,10 @@ impl ManualEngine {
         {
             return Err(EngineError::refused("component").naming(request.component));
         }
-        if request.amount.unit_id != root.unit_id {
+        if request.amount.unit_id() != root.unit_id {
             return Err(EngineError::refused("amount.unit_id"));
         }
-        if request.amount.scale > unit.exponent {
+        if request.amount.scale() > unit.exponent {
             return Err(EngineError::refused("amount.scale"));
         }
         if request.method.trim().is_empty() {

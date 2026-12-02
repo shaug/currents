@@ -289,10 +289,10 @@ fn share(
 ) -> Result<(Money, Fraction), EngineError> {
     let precision = EngineError::precision;
     let (part, whole) = (part.amount(), whole.amount());
-    let scale = part.scale.max(whole.scale);
-    let part = part.checked_rescale(scale)?.coefficient;
-    let whole = whole.checked_rescale(scale)?.coefficient;
-    let minor = cost.amount().checked_rescale(exponent)?.coefficient;
+    let scale = part.scale().max(whole.scale());
+    let part = part.checked_rescale(scale)?.coefficient();
+    let whole = whole.checked_rescale(scale)?.coefficient();
+    let minor = cost.amount().checked_rescale(exponent)?.coefficient();
     let product = minor.checked_mul(part).ok_or_else(precision)?;
     let rounded = half_even(product, whole)?;
     let rest = rounded
@@ -834,7 +834,7 @@ fn cash_target<'a>(
             paid.event_id.into(),
         ),
         cash: Some(cash),
-        fee: Money::zero(cash.movement.unit_id),
+        fee: Money::zero(cash.movement.unit_id()),
         recognition: paid.recognition,
     })
 }
@@ -1126,10 +1126,10 @@ fn family(state: &DomainState, root: AssociationId) -> Result<(Move<'_>, Move<'_
             leg,
         });
     }
-    legs.sort_by_key(|m| m.leg.movement.coefficient > 0);
+    legs.sort_by_key(|m| m.leg.movement.coefficient() > 0);
     match <[Move; 2]>::try_from(legs) {
         Ok([out, into])
-            if out.leg.movement.coefficient < 0 && into.leg.movement.coefficient > 0 =>
+            if out.leg.movement.coefficient() < 0 && into.leg.movement.coefficient() > 0 =>
         {
             Ok((out, into))
         }
