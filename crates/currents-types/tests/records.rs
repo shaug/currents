@@ -8,14 +8,18 @@ use currents_types::{
         ReviewRecordV1,
     },
     evidence::{
-        AddressedParseProductV1, ImportReceiptV1, ImportResult, ParseProductV1, SourceIdentityV1,
+        AddressedParseProductV1, ImportReceiptV1, ImportResult, ObservationKind,
+        ObservationVersionV1, ParseProductV1, SourceIdentityV1,
     },
-    ids::{AssociationId, CommitSeq, Digest, FacetId, Id, ObservationId, RecordId, ReviewId},
-    ledger::UnitCatalogV1,
+    ids::{
+        AccountId, AssociationId, CommitSeq, Digest, FacetId, Id, LegId, ObservationId, RecordId,
+        ReviewId,
+    },
+    ledger::{FinancialLegV1, RecognitionV1, UnitCatalogV1},
     recognition::ActivityAdoptionV1,
     records::AuthoritativeRecordV1,
     state::{DomainState, RecordKind, Records},
-    time::SourceValue,
+    time::{SourceValue, TemporalValue},
 };
 use proptest::prelude::*;
 
@@ -73,7 +77,8 @@ fn adoption(n: u128, opening: bool, facet: u128) -> AuthoritativeRecordV1 {
     .unwrap()
 }
 
-/// A recognition under `n` that allocates facet `2000 + facet`.
+/// A recognition under `n` that allocates facet `2000 + facet` and lists
+/// leg `1 + facet`.
 fn recognition(n: u128, facet: u128) -> AuthoritativeRecordV1 {
     let day =
         serde_json::json!({"civil": "2026-11-09", "kind": "Date", "original_text": "synthetic"});
@@ -83,7 +88,7 @@ fn recognition(n: u128, facet: u128) -> AuthoritativeRecordV1 {
         "postings": [],
         "kind": "Activity",
         "evidence_allocations": [{"observation": one(), "facet": uuid(2000 + facet), "amount": amount()}],
-        "leg_ids": [],
+        "leg_ids": [uuid(1 + facet)],
         "scope": {"start": null, "end": null, "basis": "Effective"},
         "bookkeeping_date": day,
         "date_policy": {"id": one(), "version": 1},
@@ -114,15 +119,82 @@ fn revision(n: u128, facet: u128) -> AuthoritativeRecordV1 {
     .unwrap()
 }
 
-/// A record of one of seven kinds under `n`. A parse product reads
+/// Source `n`: connection `3000 + n`.
+fn source(n: u128) -> SourceIdentityV1 {
+    SourceIdentityV1 {
+        source: "synthetic".into(),
+        connection_id: id(3000 + n),
+        device_id: None,
+    }
+}
+
+/// An observation version under `n` from source `version` that revises
+/// version `1 + version`, with the original IDs `shared` and `id-{version}`.
+fn observation(n: u128, version: u128) -> AuthoritativeRecordV1 {
+    AuthoritativeRecordV1::ObservationVersion(ObservationVersionV1 {
+        id: id(n),
+        source: source(version),
+        original_ids: vec!["shared".into(), format!("id-{version}")],
+        sanitized_representation: "synthetic".into(),
+        reported_fields: vec![],
+        temporal: TemporalValue::Unknown {
+            original_text: "synthetic".into(),
+        },
+        semantic_kind: ObservationKind::Movement,
+        prior_version: Some(id(1 + version)),
+        tombstone_of: None,
+        content_digest: Digest([0; 32]),
+    })
+}
+
+/// A leg under `n` on account `3000 + version` that allocates observation
+/// `1 + version`.
+fn leg(n: u128, version: u128) -> AuthoritativeRecordV1 {
+    let day = serde_json::json!({"kind": "Unknown", "original_text": "synthetic"});
+    serde_json::from_value(serde_json::json!({"kind": "FinancialLeg", "value": {
+        "id": uuid(n),
+        "event_id": one(),
+        "account_id": uuid(3000 + version),
+        "movement": amount(),
+        "allocations": [{"observation": uuid(1 + version), "facet": one(), "amount": amount()}],
+        "effective": day,
+        "posting": day,
+        "unresolved_residual": {"state": "Absent"},
+        "interpretation": {"state": "Absent"},
+    }}))
+    .unwrap()
+}
+
+/// An import receipt under `n` from source `version`.
+fn receipt(n: u128, version: u128) -> AuthoritativeRecordV1 {
+    AuthoritativeRecordV1::ImportReceipt(ImportReceiptV1 {
+        id: id(n),
+        source: source(version),
+        adapter_version: "synthetic-file/1".into(),
+        parser_version: "1".into(),
+        requested_coverage: vec![],
+        reported_coverage: vec![],
+        received_time: serde_json::from_value(serde_json::json!("2026-12-01T00:00:00Z")).unwrap(),
+        result: ImportResult::Complete,
+        cursor: SourceValue::Absent,
+        contents: vec![],
+    })
+}
+
+/// A record of one of ten kinds under `n`. A parse product reads
 /// observation version `1000 + version`; an adoption, recognition or
-/// association revision binds facet `2000 + version`.
+/// association revision binds facet `2000 + version`; an observation version
+/// or a receipt comes from source `version`; a leg is on account
+/// `3000 + version`.
 fn record(n: u128, kind: u8, version: u128) -> AuthoritativeRecordV1 {
     match kind {
         3 => adoption(n, false, version),
         4 => adoption(n, true, version),
         5 => recognition(n, version),
         6 => revision(n, version),
+        7 => observation(n, version),
+        8 => leg(n, version),
+        9 => receipt(n, version),
         0 => AuthoritativeRecordV1::Review(ReviewRecordV1 {
             id: id(n),
             targets: vec![],
@@ -157,9 +229,9 @@ enum Write {
 }
 fn write() -> impl Strategy<Value = Write> {
     prop_oneof![
-        (1..12u128, 0..7u8, 0..3u128).prop_map(|(n, k, v)| Write::Insert(n, k, v)),
+        (1..12u128, 0..10u8, 0..3u128).prop_map(|(n, k, v)| Write::Insert(n, k, v)),
         (1..12u128).prop_map(Write::Remove),
-        (1..12u128, 0..7u8, 0..3u128).prop_map(|(n, k, v)| Write::Change(n, k, v)),
+        (1..12u128, 0..10u8, 0..3u128).prop_map(|(n, k, v)| Write::Change(n, k, v)),
         (2..5u128).prop_map(Write::Retain),
     ]
 }
@@ -249,6 +321,59 @@ fn assert_reads_match_scan(records: &Records) {
             scan::<AssociationRevisionV1>(records)
                 .iter()
                 .any(|r| r.prior_revision == Some(revision))
+        );
+    }
+    for n in 1..12 {
+        let version: ObservationId = id(n);
+        assert_eq!(
+            records.revisions(version).collect::<Vec<_>>(),
+            scan::<ObservationVersionV1>(records)
+                .into_iter()
+                .filter(|o| o.prior_version == Some(version))
+                .collect::<Vec<_>>()
+        );
+        let leg: LegId = id(n);
+        assert_eq!(
+            records.listing(leg).collect::<Vec<_>>(),
+            scan::<RecognitionV1>(records)
+                .into_iter()
+                .filter(|r| r.leg_ids.contains(&leg))
+                .collect::<Vec<_>>()
+        );
+        let allocated = |l: &FinancialLegV1| l.allocations.iter().any(|a| a.observation == version);
+        assert_eq!(
+            records.allocating(version).collect::<Vec<_>>(),
+            records
+                .entries::<FinancialLegV1>()
+                .filter(|(_, l)| allocated(l))
+                .collect::<Vec<_>>()
+        );
+    }
+    for n in 0..3 {
+        let account: AccountId = id(3000 + n);
+        assert_eq!(
+            records.legs_on(account).collect::<Vec<_>>(),
+            records
+                .entries::<FinancialLegV1>()
+                .filter(|(_, l)| l.account_id == account)
+                .collect::<Vec<_>>()
+        );
+        for original_id in ["shared", "id-0", "id-1", "id-2"] {
+            assert_eq!(
+                records.aliased(&source(n), original_id).collect::<Vec<_>>(),
+                scan::<ObservationVersionV1>(records)
+                    .into_iter()
+                    .filter(|o| o.source == source(n)
+                        && o.original_ids.iter().any(|id| id == original_id))
+                    .collect::<Vec<_>>()
+            );
+        }
+        assert_eq!(
+            records.receipts_from(&source(n)).collect::<Vec<_>>(),
+            scan::<ImportReceiptV1>(records)
+                .into_iter()
+                .filter(|r| r.source == source(n))
+                .collect::<Vec<_>>()
         );
     }
     // An opening's own evidence, facet 2009, binds nothing here.

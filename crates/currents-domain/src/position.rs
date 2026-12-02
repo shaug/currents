@@ -16,14 +16,14 @@ use crate::catalog::{CatalogEngine, incomplete, journal_sign};
 use crate::dependencies::{self, Anchor};
 use crate::policy::PolicyEngine;
 use crate::recognition::RecognitionEngine;
-use crate::reconciliation::{ReconciliationEngine, facets};
+use crate::reconciliation::{self, facets};
 use currents_types::{
     amount::Amount,
     commands::SetAccountCatalogV1,
     errors::EngineError,
     evidence::{
-        BalanceKindV1, CoverageStatus, CoverageV1, ObservationKind, ObservationVersionV1,
-        SourceAliasV1, SourceIdentityV1,
+        BalanceKindV1, CoverageStatus, CoverageV1, ImportReceiptV1, ObservationKind,
+        ObservationVersionV1, SourceAliasV1, SourceIdentityV1,
     },
     ids::{
         AccountId, CommitSeq, ComponentId, ConnectionId, LegId, ManualObservationId, ObservationId,
@@ -236,22 +236,18 @@ fn manual_assertion(m: &Manual) -> ManualAssertionV1 {
 
 /// The requested date of `basis`, once the state can answer at it: the
 /// basis names the state's commit, the accounting index is current with the
-/// state, and the effective scope ends on a date by effective date. It also
-/// returns every live leg.
-fn requested<'s>(
-    state: &'s DomainState,
-    basis: &ReadBasis,
-) -> Result<(Date, Vec<&'s FinancialLegV1>), EngineError> {
+/// state, and the effective scope ends on a date by effective date.
+fn requested(state: &DomainState, basis: &ReadBasis) -> Result<Date, EngineError> {
     if basis.through_commit != state.through() {
         return Err(dependencies::stale());
     }
-    let legs = dependencies::live_legs(state)?;
+    dependencies::current_index(state)?;
     let (Some(day), DateBasis::Effective) =
         (basis.effective_scope.end, basis.effective_scope.basis)
     else {
         return Err(EngineError::refused("basis.effective_scope"));
     };
-    Ok((day, legs))
+    Ok(day)
 }
 
 /// The governing source priority, or none.
@@ -331,7 +327,8 @@ struct Reading {
 /// Each component's source balances whose boundary does not start after
 /// `requested` ends: every current balance facet of an observation version an
 /// alias binds to the component. Each balance that cannot be a candidate adds
-/// its code to `codes`.
+/// its code to `codes`. It reads only the observation versions that the
+/// components' aliases bind.
 fn balances(
     state: &DomainState,
     components: &BTreeMap<ComponentId, SetAccountCatalogV1>,
@@ -339,20 +336,32 @@ fn balances(
     codes: &mut BTreeSet<MissingInputV1>,
 ) -> Result<BTreeMap<ComponentId, Reading>, EngineError> {
     let aliases = aliases(state);
+    let binds = |alias: &SourceAliasV1, observation: &ObservationVersionV1| {
+        alias.source == observation.source && observation.original_ids.contains(&alias.original_id)
+    };
+    // Each observation version an alias in scope binds, in ID order. Every
+    // catalog revision repeats its component's aliases, so each distinct
+    // alias is read once.
+    let scoped: BTreeSet<(&SourceIdentityV1, &str)> = aliases
+        .iter()
+        .filter(|(_, c)| components.contains_key(c))
+        .map(|(alias, _)| (&alias.source, alias.original_id.as_str()))
+        .collect();
+    let mut versions = BTreeMap::new();
+    for (source, original_id) in scoped {
+        for observation in state.records().aliased(source, original_id) {
+            versions.insert(observation.id, observation);
+        }
+    }
     let mut readings: BTreeMap<ComponentId, Reading> = BTreeMap::new();
-    for observation in state.records().of::<ObservationVersionV1>() {
+    for observation in versions.into_values() {
         let bound: BTreeSet<ComponentId> = aliases
             .iter()
-            .filter(|(alias, _)| {
-                alias.source == observation.source
-                    && observation.original_ids.contains(&alias.original_id)
-            })
+            .filter(|(alias, _)| binds(alias, observation))
             .map(|(_, component)| *component)
             .collect();
-        if !bound.iter().any(|c| components.contains_key(c))
-            || observation.tombstone_of.is_some()
-            || RecordId::from(dependencies::current_version(state, observation.id)?)
-                != RecordId::from(observation.id)
+        if observation.tombstone_of.is_some()
+            || dependencies::current_version(state, observation.id)? != observation.id
         {
             continue;
         }
@@ -428,13 +437,13 @@ fn balances(
 /// An anchored balance and the legs it adds to its opening.
 type Anchored = (AnchoredBalanceV1, BTreeSet<LegId>);
 
-/// The journal side of `component`'s position on `day`: the live legs on
-/// the account dated on or before `day`, after the cutoff of an active
-/// anchor whose cutoff is on or before `day`, counted and summed in journal
-/// sign. The sum is `Unknown` when a live leg on the account has no civil
-/// effective date. With that anchor it also returns the anchored balance,
-/// the opening converted by the account's normal sign plus the sum, and the
-/// legs it adds. Without one it adds `unknown_opening`.
+/// The journal side of `component`'s position on `day`: of `legs`, the live
+/// legs on the account, those dated on or before `day`, after the cutoff of
+/// an active anchor whose cutoff is on or before `day`, counted and summed in
+/// journal sign. The sum is `Unknown` when a live leg on the account has no
+/// civil effective date. With that anchor it also returns the anchored
+/// balance, the opening converted by the account's normal sign plus the sum,
+/// and the legs it adds. Without one it adds `unknown_opening`.
 fn journal(
     state: &DomainState,
     legs: &[&FinancialLegV1],
@@ -448,7 +457,7 @@ fn journal(
     let mut net = Amount::new(0, 0, catalog.unit_id)?;
     let mut counted = BTreeSet::new();
     let mut unmapped = false;
-    for leg in legs.iter().filter(|l| l.account_id == account) {
+    for leg in legs {
         let Some(leg_day) = civil_date(DateBasis::Effective, &leg.effective, &leg.posting) else {
             unmapped = true;
             continue;
@@ -567,15 +576,16 @@ pub(crate) fn freshness(
 }
 
 /// The unrecorded Balance claim on `account` for a selected balance as of a
-/// civil date, when it reports a difference. A balance whose observation
-/// holds another facet is not one a Balance claim compares. Without an
-/// anchor at or before the date the claim compares nothing, so it reports
-/// none.
-fn discrepancy(
-    state: &DomainState,
+/// civil date, when it reports a difference. `legs` are the live legs on the
+/// account. A balance whose observation holds another facet is not one a
+/// Balance claim compares. Without an anchor at or before the date the claim
+/// compares nothing, so it reports none.
+fn discrepancy<'s>(
+    state: &'s DomainState,
     basis: &ReadBasis,
     account: AccountId,
     candidate: &Candidate,
+    legs: &[&'s FinancialLegV1],
 ) -> Result<Option<ReconciliationClaimV1>, EngineError> {
     let Boundary::Date(day) = candidate.boundary else {
         return Ok(None);
@@ -583,7 +593,7 @@ fn discrepancy(
     if facets(state, candidate.observation)?.len() != 1 {
         return Ok(None);
     }
-    let claim = ReconciliationEngine::evaluate(
+    let claim = reconciliation::balance(
         state,
         &ReconciliationRequestV1 {
             kind: ReconciliationKindV1::Balance,
@@ -600,6 +610,7 @@ fn discrepancy(
             exclusions: vec![],
             basis: basis.clone(),
         },
+        Some(legs),
     )?;
     Ok((!claim.differences.is_empty()).then_some(claim))
 }
@@ -642,21 +653,27 @@ fn pending(
 /// The reported coverage of every receipt from one of `sources`, in the
 /// order the receipts were committed.
 fn coverage(state: &DomainState, sources: &[SourceIdentityV1]) -> Vec<CoverageV1> {
-    let mut receipts: Vec<(CommitSeq, ReceiptId)> = state
-        .receipt_commits()
+    let mut receipts: Vec<(CommitSeq, ReceiptId, &ImportReceiptV1)> = sources
         .iter()
-        .map(|(id, commit)| (*commit, *id))
+        .flat_map(|source| state.records().receipts_from(source))
+        .filter_map(|r| Some((*state.receipt_commits().get(&r.id)?, r.id, r)))
         .collect();
-    receipts.sort();
-    let mut found = Vec::new();
-    for (_, id) in receipts {
-        if let Some(receipt) = state.records().find(id)
-            && sources.contains(&receipt.source)
-        {
-            found.extend(receipt.reported_coverage.iter().cloned());
-        }
-    }
-    found
+    receipts.sort_by_key(|(commit, id, _)| (*commit, *id));
+    receipts
+        .into_iter()
+        .flat_map(|(.., receipt)| receipt.reported_coverage.iter().cloned())
+        .collect()
+}
+
+/// One position query's response, with what an explanation reads beside
+/// it: the requested date, the governing policy, and each component's
+/// candidate balances and current manual observations.
+struct Answer<'s> {
+    response: PositionResponseV1,
+    day: Date,
+    policy: GoverningPolicyV1,
+    candidates: BTreeMap<ComponentId, Vec<Candidate>>,
+    observations: BTreeMap<ComponentId, Vec<Manual<'s>>>,
 }
 
 impl PositionEngine {
@@ -678,7 +695,18 @@ impl PositionEngine {
         scope: &AccountScope,
         trail: Option<&AuditTrail>,
     ) -> Result<PositionResponseV1, EngineError> {
-        let (day, legs) = requested(state, basis)?;
+        Ok(Self::answer(state, basis, scope, trail)?.response)
+    }
+
+    /// The position of each component in `scope`, read as `query_traced`
+    /// describes, with what an explanation reads beside it.
+    fn answer<'s>(
+        state: &'s DomainState,
+        basis: &ReadBasis,
+        scope: &AccountScope,
+        trail: Option<&AuditTrail>,
+    ) -> Result<Answer<'s>, EngineError> {
+        let day = requested(state, basis)?;
         let components = components(state, scope)?;
         let policy = PolicyEngine::governing(state, day)?;
         let priority = priority(&policy);
@@ -686,7 +714,7 @@ impl PositionEngine {
         let held = RecognitionEngine::pending_traced(state, trail)?;
         let mut codes = BTreeSet::new();
         let mut readings = balances(state, &components, Boundary::Date(day), &mut codes)?;
-        let mut observations = manual(state, &components, day)?;
+        let observations = manual(state, &components, day)?;
 
         let mut assertions = Vec::new();
         let mut manual_assertions = Vec::new();
@@ -698,14 +726,16 @@ impl PositionEngine {
         let mut discrepancies = Vec::new();
         let mut pending_movements = Vec::new();
         let mut found = Vec::new();
+        let mut candidates = BTreeMap::new();
         for (component, catalog) in &components {
             let reading = readings.remove(component).unwrap_or_default();
+            let legs = dependencies::live_legs_on(state, catalog.account_id)?;
             let chosen = select(&reading.candidates, &priority).ok();
             if chosen.is_none() {
                 codes.insert(MissingInputV1::Conflict);
             }
-            let listed = observations.remove(component).unwrap_or_default();
-            let manual_chosen = manual_tier(chosen.as_deref(), &listed);
+            let listed = observations.get(component).map_or(&[][..], Vec::as_slice);
+            let manual_chosen = manual_tier(chosen.as_deref(), listed);
             if manual_chosen.is_err() {
                 codes.insert(MissingInputV1::ManualConflict);
             }
@@ -723,7 +753,13 @@ impl PositionEngine {
                 if !sources.contains(&candidate.source) {
                     sources.push(candidate.source.clone());
                 }
-                discrepancies.extend(discrepancy(state, basis, catalog.account_id, candidate)?);
+                discrepancies.extend(discrepancy(
+                    state,
+                    basis,
+                    catalog.account_id,
+                    candidate,
+                    &legs,
+                )?);
             }
             // A manual observation's threshold names its component (ruling
             // G3 on #33).
@@ -800,9 +836,10 @@ impl PositionEngine {
             assertions.extend(reading.assertions);
             manual_assertions.extend(listed.iter().map(manual_assertion));
             anchored_balance.extend(anchored.map(|(balance, _)| balance));
+            candidates.insert(*component, reading.candidates);
         }
         let household = aggregation::aggregate(state, day, evaluated, found)?;
-        Ok(PositionResponseV1 {
+        let response = PositionResponseV1 {
             basis: basis.clone(),
             scope: scope.clone(),
             assertions,
@@ -819,6 +856,13 @@ impl PositionEngine {
             conversions: household.conversions,
             ownership_effects: household.ownership_effects,
             valuations: household.valuations,
+        };
+        Ok(Answer {
+            response,
+            day,
+            policy,
+            candidates,
+            observations,
         })
     }
 
@@ -837,32 +881,28 @@ impl PositionEngine {
     }
 
     /// `explain` for a prefix that `trail`, when given, describes, as
-    /// `query_traced` reads it.
+    /// `query_traced` reads it. It reads one query of the component.
     pub fn explain_traced(
         state: &DomainState,
         basis: &ReadBasis,
         component: ComponentId,
         trail: Option<&AuditTrail>,
     ) -> Result<ExplanationV1, EngineError> {
-        let (day, _) = requested(state, basis)?;
         let scope = AccountScope {
             accounts: vec![],
             components: vec![component],
         };
-        let components = components(state, &scope)?;
-        let account = components[&component].account_id;
-        let policy = PolicyEngine::governing(state, day)?;
-        let mut readings = balances(
-            state,
-            &components,
-            Boundary::Date(day),
-            &mut BTreeSet::new(),
-        )?;
-        let candidates = readings.remove(&component).unwrap_or_default().candidates;
+        let Answer {
+            response,
+            day,
+            policy,
+            mut candidates,
+            mut observations,
+        } = Self::answer(state, basis, &scope, trail)?;
+        let account = CatalogEngine::current(state, component)?.catalog.account_id;
+        let candidates = candidates.remove(&component).unwrap_or_default();
         let choice = select(&candidates, &priority(&policy));
-        let listed = manual(state, &components, day)?
-            .remove(&component)
-            .unwrap_or_default();
+        let listed = observations.remove(&component).unwrap_or_default();
         // A manual conflict, like a source conflict, selects nothing.
         let manual_selected = manual_tier(choice.as_deref().ok(), &listed).unwrap_or_default();
         let (selected, conflicting) = match choice {
@@ -935,7 +975,7 @@ impl PositionEngine {
         // The rate the aggregate reads for the component, which converts its
         // amount only when it is fresh or not assessed and the product is
         // exact.
-        for conversion in Self::query_traced(state, basis, &scope, trail)?.conversions {
+        for conversion in response.conversions {
             let summary = format!("rate observed {}", date_of(&conversion.observed));
             graph.node(
                 conversion.observation,
