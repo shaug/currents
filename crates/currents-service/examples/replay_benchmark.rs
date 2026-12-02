@@ -89,7 +89,7 @@ use currents_types::{
         MovementActivityV1, PendingExpiryV1, PostedActivityV1, RecognitionTermsV1,
         SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, OffsetDateTime, ReadBasis, RecordedInstant, SourceValue},
 };
@@ -143,7 +143,7 @@ fn dollars(cents: i64) -> Fallible<Amount> {
 /// The dataset policy every command is governed by.
 fn governing() -> PolicyReferenceV1 {
     PolicyReferenceV1 {
-        id: fixture::id(104),
+        identity: fixture::id(104),
         version: 1,
     }
 }
@@ -381,7 +381,7 @@ impl Generator {
         let euro_catalog = generator.id();
         records.push(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: euro_catalog,
-            version: 1,
+            revision: RevisionV1::first(euro_catalog),
             units: vec![eur()],
         }));
         let units = records
@@ -1212,7 +1212,7 @@ impl Generator {
             });
         }
         let request = SetDatasetPolicyV1 {
-            policy_id: governing().id,
+            policy_id: governing().identity,
             prior_version: self.policy,
             effective_scope: DateScope {
                 start: Some(day.date),

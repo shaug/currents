@@ -678,7 +678,7 @@ fn cur_021_corrections_refuse_trades() {
     let original = buy.terms.recognition_id;
     let request = reissued(&state, original, 8800);
     let policy = PolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     };
     assert!(CorrectionEngine::correct(&state, &request).is_err());
@@ -1367,7 +1367,7 @@ fn cur_021_reinvested_dividend_corrections_refused() {
         reason: "Synthetic leg correction".into(),
     };
     let policy = PolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     };
     // correct, correct_durable, reinterpret and replace_legs, in that order.

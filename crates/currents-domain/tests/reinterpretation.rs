@@ -284,7 +284,7 @@ fn cur_016_reinterpret_refuses_leg_changes() {
     // The governing policy must be an exact retained version.
     for version in [0, 2] {
         let policy = PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version,
         };
         assert!(

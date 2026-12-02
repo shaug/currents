@@ -29,8 +29,8 @@ use currents_types::{
         SourceIdentityV1,
     },
     ids::{
-        AccountId, CommandId, CommitSeq, Count, DatasetId, Digest, Fraction, InstanceId,
-        RecognitionId, Seconds, UnitId,
+        AccountId, CommandId, CommitSeq, Count, DatasetId, DatasetPolicyId, Digest, Fraction,
+        InstanceId, RecognitionId, Seconds, UnitId,
     },
     ledger::{AccountClass, NormalSign},
     policy::DatePolicyReferenceV1,
@@ -103,7 +103,6 @@ async fn reopen(f: &mut Fixture, path: &Path, empty: NativeHead) -> DomainState 
     support::recover_service(&f.service).await;
     let verified = f.service.verified_projection().unwrap();
     assert_eq!(verified.records(), state.records());
-    assert_eq!(verified.dataset_policies(), state.dataset_policies());
     assert_eq!(verified.domain_digest(), state.domain_digest());
     assert_eq!(verified.through(), state.through());
     assert_eq!(
@@ -720,7 +719,7 @@ async fn persisted_catalog_and_adoption_references_reject_wrong_kind_atomically(
     let mut records = plan.records;
     for record in &mut records {
         if let AuthoritativeRecordV1::ActivityAdoption(a) = record {
-            a.governing_policy.id = data::id(103);
+            a.governing_policy.identity = data::id(103);
         }
     }
     groups.push(records);
@@ -827,7 +826,12 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     else {
         panic!()
     };
-    policy.version = 2;
+    policy.id = data::id(9104);
+    policy.revision = RevisionV1 {
+        identity: data::id(104),
+        version: 2,
+        prior: Some(data::id(104)),
+    };
     policy.freshness_seconds = Seconds(2);
     let date = DateConversionPolicyV1 {
         id: data::id(9103),
@@ -873,14 +877,13 @@ async fn historical_adoption_keeps_exact_policy_versions_after_later_policy_reco
     store.close().await.unwrap();
     let store = open(&path).await;
     let mut state = snapshot(&store, empty).await;
-    assert_eq!(
-        state.dataset_policies()[&(data::id(104), 1)].freshness_seconds,
-        Seconds(1)
-    );
-    assert_eq!(
-        state.dataset_policies()[&(data::id(104), 2)].freshness_seconds,
-        Seconds(2)
-    );
+    let policy: DatasetPolicyId = data::id(104);
+    let versions: Vec<_> = state
+        .records()
+        .revisions(policy)
+        .map(|p| (p.revision.version, p.freshness_seconds))
+        .collect();
+    assert_eq!(versions, [(1, Seconds(1)), (2, Seconds(2))]);
     assert_eq!(
         state.accounting().unwrap().recognitions[&data::id::<RecognitionId>(403)][0].date_policy,
         first

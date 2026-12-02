@@ -3,8 +3,7 @@ use currents_types::{
     commands::{CommandState, DecisionPlan, DomainCommitV1},
     errors::EngineError,
     evidence::ObservationVersionV1,
-    ids::{DatasetPolicyId, ObservationId, RecordId},
-    policy::DatasetPolicyV1,
+    ids::{ObservationId, RecordId},
     records::AuthoritativeRecordV1,
     state::{DomainState, KindId, RecordKind, Records},
 };
@@ -171,33 +170,23 @@ fn apply_with(
         }
         written.push((record.id(), record));
     }
-    // The organization, proposal and rule checks read no dataset policies
-    // and refuse a commit before its policies do, so a commit whose policies
-    // fail keeps the prior ones until those checks have run.
-    let (policies, projected) =
-        match crate::policy_history::PolicyHistory::project(state, &commit.records) {
-            Ok(policies) => (policies, Ok(())),
-            Err(error) => (state.dataset_policies().clone(), Err(error)),
-        };
-    let mut transition = Transition::write(state, written, policies);
-    let checked = validate(&mut transition, commit, organized, projected, trail);
+    let mut transition = Transition::write(state, written);
+    let checked = validate(&mut transition, commit, organized, trail);
     let fresh = transition.fresh;
     transition.turn(checked.is_ok());
     checked?;
-    // At the next projection, `other` holds the value each write replaced.
-    let written = std::mem::take(&mut transition.other);
+    let written: Vec<RecordId> = transition.other.keys().copied().collect();
     state.advance(commit, written);
     Ok(fresh)
 }
 
 /// Check `commit` against the prior projection. Organization, proposal and
 /// rule records, when it holds any, are checked against both projections
-/// first, and then `projected`, the projection of its dataset policies.
+/// first.
 fn validate(
     transition: &mut Transition,
     commit: &DomainCommitV1,
     organized: bool,
-    projected: Result<(), EngineError>,
     trail: Option<&crate::audit_trail::AuditTrail>,
 ) -> Result<(), EngineError> {
     if organized {
@@ -206,7 +195,6 @@ fn validate(
         crate::proposals::validate(prior, next.records().into(), &commit.records)?;
         crate::rules::validate(transition, &commit.records)?;
     }
-    projected?;
     crate::recognition_replay::validate_transition(transition, commit, trail)
 }
 
@@ -220,18 +208,13 @@ pub(crate) struct Transition<'a> {
     /// The value the other projection holds under each ID the commit wrote,
     /// or `None` when it holds none.
     other: BTreeMap<RecordId, Option<AuthoritativeRecordV1>>,
-    policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
     at_next: bool,
     /// The commit wrote only IDs the prior projection lacked, each once.
     fresh: bool,
 }
 impl<'a> Transition<'a> {
-    /// Write `records` in order and install the next policies.
-    fn write(
-        state: &'a mut DomainState,
-        records: Vec<(RecordId, AuthoritativeRecordV1)>,
-        policies: BTreeMap<(DatasetPolicyId, u32), DatasetPolicyV1>,
-    ) -> Self {
+    /// Write `records` in order.
+    fn write(state: &'a mut DomainState, records: Vec<(RecordId, AuthoritativeRecordV1)>) -> Self {
         let mut other = BTreeMap::new();
         let mut fresh = true;
         for (id, record) in records {
@@ -242,11 +225,9 @@ impl<'a> Transition<'a> {
             fresh &= prior.is_none();
             other.entry(id).or_insert(prior);
         }
-        let policies = state.replace_dataset_policies(policies);
         Self {
             state,
             other,
-            policies,
             at_next: true,
             fresh,
         }
@@ -262,9 +243,6 @@ impl<'a> Transition<'a> {
                     None => records.remove(id),
                 };
             }
-            self.policies = self
-                .state
-                .replace_dataset_policies(std::mem::take(&mut self.policies));
             self.at_next = next;
         }
     }

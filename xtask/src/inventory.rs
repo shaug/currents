@@ -210,7 +210,6 @@ pub(crate) const GATES: &[Gate] = &[
             "crates/currents-domain/src/catalog.rs",
             "crates/currents-domain/src/recognition.rs",
             "crates/currents-domain/src/segments.rs",
-            "crates/currents-domain/src/policy_history.rs",
             "crates/currents-domain/src/recognition_replay.rs",
             "crates/currents-domain/src/replay.rs",
             "crates/currents-service/src/replay.rs",

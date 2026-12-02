@@ -1005,7 +1005,7 @@
           "reason": "synthetic owner adoption of a loan payment"
         },
         "governing_policy": {
-          "id": "00000000-0000-0000-0000-000000000104",
+          "identity": "00000000-0000-0000-0000-000000000104",
           "version": 1
         }
       }
@@ -1295,7 +1295,7 @@
           "reason": "synthetic owner exchange of USD for EUR"
         },
         "governing_policy": {
-          "id": "00000000-0000-0000-0000-000000000104",
+          "identity": "00000000-0000-0000-0000-000000000104",
           "version": 1
         }
       }
@@ -1604,7 +1604,7 @@
           "reason": "Explicit synthetic adoption"
         },
         "governing_policy": {
-          "id": "00000000-0000-0000-0000-000000000104",
+          "identity": "00000000-0000-0000-0000-000000000104",
           "version": 1
         }
       }

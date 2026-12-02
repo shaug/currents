@@ -44,6 +44,16 @@ pub struct RevisionV1<I> {
     #[serde(deserialize_with = "crate::schema::required")]
     pub prior: Option<I>,
 }
+impl<I> RevisionV1<I> {
+    /// The first revision of the record `identity` names.
+    pub fn first(identity: I) -> Self {
+        Self {
+            identity,
+            version: 1,
+            prior: None,
+        }
+    }
+}
 impl<I: Schema> Schema for RevisionV1<I> {
     fn schema() -> serde_json::Value {
         crate::schema::fields(&[
@@ -125,12 +135,11 @@ impl AuthoritativeRecordV1 {
         use AuthoritativeRecordV1 as R;
         Some(match self {
             R::DateConversionPolicy(v) => v.revision.version,
-            R::DatasetPolicy(v) => v.version,
-            R::UnitCatalog(v) => v.version,
-            R::OwnershipPerimeter(v) => v.version,
+            R::DatasetPolicy(v) => v.revision.version,
+            R::UnitCatalog(v) => v.revision.version,
             R::Organization(v) => v.revision.version,
             R::Commitment(v) => v.revision.version,
-            R::Scenario(v) => v.version,
+            R::Scenario(v) => v.revision.version,
             R::DatasetPolicyRevision(v) => v.version,
             R::OrganizationAssignment(v) => v.revision.version,
             R::RuleDefinition(v) => v.revision.version,
@@ -139,6 +148,7 @@ impl AuthoritativeRecordV1 {
             | R::Dataset(_)
             | R::AccountComponent(_)
             | R::AccountAlias(_)
+            | R::OwnershipPerimeter(_)
             | R::ImportReceipt(_)
             | R::ObservationVersion(_)
             | R::AddressedParseProduct(_)

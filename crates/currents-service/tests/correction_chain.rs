@@ -178,7 +178,6 @@ fn assert_same_state(state: &DomainState, expected: &DomainState) {
         assert_eq!(state.first_commit(*id), expected.first_commit(*id));
     }
     assert_eq!(state.invalidated(), expected.invalidated());
-    assert_eq!(state.dataset_policies(), expected.dataset_policies());
     let index = state.accounting().unwrap();
     let expected = expected.accounting().unwrap();
     assert_eq!(index.prefix, expected.prefix);

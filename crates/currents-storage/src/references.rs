@@ -16,13 +16,13 @@ use currents_types::{
     investments::{CorporateActionTermsV1, CorporateActionV1, LotSelectionV1},
     ledger::{
         AccountingSegmentV1, FinancialLegV1, InterpretationV1, RecognitionCorrectionRemapV1,
-        RecognitionV1, ReplacedLegsV1,
+        RecognitionV1, ReplacedLegsV1, UnitCatalogV1,
     },
     organization::{
         OrganizationAssignmentV1, OrganizationRecordV1, OrganizationSourceV1, RuleDefinitionV1,
         RuleGrantV1,
     },
-    planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, SettlementRuleV1},
+    planning::{CommitmentV1, OccurrenceMatchV1, PlannedLegV1, ScenarioV1, SettlementRuleV1},
     policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1},
     recognition::{ActivityStatusV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
@@ -209,7 +209,11 @@ impl Metadata {
         Ok(())
     }
     fn policy(&mut self, policy: &PolicyReferenceV1) {
-        self.reference(&[DatasetPolicyV1::KIND], policy.id, Some(policy.version));
+        self.reference(
+            &["DatasetPolicyVersion"],
+            policy.identity,
+            Some(policy.version),
+        );
     }
     fn allocations(&mut self, allocations: &[EvidenceAllocationV1]) {
         for allocation in allocations {
@@ -258,10 +262,12 @@ impl Metadata {
         Ok(())
     }
     /// Record `id` of `kind`, one revision on the shared shape. The first
-    /// revision is its own identity at version 1; each later one refers to its
-    /// prior among the identity's revisions, at the version before its own.
-    /// An identity defines each version once, so its revisions never fork or
-    /// skip a version, and another record can name one by identity and version.
+    /// revision is its own identity at version 1. Each revision defines its
+    /// `{kind}Link` under its identity, and each later one refers to its
+    /// prior's link at the version before its own. An identity defines each
+    /// `{kind}Version` once, so its revisions never fork or skip a version,
+    /// and another record can name one by identity and version. A link is
+    /// not `{kind}Revision`, which names the `DatasetPolicyRevision` kind.
     fn revision<I: Display + PartialEq + Copy>(
         &mut self,
         kind: &str,
@@ -269,15 +275,15 @@ impl Metadata {
         revision: &RevisionV1<I>,
     ) -> Result<(), EngineError> {
         let (identity, version) = (revision.identity, revision.version);
-        let revisions = format!("{kind}Revision");
+        let link = format!("{kind}Link");
         match (revision.prior, version.checked_sub(1)) {
             (None, Some(0)) if identity == id => {}
             (Some(prior), Some(before)) if before > 0 && prior != id && identity != id => {
-                self.reference(&[&revisions], scoped(identity, prior), Some(before));
+                self.reference(&[&link], scoped(identity, prior), Some(before));
             }
             _ => return Err(EngineError::invalid()),
         }
-        self.define(&revisions, scoped(identity, id), version, false);
+        self.define(&link, scoped(identity, id), version, false);
         self.define(&format!("{kind}Version"), identity, version, false);
         Ok(())
     }
@@ -504,7 +510,11 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.content(&manifest.instructions)?;
             m.prefixes.push(manifest.preconditions.through.0);
         }
+        AuthoritativeRecordV1::DatasetPolicy(policy) => {
+            m.revision(DatasetPolicyV1::KIND, policy.id, &policy.revision)?;
+        }
         AuthoritativeRecordV1::UnitCatalog(catalog) => {
+            m.revision(UnitCatalogV1::KIND, catalog.id, &catalog.revision)?;
             for unit in &catalog.units {
                 m.define("Unit", unit.id, 0, true);
             }
@@ -700,6 +710,9 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             m.revision(CommitmentV1::KIND, commitment.id, &commitment.revision)?;
             m.commitment(commitment)?;
         }
+        AuthoritativeRecordV1::Scenario(scenario) => {
+            m.revision(ScenarioV1::KIND, scenario.id, &scenario.revision)?;
+        }
         AuthoritativeRecordV1::OccurrenceMatch(matched) => m.occurrence_match(matched),
         AuthoritativeRecordV1::ForecastRun(run) => {
             let request = &run.request;
@@ -755,7 +768,6 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         }
         // The walk finds every reference these kinds hold.
         AuthoritativeRecordV1::Dataset(_)
-        | AuthoritativeRecordV1::DatasetPolicy(_)
         | AuthoritativeRecordV1::DatasetPolicyRevision(_)
         | AuthoritativeRecordV1::AccountAlias(_)
         | AuthoritativeRecordV1::OwnershipPerimeter(_)
@@ -765,8 +777,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         | AuthoritativeRecordV1::HoldingsSnapshot(_)
         | AuthoritativeRecordV1::ReconciliationDisposition(_)
         | AuthoritativeRecordV1::OrganizationProposal(_)
-        | AuthoritativeRecordV1::Review(_)
-        | AuthoritativeRecordV1::Scenario(_) => {}
+        | AuthoritativeRecordV1::Review(_) => {}
     }
     Ok(m)
 }
@@ -799,7 +810,7 @@ mod tests {
             "id": id(9500),
             "pending_adoption": id(9400),
             "interpretation": interpretation,
-            "governing_policy": {"id": id(700), "version": 2}
+            "governing_policy": {"identity": id(700), "version": 2}
         }))
         .unwrap();
         let references = |record| {
@@ -812,13 +823,15 @@ mod tests {
             references.sort();
             references
         };
-        // The walk finds the pending adoption; the expiry adds its role, the
-        // policy's version and the kinds evidence may name.
+        // The walk finds the pending adoption and the policy's identity; the
+        // expiry adds its role, the policy's version and the kinds evidence
+        // may name.
         assert_eq!(
             references(AuthoritativeRecordV1::PendingExpiry(expiry)),
             [
                 ("ActivityAdoption".into(), id(9400), None),
-                ("DatasetPolicy".into(), id(700), Some(2)),
+                ("DatasetPolicy".into(), id(700), None),
+                ("DatasetPolicyVersion".into(), id(700), Some(2)),
                 (EVIDENCE.join("|"), id(9300), None),
                 ("PendingAdoption".into(), id(9400), None),
             ]
@@ -889,38 +902,34 @@ mod tests {
         };
         for kind in [
             CommitmentV1::KIND,
+            DatasetPolicyV1::KIND,
+            UnitCatalogV1::KIND,
+            ScenarioV1::KIND,
             OrganizationRecordV1::KIND,
             OrganizationAssignmentV1::KIND,
             RuleDefinitionV1::KIND,
             RuleGrantV1::KIND,
         ] {
-            let (versions, revisions) = (format!("{kind}Version"), format!("{kind}Revision"));
+            let (versions, links) = (format!("{kind}Version"), format!("{kind}Link"));
             // The first revision is its own identity at version 1.
             let first = describe(&revised(kind, 950, 950, 1, None)).unwrap();
             assert!(defines(&first, &versions, identity, 1), "{kind}");
             let own = scoped(identity, identity);
-            assert!(defines(&first, &revisions, &own, 1), "{kind}");
-            assert!(
-                first
-                    .references
-                    .iter()
-                    .all(|r| r.kinds != [revisions.as_str()])
-            );
+            assert!(defines(&first, &links, &own, 1), "{kind}");
+            assert!(first.references.iter().all(|r| r.kinds != [links.as_str()]));
             // A later revision refers to its prior among the identity's
             // revisions, one version before its own, and to the identity's
             // first revision.
             let later = describe(&revised(kind, 952, 950, 3, Some(951))).unwrap();
             let revision = scoped(identity, "00000000-0000-0000-0000-000000000952");
             assert!(defines(&later, &versions, identity, 3), "{kind}");
-            assert!(defines(&later, &revisions, &revision, 3), "{kind}");
+            assert!(defines(&later, &links, &revision, 3), "{kind}");
             let prior = scoped(identity, "00000000-0000-0000-0000-000000000951");
             assert!(
                 later
                     .references
                     .iter()
-                    .any(|r| r.kinds == [revisions.as_str()]
-                        && r.id == prior
-                        && r.version == Some(2)),
+                    .any(|r| r.kinds == [links.as_str()] && r.id == prior && r.version == Some(2)),
                 "{kind}"
             );
             assert!(
@@ -968,7 +977,7 @@ mod tests {
             d.kind == "DateConversionPolicyVersion" && d.id == id(960) && d.version == 2
         }));
         assert!(m.references.iter().any(|r| {
-            r.kinds == ["DateConversionPolicyRevision"]
+            r.kinds == ["DateConversionPolicyLink"]
                 && r.id == scoped(id(960), id(960))
                 && r.version == Some(1)
         }));
@@ -1066,7 +1075,7 @@ mod tests {
             "unresolved": null,
             "recognition": "00000000-0000-0000-0000-000000000924",
             "interpretation": {"kind": "Interpretation", "authority": "Owner", "evidence": ["00000000-0000-0000-0000-000000000930"], "reason": "synthetic"},
-            "governing_policy": {"id": "00000000-0000-0000-0000-000000000700", "version": 1}
+            "governing_policy": {"identity": "00000000-0000-0000-0000-000000000700", "version": 1}
         }))
         .unwrap()
     }
@@ -1157,7 +1166,7 @@ mod tests {
                 "status": status,
                 "recognition": id(7304),
                 "interpretation": {"kind": "Interpretation", "authority": "Owner", "evidence": [id(7100)], "reason": "synthetic"},
-                "governing_policy": {"id": id(104), "version": 1}
+                "governing_policy": {"identity": id(104), "version": 1}
             }))
             .unwrap();
             let m = describe(&AuthoritativeRecordV1::FxExchange(exchange.clone())).unwrap();

@@ -718,25 +718,13 @@ fn cur_019_revision_guards() {
 
     // A second successor of version 1.
     organized.refuses_records(vec![revise(&coffee_v1, 701)], "revision");
-    // Replay refuses a commit that restates version 1 beside a version 0
-    // policy for the definition, which it checks before the policy.
-    let mut policy = organized
-        .state
-        .dataset_policies()
-        .values()
-        .next()
-        .unwrap()
-        .clone();
-    policy.version = 0;
-    let both = unposted(
+    // Replay refuses a commit that restates version 1.
+    let restated = unposted(
         &organized.state,
-        vec![
-            AuthoritativeRecordV1::Organization(coffee_v1.clone()),
-            AuthoritativeRecordV1::DatasetPolicy(policy),
-        ],
+        vec![AuthoritativeRecordV1::Organization(coffee_v1.clone())],
     );
     assert_eq!(
-        admit(&organized.state, &both).unwrap_err(),
+        admit(&organized.state, &restated).unwrap_err(),
         EngineError::refused("id").naming(coffee_v1.id)
     );
     // Version 3 after version 1, another identity, a first revision that is
@@ -2632,7 +2620,7 @@ fn duplicated() -> (DomainState, AssociationRequestV1) {
         retired_recognitions: vec![recognition(L8)],
         interpretation: interpretation(),
         governing_policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
     };

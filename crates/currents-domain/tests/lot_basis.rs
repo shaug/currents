@@ -1040,7 +1040,7 @@ fn cur_022_corrections_refuse_allocations() {
     let state = adopted(&state, &request);
     let correction = reissued(&state, request.terms.recognition_id, 9100);
     let policy = PolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     };
     let unsupported = |result: Result<(), EngineError>| {

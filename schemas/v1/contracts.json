@@ -1876,7 +1876,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -1890,7 +1890,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -2535,7 +2535,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -2549,7 +2549,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -6634,7 +6634,7 @@
             "governing_policy": {
               "additionalProperties": false,
               "properties": {
-                "id": {
+                "identity": {
                   "format": "uuid",
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
@@ -6648,7 +6648,7 @@
                 }
               },
               "required": [
-                "id",
+                "identity",
                 "version"
               ],
               "type": "object"
@@ -7088,7 +7088,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -7102,7 +7102,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -7917,6 +7917,43 @@
                   ],
                   "type": "object"
                 },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
+                },
                 "source_precedence": {
                   "items": {
                     "format": "uuid",
@@ -7928,11 +7965,6 @@
                   "maxItems": 16384,
                   "type": "array"
                 },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
-                },
                 "withholding_policy": {
                   "format": "uuid",
                   "not": {
@@ -7943,7 +7975,7 @@
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "policies",
                 "source_precedence",
                 "freshness_seconds",
@@ -7974,6 +8006,43 @@
                     "const": "00000000-0000-0000-0000-000000000000"
                   },
                   "type": "string"
+                },
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 },
                 "units": {
                   "items": {
@@ -8014,16 +8083,11 @@
                   },
                   "maxItems": 16384,
                   "type": "array"
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "units"
               ],
               "type": "object"
@@ -8592,16 +8656,10 @@
                   },
                   "maxItems": 16384,
                   "type": "array"
-                },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
                 }
               },
               "required": [
                 "id",
-                "version",
                 "ownership"
               ],
               "type": "object"
@@ -10410,7 +10468,7 @@
                 "policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -10424,7 +10482,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -11066,7 +11124,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -11080,7 +11138,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -14181,15 +14239,47 @@
                   },
                   "type": "string"
                 },
-                "version": {
-                  "maximum": 4294967295,
-                  "minimum": 0,
-                  "type": "integer"
+                "revision": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "format": "uuid",
+                      "not": {
+                        "const": "00000000-0000-0000-0000-000000000000"
+                      },
+                      "type": "string"
+                    },
+                    "prior": {
+                      "anyOf": [
+                        {
+                          "format": "uuid",
+                          "not": {
+                            "const": "00000000-0000-0000-0000-000000000000"
+                          },
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "version": {
+                      "maximum": 4294967295,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "version",
+                    "prior"
+                  ],
+                  "type": "object"
                 }
               },
               "required": [
                 "id",
-                "version",
+                "revision",
                 "basis",
                 "commitments",
                 "assumptions"
@@ -18051,7 +18141,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -18065,7 +18155,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -18561,7 +18651,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -18575,7 +18665,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -18894,7 +18984,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -18908,7 +18998,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -19857,7 +19947,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -19871,7 +19961,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -23567,7 +23657,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -23581,7 +23671,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -25476,7 +25566,7 @@
                 "governing_policy": {
                   "additionalProperties": false,
                   "properties": {
-                    "id": {
+                    "identity": {
                       "format": "uuid",
                       "not": {
                         "const": "00000000-0000-0000-0000-000000000000"
@@ -25490,7 +25580,7 @@
                     }
                   },
                   "required": [
-                    "id",
+                    "identity",
                     "version"
                   ],
                   "type": "object"
@@ -34446,7 +34536,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -34460,7 +34550,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -35956,7 +36046,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -35970,7 +36060,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -38000,7 +38090,7 @@
                         "governing_policy": {
                           "additionalProperties": false,
                           "properties": {
-                            "id": {
+                            "identity": {
                               "format": "uuid",
                               "not": {
                                 "const": "00000000-0000-0000-0000-000000000000"
@@ -38014,7 +38104,7 @@
                             }
                           },
                           "required": [
-                            "id",
+                            "identity",
                             "version"
                           ],
                           "type": "object"
@@ -39316,7 +39406,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -39330,7 +39420,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -41968,7 +42058,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -41982,7 +42072,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -44159,7 +44249,7 @@
                     "governing_policy": {
                       "additionalProperties": false,
                       "properties": {
-                        "id": {
+                        "identity": {
                           "format": "uuid",
                           "not": {
                             "const": "00000000-0000-0000-0000-000000000000"
@@ -44173,7 +44263,7 @@
                         }
                       },
                       "required": [
-                        "id",
+                        "identity",
                         "version"
                       ],
                       "type": "object"
@@ -53360,6 +53450,43 @@
                         ],
                         "type": "object"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "source_precedence": {
                         "items": {
                           "format": "uuid",
@@ -53371,11 +53498,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "withholding_policy": {
                         "format": "uuid",
                         "not": {
@@ -53386,7 +53508,7 @@
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "policies",
                       "source_precedence",
                       "freshness_seconds",
@@ -53417,6 +53539,43 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
+                      },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "units": {
                         "items": {
@@ -53457,16 +53616,11 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "units"
                     ],
                     "type": "object"
@@ -54035,16 +54189,10 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
                       "ownership"
                     ],
                     "type": "object"
@@ -55853,7 +56001,7 @@
                       "policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -55867,7 +56015,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -56509,7 +56657,7 @@
                                   "governing_policy": {
                                     "additionalProperties": false,
                                     "properties": {
-                                      "id": {
+                                      "identity": {
                                         "format": "uuid",
                                         "not": {
                                           "const": "00000000-0000-0000-0000-000000000000"
@@ -56523,7 +56671,7 @@
                                       }
                                     },
                                     "required": [
-                                      "id",
+                                      "identity",
                                       "version"
                                     ],
                                     "type": "object"
@@ -59624,15 +59772,47 @@
                         },
                         "type": "string"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "basis",
                       "commitments",
                       "assumptions"
@@ -63494,7 +63674,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -63508,7 +63688,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -64004,7 +64184,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -64018,7 +64198,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -64337,7 +64517,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -64351,7 +64531,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -65300,7 +65480,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -65314,7 +65494,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -69010,7 +69190,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -69024,7 +69204,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -70919,7 +71099,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -70933,7 +71113,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -72106,7 +72286,7 @@
               "policy": {
                 "additionalProperties": false,
                 "properties": {
-                  "id": {
+                  "identity": {
                     "format": "uuid",
                     "not": {
                       "const": "00000000-0000-0000-0000-000000000000"
@@ -72120,7 +72300,7 @@
                   }
                 },
                 "required": [
-                  "id",
+                  "identity",
                   "version"
                 ],
                 "type": "object"
@@ -72822,6 +73002,43 @@
                         ],
                         "type": "object"
                       },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
+                      },
                       "source_precedence": {
                         "items": {
                           "format": "uuid",
@@ -72833,11 +73050,6 @@
                         "maxItems": 16384,
                         "type": "array"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
-                      },
                       "withholding_policy": {
                         "format": "uuid",
                         "not": {
@@ -72848,7 +73060,7 @@
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "policies",
                       "source_precedence",
                       "freshness_seconds",
@@ -72879,6 +73091,43 @@
                           "const": "00000000-0000-0000-0000-000000000000"
                         },
                         "type": "string"
+                      },
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       },
                       "units": {
                         "items": {
@@ -72919,16 +73168,11 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "units"
                     ],
                     "type": "object"
@@ -73497,16 +73741,10 @@
                         },
                         "maxItems": 16384,
                         "type": "array"
-                      },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
                       "ownership"
                     ],
                     "type": "object"
@@ -75315,7 +75553,7 @@
                       "policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -75329,7 +75567,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -75971,7 +76209,7 @@
                                   "governing_policy": {
                                     "additionalProperties": false,
                                     "properties": {
-                                      "id": {
+                                      "identity": {
                                         "format": "uuid",
                                         "not": {
                                           "const": "00000000-0000-0000-0000-000000000000"
@@ -75985,7 +76223,7 @@
                                       }
                                     },
                                     "required": [
-                                      "id",
+                                      "identity",
                                       "version"
                                     ],
                                     "type": "object"
@@ -79086,15 +79324,47 @@
                         },
                         "type": "string"
                       },
-                      "version": {
-                        "maximum": 4294967295,
-                        "minimum": 0,
-                        "type": "integer"
+                      "revision": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "identity": {
+                            "format": "uuid",
+                            "not": {
+                              "const": "00000000-0000-0000-0000-000000000000"
+                            },
+                            "type": "string"
+                          },
+                          "prior": {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "not": {
+                                  "const": "00000000-0000-0000-0000-000000000000"
+                                },
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "version": {
+                            "maximum": 4294967295,
+                            "minimum": 0,
+                            "type": "integer"
+                          }
+                        },
+                        "required": [
+                          "identity",
+                          "version",
+                          "prior"
+                        ],
+                        "type": "object"
                       }
                     },
                     "required": [
                       "id",
-                      "version",
+                      "revision",
                       "basis",
                       "commitments",
                       "assumptions"
@@ -82956,7 +83226,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -82970,7 +83240,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -83466,7 +83736,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -83480,7 +83750,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -83799,7 +84069,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -83813,7 +84083,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -84762,7 +85032,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -84776,7 +85046,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -88472,7 +88742,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -88486,7 +88756,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -90381,7 +90651,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -90395,7 +90665,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -93362,7 +93632,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -93376,7 +93646,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -96138,7 +96408,7 @@
         "governing_policy": {
           "additionalProperties": false,
           "properties": {
-            "id": {
+            "identity": {
               "format": "uuid",
               "not": {
                 "const": "00000000-0000-0000-0000-000000000000"
@@ -96152,7 +96422,7 @@
             }
           },
           "required": [
-            "id",
+            "identity",
             "version"
           ],
           "type": "object"
@@ -112973,7 +113243,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -112987,7 +113257,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -114483,7 +114753,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -114497,7 +114767,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -116527,7 +116797,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -116541,7 +116811,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -117843,7 +118113,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -117857,7 +118127,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -120495,7 +120765,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -120509,7 +120779,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -122686,7 +122956,7 @@
                             "governing_policy": {
                               "additionalProperties": false,
                               "properties": {
-                                "id": {
+                                "identity": {
                                   "format": "uuid",
                                   "not": {
                                     "const": "00000000-0000-0000-0000-000000000000"
@@ -122700,7 +122970,7 @@
                                 }
                               },
                               "required": [
-                                "id",
+                                "identity",
                                 "version"
                               ],
                               "type": "object"
@@ -136198,7 +136468,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -136212,7 +136482,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -137708,7 +137978,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -137722,7 +137992,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -139752,7 +140022,7 @@
                                     "governing_policy": {
                                       "additionalProperties": false,
                                       "properties": {
-                                        "id": {
+                                        "identity": {
                                           "format": "uuid",
                                           "not": {
                                             "const": "00000000-0000-0000-0000-000000000000"
@@ -139766,7 +140036,7 @@
                                         }
                                       },
                                       "required": [
-                                        "id",
+                                        "identity",
                                         "version"
                                       ],
                                       "type": "object"
@@ -141068,7 +141338,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -141082,7 +141352,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -143720,7 +143990,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -143734,7 +144004,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -145911,7 +146181,7 @@
                                 "governing_policy": {
                                   "additionalProperties": false,
                                   "properties": {
-                                    "id": {
+                                    "identity": {
                                       "format": "uuid",
                                       "not": {
                                         "const": "00000000-0000-0000-0000-000000000000"
@@ -145925,7 +146195,7 @@
                                     }
                                   },
                                   "required": [
-                                    "id",
+                                    "identity",
                                     "version"
                                   ],
                                   "type": "object"
@@ -161653,7 +161923,7 @@
                           "governing_policy": {
                             "additionalProperties": false,
                             "properties": {
-                              "id": {
+                              "identity": {
                                 "format": "uuid",
                                 "not": {
                                   "const": "00000000-0000-0000-0000-000000000000"
@@ -161667,7 +161937,7 @@
                               }
                             },
                             "required": [
-                              "id",
+                              "identity",
                               "version"
                             ],
                             "type": "object"
@@ -164613,7 +164883,7 @@
                       "governing_policy": {
                         "additionalProperties": false,
                         "properties": {
-                          "id": {
+                          "identity": {
                             "format": "uuid",
                             "not": {
                               "const": "00000000-0000-0000-0000-000000000000"
@@ -164627,7 +164897,7 @@
                           }
                         },
                         "required": [
-                          "id",
+                          "identity",
                           "version"
                         ],
                         "type": "object"
@@ -165926,7 +166196,7 @@
             "governing_policy": {
               "additionalProperties": false,
               "properties": {
-                "id": {
+                "identity": {
                   "format": "uuid",
                   "not": {
                     "const": "00000000-0000-0000-0000-000000000000"
@@ -165940,7 +166210,7 @@
                 }
               },
               "required": [
-                "id",
+                "identity",
                 "version"
               ],
               "type": "object"

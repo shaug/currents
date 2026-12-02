@@ -21,7 +21,7 @@ use currents_types::{
     ledger::DecisionKind,
     policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1, SetDatasetPolicyV1},
     queries::ReviewFilterV1,
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{DateBasis, DateScope, OffsetDateTime, ReadBasis},
 };
@@ -279,7 +279,7 @@ impl CommandPlanner for Planner {
                 decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
                 manifest_id: id(body.command_id.uuid().as_u128() + 200_000),
                 policy: PolicyReferenceV1 {
-                    id: id(700),
+                    identity: id(700),
                     version: 1,
                 },
             });
@@ -292,7 +292,7 @@ impl CommandPlanner for Planner {
         let (frozen_batch, mut records) = closure::metadata(state);
         records.push(AuthoritativeRecordV1::DatasetPolicy(DatasetPolicyV1 {
             id: id(700),
-            version: 1,
+            revision: RevisionV1::first(id(700)),
             policies: PolicyVersionsV1 {
                 selection: 1,
                 recognition: 1,
@@ -353,7 +353,7 @@ impl CommandPlanner for Planner {
             decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
             manifest_id: id(600),
             policy: PolicyReferenceV1 {
-                id: id(700),
+                identity: id(700),
                 version: 1,
             },
         })
