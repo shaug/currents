@@ -207,6 +207,28 @@ impl Anchor {
     }
 }
 
+/// The legs a journal balance on `day` adds to its opening, of `legs`, the
+/// live legs on one account, in their order: each whose date by `basis` is a
+/// civil date on or before `day` and, when the account has an `anchor`,
+/// whose effective date is a civil date after its cutoff. The anchor's
+/// opening holds the legs on or before its cutoff (C08).
+pub(crate) fn added_legs<'s>(
+    legs: &[&'s FinancialLegV1],
+    anchor: Option<&Anchor>,
+    basis: DateBasis,
+    day: Date,
+) -> Vec<&'s FinancialLegV1> {
+    let dated = |basis, leg: &FinancialLegV1| civil_date(basis, &leg.effective, &leg.posting);
+    legs.iter()
+        .copied()
+        .filter(|leg| {
+            dated(basis, leg).is_some_and(|d| d <= day)
+                && anchor
+                    .is_none_or(|a| dated(DateBasis::Effective, leg).is_some_and(|d| d > a.cutoff))
+        })
+        .collect()
+}
+
 /// The state's accounting index, which must be current with the state.
 pub(crate) fn current_index(state: &DomainState) -> Result<&AccountingIndexV1, EngineError> {
     let index = state.accounting().ok_or_else(incomplete)?;
