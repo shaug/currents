@@ -17,14 +17,13 @@ Set CURRENTS_MSRV_BIN to the 1.94.0 bin directory. Gate commands are:
 - `cargo xtask ticket CUR-003`
 
 Quality checks formatting, warning-free compilation, Clippy, generated contracts,
-workflow safety, doctests/rustdoc and dependency policy. Clippy runs once over all
-targets and once over library and binary targets alone. The second run builds
-production code without dev-dependencies, so test-only APIs behind the
-`synthetic-test-fixtures` features, such as `DomainState::records_mut`, are absent
-there and a production call to one fails the gate. Production library/binary
+workflow safety, doctests/rustdoc and dependency policy. Production library/binary
 targets deny unwrap/expect/panic and unchecked arithmetic. Test assertions and
 build-only xtask are excluded from those production-only lints, but remain under
-all-target warnings-as-errors. Unsafe is forbidden by inherited workspace policy,
+all-target warnings-as-errors. The production-only run builds without
+dev-dependencies, so test-only APIs behind the `synthetic-test-fixtures` features,
+such as `DomainState::records_mut`, do not exist there and a production call to one
+fails the gate. Unsafe is forbidden by inherited workspace policy,
 including types/domain/planning. Do not weaken these settings to pass a check.
 Build-only xtask uses exact-pinned syn 3.0.10 to parse Rust attributes rather than
 splitting source text; conditional/macro-generated exceptions are rejected.
