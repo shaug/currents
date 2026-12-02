@@ -107,21 +107,24 @@ adoptions all fail their audits, which shows that the trail audited no earlier
 adoption again.
 
 Recovery retains the verified latest-record domain projection with its exact
-prefix and the audit trail its replay built. After each of its own commits, the
-service moves that projection and its trail forward in place over the new commit
-with the same per-commit checks as replay: retained content, domain records, the
-accounting index, which must match the committed prefix, and the trail's
-audits. It does not rebuild a second native ledger for that commit, and it
-copies neither the projection nor the trail. The planner reads both, so an
-adoption or an expiry plans against the trail, and a position query takes its
-pending adoptions from it, without auditing every earlier adoption. A preview
-that arrives during that step waits for it and then sees the new head. If the step fails,
-the commit stays in history but the service stops: the command result reports
-`IntegrityFailed` health, replay health becomes `IntegrityFailed`, and later
-previews, submissions and queries return `IntegrityFailure` until a complete
-replay installs the next verified projection. A busy store, such as a full
-connection pool or a held lock, fails no check: the result and replay health
-stay as they were, and the next preview, command or query repeats the step, or
+prefix and the audit trail its replay built. Each of the service's own commits
+moves that projection and its trail forward in place before COMMIT.
+`Writer::commit` calls the service's check once the commit's native closure and
+references are written, inside the writer transaction. The check runs replay's
+per-commit checks: retained content, domain records, the accounting index,
+which must match the frozen batch, and the trail's audits. When a check
+refuses the plan, the commit fails with `IntegrityFailure`: neither history
+nor the native ledger moves, and replay health stays `Healthy`. The check may
+have moved the projection part of the way, so the service drops it, and the
+next preview, command or query rebuilds it from the history's start. After
+COMMIT the service only takes the new prefix. It does not rebuild a second
+native ledger for the commit, and it copies neither the projection nor the
+trail. The planner reads both, so an adoption or an expiry plans against the
+trail, and a position query takes its pending adoptions from it, without
+auditing every earlier adoption. A preview that arrives during a commit waits
+for it and then sees the new head. A busy store, such as a full connection
+pool or a held lock, fails no check: a rebuild it interrupts leaves replay
+health as it was, and the next preview, command or query repeats it, or
 returns the retryable `StorageFailure` while the store stays busy. Until then,
 `verified_projection` returns `IncompleteBasis`. A newly opened service still
 needs a complete replay first. The trusted planner cannot bypass that check
