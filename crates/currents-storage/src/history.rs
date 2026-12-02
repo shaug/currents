@@ -149,7 +149,7 @@ impl Writer {
         batch: currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
     ) -> Result<DomainCommitV1, CommitFailure> {
-        self.append_closure(input, batch, control).await
+        self.append_closure(input, batch, control, |_| Ok(())).await
     }
     /// Test support: appends `input` as a commit with no accounting effect. It
     /// adds the manifest of an empty frozen batch at `input.prior_head`, so a
@@ -191,6 +191,7 @@ impl Writer {
             input,
             closure,
             &currents_accounting::ClosureControl::default(),
+            |_| Ok(()),
         )
         .await
     }
@@ -309,16 +310,20 @@ impl Writer {
     }
     /// C04 closure execution; C05 supplies the opaque validated instructions.
     /// The instruction bytes are staged here and discarded with the input's
-    /// own staged handles.
+    /// own staged handles. `check` sees the new commit's stored bytes once
+    /// its native closure and references are written, before COMMIT; an
+    /// error rolls the commit back. A retry that finds the command
+    /// committed skips it.
     pub(crate) async fn append_closure(
         &self,
         input: HistoryAppend,
         batch: currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
+        check: impl FnOnce(&[u8]) -> Result<(), EngineError> + Send,
     ) -> Result<DomainCommitV1, CommitFailure> {
         let mut tokens = staged_tokens(&input);
         let outcome = self
-            .append_closure_once(input, batch, control, &mut tokens)
+            .append_closure_once(input, batch, control, &mut tokens, check)
             .await;
         self.discard_staging(&tokens).await;
         outcome
@@ -329,6 +334,7 @@ impl Writer {
         batch: currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
         tokens: &mut Vec<uuid::Uuid>,
+        check: impl FnOnce(&[u8]) -> Result<(), EngineError> + Send,
     ) -> Result<DomainCommitV1, CommitFailure> {
         control.claim().map_err(failed)?;
         let result = async {
@@ -358,7 +364,7 @@ impl Writer {
                 .map_err(failed)?;
             tokens.push(staged.token);
             input.staged.push(staged);
-            self.append_inner(input, &batch, control).await
+            self.append_inner(input, &batch, control, check).await
         }
         .await;
         control.settle();
@@ -369,6 +375,7 @@ impl Writer {
         input: HistoryAppend,
         batch: &currents_accounting::PreparedNativeOperations,
         control: &currents_accounting::ClosureControl,
+        check: impl FnOnce(&[u8]) -> Result<(), EngineError> + Send,
     ) -> Result<DomainCommitV1, CommitFailure> {
         if !item_counts_within_limits(&input.records, &input.decisions) {
             return Err(failed(EngineError::invalid()));
@@ -451,12 +458,12 @@ impl Writer {
                 return Err(EngineError::invalid());
             }
             commit.digest = hash(&bytes);
-            let bytes = canonical(&commit)?;
+            let stored = canonical(&commit)?;
             tx.insert_commit(
                 number,
                 &commit.previous_digest.0,
                 &commit.digest.0,
-                &bytes,
+                &stored,
                 commit.command_result.command_id.uuid().as_bytes(),
             )
             .await?;
@@ -595,6 +602,7 @@ impl Writer {
                         .await?;
                 }
             }
+            check(&stored)?;
             control.before_commit().await?;
             control.submit_commit()?;
             Ok::<_, EngineError>(commit)
@@ -710,7 +718,10 @@ impl HistoryReader {
         stream.previous = previous;
         Ok(stream)
     }
-    /// Convenience reader bounded to 64 MiB total; archives use stream_prefix.
+    /// Test support: reads the prefix whole, bounded to 64 MiB in total.
+    /// Production readers use `stream_prefix`.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    #[doc(hidden)]
     pub async fn read_prefix(
         &self,
         through: CommitSeq,
@@ -729,6 +740,9 @@ impl HistoryReader {
         }
         Ok(result)
     }
+    /// Test support: checks that the commit at `through` has `digest`.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    #[doc(hidden)]
     pub async fn verify_checkpoint(
         &self,
         through: CommitSeq,
@@ -768,6 +782,9 @@ impl HistoryReader {
                 .map_err(|error| schema::pool_failure(&self.rejection, error))?;
         Ok(found.is_some())
     }
+    /// Test support: how many contents the commits through `through` retain.
+    #[cfg(any(test, feature = "synthetic-test-fixtures"))]
+    #[doc(hidden)]
     pub async fn content_count(&self, through: CommitSeq) -> Result<u64, EngineError> {
         let n: i64 = sqlx::query_scalar("SELECT count(*) FROM currents_blobs WHERE first_seq<=?")
             .bind(seq(through)?)

@@ -27,7 +27,10 @@ be covered by both the effects and approval account scope. Storage freezes the
 plan's accounting again at the service's verified projection and refuses any
 other batch with `IntegrityFailure` before it stages or writes anything. It then
 validates the frozen manifest, its prefix and limits, and publishes effects, result, invalidation declarations,
-domain records and native state through the one accepted transaction. There are
+domain records and native state through the one accepted transaction. Before
+COMMIT it runs the service's check: replay's per-commit checks, which move the
+verified projection over the commit. A refusal rolls both sides back with
+`IntegrityFailure`. There are
 no separate result or invalidation authorities. Future projections must consume
 the committed invalidation declarations rather than claim they already ran.
 
@@ -128,12 +131,13 @@ physical power-loss qualification. Synthetic passes enable no production gates.
 
 The trusted host passes an opaque `ImportEvidence` to `Service::preview_import`,
 which gives it to the planner with the verified state; `Service::preview` gives
-none. The service keeps the evidence with the previewed plan, where it
-supplies validated C07 capture content without placing bytes on the wire. Its canonical descriptor
-binds full batch identity, receipt and all retained content hashes/lengths.
-PublishImport must match the descriptor, and its decision plan must match the
-production EvidenceEngine at the verified prefix. Unrelated commands cannot carry
-content. Raw content and retained metadata count against existing admission bounds.
+none. The evidence validates its capture once, when the host builds it, and its
+clones share that one copy. The service keeps the evidence with the previewed
+plan, where it supplies validated C07 capture content without placing bytes on
+the wire. Its canonical descriptor binds full batch identity, receipt and all
+retained content hashes/lengths. PublishImport must match the descriptor, and
+the planner plans it once, with the capture's evidence engine at the verified
+prefix. Unrelated commands cannot carry content. Raw content and retained metadata count against existing admission bounds.
 PreparedCommit carries the validated bytes only through private storage; the writer
 stages and atomically promotes exact referenced content with the result/records,
 then discards only that operation's staging tokens. Cleanup failure never changes

@@ -13,7 +13,8 @@ result, staged content, and exactly one frozen accounting manifest whose native
 closure runs in the same transaction (see [atomic closures](atomic-closures.md)).
 The native-owned transaction applies the closure, obtains its checkpoint, then
 performs only named Currents writes. Any failed record/reference check rolls back
-the native effect too. Commit/rollback I/O uncertainty is not reported as definite
+the native effect too, and so does the caller's check, which runs last, before
+COMMIT. Commit/rollback I/O uncertainty is not reported as definite
 noncommit. Tests that need history `commit` would refuse use raw appends that
 compile only with the `synthetic-test-fixtures` feature, which only
 dev-dependencies enable.
@@ -31,8 +32,7 @@ reference index, content digests, commit chain and checkpoint encoding. It never
 skips a malformed record.
 
 Readers pin an existing cutoff and one SQL snapshot. `HistoryStream::next` holds
-one bounded commit, rather than a whole archive. Convenience `read_prefix` rejects
-materialization beyond 64 MiB. Structured items are limited to 1 MiB, commits to
+one bounded commit, rather than a whole archive. Structured items are limited to 1 MiB, commits to
 64 MiB and 20,000 items, and normalized observations to 10,000 per commit. These
 are storage bounds, not C05's future native operation/closure qualification.
 Content chunk and whole-file hashes are verified once per distinct digest per

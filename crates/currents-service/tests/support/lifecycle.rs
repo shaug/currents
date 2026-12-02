@@ -255,7 +255,6 @@ impl CommandPlanner for Planner {
                 approval_scope: ApprovalScopeV1 {
                     accounts: vec![],
                     operation: DecisionKind::Review,
-                    fields: vec!["review".into()],
                 },
                 decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
                 manifest_id: id(body.command_id.uuid().as_u128() + 200_000),
@@ -330,7 +329,6 @@ impl CommandPlanner for Planner {
             approval_scope: ApprovalScopeV1 {
                 accounts: vec![closure::id::<AccountId>(2), closure::id::<AccountId>(3)],
                 operation: DecisionKind::Catalog,
-                fields: vec!["catalog".into()],
             },
             decision_id: DecisionId::new(body.command_id.uuid()).unwrap(),
             manifest_id: id(600),
@@ -548,6 +546,16 @@ impl Fixture {
         b: &CommandBodyV1,
     ) -> tokio::task::JoinHandle<Result<CommandResultV1, EngineError>> {
         let a = self.approve(b).await;
+        self.spawn_approved(b, a)
+    }
+    /// Submits `b` with the approval `a` in a task. A preview waits for a
+    /// commit in progress, so a test that holds a commit approves its next
+    /// command first.
+    pub fn spawn_approved(
+        &self,
+        b: &CommandBodyV1,
+        a: AuthorizationEnvelope,
+    ) -> tokio::task::JoinHandle<Result<CommandResultV1, EngineError>> {
         let s = self.service.clone();
         let c = self.ctx();
         let b = b.clone();

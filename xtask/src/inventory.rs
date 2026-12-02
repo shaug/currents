@@ -422,7 +422,7 @@ pub(crate) const SUITES: &[Suite] = &[
         "command_lifecycle",
         "",
         &[
-            "a_failed_correspondence_check_stops_writes",
+            "a_plan_replay_refuses_is_refused_before_commit",
             "an_oversized_response_names_the_limit",
             "cur_010_1",
             "cur_010_2",

@@ -1,6 +1,8 @@
-//! Test-side replay of retained history into a witness encrypted store, as
-//! recovery does, without opening a service.
-use currents_storage::{EncryptedStore, EvidenceHashes, HistoryReader};
+//! Test-side replay of retained history into a witness encrypted store, with
+//! recovery's per-commit checks, without opening a service.
+use currents_domain::audit_trail::AuditTrail;
+use currents_service::synthetic_replay_commit;
+use currents_storage::{EncryptedStore, HistoryReader};
 use currents_types::{
     accounting::AccountingIndexV1, commands::DomainCommitV1, ids::CommitSeq, state::DomainState,
 };
@@ -15,9 +17,12 @@ pub(super) async fn replay_through(
     let empty = destination.writer().audited_prefix().await.unwrap();
     assert_eq!(empty.through, CommitSeq(0));
     let mut state = DomainState::new(AccountingIndexV1::empty(empty.native_head));
+    let mut trail = AuditTrail::verified(&state).unwrap();
     let mut stream = source.stream_prefix(through).await.unwrap();
     while let Some(commit) = stream.next().await.unwrap() {
-        state = replay_commit(source, &state, &commit, destination).await;
+        synthetic_replay_commit(source, &mut state, &mut trail, &commit, destination)
+            .await
+            .unwrap();
     }
     assert_eq!(state.through(), through);
     assert_eq!(
@@ -28,22 +33,15 @@ pub(super) async fn replay_through(
 }
 
 /// Replays `commit` onto `state` and into `destination`, which holds the
-/// replay of every earlier commit, and returns the next state.
+/// replay of every earlier commit.
 pub(super) async fn replay_commit(
     source: &HistoryReader,
-    state: &DomainState,
+    state: &mut DomainState,
     commit: &DomainCommitV1,
     destination: &EncryptedStore,
-) -> DomainState {
-    let mut next = state.clone();
-    currents_domain::ReplayEngine::apply(&mut next, commit).unwrap();
-    next.set_accounting(
-        source
-            .rebuild_commit(destination, state, commit, &mut EvidenceHashes::new())
-            .await
-            .unwrap(),
-    );
-    currents_domain::recognition::RecognitionEngine::audit(&next).unwrap();
-    currents_domain::associations::IdentityEngine::audit(&next).unwrap();
-    next
+) {
+    let mut trail = AuditTrail::verified(state).unwrap();
+    synthetic_replay_commit(source, state, &mut trail, commit, destination)
+        .await
+        .unwrap();
 }
