@@ -437,13 +437,14 @@ fn balances(
 /// An anchored balance and the legs it adds to its opening.
 type Anchored = (AnchoredBalanceV1, BTreeSet<LegId>);
 
-/// The journal side of `component`'s position on `day`: of `legs`, the live
-/// legs on the account, those dated on or before `day`, after the cutoff of
-/// an active anchor whose cutoff is on or before `day`, counted and summed in
-/// journal sign. The sum is `Unknown` when a live leg on the account has no
-/// civil effective date. With that anchor it also returns the anchored
-/// balance, the opening converted by the account's normal sign plus the sum,
-/// and the legs it adds. Without one it adds `unknown_opening`.
+/// The journal side of `component`'s position on `day`: the legs that
+/// `added_legs` takes by effective date from `legs`, the live legs on the
+/// account, with an active anchor whose cutoff is on or before `day`,
+/// counted and summed in journal sign. The sum is `Unknown` when a live leg
+/// on the account has no civil effective date. With that anchor it also
+/// returns the anchored balance, the opening converted by the account's
+/// normal sign plus the sum, and the legs it adds. Without one it adds
+/// `unknown_opening`.
 fn journal(
     state: &DomainState,
     legs: &[&FinancialLegV1],
@@ -456,18 +457,14 @@ fn journal(
     let anchored = anchor(state, account, day)?;
     let mut net = Amount::zero(catalog.unit_id);
     let mut counted = BTreeSet::new();
-    let mut unmapped = false;
-    for leg in legs {
-        let Some(leg_day) = civil_date(DateBasis::Effective, &leg.effective, &leg.posting) else {
-            unmapped = true;
-            continue;
-        };
-        if leg_day > day || anchored.as_ref().is_some_and(|(a, _)| leg_day <= a.cutoff) {
-            continue;
-        }
+    let opened = anchored.as_ref().map(|(a, _)| a);
+    for leg in dependencies::added_legs(legs, opened, DateBasis::Effective, day) {
         net = net.checked_add(&leg.movement, "movement")?;
         counted.insert(leg.id);
     }
+    let unmapped = legs
+        .iter()
+        .any(|leg| civil_date(DateBasis::Effective, &leg.effective, &leg.posting).is_none());
     let net = if unmapped {
         codes.insert(MissingInputV1::MissingDateMapping);
         SourceValue::Unknown

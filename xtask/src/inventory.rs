@@ -772,6 +772,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_018_3_stale_assertion_stays_labeled",
             "cur_018_pending_stays_separate",
             "cur_018_discrepancy_only_for_comparable_balances",
+            "cur_018_anchored_balance_and_balance_claim_add_the_same_legs",
             "cur_018_coverage_of_selected_source",
             "cur_018_4_pages_and_explanation_share_basis",
             "cur_018_4_explanation_names_selection_inputs",
