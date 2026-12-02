@@ -6,6 +6,7 @@ use crate::{
         AccountId, CommitSeq, ComponentId, ConnectionId, DatasetId, DatasetPolicyId, DatePolicyId,
         Fraction, PerimeterId, PolicyRevisionId, Seconds, UnitCatalogId, UnitId,
     },
+    records::RevisionV1,
     time::{DateScope, ReadBasis, SourceValue},
 };
 dto!(FormatVersionsV1 {
@@ -24,8 +25,9 @@ dto!(OwnershipV1 {
     account_id: AccountId,
     share: Fraction
 });
+// One version of a dataset policy, by the policy's identity and the version.
 dto!(PolicyReferenceV1 {
-    id: DatasetPolicyId,
+    identity: DatasetPolicyId,
     version: u32
 });
 // One revision of a date conversion policy, by the policy's identity and the
@@ -35,12 +37,15 @@ dto!(DatePolicyReferenceV1 {
     version: u32
 });
 dto!(DatasetDefinitionV1 { id:DatasetId, format_versions:FormatVersionsV1, household_timezone:SourceValue<String>, reporting_currency:UnitId, unit_catalog:UnitCatalogId, ownership_perimeter:Vec<OwnershipV1>, commit_head:CommitSeq, policy_versions:PolicyVersionsV1 });
-dto!(DatasetPolicyV1 { id:DatasetPolicyId, version:u32, policies:PolicyVersionsV1, source_precedence:Vec<ConnectionId>, freshness_seconds:Seconds, opening_policy:DatasetPolicyId, withholding_policy:DatasetPolicyId });
+// Each version has its own ID; `revision` names the policy's identity, the
+// version and the revision it replaces. `opening_policy` and
+// `withholding_policy` name policy identities.
+dto!(DatasetPolicyV1 { id:DatasetPolicyId, revision:RevisionV1<DatasetPolicyId>, policies:PolicyVersionsV1, source_precedence:Vec<ConnectionId>, freshness_seconds:Seconds, opening_policy:DatasetPolicyId, withholding_policy:DatasetPolicyId });
 // One owner-adopted, effective-dated revision of a dataset policy family.
 // Each changed field is exactly as the request states it; a null field is
 // one this revision does not set.
 dto!(DatasetPolicyRevisionV1 { id:PolicyRevisionId, policy_id:DatasetPolicyId, version:u32, prior_version:Option<u32>, effective_scope:DateScope, ownership_perimeter:Option<PolicyChangeV1<Vec<OwnershipV1>>>, source_priority:Option<PolicyChangeV1<Vec<ConnectionId>>>, freshness_thresholds:Option<PolicyChangeV1<Vec<FreshnessThresholdV1>>>, timezone:Option<PolicyChangeV1<TimezonePolicyV1>>, reporting_currency:Option<PolicyChangeV1<UnitId>> });
-dto!(OwnershipPerimeterV1 { id:PerimeterId, version:u32, ownership:Vec<OwnershipV1> });
+dto!(OwnershipPerimeterV1 { id:PerimeterId, ownership:Vec<OwnershipV1> });
 // Null means unchanged; a present change records both its explicit source state and adopted basis.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]

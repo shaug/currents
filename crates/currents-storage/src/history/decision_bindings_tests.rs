@@ -6,6 +6,7 @@ use currents_types::{
     commands::EffectsV1, commands::ReviewDisposition, commands::ReviewRecordV1,
     errors::SafeNextAction, ids::Id, ids::Seconds, ledger::AuthorityKind, ledger::DecisionKind,
     policy::DatasetPolicyV1, policy::PolicyReferenceV1, policy::PolicyVersionsV1,
+    records::RevisionV1,
 };
 use std::path::Path;
 
@@ -55,7 +56,7 @@ fn decisions_input() -> HistoryAppend {
         recorded_time: serde_json::from_str("\"2026-01-01T00:00:00Z\"").unwrap(),
         adopted_result: vec![],
         policy: PolicyReferenceV1 {
-            id: id(500),
+            identity: id(500),
             version: 1,
         },
         corrections: vec![],
@@ -64,7 +65,7 @@ fn decisions_input() -> HistoryAppend {
     input.records = vec![
         AuthoritativeRecordV1::DatasetPolicy(DatasetPolicyV1 {
             id: id(500),
-            version: 1,
+            revision: RevisionV1::first(id(500)),
             policies: PolicyVersionsV1 {
                 selection: 1,
                 recognition: 1,

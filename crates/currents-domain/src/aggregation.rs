@@ -341,11 +341,12 @@ fn contribution(
         Found::Missing(reason) => return Ok(Contribution::omitted(*reason)),
     };
     let mut valuation = None;
-    let money = match (unit(state, amount.unit_id())?.kind, holding) {
-        (UnitKind::Currency, _) => Money::from(amount),
+    let defined = unit(state, amount.unit_id())?;
+    let money = match (defined.kind, holding) {
+        (UnitKind::Currency, _) => Money::of(amount, &defined, "component")?,
         (UnitKind::Security, Some(holding)) => {
             let on = (rates.day, currency);
-            let quantity = Quantity::from(amount);
+            let quantity = Quantity::of(amount, &defined, "component")?;
             let (read, value) = valued(state, on, root.id, quantity, basis, holding)?;
             valuation = Some(read);
             match value {

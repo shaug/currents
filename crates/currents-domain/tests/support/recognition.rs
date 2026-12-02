@@ -73,7 +73,7 @@ pub fn state() -> DomainState {
         id(101),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(101),
-            version: 1,
+            revision: RevisionV1::first(id(101)),
             units: vec![UnitDefinition {
                 id: id::<UnitId>(1),
                 exponent: 2,
@@ -220,14 +220,10 @@ pub fn activity_state() -> DomainState {
     })
     .unwrap();
     policy.id = id(104);
-    let record = AuthoritativeRecordV1::DatasetPolicy(policy);
-    let policies = currents_domain::policy_history::PolicyHistory::project(
-        &state,
-        std::slice::from_ref(&record),
-    )
-    .unwrap();
-    state.replace_dataset_policies(policies);
-    state.records_mut().insert(id(104), record);
+    policy.revision = RevisionV1::first(policy.id);
+    state
+        .records_mut()
+        .insert(id(104), AuthoritativeRecordV1::DatasetPolicy(policy));
     state
 }
 
@@ -263,7 +259,7 @@ pub fn pending(binding: SourceFacetBindingV1, n: u32) -> ActivityRequestV1 {
         status: ActivityStatusV1::Pending,
         interpretation: adopted_interpretation,
         governing_policy: PolicyReferenceV1 {
-            id: id(104),
+            identity: id(104),
             version: 1,
         },
     }

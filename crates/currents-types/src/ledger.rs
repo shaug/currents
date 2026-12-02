@@ -12,6 +12,7 @@ use crate::{
     },
     organization::OrganizationRemapV1,
     policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
+    records::RevisionV1,
     tagged,
     time::{DateScope, SourceValue, TemporalValue},
 };
@@ -119,7 +120,9 @@ choices!(DecisionKind {
     Catalog,
     Policy
 });
-dto!(UnitCatalogV1 { id:UnitCatalogId, version:u32, units:Vec<UnitDefinition> });
+// Each version has its own ID; `revision` names the catalog's identity, the
+// version and the revision it replaces.
+dto!(UnitCatalogV1 { id:UnitCatalogId, revision:RevisionV1<UnitCatalogId>, units:Vec<UnitDefinition> });
 dto!(AccountComponentV1 { id:ComponentId, account_id:AccountId, account_class:AccountClass, unit_id:UnitId, normal_sign:NormalSign, aliases:Vec<SourceAliasV1>, ownership:OwnershipV1, coverage:Vec<CoverageV1>, opening_boundary:SourceValue<TemporalValue>, overlapping_components:Vec<ComponentId>, lifecycle:Lifecycle, display_name:String });
 dto!(AccountAliasV1 {
     id: AccountAliasId,

@@ -9,6 +9,7 @@ use currents_types::{
     commands::{ReviewDisposition, ReviewDispositionV1},
     ids::UnitId,
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
+    records::RevisionV1,
 };
 
 /// The test planner, except that the review of command 92 also writes a
@@ -30,7 +31,7 @@ impl CommandPlanner for Refusing {
                 .records
                 .push(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
                     id: catalog,
-                    version: 1,
+                    revision: RevisionV1::first(catalog),
                     units: vec![UnitDefinition {
                         id: id::<UnitId>(7005),
                         exponent: 2,

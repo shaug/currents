@@ -475,8 +475,11 @@ impl FileParser {
         }
         let as_of = day(&source.as_of)?;
         let price = |text: Option<&String>| {
-            text.map(|t| amount(t.clone(), &profile.currency).map(Money::from))
-                .transpose()
+            text.map(|t| {
+                let value = amount(t.clone(), &profile.currency)?;
+                Money::of(value, &profile.currency, "currency")
+            })
+            .transpose()
         };
         let file_digest = digest(&input.bytes);
         let mut named = BTreeSet::new();
@@ -498,7 +501,13 @@ impl FileParser {
                 .iter()
                 .find(|s| s.identifier == identifier);
             let quantity = security
-                .map(|s| amount(row.quantity.clone(), &s.unit).map(Quantity::from))
+                .map(|s| {
+                    Quantity::of(
+                        amount(row.quantity.clone(), &s.unit)?,
+                        &s.unit,
+                        "securities",
+                    )
+                })
                 .transpose()?;
             holdings.push(SnapshotHoldingV1 {
                 observation: ids.observation,
@@ -562,7 +571,7 @@ impl FileParser {
                     .find(|s| s.identifier == identifier)
                     .map(|s| s.security),
                 venue: row.venue.clone(),
-                price: price.into(),
+                price: Money::of(price, &quoted, "currency")?,
                 observed: on.clone(),
                 precision: row.precision,
                 basis: row.basis,
@@ -668,7 +677,7 @@ impl FileParser {
                 observation: ids.observation,
                 rate: Rate {
                     per: base.id,
-                    price: rate.into(),
+                    price: Money::of(rate, &quoted, "currencies")?,
                 },
                 observed: on.clone(),
                 venue: row.venue.clone(),

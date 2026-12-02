@@ -123,20 +123,21 @@ pub(crate) fn derive(
             identifier: row.identifier.clone(),
         };
         let (security, quantity) = match InvestmentEngine::resolve(state, &identifier)? {
-            Some(security) => (
-                Some(security.root),
-                Some(Quantity::from(decimal(
-                    "quantity",
-                    &row.quantity,
-                    &unit(state, security.unit_id)?,
-                )?)),
-            ),
+            Some(security) => {
+                let shares = unit(state, security.unit_id)?;
+                let quantity = decimal("quantity", &row.quantity, &shares)?;
+                let quantity = Quantity::of(quantity, &shares, "quantity")?;
+                (Some(security.root), Some(quantity))
+            }
             None => (None, None),
         };
         let market_value = row
             .market_value
             .as_deref()
-            .map(|text| decimal("market_value", text, &currency).map(Money::from))
+            .map(|text| {
+                let value = decimal("market_value", text, &currency)?;
+                Money::of(value, &currency, "market_value")
+            })
             .transpose()?;
         let expected = SnapshotHoldingV1 {
             observation: observation.id,
@@ -179,7 +180,7 @@ pub(crate) fn derive(
             observation: observation.id,
             security: InvestmentEngine::resolve(state, &identifier)?.map(|s| s.root),
             venue: row.venue.clone(),
-            price: value.into(),
+            price: Money::of(value, &currency, "prices")?,
             observed: observation.temporal.clone(),
             precision: row.precision,
             basis: row.basis,
@@ -267,7 +268,7 @@ pub(crate) fn opening_evidence(
     if !matches!(snapshot.as_of, TemporalValue::Date { civil, .. } if civil == cutoff)
         || !snapshot.scope.contains(&position.quantity_account)
         || holding.security != Some(position.security)
-        || quantity != Quantity::from(evidence.amount)
+        || quantity.amount() != evidence.amount
     {
         return Err(EngineError::refused("evidence").naming(snapshot.id));
     }

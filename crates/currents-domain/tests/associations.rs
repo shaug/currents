@@ -148,7 +148,7 @@ fn association_revision_prefixes_are_immutable_and_forks_are_rejected() {
         retired_recognitions: vec![],
         interpretation: interpretation(),
         governing_policy: PolicyReferenceV1 {
-            id: id(110),
+            identity: id(110),
             version: 1,
         },
     };

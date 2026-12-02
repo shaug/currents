@@ -13,7 +13,7 @@ use currents_types::{
     ids::{CommitSeq, Count, Digest, Id, ParseProductId, Seconds},
     ledger::{AuthorityKind, DecisionKind, UnitCatalogV1, UnitDefinition, UnitKind},
     policy::{DatasetPolicyV1, PolicyReferenceV1, PolicyVersionsV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue},
 };
@@ -415,7 +415,7 @@ async fn persisted_reparse() {
     .unwrap();
     let policy = DatasetPolicyV1 {
         id: id(700),
-        version: 1,
+        revision: RevisionV1::first(id(700)),
         policies: PolicyVersionsV1 {
             selection: 1,
             recognition: 1,
@@ -448,7 +448,7 @@ async fn persisted_reparse() {
             records: vec![
                 AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
                     id: id(701),
-                    version: 1,
+                    revision: RevisionV1::first(id(701)),
                     units: vec![profile(ImportFormatV1::SyntheticCsv).unit],
                 }),
                 AuthoritativeRecordV1::DatasetPolicy(policy),
@@ -499,7 +499,7 @@ async fn persisted_reparse() {
             recorded_time: context(0, 100).captured_at,
             adopted_result: vec![id(20100)],
             policy: PolicyReferenceV1 {
-                id: id(700),
+                identity: id(700),
                 version: 1,
             },
             corrections: vec![],

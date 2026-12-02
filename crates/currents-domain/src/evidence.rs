@@ -543,7 +543,10 @@ fn snapshot_file(
     let total = source
         .market_value
         .as_deref()
-        .map(|text| decimal("market_value", text, &batch.unit).map(Money::from))
+        .map(|text| {
+            let value = decimal("market_value", text, &batch.unit)?;
+            Money::of(value, &batch.unit, "market_value")
+        })
         .transpose()?;
     let as_of = matches!(&snapshot.as_of,
         TemporalValue::Date { original_text, .. } if *original_text == source.as_of);

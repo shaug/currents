@@ -12,7 +12,7 @@ use currents_types::{
     ids::Id,
     investments::SecuritySourceIdV1,
     ledger::{UnitDefinition, UnitKind},
-    measure::Price,
+    measure::Money,
     time::SourceValue,
 };
 
@@ -159,7 +159,8 @@ fn cur_021_price_rejects_bad_input() {
         panic!("one price observation")
     };
     assert_eq!(observation.semantic_kind, ObservationKind::Valuation);
-    let price = Amount::new(111, 0, unit(1, "USD", 2, UnitKind::Currency).id).unwrap();
+    let usd = unit(1, "USD", 2, UnitKind::Currency);
+    let price = Amount::new(111, 0, usd.id).unwrap();
     assert_eq!(
         batch.products[0].product.facets[0].amount,
         SourceValue::Known(price)
@@ -172,7 +173,7 @@ fn cur_021_price_rejects_bad_input() {
     };
     assert_eq!(
         (recorded.security, recorded.price, recorded.basis),
-        (Some(id(6000)), Price::from(price), 1)
+        (Some(id(6000)), Money::of(price, &usd, "price").unwrap(), 1)
     );
     assert!(ValidatedEvidenceBatchV1::new(batch).is_ok());
 

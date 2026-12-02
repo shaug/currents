@@ -101,7 +101,7 @@ pub fn metadata(state: &DomainState) -> (AccountingBatchV1, Vec<AuthoritativeRec
         AuthoritativeRecordV1::DateConversionPolicy(policy()),
         AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
             id: id(4),
-            version: 1,
+            revision: RevisionV1::first(id(4)),
             units: vec![unit],
         }),
     ];

@@ -45,11 +45,11 @@ pub struct RevisionV1<I> {
     pub prior: Option<I>,
 }
 impl<I: Copy> RevisionV1<I> {
-    /// The first revision of the record `id` names: its own identity at
-    /// version 1, with no prior.
-    pub fn first(id: I) -> Self {
+    /// The first revision of the record `identity` names: its own identity
+    /// at version 1, with no prior.
+    pub fn first(identity: I) -> Self {
         Self {
-            identity: id,
+            identity,
             version: 1,
             prior: None,
         }
@@ -146,15 +146,14 @@ impl AuthoritativeRecordV1 {
         use AuthoritativeRecordV1 as R;
         Some(match self {
             R::DateConversionPolicy(v) => v.revision.version,
-            R::DatasetPolicy(v) => v.version,
-            R::UnitCatalog(v) => v.version,
-            R::OwnershipPerimeter(v) => v.version,
+            R::DatasetPolicy(v) => v.revision.version,
+            R::UnitCatalog(v) => v.revision.version,
             R::Organization(v) => v.revision.version,
             R::Commitment(v) => v.revision.version,
             R::ObservationVersion(v) => v.revision.version,
             R::AccountCatalogRevision(v) => v.revision.version,
             R::ManualObservation(v) => v.revision.version,
-            R::Scenario(v) => v.version,
+            R::Scenario(v) => v.revision.version,
             R::DatasetPolicyRevision(v) => v.version,
             R::OrganizationAssignment(v) => v.revision.version,
             R::RuleDefinition(v) => v.revision.version,
@@ -163,6 +162,7 @@ impl AuthoritativeRecordV1 {
             | R::Dataset(_)
             | R::AccountComponent(_)
             | R::AccountAlias(_)
+            | R::OwnershipPerimeter(_)
             | R::ImportReceipt(_)
             | R::AddressedParseProduct(_)
             | R::FinancialEvent(_)

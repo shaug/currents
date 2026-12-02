@@ -39,16 +39,15 @@ pub(crate) fn dataset(state: &DomainState) -> Result<&DatasetDefinitionV1, Engin
     Ok(dataset)
 }
 
-/// The dataset policy `reference` names, from the prefix's exact policy
-/// projection. `PolicyHistory` keys that projection by each policy's own ID
-/// and version.
+/// The dataset policy version `reference` names.
 pub(crate) fn governing_policy<'s>(
     state: &'s DomainState,
     reference: &PolicyReferenceV1,
 ) -> Option<&'s DatasetPolicyV1> {
     state
-        .dataset_policies()
-        .get(&(reference.id, reference.version))
+        .records()
+        .revisions(reference.identity)
+        .find(|policy| policy.revision.version == reference.version)
 }
 
 /// Every connection an import receipt or an account alias names.
@@ -174,7 +173,7 @@ impl PolicyEngine {
         state: &DomainState,
         request: &SetDatasetPolicyV1,
     ) -> Result<DecisionPlan, EngineError> {
-        if state.records().find(request.policy_id).is_none() {
+        if state.records().current(request.policy_id).is_none() {
             return Err(EngineError::refused("policy_id").naming(request.policy_id));
         }
         // A dataset has one revision family, and each revision follows the

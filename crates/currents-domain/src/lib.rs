@@ -10,7 +10,6 @@ pub mod recognition;
 pub mod segments;
 
 pub mod policy;
-pub mod policy_history;
 
 mod recognition_replay;
 

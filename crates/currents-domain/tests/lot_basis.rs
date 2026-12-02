@@ -33,7 +33,7 @@ use currents_types::{
         FinancialLegV1, InterpretationV1, PostingV1, RecognitionCorrectionRemapV1,
         RecognitionCorrectionRevisionV1, RecognitionKind, RecognitionV1,
     },
-    measure::{Money, Quantity},
+    measure::Money,
     planning::CivilDateV1,
     policy::{DatePolicyReferenceV1, PolicyReferenceV1},
     queries::{AccountScope, MissingInputV1},
@@ -134,15 +134,15 @@ fn lot(
     LotV1 {
         recognition: id::<RecognitionId>(n + 4),
         acquired: SourceValue::Known(CivilDateV1(civil(day))),
-        quantity: Quantity::from(quantity),
-        remaining: Quantity::from(remaining),
+        quantity: quantity_of(quantity),
+        remaining: quantity_of(remaining),
         cost,
         remaining_cost,
     }
 }
 
 fn known(amount: Amount) -> SourceValue<Money> {
-    SourceValue::Known(Money::from(amount))
+    SourceValue::Known(money_of(amount))
 }
 
 /// P after the two fractional buys and the sale of 0.35 SECA.
@@ -167,10 +167,10 @@ fn cur_022_1_fractional_fifo_basis() {
     assert_eq!(
         result,
         BasisResultV1::Known {
-            carrying_cost: Money::from(usd(&o["carrying_cost"])),
-            gross_gain: Money::from(usd(&o["gross_gain"])),
-            fees: Money::from(usd(&o["fees"])),
-            net_result: Money::from(usd(&o["net_result"])),
+            carrying_cost: money_of(usd(&o["carrying_cost"])),
+            gross_gain: money_of(usd(&o["gross_gain"])),
+            fees: money_of(usd(&o["fees"])),
+            net_result: money_of(usd(&o["net_result"])),
             remainder: remainder(&o["remainder"]),
         }
     );
@@ -207,10 +207,10 @@ fn cur_022_1_fractional_fifo_basis() {
         };
         total = total.checked_add(&cost, "amount").unwrap();
     }
-    assert_eq!(total, Money::from(usd(&o["original_cost"])));
+    assert_eq!(total, money_of(usd(&o["original_cost"])));
     // The day before the sale nothing is consumed.
     let before = lots_on(&state, "2026-03-01");
-    assert_eq!(before[1].remaining, Quantity::from(shares(&"0.20".into())));
+    assert_eq!(before[1].remaining, quantity_of(shares(&"0.20".into())));
 
     // A partial lot rounds half to even and keeps the exact remainder; the
     // sale that empties it takes the exact rest.
@@ -238,14 +238,14 @@ fn cur_022_1_fractional_fifo_basis() {
     assert_eq!(
         (first, first_remainder),
         (
-            Money::from(usd(&o["first_cost"])),
+            money_of(usd(&o["first_cost"])),
             remainder(&o["first_remainder"])
         )
     );
     assert_eq!(
         (second, second_remainder),
         (
-            Money::from(usd(&o["second_cost"])),
+            money_of(usd(&o["second_cost"])),
             remainder(&o["second_remainder"])
         )
     );
@@ -253,7 +253,7 @@ fn cur_022_1_fractional_fifo_basis() {
     assert_eq!(between[0].remaining_cost, known(usd(&o["remaining_cost"])));
     assert_eq!(
         first.checked_add(&second, "amount").unwrap(),
-        Money::from(usd(&o["original_cost"]))
+        money_of(usd(&o["original_cost"]))
     );
     assert_eq!(
         lots_on(&state, "2026-07-03")[0].remaining_cost,
@@ -278,9 +278,9 @@ fn cur_022_1_unrealized_needs_compatible_price() {
     assert_eq!(
         unrealized(&priced),
         UnrealizedV1::Known {
-            value: Money::from(usd(&o["value"])),
-            remaining_cost: Money::from(usd(&o["remaining_cost"])),
-            difference: Money::from(usd(&o["difference"])),
+            value: money_of(usd(&o["value"])),
+            remaining_cost: money_of(usd(&o["remaining_cost"])),
+            difference: money_of(usd(&o["difference"])),
         }
     );
     // Only the carrying currency compares with the lots' cost.
@@ -323,8 +323,8 @@ fn cur_022_2_unknown_cohort_blocks_fifo() {
     let opening = LotV1 {
         recognition: id::<RecognitionId>(7503),
         acquired: SourceValue::Unknown,
-        quantity: Quantity::from(balance(10, SECA_UNIT)),
-        remaining: Quantity::from(balance(7, SECA_UNIT)),
+        quantity: quantity_of(balance(10, SECA_UNIT)),
+        remaining: quantity_of(balance(7, SECA_UNIT)),
         cost: SourceValue::Unknown,
         remaining_cost: SourceValue::Unknown,
     };
@@ -351,11 +351,11 @@ fn cur_022_2_unknown_cohort_blocks_fifo() {
         fifo(&state, 8240),
         BasisResultV1::Partial {
             known: KnownPartV1 {
-                quantity: Quantity::from(shares(&o["known_quantity"])),
-                carrying_cost: Money::from(usd(&o["known_cost"])),
+                quantity: quantity_of(shares(&o["known_quantity"])),
+                carrying_cost: money_of(usd(&o["known_cost"])),
                 remainder: Fraction::ZERO,
             },
-            unknown_quantity: Quantity::from(shares(&o["unknown_quantity"])),
+            unknown_quantity: quantity_of(shares(&o["unknown_quantity"])),
         }
     );
 }
@@ -420,10 +420,10 @@ fn cur_022_3_fee_and_unknown_cost_read() {
     assert_eq!(
         fifo(&state, 8240),
         BasisResultV1::Known {
-            carrying_cost: Money::from(usd(&o["carrying_cost"])),
-            gross_gain: Money::from(usd(&o["gross_gain"])),
-            fees: Money::from(usd(&o["fees"])),
-            net_result: Money::from(usd(&o["net_result"])),
+            carrying_cost: money_of(usd(&o["carrying_cost"])),
+            gross_gain: money_of(usd(&o["gross_gain"])),
+            fees: money_of(usd(&o["fees"])),
+            net_result: money_of(usd(&o["net_result"])),
             remainder: Fraction::ZERO,
         }
     );
@@ -509,10 +509,10 @@ fn cur_022_3_fee_and_unknown_cost_read() {
     assert_eq!(
         fifo(&state, 8240),
         BasisResultV1::Known {
-            carrying_cost: Money::from(usd(&"50.00".into())),
-            gross_gain: Money::from(usd(&"65.00".into())),
-            fees: Money::from(usd(&"0".into())),
-            net_result: Money::from(usd(&"65.00".into())),
+            carrying_cost: money_of(usd(&"50.00".into())),
+            gross_gain: money_of(usd(&"65.00".into())),
+            fees: money_of(usd(&"0".into())),
+            net_result: money_of(usd(&"65.00".into())),
             remainder: Fraction::ZERO,
         }
     );
@@ -614,8 +614,8 @@ fn balance_of(state: &DomainState, n: u32) -> Option<Amount> {
 fn known_share(n: u32, quantity: Amount, cost: Amount, remainder: Fraction) -> LotShareV1 {
     LotShareV1 {
         lot: id::<RecognitionId>(n + 4),
-        quantity: Quantity::from(quantity),
-        cost: SourceValue::Known(Money::from(cost)),
+        quantity: quantity_of(quantity),
+        cost: SourceValue::Known(money_of(cost)),
         remainder,
     }
 }
@@ -652,10 +652,10 @@ fn cur_022_1_sale_posts_basis_and_gain() {
     assert_eq!(
         basis.result,
         DisposalResultV1::Known(KnownDisposalV1 {
-            carrying_cost: Money::from(usd(&f["carrying_cost"])),
-            gross_gain: Money::from(usd(&f["gross_gain"])),
-            fees: Money::from(usd(&f["fees"])),
-            net_result: Money::from(usd(&f["net_result"])),
+            carrying_cost: money_of(usd(&f["carrying_cost"])),
+            gross_gain: money_of(usd(&f["gross_gain"])),
+            fees: money_of(usd(&f["fees"])),
+            net_result: money_of(usd(&f["net_result"])),
         })
     );
     assert_eq!(
@@ -688,7 +688,7 @@ fn cur_022_1_sale_posts_basis_and_gain() {
         if let AuthoritativeRecordV1::DisposalBasis(b) = record
             && let DisposalResultV1::Known(known) = &mut b.result
         {
-            known.carrying_cost = Money::from(usd(&"35.00".into()));
+            known.carrying_cost = money_of(usd(&"35.00".into()));
         }
     }
     rejected(
@@ -786,10 +786,10 @@ fn cur_022_3_gross_and_net_gain_once() {
     assert_eq!(
         basis_record(&next, 9000).result,
         DisposalResultV1::Known(KnownDisposalV1 {
-            carrying_cost: Money::from(usd(&f["carrying_cost"])),
-            gross_gain: Money::from(usd(&f["gross_gain"])),
-            fees: Money::from(usd(&f["fees"])),
-            net_result: Money::from(usd(&f["net_result"])),
+            carrying_cost: money_of(usd(&f["carrying_cost"])),
+            gross_gain: money_of(usd(&f["gross_gain"])),
+            fees: money_of(usd(&f["fees"])),
+            net_result: money_of(usd(&f["net_result"])),
         })
     );
 }
@@ -835,9 +835,9 @@ fn cur_022_3_unknown_basis_posts_no_gain() {
     assert_eq!(
         basis_record(&next, 9000).result,
         DisposalResultV1::Partial(PartialDisposalV1 {
-            quantity: Quantity::from(shares(&c["known_quantity"])),
-            carrying_cost: Money::from(usd(&c["known_cost"])),
-            unknown_quantity: Quantity::from(shares(&c["unknown_quantity"])),
+            quantity: quantity_of(shares(&c["known_quantity"])),
+            carrying_cost: money_of(usd(&c["known_cost"])),
+            unknown_quantity: quantity_of(shares(&c["unknown_quantity"])),
         })
     );
     // A gain posting on a partial result is refused.
@@ -1040,7 +1040,7 @@ fn cur_022_corrections_refuse_allocations() {
     let state = adopted(&state, &request);
     let correction = reissued(&state, request.terms.recognition_id, 9100);
     let policy = PolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     };
     let unsupported = |result: Result<(), EngineError>| {
@@ -1164,7 +1164,7 @@ fn three_for_two(state: &DomainState, rows: &Rows) -> CorporateActionRequestV1 {
             leg,
             sources: vec![binding.clone()],
         },
-        fraction: Quantity::from(Amount::new(5, 1, unit_id(SECA_UNIT)).unwrap()),
+        fraction: quantity_of(Amount::new(5, 1, unit_id(SECA_UNIT)).unwrap()),
         terms: action_terms_on(8512, (B, DISPOSAL_CLEARING), binding.amount, day),
     });
     request
@@ -1227,7 +1227,7 @@ fn cur_022_split_keeps_aggregate_cost() {
     // basis is adopted.
     let after = lots_on(&state, "2026-03-02");
     assert_eq!(after, split_lots(&o["after"]));
-    let mut cost = Money::from(usd(&"0".into()));
+    let mut cost = money_of(usd(&"0".into()));
     for lot in &after {
         let SourceValue::Known(remaining) = lot.remaining_cost else {
             panic!("a known cost")
@@ -1247,10 +1247,10 @@ fn cur_022_cash_in_lieu_allocates_fraction() {
     assert_eq!(
         BasisEngine::allocate(&state, leg, LotSelectionV1::Fifo).unwrap(),
         BasisResultV1::Known {
-            carrying_cost: Money::from(usd(&c["carrying_cost"])),
-            gross_gain: Money::from(usd(&c["gross_gain"])),
-            fees: Money::from(usd(&"0".into())),
-            net_result: Money::from(usd(&c["gross_gain"])),
+            carrying_cost: money_of(usd(&c["carrying_cost"])),
+            gross_gain: money_of(usd(&c["gross_gain"])),
+            fees: money_of(usd(&"0".into())),
+            net_result: money_of(usd(&c["gross_gain"])),
             remainder: remainder(&c["remainder"]),
         }
     );
@@ -1300,10 +1300,10 @@ fn cur_022_sale_after_split_uses_new_quantities() {
     let (state, rows) = split_once();
     let s = &oracle("split")["sale"];
     let known = BasisResultV1::Known {
-        carrying_cost: Money::from(usd(&s["carrying_cost"])),
-        gross_gain: Money::from(usd(&s["gross_gain"])),
-        fees: Money::from(usd(&s["fees"])),
-        net_result: Money::from(usd(&s["net_result"])),
+        carrying_cost: money_of(usd(&s["carrying_cost"])),
+        gross_gain: money_of(usd(&s["gross_gain"])),
+        fees: money_of(usd(&s["fees"])),
+        net_result: money_of(usd(&s["net_result"])),
         remainder: remainder(&s["remainder"]),
     };
     // Before the cash in lieu's basis is adopted it still counts as FIFO
@@ -1367,11 +1367,11 @@ fn cur_022_unknown_cash_in_lieu_still_consumes() {
         fifo(&sold, 8240),
         BasisResultV1::Partial {
             known: KnownPartV1 {
-                quantity: Quantity::from(balance(1, SECA_UNIT)),
-                carrying_cost: Money::from(usd(&"8.67".into())),
+                quantity: quantity_of(balance(1, SECA_UNIT)),
+                carrying_cost: money_of(usd(&"8.67".into())),
                 remainder: remainder(&s["remainder"]),
             },
-            unknown_quantity: Quantity::from(balance(1, SECA_UNIT)),
+            unknown_quantity: quantity_of(balance(1, SECA_UNIT)),
         }
     );
 }
@@ -1494,7 +1494,7 @@ fn explicit(lots: &[(RecognitionId, i128)]) -> LotSelectionV1 {
             .iter()
             .map(|(lot, quantity)| SelectedLotV1 {
                 lot: *lot,
-                quantity: Quantity::from(balance(*quantity, SECA_UNIT)),
+                quantity: quantity_of(balance(*quantity, SECA_UNIT)),
             })
             .collect(),
         attributed_choice: InterpretationV1 {
@@ -1528,8 +1528,8 @@ fn opening_with(remaining: &Value) -> LotV1 {
     LotV1 {
         recognition: opening_lot(),
         acquired: SourceValue::Unknown,
-        quantity: Quantity::from(balance(10, SECA_UNIT)),
-        remaining: Quantity::from(shares(remaining)),
+        quantity: quantity_of(balance(10, SECA_UNIT)),
+        remaining: quantity_of(shares(remaining)),
         cost: SourceValue::Unknown,
         remaining_cost: SourceValue::Unknown,
     }
@@ -1553,10 +1553,10 @@ fn cur_022_2_explicit_choice_needs_support_and_preview() {
     let selection = explicit(&[(lot_of(8200), 3)]);
     let disposal = id::<LegId>(8243);
     let known_basis = BasisResultV1::Known {
-        carrying_cost: Money::from(usd(&o["carrying_cost"])),
-        gross_gain: Money::from(usd(&o["gross_gain"])),
-        fees: Money::from(usd(&o["fees"])),
-        net_result: Money::from(usd(&o["net_result"])),
+        carrying_cost: money_of(usd(&o["carrying_cost"])),
+        gross_gain: money_of(usd(&o["gross_gain"])),
+        fees: money_of(usd(&o["fees"])),
+        net_result: money_of(usd(&o["net_result"])),
         remainder: Fraction::ZERO,
     };
     // The preview takes the March lot's cost, where FIFO takes the opening's
@@ -1690,10 +1690,10 @@ fn cur_022_2_explicit_choice_refusals() {
     assert_eq!(
         BasisEngine::allocate(&later, disposal, within).unwrap(),
         BasisResultV1::Known {
-            carrying_cost: Money::from(usd(&o["carrying_cost"])),
-            gross_gain: Money::from(usd(&o["gross_gain"])),
-            fees: Money::from(usd(&"0".into())),
-            net_result: Money::from(usd(&o["gross_gain"])),
+            carrying_cost: money_of(usd(&o["carrying_cost"])),
+            gross_gain: money_of(usd(&o["gross_gain"])),
+            fees: money_of(usd(&"0".into())),
+            net_result: money_of(usd(&o["gross_gain"])),
             remainder: Fraction::ZERO,
         }
     );
@@ -1919,10 +1919,10 @@ fn claimed_on(state: &DomainState, account: u32, end: &str) -> DomainState {
 
 fn known_basis(carrying_cost: &Value, gross_gain: &Value) -> BasisResultV1 {
     BasisResultV1::Known {
-        carrying_cost: Money::from(usd(carrying_cost)),
-        gross_gain: Money::from(usd(gross_gain)),
-        fees: Money::from(usd(&"0".into())),
-        net_result: Money::from(usd(gross_gain)),
+        carrying_cost: money_of(usd(carrying_cost)),
+        gross_gain: money_of(usd(gross_gain)),
+        fees: money_of(usd(&"0".into())),
+        net_result: money_of(usd(gross_gain)),
         remainder: Fraction::ZERO,
     }
 }
@@ -2622,8 +2622,8 @@ fn cur_022_transfer_partial_and_unknown_lots() {
     assert_eq!(
         p2_lots(&next, "2026-11-05"),
         [LotV1 {
-            quantity: Quantity::from(half),
-            remaining: Quantity::from(half),
+            quantity: quantity_of(half),
+            remaining: quantity_of(half),
             ..opening_with(&o["opening_moved"])
         }]
     );
@@ -2656,7 +2656,7 @@ fn cur_022_transfer_partial_and_unknown_lots() {
     assert_eq!(
         (left.remaining, &left.remaining_cost),
         (
-            Quantity::from(shares(&o["source_remaining"])),
+            quantity_of(shares(&o["source_remaining"])),
             &known(usd(&o["source_remaining_cost"]))
         )
     );
@@ -2954,9 +2954,9 @@ fn cur_022_4_split_correction_reverses_gain() {
             .unwrap()
             .quantity
     };
-    assert_eq!(held(&next), Quantity::from(shares(&o["quantity_after"])));
+    assert_eq!(held(&next), quantity_of(shares(&o["quantity_after"])));
     // Replay through the commit before still shows the 3-for-2 quantities.
-    assert_eq!(held(&state), Quantity::from(shares(&o["quantity_before"])));
+    assert_eq!(held(&state), quantity_of(shares(&o["quantity_before"])));
     assert_eq!(
         lots_on(&state, "2026-03-02"),
         split_lots(&oracle("split")["adopted"])
@@ -3167,7 +3167,7 @@ fn cur_022_split_correction_keeps_basis_number() {
     let HoldingValueV1::Computed(computed) = &position.value else {
         panic!("a basis-2 price values P")
     };
-    assert_eq!(computed.value, Money::from(usd(&o["value"])));
+    assert_eq!(computed.value, money_of(usd(&o["value"])));
     assert_eq!(computed.observed, CivilDateV1(civil("2026-04-30")));
 }
 
@@ -3393,13 +3393,13 @@ fn cur_022_backfill_rebuilds_cohorts() {
     );
     let next = admit(&state, &good).unwrap();
     let holdings = InvestmentEngine::holdings(&next, id(P), civil("2026-04-01")).unwrap();
-    assert_eq!(holdings.quantity, Quantity::from(shares(&o["quantity"])));
+    assert_eq!(holdings.quantity, quantity_of(shares(&o["quantity"])));
     assert_eq!(
         holdings.opening,
         Some(OpeningCohortV1 {
             recognition: recognition_id(NEW_OPENING),
             cutoff: civil("2025-12-31"),
-            quantity: Quantity::from(shares(&o["opening"])),
+            quantity: quantity_of(shares(&o["opening"])),
             cost: SourceValue::Unknown,
             acquired: SourceValue::Unknown,
         })
@@ -3407,8 +3407,8 @@ fn cur_022_backfill_rebuilds_cohorts() {
     let opening = LotV1 {
         recognition: recognition_id(NEW_OPENING),
         acquired: SourceValue::Unknown,
-        quantity: Quantity::from(shares(&o["opening"])),
-        remaining: Quantity::from(shares(&o["opening"])),
+        quantity: quantity_of(shares(&o["opening"])),
+        remaining: quantity_of(shares(&o["opening"])),
         cost: SourceValue::Unknown,
         remaining_cost: SourceValue::Unknown,
     };
@@ -3451,7 +3451,7 @@ fn cur_022_backfill_residual() {
         SegmentPreviewV1::UnresolvedResidual(shares(&o["residual"]))
     );
     let holdings = InvestmentEngine::holdings(&state, id(P), civil("2026-04-01")).unwrap();
-    assert_eq!(holdings.quantity, Quantity::from(shares(&o["quantity"])));
+    assert_eq!(holdings.quantity, quantity_of(shares(&o["quantity"])));
 }
 
 /// `cohort()` after the sale of 12 SECA on 2026-04-01 (trade 8240) and the
@@ -3506,11 +3506,11 @@ fn cur_022_backfill_reverses_dependent_basis() {
         fifo(&next, 8240),
         BasisResultV1::Partial {
             known: KnownPartV1 {
-                quantity: Quantity::from(shares(known)),
-                carrying_cost: Money::from(cost),
+                quantity: quantity_of(shares(known)),
+                carrying_cost: money_of(cost),
                 remainder: Fraction::ZERO,
             },
-            unknown_quantity: Quantity::from(shares(&o["sale_unknown_quantity"])),
+            unknown_quantity: quantity_of(shares(&o["sale_unknown_quantity"])),
         }
     );
     // The owner adopts the fresh preview, which moves the known cost out of

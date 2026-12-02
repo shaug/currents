@@ -18,7 +18,7 @@ use currents_types::{
     errors::{EngineError, ErrorClass, Health, SafeNextAction},
     ids::{CommitSeq, Digest, SessionId, UnitId},
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
 };
 use std::sync::Arc;
@@ -725,7 +725,7 @@ async fn a_plan_replay_refuses_is_refused_before_commit() {
             .records
             .push(AuthoritativeRecordV1::UnitCatalog(UnitCatalogV1 {
                 id: catalog,
-                version: 1,
+                revision: RevisionV1::first(catalog),
                 units: vec![euro()],
             }));
         plan.effects.records.push(catalog.into());

@@ -22,7 +22,7 @@ const CUR_021: [Vector; 8] = [
     (
         "specified-commands.json",
         "RecordTrade",
-        "036aacff4e3ebafa7febc8b58e67855177326b109db6400261b8aa086692ed4f",
+        "ef43c6763043c9e9bd023fd0983aac7218f60ffa0871d2f4b4ceeae173a873d0",
     ),
     (
         "specified-commands.json",
@@ -42,7 +42,7 @@ const CUR_021: [Vector; 8] = [
     (
         "operations.json",
         "RecordTrade",
-        "f6f4c5937ffb77d993613dfd51b487d9ffbaff4dafb1788326891f39bde1d42c",
+        "528b1d17bb243cbbc6b848cb3aed4b531f41eea7fa7a464366ccf2a3c323a3fe",
     ),
     (
         "operations.json",
@@ -88,12 +88,12 @@ const CUR_023: [Vector; 2] = [
     (
         "specified-commands.json",
         "RecordFxExchange",
-        "ec6c04e34d078c08c04df1843f01d0f4bead97d86c84b5bfb483029e6576eefa",
+        "5331f0adef7ffbf3580570ca25ea6c4b4bc7e0dc9e941e9bf10cb6592b15691a",
     ),
     (
         "operations.json",
         "RecordFxExchange",
-        "dfaba6febac296287e908196e13fc15032f639dfb63db2c7e0097a74161d171d",
+        "e131a48c3bd890a5ed90b1fc5c455080a93d9abceba6ca26e5b85a5b9e14d9c1",
     ),
 ];
 
@@ -106,7 +106,7 @@ const CUR_024: [Vector; 4] = [
     (
         "specified-commands.json",
         "RecordLoanPayment",
-        "cbab0fb76a9de1e1565acc7afdde46b6efdc268a6b88ef4c1914e88fac8ac0db",
+        "570676fbb8358fbdb2d440e6d24eff81208f3e624f7dd994753d49836157ad54",
     ),
     (
         "operations.json",
@@ -116,7 +116,7 @@ const CUR_024: [Vector; 4] = [
     (
         "operations.json",
         "RecordLoanPayment",
-        "22a3264243ec6d5cd323932bbb023d7dcec47f4b738324e37485e849059084cb",
+        "26fd0c6a5673fcb0fd589c32297958b7b0c0381ab89ba7155ab99dafdeaa9146",
     ),
 ];
 
