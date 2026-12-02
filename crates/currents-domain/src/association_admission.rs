@@ -1,5 +1,5 @@
 //! Complete association admission, separate from source description/arithmetic.
-use crate::recognition::facet_of;
+use crate::recognition::{Admission, facet_of};
 use crate::{associations::IdentityEngine, catalog::CatalogEngine};
 use currents_types::{
     accounting::{BookkeepingFallbackV1, DateConversionV1},
@@ -256,18 +256,8 @@ pub(crate) fn initial(
         }
     }
 
-    let policy = state
-        .dataset_policies()
-        .get(&(
-            revision.governing_policy.id,
-            revision.governing_policy.version,
-        ))
+    crate::policy::governing_policy(state, &revision.governing_policy)
         .ok_or_else(|| EngineError::refused("revision.governing_policy"))?;
-    if policy.id != revision.governing_policy.id
-        || policy.version != revision.governing_policy.version
-    {
-        return Err(EngineError::refused("revision.governing_policy"));
-    }
     for evidence in &revision.interpretation.evidence {
         if !matches!(
             state.records().get(evidence),
@@ -605,17 +595,10 @@ pub(crate) fn initial(
             return Err(named("recognitions.postings.account_id"));
         }
         // The rules every recognition meets come after this route's own.
-        let terms = RecognitionTermsV1 {
-            recognition_id: recognition.id,
-            lineage: recognition.lineage,
-            postings: recognition.postings.clone(),
-            bookkeeping_date: recognition.bookkeeping_date.clone(),
-            date_policy: recognition.date_policy.clone(),
-        };
         crate::recognition::entry(
             state,
-            &terms,
-            true,
+            &RecognitionTermsV1::from(recognition),
+            Admission::Ordinary,
             ("recognitions.postings", "recognitions.postings.account_id"),
         )?;
     }

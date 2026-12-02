@@ -12,8 +12,8 @@ use currents_types::{
     ids::{AccountId, ComponentId, ConnectionId, DatasetId, DatasetPolicyId, PolicyRevisionId},
     ledger::{AccountAliasV1, AccountClass, AccountComponentV1, UnitKind},
     policy::{
-        DatasetDefinitionV1, DatasetPolicyRevisionV1, FreshnessSourceV1, GoverningPolicyV1,
-        PolicyChangeV1, PolicySettingV1, SetDatasetPolicyV1,
+        DatasetDefinitionV1, DatasetPolicyRevisionV1, DatasetPolicyV1, FreshnessSourceV1,
+        GoverningPolicyV1, PolicyChangeV1, PolicyReferenceV1, PolicySettingV1, SetDatasetPolicyV1,
     },
     queries::AccountScope,
     recognition::{AccountCatalogRevisionV1, AccountOriginV1},
@@ -37,6 +37,18 @@ pub(crate) fn dataset(state: &DomainState) -> Result<&DatasetDefinitionV1, Engin
         return Err(EngineError::refused("id").naming(second.id));
     }
     Ok(dataset)
+}
+
+/// The dataset policy `reference` names, from the prefix's exact policy
+/// projection. `PolicyHistory` keys that projection by each policy's own ID
+/// and version.
+pub(crate) fn governing_policy<'s>(
+    state: &'s DomainState,
+    reference: &PolicyReferenceV1,
+) -> Option<&'s DatasetPolicyV1> {
+    state
+        .dataset_policies()
+        .get(&(reference.id, reference.version))
 }
 
 /// Every connection an import receipt or an account alias names.
