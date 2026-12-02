@@ -688,13 +688,13 @@ fn fee(
 
 /// The current revisions of every `Transfer` association family, in
 /// revision ID order.
-fn transfer_heads(state: &DomainState) -> Result<Vec<AssociationRevisionV1>, EngineError> {
+fn transfer_heads(state: &DomainState) -> Vec<AssociationRevisionV1> {
     let mut heads: Vec<_> = current_heads(state)
         .into_values()
         .filter(|h| h.kind == RelationshipKind::Transfer)
         .collect();
     heads.sort_by_key(|h| h.id);
-    Ok(heads)
+    heads
 }
 
 /// The legs of transfer `head` that move funds between accounts: every leg
@@ -740,7 +740,7 @@ fn transfers(
     if counted.is_empty() {
         return Ok(Some((low, high)));
     }
-    for head in &transfer_heads(state)? {
+    for head in &transfer_heads(state) {
         let mut sending: Option<Member> = None;
         let mut senders = BTreeSet::new();
         let mut sender_shares = BTreeSet::new();
@@ -845,7 +845,7 @@ fn ownership_effects(
     if counted.is_empty() {
         return Ok(effects);
     }
-    for head in &transfer_heads(state)? {
+    for head in &transfer_heads(state) {
         let (sending, receiving): (Vec<_>, Vec<_>) = moving_legs(state, head)?
             .into_iter()
             .filter(|l| l.movement.coefficient() != 0)

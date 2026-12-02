@@ -195,11 +195,10 @@ kinds!(
 /// Records by ID, with the IDs of each kind, the revisions of each record on
 /// the shared revision shape, the parse products of each
 /// observation version, the adoptions with an opening, the records that bind
-/// each facet, the association revisions that replace each revision, the
-/// observation versions that revise each version, the observation versions
-/// with each source and original ID, the import receipts from each source,
-/// the legs on each account, the legs that allocate each observation and the
-/// recognitions that list each leg.
+/// each facet, the observation versions that revise each version, the
+/// observation versions with each source and original ID, the import receipts
+/// from each source, the legs on each account, the legs that allocate each
+/// observation and the recognitions that list each leg.
 /// Every read keeps ID order, so the records of one kind come in the order a
 /// scan of every record gives them.
 ///
