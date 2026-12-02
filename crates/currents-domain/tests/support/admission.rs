@@ -14,7 +14,7 @@ use currents_domain::{
     recognition::RecognitionEngine,
 };
 use currents_types::{
-    accounting::{AccountingBatchV1, AccountingIndexV1, DateConversionPolicyV1},
+    accounting::{AccountingBatchV1, AccountingIndexV1},
     commands::{
         AccountingIntent, CommandResultV1, CommandState, DecisionEnvelopeV1, DecisionPlan,
         DomainCommitV1, EffectsV1, MetadataDeclarationV1, NativeHead, NoEffectV1,
@@ -341,22 +341,12 @@ pub fn admit_traced(
     let index = projection
         .accounting_mut()
         .ok_or_else(|| EngineError::refused("accounting"))?;
-    let declared = |wanted: &DateConversionPolicyV1| {
-        state.records().values().find_map(|record| match record {
-            AuthoritativeRecordV1::DateConversionPolicy(p)
-                if p.id == wanted.id && p.version == wanted.version =>
-            {
-                Some(p.clone())
-            }
-            _ => None,
-        })
-    };
     AccountingAdapter::advance_in_place(
         index,
         state.through(),
         &c.commit,
         &c.bytes,
-        declared,
+        state.records(),
         |index| {
             AccountingAdapter::verify_correspondence(&c.commit, &c.batch, index, state.records())
         },

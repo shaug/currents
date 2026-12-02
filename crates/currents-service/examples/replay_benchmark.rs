@@ -1913,7 +1913,7 @@ impl Ids {
             postings,
             bookkeeping_date: fixture::date(&day.text()),
             date_policy: DatePolicyReferenceV1 {
-                id: fixture::id(103),
+                identity: fixture::id(103),
                 version: 1,
             },
         }

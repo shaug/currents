@@ -2136,7 +2136,7 @@ fn loan_payment(
             postings,
             bookkeeping_date: day.clone(),
             date_policy: DatePolicyReferenceV1 {
-                id: id(103),
+                identity: id(103),
                 version: 1,
             },
         },
@@ -2827,12 +2827,6 @@ fn cur_024_1_unknown_payment_never_reduces_principal() {
     let utc = DateConversionV1::Instants(InstantConversionV1::FixedOffset(FixedOffsetV1 {
         offset: "+00:00".into(),
     }));
-    let index = state.accounting_mut().unwrap();
-    index
-        .date_policies
-        .get_mut(&(id(103), 1))
-        .unwrap()
-        .conversion = utc.clone();
     let Some(AuthoritativeRecordV1::DateConversionPolicy(policy)) =
         state.records_mut().get_mut(&id(103))
     else {

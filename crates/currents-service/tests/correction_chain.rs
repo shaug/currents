@@ -182,7 +182,6 @@ fn assert_same_state(state: &DomainState, expected: &DomainState) {
     let expected = expected.accounting().unwrap();
     assert_eq!(index.prefix, expected.prefix);
     assert_eq!(index.calendar_declared, expected.calendar_declared);
-    assert_eq!(index.date_policies, expected.date_policies);
     assert_eq!(index.units, expected.units);
     assert_eq!(index.accounts, expected.accounts);
     assert_eq!(index.recognitions, expected.recognitions);

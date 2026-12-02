@@ -21,7 +21,7 @@ use currents_types::{
         UnitDefinition, UnitKind,
     },
     policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     rounding,
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue, TemporalValue},
@@ -71,9 +71,26 @@ fn account(n: u128, u: UnitId) -> AccountComponentV1 {
 fn policy() -> DateConversionPolicyV1 {
     DateConversionPolicyV1 {
         id: id(900),
-        version: 1,
+        revision: RevisionV1 {
+            identity: id(900),
+            version: 1,
+            prior: None,
+        },
         conversion: DateConversionV1::CivilOnly,
         bookkeeping: BookkeepingFallbackV1::Explicit,
+    }
+}
+/// Revision 2 of `policy()`, under its own ID.
+fn revised(conversion: DateConversionV1) -> DateConversionPolicyV1 {
+    DateConversionPolicyV1 {
+        id: id(901),
+        revision: RevisionV1 {
+            identity: id(900),
+            version: 2,
+            prior: Some(id(900)),
+        },
+        conversion,
+        ..policy()
     }
 }
 fn state() -> DomainState {
@@ -185,7 +202,7 @@ fn recognition(n: u128, amount: i128, scale: u8) -> RecognitionV1 {
         },
         bookkeeping_date: date("2024-07-02"),
         date_policy: DatePolicyReferenceV1 {
-            id: id(900),
+            identity: id(900),
             version: 1,
         },
     }
@@ -356,18 +373,21 @@ fn cur_009_2() {
         )
         .is_err()
     );
-    let mut explicit = policy();
-    explicit.conversion =
-        DateConversionV1::Instants(InstantConversionV1::Resolved(vec![ResolvedInstantV1 {
+    // A later revision of the policy resolves the instant; the recognition
+    // names it by the policy's identity and the revision's version.
+    let explicit = revised(DateConversionV1::Instants(InstantConversionV1::Resolved(
+        vec![ResolvedInstantV1 {
             utc: "2024-07-01T02:30:00Z".into(),
             zone: "America/Los_Angeles".into(),
             data_version: "synthetic-2024".into(),
             offset: "-07:00".into(),
-        }]));
+        }],
+    )));
     s.records_mut().insert(
         explicit.id.into(),
-        AuthoritativeRecordV1::DateConversionPolicy(explicit),
+        AuthoritativeRecordV1::DateConversionPolicy(explicit.clone()),
     );
+    instant_recognition.date_policy.version = 2;
     let frozen = AccountingAdapter::freeze(
         &AccountingIntent::Recognitions(vec![instant_recognition]),
         &s,
@@ -378,7 +398,8 @@ fn cur_009_2() {
     };
     assert_eq!(e.value_date, "2024-06-30");
     assert_eq!(e.postings[0].original.effective, instant);
-    // A reversal uses the original frozen policy, not this newly changed policy cache.
+    assert_eq!(e.date_policy, explicit);
+    // A reversal uses the original frozen policy, not the later revision.
     let correction = AccountingIntent::Corrections(vec![CorrectionV1 {
         active_recognition: id(10),
         replacement: vec![],
@@ -391,6 +412,7 @@ fn cur_009_2() {
     };
     assert_eq!(e.booking_date, "2024-07-02");
     assert_eq!(e.value_date, "2024-06-30");
+    assert_eq!(e.date_policy, policy());
     assert!(e.reverses.is_some());
     let mut r = recognition(11, 100, 2);
     for p in &mut r.postings {
@@ -972,7 +994,7 @@ fn failed_index_advance_leaves_the_index_unchanged() {
     let Some(FrozenNativeOperationV1::Entry(last)) = batch.operations.last_mut() else {
         panic!("a recognition batch holds entries")
     };
-    last.date_policy.version = 2;
+    last.date_policy.revision.version = 2;
     let batch = rebound(batch);
     let commit = frozen_commit(&s, &batch, native.clone(), vec![]);
     let before = snapshot(&s);
@@ -1000,49 +1022,74 @@ fn failed_index_advance_leaves_the_index_unchanged() {
     assert_eq!(snapshot(&s), before);
 
     // A check that fails after every step leaves the entry, its posting IDs
-    // and lineage, the declared date policy and the prefix out of the index.
+    // and lineage and the prefix out of the index.
     let mut s = declared();
     let batch = AccountingAdapter::freeze(
         &AccountingIntent::Recognitions(vec![recognition(10, 1, 2)]),
         &s,
     )
     .unwrap();
-    let next_policy = DateConversionPolicyV1 {
-        version: 2,
-        ..policy()
-    };
     let commit = frozen_commit(
         &s,
         &batch,
         native,
-        vec![
-            AuthoritativeRecordV1::Recognition(recognition(10, 1, 2)),
-            AuthoritativeRecordV1::DateConversionPolicy(next_policy),
-        ],
+        vec![AuthoritativeRecordV1::Recognition(recognition(10, 1, 2))],
     );
     let before = snapshot(&s);
     let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
     let through = s.through();
     let mut checked = false;
     assert!(
-        AccountingAdapter::advance_in_place(
-            s.accounting_mut().unwrap(),
-            through,
-            &commit,
-            &bytes,
-            |wanted| (wanted == &policy()).then(policy),
-            |moved| {
-                assert_eq!(moved.prefix.through, commit.seq);
-                assert!(moved.recognitions.contains_key(&id(10)));
-                assert!(moved.recognitions.holds_posting(id(2010)));
-                assert!(moved.lineages.contains(&id(1010)));
-                assert!(moved.date_policies.contains_key(&(id(900), 2)));
-                checked = true;
-                Err(EngineError::invalid())
-            },
-        )
+        s.advance_accounting(|index, records| {
+            AccountingAdapter::advance_in_place(
+                index.unwrap(),
+                through,
+                &commit,
+                &bytes,
+                records,
+                |moved| {
+                    assert_eq!(moved.prefix.through, commit.seq);
+                    assert!(moved.recognitions.contains_key(&id(10)));
+                    assert!(moved.recognitions.holds_posting(id(2010)));
+                    assert!(moved.lineages.contains(&id(1010)));
+                    checked = true;
+                    Err(EngineError::invalid())
+                },
+            )
+        })
         .is_err()
     );
     assert!(checked, "the check must run on the moved index");
     assert_eq!(snapshot(&s), before);
+}
+#[test]
+fn an_entry_uses_a_date_policy_revision_an_earlier_commit_wrote() {
+    let native = NativeHead {
+        semantics_version: 1,
+        checkpoint: Digest([6; 32]),
+    };
+    // The state holds revision 2 as replay does once it has written the
+    // commit's records, so freezing against it succeeds.
+    let next = revised(DateConversionV1::CivilOnly);
+    let mut r = recognition(10, 1, 2);
+    r.date_policy.version = 2;
+    let advanced = |written: Vec<AuthoritativeRecordV1>| {
+        let mut s = declared();
+        s.records_mut().insert(
+            next.id.into(),
+            AuthoritativeRecordV1::DateConversionPolicy(next.clone()),
+        );
+        let batch = AccountingAdapter::freeze(&AccountingIntent::Recognitions(vec![r.clone()]), &s)
+            .unwrap();
+        let mut records = vec![AuthoritativeRecordV1::Recognition(r.clone())];
+        records.extend(written);
+        let commit = frozen_commit(&s, &batch, native.clone(), records);
+        let bytes = AccountingAdapter::instruction_bytes(&batch).unwrap();
+        AccountingAdapter::advance_index(&mut s, &commit, &bytes)
+    };
+    // An earlier commit wrote the revision.
+    assert!(advanced(vec![]).is_ok());
+    // The entry's own commit writes it.
+    let written = vec![AuthoritativeRecordV1::DateConversionPolicy(next.clone())];
+    assert!(advanced(written).is_err());
 }

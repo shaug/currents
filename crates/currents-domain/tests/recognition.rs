@@ -362,7 +362,7 @@ fn cur_013_4() {
     invalid.push(bad);
     let mut bad = valid.clone();
     bad.terms_mut().date_policy = DatePolicyReferenceV1 {
-        id: id(104),
+        identity: id(104),
         version: 1,
     };
     invalid.push(bad);
@@ -780,15 +780,15 @@ fn anchor_posting_date_replay_activity_rejects_atomically() {
 fn anchor_posting_date_instant_conversion_is_not_guessed() {
     use currents_domain::recognition::RecognitionEngine;
     let mut state = monetary_state();
-    state
-        .accounting_mut()
-        .unwrap()
-        .date_policies
-        .get_mut(&(id(103), 1))
-        .unwrap()
-        .conversion = DateConversionV1::Instants(InstantConversionV1::FixedOffset(FixedOffsetV1 {
-        offset: "+00:00".into(),
-    }));
+    let Some(AuthoritativeRecordV1::DateConversionPolicy(policy)) =
+        state.records_mut().get_mut(&id(103))
+    else {
+        panic!("the date policy")
+    };
+    policy.conversion =
+        DateConversionV1::Instants(InstantConversionV1::FixedOffset(FixedOffsetV1 {
+            offset: "+00:00".into(),
+        }));
     let mut request = supported_opening(&mut state);
     let TemporalValue::Date { civil, .. } = date("2026-11-01") else {
         panic!()

@@ -216,7 +216,7 @@
                 "original_text": "synthetic"
               },
               "date_policy": {
-                "id": "00000000-0000-0000-0000-000000000001",
+                "identity": "00000000-0000-0000-0000-000000000001",
                 "version": 1
               },
               "evidence_allocations": [],
