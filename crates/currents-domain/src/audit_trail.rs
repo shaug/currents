@@ -13,7 +13,6 @@ use crate::recognition::{
 };
 use currents_types::{
     associations::AssociationRevisionV1,
-    commands::DomainCommitV1,
     errors::EngineError,
     ids::{
         AccountId, AdoptionId, CommitSeq, Digest, LegId, LineageId, ObservationId, PostingId,
@@ -22,6 +21,7 @@ use currents_types::{
     ledger::{RecognitionCorrectionRevisionV1, RecognitionV1, SegmentReemissionV1},
     recognition::{ActivityAdoptionV1, ActivityRequestV1, AdoptedFacetV1},
     records::AuthoritativeRecordV1,
+    results::DomainCommitV1,
     state::DomainState,
 };
 use std::collections::BTreeSet;

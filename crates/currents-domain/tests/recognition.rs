@@ -3,7 +3,6 @@ use currents_domain::catalog::CatalogEngine;
 use currents_types::{
     accounting::{DateConversionV1, FixedOffsetV1, InstantConversionV1},
     amount::Amount,
-    commands::AccountingIntent,
     errors::{ErrorClass, FieldPath},
     evidence::{EvidenceAllocationV1, SourceAliasV1, SourceIdentityV1},
     ids::{
@@ -16,6 +15,7 @@ use currents_types::{
         SourceFacetBindingV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::AccountingIntent,
     state::DomainState,
     time::{SourceValue, TemporalPrecision, TemporalValue},
 };

@@ -1,4 +1,8 @@
-//! Explicit synthetic source grammar. Descriptions carry no financial authority.
+//! Relationship evidence and the associations it supports: the synthetic
+//! relationship source rows, their captures, amount corrections and parse
+//! revisions, and the association revision record that binds captured facets
+//! to ledger legs, with the request that proposes one. Source descriptions
+//! carry no financial authority.
 use crate::{
     amount::Amount,
     choices, dto,

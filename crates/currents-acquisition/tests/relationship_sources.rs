@@ -2,10 +2,10 @@
 use currents_acquisition::identity::RelationshipSourceParser;
 use currents_types::{
     associations::RelationshipFacetRoleV1,
-    commands::{AccountingIntent, CommandResultV1, CommandState, EffectsV1},
     evidence::{ImportContextV1, SourceIdentityV1},
     ids::{CommitSeq, Digest, Id},
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, CommandResultV1, CommandState, EffectsV1},
     state::DomainState,
 };
 

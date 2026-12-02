@@ -9,7 +9,6 @@ use currents_types::{
         AssociationRequestV1, AssociationRevisionV1, RelationshipCaptureV1,
         RelationshipCorrectionProfileV1, RelationshipParseRevisionV1,
     },
-    commands::{CommandResultV1, DecisionPlan, DomainCommitV1},
     errors::EngineError,
     investments::{
         AccountValuationV1, AllocationV1, BasisResultV1, LotV1, ReportedValueV1, UnrealizedV1,
@@ -23,6 +22,7 @@ use currents_types::{
         PendingExpiryV1,
     },
     records::AuthoritativeRecordV1,
+    results::{CommandResultV1, DecisionPlan, DomainCommitV1},
     schema::Schema,
     segments::SegmentReplacementV1,
     time::{ReadBasis, SourceValue, TemporalValue},

@@ -9,7 +9,6 @@ use currents_types::{
         QuantifiedFacetAllocationV1, RelationshipAmountCorrectionV1, RelationshipCaptureBatchV1,
         RelationshipCorrectionProfileV1, RelationshipSourceRowV1, RelationshipSourceStatusV1,
     },
-    commands::AccountingIntent,
     errors::ErrorClass,
     evidence::{ImportContextV1, ImportResult, RelationshipKind, SourceAliasV1, SourceIdentityV1},
     ids::{
@@ -17,6 +16,7 @@ use currents_types::{
     },
     recognition::{OpeningBasisV1, PendingExpiryV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::AccountingIntent,
     state::DomainState,
     time::SourceValue,
 };

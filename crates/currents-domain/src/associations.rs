@@ -5,11 +5,11 @@ use currents_types::{
         AssociationRequestV1, AssociationRevisionV1, CapturedFacetBindingV1, FactKeyV1,
         RelationshipCaptureV1, RelationshipSourceRowV1, ResolvedCapturedFacetV1,
     },
-    commands::DecisionPlan,
     errors::{EngineError, ErrorClass},
     evidence::RelationshipKind,
     ids::{AssociationId, UnitId},
     ledger::SegmentReemissionV1,
+    results::DecisionPlan,
     state::DomainState,
 };
 use std::collections::{BTreeMap, BTreeSet};

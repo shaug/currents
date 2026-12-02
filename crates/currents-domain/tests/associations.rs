@@ -7,7 +7,6 @@ use currents_types::{
         FactKeyV1, QuantifiedFacetAllocationV1, RelationshipFacetRoleV1, RelationshipSourceRowV1,
         RelationshipSourceStatusV1,
     },
-    commands::AccountingIntent,
     errors::{EngineError, ErrorClass},
     evidence::{ContentReferenceV1, RelationshipKind, SourceAliasV1, SourceIdentityV1},
     ids::{AccountId, CommitSeq, Count, Digest, LegId, RecordId, UnitId},
@@ -15,6 +14,7 @@ use currents_types::{
     policy::PolicyReferenceV1,
     recognition::{AccountOriginV1, CatalogRequestV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::AccountingIntent,
     state::DomainState,
     time::{SourceValue, TemporalValue},
 };

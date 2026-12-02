@@ -15,7 +15,6 @@ use currents_types::{
     accounting::{FrozenEntryV1, NativeAccountMappingV1, RecognitionEntries},
     amount::Amount,
     associations::AssociationRevisionV1,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::{BalanceFacetKindV1, BalanceKindV1, ObservationKind},
     ids::{AccountId, AdoptionId, CommitSeq, Digest, LegId, RecognitionId, RecordId, UnitId},
@@ -28,6 +27,7 @@ use currents_types::{
     },
     reconciliation::{ReconciliationClaimV1, ReconciliationStatus},
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::{DomainState, Records},
     time::{Date, DateBasis, DateScope, SourceValue, TemporalValue},
 };

@@ -8,12 +8,12 @@ use crate::{
 };
 use currents_types::{
     associations::AssociationRequestV1,
-    commands::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
     errors::EngineError,
     evidence::RelationshipKind,
     ledger::{AccountComponentV1, UnitKind},
     recognition::CatalogRequestV1,
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
 };
 
 /// Check `commit` against the prior projection. A `trail` of the prior

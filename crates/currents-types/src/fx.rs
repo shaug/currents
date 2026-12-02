@@ -1,4 +1,5 @@
-//! C11 currency exchange records. CUR-023 owns their validation.
+//! C11 currency exchange: the exchange request, the exchange and rates
+//! records, and the quotes, fees and terms they hold.
 use crate::{
     dto,
     ids::{AccountId, EventId, FxExchangeId, FxRatesId, ObservationId, ReceiptId, RecognitionId},

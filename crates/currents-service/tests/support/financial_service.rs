@@ -8,10 +8,6 @@ use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::AccountingIndexV1,
     associations::RelationshipSourceRowV1,
-    commands::{
-        AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
-        NativeHead,
-    },
     evidence::{
         AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CaptureBatchV1,
         ContentReferenceV1, ImportContextV1, ImportFormatV1, ImportReceiptV1, ImportResult,
@@ -21,6 +17,10 @@ use currents_types::{
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
     recognition::{CatalogRequestV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{
+        AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
+        NativeHead,
+    },
     state::DomainState,
     time::SourceValue,
 };

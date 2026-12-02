@@ -6,7 +6,6 @@ use crate::catalog::{CatalogEngine, incomplete, unit};
 use crate::position::PositionEngine;
 use crate::reconciliation::derived_id;
 use currents_types::{
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::ImportReceiptV1,
     ids::{AccountId, ComponentId, ConnectionId, DatasetId, DatasetPolicyId, PolicyRevisionId},
@@ -18,6 +17,7 @@ use currents_types::{
     queries::AccountScope,
     recognition::{AccountCatalogRevisionV1, AccountOriginV1},
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue},
 };

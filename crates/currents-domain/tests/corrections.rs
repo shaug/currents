@@ -6,7 +6,6 @@ use currents_domain::{
 };
 use currents_types::{
     accounting::{AccountingBatchV1, FrozenEntryV1, FrozenNativeOperationV1},
-    commands::DecisionPlan,
     errors::{EngineError, ErrorClass},
     evidence::{EvidenceAllocationV1, ObservationKind},
     ids::{LegId, ObservationId, RecordId},
@@ -18,6 +17,7 @@ use currents_types::{
     planning::{CivilDateV1, ForecastStartingPositionV1},
     recognition::{ActivityRequestV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::DecisionPlan,
     state::DomainState,
     time::SourceValue,
 };

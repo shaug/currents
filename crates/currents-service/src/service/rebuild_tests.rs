@@ -6,10 +6,10 @@ use crate::test_support::{Fixture, Planner, id};
 use currents_domain::audit_trail::AuditTrail;
 use currents_storage::HistoryStream;
 use currents_types::{
-    commands::{ReviewDisposition, ReviewDispositionV1},
     ids::UnitId,
     ledger::{UnitCatalogV1, UnitDefinition, UnitKind},
-    records::RevisionV1,
+    records::{ReviewDisposition, RevisionV1},
+    requests::ReviewDispositionV1,
 };
 
 /// The test planner, except that the review of command 92 also writes a

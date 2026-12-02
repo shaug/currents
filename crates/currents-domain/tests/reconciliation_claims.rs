@@ -14,7 +14,6 @@ use currents_types::organization::{LegValueRequestV1, LegValueV1, OrganizationCh
 use currents_types::{
     amount::Amount,
     associations::AssociationRequestV1,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1, SetAccountCatalogV1},
     errors::ErrorClass,
     evidence::{
         AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, CoverageV1,
@@ -39,6 +38,8 @@ use currents_types::{
         ReconciliationRequestV1, ReconciliationStatus,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    requests::SetAccountCatalogV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };

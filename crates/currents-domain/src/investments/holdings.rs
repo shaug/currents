@@ -9,7 +9,6 @@ use crate::catalog::unit;
 use crate::evidence::{ValuationRow, decimal, valuation_row};
 use crate::replay::Transition;
 use currents_types::{
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::{
         AddressedParseProductV1, CoverageStatus, MovementFacetV1, ObservationKind,
@@ -24,6 +23,7 @@ use currents_types::{
     measure::{Money, Quantity},
     recognition::SourceFacetBindingV1,
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };

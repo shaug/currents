@@ -14,7 +14,6 @@ use currents_domain::{
 };
 use currents_types::{
     accounting::NativeAccountMappingV1,
-    commands::{AccountingIntent, DecisionPlan},
     errors::ErrorClass,
     ids::{AccountId, DatasetId, RecordId},
     ledger::{AccountClass, Lifecycle},
@@ -25,6 +24,7 @@ use currents_types::{
         AccountOriginV1, ActivityAdoptionV1, ActivityRequestV1, ControlRoleV1, PendingExpiryV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan},
     state::DomainState,
     time::{ReadBasis, SourceValue},
 };

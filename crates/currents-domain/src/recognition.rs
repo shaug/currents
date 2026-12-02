@@ -4,7 +4,6 @@ use currents_types::{
     accounting::{DateConversionPolicyV1, MAX_POSTINGS},
     amount::Amount,
     associations::AssociationRevisionV1,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::{EngineError, ErrorClass},
     evidence::{EvidenceAllocationV1, ObservationKind},
     ids::{
@@ -21,6 +20,7 @@ use currents_types::{
         PostedAdoptionV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue, TemporalValue},
 };

@@ -6,11 +6,11 @@ use currents_types::{
         RelationshipCaptureV1, RelationshipCorrectionProfileV1, RelationshipParseBatchV1,
         RelationshipParseRevisionV1, RelationshipSourceRowV1,
     },
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::{EvidenceContentV1, ImportReceiptV1, ImportResult},
     ids::{CaptureId, Digest, RecordId},
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::SourceValue,
 };

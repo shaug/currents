@@ -3,7 +3,8 @@
 use super::*;
 use crate::test_support::{Fixture, wait_for, wait_pending};
 use currents_cipher::{CipherProfileV1, DatasetKey};
-use currents_types::commands::{ReviewDisposition, ReviewDispositionV1};
+use currents_types::records::ReviewDisposition;
+use currents_types::requests::ReviewDispositionV1;
 use std::{future::Future, pin::pin, task::Context, task::Poll, time::Duration};
 
 /// A fresh recovery destination in `dir`.

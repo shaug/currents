@@ -12,7 +12,6 @@ use currents_service as service_api;
 use currents_storage::{CommitFailure, EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::AccountingIndexV1,
-    commands::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
     errors::{EngineError, ErrorClass, Health},
     evidence::ImportResult,
     ids::{
@@ -28,6 +27,7 @@ use currents_types::{
         SettlementRuleV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{CommandResultV1, CommandState, DomainCommitV1, EffectsV1, NativeHead},
     state::DomainState,
     time::SourceValue,
 };

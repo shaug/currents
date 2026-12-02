@@ -6,7 +6,6 @@ use currents_types::{
         AssociationRevisionV1, RELATIONSHIP_CORRECTION_MEDIA, RELATIONSHIP_SOURCE_MEDIA,
         RelationshipCaptureV1, RelationshipParseRevisionV1, RelationshipSourceRowV1,
     },
-    commands::EffectsV1,
     errors::EngineError,
     evidence::{
         AddressedParseProductV1, ContentReferenceV1, EvidenceAllocationV1, ImportReceiptV1,
@@ -27,6 +26,7 @@ use currents_types::{
     policy::{DatasetDefinitionV1, DatasetPolicyV1, PolicyReferenceV1},
     recognition::{AccountCatalogRevisionV1, ActivityStatusV1, SourceFacetBindingV1},
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::EffectsV1,
     state::{KINDS, RecordKind},
     time::{ReadBasis, SourceValue},
     walk::{Walk, Walker},
@@ -782,7 +782,6 @@ fn scoped(parent: impl Display, id: impl Display) -> String {
 mod tests {
     use super::*;
     use currents_types::{
-        commands::ReviewRecordV1,
         fx::{FxExchangeV1, FxRatesV1},
         ids::EventId,
         investments::{DisposalBasisV1, DisposalV1, HoldingsSnapshotV1},
@@ -790,6 +789,7 @@ mod tests {
         loans::LoanPaymentRecordV1,
         policy::DatasetPolicyRevisionV1,
         recognition::PendingExpiryV1,
+        records::ReviewRecordV1,
     };
 
     #[test]

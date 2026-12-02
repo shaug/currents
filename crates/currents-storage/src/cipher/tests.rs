@@ -2,9 +2,9 @@
 //! opening or already open.
 use super::*;
 use currents_types::{
-    commands::{AccountingIntent, CommandResultV1, CommandState, EffectsV1, NoEffectV1},
     errors::{ErrorClass, SafeNextAction},
     ids::{CommandId, CommitSeq, Digest},
+    results::{AccountingIntent, CommandResultV1, CommandState, EffectsV1, NoEffectV1},
 };
 use sqlx::Executor;
 use std::time::Duration;

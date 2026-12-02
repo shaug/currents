@@ -16,7 +16,6 @@ use currents_types::{
     accounting::FrozenNativeOperationV1,
     amount::Amount,
     associations::AssociationRequestV1,
-    commands::{AccountingIntent, DecisionPlan},
     errors::{EngineError, ErrorClass},
     evidence::EvidenceAllocationV1,
     ids::{AccountId, DisposalBasisId, Fraction, LegId, LotTransferId, RecognitionId, RecordId},
@@ -43,6 +42,7 @@ use currents_types::{
     },
     reconciliation::ReconciliationStatus,
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };

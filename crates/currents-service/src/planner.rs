@@ -14,12 +14,12 @@ use currents_protocol::{
 use currents_storage::Writer;
 use currents_types::{
     accounting::FrozenNativeOperationV1,
-    commands::EffectsV1,
     errors::{EngineError, ErrorClass, Health},
     ids::{CommandId, Id},
     ledger::DecisionKind,
     policy::{DatasetPolicyV1, PolicyReferenceV1, SetDatasetPolicyV1},
     records::AuthoritativeRecordV1,
+    results::EffectsV1,
     state::DomainState,
     time::ReadBasis,
 };

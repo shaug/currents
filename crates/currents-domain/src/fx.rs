@@ -13,7 +13,6 @@ use crate::recognition::owner_interpretation;
 use crate::replay::Transition;
 use currents_types::rounding::half_even;
 use currents_types::{
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     evidence::SyntheticRateRowV1,
     fx::{
@@ -28,6 +27,7 @@ use currents_types::{
         AccountOriginV1, AdoptedFacetV1, AdoptedLegV1, ControlRoleV1, RecognitionTermsV1,
     },
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };

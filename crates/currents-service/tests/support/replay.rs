@@ -4,7 +4,7 @@ use currents_domain::audit_trail::AuditTrail;
 use currents_service::synthetic_replay_commit;
 use currents_storage::{EncryptedStore, HistoryReader};
 use currents_types::{
-    accounting::AccountingIndexV1, commands::DomainCommitV1, ids::CommitSeq, state::DomainState,
+    accounting::AccountingIndexV1, ids::CommitSeq, results::DomainCommitV1, state::DomainState,
 };
 
 /// Replays retained history through `through` into an empty encrypted

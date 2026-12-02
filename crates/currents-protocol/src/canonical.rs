@@ -1,7 +1,7 @@
 //! RFC8785 preimages. Bounds apply before deserialization and canonicalization.
 //! Every refusal here is [`EngineError::malformed`]: a message is refused as
 //! a whole, so no field is named.
-use currents_types::{commands::DomainCommitV1, errors::EngineError, ids::Digest};
+use currents_types::{errors::EngineError, ids::Digest, results::DomainCommitV1};
 use serde::{
     Serialize,
     de::{DeserializeOwned, DeserializeSeed},

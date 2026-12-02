@@ -18,7 +18,6 @@ use currents_types::{
     },
     amount::Amount,
     associations::AssociationRevisionV1,
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::{EngineError, ErrorClass},
     evidence::{
         AddressedParseProductV1, BalanceFacetKindV1, BalanceKindV1, EvidenceAllocationV1,
@@ -59,6 +58,7 @@ use currents_types::{
         ClaimReasonV1, ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::{ReadBasis, SourceValue, TemporalValue},
 };

@@ -7,7 +7,6 @@ use crate::replay::Overlay;
 use currents_types::{
     accounting::AccountingIndexV1,
     associations::AssociationRevisionV1,
-    commands::{AccountingIntent, DecisionPlan, DomainCommitV1, ReviewRecordV1},
     errors::EngineError,
     ids::{AccountId, AdoptionId, CorrectionRevisionId, LegId, RecognitionId, RecordId},
     investments::{TradeRequestV1, TradeV1},
@@ -27,7 +26,8 @@ use currents_types::{
         ActivityAdoptionV1, ActivityKindV1, ActivityRequestV1, ActivityStatusV1,
         MovementActivityV1, PostedActivityV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, ReviewRecordV1},
+    results::{AccountingIntent, DecisionPlan, DomainCommitV1},
     state::DomainState,
     time::Date,
 };

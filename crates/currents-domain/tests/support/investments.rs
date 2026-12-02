@@ -23,7 +23,6 @@ use currents_types::{
         NativeAccountMappingV1,
     },
     amount::Amount,
-    commands::{AccountingIntent, DecisionPlan},
     evidence::{
         CaptureBatchV1, EvidenceAllocationV1, HoldingsProfileV1, HoldingsSecurityV1,
         ImportContextV1, ImportFormatV1, ImportRowIdsV1, ParserProfileV1, SourceIdentityV1,
@@ -46,6 +45,7 @@ use currents_types::{
         InternalAccountV1, OpeningBasisV1, RecognitionTermsV1, SourceFacetBindingV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{AccountingIntent, DecisionPlan},
     state::DomainState,
     time::{Date, SourceValue, TemporalValue},
 };

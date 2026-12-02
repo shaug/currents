@@ -18,10 +18,6 @@ use currents_storage::{EncryptedStore, HistoryAppend};
 use currents_types::{
     accounting::{AccountingIndexV1, BookkeepingFallbackV1, DateConversionPolicyV1},
     amount::Amount,
-    commands::{
-        AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
-        NativeHead,
-    },
     errors::{EngineError, ErrorClass},
     evidence::{
         BalanceFacetKindV1, BalanceKindV1, ContentReferenceV1, EvidenceAllocationV1,
@@ -39,6 +35,10 @@ use currents_types::{
         OpeningBasisV1, PendingExpiryV1, SourceFacetBindingV1,
     },
     records::{AuthoritativeRecordV1, RevisionV1},
+    results::{
+        AccountingIntent, CommandResultV1, CommandState, EffectsV1, MetadataDeclarationV1,
+        NativeHead,
+    },
     state::DomainState,
     time::{SourceValue, TemporalValue},
 };

@@ -1,9 +1,10 @@
-//! C08 catalog and activity commands.
+//! C08 account catalog and activity recognition: the catalog and activity
+//! requests, the catalog revision, activity adoption and pending expiry
+//! records, and the account origins, source facet bindings and recognition
+//! terms they share.
 use crate::{
     amount::Amount,
-    choices,
-    commands::SetAccountCatalogV1,
-    dto,
+    choices, dto,
     ids::{
         AccountId, AdoptionId, CatalogRevisionId, ComponentId, EventId, ExpiryId, FacetId, LegId,
         LineageId, ObservationId, ParseProductId, RecognitionId, SegmentId,
@@ -11,6 +12,7 @@ use crate::{
     ledger::{FinancialEventV1, FinancialLegV1, InterpretationV1, PostingV1, RecognitionV1},
     policy::{DatePolicyReferenceV1, OwnershipV1, PolicyReferenceV1},
     records::RevisionV1,
+    requests::SetAccountCatalogV1,
     schema, tagged,
     time::TemporalValue,
 };

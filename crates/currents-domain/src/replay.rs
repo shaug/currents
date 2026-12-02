@@ -1,9 +1,9 @@
 //! Deterministic typed domain projection. No clocks, entropy, network or storage.
 use currents_types::{
-    commands::{CommandState, DecisionPlan, DomainCommitV1},
     errors::EngineError,
     ids::RecordId,
     records::AuthoritativeRecordV1,
+    results::{CommandState, DecisionPlan, DomainCommitV1},
     state::{DomainState, KindId, RecordKind, Records, Revised},
 };
 use std::collections::BTreeMap;

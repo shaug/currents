@@ -9,7 +9,6 @@ use crate::organization::OrganizationEngine;
 use crate::reconciliation::derived_id;
 use crate::replay::{Overlay, written};
 use currents_types::{
-    commands::{AccountingIntent, DecisionPlan, NoEffectV1},
     errors::EngineError,
     ids::{GrantId, LegId, RecordId},
     organization::{
@@ -17,6 +16,7 @@ use currents_types::{
         ProposalInputFieldV1, ProposedValueV1,
     },
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, NoEffectV1},
     state::DomainState,
     time::SourceValue,
 };

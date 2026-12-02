@@ -19,7 +19,6 @@ use crate::recognition::RecognitionEngine;
 use crate::reconciliation::{self, facets};
 use currents_types::{
     amount::Amount,
-    commands::SetAccountCatalogV1,
     errors::EngineError,
     evidence::{
         BalanceKindV1, CoverageStatus, CoverageV1, ImportReceiptV1, ObservationKind,
@@ -45,6 +44,7 @@ use currents_types::{
     recognition::{AccountCatalogRevisionV1, ActivityAdoptionV1},
     reconciliation::{ReconciliationClaimV1, ReconciliationKindV1, ReconciliationRequestV1},
     records::AuthoritativeRecordV1,
+    requests::SetAccountCatalogV1,
     state::{DomainState, Kind},
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };

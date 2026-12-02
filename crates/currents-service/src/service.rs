@@ -11,11 +11,11 @@ use currents_storage::{
 };
 use currents_types::{
     accounting::AccountingPrefixV1,
-    commands::{CommandResultV1, CommandState, DecisionEnvelopeV1, DomainCommitV1, NativeHead},
     errors::{EngineError, ErrorClass, Health},
     ids::{CommandId, CommitSeq, DatasetId, Digest, InstanceId, SessionId},
     ledger::AuthorityKind,
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, DecisionEnvelopeV1},
+    results::{CommandResultV1, CommandState, DomainCommitV1, NativeHead},
     state::DomainState,
     time::{OffsetDateTime, RecordedInstant},
 };

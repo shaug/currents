@@ -9,7 +9,6 @@ use crate::investments::{actions, quantity::security_of};
 use currents_types::{
     amount::Amount,
     associations::FacetAllocationModeV1,
-    commands::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
     errors::EngineError,
     evidence::{
         BalanceKindV1, EvidenceAllocationV1, MovementFacetV1, ObservationKind, RelationshipKind,
@@ -23,6 +22,7 @@ use currents_types::{
         ReconciliationKindV1, ReconciliationRequestV1, ReconciliationStatus,
     },
     records::AuthoritativeRecordV1,
+    results::{AccountingIntent, DecisionPlan, DomainCommitV1, NoEffectV1},
     state::DomainState,
     time::{Date, DateBasis, DateScope, ReadBasis, SourceValue, TemporalValue},
 };
