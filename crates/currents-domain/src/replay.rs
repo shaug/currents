@@ -2,7 +2,8 @@
 use currents_types::{
     commands::{CommandState, DecisionPlan, DomainCommitV1},
     errors::EngineError,
-    ids::{DatasetPolicyId, RecordId},
+    evidence::ObservationVersionV1,
+    ids::{DatasetPolicyId, ObservationId, RecordId},
     policy::DatasetPolicyV1,
     records::AuthoritativeRecordV1,
     state::{DomainState, KindId, RecordKind, Records},
@@ -363,6 +364,26 @@ impl<'a> Overlay<'a> {
     /// Every record of kind `K`, in ID order.
     pub(crate) fn of<K: RecordKind>(self) -> impl Iterator<Item = &'a K> + Clone {
         self.entries::<K>().map(|(_, record)| record)
+    }
+    /// The observation versions that name `version` as their prior: the
+    /// base's that the written records leave in place, then the written ones.
+    pub(crate) fn revisions(
+        self,
+        version: ObservationId,
+    ) -> impl Iterator<Item = &'a ObservationVersionV1> {
+        let over = self.over;
+        let written = over.values().filter_map(move |record| match record {
+            Some(AuthoritativeRecordV1::ObservationVersion(o))
+                if o.prior_version == Some(version) =>
+            {
+                Some(o)
+            }
+            _ => None,
+        });
+        self.base
+            .revisions(version)
+            .filter(move |o| !over.contains_key(&o.id.into()))
+            .chain(written)
     }
 }
 /// The records a plan writes, by ID, to read over the state's records with

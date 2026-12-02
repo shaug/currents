@@ -17,10 +17,18 @@ that holds one replays in time that grows faster than the history
 ([complete frozen replay](replay.md)). The benchmark writes none of them.
 
 After startup, a preview or a submit of an import or an adoption costs at most
-1.3 times as much at 50,000 records as at 5,000, and a position query takes
-about 2 ms at 50,000 records. The query still grows with the history, because
-it collects every live leg and reads every observation version
-([commands measured on 2026-12-01](#commands-measured-on-2026-12-01)).
+1.3 times as much at 50,000 records as at 5,000
+([commands measured on 2026-12-01](#commands-measured-on-2026-12-01)). A
+position query reads the live legs on the named accounts and the observation
+versions their aliases bind, instead of every leg and every observation
+version. It still reads every transfer association revision when a component
+counts toward the aggregate, every loan payment when an anchored balance
+decides a component, and every catalog revision, policy revision and manual
+observation. The benchmark writes no aliases or association revisions, so its
+figures cover the leg reads only. There a query of an account with no
+activity takes under 0.1 ms at both sizes, and one of an account with a daily
+feed grows with that account's own legs
+([position queries measured on 2026-12-01](#position-queries-measured-on-2026-12-01)).
 
 ## The benchmark
 
@@ -311,6 +319,31 @@ At 298523b, every adoption preview and every position query audited every
 adoption, and every submit copied the projection and audited every adoption
 again before it moved the projection over its commit. Their cost grew five to
 fourteen times with the history. At 75eb7f7, storage takes nearly all of a
-submit. The position query still collects every live leg and reads every
+submit, and the position query collects every live leg and reads every
 observation version: in a sampled run at 50,059 records, `live_legs` took
 about 60% of the query and `balances` about 20%.
+
+## Position queries measured on 2026-12-01
+
+These runs compared main at f5fd692, with the `commands` mode's second query
+added, and commit 856ffd7, whose position query reads the live legs on each
+named account through a record index instead of collecting every live leg,
+and no longer loops over every observation version. The second query reads
+checking 2, which has no activity in the history. Both commits were built in release mode
+and ran 100 rounds side by side on the 5,038- and 50,059-record stores of the
+history above, with the load average between 15 and 37. A first pair of runs,
+with the load average between 24 and 42, gave the same picture.
+
+| Median, ms | f5fd692, 5,038 | f5fd692, 50,059 | 856ffd7, 5,038 | 856ffd7, 50,059 |
+| --- | ---: | ---: | ---: | ---: |
+| Checking 0 query | 0.38 | 3.10 | 0.19 | 0.64 |
+| Checking 2 query | 0.21 | 2.26 | 0.06 | 0.08 |
+
+At f5fd692 every query collected every live leg and looped over every
+observation version, so even checking 2's query cost 11 times as much at
+50,059 records as at 5,038. At 856ffd7 checking 2's query costs about the same
+at both sizes. Checking 0's query grows 3.4 times, because its daily feed adds
+legs to that account through the whole history, and the query sums them. What
+checking 2's query still reads in full are the catalog revisions, policy
+revisions and manual observations, which grow with the owner's monthly edits
+rather than with imports.

@@ -640,6 +640,8 @@ fn receipt(n: u32, connection: u32, coverage: Vec<CoverageV1>) -> AuthoritativeR
 struct Report {
     n: u32,
     connection: u32,
+    /// The balance this one revises, if any.
+    prior: Option<u32>,
     original_ids: Vec<&'static str>,
     value: i128,
     unit: u32,
@@ -654,6 +656,7 @@ impl Report {
         Self {
             n,
             connection,
+            prior: None,
             original_ids: vec![if connection == S1 { "A-1" } else { "A-2" }],
             value,
             unit: 1,
@@ -676,7 +679,7 @@ impl Report {
                 reported_fields: vec![],
                 temporal: self.as_of.clone(),
                 semantic_kind: ObservationKind::Balance,
-                prior_version: None,
+                prior_version: self.prior.map(id),
                 tombstone_of: None,
                 content_digest: Digest([0; 32]),
             }),
@@ -1166,6 +1169,31 @@ fn cur_018_incompatible_candidates_never_selected() {
             "{code:?}"
         );
     }
+}
+
+#[test]
+fn cur_018_revised_balance_gives_way_to_its_revision() {
+    let mut state = positions();
+    publish(
+        &mut state,
+        Report::posted(2000, S1, 1200, "2026-11-05").records(),
+    );
+    let mut revision = Report::posted(2010, S1, 1250, "2026-11-05");
+    revision.prior = Some(2000);
+    publish(&mut state, revision.records());
+    let response = query(&state, "2026-11-06");
+    assert_eq!(listed(&response), vec![id(2010)]);
+    assert_eq!(response.selected_basis, vec![id(2010)]);
+    // A second revision of the same balance leaves it no current version.
+    let mut fork = Report::posted(2020, S1, 1300, "2026-11-05");
+    fork.prior = Some(2000);
+    publish(&mut state, fork.records());
+    let read = read_basis(&state, "2026-11-06");
+    let error = PositionEngine::query(&state, &read, &only(CHECKING)).unwrap_err();
+    assert_eq!(
+        error.field.map(|f| f.as_str().to_owned()).as_deref(),
+        Some("evidence")
+    );
 }
 
 #[test]

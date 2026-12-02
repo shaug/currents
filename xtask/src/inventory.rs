@@ -747,6 +747,7 @@ pub(crate) const SUITES: &[Suite] = &[
             "cur_018_long_history_keeps_the_response_small",
             "cur_018_anchored_balance_is_not_rolled_forward",
             "cur_018_incompatible_candidates_never_selected",
+            "cur_018_revised_balance_gives_way_to_its_revision",
             "cur_018_query_refuses_stale_basis",
             "cur_018_query_refuses_bad_scope",
             "cur_018_3_exact_total_needs_every_input",
