@@ -207,6 +207,7 @@ fn cur_009_1() {
         )
         .is_ok()
     );
+    assert!(Amount::new(i128::MIN, 18, id(1)).is_err());
     assert!(
         numbers::native_amount(
             &Amount::new(i128::MAX, 0, id(1)).unwrap(),
