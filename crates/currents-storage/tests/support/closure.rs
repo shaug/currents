@@ -16,7 +16,7 @@ use currents_types::{
         RecognitionKind, RecognitionV1, UnitCatalogV1, UnitDefinition, UnitKind,
     },
     policy::{DatePolicyReferenceV1, OwnershipV1},
-    records::AuthoritativeRecordV1,
+    records::{AuthoritativeRecordV1, RevisionV1},
     state::DomainState,
     time::{DateBasis, DateScope, SourceValue, TemporalValue},
 };
@@ -46,7 +46,11 @@ fn date(text: &str) -> TemporalValue {
 fn policy() -> DateConversionPolicyV1 {
     DateConversionPolicyV1 {
         id: id(900),
-        version: 1,
+        revision: RevisionV1 {
+            identity: id(900),
+            version: 1,
+            prior: None,
+        },
         conversion: DateConversionV1::CivilOnly,
         bookkeeping: BookkeepingFallbackV1::Explicit,
     }
@@ -147,7 +151,7 @@ fn recognition(position: usize, replacement: bool) -> RecognitionV1 {
         },
         bookkeeping_date: date("2024-07-02"),
         date_policy: DatePolicyReferenceV1 {
-            id: policy().id,
+            identity: policy().id,
             version: 1,
         },
     }

@@ -489,9 +489,7 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
             }
         }
         AuthoritativeRecordV1::DateConversionPolicy(p) => {
-            if p.version == 0 {
-                return Err(EngineError::version());
-            }
+            m.revision(DateConversionPolicyV1::KIND, p.id, &p.revision)?;
         }
         AuthoritativeRecordV1::FrozenAccountingManifest(manifest) => {
             if manifest.native_semantics != 1
@@ -540,8 +538,8 @@ pub(crate) fn describe(record: &AuthoritativeRecordV1) -> Result<Metadata, Engin
         AuthoritativeRecordV1::Recognition(recognition) => {
             m.allocations(&recognition.evidence_allocations);
             m.reference(
-                &[DateConversionPolicyV1::KIND],
-                recognition.date_policy.id,
+                &["DateConversionPolicyVersion"],
+                recognition.date_policy.identity,
                 Some(recognition.date_policy.version),
             );
             for posting in &recognition.postings {
@@ -953,6 +951,42 @@ mod tests {
                 "{id} {identity} {version} {prior:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_recognition_names_one_revision_of_a_date_policy_chain() {
+        let id = |n: u32| format!("00000000-0000-0000-0000-{n:012}");
+        let policy: DateConversionPolicyV1 = serde_json::from_value(serde_json::json!({
+            "id": id(961),
+            "revision": {"identity": id(960), "version": 2, "prior": id(960)},
+            "conversion": {"kind": "CivilOnly"},
+            "bookkeeping": "Explicit"
+        }))
+        .unwrap();
+        // A later revision defines its version and refers to its prior.
+        let m = describe(&AuthoritativeRecordV1::DateConversionPolicy(policy)).unwrap();
+        assert!(m.definitions.iter().any(|d| {
+            d.kind == "DateConversionPolicyVersion" && d.id == id(960) && d.version == 2
+        }));
+        assert!(m.references.iter().any(|r| {
+            r.kinds == ["DateConversionPolicyRevision"]
+                && r.id == scoped(id(960), id(960))
+                && r.version == Some(1)
+        }));
+        // A recognition refers to the revision by identity and version.
+        let records: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../../../fixtures/contracts/v1/records.json"))
+                .unwrap();
+        let mut recognition = records
+            .into_iter()
+            .find(|r| r["kind"] == "Recognition")
+            .unwrap();
+        recognition["value"]["date_policy"] =
+            serde_json::json!({"identity": id(960), "version": 2});
+        let m = describe(&serde_json::from_value(recognition).unwrap()).unwrap();
+        assert!(m.references.iter().any(|r| {
+            r.kinds == ["DateConversionPolicyVersion"] && r.id == id(960) && r.version == Some(2)
+        }));
     }
 
     fn observation(prior: Option<&str>) -> ManualObservationV1 {

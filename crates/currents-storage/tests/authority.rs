@@ -249,7 +249,7 @@ async fn prefix_visibility() {
         .clone();
     if let AuthoritativeRecordV1::Recognition(r) = &mut recognition {
         r.date_policy = DatePolicyReferenceV1 {
-            id: id(500),
+            identity: id(500),
             version: 1,
         };
     }

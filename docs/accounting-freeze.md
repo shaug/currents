@@ -17,13 +17,18 @@ limit and closure64MiB limit remain distinct. No text memo or salt enters native
 operations. Generated Document bindings are derived after hashing and excluded
 from their own hash; the ordered outer manifest also binds metadata operations.
 
-A `DateConversionPolicyV1` has an exact ID/version, explicit civil conversion
-(CivilOnly, fixed supplied UTC offset, or individually resolved instants with
-zone/data-version/offset evidence), and disclosed bookkeeping fallback. A known
-posting date selects booking; otherwise a known effective date requires explicit
-fallback, and unknown originals require explicitly supplied bookkeeping. Source
-TemporalValue bytes, precision, zone and original text remain untouched. Native
-value date is the effective date or the documented mechanical booking placeholder.
+Each `DateConversionPolicyV1` revision is a record with its own ID and the
+shared revision shape (C02). It holds explicit civil conversion (CivilOnly,
+fixed supplied UTC offset, or individually resolved instants with
+zone/data-version/offset evidence) and a disclosed bookkeeping fallback. A
+recognition names one revision by the policy's identity and the revision's
+version. `freeze` reads that revision from the state's records, and an index
+advance accepts an entry only when its frozen policy equals a revision from an
+earlier commit. A known posting date selects booking; otherwise a known
+effective date requires explicit fallback, and unknown originals require
+explicitly supplied bookkeeping. Source TemporalValue bytes, precision, zone and
+original text remain untouched. Native value date is the effective date or the
+documented mechanical booking placeholder.
 Reversal uses the frozen original native dates and entry key, never current policy.
 DatasetPolicy and HolidayCalendar are different roles and are not executable date
 conversion policies. Storage checks only exact declared role references.
