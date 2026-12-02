@@ -501,14 +501,7 @@ pub(crate) fn rates(
             venue: row.venue.clone(),
             precision: row.precision,
         };
-        let stated = FxRateV1 {
-            rate: Rate {
-                per: rate.rate.per,
-                price: rate.rate.price,
-            },
-            ..rate.clone()
-        };
-        if stated != expected {
+        if *rate != expected {
             return Err(EngineError::refused("rates.rate").naming(rate.observation));
         }
         if !pairs.insert((base.id, quote.id, civil)) {

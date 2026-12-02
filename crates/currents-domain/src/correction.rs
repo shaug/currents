@@ -1206,9 +1206,7 @@ fn retained_recognition<'a>(
         return Err(EngineError::refused(field).naming(id));
     }
     for (typed, native) in r.postings.iter().zip(&frozen.postings) {
-        let mut canonical = typed.clone();
-        canonical.amount = typed.amount;
-        if canonical != native.original {
+        if *typed != native.original {
             return Err(EngineError::refused(field).naming(id));
         }
     }

@@ -335,15 +335,7 @@ fn assigned(
         }
         LegValueV1::Amounts(portions) => {
             let (amount, _) = leg_amount(records, leg, "values.legs")?;
-            let mut portions = portions
-                .iter()
-                .map(|p| {
-                    Ok(CategoryPortionV1 {
-                        category: p.category,
-                        amount: p.amount,
-                    })
-                })
-                .collect::<Result<Vec<_>, EngineError>>()?;
+            let mut portions = portions.clone();
             portions.sort_by_key(|p| p.category);
             AssignedValueV1::Split(CategorySplitV1 {
                 portions,

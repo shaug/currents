@@ -187,11 +187,7 @@ pub(crate) fn derive(
             precision: row.precision,
             basis: row.basis,
         };
-        let stated = SnapshotPriceV1 {
-            price: price.price,
-            ..price.clone()
-        };
-        if stated != expected || row.currency != currency.native_code || row.basis == 0 {
+        if *price != expected || row.currency != currency.native_code || row.basis == 0 {
             return Err(EngineError::refused("prices").naming(observation.id));
         }
     }

@@ -150,12 +150,10 @@ fn select<'a>(candidates: &'a [Candidate], priority: &[ConnectionId]) -> Selecti
     }
 }
 
-/// One current manual observation of a component, with its as-of date and
-/// its amount.
+/// One current manual observation of a component, with its as-of date.
 struct Manual<'s> {
     observation: &'s ManualObservationV1,
     day: Date,
-    amount: Amount,
 }
 
 /// Each component's current manual observations dated on or before `day`,
@@ -185,7 +183,6 @@ fn manual<'s>(
                 .push(Manual {
                     observation,
                     day: civil,
-                    amount: observation.amount,
                 });
         }
     }
@@ -201,7 +198,10 @@ fn select_manual<'a, 's>(
         return Ok(Vec::new());
     };
     let pool: Vec<&Manual> = listed.iter().filter(|m| m.day == latest).collect();
-    if pool.iter().all(|m| m.amount == pool[0].amount) {
+    if pool
+        .iter()
+        .all(|m| m.observation.amount == pool[0].observation.amount)
+    {
         Ok(pool)
     } else {
         Err(pool)
@@ -801,7 +801,7 @@ impl PositionEngine {
                         .iter()
                         .any(|m| !matches!(m.observation.ownership_share, SourceValue::Known(_)));
                     Found::Known(
-                        manual[0].amount,
+                        manual[0].observation.amount,
                         ids.into_iter().collect(),
                         Basis::Manual { unknown_share },
                     )
